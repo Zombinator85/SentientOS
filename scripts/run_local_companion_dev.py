@@ -204,6 +204,40 @@ class _LatestScreenObservation:
             raise RuntimeError("screen_observation_drain_shutdown_timeout")
 
 
+class _LatestRendererObservation:
+    """Expose only a fresh, explicitly unverified Godot body self-report."""
+    def __init__(self, *, max_age_seconds: float = 5.0) -> None:
+        if not 0 < max_age_seconds <= 30:
+            raise ValueError("renderer_observation_cache_ttl_invalid")
+        self._max_age = float(max_age_seconds)
+        self._lock = threading.Lock()
+        self._observation: Any | None = None
+        self._sampled_monotonic = 0.0
+
+    def update(self, report: Mapping[str, Any]) -> None:
+        from sentientos.avatar_renderer_report_ingress import renderer_report_observation
+        try:
+            observation = renderer_report_observation(report)
+        except Exception:
+            observation = None
+        with self._lock:
+            self._observation = observation
+            self._sampled_monotonic = time.monotonic() if observation is not None else 0.0
+
+    def __call__(self) -> tuple[Any, ...]:
+        now = time.monotonic()
+        with self._lock:
+            observation = self._observation
+            sampled = self._sampled_monotonic
+            if observation is None:
+                return ()
+            if now - sampled > self._max_age:
+                self._observation = None
+                self._sampled_monotonic = 0.0
+                return ()
+            return (observation,)
+
+
 class _HostResourceSampler:
     """Feed fresh, read-only host telemetry to the live runtime governor."""
 
@@ -301,6 +335,7 @@ class _TemporaryCompanionEdge:
         self.screen_observer: Any | None = None
         self._lines: queue.Queue[str] = queue.Queue()
         self._report_file: Path | None = None
+        self.proprioception_observations = _LatestRendererObservation()
         try:
             identities = _test_identities(root)
             wsl, edge, ca = identities["wsl"], identities["windows"], identities["ca"]
@@ -412,7 +447,8 @@ class _TemporaryCompanionEdge:
             self._report_file = root / "renderer-reports.jsonl"
             self.report_file = self._report_file
             threading.Thread(target=self._forward_lines,
-                args=(self._edge_process.stdout, self._lines, self._report_file),
+                args=(self._edge_process.stdout, self._lines, self._report_file,
+                      self.proprioception_observations.update),
                 daemon=True).start()
             ready = self._lines.get(timeout=20)
             if not ready.startswith("READY "):
@@ -457,7 +493,8 @@ class _TemporaryCompanionEdge:
             raise
 
     @staticmethod
-    def _forward_lines(stream, target: queue.Queue[str], report_file: Path) -> None:
+    def _forward_lines(stream, target: queue.Queue[str], report_file: Path,
+            renderer_observation_sink: Callable[[Mapping[str, Any]], None] | None = None) -> None:
         ready_seen = False
         for line in stream:
             rendered = line.rstrip()
@@ -470,6 +507,8 @@ class _TemporaryCompanionEdge:
                         handle.write(json.dumps(report, separators=(",", ":")))
                         handle.write(chr(10))
                         handle.flush()
+                    if callable(renderer_observation_sink):
+                        renderer_observation_sink(report)
                 except (OSError, ValueError, TypeError):
                     pass
             if rendered.startswith("FOREGROUND_PUMP "):
@@ -785,6 +824,7 @@ def main() -> int:
             game_process_names=tuple(args.game_process_name),
             gaming_keep_alive=args.gaming_keep_alive,
             screen_observer=edge.screen_observer if edge else None,
+            proprioception_provider=(edge.proprioception_observations if edge else None),
             screen_capture_policy=("allowlisted_session_polling"
                 if args.screen_observation_process else "request_driven"),
             resident_cognition_owner=resident_cognition_owner,
