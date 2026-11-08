@@ -1154,6 +1154,7 @@ class RuntimeGovernor:
             and payload.get("reason_code") in {
                 "gaming_mode_entered",
                 "rootless_experimental_epistemic_complete",
+                "rootless_experimental_developmental_complete",
             }
             and isinstance(identity_digest, str)
             and re.fullmatch(r"[0-9a-f]{64}", identity_digest) is not None
