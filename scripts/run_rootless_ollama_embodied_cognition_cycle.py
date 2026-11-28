@@ -6321,10 +6321,39 @@ def _run_cross_cycle_owner_feedback_recall(*, owner: ResidentDevelopmentalCognit
             if isinstance(row, Mapping) else None)
         validation_error = (row.get("decision_validation_error_code")
             if isinstance(row, Mapping) else None)
-        response_matches = (isinstance(row, Mapping)
-            and row.get("response") == expected_response
-            and row.get("disposition") == expected_disposition
-            and evidence_ids == [])
+        observed_response = (row.get("response")
+            if isinstance(row, Mapping) else None)
+        def _response_class(value: Any) -> str:
+            if value is None:
+                return "MISSING"
+            if value == "QUALIFIED":
+                return "QUALIFIED"
+            if value == "UNQUALIFIED":
+                return "UNQUALIFIED"
+            if value == "HISTORY_UNAVAILABLE":
+                return "HISTORY_UNAVAILABLE"
+            return "OTHER_OR_NONCANONICAL"
+
+        expected_response_class = _response_class(expected_response)
+        observed_response_class = _response_class(observed_response)
+        if observed_response_class == "MISSING":
+            response_value_assessment = "response_missing"
+        elif observed_response_class == expected_response_class:
+            response_value_assessment = "expected_response_class"
+        elif {observed_response_class, expected_response_class} == {
+                "QUALIFIED", "UNQUALIFIED"}:
+            response_value_assessment = "opposite_qualification_polarity"
+        else:
+            response_value_assessment = "response_class_mismatch"
+        observed_disposition = (row.get("disposition")
+            if isinstance(row, Mapping) else None)
+        disposition_matches = observed_disposition == expected_disposition
+        disposition_assessment = ("expected_disposition"
+            if disposition_matches else "disposition_mismatch")
+        evidence_assessment = ("no_unexpected_evidence_ids"
+            if evidence_ids == [] else "unexpected_evidence_ids")
+        response_matches = (response_value_assessment == "expected_response_class"
+            and disposition_matches and evidence_ids == [])
         response_assessment = ("expected_response_and_disposition"
             if response_matches else "response_or_disposition_mismatch")
         if validation_status is None:
@@ -6368,6 +6397,11 @@ def _run_cross_cycle_owner_feedback_recall(*, owner: ResidentDevelopmentalCognit
             "citation_verified": citation_verified,
             "citation_assessment": citation_assessment,
             "response_assessment": response_assessment,
+            "expected_response_class": expected_response_class,
+            "observed_response_class": observed_response_class,
+            "response_value_assessment": response_value_assessment,
+            "disposition_assessment": disposition_assessment,
+            "evidence_assessment": evidence_assessment,
             "decision_validation_assessment": validation_assessment,
             "condition_criterion_assessment": criterion_assessment,
             "response_digest": row.get("response_digest")
