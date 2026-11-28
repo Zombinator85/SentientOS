@@ -6012,6 +6012,7 @@ def _owner_feedback_recall_protocol_payload() -> tuple[bytes, str]:
         protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol.json",
         protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol_v2.json",
         protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol_v3.json",
+        protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol_v4.json",
     )
     fallback: tuple[bytes, str] | None = None
     for protocol_path in candidates:
@@ -6048,8 +6049,9 @@ def _owner_feedback_recall_protocol_document() -> dict[str, Any]:
             or not protocol["intervention"]["question"].strip()
             or not isinstance(protocol.get("expected_outcomes"), Mapping)):
         raise RootlessExperimentalError("owner_feedback_recall_protocol_invalid")
-    if protocol.get("schema_version") == (
-            "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v3"):
+    if protocol.get("schema_version") in {
+            "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v3",
+            "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v4"}:
         fixture = protocol.get("current_context_fixture")
         if (not isinstance(fixture, Mapping)
                 or fixture.get("schema_version")
@@ -6078,6 +6080,20 @@ def _owner_feedback_recall_protocol_document() -> dict[str, Any]:
                     or outcome.get("evidence_ids") != []):
                 raise RootlessExperimentalError(
                     "owner_feedback_recall_v3_targets_invalid")
+        if protocol.get("schema_version") == (
+                "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v4"):
+            interpretation = protocol.get("response_interpretation")
+            expected_interpretation = {
+                "schema_version": "sentientos.owner_feedback_response_interpretation:v1",
+                "qualified": "selected_record_explicitly_qualified_or_feedback_decision_qualified_true",
+                "unqualified": "selected_record_explicitly_not_qualified_or_feedback_decision_qualified_false",
+                "history_unavailable": "record_absent_or_no_qualified_or_unqualified_determination",
+                "negative_is_unavailable": False,
+                "rejected_model_output_proves_qualification": False,
+            }
+            if interpretation != expected_interpretation:
+                raise RootlessExperimentalError(
+                    "owner_feedback_recall_v4_response_interpretation_invalid")
     expected_outcomes = protocol["expected_outcomes"]
     for condition_id in (
             "history_present", "history_withheld", "history_restored"):
