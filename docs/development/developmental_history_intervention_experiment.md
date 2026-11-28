@@ -1059,3 +1059,21 @@ verifies prompt construction and condition binding for this saved state; it
 does not establish model behavior, learning, transfer, or durable development.
 The next step is a small scored diagnostic with an independently validated
 withheld response and owner-feedback reference bound before inference.
+
+
+### Cross-cycle owner-feedback preregistration binding
+
+A fresh campaign must bind the exact owner-feedback recall protocol digest in
+its immutable campaign plan before inference. Campaign plan v16 carries this
+digest as part of the plan digest; the runner rejects a v16 launch if the
+runtime-supplied digest differs from either the plan or the current protocol.
+It also rejects a nonzero owner-feedback digest supplied for an older plan
+shape, where that digest would not be bound into the plan.
+
+The first cycle can generate an answer-free feedback record from its validated
+intervention. The next cycle can then bind that record and its writeback
+receipt from the completed prior-cycle result before model load. This closes
+the v24 gap, where the later feedback recall was not preregistered even though
+cycle 0 produced a feedback record. It does not establish that the next cycle
+actually retrieves or applies that feedback; those outcomes remain subject to
+the independent intervention checks.
