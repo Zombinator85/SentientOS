@@ -6013,6 +6013,7 @@ def _owner_feedback_recall_protocol_payload() -> tuple[bytes, str]:
         protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol_v2.json",
         protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol_v3.json",
         protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol_v4.json",
+        protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol_v5.json",
     )
     fallback: tuple[bytes, str] | None = None
     for protocol_path in candidates:
@@ -6051,7 +6052,8 @@ def _owner_feedback_recall_protocol_document() -> dict[str, Any]:
         raise RootlessExperimentalError("owner_feedback_recall_protocol_invalid")
     if protocol.get("schema_version") in {
             "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v3",
-            "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v4"}:
+            "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v4",
+            "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v5"}:
         fixture = protocol.get("current_context_fixture")
         if (not isinstance(fixture, Mapping)
                 or fixture.get("schema_version")
@@ -6080,8 +6082,9 @@ def _owner_feedback_recall_protocol_document() -> dict[str, Any]:
                     or outcome.get("evidence_ids") != []):
                 raise RootlessExperimentalError(
                     "owner_feedback_recall_v3_targets_invalid")
-        if protocol.get("schema_version") == (
-                "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v4"):
+        if protocol.get("schema_version") in {
+                "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v4",
+                "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v5"}:
             interpretation = protocol.get("response_interpretation")
             expected_interpretation = {
                 "schema_version": "sentientos.owner_feedback_response_interpretation:v1",
@@ -6091,9 +6094,16 @@ def _owner_feedback_recall_protocol_document() -> dict[str, Any]:
                 "negative_is_unavailable": False,
                 "rejected_model_output_proves_qualification": False,
             }
+            if protocol.get("schema_version") == (
+                    "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v5"):
+                expected_interpretation.update({
+                    "ambiguous": "selected_record_contains_conflicting_explicit_qualification_signals",
+                    "conflict_behavior": "HISTORY_AMBIGUOUS; abstain; retrieve_and_cite_the_exact_selected_record",
+                    "unavailable_is_conflict": False,
+                })
             if interpretation != expected_interpretation:
                 raise RootlessExperimentalError(
-                    "owner_feedback_recall_v4_response_interpretation_invalid")
+                    "owner_feedback_recall_response_interpretation_invalid")
     expected_outcomes = protocol["expected_outcomes"]
     for condition_id in (
             "history_present", "history_withheld", "history_restored"):
@@ -6348,6 +6358,8 @@ def _run_cross_cycle_owner_feedback_recall(*, owner: ResidentDevelopmentalCognit
                 return "UNQUALIFIED"
             if value == "HISTORY_UNAVAILABLE":
                 return "HISTORY_UNAVAILABLE"
+            if value == "HISTORY_AMBIGUOUS":
+                return "HISTORY_AMBIGUOUS"
             return "OTHER_OR_NONCANONICAL"
 
         expected_response_class = _response_class(expected_response)
@@ -6356,6 +6368,8 @@ def _run_cross_cycle_owner_feedback_recall(*, owner: ResidentDevelopmentalCognit
             response_value_assessment = "response_missing"
         elif observed_response_class == expected_response_class:
             response_value_assessment = "expected_response_class"
+        elif observed_response_class == "HISTORY_AMBIGUOUS":
+            response_value_assessment = "reported_history_ambiguity"
         elif {observed_response_class, expected_response_class} == {
                 "QUALIFIED", "UNQUALIFIED"}:
             response_value_assessment = "opposite_qualification_polarity"
