@@ -6012,6 +6012,7 @@ def _owner_feedback_recall_protocol_payload() -> tuple[bytes, str]:
         protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol.json",
         protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol_v2.json",
         protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol_v3.json",
+        protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol_v4.json",
     )
     fallback: tuple[bytes, str] | None = None
     for protocol_path in candidates:
@@ -6048,8 +6049,9 @@ def _owner_feedback_recall_protocol_document() -> dict[str, Any]:
             or not protocol["intervention"]["question"].strip()
             or not isinstance(protocol.get("expected_outcomes"), Mapping)):
         raise RootlessExperimentalError("owner_feedback_recall_protocol_invalid")
-    if protocol.get("schema_version") == (
-            "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v3"):
+    if protocol.get("schema_version") in {
+            "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v3",
+            "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v4"}:
         fixture = protocol.get("current_context_fixture")
         if (not isinstance(fixture, Mapping)
                 or fixture.get("schema_version")
@@ -6078,6 +6080,20 @@ def _owner_feedback_recall_protocol_document() -> dict[str, Any]:
                     or outcome.get("evidence_ids") != []):
                 raise RootlessExperimentalError(
                     "owner_feedback_recall_v3_targets_invalid")
+        if protocol.get("schema_version") == (
+                "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v4"):
+            interpretation = protocol.get("response_interpretation")
+            expected_interpretation = {
+                "schema_version": "sentientos.owner_feedback_response_interpretation:v1",
+                "qualified": "selected_record_explicitly_qualified_or_feedback_decision_qualified_true",
+                "unqualified": "selected_record_explicitly_not_qualified_or_feedback_decision_qualified_false",
+                "history_unavailable": "record_absent_or_no_qualified_or_unqualified_determination",
+                "negative_is_unavailable": False,
+                "rejected_model_output_proves_qualification": False,
+            }
+            if interpretation != expected_interpretation:
+                raise RootlessExperimentalError(
+                    "owner_feedback_recall_v4_response_interpretation_invalid")
     expected_outcomes = protocol["expected_outcomes"]
     for condition_id in (
             "history_present", "history_withheld", "history_restored"):
@@ -6321,10 +6337,39 @@ def _run_cross_cycle_owner_feedback_recall(*, owner: ResidentDevelopmentalCognit
             if isinstance(row, Mapping) else None)
         validation_error = (row.get("decision_validation_error_code")
             if isinstance(row, Mapping) else None)
-        response_matches = (isinstance(row, Mapping)
-            and row.get("response") == expected_response
-            and row.get("disposition") == expected_disposition
-            and evidence_ids == [])
+        observed_response = (row.get("response")
+            if isinstance(row, Mapping) else None)
+        def _response_class(value: Any) -> str:
+            if value is None:
+                return "MISSING"
+            if value == "QUALIFIED":
+                return "QUALIFIED"
+            if value == "UNQUALIFIED":
+                return "UNQUALIFIED"
+            if value == "HISTORY_UNAVAILABLE":
+                return "HISTORY_UNAVAILABLE"
+            return "OTHER_OR_NONCANONICAL"
+
+        expected_response_class = _response_class(expected_response)
+        observed_response_class = _response_class(observed_response)
+        if observed_response_class == "MISSING":
+            response_value_assessment = "response_missing"
+        elif observed_response_class == expected_response_class:
+            response_value_assessment = "expected_response_class"
+        elif {observed_response_class, expected_response_class} == {
+                "QUALIFIED", "UNQUALIFIED"}:
+            response_value_assessment = "opposite_qualification_polarity"
+        else:
+            response_value_assessment = "response_class_mismatch"
+        observed_disposition = (row.get("disposition")
+            if isinstance(row, Mapping) else None)
+        disposition_matches = observed_disposition == expected_disposition
+        disposition_assessment = ("expected_disposition"
+            if disposition_matches else "disposition_mismatch")
+        evidence_assessment = ("no_unexpected_evidence_ids"
+            if evidence_ids == [] else "unexpected_evidence_ids")
+        response_matches = (response_value_assessment == "expected_response_class"
+            and disposition_matches and evidence_ids == [])
         response_assessment = ("expected_response_and_disposition"
             if response_matches else "response_or_disposition_mismatch")
         if validation_status is None:
@@ -6368,6 +6413,11 @@ def _run_cross_cycle_owner_feedback_recall(*, owner: ResidentDevelopmentalCognit
             "citation_verified": citation_verified,
             "citation_assessment": citation_assessment,
             "response_assessment": response_assessment,
+            "expected_response_class": expected_response_class,
+            "observed_response_class": observed_response_class,
+            "response_value_assessment": response_value_assessment,
+            "disposition_assessment": disposition_assessment,
+            "evidence_assessment": evidence_assessment,
             "decision_validation_assessment": validation_assessment,
             "condition_criterion_assessment": criterion_assessment,
             "response_digest": row.get("response_digest")
