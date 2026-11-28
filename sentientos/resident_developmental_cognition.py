@@ -1925,6 +1925,45 @@ def _history_neutral_prompt_digest(prompt: str) -> str:
     })
 
 
+def _validate_developmental_history_prompt_delivery_binding(
+        observation: Mapping[str, Any], request: Mapping[str, Any],
+        upstream: Mapping[str, Any]) -> None:
+    delivery = upstream.get("developmental_history_prompt_delivery_binding")
+    selection = observation.get("developmental_history_selection")
+    selected_records = (selection.get("selected_records")
+        if isinstance(selection, Mapping) else None)
+    expected_ids = list(observation.get("retrieved_record_ids", ()))
+    expected_digests = list(observation.get("retrieved_record_digests", ()))
+    prompt_digest = observation.get("epistemic_prompt_digest")
+    digest_payload_value = (delivery.get("history_payload_digest")
+        if isinstance(delivery, Mapping) else None)
+    selected_pairs = ([{"record_id": record_id,
+        "record_digest": record_digest}
+        for record_id, record_digest in zip(expected_ids, expected_digests)]
+        if len(expected_ids) == len(expected_digests) else None)
+    if (not isinstance(delivery, Mapping)
+            or delivery.get("schema_version") !=
+                "sentientos.developmental_history_prompt_delivery_binding:v1"
+            or delivery.get("prompt_digest") != prompt_digest
+            or not isinstance(prompt_digest, str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}", prompt_digest) is None
+            or request.get("prompt_digest") != prompt_digest[7:]
+            or not isinstance(digest_payload_value, str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}", digest_payload_value) is None
+            or type(delivery.get("developmental_history_packet_count")) is not int
+            or delivery.get("developmental_history_packet_count") != len(expected_ids)
+            or delivery.get("delivered_packet_record_ids") != expected_ids
+            or delivery.get("delivered_packet_record_digests") != expected_digests
+            or delivery.get("selected_record_ids") != expected_ids
+            or delivery.get("selected_record_digests") != expected_digests
+            or selected_records != selected_pairs
+            or delivery.get("raw_prompt_or_history_retained") is not False
+            or delivery.get("authority") is not False
+            or delivery.get("learning_established") is not False):
+        raise ResidentDevelopmentalCognitionError(
+            "cognition_history_prompt_delivery_binding_mismatch")
+
+
 def _valid_optional_lower_sha256(value: Any) -> bool:
     return (value is None or (type(value) is str and len(value) == 64
         and all(character in "0123456789abcdef" for character in value)))
@@ -13852,45 +13891,8 @@ class ResidentDevelopmentalCognitionOwner:
                     raise ResidentDevelopmentalCognitionError(
                         "cognition_history_selection_invocation_binding_mismatch")
             if observation.get("schema_version") == COGNITION_OBSERVATION_SCHEMA_V16:
-                delivery = upstream.get(
-                    "developmental_history_prompt_delivery_binding")
-                selection = observation.get("developmental_history_selection")
-                selected_records = (selection.get("selected_records")
-                    if isinstance(selection, Mapping) else None)
-                expected_ids = list(observation.get("retrieved_record_ids", ()))
-                expected_digests = list(observation.get("retrieved_record_digests", ()))
-                prompt_digest = observation.get("epistemic_prompt_digest")
-                digest_payload_value = (delivery.get("history_payload_digest")
-                    if isinstance(delivery, Mapping) else None)
-                selected_pairs = ([{"record_id": record_id,
-                    "record_digest": record_digest}
-                    for record_id, record_digest in zip(expected_ids, expected_digests)]
-                    if len(expected_ids) == len(expected_digests) else None)
-                if (not isinstance(delivery, Mapping)
-                        or delivery.get("schema_version") !=
-                            "sentientos.developmental_history_prompt_delivery_binding:v1"
-                        or delivery.get("prompt_digest") != prompt_digest
-                        or not isinstance(prompt_digest, str)
-                        or re.fullmatch(r"sha256:[0-9a-f]{64}",
-                            prompt_digest) is None
-                        or request.get("prompt_digest") != prompt_digest[7:]
-                        or not isinstance(digest_payload_value, str)
-                        or re.fullmatch(r"sha256:[0-9a-f]{64}",
-                            digest_payload_value) is None
-                        or type(delivery.get("developmental_history_packet_count")) is not int
-                        or delivery.get("developmental_history_packet_count")
-                            != len(expected_ids)
-                        or delivery.get("delivered_packet_record_ids") != expected_ids
-                        or delivery.get("delivered_packet_record_digests")
-                            != expected_digests
-                        or delivery.get("selected_record_ids") != expected_ids
-                        or delivery.get("selected_record_digests") != expected_digests
-                        or selected_records != selected_pairs
-                        or delivery.get("raw_prompt_or_history_retained") is not False
-                        or delivery.get("authority") is not False
-                        or delivery.get("learning_established") is not False):
-                    raise ResidentDevelopmentalCognitionError(
-                        "cognition_history_prompt_delivery_binding_mismatch")
+                _validate_developmental_history_prompt_delivery_binding(
+                    observation, request, upstream)
             if (observation.get("schema_version") in {
                     COGNITION_OBSERVATION_SCHEMA_V10,
                     COGNITION_OBSERVATION_SCHEMA_V11,
