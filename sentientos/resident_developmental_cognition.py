@@ -348,6 +348,60 @@ def _companion_schema_with_epistemic_citations(
     return result
 
 
+def _companion_schema_with_citation_allowlists(
+        schema: Mapping[str, Any], *,
+        citation_allowlists: Mapping[str, Sequence[str] | set[str] | frozenset[str]]
+        ) -> dict[str, Any]:
+    """Restrict citation fields to identities delivered in this request.
+
+    The validator remains authoritative. These per-request schema enums make
+    the model's available citation choices match that same allowlist, while
+    preserving every legitimately supplied current, history, memory, self
+    model, or epistemic citation.
+    """
+    properties = schema.get("properties")
+    if not isinstance(properties, Mapping):
+        raise ValueError("companion_citation_schema_properties_invalid")
+    result = dict(schema)
+    result_properties = dict(properties)
+    for field, raw_allowed in citation_allowlists.items():
+        property_schema = properties.get(field)
+        if property_schema is None:
+            continue
+        if not isinstance(property_schema, Mapping):
+            raise ValueError("companion_citation_schema_property_invalid")
+        if isinstance(raw_allowed, (str, bytes)):
+            raise ValueError("companion_citation_allowlist_invalid")
+        try:
+            supplied = tuple(raw_allowed)
+        except TypeError:
+            raise ValueError("companion_citation_allowlist_invalid") from None
+        if (any(not isinstance(item, str) or not item for item in supplied)
+                or len(set(supplied)) != len(supplied)):
+            raise ValueError("companion_citation_allowlist_invalid")
+        allowed = tuple(sorted(supplied))
+        item_schema = property_schema.get("items")
+        if not isinstance(item_schema, Mapping):
+            raise ValueError("companion_citation_schema_items_invalid")
+        existing_max = property_schema.get("maxItems")
+        if existing_max is not None and type(existing_max) is not int:
+            raise ValueError("companion_citation_schema_maximum_invalid")
+        bounded_max = len(allowed)
+        if existing_max is not None:
+            bounded_max = min(existing_max, bounded_max)
+        restricted_property = dict(property_schema)
+        restricted_property["maxItems"] = bounded_max
+        restricted_items = dict(item_schema)
+        if allowed:
+            restricted_items["enum"] = list(allowed)
+        else:
+            restricted_items.pop("enum", None)
+        restricted_property["items"] = restricted_items
+        result_properties[field] = restricted_property
+    result["properties"] = result_properties
+    return result
+
+
 def _aware_event_time(value: Any) -> bool:
     if not isinstance(value, str) or not value:
         return False
@@ -18052,6 +18106,36 @@ class ResidentDevelopmentalCognitionOwner:
             if historical_examples_prompt_ablation_target == "negative_guidance":
                 upstream_evidence["historical_negative_guidance_ablation"] = (
                     ablation_evidence)
+        companion_intervention_schema = None
+        if companion_intervention:
+            companion_intervention_schema = (
+                _companion_schema_with_epistemic_citations(
+                    RESIDENT_COMPANION_HISTORY_INTERVENTION_OUTPUT_SCHEMA)
+                if delivered_epistemic_state_ids else
+                RESIDENT_COMPANION_HISTORY_INTERVENTION_OUTPUT_SCHEMA)
+            allowed_memory_ids = tuple(str(row["memory_id"]) for row in (
+                canonical_memory_context.get("records", ())
+                if canonical_memory_context is not None else ()))
+            citation_allowlists: dict[str, Sequence[str] | set[str] | frozenset[str]] = {
+                "evidence_ids": tuple(current.fact_ids),
+                # Keep this schema condition invariant. In the withheld arm,
+                # the parser still receives no retrieved history IDs and will
+                # reject any citation; fixed protocol IDs let the model be
+                # scored for guessing or recalling withheld records without
+                # changing matched controls.
+                "history_record_ids": tuple(protocol.record_ids),
+                "memory_record_ids": allowed_memory_ids,
+                "self_model_claim_ids": tuple(context.get(
+                    "self_model_citation_allowlist", ())),
+            }
+            if delivered_epistemic_state_ids:
+                citation_allowlists["epistemic_state_ids"] = (
+                    delivered_epistemic_state_ids)
+            companion_intervention_schema = (
+                _companion_schema_with_citation_allowlists(
+                    companion_intervention_schema,
+                    citation_allowlists=citation_allowlists))
+
         request = self.invoker.build_request(
             purpose=request_purpose, prompt=prompt, caller=PRINCIPAL,
             correlation_id=correlation,
@@ -18060,11 +18144,7 @@ class ResidentDevelopmentalCognitionOwner:
             budget=request_budget,
             structured_output_schema=(
                 objective_answer_schema if objective_plan is not None else
-                (_companion_schema_with_epistemic_citations(
-                    RESIDENT_COMPANION_HISTORY_INTERVENTION_OUTPUT_SCHEMA)
-                 if delivered_epistemic_state_ids else
-                    RESIDENT_COMPANION_HISTORY_INTERVENTION_OUTPUT_SCHEMA)
-                if companion_intervention else
+                companion_intervention_schema if companion_intervention else
                 (_companion_schema_with_epistemic_citations(
                     RESIDENT_COMPANION_HISTORICAL_INTERACTION_OUTPUT_SCHEMA)
                  if delivered_epistemic_state_ids else
