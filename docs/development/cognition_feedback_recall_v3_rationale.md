@@ -1,0 +1,7 @@
+# Cross-cycle owner feedback recall v3
+
+The v16 cross-cycle owner-feedback probe asked the companion to report whether a prior owner-authored decision had qualified. The runner also supplied a later pre-action world snapshot containing a current-world fact. That fact was answerable from the same prompt and competed with the history-only question, despite the protocol instruction not to use current facts. This made the probe less isolated than its stated measurement scope.
+
+Protocol v3 supplies one empty synthetic world-state snapshot to all three history conditions. The runner fails closed if that fixture contains any facts and records its snapshot ID and digest in the result. The history-present and history-restored conditions require the exact `UNQUALIFIED` response with the selected feedback record retrieved and cited. The withheld condition requires the standard `HISTORY_UNAVAILABLE` abstention with no record retrieved or cited.
+
+This change isolates a one-record qualification-status recall probe from unrelated current-world evidence. It does not establish that the model attended to the record, that learning occurred, that performance improved, that feedback caused a later decision, or that cognition persists across model replacement. The v16 raw observation is retained; v3 is a new protocol and requires its own external preregistration digest before inference. The prior campaign's v2 digest does not qualify or authorize a v3 run.

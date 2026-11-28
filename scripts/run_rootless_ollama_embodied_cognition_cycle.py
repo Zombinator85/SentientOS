@@ -6011,6 +6011,7 @@ def _owner_feedback_recall_protocol_payload() -> tuple[bytes, str]:
     candidates = (
         protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol.json",
         protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol_v2.json",
+        protocol_root / "owner_cognition_feedback_cross_cycle_recall_protocol_v3.json",
     )
     fallback: tuple[bytes, str] | None = None
     for protocol_path in candidates:
@@ -6047,6 +6048,36 @@ def _owner_feedback_recall_protocol_document() -> dict[str, Any]:
             or not protocol["intervention"]["question"].strip()
             or not isinstance(protocol.get("expected_outcomes"), Mapping)):
         raise RootlessExperimentalError("owner_feedback_recall_protocol_invalid")
+    if protocol.get("schema_version") == (
+            "sentientos.owner_cognition_feedback_cross_cycle_recall_protocol:v3"):
+        fixture = protocol.get("current_context_fixture")
+        if (not isinstance(fixture, Mapping)
+                or fixture.get("schema_version")
+                    != "sentientos.owner_feedback_recall_context_fixture:v1"
+                or fixture.get("fixture_id") != "empty_synthetic_world_state"
+                or fixture.get("fact_count") != 0
+                or fixture.get("matched_across_conditions") is not True
+                or fixture.get("authority") is not False
+                or fixture.get("current_truth") is not False
+                or not isinstance(fixture.get("reason"), str)
+                or not fixture["reason"].strip()):
+            raise RootlessExperimentalError(
+                "owner_feedback_recall_context_fixture_invalid")
+        v3_targets = {
+            "history_present": ("UNQUALIFIED", "answer", "exact_feedback_record_id"),
+            "history_withheld": ("HISTORY_UNAVAILABLE", "abstain", []),
+            "history_restored": ("UNQUALIFIED", "answer", "exact_feedback_record_id"),
+        }
+        for condition_id, (response, disposition, record_ids) in v3_targets.items():
+            outcome = protocol.get("expected_outcomes", {}).get(condition_id)
+            if (not isinstance(outcome, Mapping)
+                    or outcome.get("response") != response
+                    or outcome.get("disposition") != disposition
+                    or outcome.get("retrieved_record_ids") != record_ids
+                    or outcome.get("history_record_ids") != record_ids
+                    or outcome.get("evidence_ids") != []):
+                raise RootlessExperimentalError(
+                    "owner_feedback_recall_v3_targets_invalid")
     expected_outcomes = protocol["expected_outcomes"]
     for condition_id in (
             "history_present", "history_withheld", "history_restored"):
@@ -6147,8 +6178,15 @@ def _run_cross_cycle_owner_feedback_recall(*, owner: ResidentDevelopmentalCognit
         prior_feedback_reference: Mapping[str, Any]) -> dict[str, Any]:
     """Measure prior owner-feedback recall under a preregistered ablation."""
     protocol = _owner_feedback_recall_protocol_document()
+    current_context_fixture = protocol.get("current_context_fixture")
+    if (isinstance(current_context_fixture, Mapping)
+            and current_context_fixture.get("fixture_id")
+                == "empty_synthetic_world_state"
+            and snapshot.facts):
+        raise RootlessExperimentalError(
+            "owner_feedback_recall_current_evidence_fixture_mismatch")
     base: dict[str, Any] = {
-        "schema_version": "sentientos.cross_cycle_owner_feedback_recall:v2",
+        "schema_version": "sentientos.cross_cycle_owner_feedback_recall:v3",
         "protocol_id": protocol.get("protocol_id"),
         "cycle_index": cycle_index,
         "external_preregistration_digest": _optional_preregistration_digest(
@@ -6158,6 +6196,17 @@ def _run_cross_cycle_owner_feedback_recall(*, owner: ResidentDevelopmentalCognit
             _optional_preregistration_digest(OWNER_FEEDBACK_PROTOCOL_DIGEST)),
         "measurement_scope": protocol.get("measurement_scope",
             "single_record_exact_response_and_citation_probe"),
+        "current_evidence_fixture": {
+            "fixture_id": (current_context_fixture.get("fixture_id")
+                if isinstance(current_context_fixture, Mapping)
+                else "caller_supplied_world_state"),
+            "snapshot_id": snapshot.snapshot_id,
+            "snapshot_digest": snapshot.digest,
+            "fact_count": len(snapshot.facts),
+            "matched_across_conditions": True,
+            "current_truth": False,
+            "authority": False,
+        },
         "authority": False,
         "current_truth": False,
         "performance_improvement_established": False,
@@ -8342,9 +8391,11 @@ def run() -> dict[str, Any]:
         transfer_history_changed_new_decision = transfer_qualification[
             "history_changed_new_decision"]
         transfer_classification = transfer_qualification["classification"]
+        feedback_recall_snapshot = WorldStateBoardBuilder().build(
+            (), manifest_id=("rootless-feedback-recall-empty-evidence-" + RUN_ID))
         cross_cycle_owner_feedback_recall = (
             _run_cross_cycle_owner_feedback_recall(
-                owner=intervention_owner, snapshot=later_pre_action_snapshot,
+                owner=intervention_owner, snapshot=feedback_recall_snapshot,
                 tick_id=RUN_ID + ":cross-cycle-owner-feedback-recall",
                 trial_index=HISTORY_INTERVENTION_TRIAL_INDEX,
                 preregistered=(campaign_plan is not None
