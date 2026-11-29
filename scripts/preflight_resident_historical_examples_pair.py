@@ -345,10 +345,8 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                     or any(character not in "0123456789abcdef"
                         for character in task_commitment_key_file_sha256[7:]))):
         raise ValueError("historical_examples_task_commitment_key_binding_invalid")
-    if (ablation_target not in {"raw_examples", "negative_guidance"}
-            or (ablation_target == "negative_guidance"
-                and not prompt_preview_only)
-            or (prompt_preview_only and ablation_target != "negative_guidance")):
+    if (ablation_target not in {"raw_examples", "negative_guidance", "vector_check"}
+            or prompt_preview_only != (ablation_target != "raw_examples")):
         raise ValueError("historical_examples_preflight_ablation_mode_invalid")
     if arm_order_seed is None:
         arm_order_seed = secrets.token_hex(32)
@@ -494,7 +492,9 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             history_record_allowlist=(tuple(history_allowlist["record_ids"])
                 if history_allowlist is not None else None))
         if history_allowlist is not None:
-            ablation = preview.get("historical_examples_prompt_ablation")
+            ablation = preview.get({"raw_examples": "historical_examples_prompt_ablation",
+                "negative_guidance": "historical_negative_guidance_ablation",
+                "vector_check": "affine_vector_check_ablation"}[ablation_target])
             selected_ids = (ablation.get("selected_record_ids")
                 if isinstance(ablation, Mapping) else None)
             selected_digests = (ablation.get("selected_record_digests")
@@ -516,7 +516,8 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
     if not isinstance(descriptor, Mapping) or not isinstance(specification, Mapping):
         raise ValueError("historical_examples_task_description_invalid")
     if prompt_preview_only:
-        ablation = preview.get("historical_negative_guidance_ablation")
+        ablation = preview.get("affine_vector_check_ablation" if ablation_target == "vector_check"
+            else "historical_negative_guidance_ablation")
         if not isinstance(ablation, Mapping):
             raise ValueError("negative_guidance_preflight_ablation_missing")
         journal = HistoricalExamplesPairJournal(
@@ -537,6 +538,35 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         if set(answer_key) != set(preview.get("probe_binding_digests", ())):
             raise ValueError("negative_guidance_answer_key_binding_mismatch")
         identity_digest = "sha256:" + digest_payload(dict(identity))
+        if ablation_target == "vector_check":
+            if (identity_digest != preview["target_model_identity_digest"]
+                    or preview["changed_context_fields"] != ["instruction"]):
+                raise ValueError("vector_check_owner_binding_mismatch")
+            vector_arms = ("vector_check_present", "vector_check_omitted")
+            if arm_order[0] == "examples_omitted":
+                vector_arms = tuple(reversed(vector_arms))
+            # Keep the full protocols, which include the probe inputs, inside the owner.
+            # Verify the public digests by rebuilding from the journaled private task.
+            arm_bindings = {arm: {key: row[key] for key in ("execution_tick_id",
+                "protocol_digest", "objective_task_plan_digest")}
+                for arm, row in preview["owner_protocols"].items()}
+            return {
+                "schema_version": "sentientos.resident_vector_check_prompt_preview:v1",
+                "cycle_root_id": cycle_root.name, "source_receipt_digest": receipt["receipt_digest"],
+                "source_model_identity_digest": identity_digest, "task_generation_seed": seed,
+                "arm_order_seed": arm_order_seed, "arm_order": list(vector_arms),
+                "task_family_id": descriptor["task_family_id"], "task_digest": descriptor["task_digest"],
+                "transfer_probe_count": len(probes), "private_task_plan_digest": private_task_plan_digest,
+                "answer_key_digest": _digest(answer_key), "generation_config_digest": generation_config_digest,
+                "held_out_probe_overlap_audit": probe_overlap_audit, **commitment_evidence,
+                "pair_preview_digest": preview["pair_preview_digest"], "owner_protocol_bindings": arm_bindings,
+                "snapshot_digest": preview["snapshot_digest"], "probe_binding_digests": preview["probe_binding_digests"],
+                "preview_request_digests": preview["preview_request_digests"],
+                "invocation_prompt_digests": preview["invocation_prompt_digests"],
+                "affine_vector_check_ablation": dict(ablation),
+                "runtime_condition_created": False, "model_loaded": False, "model_invoked": False,
+                "inference_performed": False, "learning_established": False, "authority": False,
+            }
         protocol = prepare_negative_guidance_pair(preview=preview,
             target_model_identity_digest=identity_digest,
             task_digest=descriptor["task_digest"],
@@ -695,6 +725,7 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
         task_commitment_nonces: tuple[str, str] | None = None,
         task_commitment_key_file_sha256: str | None = None,
         history_prompt_identity_policy: str | None = None,
+        authority_map_observed_at: str | None = None,
         allow_recomputed_campaign_source_pin_mismatch: bool = False
         ) -> dict[str, Any]:
     """Rebuild and compare the saved preflight from its exact private task."""
@@ -710,6 +741,25 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
                 and transfer_probe_count != saved_transfer_probe_count):
         raise ValueError("historical_examples_preflight_probe_count_mismatch")
     transfer_probe_count = saved_transfer_probe_count
+    if isinstance(saved, Mapping) and saved.get("schema_version") == "sentientos.resident_vector_check_prompt_preview:v1":
+        journal = HistoricalExamplesPairJournal(store=DevelopmentalExperimentStore(journal_root))
+        task = journal.load_private_task_plan(task_digest=saved["task_digest"],
+            task_plan_digest=saved["private_task_plan_digest"])
+        rebuilt = build_preflight(cycle_root=cycle_root, seed=seed, journal_root=journal_root,
+            plan_path=plan_path, cycle_index=cycle_index, task_family_id=task_family_id,
+            transfer_probe_count=transfer_probe_count, model_identity_backend_seed=model_identity_backend_seed,
+            history_record_allowlist_file=history_record_allowlist_file, objective_task=task,
+            task_commitment_nonces=task_commitment_nonces, task_commitment_key_file_sha256=task_commitment_key_file_sha256,
+            allow_recomputed_campaign_source_pin_mismatch=allow_recomputed_campaign_source_pin_mismatch,
+            arm_order_seed=saved["arm_order_seed"], ablation_target="vector_check", prompt_preview_only=True,
+            history_prompt_identity_policy=history_prompt_identity_policy,
+            authority_map_observed_at=authority_map_observed_at)
+        if rebuilt != saved:
+            raise ValueError("vector_check_prompt_preview_reconstruction_mismatch")
+        return {"schema_version": "sentientos.vector_check_prompt_preview_verification:v1",
+            "preflight_report_digest": _digest(saved), "pair_preview_digest": saved["pair_preview_digest"],
+            "owner_prompt_pair_reconstructed": True, "held_out_probe_overlap_verified": True,
+            "model_invoked": False, "learning_established": False}
     if (isinstance(saved, Mapping) and saved.get("schema_version") in {
             "sentientos.resident_negative_guidance_prompt_preview:v1",
             "sentientos.resident_negative_guidance_prompt_preview:v2"}):
@@ -873,7 +923,7 @@ def main() -> int:
     parser.add_argument("--verify-report", type=Path)
     parser.add_argument("--verification-output", type=Path)
     parser.add_argument("--ablation-target",
-        choices=("raw_examples", "negative_guidance"),
+        choices=("raw_examples", "negative_guidance", "vector_check"),
         default="raw_examples")
     parser.add_argument("--prompt-preview-only", action="store_true")
     parser.add_argument("--shared-task-commitment-key-file", type=Path,
@@ -907,6 +957,7 @@ def main() -> int:
             task_commitment_nonces=task_commitment_nonces,
             task_commitment_key_file_sha256=task_commitment_key_file_sha256,
             history_prompt_identity_policy=args.history_prompt_identity_policy,
+            authority_map_observed_at=args.authority_map_observed_at,
             allow_recomputed_campaign_source_pin_mismatch=
                 args.allow_recomputed_identity_recipe)
         encoded = json.dumps(result, sort_keys=True, indent=2) + "\n"

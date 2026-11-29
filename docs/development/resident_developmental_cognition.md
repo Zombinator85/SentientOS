@@ -7700,3 +7700,26 @@ to the 24,537-character control. On the [successful checkpoint](../../artifacts/
 both 27,037-character prompts were identical. Both reports reproduced on CPU.
 The comparison measures prompt construction. A behavioral comparison still
 requires fresh governed inference and scored answers.
+
+The resident historical-examples preflight now accepts
+`--ablation-target vector_check --prompt-preview-only`. Both arms pass through
+the owner's request builder on a temporary copy of the checkpoint. After history
+selection and input-budget fitting, the control removes the instruction from the
+finished prompt. The owner compares the entire resulting prompt against the
+separately built control request and verifies both arms' records, snapshot,
+task, model identity, and inference budget.
+
+On the failed replication checkpoint, a fresh 12-probe task shared no input
+with any of the 64 stored records under the recursive history audit. Both
+requests contained three records, including the writeback for the failed
+transfer. That writeback was the sole source of a rejected affine guess.
+The treatment used 25,749 characters and the control used 25,421.
+The [frozen pair](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_owner_pair_v1.json)
+records the prompt and request digests, randomized arm order, generation
+configuration digest, and answer-key commitment. The full private task is in
+the `affine-vector-check-20261129/journal` under the rootless experiment
+directory. Running the preflight with `--verify-report`, that journal, the
+original cycle root, and seed 768250505
+[reconstructed both requests](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_owner_pair_verification_v1.json).
+The vector-check mode currently ends before invocation. Runtime execution,
+receipt verification, and scoring of this pair remain open.

@@ -8228,6 +8228,46 @@ def _historical_examples_prompt_ablation(prompt: str
     return variant_prompt, metadata
 
 
+def _affine_vector_check_prompt_ablation(prompt: str) -> tuple[str, dict[str, Any]]:
+    """Omit only the instruction while retaining its score-bound historical evidence."""
+    context = json.loads(prompt)
+    instruction = context["instruction"]
+    history = context["developmental_history"]
+    if (not isinstance(instruction, str) or instruction.count(REJECTED_AFFINE_GUESS_CHECK) != 1
+            or prompt.count(REJECTED_AFFINE_GUESS_CHECK) != 1):
+        raise ResidentDevelopmentalCognitionError("vector_check_instruction_not_unique")
+    rejections = []
+    strategy_count = 0
+    for packet in history:
+        for experience in packet.get("task_relevant_experience", ()):
+            strategy_count += int("candidate_integer_affine_strategy" in experience)
+            rejection = (experience.get("prior_incorrect_examples") or {}).get("rejected_affine_guess")
+            if isinstance(rejection, Mapping):
+                rejections.append({"record_id": packet["record_id"],
+                    "record_digest": packet["record_digest"], "rejected_affine_guess": rejection})
+    if not rejections:
+        raise ResidentDevelopmentalCognitionError("vector_check_rejected_history_absent")
+    control = prompt.replace(REJECTED_AFFINE_GUESS_CHECK, "", 1)
+    context["instruction"] = instruction.replace(REJECTED_AFFINE_GUESS_CHECK, "", 1)
+    if json.loads(control) != context:
+        raise ResidentDevelopmentalCognitionError("vector_check_control_changed_context")
+    ids = [packet["record_id"] for packet in history]
+    digests = [packet["record_digest"] for packet in history]
+    return control, {
+        "schema_version": "sentientos.affine_vector_check_prompt_ablation:v1",
+        "intervention": "remove_only_rejected_affine_guess_vector_check",
+        "changed_context_fields": ["instruction"],
+        "baseline_prompt_digest": _digest({"prompt": prompt}),
+        "ablated_prompt_digest": _digest({"prompt": control}),
+        "baseline_prompt_chars": len(prompt), "ablated_prompt_chars": len(control),
+        "selected_record_ids": ids, "selected_record_digests": digests,
+        "selected_record_set_digest": _digest({"record_ids": ids, "record_digests": digests}),
+        "rejected_guess_count": len(rejections), "rejected_guess_digest": _digest(rejections),
+        "rejected_guess_record_ids": list(dict.fromkeys(row["record_id"] for row in rejections)),
+        "retained_per_record_strategy_count": strategy_count,
+    }
+
+
 def _historical_negative_guidance_prompt_ablation(prompt: str
         ) -> tuple[str, dict[str, Any]]:
     """Remove only compact incorrect-example packets from a copied prompt."""
@@ -17965,6 +18005,10 @@ class ResidentDevelopmentalCognitionOwner:
                 prompt, ablation_evidence = (
                     _historical_negative_guidance_prompt_ablation(baseline_prompt))
                 context = json.loads(prompt)
+            elif (historical_examples_prompt_ablation_target == "vector_check"
+                    and objective_strategy_prompt_preview):
+                prompt, ablation_evidence = _affine_vector_check_prompt_ablation(baseline_prompt)
+                context = json.loads(prompt)
             else:
                 raise ResidentDevelopmentalCognitionError(
                     "historical_examples_prompt_ablation_target_invalid")
@@ -17977,7 +18021,7 @@ class ResidentDevelopmentalCognitionOwner:
                     "historical_examples_prompt_ablation_projection_binding_invalid")
             projection_semantic = {key: value for key, value in
                 family_projection.items() if key != "projection_digest"}
-            if historical_examples_prompt_ablation_target == "negative_guidance":
+            if historical_examples_prompt_ablation_target in {"negative_guidance", "vector_check"}:
                 objective_descriptor = objective_plan.get("task_descriptor", {})
                 task_specification = objective_plan.get("task", {})
                 task_probe_inputs = (task_specification.get("probe_inputs")
@@ -18016,7 +18060,8 @@ class ResidentDevelopmentalCognitionOwner:
                     task_family_prompt_projection.items()
                     if key != "projection_digest"}
                 projection_semantic[
-                    "historical_negative_guidance_ablation"] = ablation_evidence
+                    "historical_negative_guidance_ablation" if historical_examples_prompt_ablation_target
+                    == "negative_guidance" else "affine_vector_check_ablation"] = ablation_evidence
             else:
                 projection_semantic.update({
                     "schema_version": "sentientos.task_family_history_prompt_projection:v36",
@@ -18029,7 +18074,7 @@ class ResidentDevelopmentalCognitionOwner:
                 **projection_semantic,
                 "projection_digest": _digest(projection_semantic),
             }
-            if historical_examples_prompt_ablation_target == "negative_guidance":
+            if historical_examples_prompt_ablation_target in {"negative_guidance", "vector_check"}:
                 negative_guidance = _task_family_negative_example_prompt_guidance(
                     upstream_evidence["task_family_history_prompt_projection"])
                 if negative_guidance is None:
@@ -20793,12 +20838,7 @@ class ResidentDevelopmentalCognitionOwner:
             ablation_target: str = "raw_examples",
             history_record_allowlist: tuple[str, ...] | None = None
             ) -> dict[str, Any]:
-        """Build an owner-bound prompt pair with one history evidence field removed.
-
-        This path stops before invocation. Both arms use the same task-family
-        candidate strategy and selected source records; the omitted arm changes
-        only the selected evidence field inside developmental history.
-        """
+        """Build both owner requests and verify the selected history or instruction ablation."""
         if (not self.config.enabled or not self.config.comparison_enabled
                 or not isinstance(tick_id, str) or not tick_id
                 or len(tick_id) > 180
@@ -20827,13 +20867,20 @@ class ResidentDevelopmentalCognitionOwner:
                             for record_id in history_record_allowlist)
                         or len(set(history_record_allowlist)) !=
                             len(history_record_allowlist)))
-                or ablation_target not in {"raw_examples", "negative_guidance"}):
+                or ablation_target not in {"raw_examples", "negative_guidance", "vector_check"}):
             raise ResidentDevelopmentalCognitionError(
                 "objective_historical_examples_prompt_preview_task_invalid")
 
-        included_arm, omitted_arm = (("examples_included", "examples_omitted")
-            if ablation_target == "raw_examples" else
-            ("negative_guidance_present", "negative_guidance_omitted"))
+        included_arm, omitted_arm, ablation_builder, evidence_key, preview_schema = {
+            "raw_examples": ("examples_included", "examples_omitted", _historical_examples_prompt_ablation,
+                "historical_examples_prompt_ablation", "sentientos.objective_historical_examples_prompt_pair_preview:v1"),
+            "negative_guidance": ("negative_guidance_present", "negative_guidance_omitted",
+                _historical_negative_guidance_prompt_ablation, "historical_negative_guidance_ablation",
+                "sentientos.objective_negative_guidance_prompt_pair_preview:v1"),
+            "vector_check": ("vector_check_present", "vector_check_omitted",
+                _affine_vector_check_prompt_ablation, "affine_vector_check_ablation",
+                "sentientos.objective_affine_vector_check_pair_preview:v1"),
+        }[ablation_target]
         previews: dict[str, dict[str, Any]] = {}
         for arm, omit_evidence in ((included_arm, False), (omitted_arm, True)):
             arm_tick_id = f"{tick_id}:{ablation_target}-preview:{arm}"
@@ -20856,9 +20903,6 @@ class ResidentDevelopmentalCognitionOwner:
         included = previews[included_arm]
         omitted = previews[omitted_arm]
         try:
-            ablation_builder = (_historical_examples_prompt_ablation
-                if ablation_target == "raw_examples" else
-                _historical_negative_guidance_prompt_ablation)
             expected_ablated_prompt, ablation = ablation_builder(included["prompt"])
             included_context = json.loads(included["prompt"])
             omitted_context = json.loads(omitted["prompt"])
@@ -20955,11 +20999,15 @@ class ResidentDevelopmentalCognitionOwner:
                 return value
             raise ResidentDevelopmentalCognitionError(
                 "objective_historical_examples_prompt_preview_request_digest_invalid")
+        omitted_evidence = {}
+        if ablation_target == "raw_examples":
+            omitted_evidence = {"withheld_example_count": ablation["withheld_example_count"],
+                "withheld_examples_digest": ablation["withheld_examples_digest"]}
+        elif ablation_target == "negative_guidance":
+            omitted_evidence = {"removed_negative_example_count": ablation["removed_example_count"],
+                "removed_negative_evidence_digest": ablation["removed_evidence_digest"]}
         semantic = {
-            "schema_version": (
-                "sentientos.objective_historical_examples_prompt_pair_preview:v1"
-                if ablation_target == "raw_examples" else
-                "sentientos.objective_negative_guidance_prompt_pair_preview:v1"),
+            "schema_version": preview_schema,
             "condition_id": "history_present",
             "intervention": ablation["intervention"],
             "changed_context_fields": ablation["changed_context_fields"],
@@ -20980,18 +21028,10 @@ class ResidentDevelopmentalCognitionOwner:
                 for index, probe_input in enumerate(descriptor["probe_inputs"])],
             "baseline_prompt_digest": ablation["baseline_prompt_digest"],
             "ablated_prompt_digest": ablation["ablated_prompt_digest"],
-            ("historical_examples_prompt_ablation" if ablation_target ==
-                "raw_examples" else "historical_negative_guidance_ablation"):
-                    dict(ablation),
+            evidence_key: dict(ablation),
             "baseline_prompt_chars": ablation["baseline_prompt_chars"],
             "ablated_prompt_chars": ablation["ablated_prompt_chars"],
-            **({"withheld_example_count": ablation["withheld_example_count"],
-                "withheld_examples_digest": ablation["withheld_examples_digest"]}
-                if ablation_target == "raw_examples" else {
-                    "removed_negative_example_count": ablation[
-                        "removed_example_count"],
-                    "removed_negative_evidence_digest": ablation[
-                        "removed_evidence_digest"]}),
+            **omitted_evidence,
             "retained_per_record_strategy_count": (
                 ablation["retained_per_record_strategy_count"]),
             "per_record_strategies_unchanged": True,
@@ -21511,7 +21551,9 @@ class ResidentDevelopmentalCognitionOwner:
                 or type(objective_strategy_prompt_preview) is not bool
                 or type(omit_historical_examples_prompt) is not bool
                 or historical_examples_prompt_ablation_target not in {
-                    "raw_examples", "negative_guidance"}
+                    "raw_examples", "negative_guidance", "vector_check"}
+                or (historical_examples_prompt_ablation_target == "vector_check"
+                    and not objective_strategy_prompt_preview)
                 or type(historical_examples_intervention_authorized) is not bool
                 or (objective_strategy_prompt_preview
                     and (not objective_only or objective_task is None
