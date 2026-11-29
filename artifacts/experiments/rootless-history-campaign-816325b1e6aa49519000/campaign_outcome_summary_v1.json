@@ -1,0 +1,101 @@
+{
+  "all_planned_cycles_completed": true,
+  "append_only_history_chain_verified": true,
+  "audit_digest": "7017058b9bccc0ef63fed47392caedb2d10e5c807a6860ba5b70f1a9c28ab797",
+  "authority": false,
+  "campaign_id": "rootless-history-campaign-816325b1e6aa49519000",
+  "causal_claim_made": false,
+  "cognition_recovery_state_chain_verified": true,
+  "cycle_results": [
+    {
+      "acquisition": {
+        "probe_count": 3,
+        "score_status": "incorrect"
+      },
+      "cycle_id": "rootless-cognition-cycle-3d9d6153cbed4be9896a",
+      "result_sha256": "sha256:2ce0103fce81951b8a18cf74de6fde9411a919c274d1ef7d5cd98214f20a327e",
+      "source_revision": "3a978ddca05abfcd21dac2ca4f270658e429da72",
+      "task_generation_seed": 2026120101,
+      "transfer": {
+        "correct_counts": null,
+        "history_answerability_comparison": {
+          "authority": false,
+          "history_answerability_difference_observed": null,
+          "history_associated_answerability_cost_count": null,
+          "history_associated_answerability_gain_count": null,
+          "history_present_minus_withheld_answerability_delta": null,
+          "history_restored_answerability_difference_count": null,
+          "history_restored_answerability_match_count": null,
+          "learning_established": false,
+          "probe_comparison_count": null,
+          "restoration_comparison_count": null,
+          "schema_version": "sentientos.objective_history_answerability_comparison:v1",
+          "status": "not_run"
+        },
+        "history_correct_probe_delta": null,
+        "status": "skipped_history_withheld_baseline_competence_not_demonstrated"
+      }
+    },
+    {
+      "acquisition": {
+        "probe_count": 3,
+        "score_status": "correct"
+      },
+      "cycle_id": "rootless-cognition-cycle-5263f2617adc4815bb56",
+      "result_sha256": "sha256:6851858eb2003af439aac4128037efe5760233cd6be30f1c6f3724dce704654a",
+      "source_revision": "5f887bd7fd073719aa57b7a262405f8c2a4b1af2",
+      "task_generation_seed": 2026120104,
+      "transfer": {
+        "correct_counts": [
+          0,
+          0,
+          0
+        ],
+        "history_answerability_comparison": {
+          "authority": false,
+          "history_answerability_difference_observed": true,
+          "history_associated_answerability_cost_count": 0,
+          "history_associated_answerability_gain_count": 2,
+          "history_present_minus_withheld_answerability_delta": 2,
+          "history_restored_answerability_difference_count": 0,
+          "history_restored_answerability_match_count": 3,
+          "learning_established": false,
+          "probe_comparison_count": 3,
+          "restoration_comparison_count": 3,
+          "schema_version": "sentientos.objective_history_answerability_comparison:v1",
+          "status": "scored"
+        },
+        "history_correct_probe_delta": 0,
+        "probe_transitions": [
+          {
+            "history_present_vs_withheld_answerability": "no_answerability_change",
+            "probe_index": 0,
+            "probe_input": 579,
+            "restoration_answerability_vs_present": "matches_history_present"
+          },
+          {
+            "history_present_vs_withheld_answerability": "history_associated_answerability_gain",
+            "probe_index": 1,
+            "probe_input": 929,
+            "restoration_answerability_vs_present": "matches_history_present"
+          },
+          {
+            "history_present_vs_withheld_answerability": "history_associated_answerability_gain",
+            "probe_index": 2,
+            "probe_input": 943,
+            "restoration_answerability_vs_present": "matches_history_present"
+          }
+        ],
+        "status": "completed_scored_intervention"
+      }
+    }
+  ],
+  "learning_established": false,
+  "performance_improvement_established": false,
+  "plan_digest": "3d7095af9707acbd2ae20f49aa861dcace3ed585b1af1ba37e746106f4014038",
+  "private_cycle_results_root": "/home/zombinator/.local/state/sentientos-cognition-followup-20261122-wsl/sentientos-data/rootless-experimental/developmental-cognition-cycles",
+  "raw_prompts_or_answer_values_included": false,
+  "runtime_admission_chain_verified": true,
+  "schema_version": "sentientos.rootless_history_campaign_outcome_summary:v2",
+  "seed_boundary_chain_verified": true
+}
