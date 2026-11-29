@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -48,7 +49,10 @@ def read_json(path: Path) -> dict[str, Any]:
 
 def preflight(cycle_root: Path, record_id: str, receipt_id: str,
         tick_id: str) -> dict[str, Any]:
-    if cycle_root.is_symlink() or not cycle_root.is_dir() or not tick_id or len(tick_id) > 190:
+    if (cycle_root.is_symlink() or not cycle_root.is_dir()
+            or re.fullmatch(r"devrec-[a-z0-9-]{8,64}", record_id) is None
+            or re.fullmatch(r"devreceipt-[a-z0-9-]{8,64}", receipt_id) is None
+            or not tick_id or len(tick_id) > 190):
         raise ValueError("preflight_identity_invalid")
     resident = cycle_root / "resident-cognition"
     record = read_json(resident / "history" / "records" / f"{record_id}.json")
@@ -63,7 +67,9 @@ def preflight(cycle_root: Path, record_id: str, receipt_id: str,
     source = feedback.get("source_observation") if isinstance(feedback, Mapping) else None
     if (not isinstance(feedback, Mapping) or feedback.get("decision_qualified") is not False
             or feedback.get("authority") is not False or feedback.get("current_truth") is not False
-            or not isinstance(source, Mapping)):
+            or not isinstance(source, Mapping)
+            or re.fullmatch(r"lmrec-[a-z0-9-]{8,64}",
+                str(source.get("inference_receipt_id", ""))) is None):
         raise ValueError("feedback_record_semantics_invalid")
     custody = cycle_root / "inference-custody"
     model_receipt = read_json(custody / "receipts" / f"{source['inference_receipt_id']}.json")
