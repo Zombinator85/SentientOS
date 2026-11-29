@@ -2188,6 +2188,103 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
         "authority": False}
 
 
+def verify_durable_learning_gate_inventory_runtime_binding(
+        inventory: Mapping[str, Any], *,
+        protocol: Mapping[str, Any]) -> dict[str, Any]:
+    """Verify v7 inventory identity, runtime-binding commitment, and limits."""
+    verified_protocol = verify_durable_learning_protocol(protocol)
+    if (not isinstance(inventory, Mapping)
+            or inventory.get("schema_version") !=
+                "sentientos.durable_learning_persisted_gate_evidence:v7"
+            or inventory.get("protocol_id") != verified_protocol["protocol_id"]
+            or inventory.get("protocol_digest") !=
+                verified_protocol["protocol_digest"]
+            or inventory.get("evidence_assessment") !=
+                "validated_protocol_artifact_inventory"
+            or inventory.get("retention_contrast_eligible") is not False
+            or verified_protocol["retention_contrast_eligible"] is not False
+            or inventory.get("promotion_performed") is not False
+            or inventory.get("authority") is not False):
+        raise ValueError("durable_learning_gate_inventory_identity_or_claim_invalid")
+    evidence = inventory.get("artifacts")
+    boundary = (evidence.get("boundary_acceptances")
+        if isinstance(evidence, Mapping) else None)
+    if (not isinstance(boundary, Mapping)
+            or set(boundary) != {"status", "artifacts", "runtime_binding_status",
+                "runtime_binding_expectations"}
+            or boundary.get("status") not in {
+                "present_and_source_verified", "missing"}
+            or not isinstance(boundary.get("artifacts"), list)):
+        raise ValueError("durable_learning_gate_inventory_boundary_invalid")
+    expectations = boundary["runtime_binding_expectations"]
+    if (not isinstance(expectations, Mapping)
+            or set(expectations) != {"host_build", "worker_executable_digests",
+                "expectation_digest"}):
+        raise ValueError("durable_learning_gate_inventory_expectations_invalid")
+    host_build = expectations["host_build"]
+    worker_digests = expectations["worker_executable_digests"]
+    expectation_digest = expectations["expectation_digest"]
+    status = boundary["runtime_binding_status"]
+    artifacts = boundary["artifacts"]
+    if host_build is None:
+        if (worker_digests is not None or expectation_digest is not None
+                or status != "not_requested"):
+            raise ValueError(
+                "durable_learning_gate_inventory_expectations_status_mismatch")
+        runtime_binding_requested = False
+    else:
+        if (not isinstance(host_build, str) or not 1 <= len(host_build) <= 64
+                or not isinstance(worker_digests, Mapping)
+                or set(worker_digests) != set(_CONDITIONS)
+                or any(not isinstance(value, str)
+                    or _HEX_DIGEST.fullmatch(value) is None
+                    for value in worker_digests.values())
+                or not isinstance(expectation_digest, str)
+                or _HEX_DIGEST.fullmatch(expectation_digest) is None
+                or expectation_digest != digest_payload({
+                    "host_build": host_build,
+                    "worker_executable_digests": dict(worker_digests)})
+                or status not in {"no_boundary_acceptance",
+                    "verified_for_expected_host_and_workers"}):
+            raise ValueError(
+                "durable_learning_gate_inventory_expectations_invalid")
+        runtime_binding_requested = True
+    if (boundary["status"] != ("present_and_source_verified" if artifacts
+            else "missing")
+            or (status == "no_boundary_acceptance" and artifacts)
+            or (status == "verified_for_expected_host_and_workers"
+                and not artifacts)):
+        raise ValueError("durable_learning_gate_inventory_boundary_status_mismatch")
+    for artifact in artifacts:
+        if (not isinstance(artifact, Mapping)
+                or set(artifact) != {"status", "artifact_id", "artifact_digest",
+                    "disposition", "worker_mutation_eligible",
+                    "process_isolation_verified", "filesystem_isolation_verified",
+                    "retention_contrast_eligible", "runtime_binding_verified"}
+                or artifact.get("status") != "present_and_source_verified"
+                or not isinstance(artifact.get("artifact_id"), str)
+                or re.fullmatch(
+                    r"devexp-durable-learning-boundary-acceptance-[0-9a-f]{24}",
+                    artifact["artifact_id"]) is None
+                or not isinstance(artifact.get("artifact_digest"), str)
+                or _HEX_DIGEST.fullmatch(artifact["artifact_digest"]) is None
+                or artifact.get("disposition") not in {
+                    "accepted_complete_boundary", "rejected",
+                    "insufficient_evidence"}
+                or any(artifact.get(claim) is not False for claim in (
+                    "worker_mutation_eligible", "process_isolation_verified",
+                    "filesystem_isolation_verified",
+                    "retention_contrast_eligible"))
+                or artifact.get("runtime_binding_verified") is not
+                    runtime_binding_requested):
+            raise ValueError("durable_learning_gate_inventory_boundary_artifact_invalid")
+    if (status == "verified_for_expected_host_and_workers"
+            and any(artifact["runtime_binding_verified"] is not True
+                for artifact in artifacts)):
+        raise ValueError("durable_learning_gate_inventory_runtime_binding_invalid")
+    return dict(inventory)
+
+
 class DurableDevelopmentalLearningProtocolStore:
     """Persist and reload preregistrations through the governed experiment store."""
 
@@ -6201,7 +6298,7 @@ class DurableDevelopmentalLearningProtocolStore:
             execution_progress = {
                 "status": "not_applicable_to_protocol_version"}
         evidence["execution_progress"] = execution_progress
-        return {"schema_version":
+        inventory = {"schema_version":
                 "sentientos.durable_learning_persisted_gate_evidence:v7",
             "protocol_id": protocol["protocol_id"],
             "protocol_digest": protocol["protocol_digest"],
@@ -6211,6 +6308,8 @@ class DurableDevelopmentalLearningProtocolStore:
                 "retention_contrast_eligible"],
             "promotion_performed": False,
             "authority": False}
+        return verify_durable_learning_gate_inventory_runtime_binding(
+            inventory, protocol=protocol)
 
     def retention_evidence_inventory_by_id(self, *, protocol_id: str,
             expected_worker_digests: Mapping[str, str] | None = None,

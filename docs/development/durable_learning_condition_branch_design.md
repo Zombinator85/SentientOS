@@ -1733,4 +1733,7 @@ mutation, isolation, retention, learning, and authority claim fixed false.
 Historical v4-v6 schemas remain unchanged. The collection reports reviewed
 artifacts and eligibility posture only. Production callers can use
 `retention_evidence_inventory_by_id(...)` on their configured store; it reloads
-and verifies the persisted protocol before collecting evidence.
+and verifies the persisted protocol before collecting evidence. Before the
+report is returned, `verify_durable_learning_gate_inventory_runtime_binding(...)`
+recomputes the expectation commitment and checks its status, artifact bindings,
+and fixed non-promotion claims.
