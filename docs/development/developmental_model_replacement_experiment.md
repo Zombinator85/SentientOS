@@ -329,3 +329,18 @@ SHA-256 is `b0321cfa7588d5d8c761f5c4d9d8943ac7a4cb5e088fca4c2ec4d9b70ee0e886`.
 It uses synthetic data, a temporary artifact store, and no model or GPU. As with
 the original exercise, this verifies artifact reload integrity only; it is not
 evidence of learning or semantic continuity.
+
+### Restart-time source reconstruction utility
+
+The v3 manifest omits raw current-projection and history rows, so its own
+reload verifies the sealed bindings but cannot reconstruct the context. The
+new CPU-only `tools/reconstruct_model_replacement_context.py` accepts canonical
+projection/history payloads and the instruction retrieved from their source
+stores, rebuilds the context, and requires its full identity manifest to match
+the persisted v3 manifest. Its mode-0600 report stores only identifiers and
+digests. It explicitly records `source_authority_verified: false`: matching
+the manifest does not itself authenticate where supplied rows came from.
+This utility has been added but has not yet been exercised against a persisted
+context with independently reloaded source rows. It performs no inference and
+does not establish learning or model continuity.
+
