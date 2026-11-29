@@ -10623,19 +10623,22 @@ def _durable_learning_answer_example_overlaps_strategy(
 def _durable_learning_preregistered_answer_examples(
         protocol: Mapping[str, Any]) -> list[str]:
     """Build regexes for exact answer fields from frozen acquisition plans."""
+    from .developmental_model_replacement_experiment import (
+        _objective_expected_answers)
+
     patterns: list[str] = []
     for row in protocol.get("acquisition_tasks", ()):
         task = row.get("task") if isinstance(row, Mapping) else None
         if not isinstance(task, Mapping):
             raise ValueError("durable_learning_answer_example_task_invalid")
-        multiplier, offset = task.get("multiplier"), task.get("offset")
-        suite = task.get("probe_inputs") is not None
-        probe_inputs = task.get("probe_inputs") if suite else [task.get("probe_input")]
-        if (type(multiplier) is not int or type(offset) is not int
-                or not isinstance(probe_inputs, list) or not probe_inputs
-                or any(type(value) is not int for value in probe_inputs)):
+        schema = task.get("schema_version")
+        suite = schema != "sentientos.affine_prediction_task:v1"
+        try:
+            answers = _objective_expected_answers(task)
+        except (TypeError, ValueError):
             raise ValueError("durable_learning_answer_example_task_invalid")
-        answers = [multiplier * value + offset for value in probe_inputs]
+        if not answers:
+            raise ValueError("durable_learning_answer_example_task_invalid")
         integer_patterns = [r"(?<![-\d])" + re.escape(str(value))
             + r"(?![\d.])" for value in answers]
         if suite:

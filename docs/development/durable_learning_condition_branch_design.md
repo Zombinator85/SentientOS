@@ -49,6 +49,11 @@ merely echoing the policy fields. Adding a genuinely
 different mechanism still requires its own task schema, private oracle,
 scorer, restored-plan path, answer-exclusion handling, and independent
 verification before v14 can preregister that contrast.
+Within the existing affine mechanism, private expected answers now come from
+one schema-checked oracle helper shared by scoring, per-probe outcome
+evaluation, and strategy answer-example exclusion. This prevents those three
+evidence paths from drifting to different answer rules; the helper's output
+remains evaluator-private.
 The assessment persistence check and delayed-attempt journal now share a
 custody-root lock on Windows and POSIX. This serializes the check-and-publish
 boundary across runner processes, preventing a delayed invocation attempt from

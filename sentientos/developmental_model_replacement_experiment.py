@@ -2454,6 +2454,36 @@ def _legacy_objective_plan(task: ObjectivePredictionTask,
     return {**semantic, "plan_digest": _digest(semantic)}
 
 
+def _objective_expected_answers(task: Mapping[str, Any]) -> list[int]:
+    """Return private oracle answers for a supported objective task schema.
+
+    Keep the oracle calculation in one place so scoring, probe evaluation,
+    and answer-example exclusion cannot silently implement different rules.
+    The returned values are private evaluator material and must not be added
+    to a public task descriptor or protocol projection.
+    """
+    schema = task.get("schema_version")
+    suite_schemas = {"sentientos.affine_prediction_task_suite:v2",
+        FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4,
+        FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
+    if schema not in suite_schemas | {"sentientos.affine_prediction_task:v1"}:
+        raise DevelopmentalModelReplacementError(
+            "objective_task_oracle_schema_unsupported")
+    multiplier, offset = task.get("multiplier"), task.get("offset")
+    probes = task.get("probe_inputs") if schema in suite_schemas else [
+        task.get("probe_input")]
+    if (type(multiplier) is not int or abs(multiplier) > 1_000_000
+            or type(offset) is not int or abs(offset) > 1_000_000
+            or not isinstance(probes, list)
+            or not 1 <= len(probes) <= 16
+            or any(type(value) is not int or abs(value) > 1_000_000
+                for value in probes)
+            or len(set(probes)) != len(probes)):
+        raise DevelopmentalModelReplacementError(
+            "objective_task_oracle_parameters_invalid")
+    return [multiplier * probe + offset for probe in probes]
+
+
 def _objective_score(plan: Mapping[str, Any], output: object, output_digest: object,
                      *, output_truncated: bool = False) -> dict[str, Any]:
     task = plan["task"]
@@ -2470,9 +2500,9 @@ def _objective_score(plan: Mapping[str, Any], output: object, output_digest: obj
                 or any(type(value) is not int or abs(value) > 1_000_000 for value in probes)
                 or len(set(probes)) != len(probes)):
             raise DevelopmentalModelReplacementError("objective_task_plan_invalid")
-        expected = [task["multiplier"] * probe + task["offset"] for probe in probes]
+        expected = _objective_expected_answers(task)
     else:
-        expected = task["multiplier"] * task["probe_input"] + task["offset"]
+        expected = _objective_expected_answers(task)[0]
     status, answer, correct = "output_unavailable", None, None
     correct_count: int | None = None
     confidence: list[Any] | None = None
@@ -2898,9 +2928,7 @@ def _objective_evaluation(plan: Mapping[str, Any],
         if isinstance(item, Mapping) else None for item in observations]
     if len(scores) != len(CONDITION_ORDER):
         return evaluation
-    multiplier, offset = task.get("multiplier"), task.get("offset")
-    if type(multiplier) is not int or type(offset) is not int:
-        return evaluation
+    expected_answers = _objective_expected_answers(task)
     conditions = list(CONDITION_ORDER)
     per_probe: list[dict[str, Any]] = []
     comparison_names = {
@@ -2943,7 +2971,7 @@ def _objective_evaluation(plan: Mapping[str, Any],
                     FAMILY_TASK_SCHEMA_V6}:
                 outcomes[condition] = "abstained"
             elif type(actual) is int:
-                outcomes[condition] = ("correct" if actual == multiplier * probe + offset
+                outcomes[condition] = ("correct" if actual == expected_answers[index]
                     else "incorrect")
             else:
                 outcomes[condition] = None
