@@ -7623,3 +7623,16 @@ After that appended history transition, the cycle-1 [owner preflight](../../arti
 The cycle-1 [owner preflight](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/owner_preflight_cycle_1_v1.json) was reconstructed after cycle 0 appended history and passed independent verification. Both cycles completed with stable source provenance and governed model unload. Cycle 0 acquisition scored 2/4 present, 4/4 withheld, and 2/4 restored. Although the withheld baseline passed its 3/4 threshold, the present-history acquisition arm retained too few accurate examples, so transfer was correctly skipped. Cycle 1 scored 3/4, 4/4, and 3/4, satisfying both gates; all three transfer conditions then scored 0/12. Present and restored answered all probes incorrectly; withheld answered one incorrectly and abstained on eleven. This replication did not reproduce the earlier positive transfer contrast.
 
 The [campaign audit](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/campaign_audit_v1.json), [sanitized outcome summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/campaign_outcome_summary_v1.json), and [answer-free calibration summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/calibration_summary_v1.json) all passed `--verify-existing`. The audit verifies both completed cycles and the append-only history, seed, runtime-admission, and cognition-recovery chains. The action-consequence transfer-precondition snapshot chain was not verified, and independent preregistration timing remains unattested. Calibration shows 100% mean confidence on answered transfer probes in all conditions, with Brier error 1.0; present/restored each had twelve high-confidence wrong answers, while withheld had one high-confidence error and eleven abstentions. These task-specific results show severe overconfidence in this failed transfer draw; they do not establish general calibration, a causal history effect, durable learning, or authority. Audit digest: `94c57542afb619c91a7b27bfb87a3b9334afc65be1882160db4e0445fdcf9f49`. Calibration digest: `7964a42f182dac5af331931bb4db18cdfb3d52be24c9e277913b14afa3cc294c`.
+
+### Fail-closed observer custody alignment (2026-11-29)
+
+The failed v19 replication exposed a neighboring evidence-path inconsistency during source review.
+The offline history auditor classified authenticated observer ingress v1 as
+`observer_key_custody_provenance_unverified`, because envelope authentication alone does not prove
+independent custody of the observer's shared key. The live history-transfer eligibility function
+verified the attribution packet but did not apply that custody classification, allowing such a
+matching record to enter `evidence_fact_ids`. The runtime gate now emits the same provenance failure
+and keeps the record ineligible. Synthetic v2 receipts remain rejected as same-process fixtures. No
+supported receipt schema yet carries independently verifiable observer-key custody evidence, so this
+is a deliberate fail-closed state pending that design. Existing campaign artifacts are historical
+and unchanged; a future campaign must pin the updated source and pass fresh preflight.

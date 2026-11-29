@@ -3627,6 +3627,15 @@ def _history_transfer_probe_readiness(record: Mapping[str, Any]) -> dict[str, An
                             == "same_process_synthetic_fixture"):
                     provenance_failure_codes.add(
                         "same_process_synthetic_observer_not_independent_history")
+                elif (not isinstance(receipt, Mapping)
+                        or receipt.get("schema_version")
+                            == "sentientos.authenticated_observer_ingress_receipt:v1"):
+                    # v1 authenticates the bridge envelope, but contains no
+                    # independently verifiable evidence of observer-key
+                    # custody. Match the offline history auditor: transport
+                    # authentication alone cannot admit developmental evidence.
+                    provenance_failure_codes.add(
+                        "observer_key_custody_provenance_unverified")
                 elif (payload.get("observation_independence_posture")
                         != "authenticated_source_distinct_from_renderer_at_ingress"):
                     provenance_failure_codes.add(

@@ -1207,3 +1207,15 @@ The private
 (mode 0600) records preview digest
 `sha256:5c435884256743713ce8745d52426c101a5d927aabd995b893c6fcb43c6cef90`.
 
+## Observer key-custody alignment in the live evidence gate
+
+The campaign's post-run history auditor already rejected authenticated observer ingress v1 receipts
+as `observer_key_custody_provenance_unverified`: the bridge verifies a signed envelope at ingress,
+but the persisted v1 receipt does not establish independent custody of the shared observer key. The
+live `_history_transfer_probe_readiness` gate did not make that same distinction and could admit a
+matching v1 event. It now records the custody failure and leaves the evidence ineligible, matching
+the offline audit. Same-process synthetic v2 receipts remain ineligible as before. No real receipt
+schema currently proves independent key custody, so this intentionally closes the gate until a
+separately verifiable custody attestation is designed and implemented. Historical campaign artifacts
+and results are unchanged; any future experiment must bind the updated implementation and obtain a
+fresh preflight.
