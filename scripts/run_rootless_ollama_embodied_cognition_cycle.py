@@ -1671,6 +1671,8 @@ def _execute_historical_pair_slot(*, context: Mapping[str, Any],
             or any(record.get("gate_status") != "passed"
                 or not isinstance(record.get("invocation_started_at"), str)
                 or not isinstance(record.get("invocation_finished_at"), str)
+                or not _source_provenance_preinference_matches(
+                    record, source_provenance_at_start)
                 for record in invocation_resource_evidence)):
         raise RootlessExperimentalError(
             "historical_examples_pair_resource_guard_evidence_incomplete")
@@ -1795,6 +1797,8 @@ def _execute_negative_guidance_pair_slot(*, context: Mapping[str, Any],
             or any(record.get("gate_status") != "passed"
                 or not isinstance(record.get("invocation_started_at"), str)
                 or not isinstance(record.get("invocation_finished_at"), str)
+                or not _source_provenance_preinference_matches(
+                    record, source_provenance_at_start)
                 for record in invocation_resource_evidence)):
         raise RootlessExperimentalError(
             "negative_guidance_resource_guard_evidence_incomplete")
@@ -2094,6 +2098,8 @@ def _execute_strategy_inclusion_pair_slot(*, context: Mapping[str, Any],
             or any(record.get("gate_status") != "passed"
                 or not isinstance(record.get("invocation_started_at"), str)
                 or not isinstance(record.get("invocation_finished_at"), str)
+                or not _source_provenance_preinference_matches(
+                    record, source_provenance_at_start)
                 for record in invocation_resource_evidence)):
         raise RootlessExperimentalError(
             "strategy_inclusion_resource_guard_evidence_incomplete")
@@ -4242,6 +4248,29 @@ def _refresh_resource_evidence(coordinator: HostResourceRuntimeCoordinator,
         "vram_utilization_percent": snapshot.vram_utilization_percent}
 
 
+def _source_provenance_preinference_matches(record: Mapping[str, Any],
+        expected: Mapping[str, Any]) -> bool:
+    """Require a per-call receipt bound to the complete run-start snapshot."""
+    observed = record.get("source_provenance_preinference")
+    expected_digest = expected.get("worktree_content_digest")
+    snapshot_digest = "sha256:" + digest_payload(dict(expected))
+    return (isinstance(observed, Mapping)
+        and set(observed) == {"status", "worktree_content_status",
+            "worktree_content_digest", "run_start_provenance_digest",
+            "observed_provenance_digest", "matches_run_start"}
+        and expected.get("observation_status") == "observed"
+        and expected.get("worktree_content_status") == "complete"
+        and isinstance(expected_digest, str)
+        and re.fullmatch(r"[0-9a-f]{64}", expected_digest) is not None
+        and observed.get("status") == expected.get("observation_status")
+        and observed.get("worktree_content_status") == expected.get(
+            "worktree_content_status")
+        and observed.get("worktree_content_digest") == expected_digest
+        and observed.get("run_start_provenance_digest") == snapshot_digest
+        and observed.get("observed_provenance_digest") == snapshot_digest
+        and observed.get("matches_run_start") is True)
+
+
 class _ResourceGuardedInvoker:
     """Refresh host evidence and VRAM headroom before every governed inference."""
 
@@ -4461,6 +4490,10 @@ class _ResourceGuardedInvoker:
                     "worktree_content_status"),
                 "worktree_content_digest": observed_source_provenance.get(
                     "worktree_content_digest"),
+                "run_start_provenance_digest": "sha256:" + digest_payload(
+                    self._expected_source_provenance),
+                "observed_provenance_digest": "sha256:" + digest_payload(
+                    observed_source_provenance),
                 "matches_run_start": matches_run_start}
             if not matches_run_start:
                 blocked("source_provenance_changed_before_inference")
@@ -6968,6 +7001,33 @@ def run() -> dict[str, Any]:
                 model_identity_sha256=active_model_identity_digest,
                 runner_identity_sha256=source_provenance_at_start[
                     "worktree_content_digest"])
+            if (not inference_resource_evidence
+                    or any(record.get("gate_status") != "passed"
+                        or not isinstance(record.get("invocation_started_at"), str)
+                        or not isinstance(record.get("invocation_finished_at"), str)
+                        or not _source_provenance_preinference_matches(
+                            record, source_provenance_at_start)
+                        for record in inference_resource_evidence)):
+                raise RootlessExperimentalError(
+                    "synthetic_conflict_source_provenance_gate_evidence_incomplete")
+            resource_guard_semantic = {
+                "schema_version":
+                    "sentientos.rootless_inference_resource_guard_evidence:v1",
+                "run_id": RUN_ID,
+                "source_provenance_digest": source_provenance_at_start[
+                    "worktree_content_digest"],
+                "source_provenance_snapshot_digest": "sha256:" +
+                    digest_payload(dict(source_provenance_at_start)),
+                "invocation_gates": [dict(record)
+                    for record in inference_resource_evidence],
+                "authority": False}
+            resource_guard_digest = "sha256:" + digest_payload(
+                resource_guard_semantic)
+            resource_guard_path = (RUN_ROOT /
+                "inference_resource_guard_evidence.json")
+            _write_private_json_exclusive(resource_guard_path, {
+                **resource_guard_semantic,
+                "resource_guard_evidence_digest": resource_guard_digest})
             session.close()
             residency_verification = _verify_model_released(MODEL_NAME)
             _set_run_stage("source_provenance_finalization")
@@ -6987,6 +7047,9 @@ def run() -> dict[str, Any]:
                 "runner_identity_sha256": source_provenance_at_start[
                     "worktree_content_digest"],
                 "execution_plan_binding": execution_binding,
+                "resource_guard_evidence_path": str(resource_guard_path),
+                "resource_guard_evidence_digest": resource_guard_digest,
+                "inference_gate_count": len(inference_resource_evidence),
                 "gpu_owner_availability_confirmation": (
                     synthetic_execution_context[
                         "gpu_owner_availability_confirmation"]),
@@ -9066,6 +9129,15 @@ def run() -> dict[str, Any]:
         result["governed_unload"] = "governed_release_completed"
         result["residency_verification"] = _verify_model_released(MODEL_NAME)
         result["gpu_after"] = _gpu_snapshot()
+        if (not inference_resource_evidence
+                or any(record.get("gate_status") != "passed"
+                    or not isinstance(record.get("invocation_started_at"), str)
+                    or not isinstance(record.get("invocation_finished_at"), str)
+                    or not _source_provenance_preinference_matches(
+                        record, source_provenance_at_start)
+                    for record in inference_resource_evidence)):
+            raise RootlessExperimentalError(
+                "cycle_source_provenance_gate_evidence_incomplete")
         _set_run_stage("source_provenance_finalization")
         RUN_SOURCE_PROVENANCE_AT_END = _source_provenance()
         if (RUN_SOURCE_PROVENANCE_AT_END != RUN_SOURCE_PROVENANCE
