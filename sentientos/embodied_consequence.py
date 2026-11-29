@@ -3324,6 +3324,30 @@ def verify_consequence_attribution(value: Mapping[str, Any]) -> None:
     _verify_consequence_attribution(value)
 
 
+def history_transfer_observer_provenance_failure_code(
+        value: Mapping[str, Any], *, attribution_valid: bool) -> str | None:
+    """Apply the shared runtime/audit policy for retained observer evidence."""
+    if not attribution_valid:
+        return "observation_authentication_receipt_invalid"
+    if value.get("schema_version") != ATTRIBUTION_SCHEMA:
+        return "observation_attribution_schema_legacy_or_unsupported"
+    receipt = value.get("observation_authentication_receipt")
+    if (isinstance(receipt, Mapping)
+            and receipt.get("observer_fixture_posture")
+                == "same_process_synthetic_fixture"):
+        return "same_process_synthetic_observer_not_independent_history"
+    if (isinstance(receipt, Mapping)
+            and receipt.get("schema_version")
+                == "sentientos.authenticated_observer_ingress_receipt:v1"):
+        return "observer_key_custody_provenance_unverified"
+    if (value.get("observation_independence_posture")
+            != "authenticated_source_distinct_from_renderer_at_ingress"):
+        return "observation_independence_posture_unverified"
+    if not isinstance(receipt, Mapping):
+        return "observation_authentication_receipt_invalid"
+    return None
+
+
 def _strategy_prior_consequence_binding(history_record: Mapping[str, Any],
                                         consequence: Mapping[str, Any]) -> dict[str, Any]:
     candidate = history_record.get("candidate")

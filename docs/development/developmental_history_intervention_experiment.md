@@ -1213,9 +1213,9 @@ The campaign's post-run history auditor already rejected authenticated observer 
 as `observer_key_custody_provenance_unverified`: the bridge verifies a signed envelope at ingress,
 but the persisted v1 receipt does not establish independent custody of the shared observer key. The
 live `_history_transfer_probe_readiness` gate did not make that same distinction and could admit a
-matching v1 event. It now records the custody failure and leaves the evidence ineligible, matching
-the offline audit. Same-process synthetic v2 receipts remain ineligible as before. No real receipt
-schema currently proves independent key custody, so this intentionally closes the gate until a
-separately verifiable custody attestation is designed and implemented. Historical campaign artifacts
-and results are unchanged; any future experiment must bind the updated implementation and obtain a
-fresh preflight.
+matching v1 event. Runtime admission and the offline audit now call the same attribution-level
+provenance classifier, which records the custody failure and keeps the evidence ineligible.
+Same-process synthetic v2 receipts remain ineligible as before. No real receipt schema currently
+proves independent key custody, so this intentionally closes the gate until a separately verifiable
+custody attestation is designed and implemented. Historical campaign artifacts and results are
+unchanged; any future experiment must bind the updated implementation and obtain a fresh preflight.

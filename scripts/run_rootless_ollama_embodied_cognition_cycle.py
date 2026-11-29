@@ -133,7 +133,8 @@ from sentientos.embodiment_self_observation import (
 from sentientos.embodied_consequence import (
     AuthenticatedBridgeIndependentObserver, ConsequenceStore,
     EmbodiedConsequenceError, SyntheticRenderer,
-    evaluate_consequence, make_expectation, verify_consequence_attribution)
+    evaluate_consequence, history_transfer_observer_provenance_failure_code,
+    make_expectation, verify_consequence_attribution)
 from sentientos.gaming_companion_bridge import (
     CompanionBridgeReceiver, encode_message)
 from sentientos.gaming_companion_bridge_runtime import (
@@ -3609,7 +3610,6 @@ def _history_transfer_probe_readiness(record: Mapping[str, Any]) -> dict[str, An
                 matching_fact_ids.append(fact_id)
                 source_binding_valid = (
                     _history_transfer_fact_source_binding_valid(fact))
-                receipt = payload.get("observation_authentication_receipt")
                 try:
                     verify_consequence_attribution(payload)
                     attribution_valid = True
@@ -3619,32 +3619,14 @@ def _history_transfer_probe_readiness(record: Mapping[str, Any]) -> dict[str, An
                 if not source_binding_valid:
                     provenance_failure_codes.add(
                         "selected_history_fact_source_binding_invalid")
-                elif schema != "sentientos.embodied_consequence_attribution:v2":
-                    provenance_failure_codes.add(
-                        "observation_attribution_schema_legacy_or_unsupported")
-                elif (isinstance(receipt, Mapping)
-                        and receipt.get("observer_fixture_posture")
-                            == "same_process_synthetic_fixture"):
-                    provenance_failure_codes.add(
-                        "same_process_synthetic_observer_not_independent_history")
-                elif (not isinstance(receipt, Mapping)
-                        or receipt.get("schema_version")
-                            == "sentientos.authenticated_observer_ingress_receipt:v1"):
-                    # v1 authenticates the bridge envelope, but contains no
-                    # independently verifiable evidence of observer-key
-                    # custody. Match the offline history auditor: transport
-                    # authentication alone cannot admit developmental evidence.
-                    provenance_failure_codes.add(
-                        "observer_key_custody_provenance_unverified")
-                elif (payload.get("observation_independence_posture")
-                        != "authenticated_source_distinct_from_renderer_at_ingress"):
-                    provenance_failure_codes.add(
-                        "observation_independence_posture_unverified")
-                elif not isinstance(receipt, Mapping) or not attribution_valid:
-                    provenance_failure_codes.add(
-                        "observation_authentication_receipt_invalid")
                 else:
-                    authenticated_fact_ids.append(fact_id)
+                    provenance_failure_code = (
+                        history_transfer_observer_provenance_failure_code(
+                            payload, attribution_valid=attribution_valid))
+                    if provenance_failure_code is None:
+                        authenticated_fact_ids.append(fact_id)
+                    else:
+                        provenance_failure_codes.add(provenance_failure_code)
     if authenticated_fact_ids:
         return {"schema_version": "sentientos.history_transfer_evidence_precondition:v3",
             "eligible": True,

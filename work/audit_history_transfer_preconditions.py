@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sentientos.embodied_consequence import (  # noqa: E402
     EmbodiedConsequenceError,
+    history_transfer_observer_provenance_failure_code,
     verify_consequence_attribution,
 )
 from sentientos.world_state_board import (  # noqa: E402
@@ -140,30 +141,14 @@ def _selected_record_pattern(record_path: Path, *,
         if not source_binding_valid:
             provenance_failure_codes.add(
                 "selected_history_fact_source_binding_invalid")
-        elif schema != "sentientos.embodied_consequence_attribution:v2":
-            provenance_failure_codes.add(
-                "observation_attribution_schema_legacy_or_unsupported")
-        elif (_mapping(payload.get("observation_authentication_receipt")).get(
-                "observer_fixture_posture") == "same_process_synthetic_fixture"):
-            provenance_failure_codes.add(
-                "same_process_synthetic_observer_not_independent_history")
-        elif (source_valid
-                and _mapping(payload.get(
-                    "observation_authentication_receipt")).get(
-                        "schema_version") ==
-                    "sentientos.authenticated_observer_ingress_receipt:v1"):
-            provenance_failure_codes.add(
-                "observer_key_custody_provenance_unverified")
-        elif (payload.get("observation_independence_posture")
-                != "authenticated_source_distinct_from_renderer_at_ingress"):
-            provenance_failure_codes.add(
-                "observation_independence_posture_unverified")
-        elif (not isinstance(payload.get("observation_authentication_receipt"), Mapping)
-                or not source_valid):
-            provenance_failure_codes.add(
-                "observation_authentication_receipt_invalid")
         else:
-            verified_source_ids.append(fact_id)
+            provenance_failure_code = (
+                history_transfer_observer_provenance_failure_code(
+                    payload, attribution_valid=source_valid))
+            if provenance_failure_code is None:
+                verified_source_ids.append(fact_id)
+            else:
+                provenance_failure_codes.add(provenance_failure_code)
     return {
         "record_read_status": "read_structural_and_source_validation",
         "record_snapshot_binding_status": snapshot_binding_status,

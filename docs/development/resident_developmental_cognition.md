@@ -7631,8 +7631,9 @@ The offline history auditor classified authenticated observer ingress v1 as
 `observer_key_custody_provenance_unverified`, because envelope authentication alone does not prove
 independent custody of the observer's shared key. The live history-transfer eligibility function
 verified the attribution packet but did not apply that custody classification, allowing such a
-matching record to enter `evidence_fact_ids`. The runtime gate now emits the same provenance failure
-and keeps the record ineligible. Synthetic v2 receipts remain rejected as same-process fixtures. No
-supported receipt schema yet carries independently verifiable observer-key custody evidence, so this
-is a deliberate fail-closed state pending that design. Existing campaign artifacts are historical
-and unchanged; a future campaign must pin the updated source and pass fresh preflight.
+matching record to enter `evidence_fact_ids`. Runtime admission and offline audit now share one
+attribution-level provenance classifier; both emit the custody failure and keep the record
+ineligible. Synthetic v2 receipts remain rejected as same-process fixtures. No supported receipt
+schema yet carries independently verifiable observer-key custody evidence, so this is a deliberate
+fail-closed state pending that design. Existing campaign artifacts are historical and unchanged; a
+future campaign must pin the updated source and pass fresh preflight.
