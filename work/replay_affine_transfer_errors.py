@@ -5,7 +5,9 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -13,17 +15,84 @@ from sentientos.developmental_history_intervention_experiment import (
     CONDITION_ORDER, DevelopmentalExperimentStore,
 )
 from sentientos.local_model_authority import digest_payload
+from sentientos.developmental_model_replacement_experiment import (
+    rootless_integer_affine_transfer_task_pair,
+)
 from sentientos.resident_developmental_cognition import (
     EXPERIMENT_CONTEXT_INSTRUCTION, REJECTED_AFFINE_GUESS_CHECK,
+    ResidentDevelopmentalCognitionOwner, _task_family_outcome_corroboration_for_prompt,
     _bind_history_and_epistemic_context, _history_context_packet,
 )
+from work.replay_task_family_owner_prompt_preflight import _ReadOnlyWriteback
 from work.rootless_history_boundary_campaign import (
     _persist_or_verify, _read_manifest_bound_file, _require_output_outside, create_manifest,
 )
 from work.summarize_rootless_history_campaign_calibration import _read_json, _verify_receipt
 
 
-def analyze(audit_path: Path, root: Path, output: Path) -> dict:
+def ranked_preview(state: dict, record: Callable[[str], dict], family: str,
+        identity: dict, writeback_id: str) -> dict:
+    """Exercise full checkpoint retrieval for a disjoint diagnostic task on the CPU."""
+    seen = set()
+    records = {}
+    for tick in state["completed_ticks"]:
+        record_id = tick.get("record_id")
+        if not record_id or record_id in records:
+            continue
+        value = record(record_id)
+        records[record_id] = SimpleNamespace(record_id=record_id,
+            record_digest=value["record_digest"], candidate=value["candidate"])
+        for fact in value["candidate"].get("selected_facts", ()):
+            for score in fact["payload"].get("objective_scores", ()):
+                seen.update(p["probe_input"] for p in score.get("probe_results") or ())
+    # Choose solely by input overlap before asking the selector for any records.
+    for seed in range(1, 4097):
+        _, task = rootless_integer_affine_transfer_task_pair(seed, task_family_id=family,
+            transfer_probe_seed=seed, transfer_probe_count=12, acquisition_probe_count=4,
+            commitment_nonces=("0" * 64, "1" * 64))
+        inputs = (task.probe_input, *task.additional_probe_inputs)
+        if seen.isdisjoint(inputs):
+            break
+    else:
+        raise ValueError("no disjoint diagnostic task in the seed window")
+    owner = ResidentDevelopmentalCognitionOwner.__new__(ResidentDevelopmentalCognitionOwner)
+    owner.config = SimpleNamespace(max_retrieved_records=4, semantic_history_model_id=None,
+        semantic_history_model_revision=None, state_root=None)
+    owner.writeback = _ReadOnlyWriteback(records)
+    owner.objective_task = task
+    projection = owner._prior_projection(state, "offline-after-transfer",
+        task_family_id=family, task_probe_inputs=inputs, target_model_identity=identity,
+        use_semantic_retrieval=False, require_task_family_history=True)
+    context = {"instruction": EXPERIMENT_CONTEXT_INSTRUCTION,
+        "objective_task": task.public_descriptor(), "developmental_history_task_family_id": family,
+        "developmental_history_target_model_identity": identity}
+    corroboration = _task_family_outcome_corroboration_for_prompt(
+        projection.task_family_outcome_corroboration, task_family_id=family, with_history=True)
+    if corroboration:
+        context["developmental_history_outcome_corroboration"] = corroboration
+    _, _, prompt, selected, _ = _bind_history_and_epistemic_context(context=context,
+        records=projection.records, projection=None, compact_history_for_input=True,
+        unsettled_task_family_outcome_groups=frozenset(projection.task_family_unsettled_outcome_groups),
+        unsettled_task_family_confidence_groups=frozenset(projection.task_family_unsettled_confidence_groups),
+        max_input_chars=28672)
+    rendered = json.loads(prompt)
+    return {"diagnostic_transfer_seed": seed, "probe_count": len(inputs),
+        "distinct_checkpoint_score_inputs": len(seen),
+        "checkpoint_score_input_overlap": len(seen.intersection(inputs)),
+        "checkpoint_record_count": len(records),
+        "retrieved_record_ids": list(projection.requested_record_ids),
+        "delivered_record_ids": list(selected), "transfer_writeback_id": writeback_id,
+        "transfer_writeback_delivered": writeback_id in selected,
+        "prompt_chars": len(prompt), "prompt_digest": digest_payload({"prompt": prompt}),
+        "answer_vector_check_delivered": REJECTED_AFFINE_GUESS_CHECK in rendered["instruction"],
+        "transfer_writeback_rejected_identity_in_prompt": any(
+            (item.get("prior_incorrect_examples") or {}).get("rejected_affine_guess", {}).get(
+                "rejected_relation") == "output = 1 * input + 0"
+            for packet in rendered["developmental_history"] if packet["record_id"] == writeback_id
+            for item in packet.get("task_relevant_experience", ()))}
+
+
+def analyze(audit_path: Path, root: Path, output: Path, *, rank_history: bool = False) -> dict:
     _require_output_outside(output, [root])
     audit = _read_json(audit_path)
     if audit["audit_digest"] != digest_payload({k: v for k, v in audit.items()
@@ -139,12 +208,18 @@ def analyze(audit_path: Path, root: Path, output: Path) -> dict:
             "rejected_identity_example_counts": [g["supporting_incorrect_example_count"]
                 for g in guesses if g["rejected_relation"] == "output = 1 * input + 0"],
             "answer_vector_check_delivered": check}
-    return {"schema_version": "sentientos.affine_transfer_replay:v1",
+    report = {"schema_version": "sentientos.affine_transfer_replay:v1",
         "campaign_audit_digest": audit["audit_digest"], "cycle_id": root.name,
         "transfer_run_digest": run["run_digest"], "source_strategy_digest": candidate["strategy_digest"],
         "correct_source_example_count": len(points), "conditions": conditions,
         "post_run_single_record_previews": previews, "inference_performed": False,
         "learning_established": False}
+    if rank_history:
+        report["schema_version"] = "sentientos.affine_transfer_replay:v2"
+        report["post_run_ranked_history_preview"] = ranked_preview(
+            read("resident-cognition/state/composition_state.json"), record, family, identity,
+            writeback["record_id"])
+    return report
 
 
 def main() -> None:
@@ -153,8 +228,10 @@ def main() -> None:
     parser.add_argument("--cycle-root", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--verify-existing", action="store_true")
+    parser.add_argument("--rank-history", action="store_true",
+        help="Also retrieve from the complete post-run checkpoint on disjoint inputs")
     args = parser.parse_args()
-    report = analyze(args.audit, args.cycle_root, args.output)
+    report = analyze(args.audit, args.cycle_root, args.output, rank_history=args.rank_history)
     print(_persist_or_verify(report, args.output, verify_existing=args.verify_existing))
 
 

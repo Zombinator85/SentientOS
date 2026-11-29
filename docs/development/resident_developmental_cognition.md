@@ -7668,5 +7668,24 @@ report as `--output`, plus `--verify-existing`. The replay checks the cycle
 manifest, reloads the scored run and inference receipts, then offers the
 transfer writeback alone or empty history to the current resident prompt
 builder. Only the failed-record preview contained the vector check. Both
-saved reports reproduced. Ordinary retrieval among competing records and
-a subsequent model's response to this feedback remain open measurements.
+saved reports reproduced.
+
+The `--rank-history` replay also uses the resident owner's task-family selector
+over each completed checkpoint. It starts at seed 1 and takes the first
+12-probe suite disjoint from every scored input found in those history records.
+Both checkpoints qualified at seed 1. This is a diagnostic suite with a public
+commitment nonce. Its prompt preview uses the task descriptor, identity,
+history, and the 28,672-character budget.
+
+| Completed checkpoint | History records | Distinct scored inputs | Records retrieved / delivered | Recorded transfer outcome in the new prompt |
+| --- | ---: | ---: | ---: | --- |
+| Earlier successful transfer | 57 | 35 | 4 / 4 | Successful transfer record delivered |
+| Failed replication transfer | 64 | 47 | 4 / 3 | Failed record, rejected identity rule and answer check delivered |
+
+The new probes had zero overlap with the scored inputs in either checkpoint.
+The prompt builder used 27,037 and 24,865 characters respectively. The
+ranked preview verifies retrieval and serialized feedback with competing
+records. Whether Hermes changes its answers in response remains unmeasured.
+Both [successful checkpoint replay](../../artifacts/experiments/rootless-history-campaign-v19-20261129/affine_transfer_replay_v2.json)
+and [failed checkpoint replay](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/affine_transfer_replay_v2.json)
+reproduced with `--rank-history --verify-existing`.
