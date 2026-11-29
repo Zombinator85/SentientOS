@@ -54,9 +54,10 @@ one schema-checked oracle helper shared by scoring, per-probe outcome
 evaluation, and strategy answer-example exclusion. This prevents those three
 evidence paths from drifting to different answer rules; the helper's output
 remains evaluator-private. Task schema to mechanism identity is also registered
-once in the model-replacement evaluator and consumed by durable protocol
-construction and verification, so adding a scorer schema cannot silently
-create a second mechanism label in the protocol layer.
+once alongside output shape in the model-replacement evaluator and consumed by
+durable protocol construction and verification. Scoring no longer infers
+single-answer versus suite shape from a parallel schema list, so those schema
+properties cannot silently drift between the oracle and protocol layer.
 The assessment persistence check and delayed-attempt journal now share a
 custody-root lock on Windows and POSIX. This serializes the check-and-publish
 boundary across runner processes, preventing a delayed invocation attempt from

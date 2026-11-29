@@ -50,13 +50,15 @@ FAMILY_TASK_SCHEMA_V3 = "sentientos.affine_prediction_task_family_suite:v3"
 FAMILY_TASK_SCHEMA_V4 = "sentientos.affine_prediction_task_family_suite:v4"
 FAMILY_TASK_SCHEMA_V5 = "sentientos.affine_prediction_task_family_suite:v5"
 FAMILY_TASK_SCHEMA_V6 = "sentientos.affine_prediction_task_family_suite:v6"
-OBJECTIVE_TASK_MECHANISM_BY_SCHEMA = MappingProxyType({
-    "sentientos.affine_prediction_task:v1": "affine_integer_prediction",
-    "sentientos.affine_prediction_task_suite:v2": "affine_integer_prediction",
-    FAMILY_TASK_SCHEMA_V3: "affine_integer_prediction",
-    FAMILY_TASK_SCHEMA_V4: "affine_integer_prediction",
-    FAMILY_TASK_SCHEMA_V5: "affine_integer_prediction",
-    FAMILY_TASK_SCHEMA_V6: "affine_integer_prediction",
+OBJECTIVE_TASK_CONTRACT_BY_SCHEMA = MappingProxyType({
+    "sentientos.affine_prediction_task:v1": (
+        "affine_integer_prediction", "single_integer"),
+    "sentientos.affine_prediction_task_suite:v2": (
+        "affine_integer_prediction", "integer_suite"),
+    FAMILY_TASK_SCHEMA_V3: ("affine_integer_prediction", "integer_suite"),
+    FAMILY_TASK_SCHEMA_V4: ("affine_integer_prediction", "integer_suite"),
+    FAMILY_TASK_SCHEMA_V5: ("affine_integer_prediction", "integer_suite"),
+    FAMILY_TASK_SCHEMA_V6: ("affine_integer_prediction", "integer_suite"),
 })
 ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY = (
     "rootless_integer_affine_transfer_low_range_v6")
@@ -2471,19 +2473,16 @@ def _objective_expected_answers(task: Mapping[str, Any]) -> list[int]:
     to a public task descriptor or protocol projection.
     """
     schema = task.get("schema_version")
-    mechanism = OBJECTIVE_TASK_MECHANISM_BY_SCHEMA.get(schema)
-    if mechanism is None:
+    task_contract = OBJECTIVE_TASK_CONTRACT_BY_SCHEMA.get(schema)
+    if task_contract is None:
         raise DevelopmentalModelReplacementError(
             "objective_task_oracle_schema_unsupported")
+    mechanism, output_shape = task_contract
     if mechanism != "affine_integer_prediction":
         raise DevelopmentalModelReplacementError(
             "objective_task_oracle_mechanism_unsupported")
-    suite_schemas = {item for item, task_mechanism in
-        OBJECTIVE_TASK_MECHANISM_BY_SCHEMA.items()
-        if task_mechanism == "affine_integer_prediction"
-            and item != "sentientos.affine_prediction_task:v1"}
     multiplier, offset = task.get("multiplier"), task.get("offset")
-    probes = task.get("probe_inputs") if schema in suite_schemas else [
+    probes = task.get("probe_inputs") if output_shape == "integer_suite" else [
         task.get("probe_input")]
     if (type(multiplier) is not int or abs(multiplier) > 1_000_000
             or type(offset) is not int or abs(offset) > 1_000_000

@@ -1532,12 +1532,13 @@ def _task_rows(tasks: Sequence[Any], *, phase: str) -> list[dict[str, Any]]:
 def _task_mechanism_id(task: Mapping[str, Any]) -> str:
     """Name the scoring mechanism independently from its task-family ID."""
     from .developmental_model_replacement_experiment import (
-        OBJECTIVE_TASK_MECHANISM_BY_SCHEMA)
-    mechanism = OBJECTIVE_TASK_MECHANISM_BY_SCHEMA.get(
+        OBJECTIVE_TASK_CONTRACT_BY_SCHEMA)
+    task_contract = OBJECTIVE_TASK_CONTRACT_BY_SCHEMA.get(
         task.get("schema_version"))
-    if not isinstance(mechanism, str):
+    if (not isinstance(task_contract, tuple) or len(task_contract) != 2
+            or not isinstance(task_contract[0], str)):
         raise ValueError("durable_learning_task_mechanism_unsupported")
-    return mechanism
+    return task_contract[0]
 
 
 def _durable_learning_strategy_probe_prompt_body(*, task_descriptor: Mapping[str, Any],
