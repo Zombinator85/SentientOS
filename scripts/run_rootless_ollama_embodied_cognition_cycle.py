@@ -4280,26 +4280,6 @@ class _ResourceGuardedInvoker:
             self._evidence_records.append(dict(resource_record))
             raise RootlessExperimentalError(reason)
 
-        if self._expected_source_provenance is not None:
-            try:
-                observed_source_provenance = _source_provenance()
-            except Exception:
-                resource_record["source_provenance_preinference"] = {
-                    "status": "unavailable", "matches_run_start": False}
-                blocked("source_provenance_preinference_unavailable")
-            matches_run_start = (
-                observed_source_provenance == self._expected_source_provenance)
-            resource_record["source_provenance_preinference"] = {
-                "status": observed_source_provenance.get(
-                    "observation_status"),
-                "worktree_content_status": observed_source_provenance.get(
-                    "worktree_content_status"),
-                "worktree_content_digest": observed_source_provenance.get(
-                    "worktree_content_digest"),
-                "matches_run_start": matches_run_start}
-            if not matches_run_start:
-                blocked("source_provenance_changed_before_inference")
-
         fresh_resource: dict[str, Any] | None = None
         gpu_snapshot: Mapping[str, Any] | None = None
         for attempt in range(1, _MAX_PREINFERENCE_GPU_ATTEMPTS + 1):
@@ -4403,10 +4383,6 @@ class _ResourceGuardedInvoker:
                     and not isinstance(fresh_resource.get("gpu_utilization_percent"), bool)
                 else 0.0,
                 float(gpu_snapshot["gpu_utilization_percent"])))
-        resource_record["gate_status"] = "passed"
-        evidence_index = len(self._evidence_records)
-        self._evidence_records.append(dict(resource_record))
-        resource_record["invocation_started_at"] = _now()
         stop_sampling = threading.Event()
         during_samples: list[dict[str, Any]] = []
         model_placement_samples: list[dict[str, Any]] = []
@@ -4469,6 +4445,29 @@ class _ResourceGuardedInvoker:
             target=sample_during_inference,
             name="sentientos-inference-gpu-sampler",
             daemon=True)
+        if self._expected_source_provenance is not None:
+            try:
+                observed_source_provenance = _source_provenance()
+            except Exception:
+                resource_record["source_provenance_preinference"] = {
+                    "status": "unavailable", "matches_run_start": False}
+                blocked("source_provenance_preinference_unavailable")
+            matches_run_start = (
+                observed_source_provenance == self._expected_source_provenance)
+            resource_record["source_provenance_preinference"] = {
+                "status": observed_source_provenance.get(
+                    "observation_status"),
+                "worktree_content_status": observed_source_provenance.get(
+                    "worktree_content_status"),
+                "worktree_content_digest": observed_source_provenance.get(
+                    "worktree_content_digest"),
+                "matches_run_start": matches_run_start}
+            if not matches_run_start:
+                blocked("source_provenance_changed_before_inference")
+        resource_record["gate_status"] = "passed"
+        evidence_index = len(self._evidence_records)
+        self._evidence_records.append(dict(resource_record))
+        resource_record["invocation_started_at"] = _now()
         sampler.start()
         result: Any = None
         invocation_error: BaseException | None = None
