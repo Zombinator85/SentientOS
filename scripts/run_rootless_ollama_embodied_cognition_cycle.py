@@ -6788,6 +6788,39 @@ def run() -> dict[str, Any]:
             os.fsync(handle.fileno())
         session.bind_preregistration_digest(preregistration["preregistration_digest"])
         RUN_PREREGISTRATION_DIGEST = preregistration["preregistration_digest"]
+    elif synthetic_execution_context is not None:
+        preregistration = {
+            "schema_version": "sentientos.rootless_hermes_cycle_preregistration:v1",
+            "external_protocol_digest": "0" * 64,
+            "synthetic_conflict_execution_plan_binding": dict(
+                synthetic_execution_context["execution_binding"]),
+            "experiment_seed": EXPERIMENT_SEED,
+            "history_order_trial_index": None,
+            "run_id": RUN_ID,
+            "session_id": binding["session_id"],
+            "model_manifest_digest": manifest_digest,
+            "gpu_layers_requested": GPU_LAYERS,
+            "runtime_bundle_digest": runtime_sha,
+            "model_identity": session.active_model_identity,
+            "model_configuration_observation": (
+                session.active_model_configuration_observation),
+            "source_provenance": RUN_SOURCE_PROVENANCE,
+            "prior_developmental_history_seed": dict(HISTORY_SEED_EVIDENCE),
+            "history_campaign_binding": None,
+        }
+        preregistration["preregistration_digest"] = runtime_digest(preregistration)
+        preregistration_path = RUN_ROOT / "preregistration.json"
+        _no_symlink_path(preregistration_path)
+        preregistration_flags = (os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            | getattr(os, "O_NOFOLLOW", 0))
+        preregistration_descriptor = os.open(preregistration_path,
+            preregistration_flags, 0o600)
+        with os.fdopen(preregistration_descriptor, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(preregistration, sort_keys=True, indent=2) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        session.bind_preregistration_digest(preregistration["preregistration_digest"])
+        RUN_PREREGISTRATION_DIGEST = preregistration["preregistration_digest"]
     else:
         # Bind the session to the identity actually loaded by the governed worker.
         session.session_binding["active_model_identity_digest"] = digest_payload(
