@@ -343,6 +343,16 @@ fields and are not inferred from the payload. Its mode-0600 report stores only
 identifiers and digests. It explicitly records `source_authority_verified:
 false`: matching the manifest does not itself authenticate where supplied
 rows came from.
+
+The context JSON must be supplied as canonical compact UTF-8 JSON with sorted
+keys, no insignificant whitespace, and no trailing newline. The context root
+argument is the state root containing `developmental_experiments/`.
+`--current-projection` takes the projection semantic payload, while
+`--history-projection` takes a JSON array of the selected admitted record
+projections. The instruction file contains the exact original template text.
+The verifier reads these source files but never copies their raw contents into
+the output report.
+
 This utility has been added but has not yet been exercised against a persisted
 context with independently reloaded source rows. It performs no inference and
 does not establish learning or model continuity.
