@@ -13,7 +13,10 @@ SENTIENTOS_HERMES_CYCLE_ID and bind the launch to a campaign plan with
 SENTIENTOS_HERMES_CAMPAIGN_PLAN_PATH. Historical-example pair slots use the
 separate SENTIENTOS_HERMES_HISTORICAL_PAIR_* variables documented in the
 development experiment notes; they execute one frozen pair and do not claim a
-full acquisition/transfer cycle.
+full acquisition/transfer cycle. The synthetic conflict intervention requires
+SENTIENTOS_HERMES_SYNTHETIC_CONFLICT_EXECUTION_PLAN_PATH and
+SENTIENTOS_HERMES_SYNTHETIC_CONFLICT_EXECUTION_TIMESTAMP_PATH, plus a fixed
+SENTIENTOS_HERMES_CYCLE_ID matching that externally timestamped plan.
 """
 from __future__ import annotations
 
@@ -209,6 +212,14 @@ from work.identity_neutral_history_binding import (
     IdentityNeutralHistoryBindingError,
     verify_identity_neutral_history_binding,
 )
+from tools.run_synthetic_conflict_history_intervention import (
+    execute_intervention as _execute_synthetic_conflict_intervention,
+)
+from tools.synthetic_conflict_execution_plan import (
+    ExecutionPlanError as SyntheticConflictExecutionPlanError,
+    verify_active_model_identity as _verify_synthetic_conflict_model_identity,
+    verify_execution_plan as _verify_synthetic_conflict_execution_plan,
+)
 
 
 MODEL_NAME = os.environ.get("SENTIENTOS_HERMES_MODEL", "sentientos-hermes4:14b-q4km")
@@ -236,6 +247,10 @@ STRATEGY_INCLUSION_PREVIEW_ENV = (
     "SENTIENTOS_HERMES_STRATEGY_INCLUSION_PREVIEW_PATH")
 STRATEGY_INCLUSION_JOURNAL_ENV = (
     "SENTIENTOS_HERMES_STRATEGY_INCLUSION_JOURNAL_ROOT")
+SYNTHETIC_CONFLICT_EXECUTION_PLAN_ENV = (
+    "SENTIENTOS_HERMES_SYNTHETIC_CONFLICT_EXECUTION_PLAN_PATH")
+SYNTHETIC_CONFLICT_EXECUTION_TIMESTAMP_ENV = (
+    "SENTIENTOS_HERMES_SYNTHETIC_CONFLICT_EXECUTION_TIMESTAMP_PATH")
 _MAX_EXPERIMENT_SEED = 2**32 - 1
 _MIN_EXPERIMENT_DISK_FREE_BYTES = 2 * 1024**3
 _MAX_STRATEGY_RECEIPT_RECOVERY_SCAN_FILES = 32_768
@@ -788,6 +803,18 @@ def _read_historical_pair_json(path: Path, *, code: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise RootlessExperimentalError(code + "_object_required")
     return value
+
+
+def _synthetic_conflict_execution_paths() -> tuple[Path, Path] | None:
+    plan_raw = os.environ.get(SYNTHETIC_CONFLICT_EXECUTION_PLAN_ENV)
+    timestamp_raw = os.environ.get(SYNTHETIC_CONFLICT_EXECUTION_TIMESTAMP_ENV)
+    if plan_raw is None and timestamp_raw is None:
+        return None
+    if (not isinstance(plan_raw, str) or not plan_raw.strip()
+            or not isinstance(timestamp_raw, str) or not timestamp_raw.strip()):
+        raise RootlessExperimentalError(
+            "synthetic_conflict_execution_plan_and_timestamp_required")
+    return (Path(plan_raw).expanduser(), Path(timestamp_raw).expanduser())
 
 
 def _load_historical_pair_execution_context() -> dict[str, Any] | None:
@@ -4009,6 +4036,39 @@ def _source_provenance(repo_root: Path | None = None) -> dict[str, Any]:
 RUN_SOURCE_PROVENANCE = _source_provenance()
 
 
+def _verify_synthetic_conflict_execution_context(*, paths: tuple[Path, Path],
+        model_manifest_digest: str) -> dict[str, Any]:
+    if (PREREGISTRATION_DIGEST != "0" * 64
+            or OWNER_FEEDBACK_PROTOCOL_DIGEST != "0" * 64
+            or os.environ.get("SENTIENTOS_HERMES_CAMPAIGN_PLAN_PATH") is not None
+            or os.environ.get("SENTIENTOS_ROOTLESS_PRIOR_HISTORY_ROOT") is not None):
+        raise RootlessExperimentalError(
+            "synthetic_conflict_mode_cannot_mix_seed_or_other_protocols")
+    provenance = RUN_SOURCE_PROVENANCE
+    if (provenance.get("observation_status") != "observed"
+            or provenance.get("worktree_content_status") != "complete"
+            or not isinstance(provenance.get("worktree_content_digest"), str)
+            or not isinstance(provenance.get("repository_revision"), str)):
+        raise RootlessExperimentalError(
+            "synthetic_conflict_source_provenance_unavailable")
+    try:
+        binding = _verify_synthetic_conflict_execution_plan(
+            plan_path=paths[0], timestamp_path=paths[1], run_id=RUN_ID,
+            model_name=MODEL_NAME,
+            model_manifest_sha256=model_manifest_digest,
+            source_tree_sha256=provenance["worktree_content_digest"],
+            repository_revision=provenance["repository_revision"],
+            gpu_layers=GPU_LAYERS)
+        gpu_confirmation = _require_gpu_owner_availability_confirmation()
+    except (SyntheticConflictExecutionPlanError, OSError, ValueError) as exc:
+        raise RootlessExperimentalError(
+            "synthetic_conflict_execution_plan_rejected:" + str(exc)) from exc
+    return {"execution_binding": binding,
+        "gpu_owner_availability_confirmation": gpu_confirmation,
+        "model_manifest_sha256": model_manifest_digest,
+        "source_provenance": dict(provenance)}
+
+
 def _runtime_observation(model_digest: str) -> tuple[dict[str, Any], str]:
     request = urllib.request.Request("http://127.0.0.1:11434/api/version", method="GET")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -6489,6 +6549,7 @@ def run() -> dict[str, Any]:
     RUN_PREREGISTRATION_DIGEST = None
     RUN_SOURCE_PROVENANCE_AT_END = None
     ACTIVE_HISTORY_CAMPAIGN_BINDING = None
+    synthetic_execution_paths = _synthetic_conflict_execution_paths()
     historical_pair_context = _load_historical_pair_execution_context()
     negative_guidance_context = _load_negative_guidance_execution_context()
     strategy_inclusion_context = _load_strategy_inclusion_execution_context()
@@ -6500,6 +6561,9 @@ def run() -> dict[str, Any]:
             "multiple_pair_execution_modes_configured")
     pair_execution_context = (configured_pair_modes[0]
         if configured_pair_modes else None)
+    if synthetic_execution_paths is not None and pair_execution_context is not None:
+        raise RootlessExperimentalError(
+            "synthetic_conflict_mode_cannot_mix_pair_execution_modes")
     if (pair_execution_context is not None
             and os.environ.get("SENTIENTOS_HERMES_CAMPAIGN_PLAN_PATH")):
         raise RootlessExperimentalError(
@@ -6546,15 +6610,20 @@ def run() -> dict[str, Any]:
             ACTIVE_HISTORY_CAMPAIGN_BINDING["transfer_probe_preflight"] = dict(
                 WIDE_TRANSFER_PROBE_PREFLIGHT)
     manifest_path = _resolve_pinned_model_manifest_path()
+    manifest_digest, manifest_size = stream_sha256(manifest_path)
+    model_weight_bytes = _model_weight_bytes(manifest_path)
+    if manifest_digest != manifest_path.stem:
+        raise RootlessExperimentalError("pinned_hermes_manifest_digest_mismatch")
+    synthetic_execution_context = (
+        _verify_synthetic_conflict_execution_context(
+            paths=synthetic_execution_paths,
+            model_manifest_digest=manifest_digest)
+        if synthetic_execution_paths is not None else None)
     preexisting_residency = _model_residency_observed(MODEL_NAME)
     if preexisting_residency is None:
         raise RootlessExperimentalError("ollama_model_residency_unavailable")
     if preexisting_residency:
         raise RootlessExperimentalError("pinned_hermes_already_resident")
-    manifest_digest, manifest_size = stream_sha256(manifest_path)
-    model_weight_bytes = _model_weight_bytes(manifest_path)
-    if manifest_digest != manifest_path.stem:
-        raise RootlessExperimentalError("pinned_hermes_manifest_digest_mismatch")
     gpu_owner_availability = _require_gpu_owner_availability_confirmation()
     if pair_execution_context is not None:
         _preflight_historical_pair_model_identity(
@@ -6610,9 +6679,24 @@ def run() -> dict[str, Any]:
         "cognition_recovery_state_copied": False,
         "model_attention_verified": False,
     }
-    HISTORY_SEED_EVIDENCE = _seed_resident_developmental_history(
-        history_root, state_root, campaign_prior_admission_boundary,
-        campaign_prior_recovery_boundary)
+    if synthetic_execution_context is not None:
+        HISTORY_SEED_EVIDENCE = {
+            "schema_version": "sentientos.rootless_developmental_history_seed:v3",
+            "status": "verified_empty_synthetic_history",
+            "record_count": 0,
+            "receipt_count": 0,
+            "source_boundary_digest": None,
+            "copied_into_run_store": False,
+            "source_runtime_admission_ledger": None,
+            "runtime_admission_ledger_copied": False,
+            "source_cognition_recovery_state": None,
+            "cognition_recovery_state_copied": False,
+            "model_attention_verified": False,
+        }
+    else:
+        HISTORY_SEED_EVIDENCE = _seed_resident_developmental_history(
+            history_root, state_root, campaign_prior_admission_boundary,
+            campaign_prior_recovery_boundary)
     if campaign_plan is not None:
         prior_history_raw = os.environ.get(
             "SENTIENTOS_ROOTLESS_PRIOR_HISTORY_ROOT")
@@ -6758,6 +6842,13 @@ def run() -> dict[str, Any]:
             cognition_timeout = pair_execution_context["source_timeout_seconds"]
             cognition_input_limit = pair_execution_context[
                 "source_max_input_chars"]
+        elif synthetic_execution_context is not None:
+            allowed_source_kinds = ("developmental_experiment_input",)
+            selected_fact_limit, retrieved_record_limit = 16, 4
+            history_order_trial_index = None
+            cognition_timeout = (
+                ROOTLESS_DEVELOPMENTAL_COGNITION_INFERENCE_TIMEOUT_SECONDS)
+            cognition_input_limit = ROOTLESS_DEVELOPMENTAL_COGNITION_INPUT_CHAR_LIMIT
         else:
             allowed_source_kinds = ("embodiment",)
             selected_fact_limit, retrieved_record_limit = 16, 4
@@ -6800,6 +6891,80 @@ def run() -> dict[str, Any]:
                 resource_preflight_evidence=initial_resource_evidence,
                 invocation_resource_evidence=inference_resource_evidence,
                 source_provenance_at_start=source_provenance_at_start)
+        if synthetic_execution_context is not None:
+            execution_binding = synthetic_execution_context["execution_binding"]
+            try:
+                active_model_identity_digest = (
+                    _verify_synthetic_conflict_model_identity(
+                        execution_binding, session.active_model_identity,
+                        digest_payload))
+            except SyntheticConflictExecutionPlanError as exc:
+                raise RootlessExperimentalError(
+                    "synthetic_conflict_active_model_identity_rejected:" + str(exc)) from exc
+            _set_run_stage("synthetic_conflict_resident_intervention")
+            measured = _execute_synthetic_conflict_intervention(
+                owner=owner, writeback=writeback,
+                authority=RuntimeAdmissionAuthority(
+                    definitions=definitions, ledger=ledger),
+                output_directory=RUN_ROOT, run_id=RUN_ID,
+                protocol_sha256=execution_binding["protocol_sha256"],
+                model_identity_sha256=active_model_identity_digest,
+                runner_identity_sha256=source_provenance_at_start[
+                    "worktree_content_digest"])
+            session.close()
+            residency_verification = _verify_model_released(MODEL_NAME)
+            _set_run_stage("source_provenance_finalization")
+            RUN_SOURCE_PROVENANCE_AT_END = _source_provenance()
+            if (RUN_SOURCE_PROVENANCE_AT_END != RUN_SOURCE_PROVENANCE
+                    or RUN_SOURCE_PROVENANCE_AT_END.get(
+                        "worktree_content_status") != "complete"):
+                raise RootlessExperimentalError(
+                    "source_provenance_changed_during_synthetic_intervention")
+            result = {
+                "schema_version": "sentientos.rootless_synthetic_conflict_execution:v1",
+                "status": "completed_scored_probe",
+                "run_id": RUN_ID,
+                "model_name": MODEL_NAME,
+                "model_manifest_sha256": manifest_digest,
+                "model_identity_sha256": active_model_identity_digest,
+                "runner_identity_sha256": source_provenance_at_start[
+                    "worktree_content_digest"],
+                "execution_plan_binding": execution_binding,
+                "gpu_owner_availability_confirmation": (
+                    synthetic_execution_context[
+                        "gpu_owner_availability_confirmation"]),
+                "gpu_layers_requested": GPU_LAYERS,
+                "initial_resource_evidence": initial_resource_evidence,
+                "runtime_bundle_digest": runtime_sha,
+                "history_seed_evidence": dict(HISTORY_SEED_EVIDENCE),
+                "intervention": measured["result"],
+                "intervention_result_path": measured["result_path"],
+                "independent_score": measured["score"],
+                "independent_score_path": measured["score_path"],
+                "governed_unload": "governed_release_completed",
+                "residency_verification": residency_verification,
+                "source_provenance_at_completion": dict(
+                    RUN_SOURCE_PROVENANCE_AT_END),
+                "source_provenance_stable_for_run": True,
+                "current_truth": False,
+                "authority": False,
+                "learning_established": False,
+                "performance_improvement_established": False,
+                "causal_claim_made": False,
+                "transfer_claim_made": False,
+                "model_independent_continuity_established": False,
+            }
+            _set_run_stage("complete_result_persistence")
+            evidence_path = RUN_ROOT / "cycle-result.json"
+            result["evidence_path"] = str(evidence_path)
+            result_raw = (json.dumps(result, sort_keys=True, indent=2) + "\n")
+            descriptor = os.open(evidence_path, os.O_WRONLY | os.O_CREAT
+                | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(result_raw)
+                handle.flush()
+                os.fsync(handle.fileno())
+            return result
         # The model produces a bounded proposal and predicted observation from
         # pre-action proprioception. A separate synthetic actor consumes that
         # proposal; the model itself still has no action authority.

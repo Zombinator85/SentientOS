@@ -235,7 +235,9 @@ def _fixture_candidate(writeback: ResidentDevelopmentalWritebackController, *,
 
 
 def _append_fixture(writeback: ResidentDevelopmentalWritebackController,
-        authority: RuntimeAdmissionAuthority, *, fixture: Mapping[str, Any]
+        authority: RuntimeAdmissionAuthority, *, fixture: Mapping[str, Any],
+        admission_provenance: str = "cpu-only-synthetic-conflict-history-preflight",
+        admission_id_prefix: str = "synthetic-conflict-preflight"
         ) -> tuple[str, Any, Any]:
     fixture_id = str(fixture["fixture_id"])
     candidate = _fixture_candidate(writeback, fixture=fixture)
@@ -244,14 +246,14 @@ def _append_fixture(writeback: ResidentDevelopmentalWritebackController,
         + candidate.candidate_id)
     admission = authority.issue_next(
         admission_id_for_sequence=lambda sequence:
-            f"synthetic-conflict-preflight-admission-{fixture_id}-{sequence}",
+            f"{admission_id_prefix}-admission-{fixture_id}-{sequence}",
         capability_id=RESIDENT_DEVELOPMENTAL_WRITEBACK,
         definition_version=1, subsystem_kind="memory_context_reflection",
         principal_id=PRINCIPAL, principal_kind=PRINCIPAL,
         effects=EFFECTS, subject_id=candidate.candidate_id,
         request_configuration_digest=writeback.admission_configuration_digest(
             candidate, operation_id=operation_id),
-        provenance="cpu-only-synthetic-conflict-history-preflight",
+        provenance=admission_provenance,
         affirmative_preconditions=(
             RESIDENT_DEVELOPMENTAL_WRITEBACK_DEFINITION.approval_requirements))
     record, receipt = writeback.append(candidate, admission=admission,
