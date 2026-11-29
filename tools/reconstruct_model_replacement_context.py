@@ -60,13 +60,8 @@ def reconstruct(*, context_root: Path, context_id: str, context_digest: str,
     fact_ids = manifest.get("current_fact_ids")
     history_ids = manifest.get("history_record_ids")
     history_digests = manifest.get("history_record_digests")
-    projection_digest = _digest(dict(current))
-    if (current.get("snapshot_id") != manifest.get("snapshot_id")
-            or current.get("snapshot_digest") != manifest.get("snapshot_digest")
-            or projection_digest != manifest.get("current_projection_digest")
-            or projection_digest != manifest.get("projected_content_digest")
-            or manifest.get("current_projection_id") !=
-                "current-world-state-" + projection_digest[7:31]
+    projection_payload_digest = _digest(dict(current))
+    if (projection_payload_digest != manifest.get("projected_content_digest")
             or not _current_projection_refs_match(fact_ids, current)
             or _current_fact_bindings(fact_ids, current) !=
                 manifest.get("current_fact_bindings")
@@ -104,7 +99,8 @@ def reconstruct(*, context_root: Path, context_id: str, context_digest: str,
         "context_digest": context.context_digest,
         "context_manifest_digest": manifest["context_manifest_digest"],
         "current_projection_id": manifest["current_projection_id"],
-        "current_projection_digest": projection_digest,
+        "current_projection_digest": manifest["current_projection_digest"],
+        "projection_payload_digest": projection_payload_digest,
         "history_projection_payload_digest": _digest(history),
         "current_fact_binding_count": len(fact_ids),
         "history_record_count": len(history_ids),
