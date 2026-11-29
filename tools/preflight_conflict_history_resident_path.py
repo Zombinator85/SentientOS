@@ -41,6 +41,21 @@ PROTOCOL_PATH = (Path(__file__).resolve().parents[1] / "docs" / "development"
 CONDITION_ORDER = ("history_present", "history_withheld", "history_restored")
 
 
+def _json_contract_matches(actual: Any, expected: Any) -> bool:
+    """Compare protocol JSON without bool/int equality coercion."""
+    if type(actual) is not type(expected):
+        return False
+    if isinstance(expected, dict):
+        return (actual.keys() == expected.keys()
+            and all(_json_contract_matches(actual[key], value)
+                for key, value in expected.items()))
+    if isinstance(expected, list):
+        return (len(actual) == len(expected)
+            and all(_json_contract_matches(left, right)
+                for left, right in zip(actual, expected)))
+    return actual == expected
+
+
 def _load_protocol() -> tuple[dict[str, Any], str]:
     if (PROTOCOL_PATH.is_symlink() or not PROTOCOL_PATH.is_file()
             or PROTOCOL_PATH.stat().st_size > 256_000):
@@ -114,9 +129,9 @@ def _load_protocol() -> tuple[dict[str, Any], str]:
             or not isinstance(fixtures, list) or len(fixtures) != 2
             or not isinstance(expected, Mapping)
             or set(expected) != set(CONDITION_ORDER)
-            or not isinstance(scope, Mapping) or dict(scope) != expected_scope
+            or not isinstance(scope, Mapping) or not _json_contract_matches(scope, expected_scope)
             or not isinstance(history, Mapping)
-            or dict(history) != expected_history_contract
+            or not _json_contract_matches(history, expected_history_contract)
             or not isinstance(intervention, Mapping)
             or intervention.get("condition_protocol") != list(CONDITION_ORDER)
             or not isinstance(intervention.get("question"), str)
@@ -125,26 +140,26 @@ def _load_protocol() -> tuple[dict[str, Any], str]:
             or intervention.get("same_empty_world_snapshot_across_conditions") is not True
             or intervention.get("raw_prompt_retention") is not False
             or intervention.get("raw_model_output_retention") is not False
-            or dict(expected) != expected_outcomes
+            or not _json_contract_matches(expected, expected_outcomes)
             or not isinstance(generation, Mapping)
-            or dict(generation) != {"temperature": 0, "authority": False,
-                "actions_executed": False}
+            or not _json_contract_matches(generation, {"temperature": 0,
+                "authority": False, "actions_executed": False})
             or not isinstance(scoring, Mapping)
-            or dict(scoring) != {
+            or not _json_contract_matches(scoring, {
                 "strict_exact_response_class": True,
                 "strict_disposition_match": True,
                 "strict_history_citation_match": True,
                 "independent_scorer_must_bind_result_sha256": True,
                 "raw_response_persistence": False,
-            }
+            })
             or not isinstance(preregistration, Mapping)
-            or dict(preregistration) != {
+            or not _json_contract_matches(preregistration, {
                 "required_before_inference": True,
                 "digest_algorithm": "SHA-256 over this exact UTF-8 JSON after CRLF and CR normalize to LF",
                 "independent_timing_attestation_required": True,
                 "model_and_runner_identity_must_be_bound": True,
                 "gpu_occupancy_and_operator_confirmation_required": True,
-            }):
+            })):
         raise ValueError("synthetic_conflict_protocol_contract_invalid")
     seen: set[str] = set()
     for fixture in fixtures:
