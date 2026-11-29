@@ -4851,3 +4851,36 @@ full chain audit requires both planned cycle roots, so it will be produced only
 after cycle 1 reaches a terminal state.
 Artifacts: [cycle 1 preflight](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/planned_cycle_1_owner_preflight_v1.json)
 and [verification](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/planned_cycle_1_owner_preflight_verification_v1.json).
+
+### v18 campaign outcome
+
+Both planned cycles completed with stable source provenance and governed model
+unload. Cycle 0 scored 1/3 in each acquisition condition, so its withheld
+baseline did not meet the 2/3 gate and transfer was skipped. Cycle 1 scored
+0/3 with history-present, 2/3 with history-withheld, and 0/3 with
+history-restored; all three conditions answered all probes. The within-cycle
+history-present versus withheld correctness delta was -2, and restored matched
+present. Although the withheld baseline reached 2/3, the transfer stage skipped
+because the history-present acquisition contributed no accurate examples.
+Therefore the plan-bound 12-probe transfer intervention did not execute in
+either cycle. The sample-size path is validated by plan and CPU preflight
+reconstruction, but its model-inference behavior remains unmeasured.
+
+The campaign audit verifies completion, append-only history, seed boundaries,
+runtime admission, and cognition recovery. The separate
+`history_transfer_precondition_snapshot_chain_verified` remains false because
+that additional intervention did not run; independent preregistration timing
+also remains unattested. The answer-free v2 summary reports no learning,
+performance improvement, or authority. The -2 correctness contrast is a
+bounded history-associated result for this small probe set; it does not
+establish general harm or causality. For the next measurement, retain the
+competence gates and isolate whether the accumulated strategy or the raw
+historical examples account for this history-associated cost, using a
+preflighted paired prompt ablation with a task that yields enough accurate
+history-present examples to reach transfer.
+
+The campaign audit digest is
+`36dfb7fcac32703183e5c4ca22285f004b152923dd8124915980640ba83339cb`. Both the
+audit and sanitized outcome summary passed `verify-existing`. Artifacts:
+[campaign audit](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/campaign_audit_v1.json)
+and [answer-free outcome summary](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/campaign_outcome_summary_v1.json).

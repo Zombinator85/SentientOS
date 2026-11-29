@@ -2600,8 +2600,9 @@ def main() -> None:
     prepare.add_argument("--owner-feedback-recall-protocol-digest",
         help="bind the exact cross-cycle owner-feedback recall protocol digest")
     prepare.add_argument("--transfer-probe-count", type=int, default=3,
-        help=("number of fixed transfer probes; 4-16 uses v10 for the v7 "
-            "cross-range design and v12 for the v8 novel-range design"))
+        help=("number of fixed transfer probes; 4-16 uses v18 for "
+            "independently seeded v7 wide-range plans, v10 for the v7 "
+            "cross-range design, and v12 for the v8 novel-range design"))
     prepare.add_argument("--acquisition-probe-count", type=int, default=3,
         help=("number of fixed acquisition probes; 4-16 is bound by plan v14 "
             "for the v8 novel-range family and keeps a two-thirds competence gate"))
