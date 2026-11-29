@@ -674,6 +674,73 @@ def resident_objective_task_answer_output_schema(*, task_shape: str,
     return None
 
 
+def companion_schema_with_epistemic_citations(
+        schema: Mapping[str, Any]) -> dict[str, Any]:
+    """Require state citations only when a semantic epistemic projection is delivered."""
+    result = dict(schema)
+    result["properties"] = dict(schema.get("properties", {}))
+    result["properties"]["epistemic_state_ids"] = {
+        "type": "array", "maxItems": 16, "uniqueItems": True,
+        "items": {"type": "string", "minLength": 1, "maxLength": 256}}
+    required = list(schema.get("required", ()))
+    if "epistemic_state_ids" not in required:
+        required.append("epistemic_state_ids")
+    result["required"] = required
+    return result
+
+
+def companion_intervention_citation_schema(context: Mapping[str, Any]) -> dict[str, Any]:
+    """Constrain citations visible in the shared context of a companion trial.
+
+    Keep history IDs pattern-only. An enum of protocol IDs would give the
+    decoder those identities even in a trial where retrieval withheld them.
+    """
+    if (not isinstance(context, Mapping) or context.get("companion_response_contract")
+            != "sentientos.companion_history_intervention_decision:v2"):
+        raise ValueError("companion_intervention_contract_invalid")
+    current = context.get("current_evidence")
+    if not isinstance(current, Mapping):
+        raise ValueError("companion_intervention_current_evidence_invalid")
+    ids_by_field = {
+        "evidence_ids": current.get("fact_ids"),
+        "memory_record_ids": context.get("canonical_user_memory_citation_allowlist"),
+        "self_model_claim_ids": context.get("self_model_citation_allowlist"),
+    }
+    schema = deepcopy(RESIDENT_COMPANION_HISTORY_INTERVENTION_OUTPUT_SCHEMA)
+    prior = context.get("prior_epistemic_state")
+    if prior is not None:
+        packets = prior.get("semantic_packets") if isinstance(prior, Mapping) else None
+        if not isinstance(packets, list):
+            raise ValueError("companion_intervention_epistemic_packets_invalid")
+        if packets:
+            state_ids = []
+            for packet in packets:
+                state = packet.get("state") if isinstance(packet, Mapping) else None
+                if not isinstance(state, Mapping):
+                    raise ValueError("companion_intervention_epistemic_packets_invalid")
+                state_ids.append(state.get("state_id"))
+            schema = companion_schema_with_epistemic_citations(schema)
+            ids_by_field["epistemic_state_ids"] = state_ids
+    for field, ids in ids_by_field.items():
+        if (not isinstance(ids, list)
+                or any(not isinstance(item, str) or not item for item in ids)
+                or len(set(ids)) != len(ids)):
+            raise ValueError("companion_intervention_citation_ids_invalid")
+        array = schema["properties"][field]
+        array["maxItems"] = min(array["maxItems"], len(ids))
+        if ids:
+            array["items"]["enum"] = sorted(ids)
+    return schema
+
+
+def _matches_companion_intervention_prompt(schema: Mapping[str, Any], prompt: str) -> bool:
+    try:
+        expected = companion_intervention_citation_schema(json.loads(prompt))
+        return digest_payload(dict(schema)) == digest_payload(expected)
+    except (TypeError, ValueError, RecursionError):
+        return False
+
+
 def companion_history_output_schema(condition_id: Any) -> Mapping[str, Any]:
     return RESIDENT_COMPANION_HISTORY_INTERVENTION_OUTPUT_SCHEMA
 RESIDENT_EPISTEMIC_REVISION_OUTPUT_SCHEMA = {
@@ -1798,7 +1865,9 @@ class GovernedLocalModelInvoker:
                     allowed_intervention_schemas.append(
                         RESIDENT_OBJECTIVE_TASK_ANSWER_OUTPUT_SCHEMA)
             if (purpose == INTERVENTION_PURPOSE
-                    and dict(structured_output_schema) not in allowed_intervention_schemas):
+                    and dict(structured_output_schema) not in allowed_intervention_schemas
+                    and (is_objective_task or not _matches_companion_intervention_prompt(
+                        structured_output_schema, prompt))):
                 raise ValueError("structured_output_schema_not_canonical")
         return LocalModelInvocationRequest(purpose=purpose, prompt=prompt, model_id=record.model_id, authority_map_digest=self.authority_map.map_digest, model_artifact_digest=record.model_content_sha256, caller=caller, lifecycle_phase=lifecycle_phase, correlation_id=correlation_id, expected_output_format=expected_output_format, budget=budget or LocalModelInvocationBudget(), upstream_evidence=upstream_evidence or {}, linkage=linkage or {}, active_model_identity=identity.to_dict() if identity is not None else {}, structured_output_schema=deepcopy(dict(structured_output_schema)) if structured_output_schema is not None else None, authority_map_policy_digest=getattr(self.authority_map, "policy_digest", None))
 
@@ -1931,7 +2000,9 @@ class GovernedLocalModelInvoker:
                         # previous combined single/suite schema.
                         allowed_intervention_schemas.append(
                             RESIDENT_OBJECTIVE_TASK_ANSWER_OUTPUT_SCHEMA)
-                if schema not in allowed_intervention_schemas:
+                if (schema not in allowed_intervention_schemas
+                        and (is_objective_task or not _matches_companion_intervention_prompt(
+                            schema, request.prompt))):
                     reasons.append("structured_output_schema_not_canonical")
             elif request.purpose != "resident_developmental_interpretation": reasons.append("structured_output_schema_invalid")
         if request.purpose == "genesis_proposal_advice":

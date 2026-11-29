@@ -77,6 +77,10 @@ MAX_MODEL_REPLACEMENT_CAMPAIGN_INPUT_CHARS = 16_384
 # of invocation and score identities. Keep its writeback allowance narrow to
 # one explicitly projected experiment fact.
 MAX_DEVELOPMENTAL_EXPERIMENT_SELECTED_EVIDENCE_BYTES = 10_240
+# One companion comparison includes three decision rows, their response
+# assessment and invocation receipts, plus the World-State selection envelope.
+MAX_COMPANION_COMPARISON_SELECTED_EVIDENCE_BYTES = 14_336
+MAX_COMPANION_COMPARISON_INPUT_CHARS = 18_432
 # A bounded task-family trial gains provenance and receipt chronology when it
 # is projected through the authenticated owner. Keep that extra envelope
 # allowance limited to the validated historical-only trial shape.
@@ -770,12 +774,28 @@ def _is_bounded_objective_task_family_trial(fact: Mapping[str, Any]) -> bool:
     return True
 
 
+def _is_companion_comparison_projection(payload: Mapping[str, Any]) -> bool:
+    contrast = payload.get("history_decision_contrast")
+    if (not isinstance(contrast, Mapping)
+            or contrast.get("schema_version") != "sentientos.history_decision_contrast:v1"
+            or contrast.get("measurement_scope") != "history_conditioned_decision_proposal"
+            or any(contrast.get(field) is not False for field in (
+                "authority", "current_truth", "action_executed", "performance_improvement_established"))):
+        return False
+    rows = contrast.get("conditions")
+    return (isinstance(rows, (list, tuple)) and len(rows) == 3
+        and all(isinstance(row, Mapping) and row.get("condition_id") == condition
+            for row, condition in zip(rows, ("history_present", "history_withheld", "history_restored"))))
+
+
 def _writeback_input_limit(facts: Sequence[Mapping[str, Any]]) -> int:
     if (len(facts) == 1
             and _selected_fact_byte_limit(facts)
                 == MAX_OBJECTIVE_TASK_FAMILY_SELECTED_EVIDENCE_BYTES
             and _is_bounded_objective_task_family_trial(facts[0])):
         return MAX_OBJECTIVE_TASK_FAMILY_INPUT_CHARS
+    if _selected_fact_byte_limit(facts) == MAX_COMPANION_COMPARISON_SELECTED_EVIDENCE_BYTES:
+        return MAX_COMPANION_COMPARISON_INPUT_CHARS
     if (_selected_fact_byte_limit(facts)
             == MAX_COMPLETE_CONSEQUENCE_CYCLE_SELECTED_EVIDENCE_BYTES):
         return MAX_COMPLETE_CONSEQUENCE_CYCLE_INPUT_CHARS
@@ -878,6 +898,10 @@ def _selected_fact_byte_limit(facts: Sequence[Mapping[str, Any]]) -> int:
                         "sentientos.developmental_history_interpretation_projection:v4"}):
             if _is_bounded_objective_task_family_trial(fact):
                 return MAX_OBJECTIVE_TASK_FAMILY_SELECTED_EVIDENCE_BYTES
+            if (projection.get("schema_version")
+                    == "sentientos.developmental_history_interpretation_projection:v2"
+                    and _is_companion_comparison_projection(payload)):
+                return MAX_COMPANION_COMPARISON_SELECTED_EVIDENCE_BYTES
             return MAX_DEVELOPMENTAL_EXPERIMENT_SELECTED_EVIDENCE_BYTES
         quality_result = (payload.get("decision_quality_result")
             if isinstance(payload, Mapping) else None)
@@ -2799,6 +2823,8 @@ def _developmental_history_interpretation_projection(
             "task_family_posture": "operator_declared_protocol_bound"})
     projection_byte_limit = (MAX_OBJECTIVE_TASK_FAMILY_SELECTED_EVIDENCE_BYTES
         if family_projection else MAX_DEVELOPMENTAL_EXPERIMENT_SELECTED_EVIDENCE_BYTES)
+    if not family_projection and _is_companion_comparison_projection(summary):
+        projection_byte_limit = MAX_COMPANION_COMPARISON_SELECTED_EVIDENCE_BYTES
     if len(json.dumps(summary, sort_keys=True, separators=(",", ":"),
             ensure_ascii=False).encode("utf-8")) > projection_byte_limit:
         raise DevelopmentalWritebackError("developmental_history_projection_over_bound")

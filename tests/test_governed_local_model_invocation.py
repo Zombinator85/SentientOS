@@ -21,6 +21,7 @@ from sentientos.governed_local_model_invocation import (
     _valid_cancellation_admission_decision,
     _cancellation_preemption_reference,
     validate_llama_completion_observation,
+    companion_intervention_citation_schema,
     RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA,
     RESIDENT_EPISTEMIC_REVISION_OUTPUT_SCHEMA, RESIDENT_COMPANION_INTERACTION_OUTPUT_SCHEMA,
     RESIDENT_COMPANION_HISTORY_INTERVENTION_OUTPUT_SCHEMA,
@@ -974,6 +975,59 @@ def test_history_intervention_allows_only_canonical_companion_json(tmp_path: Pat
             expected_output_format="json",
             structured_output_schema=RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA)
     assert fake.calls == 0
+
+
+def test_companion_decoder_uses_shared_citations_without_disclosing_history(tmp_path: Path) -> None:
+    from copy import deepcopy
+
+    fake, inv = _invoker(tmp_path)
+    record = inv.authority_map.records[0]
+    fake.active_identity = ActiveModelIdentity(engine=record.engine,
+        resolved_artifact_path=str(tmp_path / "m.gguf"),
+        semantic_artifact_identity=record.semantic_artifact_identity,
+        model_content_sha256=record.model_content_sha256,
+        artifact_size_bytes=record.artifact_size_bytes,
+        sidecar_metadata_digest=record.sidecar_metadata_digest,
+        configuration_digest=record.configuration_digest,
+        candidate_index=0, posture="production", fallback=False)
+    history_id = "devrec-" + "a" * 24
+    context = {
+        "companion_response_contract": "sentientos.companion_history_intervention_decision:v2",
+        "current_evidence": {"fact_ids": ["fact-b", "fact-a"]},
+        "canonical_user_memory_citation_allowlist": [],
+        "self_model_citation_allowlist": [],
+        "prior_epistemic_state": {"semantic_packets": [{"state": {"state_id": "prior"}}]},
+    }
+    schemas = []
+    for condition in ("history_present", "history_withheld", "history_restored"):
+        prompt = {**context, "developmental_history": (
+            [] if condition == "history_withheld" else [{"record_id": history_id}])}
+        schema = companion_intervention_citation_schema(prompt)
+        request = inv.build_request(purpose="resident_developmental_history_intervention_experiment",
+            prompt=json.dumps(prompt), caller="resident_developmental_cognition",
+            correlation_id=condition, expected_output_format="json",
+            linkage={"condition_id": condition}, structured_output_schema=schema)
+        receipt = inv.invoke(request)
+        assert receipt.status == "admitted_completed", receipt.reason_codes
+        schemas.append(request.structured_output_schema)
+    assert schemas[0] == schemas[1] == schemas[2]
+    assert history_id not in json.dumps(schemas[1])
+    props = schema["properties"]
+    assert props["evidence_ids"]["items"]["enum"] == ["fact-a", "fact-b"]
+    assert props["memory_record_ids"]["maxItems"] == 0
+    assert props["epistemic_state_ids"]["items"]["enum"] == ["prior"]
+    assert props["history_record_ids"] == (
+        RESIDENT_COMPANION_HISTORY_INTERVENTION_OUTPUT_SCHEMA["properties"]["history_record_ids"])
+
+    leaked = deepcopy(schema)
+    leaked["properties"]["history_record_ids"]["items"]["enum"] = [history_id]
+    with pytest.raises(ValueError, match="structured_output_schema_not_canonical"):
+        inv.build_request(purpose=request.purpose, prompt=request.prompt,
+            caller=request.caller, correlation_id="disclosed", expected_output_format="json",
+            structured_output_schema=leaked)
+    altered = replace(request, structured_output_schema=leaked, correlation_id="changed")
+    assert "structured_output_schema_not_canonical" in inv.invoke(altered).reason_codes
+    assert fake.calls == 3
 
 
 def test_objective_history_intervention_allows_only_canonical_scored_answer_json(

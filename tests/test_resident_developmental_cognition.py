@@ -406,7 +406,8 @@ class FakeInvoker:
                 else ("completed",)), output_text=receipt_text, output_digest=receipt_digest,
             output_size_bytes=len(original_output.encode()), admission_decision_ref="local",
             purpose=request.purpose, latency_ms=1, output_truncated=truncated or backend_truncated, fallback_occurred=False,
-            effects={"local_model_inference":True}, observed_at="2026-01-01T00:00:00+00:00",
+            effects={"local_model_inference":True}, observed_at=(datetime(2026, 1, 1, tzinfo=timezone.utc)
+                + timedelta(seconds=len(self.requests))).isoformat(),
             generation_config={"actual_generation_parameters":{
                 "temperature":0,
                 "max_new_tokens": (self.effective_generation_ceiling
@@ -11423,7 +11424,7 @@ def test_companion_decision_can_be_compared_with_history_present_and_withheld(
     assert decoy.written_record_id is not None
     assert decoy.written_record_id != initial.written_record_id
 
-    fake = FakeInvoker()
+    fake = SessionBoundFakeInvoker()
     fake.active_model_identity = {"provider": "fixture", "model": "model-a"}
     proposals = {
         "history_present": {"disposition": "answer",
@@ -11507,8 +11508,9 @@ def test_companion_decision_can_be_compared_with_history_present_and_withheld(
     assert any("history decision proposal response disposition comparison" in term
         for term in contrast_index_terms)
     contrast_retrieval_owner, contrast_retrieval_fake = owner(
-        tmp_path / "cognition", invoker=FakeInvoker(),
+        tmp_path / "cognition", invoker=SessionBoundFakeInvoker(),
         allowed_source_kinds=("capability_registry", "embodiment"))
+    contrast_retrieval_fake.receipts = fake.receipts
     contrast_retrieval_fake.active_model_identity = dict(fake.active_model_identity)
     newer_unrelated_ids = []
     for index in range(4):
@@ -11533,13 +11535,15 @@ def test_companion_decision_can_be_compared_with_history_present_and_withheld(
     assert newer_unrelated_ids[0] not in contrast_retrieval.prior_record_ids
     contrast_retrieval_prompt = json.loads(
         contrast_retrieval_fake.requests[-1].prompt)
+    # This owner has no semantic model configured.
+    from sentientos.resident_developmental_cognition import SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID
     assert contrast_retrieval_prompt["developmental_history_retrieval_policy_id"] == (
-        "query_decision_polarity_then_overlap_with_identity_bound_correction_groups_decision_contrasts_"
-        "embodied_reports_and_elliptical_session_context_then_recency_fill:v11")
+        SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID)
 
     other_identity_owner, other_identity_fake = owner(
-        tmp_path / "cognition", invoker=FakeInvoker(),
+        tmp_path / "cognition", invoker=SessionBoundFakeInvoker(),
         allowed_source_kinds=("capability_registry", "embodiment"))
+    other_identity_fake.receipts = contrast_retrieval_fake.receipts
     other_identity_fake.active_model_identity = {
         "provider": "fixture", "model": "model-b"}
     other_identity_fake.companion_output_override = {
@@ -11547,9 +11551,17 @@ def test_companion_decision_can_be_compared_with_history_present_and_withheld(
         "evidence_ids": [], "history_record_ids": ["__CURRENT_HISTORY__"],
     }
     other_identity_retrieval = other_identity_owner.run_companion_interaction(
-        snapshot=decision_world, request_id="other-model-does-not-retrieve-contrast",
+        snapshot=decision_world, request_id="other-model-retrieves-source-attributed-comparison",
         question=contrast_question)
-    assert contrast_record_id not in other_identity_retrieval.prior_record_ids
+    assert contrast_record_id in other_identity_retrieval.prior_record_ids
+    other_prompt = json.loads(other_identity_fake.requests[-1].prompt)
+    [source_report] = [report for report in other_prompt["historical_embodiment_reports"]
+        if report["record_id"] == contrast_record_id]
+    other_measurement = source_report["reported_values"]["history_intervention_result"]
+    assert other_measurement["model_identity_relation"] == "different_active_model_identity"
+    assert other_measurement["measurement_applicable_to_current_model"] is False
+    assert "history_decision_contrast" not in other_measurement
+    assert decision_audit[0]["response_digest"] not in other_identity_fake.requests[-1].prompt
     assert set(newer_unrelated_ids[1:]).issubset(
         set(other_identity_retrieval.prior_record_ids))
     assert any(decision_audit[0]["response_digest"] in item.prompt
@@ -11615,7 +11627,7 @@ def test_companion_decision_can_be_compared_with_history_present_and_withheld(
     # Reconstruct a later history-conditioned cognition run. The retained
     # contrast should reach the matching model in present/restored conditions,
     # while the controlled withheld condition receives no history packet.
-    class ContrastApplyingFakeInvoker(FakeInvoker):
+    class ContrastApplyingFakeInvoker(SessionBoundFakeInvoker):
         @staticmethod
         def _decision_for_prompt(prompt):
             reports = prompt.get("historical_embodiment_reports", ())
@@ -11649,6 +11661,7 @@ def test_companion_decision_can_be_compared_with_history_present_and_withheld(
             return super().invoke(request, **kwargs)
 
     followup_fake = ContrastApplyingFakeInvoker()
+    followup_fake.receipts = other_identity_fake.receipts
     followup_fake.active_model_identity = dict(fake.active_model_identity)
     followup_owner, _ = owner(tmp_path / "cognition", comparison=True,
         invoker=followup_fake, allowed_source_kinds=("embodiment",))
@@ -11667,8 +11680,8 @@ def test_companion_decision_can_be_compared_with_history_present_and_withheld(
         present_context["instruction"])
     assert "citation differences alone are not a proposal difference" in (
         present_context["instruction"])
-    assert "A history_decision_contrast is a digest-bound comparison" not in (
-        withheld_context["instruction"])
+    assert present_context["instruction"] == withheld_context["instruction"] == (
+        restored_context["instruction"])
     for context in (present_context, restored_context):
         embodiment_packets = context.get("historical_embodiment_reports", [])
         contrast_packets = [report.get("reported_values", {}).get(
@@ -11792,7 +11805,7 @@ def test_companion_decision_can_be_compared_with_history_present_and_withheld(
     assert tuple(counterbalanced_run["protocol"]["condition_order"]) == (
         "history_withheld", "history_present", "history_restored")
     assert counterbalanced_run["protocol"]["schema_version"] == (
-        "sentientos.developmental_history_intervention_protocol:v8")
+        "sentientos.developmental_history_intervention_protocol:v10")
     assert counterbalanced_run["protocol"]["condition_order_trial_index"] == 1
     assert [item["condition_id"] for item in counterbalanced_run[
         "companion_intervention_decisions"]] == [
