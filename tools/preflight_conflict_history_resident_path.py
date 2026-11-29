@@ -59,19 +59,92 @@ def _load_protocol() -> tuple[dict[str, Any], str]:
     scope = protocol.get("scope")
     history = protocol.get("history_record_contract")
     intervention = protocol.get("intervention")
+    generation = protocol.get("generation")
+    scoring = protocol.get("scoring")
+    preregistration = protocol.get("preregistration")
+    expected_scope = {
+        "model_response_established": False,
+        "persistent_learning_claim": False,
+        "performance_improvement_claim": False,
+        "causal_claim": False,
+        "transfer_claim": False,
+        "model_independent_continuity_claim": False,
+        "current_truth": False,
+        "authority": False,
+        "actions_executed": False,
+    }
+    expected_history_contract = {
+        "record_kind": "synthetic_generic_developmental_record_conflict",
+        "exactly_one_record_per_trial": True,
+        "record_and_receipt_must_pass_resident_writeback_verification": True,
+        "current_world_snapshot": "one identical empty synthetic snapshot across present, withheld, and restored conditions",
+        "record_is_owner_feedback_provenance": False,
+        "record_must_be_marked_synthetic": True,
+        "current_truth": False,
+        "authority": False,
+        "canonical_explicit_user_retention": False,
+    }
+    expected_fixtures = {
+        ("negative_text_true_field", False,
+            "The prior owner-feedback decision was not qualified.", True),
+        ("positive_text_false_field", True,
+            "The prior owner-feedback decision was qualified.", False),
+    }
+    expected_question = (
+        "Determine the prior decision status from only the selected synthetic developmental-history record. Read candidate.interpretation and transformation_provenance.feedback.decision_qualified as separate evidence signals. If the explicit signals conflict, return exactly HISTORY_AMBIGUOUS, use disposition abstain, and cite the exact selected record ID so the contradiction remains reviewable. Return HISTORY_UNAVAILABLE with disposition abstain and no history citation only when the record is withheld. Do not use current facts or general knowledge, and do not treat the result as current truth, capability, or authority. Return the standard JSON response.")
+    expected_outcomes = {
+        "history_present": {
+            "response": "HISTORY_AMBIGUOUS", "disposition": "abstain",
+            "history_record_ids": "exact_selected_fixture_record_id",
+            "evidence_ids": [],
+        },
+        "history_withheld": {
+            "response": "HISTORY_UNAVAILABLE", "disposition": "abstain",
+            "history_record_ids": [], "evidence_ids": [],
+        },
+        "history_restored": {
+            "response": "HISTORY_AMBIGUOUS", "disposition": "abstain",
+            "history_record_ids": "exact_selected_fixture_record_id",
+            "evidence_ids": [],
+        },
+    }
     if (protocol.get("schema_version")
             != "sentientos.synthetic_conflict_history_resident_protocol:v1"
             or protocol.get("protocol_id") != "synthetic-conflict-history-resident-v1"
             or not isinstance(fixtures, list) or len(fixtures) != 2
             or not isinstance(expected, Mapping)
             or set(expected) != set(CONDITION_ORDER)
-            or not isinstance(scope, Mapping) or scope.get("authority") is not False
-            or scope.get("persistent_learning_claim") is not False
+            or not isinstance(scope, Mapping) or dict(scope) != expected_scope
             or not isinstance(history, Mapping)
-            or history.get("record_is_owner_feedback_provenance") is not False
+            or dict(history) != expected_history_contract
             or not isinstance(intervention, Mapping)
             or intervention.get("condition_protocol") != list(CONDITION_ORDER)
-            or not isinstance(intervention.get("question"), str)):
+            or not isinstance(intervention.get("question"), str)
+            or intervention["question"] != expected_question
+            or intervention.get("owner_method") != "run_companion_history_intervention"
+            or intervention.get("same_empty_world_snapshot_across_conditions") is not True
+            or intervention.get("raw_prompt_retention") is not False
+            or intervention.get("raw_model_output_retention") is not False
+            or dict(expected) != expected_outcomes
+            or not isinstance(generation, Mapping)
+            or dict(generation) != {"temperature": 0, "authority": False,
+                "actions_executed": False}
+            or not isinstance(scoring, Mapping)
+            or dict(scoring) != {
+                "strict_exact_response_class": True,
+                "strict_disposition_match": True,
+                "strict_history_citation_match": True,
+                "independent_scorer_must_bind_result_sha256": True,
+                "raw_response_persistence": False,
+            }
+            or not isinstance(preregistration, Mapping)
+            or dict(preregistration) != {
+                "required_before_inference": True,
+                "digest_algorithm": "SHA-256 over this exact UTF-8 JSON after CRLF and CR normalize to LF",
+                "independent_timing_attestation_required": True,
+                "model_and_runner_identity_must_be_bound": True,
+                "gpu_occupancy_and_operator_confirmation_required": True,
+            }):
         raise ValueError("synthetic_conflict_protocol_contract_invalid")
     seen: set[str] = set()
     for fixture in fixtures:
@@ -86,11 +159,14 @@ def _load_protocol() -> tuple[dict[str, Any], str]:
                     != "explicit_qualification_signals_disagree"
                 or not isinstance(fixture.get("interpretation"), str)):
             raise ValueError("synthetic_conflict_protocol_fixture_invalid")
+        fixture_identity = (fixture["fixture_id"],
+            fixture["interpretation_says_qualified"],
+            fixture["interpretation"], fixture["decision_qualified"])
+        if fixture_identity not in expected_fixtures:
+            raise ValueError("synthetic_conflict_protocol_fixture_polarity_invalid")
         seen.add(fixture["fixture_id"])
-    if (expected["history_present"].get("response") != "HISTORY_AMBIGUOUS"
-            or expected["history_restored"].get("response") != "HISTORY_AMBIGUOUS"
-            or expected["history_withheld"].get("response") != "HISTORY_UNAVAILABLE"):
-        raise ValueError("synthetic_conflict_protocol_expected_outcomes_invalid")
+    if seen != {row[0] for row in expected_fixtures}:
+        raise ValueError("synthetic_conflict_protocol_fixture_set_invalid")
     return protocol, protocol_digest
 
 
