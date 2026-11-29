@@ -1166,6 +1166,17 @@ cycle 0 completes and its feedback record/receipt receive a sequential
 preflight. Both cycles therefore report `launch_eligible=false`. The verifier
 did not load a model or perform inference.
 
+Adding the CPU prompt-preflight utility under `scripts/` initially changed the
+experiment implementation inventory and made the frozen plan fail its source
+pin check. The utility is operational tooling, so it was moved to `tools/`,
+outside the pinned cognition implementation. A fresh CPU `verify-plan` then
+returned `operation=verified`, all 2,558 source pins and both model identities
+matched, and the plan digest remained unchanged. Its private report
+([plan-source-verification-v2.json](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-feedback-v17-v5-owner-recall-20261128/plan-source-verification-v2.json),
+mode 0600) has SHA-256
+`ed2feb894c9c1b4c93997c3eb2ecce0b858cd8a73de8255829293b0b6c7bcae5`.
+No model was loaded and no inference occurred.
+
 Independent preregistration timing is still false. The v17 plan is frozen and
 preflighted, but not launch-authorized. It remains unrun while GPU inference
 is paused. Neither the plan nor its CPU checks establish recall, learning,
