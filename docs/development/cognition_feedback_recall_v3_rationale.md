@@ -69,3 +69,7 @@ This closes the protocol-plan timing gate only. The plan explicitly leaves `laun
 ## Synthetic output-retention boundary
 
 The controlled intervention now exposes `persist_output_text_in_invocation_receipt`, with the existing default preserved for callers that depend on stored response text. A synthetic runner can pass `false` to keep generated text transient for the resident owner's validation while persisting only the governed output digest in the invocation receipt. It should pair this with `persist_rejected_withheld_owner_feedback=false` so a rejected withheld answer neither creates owner-feedback history nor retains raw output text. Prompt receipts already carry prompt digests and mark raw prompt storage false. The sanitized result and independent scorer remain limited to bounded response classes, IDs, and digests; they do not independently verify receipt cryptography or prove learning.
+
+## Reusable RFC 3161 verification
+
+`tools/verify_rfc3161_attestation.py` verifies a timestamp over the exact bytes of a plan, checks the pinned DigiCert root and intermediate fingerprints, and emits a bounded machine-readable report. Running it against the current synthetic-conflict preregistration returned `verified: true` with plan digest `162633f9e22e85ba7f7a38b29aa5eac1c3836376de1546e9e8f69034542df3ed`; it explicitly reports `launch_authorized: false`. The same verifier can authenticate a future execution-plan timestamp, but the plan still must bind the finalized runner and model identity and pass the live GPU availability gate before inference.
