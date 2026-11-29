@@ -1736,4 +1736,6 @@ artifacts and eligibility posture only. Production callers can use
 and verifies the persisted protocol before collecting evidence. Before the
 report is returned, `verify_durable_learning_gate_inventory_runtime_binding(...)`
 recomputes the expectation commitment and checks its status, artifact bindings,
-and fixed non-promotion claims.
+and fixed non-promotion claims. Schema v7 now fixes top-level
+`retention_contrast_eligible` to false, matching the protocol verifier and
+runtime inventory verifier.

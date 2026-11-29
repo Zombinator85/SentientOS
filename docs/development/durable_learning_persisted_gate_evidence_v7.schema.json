@@ -46,7 +46,7 @@
         "execution_progress": { "$ref": "#/$defs/executionProgress" }
       }
     },
-    "retention_contrast_eligible": { "type": "boolean" },
+    "retention_contrast_eligible": { "const": false },
     "promotion_performed": { "const": false },
     "authority": { "const": false }
   },
