@@ -4898,7 +4898,42 @@ the frozen experiment more opportunities to satisfy those gates. The generated
 plan binds the acquisition count, probe seeds, model recipe, and implementation
 hashes. Existing v18 plans retain their original interpretation.
 
-This is a protocol capability, not a behavioral result. No v19 plan has yet
-been verified and no inference or learning claim has been made. The next CPU
-preflight should verify disjoint acquisition and transfer probes for each
-independent task seed before any GPU run.
+The first proposed two-cycle v19 plan used six acquisition probes per cycle.
+Planning rejected it before inference because v7 has only eight acquisition
+inputs and the campaign requires disjoint task inputs across its independent
+cycles. The frozen v19 plan uses four acquisition probes and twelve separately
+seeded transfer probes per cycle. Its plan digest is
+`f9efd617968c173a9068d471b5ca42cea289201a9ce01823bbc3f1c2b3f6db26`; both
+owner preflights reconstructed and verified, and both held-out 12-probe sets
+were disjoint from selected history. The two-thirds competence gate remained
+unchanged, requiring 3/4 on this acquisition size.
+
+Both planned cycles completed with stable source provenance and governed
+Hermes unload. Cycle 0 scored 3/4 with history-present, 4/4 with history-
+withheld, and 3/4 with history-restored; it answered every probe. The
+history-present versus withheld acquisition delta was -1, and it retained
+three accurate examples. Transfer then scored 12/12, 1/12, and 12/12 in
+history-present, withheld, and restored conditions, respectively. The
+reported history-present versus withheld transfer delta was +11, restoration
+matched history-present, and record-level source attribution was verified.
+This is a large contrast on one task instance, not 12 independent task draws;
+it needs replication before supporting a general claim about history use.
+
+Cycle 1 scored 0/4 in all three acquisition conditions and answered two probes
+while abstaining on two in each condition. Its withheld baseline did not meet
+the 3/4 threshold, so transfer was skipped. Across the two cycles there is one
+completed transfer contrast and one correctly gated skip. The audit verified
+both planned cycles, append-only history, seed boundaries, runtime admission,
+and cognition-recovery state. The separate action-consequence transfer
+precondition snapshot was not run, and independent preregistration timing
+remains unattested. The answer-free summary and audit make no learning,
+improvement, attention, or authority claim.
+
+The verified campaign audit digest is
+`2ca6f3920cee96de2db0c2e57dd691de264a2c4dbfa627e6303e4f74acc5fc43`. Artifacts:
+[v19 plan](../../artifacts/experiments/rootless-history-campaign-v19-20261129/plan_v1.json),
+[audit](../../artifacts/experiments/rootless-history-campaign-v19-20261129/campaign_audit_v1.json),
+[answer-free outcome summary](../../artifacts/experiments/rootless-history-campaign-v19-20261129/campaign_outcome_summary_v1.json),
+and both [cycle 0](../../artifacts/experiments/rootless-history-campaign-v19-20261129/owner_preflight_cycle_0_verification_v1.json)
+and [cycle 1](../../artifacts/experiments/rootless-history-campaign-v19-20261129/owner_preflight_cycle_1_verification_v1.json)
+preflight verifications. No Hermes model remains loaded.
