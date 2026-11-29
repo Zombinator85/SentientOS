@@ -62,6 +62,7 @@ def reconstruct(*, context_root: Path, context_id: str, context_digest: str,
     history_digests = manifest.get("history_record_digests")
     projection_payload_digest = _digest(dict(current))
     if (projection_payload_digest != manifest.get("projected_content_digest")
+            or projection_payload_digest != manifest.get("current_projection_digest")
             or not _current_projection_refs_match(fact_ids, current)
             or _current_fact_bindings(fact_ids, current) !=
                 manifest.get("current_fact_bindings")
