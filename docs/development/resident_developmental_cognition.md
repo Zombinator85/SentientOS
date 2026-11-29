@@ -1299,8 +1299,9 @@ while explicitly recording that it does not test a different task mechanism.
 Generalization, a history effect, and durable learning remain unestablished.
 Protocol verification reports that semantic-transfer preregistration is still
 missing. It also recomputes phase mechanism IDs from the restored task schemas
-and checks them against the frozen policy before reporting separation. A future
-protocol version still needs a separate task schema, oracle, scorer,
+and family IDs from restored task descriptors, checking both inventories
+against the frozen policy before reporting separation. A future protocol
+version still needs a separate task schema, oracle, scorer,
 restored-plan path, answer-exclusion handling, and independent verification
 before it can preregister a genuinely different mechanism.
 This is distinct from the rootless Hermes cognition cycles, which have their

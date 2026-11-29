@@ -2116,7 +2116,16 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
     acquisition_mechanisms: list[str] | None = None
     delayed_mechanisms: list[str] | None = None
     task_mechanism_sets_disjoint: bool | None = None
+    acquisition_families: list[str] | None = None
+    delayed_families: list[str] | None = None
+    task_family_sets_disjoint: bool | None = None
     if schema_version == _PROTOCOL_SCHEMA_V13:
+        acquisition_families = sorted({row["descriptor"]["task_family_id"]
+            for row in protocol["acquisition_tasks"]})
+        delayed_families = sorted({row["descriptor"]["task_family_id"]
+            for row in protocol["delayed_probe_tasks"]})
+        task_family_sets_disjoint = not bool(
+            set(acquisition_families).intersection(delayed_families))
         acquisition_mechanisms = sorted({_task_mechanism_id(row["task"])
             for row in protocol["acquisition_tasks"]})
         delayed_mechanisms = sorted({_task_mechanism_id(row["task"])
@@ -2125,7 +2134,13 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
             set(acquisition_mechanisms).intersection(delayed_mechanisms))
         mechanism_policy = condition_contract[
             "registered_task_family_disjointness_policy"]
-        if (acquisition_mechanisms != mechanism_policy[
+        if (acquisition_families != mechanism_policy[
+                    "acquisition_task_family_ids"]
+                or delayed_families != mechanism_policy[
+                    "delayed_probe_task_family_ids"]
+                or task_family_sets_disjoint != mechanism_policy[
+                    "task_family_sets_disjoint"]
+                or acquisition_mechanisms != mechanism_policy[
                     "acquisition_task_mechanism_ids"]
                 or delayed_mechanisms != mechanism_policy[
                     "delayed_probe_task_mechanism_ids"]
@@ -2205,22 +2220,18 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
             schema_version == _PROTOCOL_SCHEMA_V13,
         "task_mechanism_inventory_recomputed_from_task_schemas":
             schema_version == _PROTOCOL_SCHEMA_V13,
+        "task_family_inventory_recomputed_from_restored_descriptors":
+            schema_version == _PROTOCOL_SCHEMA_V13,
         "registered_acquisition_task_family_ids": (
-            list(protocol["condition_contract"][
-                "registered_task_family_disjointness_policy"][
-                "acquisition_task_family_ids"])
-            if schema_version == _PROTOCOL_SCHEMA_V13 else None),
+            acquisition_families),
         "registered_delayed_probe_task_family_ids": (
-            list(protocol["condition_contract"][
-                "registered_task_family_disjointness_policy"][
-                "delayed_probe_task_family_ids"])
-            if schema_version == _PROTOCOL_SCHEMA_V13 else None),
+            delayed_families),
         "acquisition_task_mechanism_ids": (
             acquisition_mechanisms),
         "delayed_probe_task_mechanism_ids": (
             delayed_mechanisms),
         "registered_task_family_ids_disjoint": (
-            True if schema_version == _PROTOCOL_SCHEMA_V13 else None),
+            task_family_sets_disjoint),
         "task_mechanism_sets_disjoint": (
             task_mechanism_sets_disjoint),
         "different_task_mechanism_preregistered": False,

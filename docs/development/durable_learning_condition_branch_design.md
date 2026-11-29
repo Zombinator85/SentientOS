@@ -42,9 +42,10 @@ are not disjoint and that different-task-mechanism preregistration is false.
 It therefore does not test transfer to a different task mechanism or claim
 population generalization or learning. The protocol verifier keeps that
 missing semantic transfer requirement visible and now recomputes the reported
-mechanism IDs from restored task schemas before returning its audit summary.
-This binds the reported separation status to the concrete registered task
-definitions rather than merely echoing the policy fields. Adding a genuinely
+family IDs from restored task descriptors and mechanism IDs from restored task
+schemas before returning its audit summary. This binds both reported
+separation statuses to the concrete registered task definitions rather than
+merely echoing the policy fields. Adding a genuinely
 different mechanism still requires its own task schema, private oracle,
 scorer, restored-plan path, answer-exclusion handling, and independent
 verification before v14 can preregister that contrast.
