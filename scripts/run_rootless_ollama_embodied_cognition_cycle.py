@@ -2800,6 +2800,84 @@ def _objective_history_answerability_summary(
     }
 
 
+def _objective_history_source_attribution(
+        required_history_record_ids: Sequence[str], *,
+        required_history_record_digests: Sequence[str],
+        acquisition_record_id: str,
+        cross_range_record_ids: Sequence[str],
+        conditions: Any) -> dict[str, Any]:
+    """Describe which records were exposed without claiming record-level causality."""
+    if (not isinstance(required_history_record_ids, (list, tuple))
+            or not required_history_record_ids
+            or any(not isinstance(value, str) or not value
+                for value in required_history_record_ids)
+            or len(set(required_history_record_ids)) !=
+                len(required_history_record_ids)
+            or not isinstance(required_history_record_digests, (list, tuple))
+            or len(required_history_record_digests) !=
+                len(required_history_record_ids)
+            or any(not isinstance(value, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", value) is None
+                for value in required_history_record_digests)
+            or not isinstance(acquisition_record_id, str)
+            or not acquisition_record_id
+            or not isinstance(cross_range_record_ids, (list, tuple))
+            or any(not isinstance(value, str) or not value
+                for value in cross_range_record_ids)):
+        raise RootlessExperimentalError(
+            "objective_family_history_source_attribution_invalid")
+    cross_range_ids = set(cross_range_record_ids)
+    source_records = []
+    for record_id, record_digest in zip(required_history_record_ids,
+            required_history_record_digests):
+        roles = []
+        if record_id == acquisition_record_id:
+            roles.append("current_cycle_acquisition")
+        if record_id in cross_range_ids:
+            roles.append("cross_range_source")
+        if not roles:
+            roles.append("other_required_history")
+        source_records.append({"record_id": record_id,
+            "record_digest": record_digest, "roles": roles})
+
+    condition_bindings = {}
+    expected_conditions = ("history_present", "history_withheld",
+        "history_restored")
+    if (not isinstance(conditions, list)
+            or tuple(item.get("condition_id") for item in conditions
+                if isinstance(item, Mapping)) != expected_conditions
+            or len(conditions) != len(expected_conditions)):
+        raise RootlessExperimentalError(
+            "objective_family_history_source_attribution_conditions_invalid")
+    for item in conditions:
+        retrieved = item.get("retrieved_record_ids")
+        if (not isinstance(retrieved, list)
+                or any(not isinstance(value, str) for value in retrieved)):
+            raise RootlessExperimentalError(
+                "objective_family_history_source_attribution_conditions_invalid")
+        condition_bindings[item["condition_id"]] = {
+            "required_record_ids_retrieved": [record_id
+                for record_id in required_history_record_ids
+                if record_id in retrieved],
+            "required_record_count_retrieved": sum(
+                record_id in retrieved
+                for record_id in required_history_record_ids),
+        }
+    return {
+        "schema_version": "sentientos.objective_history_source_attribution:v1",
+        "status": ("single_record_cohort_association_unisolated"
+            if len(required_history_record_ids) == 1 else
+            "multi_record_bundle_association_unisolated"),
+        "required_source_record_count": len(required_history_record_ids),
+        "required_source_records": source_records,
+        "condition_retrieval_bindings": condition_bindings,
+        "record_level_ablation_performed": False,
+        "causal_record_attribution_established": False,
+        "learning_established": False,
+        "authority": False,
+    }
+
+
 def _objective_transfer_condition_summaries(
         scores: Any,
         observations: Mapping[str, Mapping[str, Any]],
@@ -7695,6 +7773,17 @@ def run() -> dict[str, Any]:
             "performance_improvement_established": False,
             "scope": "single_model_synthetic_exact_scored_task_family_transfer",
         }
+        history_source_attribution: dict[str, Any] = {
+            "schema_version": "sentientos.objective_history_source_attribution:v1",
+            "status": "not_run",
+            "required_source_record_count": None,
+            "required_source_records": [],
+            "condition_retrieval_bindings": {},
+            "record_level_ablation_performed": False,
+            "causal_record_attribution_established": False,
+            "learning_established": False,
+            "authority": False,
+        }
         acquisition_history_record = None
         acquisition_summary: dict[str, Any] | None = None
         acquisition_history_projection_audit: dict[str, Any] | None = None
@@ -8069,6 +8158,16 @@ def run() -> dict[str, Any]:
                         objective_transfer_scores, objective_transfer_observations,
                         required_history_record_ids,
                         transfer_probe_inputs, session))
+                history_source_attribution = (
+                    _objective_history_source_attribution(
+                        required_history_record_ids,
+                        required_history_record_digests=(
+                            required_history_record_digests),
+                        acquisition_record_id=acquisition_history_record.record_id,
+                        cross_range_record_ids=(cross_range_eligibility.get(
+                            "source_record_ids", ())
+                            if cross_range_eligibility["eligible"] else ()),
+                        conditions=transfer_condition_summaries))
                 transfer_probe_overlap_evidence = [
                     row["task_family_prompt_delivery_evidence"]
                     for row in transfer_condition_summaries
@@ -8260,6 +8359,7 @@ def run() -> dict[str, Any]:
                 "history_answerability_comparison": (
                     _objective_history_answerability_summary(
                         objective_transfer_history.get("probe_level_outcomes"))),
+                "history_source_attribution": history_source_attribution,
             })
         intervention_owner = ResidentDevelopmentalCognitionOwner(
             config=ResidentDevelopmentalCognitionConfig(
@@ -8853,7 +8953,7 @@ def run() -> dict[str, Any]:
         cognition_recovery_state_boundary = _cognition_recovery_state_boundary(
             state_root)
         result = {
-            "schema_version": "sentientos.rootless_ollama_embodied_cognition_cycle:v22",
+            "schema_version": "sentientos.rootless_ollama_embodied_cognition_cycle:v23",
             "run_id": RUN_ID, "status": "completed",
             "execution_posture": "rootless_experimental_nonproduction",
             "source_provenance": dict(RUN_SOURCE_PROVENANCE),
