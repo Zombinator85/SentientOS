@@ -4884,3 +4884,21 @@ The campaign audit digest is
 audit and sanitized outcome summary passed `verify-existing`. Artifacts:
 [campaign audit](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/campaign_audit_v1.json)
 and [answer-free outcome summary](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/campaign_outcome_summary_v1.json).
+
+### v19 plan support for a larger acquisition sample
+
+The v18 outcome exposed a bottleneck: three acquisition probes can leave the
+history-present arm with no accurate examples, which correctly blocks transfer
+even when the withheld baseline reaches its competence threshold. The campaign
+planner now supports schema v19 for the independently seeded wide-range v7
+design with 4–16 acquisition probes alongside its existing separately seeded
+4–16 transfer probes. The two-thirds baseline competence rule and the accurate-
+example prerequisite remain unchanged; the larger acquisition set only gives
+the frozen experiment more opportunities to satisfy those gates. The generated
+plan binds the acquisition count, probe seeds, model recipe, and implementation
+hashes. Existing v18 plans retain their original interpretation.
+
+This is a protocol capability, not a behavioral result. No v19 plan has yet
+been verified and no inference or learning claim has been made. The next CPU
+preflight should verify disjoint acquisition and transfer probes for each
+independent task seed before any GPU run.
