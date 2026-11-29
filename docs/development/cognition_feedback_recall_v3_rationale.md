@@ -17,3 +17,12 @@ A preregistered Hermes-4 prompt probe on 2026-11-28 found that the v3 wording ca
 ## Contradictory explicit history signals
 
 Protocol v5 preserves the v4 probe targets and adds an explicit path for a selected record whose interpretation text and structured decision_qualified field disagree. It requires HISTORY_AMBIGUOUS, abstention, and citation of the exact record, keeping the source of uncertainty reviewable instead of collapsing contradiction into either a positive, a negative, or missing history. The resident scorer recognizes this response as its own bounded class and keeps it a strict mismatch for the current present/withheld/restored targets. This is a protocol and scoring change only; it has not been model-probed or run through the resident history path. A new preregistration digest and frozen campaign are required before inference.
+
+
+## Current owner-feedback campaign staging
+
+The current private staging area is `low-range-feedback-v17-v5-owner-recall-20261128`. Its plan (`rootless-history-campaign-20261128000100000002`, digest `6a29504478792a3cbf1f99872c2d3e80ead45ad8a0954499ae513e76ed651f51`) passes CPU-only source verification: all 2,558 pinned implementation files and both model identity recipes match. The owner preflight also verifies the retained feedback record and receipt bindings without loading a model.
+
+This is not a launch authorization or a transfer result. The plan binds a feedback-recall protocol digest, but independent preregistration timing is unattested and the card remains `prepared_not_started`. The preflight's three held-out transfer probes overlap historical examples at three inputs and eight example rows, so `heldout_transfer_probe_set_disjoint` is false. If later launch gates are met, the campaign can examine its bounded feedback-recall outcome; it cannot support a held-out transfer claim. The preview records no inference and no learning result.
+
+Private artifacts remain under the experiment workspace's `sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-feedback-v17-v5-owner-recall-20261128/` directory. These status facts should be refreshed from those artifacts before any future launch; the report is a snapshot, not a standing readiness signal.
