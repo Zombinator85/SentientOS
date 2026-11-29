@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 6605)
+Total output lines: 361
+
 # Developmental cognitive-model replacement experiment
 
 This explicitly invoked instrument asks what digest-level observations change when one frozen current World-State projection and one frozen developmental history projection are presented to two distinct, already-governed local cognitive endpoints. It is not a production hot-swap and performs no model activation, serving transition, adoption, download, history write, or canonical explicit-user-retention write.
@@ -131,43 +134,7 @@ history/model contrasts therefore remain digest-level associations.
 
 The instrument compares A+H/A-H, B+H/B-H, A+H/B+H, A-H/B-H, and baseline A+H/restored A+H. Durable observations contain prompt/output/request/receipt digests and identities, never raw output. Before and after every call it checks the exact endpoint identity, frozen context, and immutable protocol; it also checks completed non-fallback inference and actual temperature zero. For persisted-context runs, reload additionally requires every observation's current-projection ID/digest and history record IDs/digests to match the exact context artifact, with empty history references in withheld arms. For objective tasks, the observed `max_new_tokens` must match the preregistered budget both during execution and when stored observations are reverified after restart. Changed model/artifact/configuration/authority identity, causal context, history, protocol, generation posture, or an inexact final A restoration fails closed.
 
-Classifications are limited to no observable history effect, A-only, B-only, both-model history association, restoration instability, or contamination. Digest equality/inequality is not semantic scoring. Even a stable both-model association does not prove learning, model-independent identity, persistent individuality, selfhood, sentience, consciousness, or causal closure.
-
-For new objective probe-suite evaluations, the score summary also retains
-digest-keyed per-probe correctness or abstention outcomes across all five
-conditions. It reports per-probe history transitions for A and B, outcome
-agreement between models with and without history, and whether A's restored
-arm reproduces its original per-probe pattern. This makes equal aggregate
-counts distinguishable from agreement on the same probes. The probe input and
-answer values remain out of this summary; the score artifact digest binds the
-oracle-backed result. Older stored evaluations remain verifiable in their
-original aggregate-only shape.
-
-For calibrated v5 family-suite runs, the evaluation also compares Brier error
-between history-present and history-withheld runs for each model, between A and
-B under both history conditions, and between original and restored A. Each
-comparison uses only the same probes where
-both conditions have a scored integer answer and an integer confidence value;
-it reports matched coverage and each side's Brier sum as well as the left-minus-
-right normalized score difference. This overlap restriction makes missing
-answers visible rather than treating them as zero confidence. The measure is a
-paired score comparison, not a calibration diagnostic or evidence that either
-model used the history. Prior summaries without these fields remain verifiable.
-
-When this result enters bounded developmental-history projection, its
-validated per-condition answered/abstained counts, coverage, and selective
-accuracy remain available in a separate `selective_metrics` block with the
-five-condition order stated explicitly. V4 also retains exact correct counts
-per condition, allowing downstream readers to verify selective accuracy without
-reconstructing counts from floating-point ratios. These measurements stay
-distinct from correctness and do not assign utility to answering or abstaining.
-The writeback projection binds each condition's score digest and recomputes
-coverage and selective accuracy from answered counts and verified correct
-counts before retaining them. That bounded writeback format uses projection
-schema v5. It can also retain answer-free per-probe correctness / abstention
-outcomes and exact restoration matches when the five score rows contain aligned,
-coherent probe results. Each outcome row is a five-label vector in the declared
-condition order. Probe input values and answers remain private. Rows use
+Classifications are limited to no observable history effect, A-only, B-only, both-model history association, restoration instability, or contamination. Digest equality/inequality is not semantic scoring. Even a stable both-model association does not prove learning, model-independent identity, persistent individuality, selfhood, sentienc…605 tokens truncated…ition order. Probe input values and answers remain private. Rows use
 within-suite indices rather than hashes derived from low-entropy probe values.
 Prior v1/v2/v3/v4 projections remain verifiable in their original shapes.
 
@@ -338,10 +305,11 @@ new CPU-only `tools/reconstruct_model_replacement_context.py` accepts canonical
 projection/history payloads and the instruction retrieved from their source
 stores, rebuilds the context, and requires its full identity manifest to match
 the persisted v3 manifest. For current-world projections, `current_projection_digest`
-is the digest of the canonical semantic payload. The verifier checks that payload
-digest against both `projected_content_digest` and `current_projection_digest`,
-plus the ordered fact bindings; snapshot and projection identifiers remain separate
-manifest fields and are not inferred from the payload. Its mode-0600 report stores
+is the digest of the canonical semantic payload. The verifier checks its
+embedded snapshot ID, snapshot digest, and ordered fact IDs against the manifest,
+then checks that payload digest against both `projected_content_digest` and
+`current_projection_digest`, plus the ordered fact-row bindings. Snapshot and projection IDs remain
+separate manifest fields and are not inferred from the payload. Its mode-0600 report stores
 only identifiers and digests. It records `source_authority_verified: false`: a
 manifest match does not authenticate where supplied rows came from.
 
