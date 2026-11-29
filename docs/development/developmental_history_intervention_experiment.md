@@ -1135,6 +1135,10 @@ recovery boundary digest
 (`a832a50d29caa4cc9ba639af2c1f2ddf014bda32efbaf344f98f753df8eeb23a`) to
 the cycle-0 preflight. The runner validates and copies these state boundaries
 separately; the history bundle alone is not a runnable state image.
+The private [seed-state cross-check report](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-feedback-v17-v5-owner-recall-20261128/cycle0-seed-state-verification-v1.json)
+(mode 0600, SHA-256
+`8f713631e5784e8621c5cdd73600aebbe5bbe122e02b35f5c20b53af90f2e78a`)
+preserves the matched file and state-boundary digests.
 
 The cycle-0 owner/binder preflight independently reconstructed the planned
 task and prompt and returned `status=verified` against the same plan and
