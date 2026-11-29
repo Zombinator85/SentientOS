@@ -1653,16 +1653,20 @@ Reviewer identity and independence are operator-supplied declarations, not
 cryptographically authenticated; the artifact fixes both authentication claims
 to false, so a digest proves record integrity but not who performed the review.
 
-This contract is currently an evidence verifier and inventory entry only. No
-worker-executable, process-boundary, handle, broker, or complete persistent-
-state inventories have been accepted on the target host, and no boundary
-acceptance artifact exists. The artifact fixes
+This contract is currently an evidence verifier and inventory entry only. The
+protocol store's persist/load/find methods can require the expected host build
+and both worker executable digests; when supplied, those expectations are
+rechecked while the cited source artifacts are reopened. No worker-executable,
+process-boundary, handle, broker, or complete persistent-state inventories
+have been accepted on the target host, and no boundary acceptance artifact
+exists. The artifact fixes
 `worker_mutation_eligible`, process/filesystem isolation, retention eligibility,
 learning, and authority to false in every disposition. The worker therefore
 remains disabled for first-time consolidation. Before any future protocol can
-reference accepted boundary evidence, persistence must reopen each source and
-match the protocol digest, worker pair, host build, and branch pair; the
-separate protocol-gate integration and independent target-host review remain
+reference accepted boundary evidence, the runtime caller must supply its
+expected host build and worker digests to these store APIs and match the
+protocol and branch pair. This binding check does not derive eligibility by
+itself; protocol-gate integration and independent target-host review remain
 required.
 The recovery worker now also supports `reconstruct_strategy_projection` after
 it reloads a previously completed owner tick. The returned projection remains

@@ -5523,7 +5523,9 @@ class DurableDevelopmentalLearningProtocolStore:
         return sources
 
     def persist_condition_boundary_acceptance(self, *, protocol: Mapping[str, Any],
-            artifact: Mapping[str, Any]) -> dict[str, Any]:
+            artifact: Mapping[str, Any],
+            expected_worker_digests: Mapping[str, str] | None = None,
+            expected_host_build: str | None = None) -> dict[str, Any]:
         """Persist a boundary review only after reloading all cited evidence."""
         from .durable_learning_boundary_acceptance import (
             ARTIFACT_PREFIX, verify_boundary_acceptance)
@@ -5533,18 +5535,24 @@ class DurableDevelopmentalLearningProtocolStore:
             expected_protocol={"artifact_id": protocol["protocol_id"],
                 "artifact_digest": protocol["protocol_digest"]},
             expected_condition_pair=verify_durable_learning_protocol(protocol)[
-                "condition_branch_ids"])
+                "condition_branch_ids"],
+            expected_worker_digests=expected_worker_digests,
+            expected_host_build=expected_host_build)
         path = self._store.runs / f"{checked['artifact_id']}.json"
         self._store._write_immutable(path, checked)
         loaded = self.load_condition_boundary_acceptance(
-            protocol=protocol, artifact_id=checked["artifact_id"])
+            protocol=protocol, artifact_id=checked["artifact_id"],
+            expected_worker_digests=expected_worker_digests,
+            expected_host_build=expected_host_build)
         if loaded != checked:
             raise ValueError(
                 "durable_learning_boundary_acceptance_persistence_mismatch")
         return loaded
 
     def load_condition_boundary_acceptance(self, *,
-            protocol: Mapping[str, Any], artifact_id: str
+            protocol: Mapping[str, Any], artifact_id: str,
+            expected_worker_digests: Mapping[str, str] | None = None,
+            expected_host_build: str | None = None
             ) -> dict[str, Any]:
         """Reload the boundary review and reverify its complete source set."""
         from .durable_learning_boundary_acceptance import (
@@ -5568,10 +5576,14 @@ class DurableDevelopmentalLearningProtocolStore:
             expected_protocol={"artifact_id": protocol["protocol_id"],
                 "artifact_digest": protocol["protocol_digest"]},
             expected_condition_pair=verify_durable_learning_protocol(protocol)[
-                "condition_branch_ids"])
+                "condition_branch_ids"],
+            expected_worker_digests=expected_worker_digests,
+            expected_host_build=expected_host_build)
 
     def find_condition_boundary_acceptances(self, *,
-            protocol: Mapping[str, Any]) -> list[dict[str, Any]]:
+            protocol: Mapping[str, Any],
+            expected_worker_digests: Mapping[str, str] | None = None,
+            expected_host_build: str | None = None) -> list[dict[str, Any]]:
         """Reload all boundary reviews for a protocol; never promote them."""
         self._require_protocol_persisted(protocol)
         from .durable_learning_boundary_acceptance import ARTIFACT_PREFIX
@@ -5586,7 +5598,9 @@ class DurableDevelopmentalLearningProtocolStore:
             if (isinstance(summary_protocol, Mapping)
                     and summary_protocol.get("artifact_id") == protocol["protocol_id"]):
                 results.append(self.load_condition_boundary_acceptance(
-                    protocol=protocol, artifact_id=path.stem))
+                    protocol=protocol, artifact_id=path.stem,
+                    expected_worker_digests=expected_worker_digests,
+                    expected_host_build=expected_host_build))
         return results
 
     def persist_condition_worker_runtime_access_attempt(self, *,
