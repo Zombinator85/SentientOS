@@ -18671,10 +18671,12 @@ class ResidentDevelopmentalCognitionOwner:
             raise _ObjectiveStrategyPromptPreview(request)
         invocation_options: dict[str, Any] = {
             "persist": True,
-            # Bounded research probes and preregistered history interventions
-            # retain delivered text so later comparisons can inspect the actual
-            # model response. Ordinary cognition keeps output redaction.
-            "include_output_in_receipt": epistemic_revision_probe or protocol is not None,
+            # Bounded research probes may retain delivered text when explicitly
+            # configured. Synthetic interventions can keep it transient in
+            # memory while persisting only output digests in the receipt.
+            "include_output_in_receipt": (epistemic_revision_probe
+                or (protocol is not None
+                    and persist_output_text_in_invocation_receipt)),
         }
         if self.resource_context_owner is not None:
             # Each preregistered condition consumes its own owner-issued
@@ -19475,7 +19477,8 @@ class ResidentDevelopmentalCognitionOwner:
             history_record_allowlist: tuple[str, ...] | None = None,
             condition_order: tuple[str, ...] | None = None,
             trial_index: int | None = None,
-            persist_rejected_withheld_owner_feedback: bool = True
+            persist_rejected_withheld_owner_feedback: bool = True,
+            persist_output_text_in_invocation_receipt: bool = True
             ) -> ResidentCompanionHistoryInterventionResult:
         """Compare one bounded companion decision with history present, withheld, restored.
 
@@ -19486,9 +19489,10 @@ class ResidentDevelopmentalCognitionOwner:
         produce a separate answer-free owner performance record unless the
         caller disables that writeback for a synthetic intervention.
         """
-        if type(persist_rejected_withheld_owner_feedback) is not bool:
+        if (type(persist_rejected_withheld_owner_feedback) is not bool
+                or type(persist_output_text_in_invocation_receipt) is not bool):
             raise ResidentDevelopmentalCognitionError(
-                "companion_history_intervention_feedback_writeback_invalid")
+                "companion_history_intervention_persistence_policy_invalid")
         if trial_index is not None:
             if (type(trial_index) is not int or trial_index < 0
                     or condition_order is not None):
@@ -19555,7 +19559,9 @@ class ResidentDevelopmentalCognitionOwner:
             companion_intervention_captures=captures,
             companion_intervention_record_allowlist=prior.requested_record_ids,
             companion_intervention_condition_order=effective_condition_order,
-            companion_intervention_trial_index=trial_index)
+            companion_intervention_trial_index=trial_index,
+            persist_output_text_in_invocation_receipt=(
+                persist_output_text_in_invocation_receipt))
         if (cycle.status != "companion_history_intervention_completed"
                 or cycle.changed_cognition_measurement_id is None
                 or len(captures) != 3):
@@ -21232,7 +21238,8 @@ class ResidentDevelopmentalCognitionOwner:
                  expected_strategy_request_digest: str | None = None,
                  expected_strategy_request_digest_binding_posture: str | None = None,
                  expected_strategy_request_semantic_payload: Mapping[str, Any] | None = None,
-                 negative_guidance_expected_prompt_digest: str | None = None
+                 negative_guidance_expected_prompt_digest: str | None = None,
+                 persist_output_text_in_invocation_receipt: bool = True
                  ) -> ResidentDevelopmentalCycleResult:
         if not self.config.enabled:
             return ResidentDevelopmentalCycleResult("disabled", tick_id, snapshot.snapshot_id)
@@ -21300,7 +21307,9 @@ class ResidentDevelopmentalCognitionOwner:
                 expected_strategy_request_semantic_payload=(
                     expected_strategy_request_semantic_payload),
                 negative_guidance_expected_prompt_digest=(
-                    negative_guidance_expected_prompt_digest))
+                    negative_guidance_expected_prompt_digest),
+                persist_output_text_in_invocation_receipt=(
+                    persist_output_text_in_invocation_receipt))
         with self._composition_lock():
             epistemic_evaluation_time = (
                 self._current_epistemic_evaluation_time()
@@ -21363,7 +21372,9 @@ class ResidentDevelopmentalCognitionOwner:
                 expected_strategy_request_semantic_payload=(
                     expected_strategy_request_semantic_payload),
                 negative_guidance_expected_prompt_digest=(
-                    negative_guidance_expected_prompt_digest))
+                    negative_guidance_expected_prompt_digest),
+                persist_output_text_in_invocation_receipt=(
+                    persist_output_text_in_invocation_receipt))
 
     def _run_tick_locked(self, *, snapshot: WorldStateSnapshot, tick_id: str,
                  epistemic_evaluation_time: str | None = None,
@@ -21399,10 +21410,14 @@ class ResidentDevelopmentalCognitionOwner:
                  expected_strategy_request_digest: str | None = None,
                  expected_strategy_request_digest_binding_posture: str | None = None,
                  expected_strategy_request_semantic_payload: Mapping[str, Any] | None = None,
-                 negative_guidance_expected_prompt_digest: str | None = None
+                 negative_guidance_expected_prompt_digest: str | None = None,
+                 persist_output_text_in_invocation_receipt: bool = True
                  ) -> ResidentDevelopmentalCycleResult:
         if not self.config.enabled:
             return ResidentDevelopmentalCycleResult("disabled", tick_id, snapshot.snapshot_id)
+        if type(persist_output_text_in_invocation_receipt) is not bool:
+            raise ResidentDevelopmentalCognitionError(
+                "invocation_receipt_output_persistence_invalid")
         _validate_epistemic_revision_probe_reason_code_vocabulary(
             epistemic_revision_probe_reason_code_vocabulary,
             probe=epistemic_revision_probe)
