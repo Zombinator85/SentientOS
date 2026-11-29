@@ -2338,7 +2338,8 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
         history_task_family_ids: tuple[str, ...] | None = None,
         acquisition_probe_count: int = 3,
         transfer_probe_count: int = 3,
-        commitment_nonces: tuple[str, str] | None = None
+        commitment_nonces: tuple[str, str] | None = None,
+        transfer_probe_seed: int | None = None
         ) -> tuple[ObjectivePredictionTask, ObjectivePredictionTask]:
     """Build one fixed-mapping acquisition/transfer pair for a registered family.
 
@@ -2375,7 +2376,14 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
             or family not in FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES):
         raise DevelopmentalModelReplacementError(
             "objective_task_family_generation_contract_missing")
-    generator = random.Random(seed)
+    if (transfer_probe_seed is not None
+            and (type(transfer_probe_seed) is not int
+                or not 0 < transfer_probe_seed <= 2**32 - 1)):
+        raise DevelopmentalModelReplacementError(
+            "objective_transfer_probe_seed_invalid")
+    acquisition_generator = random.Random(seed)
+    transfer_generator = random.Random(
+        seed if transfer_probe_seed is None else transfer_probe_seed)
     acquisition_range, transfer_range = (
         FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES[family])
     if acquisition_probe_count > acquisition_range[1] - acquisition_range[0] + 1:
@@ -2391,10 +2399,10 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
             ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY, family)
         if family == ROOTLESS_INTEGER_AFFINE_NOVEL_TRANSFER_TASK_FAMILY
         else ())
-    acquisition_inputs = tuple(sorted(generator.sample(
+    acquisition_inputs = tuple(sorted(acquisition_generator.sample(
         range(acquisition_range[0], acquisition_range[1] + 1),
         acquisition_probe_count)))
-    transfer_inputs = tuple(sorted(generator.sample(
+    transfer_inputs = tuple(sorted(transfer_generator.sample(
         range(transfer_range[0], transfer_range[1] + 1),
         transfer_probe_count)))
     multiplier, offset = FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS[family]

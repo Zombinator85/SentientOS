@@ -81,6 +81,8 @@ def verify_report(*, report_path: Path, plan_path: Path,
     cycle_index = cycle_ids.index(report["cycle_id"])
     expected_identity_digest = plan["ordered_model_identity_digests"][cycle_index]
     expected_task_seed = plan["ordered_task_generation_seeds"][cycle_index]
+    expected_transfer_seed = plan.get("ordered_transfer_generation_seeds",
+        plan["ordered_task_generation_seeds"])[cycle_index]
     expected_prior_boundary_digest = (
         plan["initial_history_boundary"].get("boundary_digest")
         if cycle_index == 0 else None)
@@ -101,6 +103,7 @@ def verify_report(*, report_path: Path, plan_path: Path,
     if (report.get("target_model_identity_digest") != expected_identity_digest
             or report.get("target_model_identity_matches_plan") is not True
             or report.get("task_generation_seed") != expected_task_seed
+            or report.get("transfer_probe_seed") != expected_transfer_seed
             or not prior_prefix_valid
             or (expected_prior_boundary_digest is not None
                 and report.get("prior_history_boundary_digest") !=

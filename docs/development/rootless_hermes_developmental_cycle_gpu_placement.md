@@ -4744,3 +4744,53 @@ passed against the clean WSL source worktree, with 2,557 implementation pins
 and both model identities matching. No v20 inference had been performed at
 plan freeze. Artifact:
 [`campaign-plan-wsl-v20.json`](../../artifacts/experiments/ordinary-chat-retention-20261127/hermes-score-bound-acquisition-v1/campaign-plan-wsl-v20.json).
+
+The next measurement increment separates the acquisition task seed from the
+wide-range transfer-probe seed. Plan schema v17 binds one transfer seed per
+cycle, and the task generator uses that seed only for transfer inputs. The
+owner preflight, launch runner, terminal campaign binding, and offline audit
+reconstruct and verify the same seed and probe set. This addresses an overlap
+found in earlier plans where transfer inputs were drawn from the acquisition
+seed stream and could repeat historical examples. The new plan and both
+preflights also bind the exact model identity and implementation snapshot.
+
+An initial trial exposed that the runner's terminal transfer-preflight record
+did not repeat the separate seed, so the append-only verifier rejected its
+campaign binding. That trial is excluded from the verified campaign below;
+its durable records are included in the declared initial-history snapshot, but
+the trial is not counted as a planned source run. The corrected runner records
+the acquisition and transfer seeds in both the campaign binding and transfer
+preflight before inference.
+
+Campaign `rootless-history-campaign-478ee7a833ee44adbf10` uses plan schema v17
+and digest
+`c92d51b976fab3e55085e7cc7b41961d0b4d22e7ec5ac9289f7bc28adee63fe3`. The
+ordered task seeds are `2026121107` and `2026121100`; the independently bound
+transfer seeds are `2026121414` and `2026121417`. The three transfer probes
+were `[279, 710, 744]` and `[388, 896, 973]`. Both owner preflights verified
+zero overlap with selected historical examples, and the second preflight
+reconstructed the first cycle's append-only history prefix.
+
+Cycle 0 completed acquisition with 0/3 correct in history-present,
+history-withheld, and history-restored conditions. Transfer was skipped
+because the withheld-history baseline did not meet the 2/3 competence gate.
+Cycle 1 completed acquisition with 3/3 correct in all three conditions and
+proceeded to held-out transfer. Transfer scored 0/3 in each condition; the
+present-versus-withheld and restored-versus-present correctness differences
+were both zero. The transfer-stage record-level inclusion contrast was
+verified, but did not show a history-associated advantage. Learning,
+performance improvement, and model-independent continuity were not
+established.
+
+The final audit verifies both planned cycles, the append-only history and seed
+boundary chains, runtime-admission and cognition-recovery chains, and both
+transfer-probe preflights. Its separate
+`history_transfer_precondition_snapshot_chain_verified` field remains false
+because the additional embodied history-transfer intervention was skipped;
+the wide-range objective transfer above completed and was independently
+scored. Preregistration timing is not independently attested. Hermes unloaded
+after the cycle, returning the host GPU to about 648 MiB used and 0% utilization.
+Artifacts:
+[`plan_v1.json`](../../artifacts/experiments/rootless_history_campaign_478ee7a833ee44adbf10/plan_v1.json),
+[`campaign_audit_v1.json`](../../artifacts/experiments/rootless_history_campaign_478ee7a833ee44adbf10/campaign_audit_v1.json),
+and [`campaign_outcome_summary_v1.json`](../../artifacts/experiments/rootless_history_campaign_478ee7a833ee44adbf10/campaign_outcome_summary_v1.json).

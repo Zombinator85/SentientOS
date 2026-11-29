@@ -873,7 +873,8 @@ def create_report(*, plan_path: Path, prior_history_root: Path,
     plan = _load_plan(plan_path)
     pinned_plan_schemas = {
         f"sentientos.rootless_history_boundary_campaign_plan:v{version}"
-        for version in range(8, 16)}
+        for version in range(8, 16)} | {
+            "sentientos.rootless_history_boundary_campaign_plan:v17"}
     if (plan.get("task_family_id") ==
             "rootless_integer_affine_transfer_wide_range_v7"
             and plan.get("schema_version") not in pinned_plan_schemas):
@@ -898,6 +899,11 @@ def create_report(*, plan_path: Path, prior_history_root: Path,
         raise ValueError("planned_preflight_campaign_plan_invalid")
     cycle_id = cycle_ids[cycle_index]
     task_seed = task_seeds[cycle_index]
+    transfer_seeds = plan.get("ordered_transfer_generation_seeds", task_seeds)
+    if (not isinstance(transfer_seeds, list)
+            or len(transfer_seeds) != len(cycle_ids)):
+        raise ValueError("planned_preflight_transfer_seed_invalid")
+    transfer_seed = transfer_seeds[cycle_index]
     backend_seed = backend_seeds[cycle_index]
     family = plan["task_family_id"]
     expected_identity_digest = identity_digests[cycle_index]
@@ -995,6 +1001,7 @@ def create_report(*, plan_path: Path, prior_history_root: Path,
     acquisition_task, transfer_task = (
         rootless_integer_affine_transfer_task_pair(task_seed,
             task_family_id=family,
+            transfer_probe_seed=transfer_seed,
             transfer_probe_count=plan.get("transfer_probe_count", 3)))
     acquisition_inputs = (acquisition_task.probe_input,
         *acquisition_task.additional_probe_inputs)
@@ -1636,6 +1643,7 @@ def create_report(*, plan_path: Path, prior_history_root: Path,
             }),
         "history_task_family_ids": list(history_families),
         "task_generation_seed": task_seed,
+        "transfer_probe_seed": transfer_seed,
         "task_generator": "rootless_integer_affine_transfer_task_pair:v1",
         "acquisition_probe_inputs": list(acquisition_inputs),
         "transfer_probe_inputs": list(transfer_inputs),
