@@ -4812,3 +4812,23 @@ acquisition competence threshold, claim gate, scoring method, model, or
 history intervention. A fresh v18 plan and inference campaign are required
 before any conclusion can be drawn from the larger sample. No inference was
 performed while implementing this change.
+
+A plan v18 campaign is now frozen on source `fa912fd901e3139f96bfa1ecded92493068a3fe6`:
+`rootless-history-campaign-186e22d3c32c3755dfba`, digest
+`fe3b6eb7ec6e3119d7103f8cc5097e4462cc3df2b86ab3960a1615f54a4d51f1`. It
+uses 12 transfer probes per cycle, independent transfer seeds
+`1858388137` and `3460428940`, task seeds `3198134864` and `1483862728`, and
+backend seeds `272692730` and `1586846958`. Its initial history boundary is
+cycle `rootless-cognition-cycle-b410c8ab87ad4ca69ec1` with digest
+`dc2a1c50a6f0bae163b2406cb0aa1ad8afa58d64857307f485e2eb4e6d809cc5`.
+
+Plan verification confirmed both identity derivations, all 2,559 pinned
+implementation files, and schema v18. The cycle 0 CPU owner preflight
+reconstructed the transfer task, found 12 held-out probes with zero overlap
+against selected history, and verified the source and model identity. No
+inference had been performed at this checkpoint. Independent preregistration
+timing remains unattested; cycle 1 preflight will be reconstructed after cycle
+0 has produced its append-only history boundary.
+Artifacts: [plan](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/plan_v1.json),
+[cycle 0 preflight](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/planned_cycle_0_owner_preflight_v1.json),
+and [preflight verification](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/planned_cycle_0_owner_preflight_verification_v1.json).
