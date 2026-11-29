@@ -103,4 +103,152 @@ def verify_execution_plan(*, plan_path: Path, timestamp_path: Path, run_id: str,
     if (not isinstance(model_name, str) or not 1 <= len(model_name) <= 256
             or not _digest_field(model_manifest_sha256)
             or not _digest_field(source_tree_sha256)
-            or not re.fullmatch(ë{h‘éì¶»§q«^u}¥¹Ù…±¥ˆ¤((€€€€ŒQ¡”Ñ¥µ•ÍÑ…µÀ½Ù•ÉÌÑ¡”½µµ¥ÑÑ•1™½É´¸]¥¹‘½ÝÌ¥Ð¡•­½ÕÑÌµ…ä(€€€€Œ•áÁ…¹ÑÉ…­•Ñ•áÐ™¥±•ÌÑ¼I1°Í¼Ù•É¥™ä„Ñ•µÁ½É…Éä…¹½¹¥…°½Áä¸(€€€ÁÉ•É•¥ÍÑÉ…Ñ¥½¹}‰åÑ•Ì€ô}¹½Éµ…±¥é•‘}‰åÑ•Ì¡AII%MQIQ%=8¤(€€€ÁÉ•É•¥ÍÑÉ…Ñ¥½¸€ô}©Í½¹}½‰©•Ñ}‰åÑ•Ì¡ÁÉ•É•¥ÍÑÉ…Ñ¥½¹}‰åÑ•Ì¤(€€€ÁÉ•É•¥ÍÑÉ…Ñ¥½¹}Ñ¥µ•ÍÑ…µÁ}‰åÑ•Ì€ô}Í…™•}‰åÑ•Ì¡AII%MQIQ%=9}QMH¤(€€€•á•ÕÑ¥½¹}Á±…¹}Í¡•µ…}Í¡„ÈÔØ€ô}¹½Éµ…±¥é•‘}‘¥•ÍÐ¡aUQ%=9}A19}M!5¤(€€€¥˜•á•ÕÑ¥½¹}Á±…¹}Í¡•µ…}Í¡„ÈÔØ€„ôaUQ%=9}A19}M!5}M!ÈÔØè(€€€€€€€É…¥Í”á•ÕÑ¥½¹A±…¹ÉÉ½È ‰•á•ÕÑ¥½¹}Á±…¹}Í¡•µ…}¡…¹•ˆ¤(€€€ÁÉ•É•}•á•ÕÑ¥½¸€ôÁÉ•É•¥ÍÑÉ…Ñ¥½¸¹•Ð ‰•á•ÕÑ¥½¹}‰¥¹‘¥¹œˆ¤(€€€¥˜€¡ÁÉ•É•¥ÍÑÉ…Ñ¥½¸¹•Ð ‰ÍÑ…ÑÕÌˆ¤(€€€€€€€€€€€€„ô€‰ÁÉ½Ñ½½±}ÁÉ•É•¥ÍÑ•É•‘}±…Õ¹¡}¹½Ñ}…ÕÑ¡½É¥é•ˆ(€€€€€€€€€€€½È¹½Ð¥Í¥¹ÍÑ…¹”¡ÁÉ•É•}•á•ÕÑ¥½¸°5…ÁÁ¥¹œ¤(€€€€€€€€€€€½ÈÁÉ•É•}•á•ÕÑ¥½¸¹•Ð ‰±…Õ¹¡}…ÕÑ¡½É¥é•ˆ¤¥Ì¹½Ð…±Í”¤è(€€€€€€€É…¥Í”á•ÕÑ¥½¹A±…¹ÉÉ½È ‰ÁÉ½Ñ½½±}ÁÉ•É•¥ÍÑÉ…Ñ¥½¹}ÍÑ…Ñ•}¥¹Ù…±¥ˆ¤(€€€ÁÉ•É•}…ÑÑ•ÍÑ…Ñ¥½¸€ôÙ•É¥™å}Ñ¥µ•ÍÑ…µÁ}‰åÑ•Ì (€€€€€€€Á±…¹}‰åÑ•ÌõÁÉ•É•¥ÍÑÉ…Ñ¥½¹}‰åÑ•Ì°(€€€€€€€É•ÍÁ½¹Í•}‰åÑ•ÌõÁÉ•É•¥ÍÑÉ…Ñ¥½¹}Ñ¥µ•ÍÑ…µÁ}‰åÑ•Ì¤(€€€¥˜€¡ÁÉ•É•}…ÑÑ•ÍÑ…Ñ¥½¸¹•Ð ‰Ù•É¥™¥•ˆ¤¥Ì¹½ÐQÉÕ”(€€€€€€€€€€€½ÈÁÉ•É•}…ÑÑ•ÍÑ…Ñ¥½¸¹•Ð ‰Á±…¹}Í¡„ÈÔØˆ¤(€€€€€€€€€€€€€€€€„ô}Í¡„ÈÔØ¡ÁÉ•É•¥ÍÑÉ…Ñ¥½¹}‰åÑ•Ì¤¤è(€€€€€€€É…¥Í”á•ÕÑ¥½¹A±…¹ÉÉ½È ‰ÁÉ½Ñ½½±}ÁÉ•É•¥ÍÑÉ…Ñ¥½¹}Ñ¥µ•ÍÑ…µÁ}¥¹Ù…±¥ˆ¤((€€€Á±…¹}‰åÑ•Ì€ô}Í…™•}‰åÑ•Ì¡Á±…¹}Á…Ñ ¤(€€€Ñ¥µ•ÍÑ…µÁ}‰åÑ•Ì€ô}Í…™•}‰åÑ•Ì¡Ñ¥µ•ÍÑ…µÁ}Á…Ñ ¤(€€€Á±…¸€ô}©Í½¹}½‰©•Ñ}‰åÑ•Ì¡Á±…¹}‰åÑ•Ì¤(€€€Ñ¥µ•ÍÑ…µÀ€ôÙ•É¥™å}Ñ¥µ•ÍÑ…µÁ}‰åÑ•Ì¡Á±…¹}‰åÑ•ÌõÁ±…¹}‰åÑ•Ì°(€€€€€€€É•ÍÁ½¹Í•}‰åÑ•ÌõÑ¥µ•ÍÑ…µÁ}‰åÑ•Ì¤(€€€¥˜€¡Ñ¥µ•ÍÑ…µÀ¹•Ð ‰Ù•É¥™¥•ˆ¤¥Ì¹½ÐQÉÕ”(€€€€€€€€€€€½ÈÑ¥µ•ÍÑ…µÀ¹•Ð ‰Á±…¹}Í¡„ÈÔØˆ¤€„ô}Í¡„ÈÔØ¡Á±…¹}‰åÑ•Ì¤¤è(€€€€€€€É…¥Í”á•ÕÑ¥½¹A±…¹ÉÉ½È ‰•á•ÕÑ¥½¹}Á±…¹}Ñ¥µ•ÍÑ…µÁ}¥¹Ù…±¥ˆ¤((€€€ÁÉ•É•}‰¥¹‘¥¹œ€ôÁ±…¸¹•Ð ‰ÁÉ½Ñ½½±}ÁÉ•É•¥ÍÑÉ…Ñ¥½¸ˆ¤(€€€ÁÉ½Ñ½½°€ôÁ±…¸¹•Ð ‰ÁÉ½Ñ½½°ˆ¤(€€€µ½‘•°€ôÁ±…¸¹•Ð ‰µ½‘•°ˆ¤(€€€ÉÕ¹¹•È€ôÁ±…¸¹•Ð ‰ÉÕ¹¹•Èˆ¤(€€€ÁÔ€ôÁ±…¸¹•Ð ‰ÁÔˆ¤(€€€±…¥µÌ€ôÁ±…¸¹•Ð ‰±…¥µÌˆ¤(€€€¥˜¹½Ð…±°¡¥Í¥¹ÍÑ…¹”¡¥Ñ•´°5…ÁÁ¥¹œ¤™½È¥Ñ•´¥¸(€€€€€€€€€€€€¡ÁÉ•É•}‰¥¹‘¥¹œ°ÁÉ½Ñ½½°°µ½‘•°°ÉÕ¹¹•È°ÁÔ°±…¥µÌ¤¤è(€€€€€€€É…¥Í”á•ÕÑ¥½¹A±…¹ÉÉ½È ‰•á•ÕÑ¥½¹}Á±…¹}‰¥¹‘¥¹}Í¡…Á•}¥¹Ù…±¥ˆ¤(€€€•áÁ•Ñ•‘}­•åÌ€ôì(€€€€€€€€‰Á±…¸ˆèì‰Í¡•µ…}Ù•ÉÍ¥½¸ˆ°€‰Á±…¹}¥ˆ°€‰±…Õ¹¡}…ÕÑ¡½É¥é•ˆ°€‰ÉÕ¹}¥ˆ°(€€€€€€€€€€€€‰ÁÉ½Ñ½½±}ÁÉ•É•¥ÍÑÉ…Ñ¥½¸ˆ°€‰ÁÉ½Ñ½½°ˆ°€‰µ½‘•°ˆ°€‰ÉÕ¹¹•Èˆ°€‰ÁÔˆ°(€€€€€€€€€€€€‰±…¥µÌ‰ô°(€€€€€€€€‰ÁÉ½Ñ½½±}ÁÉ•É•¥ÍÑÉ…Ñ¥½¸ˆèì‰Á±…¹}Í¡„ÈÔØˆ°€‰Ñ¥µ•ÍÑ…µÁ}É•ÍÁ½¹Í•}Í¡„ÈÔØ‰ô°(€€€€€€€€‰ÁÉ½Ñ½½°ˆèì‰ÁÉ½Ñ½½±}¥ˆ°€‰Í¡„ÈÔØ‰ô°(€€€€€€€€‰µ½‘•°ˆèì‰¹…µ”ˆ°€‰µ…¹¥™•ÍÑ}Í¡„ÈÔØˆ°€‰¥‘•¹Ñ¥Ñå}Í¡„ÈÔØ‰ô°(€€€€€€€€‰ÉÕ¹¹•Èˆèì‰Í½ÕÉ•}ÑÉ••}Í¡„ÈÔØˆ°€‰É•Á½Í¥Ñ½Éå}É•Ù¥Í¥½¸‰ô°(€€€€€€€€‰ÁÔˆèì‰±…å•ÉÌˆ°€‰½Á•É…Ñ½É}…Ù…¥±…‰±”ˆ°€‰½Ý¹•É}½¹™¥Éµ…Ñ¥½¹}ÉÕ¹}¥‰ô°(€€€€€€€€‰±…¥µÌˆèì‰ÕÉÉ•¹Ñ}ÑÉÕÑ ˆ°€‰…ÕÑ¡½É¥Ñäˆ°€‰Á•ÉÍ¥ÍÑ•¹Ñ}±•…É¹¥¹}•ÍÑ…‰±¥Í¡•ˆ°(€€€€€€€€€€€€‰Á•É™½Éµ…¹•}¥µÁÉ½Ù•µ•¹Ñ}•ÍÑ…‰±¥Í¡•ˆ°€‰…ÕÍ…±}•™™•Ñ}•ÍÑ…‰±¥Í¡•ˆ°(€€€€€€€€€€€€‰ÑÉ…¹Í™•É}•ÍÑ…‰±¥Í¡•ˆ°€‰µ½‘•±}¥¹‘•Á•¹‘•¹Ñ}½¹Ñ¥¹Õ¥Ñå}•ÍÑ…‰±¥Í¡•‰ô°(€€€ô(€€€¥˜€¡Í•Ð¡Á±…¸¤€„ô•áÁ•Ñ•‘}­•åÍl‰Á±…¸‰t(€€€€€€€€€€€½È…¹ä¡Í•Ð¡Ù…±Õ”¤€„ô•áÁ•Ñ•‘}­•åÍm­•åt™½È­•ä°Ù…±Õ”¥¸€ (€€€€€€€€€€€€€€€€ ‰ÁÉ½Ñ½½±}ÁÉ•É•¥ÍÑÉ…Ñ¥½¸ˆ°ÁÉ•É•}‰¥¹‘¥¹œ¤°€ ‰ÁÉ½Ñ½½°ˆ°ÁÉ½Ñ½½°¤°(€€€€€€€€€€€€€€€€ ‰µ½‘•°ˆ°µ½‘•°¤°€ ‰ÉÕ¹¹•Èˆ°ÉÕ¹¹•È¤°€ ‰ÁÔˆ°ÁÔ¤°(€€€€€€€€€€€€€€€€ ‰±…¥µÌˆ°±…¥µÌ¤¤¤¤è(€€€€€€€É…¥Í”á•ÕÑ¥½¹A±…¹ÉÉ½È ‰•á•ÕÑ¥½¹}Á±…¹}Õ¹•áÁ•Ñ•‘}™¥•±‘Ìˆ¤((€€€É•ÅÕ¥É•‘}™…±Í•}±…¥µÌ€ô€ (€€€€€€€€‰ÕÉÉ•¹Ñ}ÑÉÕÑ ˆ°€‰…ÕÑ¡½É¥Ñäˆ°€‰Á•ÉÍ¥ÍÑ•¹Ñ}±•…É¹¥¹}•ÍÑ…‰±¥Í¡•ˆ°(€€€€€€€€‰Á•É™½Éµ…¹•}¥µÁÉ½Ù•µ•¹Ñ}•ÍÑ…‰±¥Í¡•ˆ°€‰…ÕÍ…±}•™™•Ñ}•ÍÑ…‰±¥Í¡•ˆ°(€€€€€€€€‰ÑÉ…¹Í™•É}•ÍÑ…‰±¥Í¡•ˆ°€‰µ½‘•±}¥¹‘•Á•¹‘•¹Ñ}½¹Ñ¥¹Õ¥Ñå}•ÍÑ…‰±¥Í¡•ˆ¤(€€€¥˜€¡Á±…¸¹•Ð ‰Í¡•µ…}Ù•ÉÍ¥½¸ˆ¤(€€€€€€€€€€€€„ô€‰Í•¹Ñ¥•¹Ñ½Ì¹Íå¹Ñ¡•Ñ¥}½¹™±¥Ñ}•á•ÕÑ¥½¹}Á±…¸éØÄˆ(€€€€€€€€€€€½È¹½Ð¥Í¥¹ÍÑ…¹”¡Á±…¸¹•Ð ‰Á±…¹}¥ˆ¤°ÍÑÈ¤(€€€€€€€€€€€½ÈÉ”¹™Õ±±µ…Ñ ¡È‰Íå¹Ñ¡•Ñ¥Œµ½¹™±¥Ðµ•á•ÕÑ¥½¸µmµi„µèÀ´ä¹|µuìÄ°àÁôˆ°(€€€€€€€€€€€€€€€Á±…¹l‰Á±…¹}¥‰t°™±…ÌõÉ”¹M%$¤¥Ì9½¹”(€€€€€€€€€€€½ÈÁ±…¸¹•Ð ‰±…Õ¹¡}…ÕÑ¡½É¥é•ˆ¤¥Ì¹½ÐQÉÕ”(€€€€€€€€€€€½È…¹ä¡±…¥µÌ¹•Ð¡­•ä¤¥Ì¹½Ð…±Í”™½È­•ä¥¸É•ÅÕ¥É•‘}™…±Í•}±…¥µÌ¤(€€€€€€€€€€€½ÈÁ±…¸¹•Ð ‰ÉÕ¹}¥ˆ¤€„ôÉÕ¹}¥¤è(€€€€€€€É…¥Í”á•ÕÑ¥½¹A±…¹ÉÉ½È ‰•á•ÕÑ¥½¹}Á±…¹}…ÕÑ¡½É¥é…Ñ¥½¹}½É}±…¥µÍ}¥¹Ù…±¥ˆ¤((€€€•áÁ•Ñ•‘}ÁÉ•É•œ€ôì(€€€€€€€€‰Á±…¹}Í¡„ÈÔØˆè}Í¡„ÈÔØ¡ÁÉ•É•¥ÍÑÉ…Ñ¥½¹}‰åÑ•Ì¤°(€€€€€€€€‰Ñ¥µ•ÍÑ…µÁ}É•ÍÁ½¹Í•}Í¡„ÈÔØˆè}Í¡„ÈÔØ¡ÁÉ•É•¥ÍÑÉ…Ñ¥½¹}Ñ¥µ•ÍÑ…µÁ}‰åÑ•Ì¤°(€€€ô(€€€¥˜…¹ä¡ÁÉ•É•}‰¥¹‘¥¹œ¹•Ð¡­•ä¤€„ôÙ…±Õ”(€€€€€€€€€€€™½È­•ä°Ù…±Õ”¥¸•áÁ•Ñ•‘}ÁÉ•É•œ¹¥Ñ•µÌ ¤¤è(€€€€€€€É…¥Í”á•ÕÑ¥½¹A±…¹ÉÉ½È ‰•á•ÕÑ¥½¹}Á±…¹}ÁÉ•É•¥ÍÑÉ…Ñ¥½¹}‰¥¹‘¥¹}µ¥Íµ…Ñ ˆ¤((€€€•áÁ•Ñ•‘}ÁÉ½Ñ½½°€ôì(€€€€€€€€‰ÁÉ½Ñ½½±}¥ˆè€‰Íå¹Ñ¡•Ñ¥Œµ½¹™±¥Ðµ¡¥ÍÑ½ÉäµÉ•Í¥‘•¹ÐµØÄˆ°(€€€€€€€€‰Í¡„ÈÔØˆè}¹½Éµ…±¥é•‘}‘¥•ÍÐ¡AI=Q==0¤°(€€€ô(€€€¥˜…¹ä¡ÁÉ½Ñ½½°¹•Ð¡­•ä¤€„ôÙ…±Õ”™½È­•ä°Ù…±Õ”¥¸•áÁ•Ñ•‘}ÁÉ½Ñ½½°¹¥Ñ•µÌ ¤¤è(€€€€€€€É…¥Í”á•ÕÑ¥½¹A±…¹ÉÉ½È ‰•á•ÕÑ¥½¹}Á±…¹}ÁÉ½Ñ½½±}‰¥¹‘¥¹}µ¥Íµ…Ñ ˆ¤(€€€ÁÉ•É•}ÁÉ½Ñ½½°€ôÁÉ•É•¥ÍÑÉ…Ñ¥½¸¹•Ð ‰ÁÉ½Ñ½½°ˆ¤(€€€¥˜€¡¹½Ð¥Í¥¹ÍÑ…¹”¡ÁÉ•É•}ÁÉ½Ñ½½°°5…ÁÁ¥¹œ¤(€€€€€€€€€€€½ÈÁÉ•É•}ÁÉ½Ñ½½°¹•Ð ‰ÁÉ½Ñ½½±}Í¡„ÈÔØˆ¤€„ôÁÉ½Ñ½½±l‰Í¡„ÈÔØ‰t¤è(€€€€€€€É…¥Í”á•ÕÑ¥½¹A±…¹ÉÉ½È ‰ÁÉ½Ñ½½±}ÁÉ•É•¥ÍÑÉ…Ñ¥½¹}‘¥•ÍÑ}µ¥Íµ…Ñ ˆ¤((€€€Í½É•}‰¥¹‘¥¹œ€ôÁÉ•É•¥ÍÑÉ…Ñ¥½¸¹•Ð ‰Í½É¥¹œˆ¤(€€€¥˜€¡¹½Ð¥Í¥¹ÍÑ…¹”¡Í½É•}‰¥¹‘¥¹œ°5…ÁÁ¥¹œ¤(€€€€€€€€€€€½ÈÍ½É•}‰¥¹‘¥¹œ¹•Ð ‰É•ÍÕ±Ñ}Í¡•µ…}Í¡„ÈÔØˆ¤(€€€€€€€€€€€€€€€€„ô}¹½Éµ…±¥é•‘}‘¥•ÍÐ¡IMU1Q}M!5¤(€€€€€€€€€€€½ÈÍ½É•}‰¥¹‘¥¹œ¹•Ð ‰Í½É•É}Í½ÕÉ•}Í¡„ÈÔØˆ¤(€€€€€€€€€€€€€€€€„ô}¹½Éµ…±¥é•‘}‘¥•ÍÐ¡M=IH¤¤è(€€€€€€€É…¥Í”á•ÕÑ¥½¹A±…¹ÉÉ½È ‰ÁÉ•É•¥ÍÑ•É•‘}Í½É•É}½É}Í¡•µ…}¡…¹•ˆ¤((€€€•áÁ•Ñ•‘}µ½‘•°€ôì(€€€€€€€€‰¹…µ”ˆèµ½‘•±}¹…µ”°(€€€€€€€€‰µ…¹¥™•ÍÑ}Í¡„ÈÔØˆèµ½‘•±}µ…¹¥™•ÍÑ}Í¡„ÈÔØ°(€€€ô(€€€•áÁ•Ñ•‘}ÉÕ¹¹•È€ôì(€€€€€€€€‰Í½ÕÉ•}ÑÉ••}Í¡„ÈÔØˆèÍ½ÕÉ•}ÑÉ••}Í¡„ÈÔØ°(€€€€€€€€‰É•Á½Í¥Ñ½Éå}É•Ù¥Í¥½¸ˆèÉ•Á½Í¥Ñ½Éå}É•Ù¥Í¥½¸°(€€€ô(€€€•áÁ•Ñ•‘}ÁÔ€ôì‰±…å•ÉÌˆèÁÕ}±…å•ÉÌ°€‰½Á•É…Ñ½É}…Ù…¥±…‰±”ˆèQÉÕ”°(€€€€€€€€‰½Ý¹•É}½¹™¥Éµ…Ñ¥½¹}ÉÕ¹}¥ˆèÉÕ¹}¥‘ô(€€€¥˜€¡…¹ä¡µ½‘•°¹•Ð¡­•ä¤€„ôÙ…±Õ”™½È­•ä°Ù…±Õ”¥¸•áÁ•Ñ•‘}µ½‘•°¹¥Ñ•µÌ ¤¤(€€€€€€€€€€€½È¹½Ð}‘¥•ÍÑ}™¥•±¡µ½‘•°¹•Ð ‰¥‘•¹Ñ¥Ñå}Í¡„ÈÔØˆ¤¤(€€€€€€€€€€€½È…¹ä¡ÉÕ¹¹•È¹•Ð¡­•ä¤€„ôÙ…±Õ”™½È­•ä°Ù…±Õ”¥¸•áÁ•Ñ•‘}ÉÕ¹¹•È¹¥Ñ•µÌ ¤¤(€€€€€€€€€€€½ÈÑåÁ”¡ÁÔ¹•Ð ‰±…å•ÉÌˆ¤¤¥Ì¹½Ð¥¹Ð(€€€€€€€€€€€½ÈÁÔ¹•Ð ‰±…å•ÉÌˆ¤€„ôÁÕ}±…å•ÉÌ(€€€€€€€€€€€½ÈÁÔ¹•Ð ‰½Á•É…Ñ½É}…Ù…¥±…‰±”ˆ¤¥Ì¹½ÐQÉÕ”(€€€€€€€€€€€½ÈÁÔ¹•Ð ‰½Ý¹•É}½¹™¥Éµ…Ñ¥½¹}ÉÕ¹}¥ˆ¤€„ôÉÕ¹}¥¤è(€€€€€€€É…¥Í”á•ÕÑ¥½¹A±…¹ÉÉ½È ‰•á•ÕÑ¥½¹}Á±…¹}ÉÕ¹Ñ¥µ•}‰¥¹‘¥¹}µ¥Íµ…Ñ ˆ¤((€€€É•ÑÕÉ¸ì(€€€€€€€€‰Í¡•µ…}Ù•ÉÍ¥½¸ˆè€‰Í•¹Ñ¥•¹Ñ½Ì¹Íå¹Ñ¡•Ñ¥}½¹™±¥Ñ}•á•ÕÑ¥½¹}Á±…¹}Ù•É¥™¥…Ñ¥½¸éØÄˆ°(€€€€€€€€‰Á±…¹}¥ˆèÁ±…¹l‰Á±…¹}¥‰t°(€€€€€€€€‰Á±…¹}Í¡„ÈÔØˆè}Í¡„ÈÔØ¡Á±…¹}‰åÑ•Ì¤°(€€€€€€€€‰Ñ¥µ•ÍÑ…µÁ}É•ÍÁ½¹Í•}Í¡„ÈÔØˆè}Í¡„ÈÔØ¡Ñ¥µ•ÍÑ…µÁ}‰åÑ•Ì¤°(€€€€€€€€‰ÁÉ•É•¥ÍÑÉ…Ñ¥½¹}Á±…¹}Í¡„ÈÔØˆè•áÁ•Ñ•‘}ÁÉ•É•l‰Á±…¹}Í¡„ÈÔØ‰t°(€€€€€€€€‰ÁÉ½Ñ½½±}Í¡„ÈÔØˆèÁÉ½Ñ½½±l‰Í¡„ÈÔØ‰t°(€€€€€€€€‰•á•ÕÑ¥½¹}Á±…¹}Í¡•µ…}Í¡„ÈÔØˆè•á•ÕÑ¥½¹}Á±…¹}Í¡•µ…}Í¡„ÈÔØ°(€€€€€€€€‰•áÁ•Ñ•‘}µ½‘•±}¥‘•¹Ñ¥Ñå}Í¡„ÈÔØˆèµ½‘•±l‰¥‘•¹Ñ¥Ñå}Í¡„ÈÔØ‰t°(€€€€€€€€‰Í½ÕÉ•}ÑÉ••}Í¡„ÈÔØˆèÍ½ÕÉ•}ÑÉ••}Í¡„ÈÔØ°(€€€€€€€€‰É•Á½Í¥Ñ½Éå}É•Ù¥Í¥½¸ˆèÉ•Á½Í¥Ñ½Éå}É•Ù¥Í¥½¸°(€€€€€€€€‰ÉÕ¹}¥ˆèÉÕ¹}¥°(€€€€€€€€‰ÁÕ}±…å•ÉÌˆèÁÕ}±…å•ÉÌ°(€€€€€€€€‰Ù•É¥™¥•ˆèQÉÕ”°(€€€€€€€€‰±…Õ¹¡}…ÕÑ¡½É¥é•ˆèQÉÕ”°(€€€ô(()‘•˜Ù•É¥™å}…Ñ¥Ù•}µ½‘•±}¥‘•¹Ñ¥Ñä¡‰¥¹‘¥¹œè5…ÁÁ¥¹mÍÑÈ°¹åt°(€€€€€€€…Ñ¥Ù•}µ½‘•±}¥‘•¹Ñ¥Ñäè5…ÁÁ¥¹mÍÑÈ°¹åt°‘¥•ÍÑ}Á…å±½…è¹ä¤€´øÍÑÈè(€€€•áÁ•Ñ•€ô‰¥¹‘¥¹œ¹•Ð ‰•áÁ•Ñ•‘}µ½‘•±}¥‘•¹Ñ¥Ñå}Í¡„ÈÔØˆ¤(€€€½‰Í•ÉÙ•€ô‘¥•ÍÑ}Á…å±½…¡ì‰¥‘•¹Ñ¥Ñäˆè‘¥Ð¡…Ñ¥Ù•}µ½‘•±}¥‘•¹Ñ¥Ñä¥ô¤(€€€¥˜¹½Ð}‘¥•ÍÑ}™¥•±¡•áÁ•Ñ•¤½È½‰Í•ÉÙ•€„ô•áÁ•Ñ•è(€€€€€€€É…¥Í”á•ÕÑ¥½¹A±…¹ÉÉ½È ‰•á•ÕÑ¥½¹}Á±…¹}…Ñ¥Ù•}µ½‘•±}¥‘•¹Ñ¥Ñå}µ¥Íµ…Ñ ˆ¤(€€€É•ÑÕÉ¸½‰Í•ÉÙ•(
+            or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", repository_revision)
+            or type(gpu_layers) is not int or not 1 <= gpu_layers <= 128):
+        raise ExecutionPlanError("execution_plan_runtime_binding_invalid")
+
+    # The timestamp covers the committed LF form. Windows Git checkouts may
+    # expand tracked text files to CRLF, so verify a temporary canonical copy.
+    preregistration_bytes = _normalized_bytes(PREREGISTRATION)
+    preregistration = _json_object_bytes(preregistration_bytes)
+    preregistration_timestamp_bytes = _safe_bytes(PREREGISTRATION_TSR)
+    execution_plan_schema_sha256 = _normalized_digest(EXECUTION_PLAN_SCHEMA)
+    if execution_plan_schema_sha256 != EXECUTION_PLAN_SCHEMA_SHA256:
+        raise ExecutionPlanError("execution_plan_schema_changed")
+    prereg_execution = preregistration.get("execution_binding")
+    if (preregistration.get("status")
+            != "protocol_preregistered_launch_not_authorized"
+            or not isinstance(prereg_execution, Mapping)
+            or prereg_execution.get("launch_authorized") is not False):
+        raise ExecutionPlanError("protocol_preregistration_state_invalid")
+    prereg_attestation = verify_timestamp_bytes(
+        plan_bytes=preregistration_bytes,
+        response_bytes=preregistration_timestamp_bytes)
+    if (prereg_attestation.get("verified") is not True
+            or prereg_attestation.get("plan_sha256")
+                != _sha256(preregistration_bytes)):
+        raise ExecutionPlanError("protocol_preregistration_timestamp_invalid")
+
+    plan_bytes = _safe_bytes(plan_path)
+    timestamp_bytes = _safe_bytes(timestamp_path)
+    plan = _json_object_bytes(plan_bytes)
+    timestamp = verify_timestamp_bytes(plan_bytes=plan_bytes,
+        response_bytes=timestamp_bytes)
+    if (timestamp.get("verified") is not True
+            or timestamp.get("plan_sha256") != _sha256(plan_bytes)):
+        raise ExecutionPlanError("execution_plan_timestamp_invalid")
+
+    prereg_binding = plan.get("protocol_preregistration")
+    protocol = plan.get("protocol")
+    model = plan.get("model")
+    runner = plan.get("runner")
+    gpu = plan.get("gpu")
+    claims = plan.get("claims")
+    if not all(isinstance(item, Mapping) for item in
+            (prereg_binding, protocol, model, runner, gpu, claims)):
+        raise ExecutionPlanError("execution_plan_binding_shape_invalid")
+    expected_keys = {
+        "plan": {"schema_version", "plan_id", "launch_authorized", "run_id",
+            "protocol_preregistration", "protocol", "model", "runner", "gpu",
+            "claims"},
+        "protocol_preregistration": {"plan_sha256", "timestamp_response_sha256"},
+        "protocol": {"protocol_id", "sha256"},
+        "model": {"name", "manifest_sha256", "identity_sha256"},
+        "runner": {"source_tree_sha256", "repository_revision"},
+        "gpu": {"layers", "operator_available", "owner_confirmation_run_id"},
+        "claims": {"current_truth", "authority", "persistent_learning_established",
+            "performance_improvement_established", "causal_effect_established",
+            "transfer_established", "model_independent_continuity_established"},
+    }
+    if (set(plan) != expected_keys["plan"]
+            or any(set(value) != expected_keys[key] for key, value in (
+                ("protocol_preregistration", prereg_binding), ("protocol", protocol),
+                ("model", model), ("runner", runner), ("gpu", gpu),
+                ("claims", claims)))):
+        raise ExecutionPlanError("execution_plan_unexpected_fields")
+
+    required_false_claims = (
+        "current_truth", "authority", "persistent_learning_established",
+        "performance_improvement_established", "causal_effect_established",
+        "transfer_established", "model_independent_continuity_established")
+    if (plan.get("schema_version")
+            != "sentientos.synthetic_conflict_execution_plan:v1"
+            or not isinstance(plan.get("plan_id"), str)
+            or re.fullmatch(r"synthetic-conflict-execution-[A-Za-z0-9._-]{1,80}",
+                plan["plan_id"], flags=re.ASCII) is None
+            or plan.get("launch_authorized") is not True
+            or any(claims.get(key) is not False for key in required_false_claims)
+            or plan.get("run_id") != run_id):
+        raise ExecutionPlanError("execution_plan_authorization_or_claims_invalid")
+
+    expected_prereg = {
+        "plan_sha256": _sha256(preregistration_bytes),
+        "timestamp_response_sha256": _sha256(preregistration_timestamp_bytes),
+    }
+    if any(prereg_binding.get(key) != value
+            for key, value in expected_prereg.items()):
+        raise ExecutionPlanError("execution_plan_preregistration_binding_mismatch")
+
+    expected_protocol = {
+        "protocol_id": "synthetic-conflict-history-resident-v1",
+        "sha256": _normalized_digest(PROTOCOL),
+    }
+    if any(protocol.get(key) != value for key, value in expected_protocol.items()):
+        raise ExecutionPlanError("execution_plan_protocol_binding_mismatch")
+    prereg_protocol = preregistration.get("protocol")
+    if (not isinstance(prereg_protocol, Mapping)
+            or prereg_protocol.get("protocol_sha256") != protocol["sha256"]):
+        raise ExecutionPlanError("protocol_preregistration_digest_mismatch")
+
+    score_binding = preregistration.get("scoring")
+    if (not isinstance(score_binding, Mapping)
+            or score_binding.get("result_schema_sha256")
+                != _normalized_digest(RESULT_SCHEMA)
+            or score_binding.get("scorer_source_sha256")
+                != _normalized_digest(SCORER)):
+        raise ExecutionPlanError("preregistered_scorer_or_schema_changed")
+
+    expected_model = {
+        "name": model_name,
+        "manifest_sha256": model_manifest_sha256,
+    }
+    expected_runner = {
+        "source_tree_sha256": source_tree_sha256,
+        "repository_revision": repository_revision,
+    }
+    expected_gpu = {"layers": gpu_layers, "operator_available": True,
+        "owner_confirmation_run_id": run_id}
+    if (any(model.get(key) != value for key, value in expected_model.items())
+            or not _digest_field(model.get("identity_sha256"))
+            or any(runner.get(key) != value for key, value in expected_runner.items())
+            or type(gpu.get("layers")) is not int
+            or gpu.get("layers") != gpu_layers
+            or gpu.get("operator_available") is not True
+            or gpu.get("owner_confirmation_run_id") != run_id):
+        raise ExecutionPlanError("execution_plan_runtime_binding_mismatch")
+
+    return {
+        "schema_version": "sentientos.synthetic_conflict_execution_plan_verification:v1",
+        "plan_id": plan["plan_id"],
+        "plan_sha256": _sha256(plan_bytes),
+        "timestamp_response_sha256": _sha256(timestamp_bytes),
+        "preregistration_plan_sha256": expected_prereg["plan_sha256"],
+        "protocol_sha256": protocol["sha256"],
+        "execution_plan_schema_sha256": execution_plan_schema_sha256,
+        "expected_model_identity_sha256": model["identity_sha256"],
+        "source_tree_sha256": source_tree_sha256,
+        "repository_revision": repository_revision,
+        "run_id": run_id,
+        "gpu_layers": gpu_layers,
+        "verified": True,
+        "launch_authorized": True,
+    }
+
+
+def verify_active_model_identity(binding: Mapping[str, Any],
+        active_model_identity: Mapping[str, Any], digest_payload: Any) -> str:
+    expected = binding.get("expected_model_identity_sha256")
+    observed = digest_payload({"identity": dict(active_model_identity)})
+    if not _digest_field(expected) or observed != expected:
+        raise ExecutionPlanError("execution_plan_active_model_identity_mismatch")
+    return observed
