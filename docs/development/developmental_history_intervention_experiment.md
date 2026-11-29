@@ -1126,6 +1126,16 @@ matches the verified v16 terminal boundary. The CPU plan verifier confirmed
 both model identity derivations and every source pin. No model was loaded and
 no inference occurred.
 
+The history bundle contains the 36 history records and receipts; its source
+cycle separately supplies the runtime-admission ledger and cognition recovery
+state required to load that history. A CPU cross-check matched all 36 bundle
+file hashes to the source cycle and matched the source ledger digest
+(`8b9e6ccfd5a7b0d6ca6474b3d2001ddbfbfd8a7b1cff8af0c41de69ae090317f`) and
+recovery boundary digest
+(`a832a50d29caa4cc9ba639af2c1f2ddf014bda32efbaf344f98f753df8eeb23a`) to
+the cycle-0 preflight. The runner validates and copies these state boundaries
+separately; the history bundle alone is not a runnable state image.
+
 The cycle-0 owner/binder preflight independently reconstructed the planned
 task and prompt and returned `status=verified` against the same plan and
 boundary. It also found that the three transfer probes overlap all three
@@ -1181,3 +1191,4 @@ The private
 [preflight report](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-feedback-v17-v5-owner-recall-20261128/cycle0-feedback-preview-v2.json)
 (mode 0600) records preview digest
 `sha256:5c435884256743713ce8745d52426c101a5d927aabd995b893c6fcb43c6cef90`.
+
