@@ -39,6 +39,19 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _require_external_plan_files(plan_path: Path, timestamp_path: Path) -> None:
+    """Keep launch authorization artifacts outside the hashed source worktree."""
+    try:
+        root = ROOT.resolve(strict=True)
+        plan = plan_path.resolve(strict=True)
+        timestamp = timestamp_path.resolve(strict=True)
+        if (plan == timestamp or plan.is_relative_to(root)
+                or timestamp.is_relative_to(root)):
+            raise ExecutionPlanError("execution_plan_artifacts_must_be_external")
+    except OSError as exc:
+        raise ExecutionPlanError("execution_plan_artifact_path_invalid") from exc
+
+
 def _normalized_digest(path: Path) -> str:
     data = _safe_bytes(path)
     return _sha256(data.replace(b"\r\n", b"\n").replace(b"\r", b"\n"))
@@ -71,6 +84,7 @@ def verify_execution_plan(*, plan_path: Path, timestamp_path: Path, run_id: str,
     This verifies authorization evidence; the caller must still compare the
     loaded model identity and require a live, run-bound operator GPU assertion.
     """
+    _require_external_plan_files(plan_path, timestamp_path)
     if RUN_ID.fullmatch(run_id) is None:
         raise ExecutionPlanError("execution_plan_run_id_invalid")
     if (not isinstance(model_name, str) or not model_name
