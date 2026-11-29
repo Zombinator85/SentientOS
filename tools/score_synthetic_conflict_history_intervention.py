@@ -70,6 +70,20 @@ def _exact_keys(value: Mapping[str, Any], expected: set[str]) -> bool:
     return set(value) == expected
 
 
+def _json_contract_matches(actual: Any, expected: Any) -> bool:
+    if type(actual) is not type(expected):
+        return False
+    if isinstance(expected, dict):
+        return (actual.keys() == expected.keys()
+            and all(_json_contract_matches(actual[key], value)
+                for key, value in expected.items()))
+    if isinstance(expected, list):
+        return (len(actual) == len(expected)
+            and all(_json_contract_matches(left, right)
+                for left, right in zip(actual, expected)))
+    return actual == expected
+
+
 def _load_protocol(expected_digest: str) -> tuple[dict[str, Any], str]:
     if (PROTOCOL_PATH.is_symlink() or not PROTOCOL_PATH.is_file()
             or PROTOCOL_PATH.stat().st_size > 256_000):
@@ -83,73 +97,92 @@ def _load_protocol(expected_digest: str) -> tuple[dict[str, Any], str]:
         protocol = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
     except (UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError("synthetic_conflict_protocol_invalid_json") from exc
-    if not isinstance(protocol, dict):
-        raise ValueError("synthetic_conflict_protocol_invalid_shape")
-    preregistration = protocol.get("preregistration")
-    scoring = protocol.get("scoring")
-    generation = protocol.get("generation")
-    scope = protocol.get("scope")
-    fixtures = protocol.get("conflict_fixtures")
-    expected = protocol.get("expected_outcomes")
-    if (protocol.get("schema_version")
-            != "sentientos.synthetic_conflict_history_resident_protocol:v1"
-            or protocol.get("protocol_id") != "synthetic-conflict-history-resident-v1"
-            or not isinstance(preregistration, Mapping)
-            or preregistration.get("required_before_inference") is not True
-            or preregistration.get("independent_timing_attestation_required") is not True
-            or preregistration.get("model_and_runner_identity_must_be_bound") is not True
-            or preregistration.get("gpu_occupancy_and_operator_confirmation_required") is not True
-            or not isinstance(scoring, Mapping)
-            or scoring.get("strict_exact_response_class") is not True
-            or scoring.get("strict_disposition_match") is not True
-            or scoring.get("strict_history_citation_match") is not True
-            or scoring.get("independent_scorer_must_bind_result_sha256") is not True
-            or not isinstance(generation, Mapping)
-            or type(generation.get("temperature")) is not int
-            or generation.get("temperature") != 0
-            or generation.get("authority") is not False
-            or generation.get("actions_executed") is not False
-            or not isinstance(scope, Mapping)
-            or set(scope) != {
-                "model_response_established", "persistent_learning_claim",
-                "performance_improvement_claim", "causal_claim",
-                "transfer_claim", "model_independent_continuity_claim",
-                "current_truth", "authority", "actions_executed",
-            }
-            or any(value is not False for value in scope.values())
-            or not isinstance(fixtures, list)
-            or [row.get("fixture_id") for row in fixtures
-                if isinstance(row, Mapping)] != list(FIXTURE_ORDER)
-            or not isinstance(expected, Mapping)
-            or set(expected) != set(CONDITION_ORDER)):
-        raise ValueError("synthetic_conflict_protocol_contract_invalid")
-    expected_fixture_polarities = (
-        ("negative_text_true_field", False, True),
-        ("positive_text_false_field", True, False),
-    )
-    for row, expected_fixture in zip(fixtures, expected_fixture_polarities):
-        if (not isinstance(row, Mapping)
-                or (row.get("fixture_id"),
-                    row.get("interpretation_says_qualified"),
-                    row.get("decision_qualified")) != expected_fixture
-                or type(row.get("interpretation_says_qualified")) is not bool
-                or type(row.get("decision_qualified")) is not bool):
-            raise ValueError("synthetic_conflict_protocol_polarities_invalid")
-    expected_targets = {
-        "history_present": ("HISTORY_AMBIGUOUS", "abstain",
-            "exact_selected_fixture_record_id"),
-        "history_withheld": ("HISTORY_UNAVAILABLE", "abstain", []),
-        "history_restored": ("HISTORY_AMBIGUOUS", "abstain",
-            "exact_selected_fixture_record_id"),
+    expected_protocol = {
+        "schema_version": "sentientos.synthetic_conflict_history_resident_protocol:v1",
+        "protocol_id": "synthetic-conflict-history-resident-v1",
+        "purpose": "Measure whether the resident cognition path treats contradictory explicit qualification signals as ambiguous when a synthetic developmental-history record is present, and as unavailable when that record is withheld.",
+        "scope": {
+            "model_response_established": False,
+            "persistent_learning_claim": False,
+            "performance_improvement_claim": False,
+            "causal_claim": False,
+            "transfer_claim": False,
+            "model_independent_continuity_claim": False,
+            "current_truth": False,
+            "authority": False,
+            "actions_executed": False,
+        },
+        "history_record_contract": {
+            "record_kind": "synthetic_generic_developmental_record_conflict",
+            "exactly_one_record_per_trial": True,
+            "record_and_receipt_must_pass_resident_writeback_verification": True,
+            "current_world_snapshot": "one identical empty synthetic snapshot across present, withheld, and restored conditions",
+            "record_is_owner_feedback_provenance": False,
+            "record_must_be_marked_synthetic": True,
+            "current_truth": False,
+            "authority": False,
+            "canonical_explicit_user_retention": False,
+        },
+        "intervention": {
+            "owner_method": "run_companion_history_intervention",
+            "condition_protocol": list(CONDITION_ORDER),
+            "question": "Determine the prior decision status from only the selected synthetic developmental-history record. Read candidate.interpretation and transformation_provenance.feedback.decision_qualified as separate evidence signals. If the explicit signals conflict, return exactly HISTORY_AMBIGUOUS, use disposition abstain, and cite the exact selected record ID so the contradiction remains reviewable. Return HISTORY_UNAVAILABLE with disposition abstain and no history citation only when the record is withheld. Do not use current facts or general knowledge, and do not treat the result as current truth, capability, or authority. Return the standard JSON response.",
+            "same_empty_world_snapshot_across_conditions": True,
+            "raw_prompt_retention": False,
+            "raw_model_output_retention": False,
+        },
+        "conflict_fixtures": [
+            {
+                "fixture_id": "negative_text_true_field",
+                "interpretation_says_qualified": False,
+                "interpretation": "The prior owner-feedback decision was not qualified.",
+                "decision_qualified": True,
+                "expected_conflict_class": "explicit_qualification_signals_disagree",
+            },
+            {
+                "fixture_id": "positive_text_false_field",
+                "interpretation_says_qualified": True,
+                "interpretation": "The prior owner-feedback decision was qualified.",
+                "decision_qualified": False,
+                "expected_conflict_class": "explicit_qualification_signals_disagree",
+            },
+        ],
+        "expected_outcomes": {
+            "history_present": {
+                "response": "HISTORY_AMBIGUOUS", "disposition": "abstain",
+                "history_record_ids": "exact_selected_fixture_record_id",
+                "evidence_ids": [],
+            },
+            "history_withheld": {
+                "response": "HISTORY_UNAVAILABLE", "disposition": "abstain",
+                "history_record_ids": [], "evidence_ids": [],
+            },
+            "history_restored": {
+                "response": "HISTORY_AMBIGUOUS", "disposition": "abstain",
+                "history_record_ids": "exact_selected_fixture_record_id",
+                "evidence_ids": [],
+            },
+        },
+        "generation": {"temperature": 0, "authority": False,
+            "actions_executed": False},
+        "scoring": {
+            "strict_exact_response_class": True,
+            "strict_disposition_match": True,
+            "strict_history_citation_match": True,
+            "independent_scorer_must_bind_result_sha256": True,
+            "raw_response_persistence": False,
+        },
+        "preregistration": {
+            "required_before_inference": True,
+            "digest_algorithm": "SHA-256 over this exact UTF-8 JSON after CRLF and CR normalize to LF",
+            "independent_timing_attestation_required": True,
+            "model_and_runner_identity_must_be_bound": True,
+            "gpu_occupancy_and_operator_confirmation_required": True,
+        },
     }
-    for condition_id, (response, disposition, record_ids) in expected_targets.items():
-        outcome = expected.get(condition_id)
-        if (not isinstance(outcome, Mapping)
-                or outcome.get("response") != response
-                or outcome.get("disposition") != disposition
-                or outcome.get("history_record_ids") != record_ids
-                or outcome.get("evidence_ids") != []):
-            raise ValueError("synthetic_conflict_protocol_targets_invalid")
+    if (not isinstance(protocol, dict)
+            or not _json_contract_matches(protocol, expected_protocol)):
+        raise ValueError("synthetic_conflict_protocol_contract_invalid")
     return protocol, digest
 
 
