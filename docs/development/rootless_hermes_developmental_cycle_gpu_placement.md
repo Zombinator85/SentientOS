@@ -4832,3 +4832,22 @@ timing remains unattested; cycle 1 preflight will be reconstructed after cycle
 Artifacts: [plan](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/plan_v1.json),
 [cycle 0 preflight](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/planned_cycle_0_owner_preflight_v1.json),
 and [preflight verification](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/planned_cycle_0_owner_preflight_verification_v1.json).
+
+Cycle 0 of campaign `rootless-history-campaign-186e22d3c32c3755dfba` completed
+on the pinned source and passed the runner's source-stability and governed
+unload checks. Acquisition scored 1/3 in history-present, history-withheld,
+and history-restored conditions. Since the withheld baseline was below the
+2/3 gate, the 12-probe objective transfer did not run; the separate history
+transfer intervention also skipped because its evidence precondition was not
+met. This is no transfer result and establishes no learning or performance
+improvement. The host GPU returned to 648 MiB used and the Ollama model list
+was empty after unload.
+
+The cycle 1 preflight was reconstructed from cycle 0's appended history. It
+verified 12 fresh transfer probes (`[41, 88, 129, 164, 225, 240, 304, 320,
+476, 602, 777, 974]`), zero selected-history overlap, and the exact plan,
+source, and model pins. Inference remained false at preflight. The campaign's
+full chain audit requires both planned cycle roots, so it will be produced only
+after cycle 1 reaches a terminal state.
+Artifacts: [cycle 1 preflight](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/planned_cycle_1_owner_preflight_v1.json)
+and [verification](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/planned_cycle_1_owner_preflight_verification_v1.json).
