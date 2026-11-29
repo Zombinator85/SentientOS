@@ -2723,6 +2723,83 @@ def _answer_vector_match(conditions: Any, left: str, right: str) -> bool | None:
     return None if difference is None else not difference
 
 
+def _objective_history_answerability_summary(
+        probe_level_outcomes: Any) -> dict[str, Any]:
+    """Summarize answerability changes separately from oracle correctness."""
+    unavailable = {
+        "schema_version": "sentientos.objective_history_answerability_comparison:v1",
+        "status": "not_run",
+        "probe_comparison_count": None,
+        "history_associated_answerability_gain_count": None,
+        "history_associated_answerability_cost_count": None,
+        "history_present_minus_withheld_answerability_delta": None,
+        "history_answerability_difference_observed": None,
+        "restoration_comparison_count": None,
+        "history_restored_answerability_match_count": None,
+        "history_restored_answerability_difference_count": None,
+        "learning_established": False,
+        "authority": False,
+    }
+    if not isinstance(probe_level_outcomes, Mapping):
+        return unavailable
+    rows = probe_level_outcomes.get("probe_outcomes")
+    if not isinstance(rows, list):
+        return {**unavailable, "status": "unavailable"}
+
+    compared = 0
+    gains = 0
+    costs = 0
+    restoration_compared = 0
+    restoration_matches = 0
+    restoration_differences = 0
+    for row in rows:
+        answerability = (row.get("answerability_by_condition")
+            if isinstance(row, Mapping) else None)
+        present = (answerability.get("history_present")
+            if isinstance(answerability, Mapping) else None)
+        withheld = (answerability.get("history_withheld")
+            if isinstance(answerability, Mapping) else None)
+        restored = (answerability.get("history_restored")
+            if isinstance(answerability, Mapping) else None)
+        if type(present) is bool and type(withheld) is bool:
+            compared += 1
+            if present and not withheld:
+                gains += 1
+            elif not present and withheld:
+                costs += 1
+        if type(present) is bool and type(restored) is bool:
+            restoration_compared += 1
+            if restored == present:
+                restoration_matches += 1
+            else:
+                restoration_differences += 1
+
+    if compared == 0:
+        return {**unavailable, "status": "unavailable",
+            "probe_comparison_count": 0,
+            "history_associated_answerability_gain_count": 0,
+            "history_associated_answerability_cost_count": 0,
+            "restoration_comparison_count": restoration_compared,
+            "history_restored_answerability_match_count": restoration_matches,
+            "history_restored_answerability_difference_count": (
+                restoration_differences)}
+    return {
+        "schema_version": "sentientos.objective_history_answerability_comparison:v1",
+        "status": "scored",
+        "probe_comparison_count": compared,
+        "history_associated_answerability_gain_count": gains,
+        "history_associated_answerability_cost_count": costs,
+        "history_present_minus_withheld_answerability_delta": gains - costs,
+        "history_answerability_difference_observed": gains + costs > 0,
+        "restoration_comparison_count": restoration_compared,
+        "history_restored_answerability_match_count": restoration_matches,
+        "history_restored_answerability_difference_count": (
+            restoration_differences),
+        "learning_established": False,
+        "authority": False,
+    }
+
+
 def _objective_transfer_condition_summaries(
         scores: Any,
         observations: Mapping[str, Mapping[str, Any]],
@@ -8180,6 +8257,9 @@ def run() -> dict[str, Any]:
                 "acquisition_history_projection_audit": (
                     acquisition_history_projection_audit),
                 "acquisition_history_score_binding": acquisition_history_score_binding,
+                "history_answerability_comparison": (
+                    _objective_history_answerability_summary(
+                        objective_transfer_history.get("probe_level_outcomes"))),
             })
         intervention_owner = ResidentDevelopmentalCognitionOwner(
             config=ResidentDevelopmentalCognitionConfig(
@@ -8773,7 +8853,7 @@ def run() -> dict[str, Any]:
         cognition_recovery_state_boundary = _cognition_recovery_state_boundary(
             state_root)
         result = {
-            "schema_version": "sentientos.rootless_ollama_embodied_cognition_cycle:v21",
+            "schema_version": "sentientos.rootless_ollama_embodied_cognition_cycle:v22",
             "run_id": RUN_ID, "status": "completed",
             "execution_posture": "rootless_experimental_nonproduction",
             "source_provenance": dict(RUN_SOURCE_PROVENANCE),
