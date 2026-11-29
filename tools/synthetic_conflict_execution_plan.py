@@ -44,6 +44,11 @@ def _normalized_digest(path: Path) -> str:
     return _sha256(data.replace(b"\r\n", b"\n").replace(b"\r", b"\n"))
 
 
+def _normalized_bytes(path: Path) -> bytes:
+    data = _safe_bytes(path)
+    return data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+
+
 def _json_object(path: Path) -> dict[str, Any]:
     try:
         value = json.loads(_safe_bytes(path).decode("utf-8"))
@@ -75,8 +80,15 @@ def verify_execution_plan(*, plan_path: Path, timestamp_path: Path, run_id: str,
             or type(gpu_layers) is not int or not 1 <= gpu_layers <= 128):
         raise ExecutionPlanError("execution_plan_runtime_binding_invalid")
 
-    preregistration_bytes = _safe_bytes(PREREGISTRATION)
-    preregistration = _json_object(PREREGISTRATION)
+    # The timestamp covers the committed LF form. Windows Git checkouts may
+    # expand tracked text files to CRLF, so verify a temporary canonical copy.
+    preregistration_bytes = _normalized_bytes(PREREGISTRATION)
+    try:
+        preregistration = json.loads(preregistration_bytes.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ExecutionPlanError("execution_binding_json_invalid") from exc
+    if not isinstance(preregistration, dict):
+        raise ExecutionPlanError("execution_binding_json_shape_invalid")
     prereg_execution = preregistration.get("execution_binding")
     if (preregistration.get("status")
             != "protocol_preregistered_launch_not_authorized"
@@ -84,7 +96,8 @@ def verify_execution_plan(*, plan_path: Path, timestamp_path: Path, run_id: str,
             or prereg_execution.get("launch_authorized") is not False):
         raise ExecutionPlanError("protocol_preregistration_state_invalid")
     prereg_attestation = verify_timestamp(
-        plan_path=PREREGISTRATION, response_path=PREREGISTRATION_TSR)
+        plan_path=PREREGISTRATION, response_path=PREREGISTRATION_TSR,
+        normalize_line_endings=True)
     if (prereg_attestation.get("verified") is not True
             or prereg_attestation.get("plan_sha256")
                 != _sha256(preregistration_bytes)):
@@ -162,9 +175,9 @@ def verify_execution_plan(*, plan_path: Path, timestamp_path: Path, run_id: str,
     score_binding = preregistration.get("scoring")
     if (not isinstance(score_binding, Mapping)
             or score_binding.get("result_schema_sha256")
-                != _sha256(_safe_bytes(RESULT_SCHEMA))
+                != _normalized_digest(RESULT_SCHEMA)
             or score_binding.get("scorer_source_sha256")
-                != _sha256(_safe_bytes(SCORER))):
+                != _normalized_digest(SCORER)):
         raise ExecutionPlanError("preregistered_scorer_or_schema_changed")
 
     expected_model = {

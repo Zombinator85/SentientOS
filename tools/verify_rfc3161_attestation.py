@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Sequence
 
@@ -56,9 +57,14 @@ def _fingerprint(path: Path) -> str:
 
 def verify_timestamp(*, plan_path: Path, response_path: Path,
         root_certificate: Path = DEFAULT_ROOT_CERT,
-        intermediate_certificate: Path = DEFAULT_INTERMEDIATE_CERT) -> dict[str, str | bool]:
+        intermediate_certificate: Path = DEFAULT_INTERMEDIATE_CERT,
+        normalize_line_endings: bool = False) -> dict[str, str | bool]:
     plan_bytes = _safe_file(plan_path, max_bytes=MAX_PLAN_BYTES,
         code="timestamp_plan")
+    if type(normalize_line_endings) is not bool:
+        raise TimestampVerificationError("timestamp_normalization_flag_invalid")
+    if normalize_line_endings:
+        plan_bytes = plan_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     response_bytes = _safe_file(response_path, max_bytes=MAX_RESPONSE_BYTES,
         code="timestamp_response")
     root_fingerprint = _fingerprint(root_certificate)
@@ -67,18 +73,30 @@ def verify_timestamp(*, plan_path: Path, response_path: Path,
         raise TimestampVerificationError("timestamp_root_fingerprint_mismatch")
     if intermediate_fingerprint != PINNED_INTERMEDIATE_FINGERPRINT:
         raise TimestampVerificationError("timestamp_intermediate_fingerprint_mismatch")
+    temporary_directory: tempfile.TemporaryDirectory[str] | None = None
+    verification_plan_path = plan_path
+    if normalize_line_endings:
+        temporary_directory = tempfile.TemporaryDirectory(
+            prefix="sentientos-timestamp-canonical-")
+        verification_plan_path = Path(temporary_directory.name) / "plan.json"
+        verification_plan_path.write_bytes(plan_bytes)
     try:
-        result = subprocess.run(
-            ["openssl", "ts", "-verify", "-data", str(plan_path), "-in",
-                str(response_path), "-CAfile", str(root_certificate), "-untrusted",
-                str(intermediate_certificate), "-partial_chain"],
-            check=True, capture_output=True, text=True, timeout=30)
-    except subprocess.CalledProcessError as exc:
-        raise TimestampVerificationError("timestamp_signature_verification_failed") from exc
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise TimestampVerificationError("timestamp_verifier_unavailable") from exc
-    if "Verification: OK" not in (result.stdout + result.stderr):
-        raise TimestampVerificationError("timestamp_verification_result_missing")
+        try:
+            result = subprocess.run(
+                ["openssl", "ts", "-verify", "-data", str(verification_plan_path),
+                    "-in", str(response_path), "-CAfile", str(root_certificate),
+                    "-untrusted", str(intermediate_certificate), "-partial_chain"],
+                check=True, capture_output=True, text=True, timeout=30)
+        except subprocess.CalledProcessError as exc:
+            raise TimestampVerificationError(
+                "timestamp_signature_verification_failed") from exc
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise TimestampVerificationError("timestamp_verifier_unavailable") from exc
+        if "Verification: OK" not in (result.stdout + result.stderr):
+            raise TimestampVerificationError("timestamp_verification_result_missing")
+    finally:
+        if temporary_directory is not None:
+            temporary_directory.cleanup()
     return {
         "schema_version": "sentientos.rfc3161_timestamp_verification:v1",
         "plan_sha256": hashlib.sha256(plan_bytes).hexdigest(),
@@ -99,10 +117,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--root-certificate", type=Path, default=DEFAULT_ROOT_CERT)
     parser.add_argument("--intermediate-certificate", type=Path,
         default=DEFAULT_INTERMEDIATE_CERT)
+    parser.add_argument("--normalize-line-endings", action="store_true",
+        help="Canonicalize a tracked text plan to LF before verifying its timestamp")
     args = parser.parse_args(argv)
     report = verify_timestamp(plan_path=args.plan, response_path=args.response,
         root_certificate=args.root_certificate,
-        intermediate_certificate=args.intermediate_certificate)
+        intermediate_certificate=args.intermediate_certificate,
+        normalize_line_endings=args.normalize_line_endings)
     print(json.dumps(report, sort_keys=True))
     return 0
 
