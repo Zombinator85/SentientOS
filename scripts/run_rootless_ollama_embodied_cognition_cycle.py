@@ -2863,15 +2863,39 @@ def _objective_history_source_attribution(
                 record_id in retrieved
                 for record_id in required_history_record_ids),
         }
+    single_record = len(required_history_record_ids) == 1
+    single_record_contrast_verified = (
+        single_record
+        and condition_bindings["history_present"][
+            "required_record_ids_retrieved"] == list(required_history_record_ids)
+        and condition_bindings["history_restored"][
+            "required_record_ids_retrieved"] == list(required_history_record_ids)
+        and not condition_bindings["history_withheld"][
+            "required_record_ids_retrieved"])
+    all_required_records_exposed_in_present_and_restored = all(
+        condition_bindings[condition_id]["required_record_ids_retrieved"]
+            == list(required_history_record_ids)
+        for condition_id in ("history_present", "history_restored"))
+    withheld_condition_excludes_required_records = not condition_bindings[
+        "history_withheld"]["required_record_ids_retrieved"]
     return {
-        "schema_version": "sentientos.objective_history_source_attribution:v1",
-        "status": ("single_record_cohort_association_unisolated"
-            if len(required_history_record_ids) == 1 else
-            "multi_record_bundle_association_unisolated"),
+        "schema_version": "sentientos.objective_history_source_attribution:v2",
+        "status": ("single_record_inclusion_contrast_verified"
+            if single_record_contrast_verified else
+            "multi_record_bundle_contrast_verified"
+            if (all_required_records_exposed_in_present_and_restored
+                and withheld_condition_excludes_required_records) else
+            "history_source_contrast_incomplete"),
         "required_source_record_count": len(required_history_record_ids),
         "required_source_records": source_records,
         "condition_retrieval_bindings": condition_bindings,
-        "record_level_ablation_performed": False,
+        "single_record_inclusion_contrast_verified": (
+            single_record_contrast_verified),
+        "all_required_records_exposed_in_present_and_restored": (
+            all_required_records_exposed_in_present_and_restored),
+        "withheld_condition_excludes_required_records": (
+            withheld_condition_excludes_required_records),
+        "record_level_ablation_performed": single_record_contrast_verified,
         "causal_record_attribution_established": False,
         "learning_established": False,
         "authority": False,
@@ -7774,11 +7798,14 @@ def run() -> dict[str, Any]:
             "scope": "single_model_synthetic_exact_scored_task_family_transfer",
         }
         history_source_attribution: dict[str, Any] = {
-            "schema_version": "sentientos.objective_history_source_attribution:v1",
+            "schema_version": "sentientos.objective_history_source_attribution:v2",
             "status": "not_run",
             "required_source_record_count": None,
             "required_source_records": [],
             "condition_retrieval_bindings": {},
+            "single_record_inclusion_contrast_verified": False,
+            "all_required_records_exposed_in_present_and_restored": False,
+            "withheld_condition_excludes_required_records": False,
             "record_level_ablation_performed": False,
             "causal_record_attribution_established": False,
             "learning_established": False,
@@ -8953,7 +8980,7 @@ def run() -> dict[str, Any]:
         cognition_recovery_state_boundary = _cognition_recovery_state_boundary(
             state_root)
         result = {
-            "schema_version": "sentientos.rootless_ollama_embodied_cognition_cycle:v23",
+            "schema_version": "sentientos.rootless_ollama_embodied_cognition_cycle:v24",
             "run_id": RUN_ID, "status": "completed",
             "execution_posture": "rootless_experimental_nonproduction",
             "source_provenance": dict(RUN_SOURCE_PROVENANCE),
