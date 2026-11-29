@@ -1292,11 +1292,13 @@ both that set and the inventory digest with the protocol. The verifier rejects
 acquisition or delayed probes that reuse any frozen historical input. V11
 remains explicitly selectable with its original digest contract. V13 also
 requires delayed probes to use declared task-family IDs disjoint from all
-acquisition families and freezes those sets in the protocol digest. All current
-registered families still use the same affine task mechanism, so this separates
-registered families and ranges without establishing transfer to a different
-task mechanism, generalization, a history effect, or durable learning. Protocol
-verification reports that semantic-transfer preregistration is still missing.
+acquisition families and freezes those sets in the protocol digest. Verification
+also names the mechanism on each side: every current registered family uses
+`affine_integer_prediction`. Thus v13 separates registered families and ranges
+while explicitly recording that it does not test a different task mechanism.
+Generalization, a history effect, and durable learning remain unestablished.
+Protocol verification reports that semantic-transfer preregistration is still
+missing.
 This is distinct from the rootless Hermes cognition cycles, which have their
 own persisted, objectively scored observations. Earlier cycles showed
 acquisition without transfer and unstable restoration. A new source-bound

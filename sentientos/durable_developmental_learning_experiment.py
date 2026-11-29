@@ -1529,6 +1529,19 @@ def _task_rows(tasks: Sequence[Any], *, phase: str) -> list[dict[str, Any]]:
     return rows
 
 
+def _task_mechanism_id(task: Mapping[str, Any]) -> str:
+    """Name the scoring mechanism independently from its task-family ID."""
+    schema = task.get("schema_version")
+    if schema in {"sentientos.affine_prediction_task:v1",
+            "sentientos.affine_prediction_task_suite:v2",
+            "sentientos.affine_prediction_task_family_suite:v3",
+            "sentientos.affine_prediction_task_family_suite:v4",
+            "sentientos.affine_prediction_task_family_suite:v5",
+            "sentientos.affine_prediction_task_family_suite:v6"}:
+        return "affine_integer_prediction"
+    raise ValueError("durable_learning_task_mechanism_unsupported")
+
+
 def _durable_learning_strategy_probe_prompt_body(*, task_descriptor: Mapping[str, Any],
         condition: str, strategy_slot: Mapping[str, Any] | None = None
         ) -> dict[str, Any]:
@@ -1806,11 +1819,20 @@ def _build_durable_learning_protocol_artifact(*, acquisition_tasks: Sequence[Any
             for row in acquisition})
         delayed_families = sorted({row["descriptor"]["task_family_id"]
             for row in probes})
+        acquisition_mechanisms = sorted({_task_mechanism_id(row["task"])
+            for row in acquisition})
+        delayed_mechanisms = sorted({_task_mechanism_id(row["task"])
+            for row in probes})
         condition_contract["registered_task_family_disjointness_policy"] = {
             "schema_version": "sentientos.durable_learning_registered_task_family_disjointness_policy:v1",
             "acquisition_task_family_ids": acquisition_families,
             "delayed_probe_task_family_ids": delayed_families,
+            "acquisition_task_mechanism_ids": acquisition_mechanisms,
+            "delayed_probe_task_mechanism_ids": delayed_mechanisms,
             "task_family_sets_disjoint": True,
+            "task_mechanism_sets_disjoint": not bool(
+                set(acquisition_mechanisms).intersection(delayed_mechanisms)),
+            "different_task_mechanism_preregistered": False,
             "population_generalization_claimed": False,
             "authority": False}
     semantic = {"schema_version": _protocol_schema,
@@ -2166,8 +2188,24 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
                 "registered_task_family_disjointness_policy"][
                 "delayed_probe_task_family_ids"])
             if schema_version == _PROTOCOL_SCHEMA_V13 else None),
+        "acquisition_task_mechanism_ids": (
+            list(protocol["condition_contract"][
+                "registered_task_family_disjointness_policy"][
+                    "acquisition_task_mechanism_ids"])
+            if schema_version == _PROTOCOL_SCHEMA_V13 else None),
+        "delayed_probe_task_mechanism_ids": (
+            list(protocol["condition_contract"][
+                "registered_task_family_disjointness_policy"][
+                    "delayed_probe_task_mechanism_ids"])
+            if schema_version == _PROTOCOL_SCHEMA_V13 else None),
         "registered_task_family_ids_disjoint": (
             True if schema_version == _PROTOCOL_SCHEMA_V13 else None),
+        "task_mechanism_sets_disjoint": (
+            protocol["condition_contract"][
+                "registered_task_family_disjointness_policy"][
+                    "task_mechanism_sets_disjoint"]
+            if schema_version == _PROTOCOL_SCHEMA_V13 else None),
+        "different_task_mechanism_preregistered": False,
         "population_generalization_claimed": False,
         "condition_order_counterbalanced": True,
         "condition_order_assignment": condition_order_assignment,

@@ -35,11 +35,13 @@ withheld-acquisition correct-probe count plus a resident owner from which the hi
 inventory is derived. The exact prior input set and inventory digest are
 frozen in the protocol, and protocol verification rejects overlap with either
 task phase. New v13 protocols additionally freeze both phase family sets and
-reject unregistered, missing, or shared family IDs. This establishes
-registered-family separation. Every current registered family uses the same
-affine task mechanism, so v13 does not yet test transfer to a different task
-mechanism or claim population generalization or learning. The protocol verifier
-keeps that missing semantic transfer requirement visible.
+the scoring-mechanism IDs, and reject unregistered, missing, or shared family
+IDs. This establishes registered-family separation. Every current registered
+family uses `affine_integer_prediction`; v13 records that the mechanism sets
+are not disjoint and that different-task-mechanism preregistration is false.
+It therefore does not test transfer to a different task mechanism or claim
+population generalization or learning. The protocol verifier keeps that
+missing semantic transfer requirement visible.
 The assessment persistence check and delayed-attempt journal now share a
 custody-root lock on Windows and POSIX. This serializes the check-and-publish
 boundary across runner processes, preventing a delayed invocation attempt from
