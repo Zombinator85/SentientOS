@@ -1,0 +1,212 @@
+"""Fail-closed verifier for the externally timestamped synthetic-conflict launch."""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+from typing import Any, Mapping
+
+from tools.verify_rfc3161_attestation import verify_timestamp
+
+ROOT = Path(__file__).resolve().parents[1]
+PROTOCOL = ROOT / "docs/development/synthetic_conflict_history_resident_protocol_v1.json"
+PREREGISTRATION = ROOT / "docs/development/evidence/synthetic_conflict_protocol_preregistration_v1.json"
+PREREGISTRATION_TSR = ROOT / "docs/development/evidence/synthetic_conflict_protocol_preregistration_v1.tsr"
+RESULT_SCHEMA = ROOT / "docs/development/synthetic_conflict_history_resident_intervention_result_v1.schema.json"
+SCORER = ROOT / "tools/score_synthetic_conflict_history_intervention.py"
+HEX64 = re.compile(r"[0-9a-f]{64}", re.ASCII)
+RUN_ID = re.compile(r"rootless-cognition-cycle-[0-9a-f]{20}", re.ASCII)
+
+
+class ExecutionPlanError(ValueError):
+    """The preregistered execution binding is absent, stale, or malformed."""
+
+
+def _safe_bytes(path: Path, *, limit: int = 1_000_000) -> bytes:
+    try:
+        if path.is_symlink() or not path.is_file():
+            raise ExecutionPlanError("execution_binding_file_missing_or_unsafe")
+        resolved = path.resolve(strict=True)
+        if resolved != path.absolute() or path.stat().st_size > limit:
+            raise ExecutionPlanError("execution_binding_file_missing_or_unsafe")
+        return path.read_bytes()
+    except OSError as exc:
+        raise ExecutionPlanError("execution_binding_file_unreadable") from exc
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _normalized_digest(path: Path) -> str:
+    data = _safe_bytes(path)
+    return _sha256(data.replace(b"\r\n", b"\n").replace(b"\r", b"\n"))
+
+
+def _json_object(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(_safe_bytes(path).decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ExecutionPlanError("execution_binding_json_invalid") from exc
+    if not isinstance(value, dict):
+        raise ExecutionPlanError("execution_binding_json_shape_invalid")
+    return value
+
+
+def _digest_field(value: Any) -> bool:
+    return isinstance(value, str) and HEX64.fullmatch(value) is not None
+
+
+def verify_execution_plan(*, plan_path: Path, timestamp_path: Path, run_id: str,
+        model_name: str, model_manifest_sha256: str, source_tree_sha256: str,
+        repository_revision: str, gpu_layers: int) -> dict[str, Any]:
+    """Verify both RFC3161 records and every immutable launch binding.
+
+    This verifies authorization evidence; the caller must still compare the
+    loaded model identity and require a live, run-bound operator GPU assertion.
+    """
+    if RUN_ID.fullmatch(run_id) is None:
+        raise ExecutionPlanError("execution_plan_run_id_invalid")
+    if (not isinstance(model_name, str) or not model_name
+            or not _digest_field(model_manifest_sha256)
+            or not _digest_field(source_tree_sha256)
+            or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", repository_revision)
+            or type(gpu_layers) is not int or not 1 <= gpu_layers <= 128):
+        raise ExecutionPlanError("execution_plan_runtime_binding_invalid")
+
+    preregistration_bytes = _safe_bytes(PREREGISTRATION)
+    preregistration = _json_object(PREREGISTRATION)
+    prereg_execution = preregistration.get("execution_binding")
+    if (preregistration.get("status")
+            != "protocol_preregistered_launch_not_authorized"
+            or not isinstance(prereg_execution, Mapping)
+            or prereg_execution.get("launch_authorized") is not False):
+        raise ExecutionPlanError("protocol_preregistration_state_invalid")
+    prereg_attestation = verify_timestamp(
+        plan_path=PREREGISTRATION, response_path=PREREGISTRATION_TSR)
+    if (prereg_attestation.get("verified") is not True
+            or prereg_attestation.get("plan_sha256")
+                != _sha256(preregistration_bytes)):
+        raise ExecutionPlanError("protocol_preregistration_timestamp_invalid")
+
+    plan_bytes = _safe_bytes(plan_path)
+    plan = _json_object(plan_path)
+    timestamp = verify_timestamp(plan_path=plan_path, response_path=timestamp_path)
+    if (timestamp.get("verified") is not True
+            or timestamp.get("plan_sha256") != _sha256(plan_bytes)):
+        raise ExecutionPlanError("execution_plan_timestamp_invalid")
+
+    prereg_binding = plan.get("protocol_preregistration")
+    protocol = plan.get("protocol")
+    model = plan.get("model")
+    runner = plan.get("runner")
+    gpu = plan.get("gpu")
+    claims = plan.get("claims")
+    if not all(isinstance(item, Mapping) for item in
+            (prereg_binding, protocol, model, runner, gpu, claims)):
+        raise ExecutionPlanError("execution_plan_binding_shape_invalid")
+    expected_keys = {
+        "plan": {"schema_version", "plan_id", "launch_authorized", "run_id",
+            "protocol_preregistration", "protocol", "model", "runner", "gpu",
+            "claims"},
+        "protocol_preregistration": {"plan_sha256", "timestamp_response_sha256"},
+        "protocol": {"protocol_id", "sha256"},
+        "model": {"name", "manifest_sha256", "identity_sha256"},
+        "runner": {"source_tree_sha256", "repository_revision"},
+        "gpu": {"layers", "operator_available", "owner_confirmation_run_id"},
+        "claims": {"current_truth", "authority", "persistent_learning_established",
+            "performance_improvement_established", "causal_effect_established",
+            "transfer_established", "model_independent_continuity_established"},
+    }
+    if (set(plan) != expected_keys["plan"]
+            or any(set(value) != expected_keys[key] for key, value in (
+                ("protocol_preregistration", prereg_binding), ("protocol", protocol),
+                ("model", model), ("runner", runner), ("gpu", gpu),
+                ("claims", claims)))):
+        raise ExecutionPlanError("execution_plan_unexpected_fields")
+
+    required_false_claims = (
+        "current_truth", "authority", "persistent_learning_established",
+        "performance_improvement_established", "causal_effect_established",
+        "transfer_established", "model_independent_continuity_established")
+    if (plan.get("schema_version")
+            != "sentientos.synthetic_conflict_execution_plan:v1"
+            or not isinstance(plan.get("plan_id"), str)
+            or re.fullmatch(r"synthetic-conflict-execution-[A-Za-z0-9._-]{1,80}",
+                plan["plan_id"], flags=re.ASCII) is None
+            or plan.get("launch_authorized") is not True
+            or any(claims.get(key) is not False for key in required_false_claims)
+            or plan.get("run_id") != run_id):
+        raise ExecutionPlanError("execution_plan_authorization_or_claims_invalid")
+
+    expected_prereg = {
+        "plan_sha256": _sha256(preregistration_bytes),
+        "timestamp_response_sha256": _sha256(_safe_bytes(PREREGISTRATION_TSR)),
+    }
+    if any(prereg_binding.get(key) != value
+            for key, value in expected_prereg.items()):
+        raise ExecutionPlanError("execution_plan_preregistration_binding_mismatch")
+
+    expected_protocol = {
+        "protocol_id": "synthetic-conflict-history-resident-v1",
+        "sha256": _normalized_digest(PROTOCOL),
+    }
+    if any(protocol.get(key) != value for key, value in expected_protocol.items()):
+        raise ExecutionPlanError("execution_plan_protocol_binding_mismatch")
+    prereg_protocol = preregistration.get("protocol")
+    if (not isinstance(prereg_protocol, Mapping)
+            or prereg_protocol.get("protocol_sha256") != protocol["sha256"]):
+        raise ExecutionPlanError("protocol_preregistration_digest_mismatch")
+
+    score_binding = preregistration.get("scoring")
+    if (not isinstance(score_binding, Mapping)
+            or score_binding.get("result_schema_sha256")
+                != _sha256(_safe_bytes(RESULT_SCHEMA))
+            or score_binding.get("scorer_source_sha256")
+                != _sha256(_safe_bytes(SCORER))):
+        raise ExecutionPlanError("preregistered_scorer_or_schema_changed")
+
+    expected_model = {
+        "name": model_name,
+        "manifest_sha256": model_manifest_sha256,
+    }
+    expected_runner = {
+        "source_tree_sha256": source_tree_sha256,
+        "repository_revision": repository_revision,
+    }
+    expected_gpu = {"layers": gpu_layers, "operator_available": True,
+        "owner_confirmation_run_id": run_id}
+    if (any(model.get(key) != value for key, value in expected_model.items())
+            or not _digest_field(model.get("identity_sha256"))
+            or any(runner.get(key) != value for key, value in expected_runner.items())
+            or type(gpu.get("layers")) is not int
+            or gpu.get("layers") != gpu_layers
+            or gpu.get("operator_available") is not True
+            or gpu.get("owner_confirmation_run_id") != run_id):
+        raise ExecutionPlanError("execution_plan_runtime_binding_mismatch")
+
+    return {
+        "schema_version": "sentientos.synthetic_conflict_execution_plan_verification:v1",
+        "plan_id": plan["plan_id"],
+        "plan_sha256": _sha256(plan_bytes),
+        "timestamp_response_sha256": _sha256(_safe_bytes(timestamp_path)),
+        "preregistration_plan_sha256": expected_prereg["plan_sha256"],
+        "protocol_sha256": protocol["sha256"],
+        "expected_model_identity_sha256": model["identity_sha256"],
+        "source_tree_sha256": source_tree_sha256,
+        "repository_revision": repository_revision,
+        "run_id": run_id,
+        "gpu_layers": gpu_layers,
+        "verified": True,
+        "launch_authorized": True,
+    }
+
+
+def verify_active_model_identity(binding: Mapping[str, Any],
+        active_model_identity: Mapping[str, Any], digest_payload: Any) -> str:
+    expected = binding.get("expected_model_identity_sha256")
+    observed = digest_payload({"identity": dict(active_model_identity)})
+    if not _digest_field(expected) or observed != expected:
+        raise ExecutionPlanError("execution_plan_active_model_identity_mismatch")
+    return observed

@@ -1,0 +1,7 @@
+# Synthetic conflict execution-plan contract
+
+The synthetic conflict protocol is timestamped, but its preregistration deliberately does not authorize a run. Before inference, a separately timestamped execution plan must authorize exactly one run and bind the preregistered protocol, pinned model, final runner source, run identifier, GPU layer count, and operator availability confirmation. The plan must match synthetic_conflict_execution_plan_v1.schema.json.
+
+The verifier in tools/synthetic_conflict_execution_plan.py checks the RFC 3161 timestamp over the exact execution-plan bytes and re-verifies the protocol preregistration timestamp. It also checks the current protocol, result schema, scorer, runner tree digest, model manifest, repository revision, model name, GPU layers, and run ID. After model session construction, the caller must separately compare the active model identity with expected_model_identity_sha256. The live GPU confirmation remains per-run and must equal the run ID.
+
+The plan is intentionally not checked in with an authorization value. Its run ID, model identity, source tree, and GPU confirmation are environment-specific and must be captured after the runner source is finalized. Signing a plan cannot make the experiment a learning, performance, causal, transfer, truth, or authority result. The result remains a bounded six-inference probe with no retained raw prompts or model output.
