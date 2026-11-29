@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Rebuild a v3 model-replacement context from externally supplied source rows."""
+"""Rebuild a v3 model-replacement context from projection and history sources."""
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+from dataclasses import asdict, replace
 import os
 import stat
 import sys
@@ -22,6 +23,11 @@ from sentientos.developmental_model_replacement_experiment import (
     _digest,
     _history_projection_refs_match,
 )
+from sentientos.resident_developmental_writeback import (
+    DevelopmentalHistoryStore,
+    WritebackReceipt,
+    _identity,
+)
 
 MAX_INPUT_BYTES = 8 * 1024 * 1024
 
@@ -37,15 +43,56 @@ def _read_json(path: Path) -> Any:
     return value
 
 
+def _history_rows_from_store(history_root: Path, record_ids: Any,
+        record_digests: Any) -> list[dict[str, Any]]:
+    if (not isinstance(record_ids, list) or not isinstance(record_digests, list)
+            or len(record_ids) != len(record_digests)
+            or len(record_ids) > 64):
+        raise ValueError("context_reconstruction_history_bindings_invalid")
+    store = DevelopmentalHistoryStore(history_root)
+    rows: list[dict[str, Any]] = []
+    for record_id, record_digest in zip(record_ids, record_digests):
+        record = store.get(record_id)
+        if not isinstance(record.candidate, Mapping):
+            raise ValueError("context_reconstruction_history_candidate_invalid")
+        if record.record_digest != record_digest:
+            raise ValueError("context_reconstruction_history_record_mismatch")
+        candidate_id = record.candidate.get("candidate_id")
+        candidate_digest = record.candidate.get("candidate_digest")
+        if (not isinstance(candidate_id, str) or not isinstance(candidate_digest, str)):
+            raise ValueError("context_reconstruction_history_candidate_identity_invalid")
+        receipt_payload = WritebackReceipt("", "", record.record_id,
+            record.record_digest, candidate_id, candidate_digest,
+            record.admission_id, record.admission_binding_digest,
+            record.principal, record.operation_id, True)
+        receipt_id, receipt_digest = _identity(
+            "devreceipt", receipt_payload.semantic_payload())
+        expected_receipt = replace(receipt_payload,
+            receipt_id=receipt_id, receipt_digest=receipt_digest)
+        if store.get_receipt(receipt_id) != expected_receipt:
+            raise ValueError("context_reconstruction_history_receipt_mismatch")
+        rows.append(asdict(record))
+    return rows
+
+
 def reconstruct(*, context_root: Path, context_id: str, context_digest: str,
-        current_projection_path: Path, history_projection_path: Path,
-        instruction_path: Path) -> dict[str, Any]:
+        current_projection_path: Path, history_projection_path: Path | None,
+        history_root: Path | None, instruction_path: Path) -> dict[str, Any]:
     store = ModelReplacementArtifactStore(context_root)
     manifest = store.load_verified_context(context_id, context_digest)
     if manifest.get("schema_version") != CONTEXT_BINDING_SCHEMA_V3:
         raise ValueError("context_reconstruction_requires_v3")
+    if (history_projection_path is None) == (history_root is None):
+        raise ValueError("context_reconstruction_history_source_invalid")
     current = _read_json(current_projection_path)
-    history = _read_json(history_projection_path)
+    history_ids = manifest.get("history_record_ids")
+    history_digests = manifest.get("history_record_digests")
+    history_store_verified = history_root is not None
+    if history_root is not None:
+        history = _history_rows_from_store(history_root, history_ids, history_digests)
+    else:
+        assert history_projection_path is not None
+        history = _read_json(history_projection_path)
     if instruction_path.is_symlink() or not instruction_path.is_file():
         raise ValueError("context_reconstruction_instruction_unsafe")
     instruction_raw = instruction_path.read_bytes()
@@ -58,8 +105,6 @@ def reconstruct(*, context_root: Path, context_id: str, context_digest: str,
         raise ValueError("context_reconstruction_source_shape_invalid")
 
     fact_ids = manifest.get("current_fact_ids")
-    history_ids = manifest.get("history_record_ids")
-    history_digests = manifest.get("history_record_digests")
     projection_payload_digest = _digest(dict(current))
     if (projection_payload_digest != manifest.get("projected_content_digest")
             or projection_payload_digest != manifest.get("current_projection_digest")
@@ -106,6 +151,11 @@ def reconstruct(*, context_root: Path, context_id: str, context_digest: str,
         "current_projection_digest": manifest["current_projection_digest"],
         "projection_payload_digest": projection_payload_digest,
         "history_projection_payload_digest": _digest(history),
+        "history_source_mode": ("durable_history_store" if history_store_verified
+            else "caller_supplied_payload"),
+        "history_record_receipts_verified": history_store_verified,
+        "history_admission_lineage_verified": False,
+        "current_projection_source_verified": False,
         "current_fact_binding_count": len(fact_ids),
         "history_record_count": len(history_ids),
         "instruction_template_digest": manifest["instruction_template_digest"],
@@ -126,8 +176,11 @@ def main() -> int:
     parser.add_argument("--context-digest", required=True)
     parser.add_argument("--current-projection", required=True, type=Path,
         help="canonical semantic payload reconstructed from its source store")
-    parser.add_argument("--history-projection", required=True, type=Path,
-        help="canonical JSON array reconstructed from admitted history records")
+    history_source = parser.add_mutually_exclusive_group(required=True)
+    history_source.add_argument("--history-projection", type=Path,
+        help="canonical JSON array supplied by the caller")
+    history_source.add_argument("--history-root", type=Path,
+        help="durable developmental-history store; verifies selected record/receipt pairs")
     parser.add_argument("--instruction", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
@@ -135,6 +188,7 @@ def main() -> int:
         context_id=args.context_id, context_digest=args.context_digest,
         current_projection_path=args.current_projection,
         history_projection_path=args.history_projection,
+        history_root=args.history_root,
         instruction_path=args.instruction)
     args.output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

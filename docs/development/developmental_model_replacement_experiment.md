@@ -344,17 +344,23 @@ IDs against the manifest, then checks that payload digest against both
 `projected_content_digest` and `current_projection_digest`, plus the ordered
 fact-row bindings. Snapshot and projection IDs remain separate manifest fields
 and are not inferred from the payload. Its mode-0600 report stores only
-identifiers and digests. It records `source_authority_verified: false`: a
-manifest match does not authenticate where supplied rows came from.
+identifiers and digests. `source_authority_verified` remains false. With
+`--history-root`, the utility loads each selected row from the durable history
+store, verifies the record digest, and checks the deterministic storage-receipt
+binding. This establishes the stored record/receipt pair only: it does not
+verify admission-ledger lineage or authenticate the current projection source.
+The report exposes those limits separately.
 
-The context JSON must be supplied as canonical compact UTF-8 JSON with sorted
-keys, no insignificant whitespace, and no trailing newline. The context root
+The context JSON inputs must be canonical compact UTF-8 JSON with sorted keys,
+no insignificant whitespace, and no trailing newline. The context root
 argument is the state root containing `developmental_experiments/`.
-`--current-projection` takes the projection semantic payload, while
-`--history-projection` takes a JSON array of the selected admitted record
-projections. The instruction file contains the exact original template text.
-The verifier reads these source files but never copies their raw contents into
-the output report.
+`--current-projection` takes the projection semantic payload.
+`--history-projection` accepts a canonical array of caller-supplied record
+rows; alternatively, `--history-root` points to the durable developmental
+history store and the verifier reconstructs rows in manifest order. These
+history-source options are mutually exclusive. The instruction file contains
+the exact original template text. The verifier never copies raw source payloads
+into the report.
 
 This utility has been added but has not yet been exercised against a persisted
 context with independently reloaded source rows. It performs no inference and
