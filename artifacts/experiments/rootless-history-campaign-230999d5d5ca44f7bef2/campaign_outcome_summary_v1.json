@@ -1,0 +1,50 @@
+{
+  "schema_version": "sentientos.rootless_history_campaign_outcome_summary:v1",
+  "campaign_id": "rootless-history-campaign-230999d5d5ca44f7bef2",
+  "plan_digest": "8f2ff08e3ee3ad66b0a9f078fffc95e080352bf5126ab3b1136137b31647c3f2",
+  "campaign_audit_digest": "969a9ff42379b68df725e3588067a8d2c842d827716a15df07c7fe805f157863",
+  "campaign_audit_schema": "sentientos.rootless_history_boundary_campaign_audit:v11",
+  "all_planned_cycles_completed": true,
+  "append_only_history_chain_verified": true,
+  "seed_boundary_chain_verified": true,
+  "runtime_admission_chain_verified": true,
+  "cognition_recovery_state_chain_verified": true,
+  "history_transfer_precondition_snapshot_chain_verified": false,
+  "completed_cycle_count": 2,
+  "planned_cycle_count": 2,
+  "source_run_count": 2,
+  "preregistration_timing_independently_attested": false,
+  "cycles": [
+    {
+      "cycle_id": "rootless-cognition-cycle-c43bf9254b4841c7aa8f",
+      "status": "completed",
+      "source_provenance_fingerprint_complete": true,
+      "source_provenance_stable_for_run": true,
+      "acquisition_status": "objective_intervention_completed",
+      "acquisition_score_status": "incorrect",
+      "acquisition_probe_result_count": 3,
+      "acquisition_required_probe_count": 3,
+      "transfer_status": "skipped_history_withheld_baseline_competence_not_demonstrated",
+      "history_source_attribution_status": "not_run",
+      "learning_established": false,
+      "authority": false,
+      "cycle_result_sha256": "887703aaafd31abbf905554f1722045d7aceb7394bdb3c081e293ce2a7d78cae"
+    },
+    {
+      "cycle_id": "rootless-cognition-cycle-ea351e2328fe4e68a438",
+      "status": "completed",
+      "source_provenance_fingerprint_complete": true,
+      "source_provenance_stable_for_run": true,
+      "acquisition_status": "objective_intervention_completed",
+      "acquisition_score_status": "incorrect",
+      "acquisition_probe_result_count": 3,
+      "acquisition_required_probe_count": 3,
+      "transfer_status": "skipped_history_withheld_baseline_competence_not_demonstrated",
+      "history_source_attribution_status": "not_run",
+      "learning_established": false,
+      "authority": false,
+      "cycle_result_sha256": "5432631a76c9c853e2db7ec8355f1ff27f5b3968656f6c99a4db22c9752f7d2a"
+    }
+  ],
+  "interpretation": "Both acquisitions were scored incorrect, so objective transfer and the history-present/withheld/restored record-attribution comparison were skipped. The campaign verifies execution and append-only history custody, but shows no transfer improvement, history-conditioned effect, or learning."
+}
