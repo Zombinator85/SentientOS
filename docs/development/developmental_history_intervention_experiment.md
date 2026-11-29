@@ -1178,6 +1178,6 @@ preflight establishes prompt construction and isolation only, not recall,
 correctness, learning, or transfer.
 
 The private
-[preflight report](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-feedback-v17-v5-owner-recall-20261128/cycle0-feedback-preview-v1.json)
+[preflight report](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-feedback-v17-v5-owner-recall-20261128/cycle0-feedback-preview-v2.json)
 (mode 0600) records preview digest
-`sha256:2299b15eadeac14f333d05aa4e5bdfb139900aa90dd5d4fdc1f978f6311eff99`.
+`sha256:5c435884256743713ce8745d52426c101a5d927aabd995b893c6fcb43c6cef90`.
