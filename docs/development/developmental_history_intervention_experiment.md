@@ -1137,7 +1137,22 @@ exist until cycle 0 writes it, so a separate cycle-1 CPU preflight must verify
 that exact record and receipt binding before cycle 1 is permitted to invoke a
 model.
 
-Independent preregistration timing is still false. The v17 plan is therefore
-frozen and preflighted, not launch-authorized. It remains unrun while GPU
-inference is paused. Neither its plan nor its CPU checks establish recall,
-learning, transfer, or durable improvement.
+The private
+[launch card](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-feedback-v17-v5-owner-recall-20261128/cycle-launch-card-v1.json)
+(mode 0600, SHA-256
+`51d92eca80b8a23cac268802198aebc73a327674868b4f80d0dcf9c9e32233f0))
+binds the plan, private history bundle, source campaign audit, and cycle-0
+preflight. The CPU launch-card verifier returned `status=verified` and
+confirmed the source chain, all 2,558 current implementation pins, model
+identity, and cycle-0 preflight. Its gate report is
+[here](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-feedback-v17-v5-owner-recall-20261128/cycle-launch-card-verification-v1.json)
+(mode 0600). At verification, GPU utilization was 56%, above the 25% ceiling,
+and no operator confirmation was present. Cycle 1 also remains closed until
+cycle 0 completes and its feedback record/receipt receive a sequential
+preflight. Both cycles therefore report `launch_eligible=false`. The verifier
+did not load a model or perform inference.
+
+Independent preregistration timing is still false. The v17 plan is frozen and
+preflighted, but not launch-authorized. It remains unrun while GPU inference
+is paused. Neither the plan nor its CPU checks establish recall, learning,
+transfer, or durable improvement.
