@@ -337,9 +337,12 @@ reload verifies the sealed bindings but cannot reconstruct the context. The
 new CPU-only `tools/reconstruct_model_replacement_context.py` accepts canonical
 projection/history payloads and the instruction retrieved from their source
 stores, rebuilds the context, and requires its full identity manifest to match
-the persisted v3 manifest. Its mode-0600 report stores only identifiers and
-digests. It explicitly records `source_authority_verified: false`: matching
-the manifest does not itself authenticate where supplied rows came from.
+the persisted v3 manifest. It checks the projection payload digest and ordered
+fact bindings; snapshot and projection identifiers remain separate manifest
+fields and are not inferred from the payload. Its mode-0600 report stores only
+identifiers and digests. It explicitly records `source_authority_verified:
+false`: matching the manifest does not itself authenticate where supplied
+rows came from.
 This utility has been added but has not yet been exercised against a persisted
 context with independently reloaded source rows. It performs no inference and
 does not establish learning or model continuity.
