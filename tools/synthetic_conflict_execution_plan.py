@@ -97,7 +97,7 @@ def verify_execution_plan(*, plan_path: Path, timestamp_path: Path, run_id: str,
     _require_external_plan_files(plan_path, timestamp_path)
     if RUN_ID.fullmatch(run_id) is None:
         raise ExecutionPlanError("execution_plan_run_id_invalid")
-    if (not isinstance(model_name, str) or not model_name
+    if (not isinstance(model_name, str) or not 1 <= len(model_name) <= 256
             or not _digest_field(model_manifest_sha256)
             or not _digest_field(source_tree_sha256)
             or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", repository_revision)
