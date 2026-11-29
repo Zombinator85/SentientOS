@@ -1098,13 +1098,46 @@ false. Its runner unload status is `unload_not_confirmed`; a later cleanup
 snapshot reported no resident models, which is useful host-state evidence but
 does not turn the runner unload result into a confirmed unload receipt.
 
-The next experiment should carry the explicit mapping into the resident
-history intervention with present, withheld, and restored conditions. Before
-inference, bind the exact owner-feedback reference and protocol digest into the
-campaign plan, and verify that retrieved record IDs and digests match each
-condition's delivered history. Independently score the condition outputs and
-require a valid withheld response before interpreting any history effect.
-Only persist an admitted writeback derived from the verified comparison, then
-check restart recovery and later retrieval of that exact writeback. This
-resident diagnostic requires model inference and remains pending GPU
-availability. No result from v6 should count as learning evidence.
+The resident history/retrieval path is the next evidence-bearing step.
+The completed v16 campaign bound its original v1 protocol digest and selected
+the prior cycle's feedback record in the second cycle, but the model did not
+recall it and the withheld-response check was invalid. A fresh campaign must
+bind the corrected v5 response interpretation and use a newly verified
+present/withheld/restored comparison. The exact feedback record and receipt are
+created by cycle 0, so cycle 1 must bind them from the verified cycle-0 result
+before its first inference; they cannot be named in the immutable plan before
+cycle 0 runs. Independently score the outputs, require a valid withheld
+response, and verify restart recovery and later retrieval of any admitted
+writeback. No result from v6 or the earlier v16 recall establishes learning.
+
+
+### Fresh v5-bound owner-feedback plan and CPU preflight (2026-11-28)
+
+A new two-cycle campaign plan was prepared from the verified terminal history
+boundary of the completed v16 campaign. It binds the v5 response-interpretation
+protocol digest
+`bfa2419c64c30ae6b8e1a2e2557a536cc1087f1e218fbd66c8f0c4a838db5c10`, two
+fresh cycle identities and seeds, and the current 2,558-file experiment source
+set. Its plan digest is
+`6a29504478792a3cbf1f99872c2d3e80ead45ad8a0954499ae513e76ed651f51`; its
+initial history boundary digest
+`aba8612749fb56cd228911d39efa6f78a84a773cfa0048cedc2d9717bdd10d43`
+matches the verified v16 terminal boundary. The CPU plan verifier confirmed
+both model identity derivations and every source pin. No model was loaded and
+no inference occurred.
+
+The cycle-0 owner/binder preflight independently reconstructed the planned
+task and prompt and returned `status=verified` against the same plan and
+boundary. It also found that the three transfer probes overlap all three
+inputs represented by eight selected historical examples:
+`heldout_transfer_probe_set_disjoint=false`. The campaign can only support
+the preregistered owner-feedback recall question; transfer must remain
+ineligible for interpretation. The v5 feedback record for cycle 1 does not
+exist until cycle 0 writes it, so a separate cycle-1 CPU preflight must verify
+that exact record and receipt binding before cycle 1 is permitted to invoke a
+model.
+
+Independent preregistration timing is still false. The v17 plan is therefore
+frozen and preflighted, not launch-authorized. It remains unrun while GPU
+inference is paused. Neither its plan nor its CPU checks establish recall,
+learning, transfer, or durable improvement.
