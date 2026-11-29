@@ -16918,7 +16918,8 @@ class ResidentDevelopmentalCognitionOwner:
                   historical_citation_context: Mapping[str, Any] | None = None,
                   companion_intervention: bool = False,
                   target_model_identity: Mapping[str, Any] | None = None,
-                  target_model_identity_observed: bool = False
+                  target_model_identity_observed: bool = False,
+                  persist_output_text_in_invocation_receipt: bool = True
                   ) -> ResidentCognitionObservation:
         omit_accumulated_candidate_strategy = (
             protocol is not None
@@ -22050,6 +22051,8 @@ class ResidentDevelopmentalCognitionOwner:
                                 companion_intervention_question is not None),
                             target_model_identity=preflight_target_model_identity,
                             target_model_identity_observed=True,
+                            persist_output_text_in_invocation_receipt=(
+                                persist_output_text_in_invocation_receipt),
                             objective_strategy_prompt_preview=(
                                 objective_strategy_prompt_preview),
                             accumulated_strategy_inclusion=(

@@ -7530,3 +7530,9 @@ result. The exact-response requirement still failed in all three conditions,
 so cross-cycle recall remains unqualified. The updated runner is outside the
 v16 source pin. Any follow-up inference requires a newly pinned plan.
 A receipt-backed post-hoc replay of the second-cycle feedback probe verifies all three output bindings and records the corrected per-condition scores in the private campaign artifact campaign-citation-score-replay-v1.json (SHA-256 24f297e0b894187f2528bc6e005488edcf40737d61b58f7d4351fe383be8ddca).
+
+### 2026-11-29 Hermes cycle 0 acquisition failure
+
+The frozen wide-range v7 history campaign `rootless-history-campaign-438916c3d0c04944aff6` passed plan verification against the current source and model pins. Its CPU-only owner replay verified three disjoint transfer probes, 12 withheld historical examples, and a 25,293-character prompt under the configured limit. The plan and preflight were committed before model execution.
+
+Hermes generated the bounded synthetic pre-action clarification, which the runner recorded in its cognition checkpoint. Cycle `rootless-cognition-cycle-4a69b038721a4f54a7fd` then stopped in `objective_task_family_acquisition` before invoking the acquisition request: `_cognize` evaluated an undefined `persist_output_text_in_invocation_receipt` name while preparing invocation options. The attempt is incomplete and does not establish acquisition, transfer, or learning. Its private full failure artifact is retained in the WSL experiment workspace; the committed [sanitized failure summary](../../artifacts/experiments/rootless-history-campaign-438916c3d0c04944aff6/cycle_0_failure_summary_v1.json) binds the failure artifact hash and source provenance without copying the model-authored clarification text. The direct call path now accepts the configured receipt-text persistence option and forwards it into `_cognize`. Any retry must use a fresh cycle ID and a plan regenerated against the corrected source.
