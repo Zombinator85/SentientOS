@@ -1,0 +1,15 @@
+{
+  "schema_version": "sentientos.rootless_history_campaign_preparation_status:v1",
+  "campaign_id": "rootless-history-campaign-409e4f785209c9b8e158",
+  "status": "retired_before_inference",
+  "plan_digest": "60d6c48f6f829ddc9e1331c9a423c9f9a52f49ddc655d4a1d730274e789ebef8",
+  "failed_preflight_check": "planned_acquisition_probe_count_mismatch",
+  "plan_acquisition_probe_count": 4,
+  "preflight_reported_acquisition_probe_count": 3,
+  "preflight_report_digest": "sha256:a140a87b873a8d4c7d7b87f51db0bf8f6cefd22e18ba7f24eba3bb3bbe2d64a0",
+  "cycle_zero_inference_performed": false,
+  "cycle_one_preflight_status": "not_produced_prior_cycle_not_completed",
+  "cycle_one_inference_performed": false,
+  "learning_established": false,
+  "authority": false
+}

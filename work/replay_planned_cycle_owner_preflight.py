@@ -1002,6 +1002,7 @@ def create_report(*, plan_path: Path, prior_history_root: Path,
         rootless_integer_affine_transfer_task_pair(task_seed,
             task_family_id=family,
             transfer_probe_seed=transfer_seed,
+            acquisition_probe_count=plan.get("acquisition_probe_count", 3),
             transfer_probe_count=plan.get("transfer_probe_count", 3)))
     acquisition_inputs = (acquisition_task.probe_input,
         *acquisition_task.additional_probe_inputs)
@@ -1257,6 +1258,7 @@ def create_report(*, plan_path: Path, prior_history_root: Path,
         seeded_acquisition, seeded_transfer = (
             rootless_integer_affine_transfer_task_pair(seed,
                 task_family_id=family,
+                acquisition_probe_count=plan.get("acquisition_probe_count", 3),
                 transfer_probe_count=plan.get("transfer_probe_count", 3)))
         seeded_acquisition_inputs = (seeded_acquisition.probe_input,
             *seeded_acquisition.additional_probe_inputs)

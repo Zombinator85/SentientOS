@@ -18,6 +18,9 @@ from sentientos.windows_handle_custody import (  # noqa: E402
     read_explicit_file,
 )
 from sentientos.local_model_authority import digest_payload  # noqa: E402
+from sentientos.developmental_model_replacement_experiment import (  # noqa: E402
+    rootless_integer_affine_transfer_task_pair,
+)
 from work.replay_planned_cycle_owner_preflight import (  # noqa: E402
     _canonical_digest,
     create_report,
@@ -83,6 +86,16 @@ def verify_report(*, report_path: Path, plan_path: Path,
     expected_task_seed = plan["ordered_task_generation_seeds"][cycle_index]
     expected_transfer_seed = plan.get("ordered_transfer_generation_seeds",
         plan["ordered_task_generation_seeds"])[cycle_index]
+    expected_acquisition, expected_transfer = (
+        rootless_integer_affine_transfer_task_pair(expected_task_seed,
+            task_family_id=plan["task_family_id"],
+            transfer_probe_seed=expected_transfer_seed,
+            acquisition_probe_count=plan.get("acquisition_probe_count", 3),
+            transfer_probe_count=plan.get("transfer_probe_count", 3)))
+    expected_acquisition_inputs = [expected_acquisition.probe_input,
+        *expected_acquisition.additional_probe_inputs]
+    expected_transfer_inputs = [expected_transfer.probe_input,
+        *expected_transfer.additional_probe_inputs]
     expected_prior_boundary_digest = (
         plan["initial_history_boundary"].get("boundary_digest")
         if cycle_index == 0 else None)
@@ -104,6 +117,9 @@ def verify_report(*, report_path: Path, plan_path: Path,
             or report.get("target_model_identity_matches_plan") is not True
             or report.get("task_generation_seed") != expected_task_seed
             or report.get("transfer_probe_seed") != expected_transfer_seed
+            or report.get("acquisition_probe_inputs")
+                != expected_acquisition_inputs
+            or report.get("transfer_probe_inputs") != expected_transfer_inputs
             or not prior_prefix_valid
             or (expected_prior_boundary_digest is not None
                 and report.get("prior_history_boundary_digest") !=
