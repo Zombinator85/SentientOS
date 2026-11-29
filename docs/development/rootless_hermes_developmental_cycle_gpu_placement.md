@@ -4794,3 +4794,21 @@ Artifacts:
 [`plan_v1.json`](../../artifacts/experiments/rootless_history_campaign_478ee7a833ee44adbf10/plan_v1.json),
 [`campaign_audit_v1.json`](../../artifacts/experiments/rootless_history_campaign_478ee7a833ee44adbf10/campaign_audit_v1.json),
 and [`campaign_outcome_summary_v1.json`](../../artifacts/experiments/rootless_history_campaign_478ee7a833ee44adbf10/campaign_outcome_summary_v1.json).
+
+### Wider held-out transfer measurement (plan v18)
+
+The latest wide-range campaign reached its transfer stage in one of two cycles.
+That cycle scored 0/3 in all three history conditions. The unchanged baseline
+gate correctly prevented a learning claim, but three probes provide little
+resolution about the breadth of transfer failure. Plan schema v18 therefore
+preserves v17's independent transfer seed and source/recipe pins while
+requiring an explicitly bound transfer sample size from 4 through 16. The
+existing wide-range task generator, runtime preflight, launch path, reconstruction,
+and terminal binding all consume the same plan count; v17 artifacts retain
+their original three-probe interpretation.
+
+This is a measurement-capacity improvement only. It does not change the
+acquisition competence threshold, claim gate, scoring method, model, or
+history intervention. A fresh v18 plan and inference campaign are required
+before any conclusion can be drawn from the larger sample. No inference was
+performed while implementing this change.

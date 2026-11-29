@@ -208,7 +208,7 @@ def verify_experiment_implementation(plan: Mapping[str, Any]) -> dict[str, Any]:
                 "sentientos.rootless_history_boundary_campaign_plan:v11",
                 "sentientos.rootless_history_boundary_campaign_plan:v12",
                 "sentientos.rootless_history_boundary_campaign_plan:v13",
-                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17"}
+                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17", "sentientos.rootless_history_boundary_campaign_plan:v18"}
             or not isinstance(expected, Mapping)):
         raise ValueError("history_campaign_experiment_implementation_unbound")
     current = _experiment_implementation_hashes()
@@ -719,7 +719,7 @@ def _plan_model_identity_digests(plan: Mapping[str, Any]) -> list[str]:
                 "sentientos.rootless_history_boundary_campaign_plan:v11",
                 "sentientos.rootless_history_boundary_campaign_plan:v12",
                 "sentientos.rootless_history_boundary_campaign_plan:v13",
-                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17"}:
+                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17", "sentientos.rootless_history_boundary_campaign_plan:v18"}:
         values = plan.get("ordered_model_identity_digests")
         return list(values) if isinstance(values, list) else []
     value = plan.get("model_identity_digest")
@@ -812,9 +812,13 @@ def create_plan(*, history_root: Path, campaign_id: str,
             or not 3 <= transfer_probe_count <= 16
             or transfer_probe_count != 3 and not (
                 cross_range_history_enabled_competence
-                or task_family_id == _NOVEL_TASK_FAMILY)):
+                or task_family_id == _NOVEL_TASK_FAMILY
+                or (transfer_generation_seeds is not None
+                    and task_family_id == _WIDE_TASK_FAMILY))):
         raise ValueError("history_campaign_transfer_probe_count_invalid")
     plan_schema = (
+        "sentientos.rootless_history_boundary_campaign_plan:v18"
+        if transfer_generation_seeds is not None and transfer_probe_count > 3 else
         "sentientos.rootless_history_boundary_campaign_plan:v17"
         if transfer_generation_seeds is not None else
         "sentientos.rootless_history_boundary_campaign_plan:v16"
@@ -926,7 +930,7 @@ def create_plan(*, history_root: Path, campaign_id: str,
             _LOW_RANGE_SOURCE_ACQUISITION_PROTOCOL)
     if (plan_schema in {
             "sentientos.rootless_history_boundary_campaign_plan:v13",
-            "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17"}
+            "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17", "sentientos.rootless_history_boundary_campaign_plan:v18"}
             and task_family_id == _WIDE_TASK_FAMILY
             and cross_range_history_enabled_competence):
         semantic["initial_history_bootstrap"] = dict(
@@ -963,7 +967,7 @@ def _load_plan(plan_path: Path) -> dict[str, Any]:
                 "sentientos.rootless_history_boundary_campaign_plan:v11",
                 "sentientos.rootless_history_boundary_campaign_plan:v12",
                 "sentientos.rootless_history_boundary_campaign_plan:v13",
-                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17"}
+                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17", "sentientos.rootless_history_boundary_campaign_plan:v18"}
             or plan.get("plan_digest") != digest_payload(semantic)
             or plan.get("authority") is not False
             or plan.get("preregistration_timing_independently_attested") is not False):
@@ -995,14 +999,16 @@ def _load_plan(plan_path: Path) -> dict[str, Any]:
             or len(set(task_seeds)) != len(task_seeds)
             or len(set(backend_seeds)) != len(backend_seeds)):
         raise ValueError("history_campaign_plan_fields_invalid")
-    if (schema_version == "sentientos.rootless_history_boundary_campaign_plan:v17"
+    if (schema_version in {"sentientos.rootless_history_boundary_campaign_plan:v17",
+            "sentientos.rootless_history_boundary_campaign_plan:v18"}
             and (plan.get("task_family_id") != _WIDE_TASK_FAMILY
                 or not isinstance(transfer_seeds, list)
                 or len(transfer_seeds) != len(cycle_ids)
                 or any(type(seed) is not int or not 1 <= seed <= 2**32 - 1
                     for seed in transfer_seeds)
                 or len(set(transfer_seeds)) != len(transfer_seeds))
-            or schema_version != "sentientos.rootless_history_boundary_campaign_plan:v17"
+            or schema_version not in {"sentientos.rootless_history_boundary_campaign_plan:v17",
+                "sentientos.rootless_history_boundary_campaign_plan:v18"}
                 and transfer_seeds is not None):
         raise ValueError("history_campaign_transfer_seed_binding_invalid")
     if ((schema_version == "sentientos.rootless_history_boundary_campaign_plan:v5"
@@ -1019,7 +1025,8 @@ def _load_plan(plan_path: Path) -> dict[str, Any]:
                 and plan.get("task_family_id") != _WIDE_TASK_FAMILY)
             or (schema_version == "sentientos.rootless_history_boundary_campaign_plan:v13"
                 and plan.get("task_family_id") != _WIDE_TASK_FAMILY)
-            or (schema_version == "sentientos.rootless_history_boundary_campaign_plan:v17"
+            or (schema_version in {"sentientos.rootless_history_boundary_campaign_plan:v17",
+                    "sentientos.rootless_history_boundary_campaign_plan:v18"}
                 and plan.get("task_family_id") != _WIDE_TASK_FAMILY)
             or (schema_version == "sentientos.rootless_history_boundary_campaign_plan:v14"
                 and plan.get("task_family_id") != _NOVEL_TASK_FAMILY)
@@ -1068,6 +1075,9 @@ def _load_plan(plan_path: Path) -> dict[str, Any]:
                 type(plan["transfer_probe_count"]) is not int
                 or not 4 <= plan["transfer_probe_count"] <= 16):
             raise ValueError("history_campaign_transfer_probe_count_invalid")
+    elif schema_version == "sentientos.rootless_history_boundary_campaign_plan:v18":
+        if type(plan.get("transfer_probe_count")) is not int or not 4 <= plan["transfer_probe_count"] <= 16:
+            raise ValueError("history_campaign_transfer_probe_count_invalid")
     elif "transfer_probe_count" in plan:
         raise ValueError("history_campaign_transfer_probe_count_version_invalid")
     if schema_version == "sentientos.rootless_history_boundary_campaign_plan:v14":
@@ -1083,7 +1093,7 @@ def _load_plan(plan_path: Path) -> dict[str, Any]:
             "sentientos.rootless_history_boundary_campaign_plan:v11",
             "sentientos.rootless_history_boundary_campaign_plan:v12",
             "sentientos.rootless_history_boundary_campaign_plan:v13",
-            "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17"}:
+            "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17", "sentientos.rootless_history_boundary_campaign_plan:v18"}:
         recipe = plan.get("model_identity_recipe")
         expected_recipe_keys = {
             "schema_version", "engine", "resolved_manifest_path",
@@ -1138,7 +1148,7 @@ def _load_plan(plan_path: Path) -> dict[str, Any]:
                 "sentientos.rootless_history_boundary_campaign_plan:v11",
                 "sentientos.rootless_history_boundary_campaign_plan:v12",
                 "sentientos.rootless_history_boundary_campaign_plan:v13",
-                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17"}:
+                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17", "sentientos.rootless_history_boundary_campaign_plan:v18"}:
             implementation = plan.get("experiment_implementation_sha256")
             if (not isinstance(implementation, Mapping)
                     or len(implementation) < 3
@@ -1215,7 +1225,7 @@ def _load_plan(plan_path: Path) -> dict[str, Any]:
                 "sentientos.rootless_history_boundary_campaign_plan:v11",
                 "sentientos.rootless_history_boundary_campaign_plan:v12",
                 "sentientos.rootless_history_boundary_campaign_plan:v13",
-                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17"}:
+                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17", "sentientos.rootless_history_boundary_campaign_plan:v18"}:
         admission = plan.get("initial_runtime_admission_ledger")
         if admission is not None and (
                 not isinstance(admission, Mapping)
@@ -1274,7 +1284,7 @@ def _load_plan(plan_path: Path) -> dict[str, Any]:
                 "sentientos.rootless_history_boundary_campaign_plan:v11",
                 "sentientos.rootless_history_boundary_campaign_plan:v12",
                 "sentientos.rootless_history_boundary_campaign_plan:v13",
-                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17"}:
+                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17", "sentientos.rootless_history_boundary_campaign_plan:v18"}:
         recovery_state = plan.get("initial_cognition_recovery_state")
         if (not _valid_cognition_recovery_state_boundary(recovery_state)
                 or (initial.get("file_count", 0) and recovery_state is None)):
@@ -1326,7 +1336,7 @@ def verify_model_identity_recipe(plan: Mapping[str, Any], *,
                 "sentientos.rootless_history_boundary_campaign_plan:v11",
                 "sentientos.rootless_history_boundary_campaign_plan:v12",
                 "sentientos.rootless_history_boundary_campaign_plan:v13",
-                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17"}
+                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17", "sentientos.rootless_history_boundary_campaign_plan:v18"}
             or not isinstance(recipe, Mapping)):
         raise ValueError("history_campaign_model_identity_recipe_missing")
     manifest_path = Path(recipe["resolved_manifest_path"])
@@ -2207,7 +2217,7 @@ def verify_chain(*, plan_path: Path, cycle_roots: list[Path],
                 "sentientos.rootless_history_boundary_campaign_plan:v11",
                 "sentientos.rootless_history_boundary_campaign_plan:v12",
                 "sentientos.rootless_history_boundary_campaign_plan:v13",
-                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17"}
+                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17", "sentientos.rootless_history_boundary_campaign_plan:v18"}
     previous_admission_boundary = (plan.get("initial_runtime_admission_ledger")
         if runtime_admission_chain_verified else None)
     cognition_recovery_chain_verified = runtime_admission_chain_verified
@@ -2315,8 +2325,9 @@ def verify_chain(*, plan_path: Path, cycle_roots: list[Path],
             "campaign_id": plan["campaign_id"],
             "campaign_plan_digest": plan["plan_digest"],
             "cycle_index": index}
-        if plan.get("schema_version") == (
-                "sentientos.rootless_history_boundary_campaign_plan:v17"):
+        if plan.get("schema_version") in {
+                "sentientos.rootless_history_boundary_campaign_plan:v17",
+                "sentientos.rootless_history_boundary_campaign_plan:v18"}:
             expected_campaign_binding.update({
                 "task_generation_seed": plan[
                     "ordered_task_generation_seeds"][index],
@@ -2676,7 +2687,7 @@ def main() -> None:
                 "sentientos.rootless_history_boundary_campaign_plan:v11",
                 "sentientos.rootless_history_boundary_campaign_plan:v12",
                 "sentientos.rootless_history_boundary_campaign_plan:v13",
-                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17"}:
+                "sentientos.rootless_history_boundary_campaign_plan:v14", "sentientos.rootless_history_boundary_campaign_plan:v15", "sentientos.rootless_history_boundary_campaign_plan:v16", "sentientos.rootless_history_boundary_campaign_plan:v17", "sentientos.rootless_history_boundary_campaign_plan:v18"}:
             evidence.update(verify_experiment_implementation(plan))
         else:
             evidence.update({

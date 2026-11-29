@@ -33,7 +33,8 @@
         "sentientos.rootless_history_boundary_campaign_plan:v14",
         "sentientos.rootless_history_boundary_campaign_plan:v15",
         "sentientos.rootless_history_boundary_campaign_plan:v16",
-        "sentientos.rootless_history_boundary_campaign_plan:v17"
+        "sentientos.rootless_history_boundary_campaign_plan:v17",
+        "sentientos.rootless_history_boundary_campaign_plan:v18"
       ]
     },
     "campaign_id": {
@@ -391,6 +392,16 @@
       "then": {
         "required": ["model_identity_recipe", "experiment_implementation_sha256", "ordered_transfer_generation_seeds"],
         "properties": {"task_family_id": {"const": "rootless_integer_affine_transfer_wide_range_v7"}}
+      }
+    },
+    {
+      "if": {"properties": {"schema_version": {"const": "sentientos.rootless_history_boundary_campaign_plan:v18"}}, "required": ["schema_version"]},
+      "then": {
+        "required": ["model_identity_recipe", "experiment_implementation_sha256", "ordered_transfer_generation_seeds", "transfer_probe_count"],
+        "properties": {
+          "task_family_id": {"const": "rootless_integer_affine_transfer_wide_range_v7"},
+          "transfer_probe_count": {"type": "integer", "minimum": 4, "maximum": 16}
+        }
       }
     },
     {

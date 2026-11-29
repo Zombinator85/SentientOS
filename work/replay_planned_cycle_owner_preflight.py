@@ -874,7 +874,7 @@ def create_report(*, plan_path: Path, prior_history_root: Path,
     pinned_plan_schemas = {
         f"sentientos.rootless_history_boundary_campaign_plan:v{version}"
         for version in range(8, 16)} | {
-            "sentientos.rootless_history_boundary_campaign_plan:v17"}
+            "sentientos.rootless_history_boundary_campaign_plan:v17", "sentientos.rootless_history_boundary_campaign_plan:v18"}
     if (plan.get("task_family_id") ==
             "rootless_integer_affine_transfer_wide_range_v7"
             and plan.get("schema_version") not in pinned_plan_schemas):
