@@ -1173,7 +1173,7 @@ transfer, or durable improvement.
 
 ### CPU-only v5 prompt construction preflight (2026-11-28)
 
-Added `scripts/preflight_owner_feedback_recall_prompt.py` to build the exact
+Added `tools/preflight_owner_feedback_recall_prompt.py` to build the exact
 owner present/withheld/restored prompts from a retained feedback record. It
 checks the record-to-writeback-receipt and feedback-to-inference-receipt
 bindings, copies the cycle history into a temporary directory, and uses a
