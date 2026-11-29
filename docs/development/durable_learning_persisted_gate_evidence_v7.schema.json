@@ -378,6 +378,10 @@
           "then": { "properties": { "runtime_binding_expectations": { "properties": { "host_build": { "type": "null" }, "worker_executable_digests": { "type": "null" }, "expectation_digest": { "type": "null" } } } } }
         },
         {
+          "if": { "properties": { "runtime_binding_status": { "enum": ["no_boundary_acceptance", "verified_for_expected_host_and_workers"] } } },
+          "then": { "properties": { "runtime_binding_expectations": { "properties": { "host_build": { "type": "string" }, "worker_executable_digests": { "type": "object" }, "expectation_digest": { "$ref": "#/$defs/sha256" } } } } }
+        },
+        {
           "if": { "properties": { "runtime_binding_expectations": { "properties": { "host_build": { "type": "null" } } } } },
           "then": { "properties": { "runtime_binding_expectations": { "properties": { "worker_executable_digests": { "type": "null" }, "expectation_digest": { "type": "null" } } } } }
         },
