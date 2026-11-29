@@ -62,9 +62,19 @@ def _normalized_bytes(path: Path) -> bytes:
     return data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ExecutionPlanError("execution_binding_json_duplicate_key")
+        value[key] = item
+    return value
+
+
 def _json_object(path: Path) -> dict[str, Any]:
     try:
-        value = json.loads(_safe_bytes(path).decode("utf-8"))
+        value = json.loads(_safe_bytes(path).decode("utf-8"),
+            object_pairs_hook=_unique_json_object)
     except (UnicodeError, json.JSONDecodeError) as exc:
         raise ExecutionPlanError("execution_binding_json_invalid") from exc
     if not isinstance(value, dict):
@@ -98,7 +108,8 @@ def verify_execution_plan(*, plan_path: Path, timestamp_path: Path, run_id: str,
     # expand tracked text files to CRLF, so verify a temporary canonical copy.
     preregistration_bytes = _normalized_bytes(PREREGISTRATION)
     try:
-        preregistration = json.loads(preregistration_bytes.decode("utf-8"))
+        preregistration = json.loads(preregistration_bytes.decode("utf-8"),
+            object_pairs_hook=_unique_json_object)
     except (UnicodeError, json.JSONDecodeError) as exc:
         raise ExecutionPlanError("execution_binding_json_invalid") from exc
     if not isinstance(preregistration, dict):
