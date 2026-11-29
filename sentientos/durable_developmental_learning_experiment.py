@@ -33,8 +33,12 @@ PROTOCOL_SCHEMA_V11 = "sentientos.durable_developmental_learning_protocol:v11"
 _PROTOCOL_SCHEMA_V11 = PROTOCOL_SCHEMA_V11
 PROTOCOL_SCHEMA_V12 = "sentientos.durable_developmental_learning_protocol:v12"
 _PROTOCOL_SCHEMA_V12 = PROTOCOL_SCHEMA_V12
-CURRENT_PROTOCOL_SCHEMA = PROTOCOL_SCHEMA_V12
-_V11_PLUS_PROTOCOL_SCHEMAS = {_PROTOCOL_SCHEMA_V11, _PROTOCOL_SCHEMA_V12}
+PROTOCOL_SCHEMA_V13 = "sentientos.durable_developmental_learning_protocol:v13"
+_PROTOCOL_SCHEMA_V13 = PROTOCOL_SCHEMA_V13
+CURRENT_PROTOCOL_SCHEMA = PROTOCOL_SCHEMA_V13
+_V12_PLUS_PROTOCOL_SCHEMAS = {_PROTOCOL_SCHEMA_V12, _PROTOCOL_SCHEMA_V13}
+_V11_PLUS_PROTOCOL_SCHEMAS = {
+    _PROTOCOL_SCHEMA_V11, *_V12_PLUS_PROTOCOL_SCHEMAS}
 _V10_PROTOCOL_SCHEMAS = {
     _PROTOCOL_SCHEMA_V10, *_V11_PLUS_PROTOCOL_SCHEMAS}
 _COMPETENCE_ASSESSMENT_SCHEMA_V1 = (
@@ -1690,7 +1694,20 @@ def _build_durable_learning_protocol_artifact(*, acquisition_tasks: Sequence[Any
         row["task"].get("probe_inputs", [row["task"].get("probe_input")])}
     if acquisition_inputs.intersection(probe_inputs):
         raise ValueError("durable_learning_probe_input_overlap")
-    if _protocol_schema == _PROTOCOL_SCHEMA_V12:
+    if _protocol_schema == _PROTOCOL_SCHEMA_V13:
+        from .developmental_model_replacement_experiment import (
+            FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS)
+        acquisition_families = [row["descriptor"].get("task_family_id")
+            for row in acquisition]
+        delayed_families = [row["descriptor"].get("task_family_id")
+            for row in probes]
+        if (any(not isinstance(family, str)
+                    or family not in FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS
+                    for family in (*acquisition_families, *delayed_families))
+                or set(acquisition_families).intersection(delayed_families)):
+            raise ValueError(
+                "durable_learning_v13_delayed_task_family_not_novel")
+    if _protocol_schema in _V12_PLUS_PROTOCOL_SCHEMAS:
         if (not isinstance(historical_probe_input_inventory_digest, str)
                 or _HEX_DIGEST.fullmatch(
                     historical_probe_input_inventory_digest) is None
@@ -1784,6 +1801,18 @@ def _build_durable_learning_protocol_artifact(*, acquisition_tasks: Sequence[Any
             "failure_classification":
                 "baseline_competence_not_demonstrated",
         }
+    if _protocol_schema == _PROTOCOL_SCHEMA_V13:
+        acquisition_families = sorted({row["descriptor"]["task_family_id"]
+            for row in acquisition})
+        delayed_families = sorted({row["descriptor"]["task_family_id"]
+            for row in probes})
+        condition_contract["cross_family_transfer_policy"] = {
+            "schema_version": "sentientos.durable_learning_cross_family_transfer_policy:v1",
+            "acquisition_task_family_ids": acquisition_families,
+            "delayed_probe_task_family_ids": delayed_families,
+            "task_family_sets_disjoint": True,
+            "population_generalization_claimed": False,
+            "authority": False}
     semantic = {"schema_version": _protocol_schema,
         "acquisition_tasks": acquisition,
         "delayed_probe_tasks": probes,
@@ -1804,7 +1833,7 @@ def _build_durable_learning_protocol_artifact(*, acquisition_tasks: Sequence[Any
         "protocol_nonce": protocol_nonce,
         "claims_posture": "preregistered_no_outcome_or_learning_claim:v1",
         "authority": False}
-    if _protocol_schema == _PROTOCOL_SCHEMA_V12:
+    if _protocol_schema in _V12_PLUS_PROTOCOL_SCHEMAS:
         semantic["historical_probe_input_inventory_digest"] = (
             historical_probe_input_inventory_digest)
         semantic["historical_probe_inputs"] = list(historical_probe_inputs or ())
@@ -1839,12 +1868,13 @@ def make_durable_learning_protocol(*, acquisition_tasks: Sequence[Any],
         minimum_withheld_acquisition_correct_probe_count: int | None = None,
         experience_source: ResidentDevelopmentalLearningExperienceSource | None = None
         ) -> dict[str, Any]:
-    """Create a protocol using v12's history-overlap and competence gates.
+    """Create a protocol using current history and competence gates.
 
     Older schemas remain available through explicit ``protocol_schema`` or
     the legacy private ``_protocol_schema`` argument for digest-preserving
-    replay. A new v12 protocol derives and binds prior probe inputs from the
-    resident owner and requires its withheld-acquisition threshold.
+    replay. New protocols derive and bind prior probe inputs from the resident
+    owner, require its withheld-acquisition threshold, and preregister a
+    disjoint task-family set across acquisition and delayed probes.
     """
     if protocol_schema is not None:
         if _protocol_schema is not None:
@@ -1856,7 +1886,7 @@ def make_durable_learning_protocol(*, acquisition_tasks: Sequence[Any],
         raise ValueError("durable_learning_protocol_schema_unsupported")
     history_inventory_digest = None
     history_inputs = None
-    if _protocol_schema == _PROTOCOL_SCHEMA_V12:
+    if _protocol_schema in _V12_PLUS_PROTOCOL_SCHEMAS:
         from .resident_developmental_cognition import (
             ResidentDevelopmentalCognitionOwner)
         if (not isinstance(experience_source,
@@ -1915,7 +1945,7 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
         "minimum_delay_seconds", "condition_contract", "protocol_nonce",
         "claims_posture", "authority", "protocol_id", "protocol_digest"}
     schema_version = protocol.get("schema_version")
-    if schema_version == _PROTOCOL_SCHEMA_V12:
+    if schema_version in _V12_PLUS_PROTOCOL_SCHEMAS:
         fields |= {"historical_probe_input_inventory_digest",
             "historical_probe_inputs"}
     if (set(protocol) != fields
@@ -2043,9 +2073,9 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
             minimum_withheld_acquisition_correct_probe_count),
         historical_probe_input_inventory_digest=(
             protocol.get("historical_probe_input_inventory_digest")
-            if schema_version == _PROTOCOL_SCHEMA_V12 else None),
+            if schema_version in _V12_PLUS_PROTOCOL_SCHEMAS else None),
         historical_probe_inputs=(protocol.get("historical_probe_inputs")
-            if schema_version == _PROTOCOL_SCHEMA_V12 else None))
+            if schema_version in _V12_PLUS_PROTOCOL_SCHEMAS else None))
     if rebuilt != dict(protocol):
         raise ValueError("durable_learning_protocol_digest_mismatch")
     expected_orders = {tuple(_CONDITIONS), tuple(reversed(_CONDITIONS))}
@@ -2084,6 +2114,9 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
     retention_protocol_prerequisites = ([] if schema_version in
         _V11_PLUS_PROTOCOL_SCHEMAS else [
             "withheld_acquisition_competence_threshold_preregistered"])
+    if schema_version != _PROTOCOL_SCHEMA_V13:
+        retention_protocol_prerequisites.append(
+            "cross_family_delayed_task_family_preregistered")
     retention_runtime_prerequisites = [
         "withheld_acquisition_competence_gate_evaluated_before_delayed_probes",
         "post_acquisition_developmental_writeback_orchestration",
@@ -2112,12 +2145,25 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
         "protocol_digest": protocol["protocol_digest"],
         "task_sets_disjoint": True,
         "historical_probe_input_inventory_bound":
-            schema_version == _PROTOCOL_SCHEMA_V12,
+            schema_version in _V12_PLUS_PROTOCOL_SCHEMAS,
         "historical_probe_input_count": (
             len(protocol["historical_probe_inputs"])
-            if schema_version == _PROTOCOL_SCHEMA_V12 else None),
+            if schema_version in _V12_PLUS_PROTOCOL_SCHEMAS else None),
         "historical_probe_inputs_disjoint_from_tasks":
-            schema_version == _PROTOCOL_SCHEMA_V12,
+            schema_version in _V12_PLUS_PROTOCOL_SCHEMAS,
+        "cross_family_transfer_preregistered":
+            schema_version == _PROTOCOL_SCHEMA_V13,
+        "acquisition_task_family_ids": (
+            list(protocol["condition_contract"]["cross_family_transfer_policy"][
+                "acquisition_task_family_ids"])
+            if schema_version == _PROTOCOL_SCHEMA_V13 else None),
+        "delayed_probe_task_family_ids": (
+            list(protocol["condition_contract"]["cross_family_transfer_policy"][
+                "delayed_probe_task_family_ids"])
+            if schema_version == _PROTOCOL_SCHEMA_V13 else None),
+        "task_family_sets_disjoint": (
+            True if schema_version == _PROTOCOL_SCHEMA_V13 else None),
+        "population_generalization_claimed": False,
         "condition_order_counterbalanced": True,
         "condition_order_assignment": condition_order_assignment,
         "condition_order_summary": order_summary,
@@ -3557,7 +3603,7 @@ class DurableDevelopmentalLearningProtocolStore:
                 or report.get("protocol_id") != protocol.get("protocol_id")
                 or report.get("protocol_digest") != protocol.get("protocol_digest")
                 or report.get("condition") != artifact.get("condition")
-                or ((protocol.get("schema_version") == _PROTOCOL_SCHEMA_V12)
+                or ((protocol.get("schema_version") in _V12_PLUS_PROTOCOL_SCHEMAS)
                     != report_v4)
                 or not isinstance(branch_ids, Mapping)
                 or report.get("branch_id") != branch_ids.get(artifact["condition"])
@@ -3621,7 +3667,7 @@ class DurableDevelopmentalLearningProtocolStore:
             checked_inventory = _verify_history_probe_input_inventory(inventory)
             expected_history_inventory = (
                 protocol.get("historical_probe_input_inventory_digest")
-                if protocol.get("schema_version") == _PROTOCOL_SCHEMA_V12 else None)
+                if protocol.get("schema_version") in _V12_PLUS_PROTOCOL_SCHEMAS else None)
             history_inventory_matches_protocol = (
                 checked_inventory.get("history_state_digest") ==
                     protocol.get("baseline_history_state_digest")
@@ -3629,7 +3675,7 @@ class DurableDevelopmentalLearningProtocolStore:
                     expected_history_inventory
                 and checked_inventory.get("probe_inputs") ==
                     protocol.get("historical_probe_inputs"))
-            if (protocol.get("schema_version") != _PROTOCOL_SCHEMA_V12
+            if (protocol.get("schema_version") not in _V12_PLUS_PROTOCOL_SCHEMAS
                     or report.get("history_probe_inventory_matches_protocol")
                         is not history_inventory_matches_protocol
                     or report.get("history_state_digest") !=
@@ -3699,8 +3745,8 @@ class DurableDevelopmentalLearningProtocolStore:
                         and report.get("active_empty_session_verified")
                         and report.get("branch_roots_disjoint")
                         and report.get("operation_journal_empty_verified")
-                        and (protocol.get("schema_version") !=
-                            _PROTOCOL_SCHEMA_V12
+                        and (protocol.get("schema_version") not in
+                            _V12_PLUS_PROTOCOL_SCHEMAS
                             or report.get(
                                 "history_probe_inventory_matches_protocol") is True)))):
             raise ValueError(
@@ -8578,7 +8624,7 @@ def verify_durable_learning_condition_branches(*, protocol: Mapping[str, Any],
     from pathlib import Path
     from .conversation_session import MAX_SESSION_LIST_ENTRIES
     protocol_verification = verify_durable_learning_protocol(protocol)
-    if protocol.get("schema_version") == _PROTOCOL_SCHEMA_V12:
+    if protocol.get("schema_version") in _V12_PLUS_PROTOCOL_SCHEMAS:
         from .resident_developmental_cognition import (
             ResidentDevelopmentalCognitionOwner)
     else:
@@ -8670,7 +8716,7 @@ def verify_durable_learning_condition_branches(*, protocol: Mapping[str, Any],
             history_probe_inventory = (
                 _verify_history_probe_input_inventory(
                     branch.experience_source.history_probe_input_inventory())
-                if protocol.get("schema_version") == _PROTOCOL_SCHEMA_V12
+                if protocol.get("schema_version") in _V12_PLUS_PROTOCOL_SCHEMAS
                 else None)
             runtime_snapshot = _resolve_history_state_snapshot(
                 branch.retained_state_snapshot_resolver)
@@ -8683,7 +8729,7 @@ def verify_durable_learning_condition_branches(*, protocol: Mapping[str, Any],
                 or (require_baseline and source_snapshot[
                     "history_state_digest"] != protocol.get(
                         "baseline_history_state_digest"))
-                or (protocol.get("schema_version") == _PROTOCOL_SCHEMA_V12
+                or (protocol.get("schema_version") in _V12_PLUS_PROTOCOL_SCHEMAS
                     and (not isinstance(history_probe_inventory, Mapping)
                         or history_probe_inventory.get("history_state_digest")
                             != source_snapshot.get("history_state_digest")
@@ -8842,10 +8888,10 @@ def verify_durable_learning_condition_branches(*, protocol: Mapping[str, Any],
         "shared_baseline_history_state_digest":
             protocol["baseline_history_state_digest"],
         "historical_probe_input_inventory_matches_baseline": (
-            protocol.get("schema_version") == _PROTOCOL_SCHEMA_V12
+            protocol.get("schema_version") in _V12_PLUS_PROTOCOL_SCHEMAS
             and require_baseline),
         "live_history_probe_inputs_disjoint_from_delayed_probes": (
-            protocol.get("schema_version") == _PROTOCOL_SCHEMA_V12),
+            protocol.get("schema_version") in _V12_PLUS_PROTOCOL_SCHEMAS),
         "both_branch_snapshots_match_baseline": require_baseline,
         "current_branch_snapshots_match_owner_sources": True,
         "branch_owner_instances_distinct": True,
@@ -10285,7 +10331,7 @@ def _verify_history_state_refs(digest: Any, refs: Any) -> list[dict[str, Any]]:
 
 
 def _verify_history_probe_input_inventory(value: Any) -> dict[str, Any]:
-    """Validate the closed owner-derived inventory used by protocol v12."""
+    """Validate the closed owner-derived inventory used by protocols v12+."""
     fields = {"schema_version", "history_state_digest", "record_count",
         "record_refs_digest", "probe_inputs", "probe_inputs_digest",
         "owner_verified", "authority", "inventory_digest"}

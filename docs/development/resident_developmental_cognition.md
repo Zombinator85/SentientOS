@@ -1284,13 +1284,17 @@ score counts. It does not turn execution progress into a learning claim.
 V11 remains unrun: the threshold is now enforceable in the protocol, but its
 value still needs preregistration for a specific study and the independent
 scoring and isolation requirements remain outstanding.
-Protocol v12 is now the public default. It requires the resident history
-experience source during protocol construction, atomically derives the full
+Protocol v13 is now the public default; v12 remains available for legacy
+protocol verification and explicit construction. V13 requires the resident
+history experience source during protocol construction, atomically derives the full
 integer probe-input set from receipt-verified retained records, and freezes
 both that set and the inventory digest with the protocol. The verifier rejects
 acquisition or delayed probes that reuse any frozen historical input. V11
-remains explicitly selectable with its original digest contract. This
-preregistration check does not establish a history effect or durable learning.
+remains explicitly selectable with its original digest contract. V13 also
+requires delayed probes to use declared task-family IDs disjoint from all
+acquisition families and freezes those sets in the protocol digest. This is a
+cross-family transfer design constraint; it does not establish generalization,
+a history effect, or durable learning.
 This is distinct from the rootless Hermes cognition cycles, which have their
 own persisted, objectively scored observations. Earlier cycles showed
 acquisition without transfer and unstable restoration. A new source-bound

@@ -8,10 +8,12 @@ policies. V9 freezes the signed exclusion-audit, prompt-template, and
 strategy/control machinery but leaves probe consumption unregistered and
 cannot run delayed probes. Opt-in v10 preregisters consumption and connects
 that machinery to the runner, recovery, and finalization. Protocol v11 added
-the withheld-history competence criterion. Protocol v12 is now the public
-constructor default; it retains that gate and binds the complete historical
-integer probe-input inventory. V8 and v11 remain explicitly selectable for
-legacy protocol construction and verification.
+the withheld-history competence criterion. Protocol v12 added the complete
+historical integer probe-input inventory. Protocol v13 is now the public
+constructor default; it retains v12's gates and requires acquisition and
+delayed probes to use disjoint registered task-family IDs. V8, v11, and v12
+remain explicitly selectable for legacy protocol construction and
+verification.
 
 V10 can execute only in explicitly enabled descriptive-only mode because the
 protocol verifier deliberately leaves `retention_contrast_eligible=false`.
@@ -28,11 +30,13 @@ same qualification rule, and the retained-gate inventory reports incomplete,
 missing, or present qualification evidence. V11 remains descriptive-only:
 baseline competence does not show a history effect or establish durable
 learning. V5-v10 protocol identities and historical evidence shapes remain
-unchanged. New v12 construction requires its minimum withheld-acquisition
-correct-probe count plus a resident owner from which the historical probe
+unchanged. New v12 and v13 construction require the minimum
+withheld-acquisition correct-probe count plus a resident owner from which the historical probe
 inventory is derived. The exact prior input set and inventory digest are
 frozen in the protocol, and protocol verification rejects overlap with either
-task phase. V11 remains available with its original digest contract.
+task phase. New v13 protocols additionally freeze both phase family sets and
+reject unregistered, missing, or shared family IDs. This requires a cross-family transfer
+design but does not claim population generalization or learning.
 The assessment persistence check and delayed-attempt journal now share a
 custody-root lock on Windows and POSIX. This serializes the check-and-publish
 boundary across runner processes, preventing a delayed invocation attempt from
@@ -452,10 +456,11 @@ experiment.
    artifact integrity, not answer-example exclusion or causal use; those and
    probe eligibility remain false.
 5. Protocol v9 was an opt-in preregistration schema and retains its original
-   digest contract. The public constructor now defaults to v12, which carries
-   the withheld-acquisition competence gate and historical-probe inventory
-   binding. Explicitly selected legacy versions retain their original digest
-   contracts. V9 freezes digests for the strategy
+   digest contract. The public constructor now defaults to v13, which carries
+   the withheld-acquisition competence gate, historical-probe inventory, and
+   disjoint acquisition/delayed task-family requirement. Explicitly selected
+   legacy versions retain their original digest contracts. V9 freezes digests
+   for the strategy
    slot, neutral control, projection-consumption policy, and exclusion-audit
    policy, and requires a distinct Ed25519 exclusion-auditor identity and
    software digest before protocol creation. This registers the auditor key,
@@ -1016,11 +1021,11 @@ The same reciprocal-pair check runs when a setup artifact is persisted and
 reloaded, so individually valid but mutually inconsistent manifests cannot
 become durable setup evidence.
 
-Protocol v12 also requires the condition worker's baseline report to include
+Protocols v12 and v13 require the condition worker's baseline report to include
 the complete receipt-verified historical integer probe inventory. Baseline
 inventory v4 carries the exact sorted inputs and inventory digest; the
 supervisor reconstructs the inventory digest, binds the history snapshot, and
-compares both values with the v12 protocol before accepting a completed
+compares both values with the protocol before accepting a completed
 baseline. This closes the history-overlap check across the worker boundary.
 Older protocols retain their v2/v3 report shapes. This remains model-free
 preflight evidence and does not itself establish worker isolation or authorize
