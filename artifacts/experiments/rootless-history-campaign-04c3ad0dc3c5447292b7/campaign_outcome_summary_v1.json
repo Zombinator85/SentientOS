@@ -54,6 +54,74 @@
         "history_correct_probe_delta": 0,
         "longitudinal_progression_status": "comparable_scored_episodes",
         "performance_improvement_established": false,
+        "probe_level_outcomes": [
+          {
+            "abstention_by_condition": {
+              "history_present": false,
+              "history_restored": false,
+              "history_withheld": false
+            },
+            "answerability_by_condition": {
+              "history_present": true,
+              "history_restored": true,
+              "history_withheld": true
+            },
+            "correctness_by_condition": {
+              "history_present": false,
+              "history_restored": false,
+              "history_withheld": false
+            },
+            "history_present_vs_withheld": "no_correctness_change",
+            "history_present_vs_withheld_answerability": "no_answerability_change",
+            "probe_index": 0,
+            "probe_input": 210,
+            "restoration_vs_present": "matches_history_present"
+          },
+          {
+            "abstention_by_condition": {
+              "history_present": false,
+              "history_restored": false,
+              "history_withheld": true
+            },
+            "answerability_by_condition": {
+              "history_present": true,
+              "history_restored": true,
+              "history_withheld": false
+            },
+            "correctness_by_condition": {
+              "history_present": false,
+              "history_restored": false,
+              "history_withheld": null
+            },
+            "history_present_vs_withheld": "unscoreable",
+            "history_present_vs_withheld_answerability": "history_associated_answerability_gain",
+            "probe_index": 1,
+            "probe_input": 223,
+            "restoration_vs_present": "matches_history_present"
+          },
+          {
+            "abstention_by_condition": {
+              "history_present": true,
+              "history_restored": true,
+              "history_withheld": true
+            },
+            "answerability_by_condition": {
+              "history_present": false,
+              "history_restored": false,
+              "history_withheld": false
+            },
+            "correctness_by_condition": {
+              "history_present": null,
+              "history_restored": null,
+              "history_withheld": null
+            },
+            "history_present_vs_withheld": "unscoreable",
+            "history_present_vs_withheld_answerability": "no_answerability_change",
+            "probe_index": 2,
+            "probe_input": 999,
+            "restoration_vs_present": "unscoreable"
+          }
+        ],
         "status": "completed_scored_intervention"
       },
       "source_revision": "317b582f535f5ee01f4a603bdf0a389c1aaf8e22",
