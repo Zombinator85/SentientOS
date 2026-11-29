@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any, Mapping
 
-from tools.verify_rfc3161_attestation import verify_timestamp
+from tools.verify_rfc3161_attestation import verify_timestamp_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
 PROTOCOL = ROOT / "docs/development/synthetic_conflict_history_resident_protocol_v1.json"
@@ -71,9 +71,9 @@ def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return value
 
 
-def _json_object(path: Path) -> dict[str, Any]:
+def _json_object_bytes(data: bytes) -> dict[str, Any]:
     try:
-        value = json.loads(_safe_bytes(path).decode("utf-8"),
+        value = json.loads(data.decode("utf-8"),
             object_pairs_hook=_unique_json_object)
     except (UnicodeError, json.JSONDecodeError) as exc:
         raise ExecutionPlanError("execution_binding_json_invalid") from exc
@@ -107,30 +107,27 @@ def verify_execution_plan(*, plan_path: Path, timestamp_path: Path, run_id: str,
     # The timestamp covers the committed LF form. Windows Git checkouts may
     # expand tracked text files to CRLF, so verify a temporary canonical copy.
     preregistration_bytes = _normalized_bytes(PREREGISTRATION)
-    try:
-        preregistration = json.loads(preregistration_bytes.decode("utf-8"),
-            object_pairs_hook=_unique_json_object)
-    except (UnicodeError, json.JSONDecodeError) as exc:
-        raise ExecutionPlanError("execution_binding_json_invalid") from exc
-    if not isinstance(preregistration, dict):
-        raise ExecutionPlanError("execution_binding_json_shape_invalid")
+    preregistration = _json_object_bytes(preregistration_bytes)
+    preregistration_timestamp_bytes = _safe_bytes(PREREGISTRATION_TSR)
     prereg_execution = preregistration.get("execution_binding")
     if (preregistration.get("status")
             != "protocol_preregistered_launch_not_authorized"
             or not isinstance(prereg_execution, Mapping)
             or prereg_execution.get("launch_authorized") is not False):
         raise ExecutionPlanError("protocol_preregistration_state_invalid")
-    prereg_attestation = verify_timestamp(
-        plan_path=PREREGISTRATION, response_path=PREREGISTRATION_TSR,
-        normalize_line_endings=True)
+    prereg_attestation = verify_timestamp_bytes(
+        plan_bytes=preregistration_bytes,
+        response_bytes=preregistration_timestamp_bytes)
     if (prereg_attestation.get("verified") is not True
             or prereg_attestation.get("plan_sha256")
                 != _sha256(preregistration_bytes)):
         raise ExecutionPlanError("protocol_preregistration_timestamp_invalid")
 
     plan_bytes = _safe_bytes(plan_path)
-    plan = _json_object(plan_path)
-    timestamp = verify_timestamp(plan_path=plan_path, response_path=timestamp_path)
+    timestamp_bytes = _safe_bytes(timestamp_path)
+    plan = _json_object_bytes(plan_bytes)
+    timestamp = verify_timestamp_bytes(plan_bytes=plan_bytes,
+        response_bytes=timestamp_bytes)
     if (timestamp.get("verified") is not True
             or timestamp.get("plan_sha256") != _sha256(plan_bytes)):
         raise ExecutionPlanError("execution_plan_timestamp_invalid")
@@ -180,7 +177,7 @@ def verify_execution_plan(*, plan_path: Path, timestamp_path: Path, run_id: str,
 
     expected_prereg = {
         "plan_sha256": _sha256(preregistration_bytes),
-        "timestamp_response_sha256": _sha256(_safe_bytes(PREREGISTRATION_TSR)),
+        "timestamp_response_sha256": _sha256(preregistration_timestamp_bytes),
     }
     if any(prereg_binding.get(key) != value
             for key, value in expected_prereg.items()):
@@ -228,7 +225,7 @@ def verify_execution_plan(*, plan_path: Path, timestamp_path: Path, run_id: str,
         "schema_version": "sentientos.synthetic_conflict_execution_plan_verification:v1",
         "plan_id": plan["plan_id"],
         "plan_sha256": _sha256(plan_bytes),
-        "timestamp_response_sha256": _sha256(_safe_bytes(timestamp_path)),
+        "timestamp_response_sha256": _sha256(timestamp_bytes),
         "preregistration_plan_sha256": expected_prereg["plan_sha256"],
         "protocol_sha256": protocol["sha256"],
         "expected_model_identity_sha256": model["identity_sha256"],

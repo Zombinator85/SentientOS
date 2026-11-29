@@ -55,37 +55,46 @@ def _fingerprint(path: Path) -> str:
     return match.group(1).replace(":", "").lower()
 
 
-def verify_timestamp(*, plan_path: Path, response_path: Path,
+def verify_timestamp_bytes(*, plan_bytes: bytes, response_bytes: bytes,
         root_certificate: Path = DEFAULT_ROOT_CERT,
         intermediate_certificate: Path = DEFAULT_INTERMEDIATE_CERT,
         normalize_line_endings: bool = False) -> dict[str, str | bool]:
-    plan_bytes = _safe_file(plan_path, max_bytes=MAX_PLAN_BYTES,
-        code="timestamp_plan")
+    """Verify one immutable snapshot of a timestamped plan and response."""
+    if (not isinstance(plan_bytes, bytes) or len(plan_bytes) > MAX_PLAN_BYTES
+            or not isinstance(response_bytes, bytes)
+            or len(response_bytes) > MAX_RESPONSE_BYTES):
+        raise TimestampVerificationError("timestamp_input_missing_or_unsafe")
     if type(normalize_line_endings) is not bool:
         raise TimestampVerificationError("timestamp_normalization_flag_invalid")
     if normalize_line_endings:
         plan_bytes = plan_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-    response_bytes = _safe_file(response_path, max_bytes=MAX_RESPONSE_BYTES,
-        code="timestamp_response")
-    root_fingerprint = _fingerprint(root_certificate)
-    intermediate_fingerprint = _fingerprint(intermediate_certificate)
-    if root_fingerprint != PINNED_ROOT_FINGERPRINT:
-        raise TimestampVerificationError("timestamp_root_fingerprint_mismatch")
-    if intermediate_fingerprint != PINNED_INTERMEDIATE_FINGERPRINT:
-        raise TimestampVerificationError("timestamp_intermediate_fingerprint_mismatch")
-    temporary_directory: tempfile.TemporaryDirectory[str] | None = None
-    verification_plan_path = plan_path
-    if normalize_line_endings:
-        temporary_directory = tempfile.TemporaryDirectory(
-            prefix="sentientos-timestamp-canonical-")
-        verification_plan_path = Path(temporary_directory.name) / "plan.json"
-        verification_plan_path.write_bytes(plan_bytes)
-    try:
+    root_bytes = _safe_file(root_certificate, max_bytes=256_000,
+        code="timestamp_certificate")
+    intermediate_bytes = _safe_file(intermediate_certificate, max_bytes=256_000,
+        code="timestamp_certificate")
+    with tempfile.TemporaryDirectory(
+            prefix="sentientos-timestamp-verification-") as directory:
+        temporary_root = Path(directory)
+        plan_file = temporary_root / "plan.bin"
+        response_file = temporary_root / "response.tsr"
+        root_file = temporary_root / "root.pem"
+        intermediate_file = temporary_root / "intermediate.pem"
+        plan_file.write_bytes(plan_bytes)
+        response_file.write_bytes(response_bytes)
+        root_file.write_bytes(root_bytes)
+        intermediate_file.write_bytes(intermediate_bytes)
+        root_fingerprint = _fingerprint(root_file)
+        intermediate_fingerprint = _fingerprint(intermediate_file)
+        if root_fingerprint != PINNED_ROOT_FINGERPRINT:
+            raise TimestampVerificationError("timestamp_root_fingerprint_mismatch")
+        if intermediate_fingerprint != PINNED_INTERMEDIATE_FINGERPRINT:
+            raise TimestampVerificationError(
+                "timestamp_intermediate_fingerprint_mismatch")
         try:
             result = subprocess.run(
-                ["openssl", "ts", "-verify", "-data", str(verification_plan_path),
-                    "-in", str(response_path), "-CAfile", str(root_certificate),
-                    "-untrusted", str(intermediate_certificate), "-partial_chain"],
+                ["openssl", "ts", "-verify", "-data", str(plan_file),
+                    "-in", str(response_file), "-CAfile", str(root_file),
+                    "-untrusted", str(intermediate_file), "-partial_chain"],
                 check=True, capture_output=True, text=True, timeout=30)
         except subprocess.CalledProcessError as exc:
             raise TimestampVerificationError(
@@ -94,9 +103,6 @@ def verify_timestamp(*, plan_path: Path, response_path: Path,
             raise TimestampVerificationError("timestamp_verifier_unavailable") from exc
         if "Verification: OK" not in (result.stdout + result.stderr):
             raise TimestampVerificationError("timestamp_verification_result_missing")
-    finally:
-        if temporary_directory is not None:
-            temporary_directory.cleanup()
     return {
         "schema_version": "sentientos.rfc3161_timestamp_verification:v1",
         "plan_sha256": hashlib.sha256(plan_bytes).hexdigest(),
@@ -106,6 +112,20 @@ def verify_timestamp(*, plan_path: Path, response_path: Path,
         "verified": True,
         "launch_authorized": False,
     }
+
+
+def verify_timestamp(*, plan_path: Path, response_path: Path,
+        root_certificate: Path = DEFAULT_ROOT_CERT,
+        intermediate_certificate: Path = DEFAULT_INTERMEDIATE_CERT,
+        normalize_line_endings: bool = False) -> dict[str, str | bool]:
+    plan_bytes = _safe_file(plan_path, max_bytes=MAX_PLAN_BYTES,
+        code="timestamp_plan")
+    response_bytes = _safe_file(response_path, max_bytes=MAX_RESPONSE_BYTES,
+        code="timestamp_response")
+    return verify_timestamp_bytes(plan_bytes=plan_bytes,
+        response_bytes=response_bytes, root_certificate=root_certificate,
+        intermediate_certificate=intermediate_certificate,
+        normalize_line_endings=normalize_line_endings)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
