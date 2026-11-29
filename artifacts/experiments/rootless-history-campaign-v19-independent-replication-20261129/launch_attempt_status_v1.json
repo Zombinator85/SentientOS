@@ -1,0 +1,17 @@
+{
+  "schema_version": "sentientos.rootless_history_campaign_launch_attempt_status:v1",
+  "campaign_id": "rootless-history-campaign-04488cc4b05ff8bb0264",
+  "plan_digest": "f6e9029c4796318345b040d1c233bb59029b0c1d87c6cc47118382a1a4796a42",
+  "status": "retired_before_inference",
+  "cycle_id": "rootless-cognition-cycle-21071a724d1a34041be8",
+  "stage": "model_and_runtime_preflight",
+  "failure_code": "gpu_owner_availability_confirmation_missing_or_mismatched",
+  "required_confirmation_environment": "SENTIENTOS_HERMES_GPU_AVAILABLE_FOR_CYCLE",
+  "cycle_root_present": false,
+  "model_loaded": false,
+  "inference_performed": false,
+  "initial_history_boundary_digest": "565c12ca88d14a089fb293bb91c2c4dcaa42930c0cc2aa1c790e57eaec400814",
+  "history_boundary_unchanged_after_attempt": true,
+  "learning_established": false,
+  "authority": false
+}
