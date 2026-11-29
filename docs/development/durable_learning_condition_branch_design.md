@@ -1722,6 +1722,11 @@ recovered receipts. See
 [`durable_learning_consolidation_receipt_v3.schema.json`](durable_learning_consolidation_receipt_v3.schema.json).
 This closes the recovery-to-controller evidence gap without starting a tick or
 changing probe, adoption, retention, or authority eligibility.
-The persisted gate-evidence response uses schema v6 for the new boundary
-acceptance collection, leaving historical v4/v5 schemas unchanged. The
-collection reports reviewed artifacts and fixed-false eligibility claims only.
+The read-only `retention_evidence_inventory(...)` accepts expected host build
+and condition-keyed worker executable digests together, then reloads boundary
+sources against those identities. Its gate-evidence response uses schema v7 to
+report `not_requested`, `no_boundary_acceptance`, or a verified match to both
+expected identities. A match still leaves every mutation, isolation,
+retention, learning, and authority claim fixed false. Historical v4-v6 schemas
+remain unchanged. The collection reports reviewed artifacts and eligibility
+posture only.

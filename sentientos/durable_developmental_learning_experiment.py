@@ -5886,9 +5886,25 @@ class DurableDevelopmentalLearningProtocolStore:
         return artifacts
 
     def retention_evidence_inventory(self, *,
-            protocol: Mapping[str, Any]) -> dict[str, Any]:
+            protocol: Mapping[str, Any],
+            expected_worker_digests: Mapping[str, str] | None = None,
+            expected_host_build: str | None = None) -> dict[str, Any]:
         """Report validated persisted gate artifacts without promoting eligibility."""
         self._require_protocol_persisted(protocol)
+        runtime_binding_requested = (expected_worker_digests is not None
+            and expected_host_build is not None)
+        if ((expected_worker_digests is None) != (expected_host_build is None)
+                or (expected_worker_digests is not None
+                    and (not isinstance(expected_worker_digests, Mapping)
+                        or set(expected_worker_digests) != set(_CONDITIONS)
+                        or any(not isinstance(value, str)
+                            or _HEX_DIGEST.fullmatch(value) is None
+                            for value in expected_worker_digests.values())))
+                or (expected_host_build is not None
+                    and (not isinstance(expected_host_build, str)
+                        or not 1 <= len(expected_host_build) <= 64))):
+            raise ValueError(
+                "durable_learning_boundary_runtime_binding_expectations_invalid")
         verification = verify_durable_learning_protocol(protocol)
 
         def artifact_ref(artifact: Mapping[str, Any] | None,
@@ -6075,14 +6091,23 @@ class DurableDevelopmentalLearningProtocolStore:
             competence_inventory = {
                 "status": "not_applicable_to_protocol_version"}
         boundary_acceptances = self.find_condition_boundary_acceptances(
-            protocol=protocol)
+            protocol=protocol,
+            expected_worker_digests=expected_worker_digests,
+            expected_host_build=expected_host_build)
+        boundary_runtime_binding_status = (
+            "verified_for_expected_host_and_workers"
+            if runtime_binding_requested and boundary_acceptances
+            else "no_boundary_acceptance" if runtime_binding_requested
+            else "not_requested")
         evidence["boundary_acceptances"] = {
             "status": ("present_and_source_verified" if boundary_acceptances
                 else "missing"),
+            "runtime_binding_status": boundary_runtime_binding_status,
             "artifacts": [{"status": "present_and_source_verified",
                 "artifact_id": artifact["artifact_id"],
                 "artifact_digest": artifact["artifact_digest"],
                 "disposition": artifact["disposition"],
+                "runtime_binding_verified": runtime_binding_requested,
                 "worker_mutation_eligible": False,
                 "process_isolation_verified": False,
                 "filesystem_isolation_verified": False,
@@ -6167,7 +6192,7 @@ class DurableDevelopmentalLearningProtocolStore:
                 "status": "not_applicable_to_protocol_version"}
         evidence["execution_progress"] = execution_progress
         return {"schema_version":
-                "sentientos.durable_learning_persisted_gate_evidence:v6",
+                "sentientos.durable_learning_persisted_gate_evidence:v7",
             "protocol_id": protocol["protocol_id"],
             "protocol_digest": protocol["protocol_digest"],
             "evidence_assessment": "validated_protocol_artifact_inventory",
