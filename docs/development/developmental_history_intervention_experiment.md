@@ -1156,3 +1156,28 @@ Independent preregistration timing is still false. The v17 plan is frozen and
 preflighted, but not launch-authorized. It remains unrun while GPU inference
 is paused. Neither the plan nor its CPU checks establish recall, learning,
 transfer, or durable improvement.
+
+### CPU-only v5 prompt construction preflight (2026-11-28)
+
+Added `scripts/preflight_owner_feedback_recall_prompt.py` to build the exact
+owner present/withheld/restored prompts from a retained feedback record. It
+checks the record-to-writeback-receipt and feedback-to-inference-receipt
+bindings, copies the cycle history into a temporary directory, and uses a
+no-inference invoker. It writes a mode-0600 report and leaves the source cycle
+untouched.
+
+The v16 cycle-1 feedback record and receipt were previewed using the v5
+protocol. The owner selected only record
+`devrec-6eae15bf8fcf3575ae96f0a2` in the present and restored conditions;
+both conditions produced the same prompt digest. The withheld condition
+selected no history records, contained no withheld record identifiers, and
+produced a distinct prompt digest. Model loading and invocation were false.
+The source record says the original withheld-history response was rejected
+for an unavailable citation and records `decision_qualified=false`; this
+preflight establishes prompt construction and isolation only, not recall,
+correctness, learning, or transfer.
+
+The private
+[preflight report](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-feedback-v17-v5-owner-recall-20261128/cycle0-feedback-preview-v1.json)
+(mode 0600) records preview digest
+`sha256:2299b15eadeac14f333d05aa4e5bdfb139900aa90dd5d4fdc1f978f6311eff99`.
