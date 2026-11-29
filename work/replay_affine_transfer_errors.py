@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -15,6 +16,7 @@ from sentientos.developmental_history_intervention_experiment import (
     CONDITION_ORDER, DevelopmentalExperimentStore,
 )
 from sentientos.local_model_authority import digest_payload
+from sentientos import resident_developmental_cognition as resident
 from sentientos.developmental_model_replacement_experiment import (
     rootless_integer_affine_transfer_task_pair,
 )
@@ -31,7 +33,7 @@ from work.summarize_rootless_history_campaign_calibration import _read_json, _ve
 
 
 def ranked_preview(state: dict, record: Callable[[str], dict], family: str,
-        identity: dict, writeback_id: str) -> dict:
+        identity: dict, writeback_id: str, *, compare_vector_check: bool = False) -> dict:
     """Exercise full checkpoint retrieval for a disjoint diagnostic task on the CPU."""
     seen = set()
     records = {}
@@ -70,13 +72,16 @@ def ranked_preview(state: dict, record: Callable[[str], dict], family: str,
         projection.task_family_outcome_corroboration, task_family_id=family, with_history=True)
     if corroboration:
         context["developmental_history_outcome_corroboration"] = corroboration
-    _, _, prompt, selected, _ = _bind_history_and_epistemic_context(context=context,
-        records=projection.records, projection=None, compact_history_for_input=True,
-        unsettled_task_family_outcome_groups=frozenset(projection.task_family_unsettled_outcome_groups),
-        unsettled_task_family_confidence_groups=frozenset(projection.task_family_unsettled_confidence_groups),
-        max_input_chars=28672)
+    def render():
+        return _bind_history_and_epistemic_context(context=context,
+            records=projection.records, projection=None, compact_history_for_input=True,
+            unsettled_task_family_outcome_groups=frozenset(projection.task_family_unsettled_outcome_groups),
+            unsettled_task_family_confidence_groups=frozenset(projection.task_family_unsettled_confidence_groups),
+            max_input_chars=28672)
+
+    _, _, prompt, selected, _ = render()
     rendered = json.loads(prompt)
-    return {"diagnostic_transfer_seed": seed, "probe_count": len(inputs),
+    preview = {"diagnostic_transfer_seed": seed, "probe_count": len(inputs),
         "distinct_checkpoint_score_inputs": len(seen),
         "checkpoint_score_input_overlap": len(seen.intersection(inputs)),
         "checkpoint_record_count": len(records),
@@ -90,9 +95,32 @@ def ranked_preview(state: dict, record: Callable[[str], dict], family: str,
                 "rejected_relation") == "output = 1 * input + 0"
             for packet in rendered["developmental_history"] if packet["record_id"] == writeback_id
             for item in packet.get("task_relevant_experience", ()))}
+    if compare_vector_check:
+        # Independently fit both arms so a budget-induced history change is detectable.
+        # This override lives only inside the single-process CPU replay.
+        with patch.object(resident, "REJECTED_AFFINE_GUESS_CHECK", ""):
+            _, _, control_prompt, control_selected, _ = render()
+        has_rejection = any(
+            isinstance((item.get("prior_incorrect_examples") or {}).get("rejected_affine_guess"), dict)
+            for packet in rendered["developmental_history"]
+            for item in packet.get("task_relevant_experience", ()))
+        expected_count = int(has_rejection)
+        if (rendered["instruction"].count(REJECTED_AFFINE_GUESS_CHECK) != expected_count
+                or prompt.count(REJECTED_AFFINE_GUESS_CHECK) != expected_count
+                or prompt.replace(REJECTED_AFFINE_GUESS_CHECK, "") != control_prompt
+                or selected != control_selected):
+            raise ValueError("vector check is not isolated across independently fitted prompts")
+        preview["vector_check_pair"] = {
+            "check_applicable": has_rejection, "control_prompt_chars": len(control_prompt),
+            "control_prompt_digest": digest_payload({"prompt": control_prompt}),
+            "instruction_chars_added": len(prompt) - len(control_prompt),
+            "all_other_prompt_bytes_identical": True,
+        }
+    return preview
 
 
-def analyze(audit_path: Path, root: Path, output: Path, *, rank_history: bool = False) -> dict:
+def analyze(audit_path: Path, root: Path, output: Path, *, rank_history: bool = False,
+        compare_vector_check: bool = False) -> dict:
     _require_output_outside(output, [root])
     audit = _read_json(audit_path)
     if audit["audit_digest"] != digest_payload({k: v for k, v in audit.items()
@@ -214,11 +242,12 @@ def analyze(audit_path: Path, root: Path, output: Path, *, rank_history: bool = 
         "correct_source_example_count": len(points), "conditions": conditions,
         "post_run_single_record_previews": previews, "inference_performed": False,
         "learning_established": False}
-    if rank_history:
-        report["schema_version"] = "sentientos.affine_transfer_replay:v2"
+    if rank_history or compare_vector_check:
+        report["schema_version"] = ("sentientos.affine_transfer_replay:v3" if compare_vector_check
+            else "sentientos.affine_transfer_replay:v2")
         report["post_run_ranked_history_preview"] = ranked_preview(
             read("resident-cognition/state/composition_state.json"), record, family, identity,
-            writeback["record_id"])
+            writeback["record_id"], compare_vector_check=compare_vector_check)
     return report
 
 
@@ -230,8 +259,11 @@ def main() -> None:
     parser.add_argument("--verify-existing", action="store_true")
     parser.add_argument("--rank-history", action="store_true",
         help="Also retrieve from the complete post-run checkpoint on disjoint inputs")
+    parser.add_argument("--compare-vector-check", action="store_true",
+        help="Independently fit ranked prompts with and without the vector check on CPU")
     args = parser.parse_args()
-    report = analyze(args.audit, args.cycle_root, args.output, rank_history=args.rank_history)
+    report = analyze(args.audit, args.cycle_root, args.output, rank_history=args.rank_history,
+        compare_vector_check=args.compare_vector_check)
     print(_persist_or_verify(report, args.output, verify_existing=args.verify_existing))
 
 

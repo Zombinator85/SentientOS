@@ -7689,3 +7689,14 @@ records. Whether Hermes changes its answers in response remains unmeasured.
 Both [successful checkpoint replay](../../artifacts/experiments/rootless-history-campaign-v19-20261129/affine_transfer_replay_v2.json)
 and [failed checkpoint replay](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/affine_transfer_replay_v2.json)
 reproduced with `--rank-history --verify-existing`.
+
+The `--compare-vector-check` replay fits the same ranked history and task
+twice under the same input budget. The control omits the vector-check text
+before fitting. The replay verifies that removing just that text from the
+finished treatment prompt reproduces the entire control prompt byte for byte.
+On the [failed checkpoint](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/affine_transfer_replay_v3.json)
+both arms delivered the same three records. The check added 328 characters
+to the 24,537-character control. On the [successful checkpoint](../../artifacts/experiments/rootless-history-campaign-v19-20261129/affine_transfer_replay_v3.json)
+both 27,037-character prompts were identical. Both reports reproduced on CPU.
+The comparison measures prompt construction. A behavioral comparison still
+requires fresh governed inference and scored answers.
