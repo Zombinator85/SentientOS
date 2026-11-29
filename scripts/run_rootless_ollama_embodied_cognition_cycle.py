@@ -4248,13 +4248,17 @@ class _ResourceGuardedInvoker:
     def __init__(self, delegate: Any, coordinator: HostResourceRuntimeCoordinator,
             model_weight_bytes: int,
             evidence_records: list[dict[str, Any]] | None = None,
-            model_name: str | None = None, gpu_layers: int = GPU_LAYERS) -> None:
+            model_name: str | None = None, gpu_layers: int = GPU_LAYERS,
+            expected_source_provenance: Mapping[str, Any] | None = None) -> None:
         self._delegate = delegate
         self._coordinator = coordinator
         self._model_weight_bytes = model_weight_bytes
         self._evidence_records = evidence_records if evidence_records is not None else []
         self._model_name = model_name
         self._gpu_layers = gpu_layers
+        self._expected_source_provenance = (
+            dict(expected_source_provenance)
+            if isinstance(expected_source_provenance, Mapping) else None)
         self._sequence = 0
 
     def __getattr__(self, name: str) -> Any:
@@ -4275,6 +4279,26 @@ class _ResourceGuardedInvoker:
             resource_record["preinference_gpu_samples"] = list(preflight_samples)
             self._evidence_records.append(dict(resource_record))
             raise RootlessExperimentalError(reason)
+
+        if self._expected_source_provenance is not None:
+            try:
+                observed_source_provenance = _source_provenance()
+            except Exception:
+                resource_record["source_provenance_preinference"] = {
+                    "status": "unavailable", "matches_run_start": False}
+                blocked("source_provenance_preinference_unavailable")
+            matches_run_start = (
+                observed_source_provenance == self._expected_source_provenance)
+            resource_record["source_provenance_preinference"] = {
+                "status": observed_source_provenance.get(
+                    "observation_status"),
+                "worktree_content_status": observed_source_provenance.get(
+                    "worktree_content_status"),
+                "worktree_content_digest": observed_source_provenance.get(
+                    "worktree_content_digest"),
+                "matches_run_start": matches_run_start}
+            if not matches_run_start:
+                blocked("source_provenance_changed_before_inference")
 
         fresh_resource: dict[str, Any] | None = None
         gpu_snapshot: Mapping[str, Any] | None = None
@@ -6744,7 +6768,8 @@ def run() -> dict[str, Any]:
     session.invoker = cast(Any, _ResourceGuardedInvoker(
         session.invoker, resource_coordinator, model_weight_bytes,
         inference_resource_evidence, model_name=MODEL_NAME,
-        gpu_layers=GPU_LAYERS))
+        gpu_layers=GPU_LAYERS,
+        expected_source_provenance=source_provenance_at_start))
     # Bind the actual execution to the fixed external protocol before its first
     # inference. The session owner computes and verifies its run-specific digest.
     if PREREGISTRATION_DIGEST != "0" * 64:
