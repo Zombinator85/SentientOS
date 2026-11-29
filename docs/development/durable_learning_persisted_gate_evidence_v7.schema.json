@@ -350,13 +350,41 @@
     },
     "boundaryAcceptanceCollection": {
       "type": "object", "additionalProperties": false,
-      "required": ["status", "artifacts", "runtime_binding_status"],
+      "required": ["status", "artifacts", "runtime_binding_status", "runtime_binding_expectations"],
       "properties": {
         "status": { "$ref": "#/$defs/inventoryStatus" },
         "artifacts": { "type": "array", "items": { "$ref": "#/$defs/boundaryAcceptanceStatus" } },
-        "runtime_binding_status": { "enum": ["not_requested", "no_boundary_acceptance", "verified_for_expected_host_and_workers"] }
+        "runtime_binding_status": { "enum": ["not_requested", "no_boundary_acceptance", "verified_for_expected_host_and_workers"] },
+        "runtime_binding_expectations": {
+          "type": "object", "additionalProperties": false,
+          "required": ["host_build", "worker_executable_digests", "expectation_digest"],
+          "properties": {
+            "host_build": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 64 }, { "type": "null" }] },
+            "worker_executable_digests": {
+              "oneOf": [
+                { "type": "object", "additionalProperties": false, "required": ["relevant_experience_available", "relevant_experience_withheld"], "properties": {
+                  "relevant_experience_available": { "$ref": "#/$defs/sha256" }, "relevant_experience_withheld": { "$ref": "#/$defs/sha256" }
+                } },
+                { "type": "null" }
+              ]
+            },
+            "expectation_digest": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] }
+          }
+        }
       },
       "allOf": [
+        {
+          "if": { "properties": { "runtime_binding_status": { "const": "not_requested" } } },
+          "then": { "properties": { "runtime_binding_expectations": { "properties": { "host_build": { "type": "null" }, "worker_executable_digests": { "type": "null" }, "expectation_digest": { "type": "null" } } } } }
+        },
+        {
+          "if": { "properties": { "runtime_binding_expectations": { "properties": { "host_build": { "type": "null" } } } } },
+          "then": { "properties": { "runtime_binding_expectations": { "properties": { "worker_executable_digests": { "type": "null" }, "expectation_digest": { "type": "null" } } } } }
+        },
+        {
+          "if": { "properties": { "runtime_binding_expectations": { "properties": { "host_build": { "type": "string" } } } } },
+          "then": { "properties": { "runtime_binding_expectations": { "properties": { "worker_executable_digests": { "type": "object" }, "expectation_digest": { "$ref": "#/$defs/sha256" } } } } }
+        },
         {
           "if": { "properties": { "runtime_binding_status": { "const": "not_requested" } } },
           "then": { "properties": { "artifacts": { "items": { "properties": { "runtime_binding_verified": { "const": false } } } } } }

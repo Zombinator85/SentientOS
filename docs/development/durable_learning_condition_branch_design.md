@@ -1726,7 +1726,9 @@ The read-only `retention_evidence_inventory(...)` accepts expected host build
 and condition-keyed worker executable digests together, then reloads boundary
 sources against those identities. Its gate-evidence response uses schema v7 to
 report `not_requested`, `no_boundary_acceptance`, or a verified match to both
-expected identities. A match still leaves every mutation, isolation,
-retention, learning, and authority claim fixed false. Historical v4-v6 schemas
+expected identities. The report also carries those expected values and a
+canonical digest commitment, so the checked host build and condition-keyed
+worker digests are auditable alongside the result. A match still leaves every
+mutation, isolation, retention, learning, and authority claim fixed false. Historical v4-v6 schemas
 remain unchanged. The collection reports reviewed artifacts and eligibility
 posture only.

@@ -6094,6 +6094,15 @@ class DurableDevelopmentalLearningProtocolStore:
             protocol=protocol,
             expected_worker_digests=expected_worker_digests,
             expected_host_build=expected_host_build)
+        runtime_binding_expectations = {
+            "host_build": expected_host_build,
+            "worker_executable_digests": (
+                dict(expected_worker_digests)
+                if expected_worker_digests is not None else None),
+            "expectation_digest": (digest_payload({
+                "host_build": expected_host_build,
+                "worker_executable_digests": dict(expected_worker_digests)})
+                if runtime_binding_requested else None)}
         boundary_runtime_binding_status = (
             "verified_for_expected_host_and_workers"
             if runtime_binding_requested and boundary_acceptances
@@ -6103,6 +6112,7 @@ class DurableDevelopmentalLearningProtocolStore:
             "status": ("present_and_source_verified" if boundary_acceptances
                 else "missing"),
             "runtime_binding_status": boundary_runtime_binding_status,
+            "runtime_binding_expectations": runtime_binding_expectations,
             "artifacts": [{"status": "present_and_source_verified",
                 "artifact_id": artifact["artifact_id"],
                 "artifact_digest": artifact["artifact_digest"],
