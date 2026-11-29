@@ -7439,6 +7439,21 @@ def run() -> dict[str, Any]:
                 if isinstance(RUN_FAILURE_DIAGNOSTIC, Mapping) else {})
             decision_disposition = bounded_decision.get("disposition")
             decision_status = bounded_decision.get("status")
+            rejection_diagnostic = bounded_decision.get(
+                "rejection_diagnostic")
+            rejection_diagnostic_verified = (
+                isinstance(rejection_diagnostic, Mapping)
+                and rejection_diagnostic.get("schema_version")
+                    == "sentientos.companion_rejection_diagnostic:v1"
+                and isinstance(rejection_diagnostic.get(
+                    "validation_error_code"), str)
+                and re.fullmatch(r"[a-z0-9_]{1,120}",
+                    rejection_diagnostic["validation_error_code"]) is not None
+                and isinstance(rejection_diagnostic.get("output_digest"), str)
+                and re.fullmatch(r"[0-9a-f]{64}",
+                    rejection_diagnostic["output_digest"]) is not None
+                and rejection_diagnostic.get("raw_model_output_included") is False
+                and rejection_diagnostic.get("authority") is False)
             if (decision_status == "admitted_completed"
                     and bounded_decision.get("response_lineage_verified") is True
                     and decision_disposition in {"ask", "abstain"}):
@@ -7449,14 +7464,11 @@ def run() -> dict[str, Any]:
             elif decision_status == "admitted_completed":
                 decision_classification = "owner_admitted_decision_unusable"
             elif (decision_status == "owner_rejected_completed_inference"
-                    and isinstance(bounded_decision.get(
-                        "rejection_diagnostic"), Mapping)):
+                    and rejection_diagnostic_verified):
                 decision_classification = (
                     "owner_rejected_completed_inference_no_action")
             else:
                 decision_classification = "decision_not_verified_no_action"
-            rejection_diagnostic = bounded_decision.get(
-                "rejection_diagnostic")
             PRE_ACTION_DECISION_EVIDENCE = {
                 "schema_version": "sentientos.pre_action_decision_evidence:v5",
                 "classification": decision_classification,
@@ -7491,18 +7503,7 @@ def run() -> dict[str, Any]:
                 and decision_disposition in {"ask", "abstain"})
             can_continue_rejected_no_action = (
                 decision_status == "owner_rejected_completed_inference"
-                and isinstance(rejection_diagnostic, Mapping)
-                and rejection_diagnostic.get("schema_version")
-                    == "sentientos.companion_rejection_diagnostic:v1"
-                and isinstance(rejection_diagnostic.get(
-                    "validation_error_code"), str)
-                and re.fullmatch(r"[a-z0-9_]{1,120}",
-                    rejection_diagnostic["validation_error_code"]) is not None
-                and isinstance(rejection_diagnostic.get("output_digest"), str)
-                and re.fullmatch(r"[0-9a-f]{64}",
-                    rejection_diagnostic["output_digest"]) is not None
-                and rejection_diagnostic.get("raw_model_output_included") is False
-                and rejection_diagnostic.get("authority") is False)
+                and rejection_diagnostic_verified)
             can_continue_without_action = (
                 can_continue_admitted_no_action or can_continue_rejected_no_action)
             if can_continue_without_action:
