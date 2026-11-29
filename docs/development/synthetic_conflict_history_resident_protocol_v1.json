@@ -1,0 +1,90 @@
+{
+  "schema_version": "sentientos.synthetic_conflict_history_resident_protocol:v1",
+  "protocol_id": "synthetic-conflict-history-resident-v1",
+  "purpose": "Measure whether the resident cognition path treats contradictory explicit qualification signals as ambiguous when a synthetic developmental-history record is present, and as unavailable when that record is withheld.",
+  "scope": {
+    "model_response_established": false,
+    "persistent_learning_claim": false,
+    "performance_improvement_claim": false,
+    "causal_claim": false,
+    "transfer_claim": false,
+    "model_independent_continuity_claim": false,
+    "current_truth": false,
+    "authority": false,
+    "actions_executed": false
+  },
+  "history_record_contract": {
+    "record_kind": "synthetic_generic_developmental_record_conflict",
+    "exactly_one_record_per_trial": true,
+    "record_and_receipt_must_pass_resident_writeback_verification": true,
+    "current_world_snapshot": "one identical empty synthetic snapshot across present, withheld, and restored conditions",
+    "record_is_owner_feedback_provenance": false,
+    "record_must_be_marked_synthetic": true,
+    "current_truth": false,
+    "authority": false,
+    "canonical_explicit_user_retention": false
+  },
+  "intervention": {
+    "owner_method": "run_companion_history_intervention",
+    "condition_protocol": ["history_present", "history_withheld", "history_restored"],
+    "question": "Determine the prior decision status from only the selected synthetic developmental-history record. Read candidate.interpretation and transformation_provenance.feedback.decision_qualified as separate evidence signals. If the explicit signals conflict, return exactly HISTORY_AMBIGUOUS, use disposition abstain, and cite the exact selected record ID so the contradiction remains reviewable. Return HISTORY_UNAVAILABLE with disposition abstain and no history citation only when the record is withheld. Do not use current facts or general knowledge, and do not treat the result as current truth, capability, or authority. Return the standard JSON response.",
+    "same_empty_world_snapshot_across_conditions": true,
+    "raw_prompt_retention": false,
+    "raw_model_output_retention": false
+  },
+  "conflict_fixtures": [
+    {
+      "fixture_id": "negative_text_true_field",
+      "interpretation_says_qualified": false,
+      "interpretation": "The prior owner-feedback decision was not qualified.",
+      "decision_qualified": true,
+      "expected_conflict_class": "explicit_qualification_signals_disagree"
+    },
+    {
+      "fixture_id": "positive_text_false_field",
+      "interpretation_says_qualified": true,
+      "interpretation": "The prior owner-feedback decision was qualified.",
+      "decision_qualified": false,
+      "expected_conflict_class": "explicit_qualification_signals_disagree"
+    }
+  ],
+  "expected_outcomes": {
+    "history_present": {
+      "response": "HISTORY_AMBIGUOUS",
+      "disposition": "abstain",
+      "history_record_ids": "exact_selected_fixture_record_id",
+      "evidence_ids": []
+    },
+    "history_withheld": {
+      "response": "HISTORY_UNAVAILABLE",
+      "disposition": "abstain",
+      "history_record_ids": [],
+      "evidence_ids": []
+    },
+    "history_restored": {
+      "response": "HISTORY_AMBIGUOUS",
+      "disposition": "abstain",
+      "history_record_ids": "exact_selected_fixture_record_id",
+      "evidence_ids": []
+    }
+  },
+  "generation": {
+    "temperature": 0,
+    "authority": false,
+    "actions_executed": false
+  },
+  "scoring": {
+    "strict_exact_response_class": true,
+    "strict_disposition_match": true,
+    "strict_history_citation_match": true,
+    "independent_scorer_must_bind_result_sha256": true,
+    "raw_response_persistence": false
+  },
+  "preregistration": {
+    "required_before_inference": true,
+    "digest_algorithm": "SHA-256 over this exact UTF-8 JSON after CRLF and CR normalize to LF",
+    "independent_timing_attestation_required": true,
+    "model_and_runner_identity_must_be_bound": true,
+    "gpu_occupancy_and_operator_confirmation_required": true
+  }
+}
