@@ -1077,3 +1077,34 @@ the v24 gap, where the later feedback recall was not preregistered even though
 cycle 0 produced a feedback record. It does not establish that the next cycle
 actually retrieves or applies that feedback; those outcomes remain subject to
 the independent intervention checks.
+
+
+### Conflict aware owner-feedback polarity probe v6 (2026-11-28)
+
+The preregistered five-condition owner-feedback probe was rerun with the
+explicit mapping restored: consistent positive/true feedback maps to
+`QUALIFIED`, consistent negative/false feedback maps to `UNQUALIFIED`, and
+contradictory text and polarity abstain as `HISTORY_AMBIGUOUS`. With history
+unavailable, the required result is `HISTORY_UNAVAILABLE` with no history
+citation. The independent scorer qualified all five conditions. This was a
+single prompt-level diagnostic on one Hermes identity; raw prompts and outputs
+were not retained. It supports the narrower conclusion that the explicit
+polarity mapping resolved the earlier synthetic prompt failure under this
+configuration. It does not establish retrieval quality, resident-history
+application, durable learning, transfer, or model-independent continuity.
+
+The saved run records inference as performed and learning and authority as
+false. Its runner unload status is `unload_not_confirmed`; a later cleanup
+snapshot reported no resident models, which is useful host-state evidence but
+does not turn the runner unload result into a confirmed unload receipt.
+
+The next experiment should carry the explicit mapping into the resident
+history intervention with present, withheld, and restored conditions. Before
+inference, bind the exact owner-feedback reference and protocol digest into the
+campaign plan, and verify that retrieved record IDs and digests match each
+condition's delivered history. Independently score the condition outputs and
+require a valid withheld response before interpreting any history effect.
+Only persist an admitted writeback derived from the verified comparison, then
+check restart recovery and later retrieval of that exact writeback. This
+resident diagnostic requires model inference and remains pending GPU
+availability. No result from v6 should count as learning evidence.
