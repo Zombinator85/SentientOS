@@ -1729,6 +1729,8 @@ report `not_requested`, `no_boundary_acceptance`, or a verified match to both
 expected identities. The report also carries those expected values and a
 canonical digest commitment, so the checked host build and condition-keyed
 worker digests are auditable alongside the result. A match still leaves every
-mutation, isolation, retention, learning, and authority claim fixed false. Historical v4-v6 schemas
-remain unchanged. The collection reports reviewed artifacts and eligibility
-posture only.
+mutation, isolation, retention, learning, and authority claim fixed false.
+Historical v4-v6 schemas remain unchanged. The collection reports reviewed
+artifacts and eligibility posture only. Production callers can use
+`retention_evidence_inventory_by_id(...)` on their configured store; it reloads
+and verifies the persisted protocol before collecting evidence.

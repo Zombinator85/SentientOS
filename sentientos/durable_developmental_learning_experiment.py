@@ -6212,6 +6212,15 @@ class DurableDevelopmentalLearningProtocolStore:
             "promotion_performed": False,
             "authority": False}
 
+    def retention_evidence_inventory_by_id(self, *, protocol_id: str,
+            expected_worker_digests: Mapping[str, str] | None = None,
+            expected_host_build: str | None = None) -> dict[str, Any]:
+        """Build a read-only inventory after reloading the persisted protocol."""
+        protocol = self.load(protocol_id)
+        return self.retention_evidence_inventory(protocol=protocol,
+            expected_worker_digests=expected_worker_digests,
+            expected_host_build=expected_host_build)
+
     def load(self, protocol_id: str) -> dict[str, Any]:
         if (not isinstance(protocol_id, str)
                 or re.fullmatch(re.escape(PROTOCOL_ID_PREFIX) +
