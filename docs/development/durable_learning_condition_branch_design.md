@@ -41,7 +41,13 @@ family uses `affine_integer_prediction`; v13 records that the mechanism sets
 are not disjoint and that different-task-mechanism preregistration is false.
 It therefore does not test transfer to a different task mechanism or claim
 population generalization or learning. The protocol verifier keeps that
-missing semantic transfer requirement visible.
+missing semantic transfer requirement visible and now recomputes the reported
+mechanism IDs from restored task schemas before returning its audit summary.
+This binds the reported separation status to the concrete registered task
+definitions rather than merely echoing the policy fields. Adding a genuinely
+different mechanism still requires its own task schema, private oracle,
+scorer, restored-plan path, answer-exclusion handling, and independent
+verification before v14 can preregister that contrast.
 The assessment persistence check and delayed-attempt journal now share a
 custody-root lock on Windows and POSIX. This serializes the check-and-publish
 boundary across runner processes, preventing a delayed invocation attempt from

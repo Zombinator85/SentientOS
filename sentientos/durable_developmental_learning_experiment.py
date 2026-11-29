@@ -2108,6 +2108,31 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
             "delayed_probe_order_by_task"))
     if not counterbalanced:
         raise ValueError("durable_learning_condition_order_not_counterbalanced")
+    # Report mechanism separation from the restored task schemas themselves.
+    # Do not make the verification summary depend on a copied policy claim:
+    # the protocol builder has already rebuilt and compared the full artifact,
+    # and this second derivation makes the evidence boundary explicit to
+    # downstream auditors.
+    acquisition_mechanisms: list[str] | None = None
+    delayed_mechanisms: list[str] | None = None
+    task_mechanism_sets_disjoint: bool | None = None
+    if schema_version == _PROTOCOL_SCHEMA_V13:
+        acquisition_mechanisms = sorted({_task_mechanism_id(row["task"])
+            for row in protocol["acquisition_tasks"]})
+        delayed_mechanisms = sorted({_task_mechanism_id(row["task"])
+            for row in protocol["delayed_probe_tasks"]})
+        task_mechanism_sets_disjoint = not bool(
+            set(acquisition_mechanisms).intersection(delayed_mechanisms))
+        mechanism_policy = condition_contract[
+            "registered_task_family_disjointness_policy"]
+        if (acquisition_mechanisms != mechanism_policy[
+                    "acquisition_task_mechanism_ids"]
+                or delayed_mechanisms != mechanism_policy[
+                    "delayed_probe_task_mechanism_ids"]
+                or task_mechanism_sets_disjoint != mechanism_policy[
+                    "task_mechanism_sets_disjoint"]):
+            raise ValueError(
+                "durable_learning_task_mechanism_inventory_mismatch")
     condition_order_assignment = protocol["condition_contract"].get(
         "condition_order_assignment",
         "nonce_seeded_alternation:v1")
@@ -2178,6 +2203,8 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
             schema_version in _V12_PLUS_PROTOCOL_SCHEMAS,
         "registered_task_family_disjointness_preregistered":
             schema_version == _PROTOCOL_SCHEMA_V13,
+        "task_mechanism_inventory_recomputed_from_task_schemas":
+            schema_version == _PROTOCOL_SCHEMA_V13,
         "registered_acquisition_task_family_ids": (
             list(protocol["condition_contract"][
                 "registered_task_family_disjointness_policy"][
@@ -2189,22 +2216,13 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
                 "delayed_probe_task_family_ids"])
             if schema_version == _PROTOCOL_SCHEMA_V13 else None),
         "acquisition_task_mechanism_ids": (
-            list(protocol["condition_contract"][
-                "registered_task_family_disjointness_policy"][
-                    "acquisition_task_mechanism_ids"])
-            if schema_version == _PROTOCOL_SCHEMA_V13 else None),
+            acquisition_mechanisms),
         "delayed_probe_task_mechanism_ids": (
-            list(protocol["condition_contract"][
-                "registered_task_family_disjointness_policy"][
-                    "delayed_probe_task_mechanism_ids"])
-            if schema_version == _PROTOCOL_SCHEMA_V13 else None),
+            delayed_mechanisms),
         "registered_task_family_ids_disjoint": (
             True if schema_version == _PROTOCOL_SCHEMA_V13 else None),
         "task_mechanism_sets_disjoint": (
-            protocol["condition_contract"][
-                "registered_task_family_disjointness_policy"][
-                    "task_mechanism_sets_disjoint"]
-            if schema_version == _PROTOCOL_SCHEMA_V13 else None),
+            task_mechanism_sets_disjoint),
         "different_task_mechanism_preregistered": False,
         "population_generalization_claimed": False,
         "condition_order_counterbalanced": True,
