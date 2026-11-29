@@ -1531,15 +1531,13 @@ def _task_rows(tasks: Sequence[Any], *, phase: str) -> list[dict[str, Any]]:
 
 def _task_mechanism_id(task: Mapping[str, Any]) -> str:
     """Name the scoring mechanism independently from its task-family ID."""
-    schema = task.get("schema_version")
-    if schema in {"sentientos.affine_prediction_task:v1",
-            "sentientos.affine_prediction_task_suite:v2",
-            "sentientos.affine_prediction_task_family_suite:v3",
-            "sentientos.affine_prediction_task_family_suite:v4",
-            "sentientos.affine_prediction_task_family_suite:v5",
-            "sentientos.affine_prediction_task_family_suite:v6"}:
-        return "affine_integer_prediction"
-    raise ValueError("durable_learning_task_mechanism_unsupported")
+    from .developmental_model_replacement_experiment import (
+        OBJECTIVE_TASK_MECHANISM_BY_SCHEMA)
+    mechanism = OBJECTIVE_TASK_MECHANISM_BY_SCHEMA.get(
+        task.get("schema_version"))
+    if not isinstance(mechanism, str):
+        raise ValueError("durable_learning_task_mechanism_unsupported")
+    return mechanism
 
 
 def _durable_learning_strategy_probe_prompt_body(*, task_descriptor: Mapping[str, Any],
