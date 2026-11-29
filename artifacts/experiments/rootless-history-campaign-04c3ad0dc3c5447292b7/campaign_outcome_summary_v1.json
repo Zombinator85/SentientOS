@@ -5,6 +5,13 @@
   "campaign_id": "rootless-history-campaign-04c3ad0dc3c5447292b7",
   "causal_claim_made": false,
   "cognition_recovery_state_chain_verified": true,
+  "cycle0_to_cycle1_history_carryover": {
+    "authority": false,
+    "cycle0_acquisition_record_id": "devrec-6139558a66f233a42219088e",
+    "cycle1_prior_history_boundary_digest": "272fec1e826f0caf86b029ed08e7173b60a7af85c300e7b78cf3be2b7ec2613d",
+    "selected_by_cycle1_owner": true,
+    "selected_by_cycle1_prompt_binder": true
+  },
   "cycle_results": [
     {
       "acquisition": {
