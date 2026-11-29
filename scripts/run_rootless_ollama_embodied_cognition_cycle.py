@@ -7425,7 +7425,12 @@ def run() -> dict[str, Any]:
             rejection_diagnostic = cognitive_decision.get(
                 "rejection_diagnostic")
             if isinstance(rejection_diagnostic, Mapping):
-                RUN_FAILURE_DIAGNOSTIC = dict(rejection_diagnostic)
+                RUN_FAILURE_DIAGNOSTIC = {
+                    "status": cognitive_decision.get("status"),
+                    "owner_rejection_code": cognitive_decision.get(
+                        "failure_code"),
+                    "rejection_diagnostic": dict(rejection_diagnostic),
+                }
             else:
                 RUN_FAILURE_DIAGNOSTIC = (
                     _bounded_pre_action_decision_diagnostic(
@@ -7443,13 +7448,28 @@ def run() -> dict[str, Any]:
                     "owner_admitted_abstain_no_action")
             elif decision_status == "admitted_completed":
                 decision_classification = "owner_admitted_decision_unusable"
+            elif (decision_status == "owner_rejected_completed_inference"
+                    and isinstance(bounded_decision.get(
+                        "rejection_diagnostic"), Mapping)):
+                decision_classification = (
+                    "owner_rejected_completed_inference_no_action")
             else:
                 decision_classification = "decision_not_verified_no_action"
+            rejection_diagnostic = bounded_decision.get(
+                "rejection_diagnostic")
             PRE_ACTION_DECISION_EVIDENCE = {
                 "schema_version": "sentientos.pre_action_decision_evidence:v5",
                 "classification": decision_classification,
                 "interaction_status": decision_status,
                 "disposition": decision_disposition,
+                "owner_rejection_code": (
+                    bounded_decision.get("owner_rejection_code")),
+                "owner_validation_error_code": (
+                    rejection_diagnostic.get("validation_error_code")
+                    if isinstance(rejection_diagnostic, Mapping) else None),
+                "rejected_output_digest": (
+                    rejection_diagnostic.get("output_digest")
+                    if isinstance(rejection_diagnostic, Mapping) else None),
                 "response_digest": bounded_decision.get("response_digest"),
                 "response_lineage_verified": (
                     bounded_decision.get("response_lineage_verified") is True),
@@ -7465,10 +7485,26 @@ def run() -> dict[str, Any]:
                 "action_executed": False,
                 "synthetic_action_simulated": False,
             }
-            can_continue_without_action = (
+            can_continue_admitted_no_action = (
                 decision_status == "admitted_completed"
                 and bounded_decision.get("response_lineage_verified") is True
                 and decision_disposition in {"ask", "abstain"})
+            can_continue_rejected_no_action = (
+                decision_status == "owner_rejected_completed_inference"
+                and isinstance(rejection_diagnostic, Mapping)
+                and rejection_diagnostic.get("schema_version")
+                    == "sentientos.companion_rejection_diagnostic:v1"
+                and isinstance(rejection_diagnostic.get(
+                    "validation_error_code"), str)
+                and re.fullmatch(r"[a-z0-9_]{1,120}",
+                    rejection_diagnostic["validation_error_code"]) is not None
+                and isinstance(rejection_diagnostic.get("output_digest"), str)
+                and re.fullmatch(r"[0-9a-f]{64}",
+                    rejection_diagnostic["output_digest"]) is not None
+                and rejection_diagnostic.get("raw_model_output_included") is False
+                and rejection_diagnostic.get("authority") is False)
+            can_continue_without_action = (
+                can_continue_admitted_no_action or can_continue_rejected_no_action)
             if can_continue_without_action:
                 continue_after_no_action = True
                 RUN_FAILURE_DIAGNOSTIC = None
@@ -7497,9 +7533,19 @@ def run() -> dict[str, Any]:
             prediction_consistent = None
             evidence = {
                 "schema_version": "sentientos.no_action_cognition_continuation_evidence:v1",
-                "classification": "owner_ask_or_abstention_no_action",
+                "classification": (
+                    "owner_rejected_inference_no_action"
+                    if PRE_ACTION_DECISION_EVIDENCE.get("classification")
+                        == "owner_rejected_completed_inference_no_action"
+                    else "owner_ask_or_abstention_no_action"),
                 "pre_action_decision_classification": (
                     PRE_ACTION_DECISION_EVIDENCE.get("classification")),
+                "decision_validated": (
+                    PRE_ACTION_DECISION_EVIDENCE.get(
+                        "response_lineage_verified") is True),
+                "rejection_diagnostic_verified": (
+                    PRE_ACTION_DECISION_EVIDENCE.get("classification")
+                        == "owner_rejected_completed_inference_no_action"),
                 "clarification_outcome": (
                     PRE_ACTION_DECISION_EVIDENCE.get(
                         "clarification_attempt", {}).get("followup_outcome")
