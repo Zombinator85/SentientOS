@@ -1806,8 +1806,8 @@ def _build_durable_learning_protocol_artifact(*, acquisition_tasks: Sequence[Any
             for row in acquisition})
         delayed_families = sorted({row["descriptor"]["task_family_id"]
             for row in probes})
-        condition_contract["cross_family_transfer_policy"] = {
-            "schema_version": "sentientos.durable_learning_cross_family_transfer_policy:v1",
+        condition_contract["registered_task_family_disjointness_policy"] = {
+            "schema_version": "sentientos.durable_learning_registered_task_family_disjointness_policy:v1",
             "acquisition_task_family_ids": acquisition_families,
             "delayed_probe_task_family_ids": delayed_families,
             "task_family_sets_disjoint": True,
@@ -2117,6 +2117,9 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
     if schema_version != _PROTOCOL_SCHEMA_V13:
         retention_protocol_prerequisites.append(
             "cross_family_delayed_task_family_preregistered")
+    else:
+        retention_protocol_prerequisites.append(
+            "different_task_mechanism_not_preregistered")
     retention_runtime_prerequisites = [
         "withheld_acquisition_competence_gate_evaluated_before_delayed_probes",
         "post_acquisition_developmental_writeback_orchestration",
@@ -2151,17 +2154,19 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
             if schema_version in _V12_PLUS_PROTOCOL_SCHEMAS else None),
         "historical_probe_inputs_disjoint_from_tasks":
             schema_version in _V12_PLUS_PROTOCOL_SCHEMAS,
-        "cross_family_transfer_preregistered":
+        "registered_task_family_disjointness_preregistered":
             schema_version == _PROTOCOL_SCHEMA_V13,
-        "acquisition_task_family_ids": (
-            list(protocol["condition_contract"]["cross_family_transfer_policy"][
+        "registered_acquisition_task_family_ids": (
+            list(protocol["condition_contract"][
+                "registered_task_family_disjointness_policy"][
                 "acquisition_task_family_ids"])
             if schema_version == _PROTOCOL_SCHEMA_V13 else None),
-        "delayed_probe_task_family_ids": (
-            list(protocol["condition_contract"]["cross_family_transfer_policy"][
+        "registered_delayed_probe_task_family_ids": (
+            list(protocol["condition_contract"][
+                "registered_task_family_disjointness_policy"][
                 "delayed_probe_task_family_ids"])
             if schema_version == _PROTOCOL_SCHEMA_V13 else None),
-        "task_family_sets_disjoint": (
+        "registered_task_family_ids_disjoint": (
             True if schema_version == _PROTOCOL_SCHEMA_V13 else None),
         "population_generalization_claimed": False,
         "condition_order_counterbalanced": True,

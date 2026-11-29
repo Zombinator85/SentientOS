@@ -1292,9 +1292,11 @@ both that set and the inventory digest with the protocol. The verifier rejects
 acquisition or delayed probes that reuse any frozen historical input. V11
 remains explicitly selectable with its original digest contract. V13 also
 requires delayed probes to use declared task-family IDs disjoint from all
-acquisition families and freezes those sets in the protocol digest. This is a
-cross-family transfer design constraint; it does not establish generalization,
-a history effect, or durable learning.
+acquisition families and freezes those sets in the protocol digest. All current
+registered families still use the same affine task mechanism, so this separates
+registered families and ranges without establishing transfer to a different
+task mechanism, generalization, a history effect, or durable learning. Protocol
+verification reports that semantic-transfer preregistration is still missing.
 This is distinct from the rootless Hermes cognition cycles, which have their
 own persisted, objectively scored observations. Earlier cycles showed
 acquisition without transfer and unstable restoration. A new source-bound
