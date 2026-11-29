@@ -7637,3 +7637,36 @@ ineligible. Synthetic v2 receipts remain rejected as same-process fixtures. No s
 schema yet carries independently verifiable observer-key custody evidence, so this is a deliberate
 fail-closed state pending that design. Existing campaign artifacts are historical and unchanged; a
 future campaign must pin the updated source and pass fresh preflight.
+
+### The identity rule in the failed v19 transfer
+
+The saved scores identify a systematic error. With history present or restored,
+every prediction in the replication equaled its probe input. Every one of those
+12 predictions was wrong. The only answered probe with history withheld also
+equaled its input and was wrong. In the earlier successful transfer, all 12
+answers in each history condition agreed with the rule fitted to the three
+evaluator-correct acquisition examples. The single withheld answer agreed too.
+These are two task draws. The outputs identify the pattern but leave its cause open.
+
+In both draws, the inference receipts link the serialized acquisition record
+and its candidate rule to the present and restored prompts. The withheld
+receipts have empty history projections. Each source had three correct
+examples and one labeled error. Counts and receipt digests are in the
+[first replay](../../artifacts/experiments/rootless-history-campaign-v19-20261129/affine_transfer_replay_v1.json)
+and the [replication replay](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/affine_transfer_replay_v1.json).
+
+The replication's transfer writeback preserves the 12 wrong answers. When
+that record is retrieved, the resident prompt now asks the model to compare
+its proposed answers against the previously rejected rule. If the vector
+repeats the guess, it should check the available correct examples and current
+task before recomputing or abstaining. One coincident value can be correct.
+The instruction applies to any retrieved affine rule rejected by the evaluator.
+
+For a CPU replay, run `work/replay_affine_transfer_errors.py` with the campaign
+`--audit`, the completed transfer's private `--cycle-root`, and the corresponding
+report as `--output`, plus `--verify-existing`. The replay checks the cycle
+manifest, reloads the scored run and inference receipts, then offers the
+transfer writeback alone or empty history to the current resident prompt
+builder. Only the failed-record preview contained the vector check. Both
+saved reports reproduced. Ordinary retrieval among competing records and
+a subsequent model's response to this feedback remain open measurements.

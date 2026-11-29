@@ -722,6 +722,13 @@ TASK_FAMILY_PRIOR_INCORRECT_EXAMPLE_INSTRUCTION = (
 )
 TASK_FAMILY_NEGATIVE_EXAMPLE_GUIDANCE_SCHEMA = (
     "sentientos.task_family_negative_example_prompt_guidance:v1")
+REJECTED_AFFINE_GUESS_CHECK = (
+    " Before submitting the answer vector, compare it with the historical "
+    "rejected_relation on each answered input. If the whole vector repeats "
+    "that guess, check the rule against the available evaluator-correct "
+    "examples and current task, then recompute or abstain where unsupported. "
+    "An isolated coincident value can still be correct."
+)
 # This historical family ID was reused across independently randomized affine
 # mappings. Preserve its records for audit, but never project them as one
 # continuing rule into cognition or cross-run strategy accumulation.
@@ -8833,9 +8840,7 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                         "source-bound affine pattern fitted only to exact-scored "
                         "incorrect model outputs. The evaluator rejected those "
                         "outputs; this pattern is a failed guess, not a mapping or "
-                        "positive evidence. Do not apply or extrapolate it. Derive "
-                        "a mapping only from evaluator-correct examples, or abstain "
-                        "when the correct evidence is insufficient.")
+                        "positive evidence." + REJECTED_AFFINE_GUESS_CHECK)
                 has_unsettled_candidate_strategy = any(
                     isinstance(experience, Mapping)
                     and isinstance(experience.get(
