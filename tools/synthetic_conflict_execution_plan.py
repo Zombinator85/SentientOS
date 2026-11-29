@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 from typing import Any, Mapping
 
+from sentientos.local_model_authority import digest_payload
 from tools.verify_rfc3161_attestation import verify_timestamp_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,6 +88,69 @@ def _json_object_bytes(data: bytes) -> dict[str, Any]:
 
 def _digest_field(value: Any) -> bool:
     return isinstance(value, str) and HEX64.fullmatch(value) is not None
+
+
+def verify_inference_resource_guard_evidence(*, artifact_path: Path,
+        expected_run_id: str,
+        expected_source_provenance: Mapping[str, Any]) -> dict[str, Any]:
+    """Reload and bind all six pre-inference gates to the signed source tree."""
+    raw = _safe_bytes(artifact_path)
+    artifact = _json_object_bytes(raw)
+    fields = {"schema_version", "run_id", "source_provenance_digest",
+        "source_provenance_snapshot_digest", "invocation_gates", "authority",
+        "resource_guard_evidence_digest"}
+    if set(artifact) != fields:
+        raise ExecutionPlanError("resource_guard_evidence_fields_invalid")
+    semantic = {key: value for key, value in artifact.items()
+        if key != "resource_guard_evidence_digest"}
+    expected_snapshot_digest = "sha256:" + digest_payload(
+        dict(expected_source_provenance))
+    expected_content_digest = expected_source_provenance.get(
+        "worktree_content_digest")
+    gates = artifact.get("invocation_gates")
+    if (artifact.get("schema_version")
+            != "sentientos.rootless_inference_resource_guard_evidence:v1"
+            or artifact.get("run_id") != expected_run_id
+            or artifact.get("source_provenance_snapshot_digest")
+                != expected_snapshot_digest
+            or artifact.get("source_provenance_digest") != expected_content_digest
+            or artifact.get("authority") is not False
+            or not isinstance(gates, list) or len(gates) != 6
+            or expected_source_provenance.get("observation_status") != "observed"
+            or expected_source_provenance.get("worktree_content_status") != "complete"
+            or not _digest_field(expected_content_digest)):
+        raise ExecutionPlanError("resource_guard_evidence_binding_invalid")
+    for sequence, gate in enumerate(gates, start=1):
+        source = (gate.get("source_provenance_preinference")
+            if isinstance(gate, Mapping) else None)
+        if (not isinstance(gate, Mapping)
+                or gate.get("inference_sequence") != sequence
+                or gate.get("gate_status") != "passed"
+                or not isinstance(gate.get("invocation_started_at"), str)
+                or not isinstance(gate.get("invocation_finished_at"), str)
+                or not isinstance(source, Mapping)
+                or set(source) != {"status", "worktree_content_status",
+                    "worktree_content_digest", "run_start_provenance_digest",
+                    "observed_provenance_digest", "matches_run_start"}
+                or source.get("status") != "observed"
+                or source.get("worktree_content_status") != "complete"
+                or source.get("worktree_content_digest") != expected_content_digest
+                or source.get("run_start_provenance_digest")
+                    != expected_snapshot_digest
+                or source.get("observed_provenance_digest")
+                    != expected_snapshot_digest
+                or source.get("matches_run_start") is not True):
+            raise ExecutionPlanError("resource_guard_invocation_gate_invalid")
+    expected_digest = "sha256:" + digest_payload(semantic)
+    if artifact.get("resource_guard_evidence_digest") != expected_digest:
+        raise ExecutionPlanError("resource_guard_evidence_digest_invalid")
+    return {"schema_version":
+                "sentientos.synthetic_conflict_resource_guard_verification:v1",
+        "run_id": expected_run_id,
+        "resource_guard_evidence_digest": expected_digest,
+        "source_provenance_snapshot_digest": expected_snapshot_digest,
+        "inference_gate_count": len(gates), "verified": True,
+        "authority": False}
 
 
 def verify_execution_plan(*, plan_path: Path, timestamp_path: Path, run_id: str,

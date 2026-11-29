@@ -219,6 +219,7 @@ from tools.synthetic_conflict_execution_plan import (
     ExecutionPlanError as SyntheticConflictExecutionPlanError,
     verify_active_model_identity as _verify_synthetic_conflict_model_identity,
     verify_execution_plan as _verify_synthetic_conflict_execution_plan,
+    verify_inference_resource_guard_evidence,
 )
 
 
@@ -7028,6 +7029,14 @@ def run() -> dict[str, Any]:
             _write_private_json_exclusive(resource_guard_path, {
                 **resource_guard_semantic,
                 "resource_guard_evidence_digest": resource_guard_digest})
+            try:
+                resource_guard_verification = (
+                    verify_inference_resource_guard_evidence(
+                        artifact_path=resource_guard_path, expected_run_id=RUN_ID,
+                        expected_source_provenance=source_provenance_at_start))
+            except SyntheticConflictExecutionPlanError as exc:
+                raise RootlessExperimentalError(
+                    "synthetic_conflict_resource_guard_artifact_invalid") from exc
             session.close()
             residency_verification = _verify_model_released(MODEL_NAME)
             _set_run_stage("source_provenance_finalization")
@@ -7049,6 +7058,7 @@ def run() -> dict[str, Any]:
                 "execution_plan_binding": execution_binding,
                 "resource_guard_evidence_path": str(resource_guard_path),
                 "resource_guard_evidence_digest": resource_guard_digest,
+                "resource_guard_verification": resource_guard_verification,
                 "inference_gate_count": len(inference_resource_evidence),
                 "gpu_owner_availability_confirmation": (
                     synthetic_execution_context[
