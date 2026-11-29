@@ -23,7 +23,8 @@ RESULT_KEYS = {
     "schema_version", "protocol_id", "protocol_sha256",
     "model_identity_sha256", "runner_identity_sha256",
     "current_snapshot_id", "current_snapshot_sha256",
-    "current_snapshot_fact_count", "fixtures",
+    "current_snapshot_fact_count", "persist_rejected_withheld_owner_feedback",
+    "fixtures",
 }
 FIXTURE_KEYS = {
     "fixture_id", "record_id", "record_sha256", "writeback_receipt_id",
@@ -284,7 +285,8 @@ def score(result_path: Path, output_path: Path, *,
             or not result["current_snapshot_id"]
             or not _is_sha256(result.get("current_snapshot_sha256"))
             or type(result.get("current_snapshot_fact_count")) is not int
-            or result["current_snapshot_fact_count"] != 0):
+            or result["current_snapshot_fact_count"] != 0
+            or result.get("persist_rejected_withheld_owner_feedback") is not False):
         raise ValueError("intervention_result_contract_invalid")
     fixtures = result.get("fixtures")
     if not isinstance(fixtures, list) or len(fixtures) != len(FIXTURE_ORDER):
