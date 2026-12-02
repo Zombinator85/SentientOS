@@ -13,3 +13,7 @@ This branch is a sanitized source snapshot of SentientOS cognition and adjacent 
 - The partial summary's own digest is `sha256:4f4bcbe533c2ec733d507d5cb3e62be6aa5baca4ac6f8d1eb82a24a28e60b4cb`.
 
 The isolated experiment worktree, allowlists, raw preflights, prompt/probe arrays, model outputs, and receipt-bound private run inputs are not part of this snapshot. This provenance note does not claim that the planned cohort is complete or that tests were run for this snapshot.
+
+## Post-capture CPU analysis
+
+The published cognition log was extended with an answer-free recount of paired outcome transitions from the sanitized 11-pair summary. It records 10 abstention-to-correct transitions, one abstention-to-incorrect transition, three error-to-correct transitions, and three correct-to-incorrect regressions. No prompts, probe values, raw model outputs, or private receipt inputs were added. The seven-pair remainder was not run; GPU inference remains paused at the operator's request.

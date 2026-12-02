@@ -9059,6 +9059,13 @@ answered-only percentages are selected-subset descriptions, not a causal
 accuracy estimate; response selection changed between arms. The two positive
 and two negative task-level differences, alongside seven ties, remain the
 strongest indication that the pooled gain is concentrated rather than uniform.
+The paired-outcome transition recount sharpens that reading: of 45 control
+abstentions, 10 became correct answers and one became incorrect, while 34
+remained abstentions. Of 70 control errors, 3 became correct and 67 remained
+incorrect; 3 of 17 control-correct answers regressed to incorrect. The prompt
+therefore mostly changed abstentions into answers in this cohort, while its
+error-correction and regression counts canceled. This remains descriptive
+evidence from the same small, fixed-family sample.
 
 Seed 768250622 and seed 768250633 were excluded before inference because
 held-out probes overlapped history. Seed 768250632 completed inference but was
