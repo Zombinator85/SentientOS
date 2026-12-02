@@ -126,7 +126,9 @@ def prepare(preview_path: Path, source: Path, journal: Path,
 
 def classify(score: dict, expected: list[int], rejected: list[int], probes: list[int]):
     if score["status"] not in {"correct", "incorrect", "selective"}:
-        raise ValueError("pair unscorable due to malformed or missing answer vector")
+        # The rootless runner persists only token-shaped failure codes. Keep
+        # this diagnostic specific without ever including response content.
+        raise ValueError("vector_check_answer_vector_malformed_or_missing")
     labels = []
     matches = 0
     for row, value, wrong, probe in zip(score["probe_results"], expected, rejected, probes, strict=True):
