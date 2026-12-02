@@ -5065,6 +5065,12 @@ bind the result. The next cognition step should inspect which evidence the
 model is actually applying on these answerable prompts, while retaining the
 predeclared answerability and rejected-rule opportunity gates for any follow-up
 claim.
+
+Answer-pattern diagnostic v2 retains how many input-copy matches also fall in
+the correct or rejected-prediction categories. These are overlapping
+descriptive counts; the primary score's outcome labels remain mutually
+exclusive. Archived v1 diagnostics can still be reconstructed by passing
+`--diagnostic-schema-version v1`.
 ### Compact-context negative-example ablation preflight (2026-12-01)
 
 A fresh 12-probe comparison will test whether removing score-bound prior

@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sentientos.developmental_model_replacement_experiment import _objective_score
-from work.score_affine_vector_check_pair import CONTROL, TREATMENT, prepare, score_run
+from work.score_affine_vector_check_pair import (
+    CONTROL, TREATMENT, OUTCOMES, classify, prepare, score_run,
+)
 from work.summarize_rootless_history_campaign_calibration import _read_json
 from work.rootless_history_boundary_campaign import _persist_or_verify, _require_output_outside
 
@@ -33,8 +36,12 @@ def _integer_affine_fit(rows: list[dict]) -> str:
     return "no_single_integer_affine_fit"
 
 
-def diagnose(prepared: tuple, run_root: Path, score_report: dict) -> dict:
-    _, preview, task, _, _ = prepared
+def diagnose(prepared: tuple, run_root: Path, score_report: dict, *,
+        schema_version: str = "v2") -> dict:
+    if type(schema_version) is not str or schema_version not in {"v1", "v2"}:
+        raise ValueError("answer pattern diagnostic schema version invalid")
+    _, preview, task, expected, rejected = prepared
+    probes = task.specification()["probe_inputs"]
     arms = {CONTROL: {}, TREATMENT: {}}
     predictions: dict[str, list[int | None]] = {}
     prompt_digests = {value.removeprefix("sha256:"): arm
@@ -52,13 +59,17 @@ def diagnose(prepared: tuple, run_root: Path, score_report: dict) -> dict:
         rows = objective["probe_results"]
         if len(rows) != score_report["probe_count"]:
             raise ValueError("answer pattern row count differs from frozen probe count")
-        if [row.get("probe_input") for row in rows] != task.specification()["probe_inputs"]:
+        if [row.get("probe_input") for row in rows] != probes:
             raise ValueError("answer pattern rows are not aligned to the frozen probes")
+        labels, _summary = classify(objective, expected, rejected, probes)
         answers = [row["observed_answer"] for row in rows]
         predictions[arm] = answers
         integer_answers = [(row["probe_input"], row["observed_answer"])
             for row in rows if type(row.get("observed_answer")) is int]
-        arms[arm] = {
+        input_copy_indexes = [index for index, (probe, answer) in enumerate(
+            zip(probes, answers, strict=True))
+            if type(answer) is int and answer == probe]
+        arm_summary = {
             "answered_count": len(integer_answers),
             "distinct_integer_answer_count": len({answer for _, answer in integer_answers}),
             "input_copy_match_count": sum(x == y for x, y in integer_answers),
@@ -66,6 +77,24 @@ def diagnose(prepared: tuple, run_root: Path, score_report: dict) -> dict:
             "request_digest": request["request_digest"],
             "receipt_digest": receipt["receipt_digest"],
         }
+        if schema_version == "v2":
+            copy_labels = Counter(labels[index] for index in input_copy_indexes)
+            arm_summary.update({
+                "input_copy_match_rate_basis_points": (
+                    len(input_copy_indexes) * 10_000 // len(integer_answers)
+                    if integer_answers else None),
+                "input_copy_match_counts_by_outcome": {
+                    outcome: copy_labels[outcome] for outcome in OUTCOMES},
+                "input_copy_also_matches_rejected_prediction_count": sum(
+                    answers[index] == rejected[index]
+                    for index in input_copy_indexes),
+                "input_copy_also_correct_count": sum(
+                    labels[index] == "correct" for index in input_copy_indexes),
+                "complete_vector_copies_inputs": (
+                    len(input_copy_indexes) == len(probes)
+                    and len(integer_answers) == len(probes)),
+            })
+        arms[arm] = arm_summary
     if set(predictions) != {CONTROL, TREATMENT}:
         raise ValueError("completed pair does not contain exactly both frozen prompts")
     if any(len(predictions[arm]) != score_report["probe_count"] for arm in predictions):
@@ -73,7 +102,8 @@ def diagnose(prepared: tuple, run_root: Path, score_report: dict) -> dict:
     unchanged = sum(a == b for a, b in zip(
         predictions[CONTROL], predictions[TREATMENT], strict=True))
     return {
-        "schema_version": "sentientos.affine_vector_check_answer_pattern_diagnostic:v1",
+        "schema_version": (
+            "sentientos.affine_vector_check_answer_pattern_diagnostic:" + schema_version),
         "run_id": score_report["run_id"],
         "score_digest": score_report["score_digest"],
         "analysis_plan_digest": score_report["analysis_plan_digest"],
@@ -94,6 +124,8 @@ def main() -> None:
             "frozen-plan", "score", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--verify-existing", action="store_true")
+    parser.add_argument("--diagnostic-schema-version", choices=("v1", "v2"),
+        default="v2", help="Use v1 to reproduce archived diagnostics exactly")
     args = parser.parse_args()
     _require_output_outside(args.output,
         [args.source_cycle, args.journal_root, args.run_root])
@@ -104,7 +136,8 @@ def main() -> None:
     score_report = score_run(prepared, args.run_root)
     if _read_json(args.score) != score_report:
         raise ValueError("independent score artifact does not match completed run")
-    report = diagnose(prepared, args.run_root, score_report)
+    report = diagnose(prepared, args.run_root, score_report,
+        schema_version=args.diagnostic_schema_version)
     print(_persist_or_verify(report, args.output,
         verify_existing=args.verify_existing))
 
