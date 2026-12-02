@@ -537,7 +537,7 @@ CONFIG_SCHEMA_V6 = "sentientos.resident_developmental_cognition_config:v6"
 SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID = (
     "query_decision_outcome_polarity_then_overlap_with_identity_bound_correction_groups_"
     "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
-    "recency_fill:v14:semantic_model_unavailable_lexical_fallback:v1")
+    "recency_fill:v15:semantic_model_unavailable_lexical_fallback:v1")
 _LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS = frozenset({
     "query_decision_polarity_then_overlap_with_identity_bound_correction_groups_"
     "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
@@ -547,15 +547,20 @@ _LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS = frozenset({
     "recency_fill:v12:semantic_model_unavailable_lexical_fallback:v1",
     "query_decision_scoped_polarity_then_overlap_with_identity_bound_correction_groups_"
     "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
-    "recency_fill:v13:semantic_model_unavailable_lexical_fallback:v1"})
+    "recency_fill:v13:semantic_model_unavailable_lexical_fallback:v1",
+    "query_decision_outcome_polarity_then_overlap_with_identity_bound_correction_groups_"
+    "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
+    "recency_fill:v14:semantic_model_unavailable_lexical_fallback:v1"})
 ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID = (
     "ordinary_chat_query_decision_outcome_polarity_then_lexical_overlap_with_"
-    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v4")
+    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v5")
 _LEGACY_ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_IDS = frozenset({
     "ordinary_chat_query_decision_polarity_then_lexical_overlap_with_"
     "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v2",
     "ordinary_chat_query_decision_scoped_polarity_then_lexical_overlap_with_"
-    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v3"})
+    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v3",
+    "ordinary_chat_query_decision_outcome_polarity_then_lexical_overlap_with_"
+    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v4"})
 # A positive cosine is not by itself evidence that a history record is relevant.
 # Require a modest absolute signal before semantic similarity can displace the
 # established lexical and recency selectors. The model identity and candidate
@@ -11412,7 +11417,7 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                 *_LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS}
             and not (isinstance(selection.get("retrieval_policy_id"), str)
                 and re.fullmatch(
-                    r"query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:12|13|14|15):[0-9a-f]{64}|query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:16|17):[0-9a-f]{64}:[0-9a-f]{64}|query_decision_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v18:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_scoped_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v19:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_outcome_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v20:[0-9a-f]{64}:[0-9a-f]{64}",
+                    r"query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:12|13|14|15):[0-9a-f]{64}|query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:16|17):[0-9a-f]{64}:[0-9a-f]{64}|query_decision_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v18:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_scoped_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v19:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_outcome_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:20|21):[0-9a-f]{64}:[0-9a-f]{64}",
                     selection["retrieval_policy_id"]))
             or selection.get("treatment") not in {"present", "withheld"}
             or claimed != _digest(semantic)):
@@ -16307,7 +16312,7 @@ class ResidentDevelopmentalCognitionOwner:
                     "query_decision_outcome_polarity_then_overlap_then_semantic_with_"
                     "identity_bound_correction_groups_decision_contrasts_"
                     "embodied_reports_and_elliptical_session_context_then_"
-                    f"recency_fill:v20:{semantic_identity_digest}:"
+                    f"recency_fill:v21:{semantic_identity_digest}:"
                     f"{semantic_selection_digest or hashlib.sha256(b'').hexdigest()}")
             ranked: list[tuple[int, float, float, int, str]] = []
             document_count = max(1, len(document_term_weights))

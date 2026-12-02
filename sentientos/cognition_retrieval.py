@@ -12,7 +12,8 @@ COGNITION_POSITIVE_DECISION_TERMS = frozenset((
     "accept", "agree", "allow", "approve", "authorize", "confirm",
     "consent", "decide", "permit", "support"))
 COGNITION_NEGATIVE_DECISION_TERMS = frozenset((
-    "decline", "deny", "oppose", "reject", "refuse"))
+    "decline", "deny", "disagree", "disapprove", "oppose", "reject",
+    "refuse", "veto", "withhold"))
 COGNITION_DECISION_TERMS = (
     COGNITION_POSITIVE_DECISION_TERMS | COGNITION_NEGATIVE_DECISION_TERMS)
 
@@ -217,6 +218,10 @@ _IRREGULAR_DECISION_FORMS = {
     "declined": "decline",
     "declining": "decline",
     "denial": "deny",
+    "disapproval": "disapprove",
+    "disagreed": "disagree",
+    "disagreement": "disagree",
+    "disagreeing": "disagree",
     "opposition": "oppose",
     "opposed": "oppose",
     "opposing": "oppose",
@@ -224,6 +229,9 @@ _IRREGULAR_DECISION_FORMS = {
     "refusal": "refuse",
     "refused": "refuse",
     "refusing": "refuse",
+    "vetoes": "veto",
+    "withheld": "withhold",
+    "withholding": "withhold",
 }
 
 

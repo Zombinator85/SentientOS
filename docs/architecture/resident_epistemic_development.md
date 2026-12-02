@@ -963,8 +963,9 @@ source-turn linkage; it does not establish that a real model will interpret
 selected context correctly.
 
 Decision outcome retrieval now recognizes common negative verbs such as
-"decline," "deny," "oppose," "reject," and "refuse" as the negative side of
-the same approval decision represented by "not approve." Explicit negation
+"decline," "deny," "disagree," "disapprove," "oppose," "reject," "refuse,"
+"veto," and "withhold" as the negative side of the same approval decision
+represented by "not approve." Explicit negation
 within three preceding tokens of a decision predicate reverses its outcome;
 negation elsewhere does not. An unrelated `not` marker is removed from lexical
 coverage, so it cannot make a recent denial outrank an approval merely because
