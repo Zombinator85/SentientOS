@@ -553,13 +553,19 @@ class ContextSnapshot:
     budget_chars: int
     truncated: bool
     snapshot_digest: str
+    retrieval_policy_id: str = "conversation_chronological_window:v1"
+    relevance_query_digest: str | None = None
+    selection_config_digest: str = ""
 
     def metadata(self) -> dict[str, Any]:
         return {"session_id": self.session_id, "selected_turn_ids": [t["turn_id"] for t in self.turns],
                 "selected_turn_roles": [t["role"] for t in self.turns],
                 "selected_turn_digests": [t["text_digest"] for t in self.turns], "budget_chars": self.budget_chars,
                 "selected_turn_linkage_digests": [_digest(dict(t.get("linkage", {}))) for t in self.turns],
-                "truncated": self.truncated, "snapshot_digest": self.snapshot_digest}
+                "truncated": self.truncated, "snapshot_digest": self.snapshot_digest,
+                "retrieval_policy_id": self.retrieval_policy_id,
+                "relevance_query_digest": self.relevance_query_digest,
+                "selection_config_digest": self.selection_config_digest}
 
 
 class ConversationChatLockTimeout(TimeoutError):
@@ -1128,11 +1134,32 @@ class ConversationSessionStore:
             if not oldest_first:
                 selected.reverse()
         truncated = len(selected) != len(candidates)
+        retrieval_policy_id = (
+            "conversation_exchange_lexical_relevance:v1"
+            if relevance_exchange_groups else
+            "conversation_turn_lexical_relevance:v1"
+            if relevance_query is not None else
+            "conversation_chronological_window:v1")
+        relevance_query_digest = (_digest({"query": relevance_query})
+            if relevance_query is not None else None)
+        selection_config_digest = _digest({
+            "exclude_turn_id": exclude_turn_id,
+            "include_roles": list(include_roles) if include_roles is not None else None,
+            "max_turns": max_turns,
+            "oldest_first": oldest_first,
+            "prefer_recent_relevant": prefer_recent_relevant,
+            "relevance_exchange_groups": relevance_exchange_groups,
+        })
         identity = {"session_id": session_id,
                     "turns": [(t["turn_id"], t["role"], t["text_digest"]) for t in selected],
                     "turn_linkage_digests": [_digest(dict(t.get("linkage", {}))) for t in selected],
-                    "budget_chars": budget_chars, "truncated": truncated}
-        return ContextSnapshot(session_id, tuple(selected), budget_chars, truncated, _digest(identity))
+                    "budget_chars": budget_chars, "truncated": truncated,
+                    "retrieval_policy_id": retrieval_policy_id,
+                    "relevance_query_digest": relevance_query_digest,
+                    "selection_config_digest": selection_config_digest}
+        return ContextSnapshot(session_id, tuple(selected), budget_chars, truncated,
+            _digest(identity), retrieval_policy_id, relevance_query_digest,
+            selection_config_digest)
 
     def list_recent(self, *, limit: int = 20) -> list[dict[str, Any]]:
         result = []
