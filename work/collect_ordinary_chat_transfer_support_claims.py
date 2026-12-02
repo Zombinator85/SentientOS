@@ -56,7 +56,7 @@ def collect_source_claims(cycle_paths: Sequence[Path], scratch_root: Path
 
         resident_root = scratch_root / f"task-{index:02d}" / "resident-cognition"
         reg, terminal, _, _, history_files = archive(cycle, resident_root)
-        if terminal.get("terminal_status") != "completed":
+        if terminal.get("status") != "completed":
             raise ValueError(f"source cycle {index} is not completed")
         owner = _owner(resident_root,
             _source_kinds_from_history(resident_root / "history"),
