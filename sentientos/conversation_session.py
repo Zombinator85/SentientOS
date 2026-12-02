@@ -42,7 +42,7 @@ MAX_ORDINARY_CHAT_PROMPT_CHARS = 9216
 MAX_ORDINARY_HISTORY_INTERVENTION_TRIALS = 65_536
 TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID = (
     "conversation_exchange_lexical_coverage_polarity_idf_recency_"
-    "answer_scoped_decision_polarity_contracted_question_guard:v7")
+    "answer_scoped_decision_polarity_question_form_guards:v8")
 TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = "conversation_turn_lexical_relevance:v1"
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window:v1")
@@ -192,9 +192,12 @@ def _transcript_recall_exchange_polarity(query_text: str,
     if assistant_texts and len(assistant_texts[-1].split()) <= 2:
         answer = assistant_texts[-1].strip().casefold().strip(".!?,;:")
         query_polarity = _transcript_recall_decision_polarity(query_text)
-        if query_polarity is not None and answer in {"yes", "yeah", "yep"}:
+        unnegated_query = not cognition_negation_terms(query_text)
+        if (query_polarity is not None and unnegated_query
+                and answer in {"yes", "yeah", "yep"}):
             return query_polarity
-        if query_polarity is not None and answer in {"no", "nope"}:
+        if (query_polarity is not None and unnegated_query
+                and answer in {"no", "nope"}):
             return not query_polarity
     user_texts = [turn.get("text") for turn in exchange
         if turn.get("role") == "user" and isinstance(turn.get("text"), str)]

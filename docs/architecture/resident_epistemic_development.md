@@ -1081,9 +1081,11 @@ verb is present, it controls the polarity (for example, “permission denied” 
 negative); “grant” is recognized as an affirmative verb even when the noun is
 also present. For a paired exchange, polarity comes from the assistant's
 decision-bearing answer so the user's question does not cancel the answer's
-outcome; a bare yes/no answer is interpreted relative to the question. If the
-answer discusses a decision but stays ambiguous, the selector leaves polarity
-unresolved. The user-statement fallback also guards common unpunctuated modal
-and contracted questions plus nearby “whether” clauses. Any change to scoring
-or tie-breaking must introduce a new policy identifier so stored provenance
-does not silently describe a different selector.
+outcome; a bare yes/no answer is interpreted relative to the question only when
+the question itself has no explicit negation. Negatively phrased questions with
+bare yes/no answers remain unresolved. If the answer discusses a decision but
+stays ambiguous, the selector leaves polarity unresolved. The user-statement
+fallback also guards common unpunctuated modal and contracted questions plus
+nearby “whether” clauses. Any change to scoring or tie-breaking must introduce
+a new policy identifier so stored provenance does not silently describe a
+different selector.
