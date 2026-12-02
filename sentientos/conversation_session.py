@@ -20,8 +20,9 @@ from pathlib import Path
 from typing import IO, Any, Iterator, Mapping, Sequence
 
 from .cognition_retrieval import (
-    COMPACT_CHAT_SELECTION, cognition_negation_terms, cognition_tokens,
-    cognition_decision_polarity,
+    COGNITION_DECISION_TERMS, COGNITION_NEGATIVE_DECISION_TERMS,
+    COMPACT_CHAT_SELECTION,
+    cognition_negation_terms, cognition_tokens, cognition_decision_polarity,
     derive_ordinary_chat_integer_affine_hypothesis,
     derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
     derive_ordinary_chat_integer_affine_negative_control,
@@ -123,9 +124,7 @@ _TRANSCRIPT_RECALL_STOP_WORDS = frozenset((
     "exact", "foreground", "game", "gameplay", "guess", "our", "reply",
     "replied", "screen", "see", "they", "two", "word", "words",
 ))
-_TRANSCRIPT_RECALL_DECISION_TERMS = frozenset((
-    "accept", "agree", "allow", "approve", "authorize", "confirm",
-    "consent", "decide", "permit", "support"))
+_TRANSCRIPT_RECALL_DECISION_TERMS = COGNITION_DECISION_TERMS
 _TRANSCRIPT_RECALL_NEGATION_TERMS = frozenset(("no", "nor", "not"))
 
 
@@ -185,7 +184,7 @@ def rank_transcript_exchange_terms(
         if not overlap:
             continue
         exchange_mentions_decision = bool(
-            terms & ranking_query_terms & _TRANSCRIPT_RECALL_DECISION_TERMS)
+            terms & _TRANSCRIPT_RECALL_DECISION_TERMS)
         polarity_match = 1
         if (query_text is not None and exchange_texts is not None
                 and query_polarity is not None and exchange_mentions_decision):
@@ -198,10 +197,13 @@ def rank_transcript_exchange_terms(
             query_decision_polarity = bool(
                 query_terms & _TRANSCRIPT_RECALL_DECISION_TERMS)
             query_is_negative_decision = bool(
-                query_terms & _TRANSCRIPT_RECALL_NEGATION_TERMS)
-            exchange_is_negative_decision = (
-                exchange_mentions_decision
-                and bool(terms & _TRANSCRIPT_RECALL_NEGATION_TERMS))
+                query_terms & COGNITION_NEGATIVE_DECISION_TERMS)
+            if query_terms & _TRANSCRIPT_RECALL_NEGATION_TERMS:
+                query_is_negative_decision = not query_is_negative_decision
+            exchange_is_negative_decision = bool(
+                terms & COGNITION_NEGATIVE_DECISION_TERMS)
+            if terms & _TRANSCRIPT_RECALL_NEGATION_TERMS:
+                exchange_is_negative_decision = not exchange_is_negative_decision
             polarity_match = int(
                 not query_decision_polarity
                 or not exchange_mentions_decision

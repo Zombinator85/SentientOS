@@ -133,7 +133,7 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
                     (document_frequency[term] + 0.5)) + 1) ** 2
                 for term in sorted(shared))
             record_mentions_decision = bool(
-                row_weights.keys() & ranking_terms & _HISTORY_DECISION_PREDICATE_TERMS)
+                row_weights.keys() & _HISTORY_DECISION_PREDICATE_TERMS)
             if relevance_score or key in semantic_scores:
                 polarity_match = 1
                 if query_polarity is not None and record_mentions_decision:

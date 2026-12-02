@@ -8,6 +8,13 @@ from typing import Any, Mapping
 
 
 COMPACT_CHAT_SELECTION = "sentientos.ordinary_chat_developmental_history_selection:v4"
+COGNITION_POSITIVE_DECISION_TERMS = frozenset((
+    "accept", "agree", "allow", "approve", "authorize", "confirm",
+    "consent", "decide", "permit", "support"))
+COGNITION_NEGATIVE_DECISION_TERMS = frozenset((
+    "decline", "deny", "oppose", "reject", "refuse"))
+COGNITION_DECISION_TERMS = (
+    COGNITION_POSITIVE_DECISION_TERMS | COGNITION_NEGATIVE_DECISION_TERMS)
 
 
 def ordinary_chat_history_partition(selection: Mapping[str, Any]) -> tuple[list, list]:
@@ -206,11 +213,25 @@ _IRREGULAR_VES_PLURALS = {
     "wives": "wife",
     "wolves": "wolf",
 }
+_IRREGULAR_DECISION_FORMS = {
+    "declined": "decline",
+    "declining": "decline",
+    "denial": "deny",
+    "opposition": "oppose",
+    "opposed": "oppose",
+    "opposing": "oppose",
+    "rejection": "reject",
+    "refusal": "refuse",
+    "refused": "refuse",
+    "refusing": "refuse",
+}
 
 
 def normalize_cognition_term(token: str) -> str:
     """Normalize common English inflections without external model dependencies."""
     token = unicodedata.normalize("NFC", token.casefold())
+    if token in _IRREGULAR_DECISION_FORMS:
+        return _IRREGULAR_DECISION_FORMS[token]
     if token in _IRREGULAR_VES_PLURALS:
         return _IRREGULAR_VES_PLURALS[token]
     if token in _NONVERB_ING_WORDS:
@@ -263,20 +284,26 @@ def cognition_negation_terms(text: str) -> frozenset[str]:
 
 
 def cognition_decision_polarity(text: str,
-        decision_terms: set[str] | frozenset[str]) -> bool | None:
-    """Return local decision negation, or None when negation is out of scope.
+        decision_terms: set[str] | frozenset[str], *,
+        negative_decision_terms: set[str] | frozenset[str] =
+            COGNITION_NEGATIVE_DECISION_TERMS) -> bool | None:
+    """Return negative/positive decision outcome, or None when ambiguous.
 
     Retrieval questions and history often contain several clauses. A negation
     elsewhere in the sentence must not reverse an approval/decision predicate.
-    This deliberately recognizes only a small local window before the predicate;
-    uncertainty near the predicate and mixed predicate polarity remain neutral.
+    Explicitly negative verbs such as "reject" map to the same outcome as
+    "not approve". Local negation reverses either outcome. Uncertainty near the
+    predicate and mixed predicate polarity remain neutral.
     """
-    if not isinstance(text, str) or not isinstance(decision_terms, (set, frozenset)):
+    if (not isinstance(text, str)
+            or not isinstance(decision_terms, (set, frozenset))
+            or not isinstance(negative_decision_terms, (set, frozenset))):
         return None
     raw_tokens = re.findall(r"[^\W_]+(?:['’][^\W_]+)?|[,.;!?]", text.casefold())
     normalized_tokens = [normalize_cognition_term(token) for token in raw_tokens]
+    all_decision_terms = set(decision_terms) | set(negative_decision_terms)
     predicates = {index for index, token in enumerate(normalized_tokens)
-        if token in decision_terms}
+        if token in all_decision_terms}
     if not predicates:
         return None
 
@@ -298,11 +325,8 @@ def cognition_decision_polarity(text: str,
         if any(normalized_tokens[index] in uncertainty_tokens
                 for index in nearby):
             return None
-    if not cue_positions:
-        return False
-
     boundaries = {"but", "however", "although", "though", "whereas", "yet"}
-    local_negative: set[int] = set()
+    predicate_outcomes: set[bool] = set()
     for predicate_index in predicates:
         lower = max(0, predicate_index - 3)
         for index in range(lower, predicate_index):
@@ -311,12 +335,15 @@ def cognition_decision_polarity(text: str,
         nearby = cue_positions & set(range(lower, predicate_index))
         if len(nearby) > 1:
             return None
+        outcome_is_negative = (
+            normalized_tokens[predicate_index] in negative_decision_terms)
         if nearby:
-            local_negative.add(predicate_index)
+            outcome_is_negative = not outcome_is_negative
+        predicate_outcomes.add(outcome_is_negative)
 
-    if local_negative and len(local_negative) != len(predicates):
+    if len(predicate_outcomes) != 1:
         return None
-    return bool(local_negative)
+    return next(iter(predicate_outcomes))
 
 
 def cognition_query_terms(text: str) -> set[str]:

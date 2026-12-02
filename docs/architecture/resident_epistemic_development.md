@@ -962,12 +962,14 @@ matching negative or positive exchange. This validates retrieval ranking and
 source-turn linkage; it does not establish that a real model will interpret
 selected context correctly.
 
-Decision polarity is now scoped to explicit negation within three preceding
-tokens of the decision predicate in the same clause. Negation elsewhere does
-not reverse that predicate, and its marker is removed from lexical-coverage
-ranking. A recent denial therefore cannot outrank an approval merely because a
-question says "wasn't sure" about another detail. Nearby uncertainty and mixed
-predicate polarity remain neutral. The same scoped rule is used by resident
+Decision outcome retrieval now recognizes common negative verbs such as
+"decline," "deny," "oppose," "reject," and "refuse" as the negative side of
+the same approval decision represented by "not approve." Explicit negation
+within three preceding tokens of a decision predicate reverses its outcome;
+negation elsewhere does not. An unrelated `not` marker is removed from lexical
+coverage, so it cannot make a recent denial outrank an approval merely because
+the question says "wasn't sure" about another detail. Nearby uncertainty and
+mixed predicate outcomes remain neutral. The same rule is used by resident
 developmental-history and federated ordinary-chat selection; their retrieval
 policy IDs are versioned, while earlier IDs remain valid for historical
 selections. This is a bounded lexical heuristic, not a truth resolver.
