@@ -3661,6 +3661,7 @@ class PersistentConversationService:
             "conversation_retrieval_policy_id": history.retrieval_policy_id,
             "conversation_relevance_query_digest": history.relevance_query_digest,
             "conversation_selection_config_digest": history.selection_config_digest,
+            "conversation_candidate_snapshot_digest": history.candidate_snapshot_digest,
             "conversation_context_selection_digest": getattr(
                 result, "conversation_context_selection_digest",
                 conversation_context.get("selection_digest")
@@ -3727,6 +3728,7 @@ class PersistentConversationService:
                 "conversation_retrieval_policy_id": history.retrieval_policy_id,
                 "conversation_relevance_query_digest": history.relevance_query_digest,
                 "conversation_selection_config_digest": history.selection_config_digest,
+                "conversation_candidate_snapshot_digest": history.candidate_snapshot_digest,
                 "conversation_context_selection_digest": (
                     conversation_context.get("selection_digest")
                     if conversation_context is not None else None),
@@ -4953,6 +4955,7 @@ class PersistentConversationService:
                    "conversation_retrieval_policy_id": history.retrieval_policy_id,
                    "conversation_relevance_query_digest": history.relevance_query_digest,
                    "conversation_selection_config_digest": history.selection_config_digest,
+                   "conversation_candidate_snapshot_digest": history.candidate_snapshot_digest,
                    "memory_retrieval_snapshot_digest": memory["snapshot_digest"]}
         developmental_history_lineage: dict[str, Any] = {
             "ordinary_developmental_history_context_posture": (
@@ -5442,6 +5445,7 @@ class PersistentConversationService:
                      "conversation_retrieval_policy_id": history.retrieval_policy_id,
                      "conversation_relevance_query_digest": history.relevance_query_digest,
                      "conversation_selection_config_digest": history.selection_config_digest,
+                     "conversation_candidate_snapshot_digest": history.candidate_snapshot_digest,
                      "memory_snapshot_digest": memory["snapshot_digest"],
                      **epistemic_context_lineage,
                      **developmental_history_lineage,

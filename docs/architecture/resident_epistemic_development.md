@@ -1063,9 +1063,11 @@ application, not real-model performance, cross-model transfer, or learning.
 Conversation context snapshots bind their selected turn identities and linkage
 digests together with a versioned retrieval policy identifier, a digest of the
 relevance query when one was used, and a digest of the selection parameters.
-The query and raw parameters are not copied into snapshot metadata. This makes
-ranking-policy changes and query or selection changes visible in the snapshot
-digest and assistant turn's durable linkage, even when two policies select the
-same turns.
+They also bind the full eligible candidate pool, so a change to unselected
+history is visible even if the same turns still win. The query and raw
+parameters are not copied into snapshot metadata. This makes ranking-policy,
+candidate-pool, query, and selection changes visible in the snapshot digest
+and assistant turn's durable linkage, even when two policies select the same
+turns.
 The policy identifier describes the selection path; it does not establish that
 the selected turns are relevant, true, or correctly interpreted.

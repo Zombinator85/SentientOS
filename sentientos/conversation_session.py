@@ -556,6 +556,7 @@ class ContextSnapshot:
     retrieval_policy_id: str = "conversation_chronological_window:v1"
     relevance_query_digest: str | None = None
     selection_config_digest: str = ""
+    candidate_snapshot_digest: str = ""
 
     def metadata(self) -> dict[str, Any]:
         return {"session_id": self.session_id, "selected_turn_ids": [t["turn_id"] for t in self.turns],
@@ -565,7 +566,8 @@ class ContextSnapshot:
                 "truncated": self.truncated, "snapshot_digest": self.snapshot_digest,
                 "retrieval_policy_id": self.retrieval_policy_id,
                 "relevance_query_digest": self.relevance_query_digest,
-                "selection_config_digest": self.selection_config_digest}
+                "selection_config_digest": self.selection_config_digest,
+                "candidate_snapshot_digest": self.candidate_snapshot_digest}
 
 
 class ConversationChatLockTimeout(TimeoutError):
@@ -1004,6 +1006,10 @@ class ConversationSessionStore:
         candidates = [t for t in session["turns"]
                       if t["turn_id"] != exclude_turn_id
                       and (role_filter is None or t["role"] in role_filter)]
+        candidate_snapshot_digest = _digest({"turns": [
+            (turn["turn_id"], turn["role"], turn["text_digest"],
+                _digest(dict(turn.get("linkage", {}))))
+            for turn in candidates]})
         query_terms = (transcript_recall_terms(relevance_query)
                        if relevance_query is not None else frozenset())
         priority_groups: list[tuple[Mapping[str, Any], ...]] | None = None
@@ -1156,10 +1162,11 @@ class ConversationSessionStore:
                     "budget_chars": budget_chars, "truncated": truncated,
                     "retrieval_policy_id": retrieval_policy_id,
                     "relevance_query_digest": relevance_query_digest,
-                    "selection_config_digest": selection_config_digest}
+                    "selection_config_digest": selection_config_digest,
+                    "candidate_snapshot_digest": candidate_snapshot_digest}
         return ContextSnapshot(session_id, tuple(selected), budget_chars, truncated,
             _digest(identity), retrieval_policy_id, relevance_query_digest,
-            selection_config_digest)
+            selection_config_digest, candidate_snapshot_digest)
 
     def list_recent(self, *, limit: int = 20) -> list[dict[str, Any]]:
         result = []
