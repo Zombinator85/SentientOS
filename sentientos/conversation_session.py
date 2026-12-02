@@ -41,7 +41,8 @@ MAX_SESSION_LIST_TOTAL_BYTES = 32 * 1024 * 1024
 MAX_ORDINARY_CHAT_PROMPT_CHARS = 9216
 MAX_ORDINARY_HISTORY_INTERVENTION_TRIALS = 65_536
 TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID = (
-    "conversation_exchange_lexical_coverage_polarity_idf_recency:v1")
+    "conversation_exchange_lexical_coverage_polarity_idf_recency_"
+    "decision_nouns:v2")
 TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = "conversation_turn_lexical_relevance:v1"
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window:v1")
@@ -129,7 +130,9 @@ _TRANSCRIPT_RECALL_STOP_WORDS = frozenset((
     "exact", "foreground", "game", "gameplay", "guess", "our", "reply",
     "replied", "screen", "see", "they", "two", "word", "words",
 ))
-_TRANSCRIPT_RECALL_DECISION_TERMS = COGNITION_DECISION_TERMS
+_TRANSCRIPT_RECALL_DECISION_TERMS = COGNITION_DECISION_TERMS | frozenset((
+    "acceptance", "agreement", "approval", "authorization",
+    "confirmation", "permission"))
 _TRANSCRIPT_RECALL_NEGATION_TERMS = frozenset(("no", "nor", "not"))
 
 
