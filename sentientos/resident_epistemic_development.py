@@ -392,9 +392,11 @@ def load_epistemic_development_config(path: str | Path) -> EpistemicDevelopmentC
 def _validate_config(config: EpistemicDevelopmentConfig) -> None:
     if config.schema != CONFIG_SCHEMA or not isinstance(config.enabled, bool):
         raise EpistemicDevelopmentError("configuration_schema_invalid")
-    if not 1 <= config.max_new_bindings_per_tick <= MAX_BINDINGS_PER_TICK:
+    if (type(config.max_new_bindings_per_tick) is not int
+            or not 1 <= config.max_new_bindings_per_tick <= MAX_BINDINGS_PER_TICK):
         raise EpistemicDevelopmentError("binding_bound_invalid")
-    if not 1 <= config.max_updated_propositions_per_tick <= MAX_PROPOSITIONS_PER_TICK:
+    if (type(config.max_updated_propositions_per_tick) is not int
+            or not 1 <= config.max_updated_propositions_per_tick <= MAX_PROPOSITIONS_PER_TICK):
         raise EpistemicDevelopmentError("proposition_bound_invalid")
     ids: set[str] = set()
     for rule in config.rules:
