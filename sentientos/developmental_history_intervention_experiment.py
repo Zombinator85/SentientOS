@@ -3911,6 +3911,11 @@ def summarize(protocol: DevelopmentalHistoryInterventionProtocol,
             if schema_version not in {"sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16"}:
                 semantic_observation.pop("companion_historical_conversation_citation_ids", None)
                 semantic_observation.pop("companion_historical_conversation_citation_digests", None)
+            if schema_version != "sentientos.resident_cognition_observation:v17":
+                # v17 adds semantic user-memory selection identity. Older
+                # observation digests predate this optional defaulted field.
+                semantic_observation.pop(
+                    "canonical_user_memory_semantic_selection_digest", None)
             calculated = _digest(semantic_observation)
             if schema_version == "sentientos.resident_cognition_observation:v2":
                 semantic_observation.pop("serving_session_id", None)

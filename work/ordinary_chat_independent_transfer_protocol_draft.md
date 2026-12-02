@@ -131,9 +131,11 @@ review already required by the runner.
    identify v8 acquisition cycles; these are the same two previously scanned.
    The audit exposed and fixed a collector mismatch: the shared archive records
    completion in `status`, not `terminal_status`. Reconstructing the two source
-   owners still stops at run-artifact control validation, and the prior
-   answer-free scan found no eligible score-bound correct rows. No claim bundle
-   was produced. Raw paths and cycle contents remain outside this branch.
+   runs then exposed a historical observation-digest compatibility defect,
+   which is also fixed. Both runs now replay successfully, but their
+   history-present scores are each 0/3 correct, so neither provides the three
+   correct support rows required for the transfer plan. No claim bundle was
+   produced. Raw paths and cycle contents remain outside this branch.
 2. **Done on CPU:** `work/score_ordinary_chat_independent_transfer.py`
    separates correct, wrong, abstained, invalid-output, and missing outcomes;
    validates the plan/scoring-key binding and planned order; and reports task,

@@ -9085,3 +9085,16 @@ binds the aggregate to all 11 receipt-bound per-pair scores and records the
 attrition. The [first frozen preview](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_prompt_preview_seed_768250620_20261202_run_v1.json)
 and [score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_pair_score_seed_768250620_20261202_run_v1.json)
 retain the initial pair's prompt and outcome digests.
+
+### Historical observation digest compatibility (2026-12-02)
+
+Observation schema v17 added
+`canonical_user_memory_semantic_selection_digest`. Controlled-run replay
+rehydrates older observation records into the current dataclass, so the new
+default field must be omitted when recomputing identities for schemas through
+v16. The replay path now applies that version boundary. A CPU-only replay of the
+two archived v8 source runs succeeds; each history-present condition still has
+0/3 correct probes, so these records do not supply support for the independent
+transfer plan. This verifies historical artifact reconstruction only; it does
+not establish transfer, learning, or model improvement. Raw cycle artifacts
+remain in the private WSL workspace.
