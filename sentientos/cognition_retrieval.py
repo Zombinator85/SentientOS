@@ -269,7 +269,7 @@ def cognition_decision_polarity(text: str,
     Retrieval questions and history often contain several clauses. A negation
     elsewhere in the sentence must not reverse an approval/decision predicate.
     This deliberately recognizes only a small local window before the predicate;
-    ambiguous, mixed, or unscoped negation is neutral rather than guessed.
+    uncertainty near the predicate and mixed predicate polarity remain neutral.
     """
     if not isinstance(text, str) or not isinstance(decision_terms, (set, frozenset)):
         return None
@@ -303,9 +303,8 @@ def cognition_decision_polarity(text: str,
 
     boundaries = {"but", "however", "although", "though", "whereas", "yet"}
     local_negative: set[int] = set()
-    scoped_cues: set[int] = set()
     for predicate_index in predicates:
-        lower = max(0, predicate_index - 2)
+        lower = max(0, predicate_index - 3)
         for index in range(lower, predicate_index):
             if raw_tokens[index] in boundaries or raw_tokens[index] in {",", ".", ";", "!", "?"}:
                 lower = index + 1
@@ -313,12 +312,8 @@ def cognition_decision_polarity(text: str,
         if len(nearby) > 1:
             return None
         if nearby:
-            cue_index = next(iter(nearby))
-            scoped_cues.add(cue_index)
             local_negative.add(predicate_index)
 
-    if cue_positions - scoped_cues:
-        return None
     if local_negative and len(local_negative) != len(predicates):
         return None
     return bool(local_negative)
