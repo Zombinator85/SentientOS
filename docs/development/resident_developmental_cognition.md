@@ -9066,6 +9066,11 @@ incorrect; 3 of 17 control-correct answers regressed to incorrect. The prompt
 therefore mostly changed abstentions into answers in this cohort, while its
 error-correction and regression counts canceled. This remains descriptive
 evidence from the same small, fixed-family sample.
+The CPU-only [series analyzer](../../scripts/analyze_correct_subset_application_series.py)
+checks the sanitized summary digest and reconciles per-pair transition margins,
+task-level directions, arm totals, and response coverage. Its answer-free report
+digest is `sha256:375502713c6f0bc6bbc25e1c0c0753ede465156d089d78055fe42ea9f0499943`;
+it does not re-verify source receipts or establish a causal effect.
 
 Seed 768250622 and seed 768250633 were excluded before inference because
 held-out probes overlapped history. Seed 768250632 completed inference but was
