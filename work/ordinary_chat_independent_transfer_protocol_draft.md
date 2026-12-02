@@ -126,6 +126,12 @@ review already required by the runner.
    report and raw cycle directories remain in the private WSL workspace and
    are not included in this construction branch. No qualifying source bundle
    has been collected.
+   A follow-up CPU-only audit on 2026-12-02 found 127 newer directories with
+   the v8 family marker. Only 16 had a `cycle-result.json`, and none of those
+   exposed the collector's required `terminal_status` field. These directories
+   therefore do not establish completed, identity-bound source cycles and
+   cannot replace the missing score-bound support. The audit emitted counts
+   only; private paths and cycle contents remain outside this branch.
 2. **Done on CPU:** `work/score_ordinary_chat_independent_transfer.py`
    separates correct, wrong, abstained, invalid-output, and missing outcomes;
    validates the plan/scoring-key binding and planned order; and reports task,
