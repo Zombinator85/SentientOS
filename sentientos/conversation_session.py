@@ -40,6 +40,11 @@ MAX_SESSION_LIST_ENTRIES = 4096
 MAX_SESSION_LIST_TOTAL_BYTES = 32 * 1024 * 1024
 MAX_ORDINARY_CHAT_PROMPT_CHARS = 9216
 MAX_ORDINARY_HISTORY_INTERVENTION_TRIALS = 65_536
+TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID = (
+    "conversation_exchange_lexical_coverage_polarity_idf_recency:v1")
+TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = "conversation_turn_lexical_relevance:v1"
+TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
+    "conversation_chronological_window:v1")
 ORDINARY_HISTORY_CONDITION_PERMUTATIONS = (
     ("history_present", "history_withheld", "history_restored"),
     ("history_withheld", "history_present", "history_restored"),
@@ -1141,11 +1146,11 @@ class ConversationSessionStore:
                 selected.reverse()
         truncated = len(selected) != len(candidates)
         retrieval_policy_id = (
-            "conversation_exchange_lexical_relevance:v1"
+            TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID
             if relevance_exchange_groups else
-            "conversation_turn_lexical_relevance:v1"
+            TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID
             if relevance_query is not None else
-            "conversation_chronological_window:v1")
+            TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID)
         relevance_query_digest = (_digest({"query": relevance_query})
             if relevance_query is not None else None)
         selection_config_digest = _digest({

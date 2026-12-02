@@ -1071,3 +1071,7 @@ and assistant turn's durable linkage, even when two policies select the same
 turns.
 The policy identifier describes the selection path; it does not establish that
 the selected turns are relevant, true, or correctly interpreted.
+The exchange-retrieval identifier names the current lexical coverage, decision
+polarity, inverse-frequency, and recency ranking order. Any change to scoring or
+tie-breaking must introduce a new policy identifier so stored provenance does
+not silently describe a different selector.
