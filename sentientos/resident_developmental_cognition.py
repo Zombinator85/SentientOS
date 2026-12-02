@@ -17518,7 +17518,7 @@ class ResidentDevelopmentalCognitionOwner:
                 basis = ("recency_fill" if record_id in recency_fill_ids else
                     "query_grouped" if record_id in query_grouped_ids else
                     "query_ranked")
-                if record_allowlist is not None:
+                if retrieval_allowlist is not None:
                     basis = "allowlisted_" + basis
                 packet["retrieval_basis"] = basis
             elif task_family_basis_available:
@@ -17531,7 +17531,7 @@ class ResidentDevelopmentalCognitionOwner:
                     "task_family_recency_fill"
                     if record_id in task_family_recency_ids else
                     "task_family_ranked")
-                if record_allowlist is not None:
+                if retrieval_allowlist is not None:
                     basis = "allowlisted_" + basis
                 packet["retrieval_basis"] = basis
             ranked_packets.append(packet)
@@ -17542,7 +17542,7 @@ class ResidentDevelopmentalCognitionOwner:
             selection = {
                 "schema_version": "sentientos.ordinary_chat_developmental_history_selection:v3",
                 "policy": ("resident_owner_exact_allowlist_ranked_prefix:v2"
-                    if record_allowlist is not None else
+                    if retrieval_allowlist is not None else
                     "resident_owner_question_ranked_prefix:v2"),
                 "retrieval_policy_id": retrieval_policy,
                 "target_model_identity_digest": (

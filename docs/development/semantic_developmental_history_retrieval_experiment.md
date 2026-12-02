@@ -2018,7 +2018,8 @@ the selection. The conversation boundary requires every packet to retain one
 label and checks that allowlisted labels match the selection policy. Specialized
 task-family paths now label each selected record as family-ranked,
 contrast-reserved, anchor-reserved, or recency-fill; allowlisted calls mark the
-same basis within the restricted set. This closes the previous unlabeled path
+same basis within the restricted set, including the latest-exercise path when
+it narrows retrieval to one exact record. This closes the previous unlabeled path
 without changing selection policy, order, thresholds, or retrieval capacity.
 The existing prompt-budget policy remains in place; labels use some of its
 available character budget and can therefore reduce the number of packets that
