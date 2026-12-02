@@ -574,6 +574,15 @@ class ContextSnapshot:
                 "selection_config_digest": self.selection_config_digest,
                 "candidate_snapshot_digest": self.candidate_snapshot_digest}
 
+    def retrieval_lineage(self) -> dict[str, str | None]:
+        """Expose privacy-preserving retrieval provenance for durable turn links."""
+        return {
+            "conversation_retrieval_policy_id": self.retrieval_policy_id,
+            "conversation_relevance_query_digest": self.relevance_query_digest,
+            "conversation_selection_config_digest": self.selection_config_digest,
+            "conversation_candidate_snapshot_digest": self.candidate_snapshot_digest,
+        }
+
 
 class ConversationChatLockTimeout(TimeoutError):
     """A session is currently processing another chat request."""

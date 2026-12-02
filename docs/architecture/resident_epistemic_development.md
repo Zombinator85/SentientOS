@@ -1068,7 +1068,9 @@ history is visible even if the same turns still win. The query and raw
 parameters are not copied into snapshot metadata. This makes ranking-policy,
 candidate-pool, query, and selection changes visible in the snapshot digest
 and assistant turn's durable linkage, even when two policies select the same
-turns.
+turns. A shared lineage projection carries these fields through ordinary
+responses, resident cognition, transcript-recall responses, and deterministic
+grounding paths.
 The policy identifier describes the selection path; it does not establish that
 the selected turns are relevant, true, or correctly interpreted.
 The exchange-retrieval identifier names the current lexical coverage, decision

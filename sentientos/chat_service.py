@@ -2571,6 +2571,7 @@ class PersistentConversationService:
                     "transcript_text_digest": output_digest,
                 },
                 "context_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "memory_snapshot_digest": str(memory["snapshot_digest"]),
                 "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
                 "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2602,6 +2603,7 @@ class PersistentConversationService:
             on_content_chunk(response_text)
         response_context: dict[str, Any] = {
                 "conversation_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "memory_snapshot_digest": str(memory["snapshot_digest"]),
                 "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
                 "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2661,6 +2663,7 @@ class PersistentConversationService:
                     "transcript_text_digest": output_digest,
                 },
                 "context_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "memory_snapshot_digest": str(memory["snapshot_digest"]),
                 "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
                 "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2689,6 +2692,7 @@ class PersistentConversationService:
         return ChatResponse(response=quoted_value, session_id=session_id,
             turn_id=str(assistant["turn_id"]), context={
                 "conversation_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "memory_snapshot_digest": str(memory["snapshot_digest"]),
                 "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
                 "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2743,6 +2747,7 @@ class PersistentConversationService:
                     "transcript_text_digest": output_digest,
                 },
                 "context_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "memory_snapshot_digest": str(memory["snapshot_digest"]),
                 "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
                 "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2771,6 +2776,7 @@ class PersistentConversationService:
         return ChatResponse(response=response_text, session_id=session_id,
             turn_id=str(assistant["turn_id"]), context={
                 "conversation_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "memory_snapshot_digest": str(memory["snapshot_digest"]),
                 "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
                 "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2853,6 +2859,7 @@ class PersistentConversationService:
             "policy_decision": policy_decision,
             "assistant_output_lineage": assistant_output_lineage,
             "context_snapshot_digest": history.snapshot_digest,
+            **history.retrieval_lineage(),
             "memory_snapshot_digest": memory_digest,
             "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
             "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2894,6 +2901,7 @@ class PersistentConversationService:
             turn_id=str(assistant["turn_id"]),
             context={
                 "conversation_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "memory_snapshot_digest": memory_digest,
                 "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
                 "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -3658,10 +3666,7 @@ class PersistentConversationService:
             "conversation_context_snapshot_digest": (
                 conversation_context.get("source_snapshot_digest")
                 if conversation_context is not None else None),
-            "conversation_retrieval_policy_id": history.retrieval_policy_id,
-            "conversation_relevance_query_digest": history.relevance_query_digest,
-            "conversation_selection_config_digest": history.selection_config_digest,
-            "conversation_candidate_snapshot_digest": history.candidate_snapshot_digest,
+            **history.retrieval_lineage(),
             "conversation_context_selection_digest": getattr(
                 result, "conversation_context_selection_digest",
                 conversation_context.get("selection_digest")
@@ -3725,10 +3730,7 @@ class PersistentConversationService:
                     epistemic_state_citation_ids),
                 "cognition_memory_selection_digest": memory_selection_digest,
                 "conversation_context_snapshot_digest": history.snapshot_digest,
-                "conversation_retrieval_policy_id": history.retrieval_policy_id,
-                "conversation_relevance_query_digest": history.relevance_query_digest,
-                "conversation_selection_config_digest": history.selection_config_digest,
-                "conversation_candidate_snapshot_digest": history.candidate_snapshot_digest,
+                **history.retrieval_lineage(),
                 "conversation_context_selection_digest": (
                     conversation_context.get("selection_digest")
                     if conversation_context is not None else None),
@@ -4952,10 +4954,7 @@ class PersistentConversationService:
                        "social_checkin" if social_checkin else "default"),
                    "recent_session_recall": recent_session_recall,
                    "conversation_context_snapshot_digest": history.snapshot_digest,
-                   "conversation_retrieval_policy_id": history.retrieval_policy_id,
-                   "conversation_relevance_query_digest": history.relevance_query_digest,
-                   "conversation_selection_config_digest": history.selection_config_digest,
-                   "conversation_candidate_snapshot_digest": history.candidate_snapshot_digest,
+                   **history.retrieval_lineage(),
                    "memory_retrieval_snapshot_digest": memory["snapshot_digest"]}
         developmental_history_lineage: dict[str, Any] = {
             "ordinary_developmental_history_context_posture": (
@@ -5442,10 +5441,7 @@ class PersistentConversationService:
                          if predecessor_invocation_reference is not None else None),
                      "model_identity_continuity_posture": continuity_posture,
                      "context_snapshot_digest": history.snapshot_digest,
-                     "conversation_retrieval_policy_id": history.retrieval_policy_id,
-                     "conversation_relevance_query_digest": history.relevance_query_digest,
-                     "conversation_selection_config_digest": history.selection_config_digest,
-                     "conversation_candidate_snapshot_digest": history.candidate_snapshot_digest,
+                     **history.retrieval_lineage(),
                      "memory_snapshot_digest": memory["snapshot_digest"],
                      **epistemic_context_lineage,
                      **developmental_history_lineage,
@@ -5546,6 +5542,7 @@ class PersistentConversationService:
                                 response_text, assistant_output_lineage,
                                 history_linkage=linkage),
                             context={"conversation_snapshot_digest": history.snapshot_digest,
+                                     **history.retrieval_lineage(),
                                      "memory_snapshot_digest": memory["snapshot_digest"],
                                      "memory_retrieval_posture": memory["retrieval_posture"],
                                      "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
