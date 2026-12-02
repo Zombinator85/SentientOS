@@ -3658,6 +3658,9 @@ class PersistentConversationService:
             "conversation_context_snapshot_digest": (
                 conversation_context.get("source_snapshot_digest")
                 if conversation_context is not None else None),
+            "conversation_retrieval_policy_id": history.retrieval_policy_id,
+            "conversation_relevance_query_digest": history.relevance_query_digest,
+            "conversation_selection_config_digest": history.selection_config_digest,
             "conversation_context_selection_digest": getattr(
                 result, "conversation_context_selection_digest",
                 conversation_context.get("selection_digest")
@@ -3721,6 +3724,9 @@ class PersistentConversationService:
                     epistemic_state_citation_ids),
                 "cognition_memory_selection_digest": memory_selection_digest,
                 "conversation_context_snapshot_digest": history.snapshot_digest,
+                "conversation_retrieval_policy_id": history.retrieval_policy_id,
+                "conversation_relevance_query_digest": history.relevance_query_digest,
+                "conversation_selection_config_digest": history.selection_config_digest,
                 "conversation_context_selection_digest": (
                     conversation_context.get("selection_digest")
                     if conversation_context is not None else None),
