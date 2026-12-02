@@ -9110,3 +9110,7 @@ history-present/withheld/restored comparison. No new inference was run.
 The full epistemic prompt and consumed-content digests remain condition-specific
 because they include the history-conditioned prompt; parity is checked on the
 underlying projection and packet bindings instead.
+All 92 observation fields are now explicitly classified as cross-condition
+invariants or condition-specific/derived fields. A future field addition must
+be classified before the comparison can accept it. The archived two-run
+read-only replay passes this parity check; no new inference was performed.

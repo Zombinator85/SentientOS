@@ -3872,6 +3872,29 @@ def summarize(protocol: DevelopmentalHistoryInterventionProtocol,
         "serving_session_id", "serving_session_binding",
         "serving_session_receipt_id", "serving_session_receipt_digest",
     )
+    condition_specific_or_derived_fields = frozenset({
+        "observation_id", "observation_digest", "condition_id", "correlation_id",
+        "request_id", "request_digest", "inference_receipt_id",
+        "inference_receipt_digest", "output_digest", "retrieved_record_ids",
+        "retrieved_record_digests", "developmental_projection_present",
+        "developmental_history_selection",
+        "developmental_history_context_budget_attempts",
+        "epistemic_prompt_digest", "epistemic_consumed_content_digest",
+        "observed_at", "resource_allocation_digest", "resource_attempt_id",
+        "resource_consumption_receipt_digests", "resource_linkage_digest",
+        "companion_history_citation_ids",
+    })
+    observation_field_sets = [set(type(item).__dataclass_fields__)
+        for item in observations if hasattr(type(item), "__dataclass_fields__")]
+    invariant_field_set = set(invariant_fields)
+    if (len(observation_field_sets) != len(observations)
+            or any(fields != observation_field_sets[0]
+                for fields in observation_field_sets[1:])
+            or invariant_field_set & condition_specific_or_derived_fields
+            or invariant_field_set | condition_specific_or_derived_fields
+                != observation_field_sets[0]):
+        raise DevelopmentalHistoryInterventionError(
+            "observation_control_field_partition_invalid")
     full_controls = all(hasattr(item, "current_snapshot_digest")
                         and hasattr(item, "retrieved_record_digests") for item in observations)
     if protocol.schema_version in {SCHEMA, HISTORY_SELECTION_SCHEMA, *OBJECTIVE_SCHEMAS}:
