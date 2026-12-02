@@ -7,6 +7,9 @@ World-State fields, an explicit evidence relation, dependency and reliability
 postures, and a frozen qualitative rule revision.
 Configuration and recovered receipt JSON reject duplicate keys, nonfinite
 constants, and exponent overflow before rules or evidence links are interpreted.
+Configuration also validates object, list, and rule shapes strictly; per-tick
+limits must be integer values in range, so booleans and fractional numbers
+cannot silently become scheduling bounds.
 
 For each maintenance tick, cognition first captures and consumes its prior-only
 projection. Only after that slot closes may the runtime validate the same tick's

@@ -380,17 +380,29 @@ def load_epistemic_development_config(path: str | Path) -> EpistemicDevelopmentC
             max_bytes=MAX_EPISTEMIC_DEVELOPMENT_CONFIG_BYTES).decode("utf-8"))
     except (WindowsHandleCustodyError, UnicodeError, json.JSONDecodeError) as exc:
         raise EpistemicDevelopmentError("configuration_unreadable_or_invalid") from exc
-    if set(raw) != {"schema", "enabled", "max_new_bindings_per_tick", "max_updated_propositions_per_tick", "allowed_namespaces", "rules"}:
+    fields = {"schema", "enabled", "max_new_bindings_per_tick",
+        "max_updated_propositions_per_tick", "allowed_namespaces", "rules"}
+    if not isinstance(raw, Mapping) or set(raw) != fields:
         raise EpistemicDevelopmentError("configuration_fields_invalid")
-    rules = tuple(EpistemicDevelopmentRule(**item) for item in raw["rules"])
+    raw_rules = raw["rules"]
+    raw_namespaces = raw["allowed_namespaces"]
+    if (not isinstance(raw_rules, list)
+            or any(not isinstance(item, Mapping) for item in raw_rules)
+            or not isinstance(raw_namespaces, list)):
+        raise EpistemicDevelopmentError("configuration_fields_invalid")
+    try:
+        rules = tuple(EpistemicDevelopmentRule(**item) for item in raw_rules)
+    except TypeError as exc:
+        raise EpistemicDevelopmentError("rule_invalid") from exc
     config = EpistemicDevelopmentConfig(raw["enabled"], raw["max_new_bindings_per_tick"],
-        raw["max_updated_propositions_per_tick"], rules, tuple(raw["allowed_namespaces"]), raw["schema"])
+        raw["max_updated_propositions_per_tick"], rules, tuple(raw_namespaces), raw["schema"])
     _validate_config(config)
     return config
 
 
 def _validate_config(config: EpistemicDevelopmentConfig) -> None:
-    if config.schema != CONFIG_SCHEMA or not isinstance(config.enabled, bool):
+    if (not isinstance(config, EpistemicDevelopmentConfig)
+            or config.schema != CONFIG_SCHEMA or type(config.enabled) is not bool):
         raise EpistemicDevelopmentError("configuration_schema_invalid")
     if (type(config.max_new_bindings_per_tick) is not int
             or not 1 <= config.max_new_bindings_per_tick <= MAX_BINDINGS_PER_TICK):
@@ -398,13 +410,31 @@ def _validate_config(config: EpistemicDevelopmentConfig) -> None:
     if (type(config.max_updated_propositions_per_tick) is not int
             or not 1 <= config.max_updated_propositions_per_tick <= MAX_PROPOSITIONS_PER_TICK):
         raise EpistemicDevelopmentError("proposition_bound_invalid")
+    if (not isinstance(config.rules, tuple)
+            or any(not isinstance(rule, EpistemicDevelopmentRule)
+                for rule in config.rules)
+            or not isinstance(config.allowed_namespaces, tuple)
+            or any(type(namespace) is not str or not namespace
+                for namespace in config.allowed_namespaces)
+            or len(config.allowed_namespaces) !=
+                len(set(config.allowed_namespaces))):
+        raise EpistemicDevelopmentError("configuration_fields_invalid")
     ids: set[str] = set()
     for rule in config.rules:
-        if (rule.schema != RULE_SCHEMA or not rule.rule_id or rule.rule_id in ids
-                or not rule.selector or set(rule.selector) - SELECTOR_FIELDS
-                or any(not isinstance(value, str) or not value for value in rule.selector.values())
+        if (rule.schema != RULE_SCHEMA or type(rule.rule_id) is not str
+                or not rule.rule_id or rule.rule_id in ids
+                or type(rule.proposition_id) is not str or not rule.proposition_id
+                or type(rule.proposition_digest) is not str
+                or not isinstance(rule.selector, Mapping) or not rule.selector
+                or set(rule.selector) - SELECTOR_FIELDS
+                or any(type(value) is not str or not value
+                    for value in rule.selector.values())
+                or type(rule.evidence_relation) is not str
                 or rule.evidence_relation not in {"supports", "contradicts"}
+                or type(rule.dependency_kind) is not str
                 or rule.dependency_kind not in {"unknown_dependency", "independently_sourced_observation"}
+                or type(rule.reliability_posture) is not str
+                or not rule.reliability_posture
                 or rule.qualitative_rule_revision != QUALITATIVE_RULE):
             raise EpistemicDevelopmentError("rule_invalid")
         if rule.dependency_kind == "independently_sourced_observation" and not rule.independence_basis:
