@@ -3828,8 +3828,11 @@ def summarize(protocol: DevelopmentalHistoryInterventionProtocol,
     if tuple(x.condition_id for x in observations) != CONDITION_ORDER:
         raise DevelopmentalHistoryInterventionError("condition_order_violated")
     # The history condition is the only permitted input difference. The model,
-    # current environment, prior self-model, prior epistemic state, authority,
-    # and generation settings must remain fixed across all three observations.
+    # current environment, separately keyed self-model, epistemic, memory, and
+    # conversation contexts, authority, and generation settings remain fixed.
+    # The epistemic prompt and consumed-content digests bind the whole
+    # condition prompt, so they vary with this history treatment. Compare the
+    # projection and packet bindings instead of those treatment-level digests.
     invariant_fields = (
         "tick_id", "model_id", "model_artifact_digest", "authority_map_digest",
         "active_model_identity", "generation_config", "current_snapshot_id",
@@ -3841,6 +3844,31 @@ def summarize(protocol: DevelopmentalHistoryInterventionProtocol,
         "prior_tick_proven", "epistemic_projection_present", "epistemic_projection_id",
         "epistemic_projection_digest", "epistemic_proposition_ids", "epistemic_state_ids",
         "epistemic_state_digests", "epistemic_generations", "epistemic_evidence_set_digests",
+        "epistemic_projection_schema", "epistemic_semantic_status",
+        "epistemic_owner_packet_count", "epistemic_consumed_packet_ids",
+        "epistemic_consumed_packet_digests", "epistemic_omitted_packets",
+        "epistemic_omitted_packets_digest", "epistemic_consumed_packets_digest",
+        "epistemic_projection_context_digest", "prior_self_model_prompt_selection",
+        "canonical_user_memory_source_snapshot_digest",
+        "canonical_user_memory_selection_digest",
+        "canonical_user_memory_semantic_selection_digest",
+        "canonical_user_memory_record_ids", "canonical_user_memory_record_digests",
+        "companion_memory_citation_ids", "companion_self_model_citation_ids",
+        "companion_conversation_context_snapshot_digest",
+        "companion_conversation_context_selection_digest",
+        "companion_conversation_context_turn_ids",
+        "companion_conversation_context_turn_digests",
+        "companion_conversation_citation_ids", "companion_conversation_citation_digests",
+        "companion_historical_citation_context_digest",
+        "companion_historical_citation_turn_ids",
+        "companion_historical_citation_turn_digests",
+        "companion_historical_citation_feedback_fact_ids",
+        "companion_historical_citation_session_digests",
+        "companion_historical_conversation_citation_ids",
+        "companion_historical_conversation_citation_digests",
+        "companion_epistemic_state_citation_ids", "schema_version",
+        "historical_context_only", "current_truth", "authority", "policy",
+        "canonical_explicit_user_retention",
         "serving_session_id", "serving_session_binding",
         "serving_session_receipt_id", "serving_session_receipt_digest",
     )

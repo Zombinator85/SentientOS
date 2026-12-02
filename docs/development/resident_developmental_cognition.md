@@ -9099,3 +9099,14 @@ probes, so these records do not supply support for the independent transfer
 plan. This verifies historical artifact reconstruction only; it does not
 establish transfer, learning, or model improvement. Raw cycle artifacts
 remain in the private WSL workspace.
+
+The same history comparison now enforces parity for separately keyed epistemic
+packets, prior self-model selection, canonical user-memory selection and
+citations, and current or historical conversation context. Developmental
+history selection, its history citations, and its context-budget trace remain
+the intentional treatment-specific fields. This closes a control gap where
+independent memory context could otherwise vary without invalidating a
+history-present/withheld/restored comparison. No new inference was run.
+The full epistemic prompt and consumed-content digests remain condition-specific
+because they include the history-conditioned prompt; parity is checked on the
+underlying projection and packet bindings instead.
