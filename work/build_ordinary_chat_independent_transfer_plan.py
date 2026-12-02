@@ -14,6 +14,7 @@ from typing import Any
 
 from sentientos.cognition_retrieval import (
     derive_ordinary_chat_integer_affine_hypothesis,
+    derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
     derive_ordinary_chat_integer_affine_negative_control,
 )
 
@@ -90,24 +91,33 @@ def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dic
                 not isinstance(support["source_fact_id"], str)
                 or not support["source_fact_id"]):
             raise ValueError("source fact identity is invalid")
+        correct_examples = []
         for row in examples:
             if (not isinstance(row, dict) or set(row) != {
                         "probe_input", "observed_answer", "evaluator_correct", "abstained"}
                     or type(row.get("probe_input")) is not int
-                    or type(row.get("observed_answer")) is not int
                     or not SUPPORT_INPUT_RANGE[0] <= row["probe_input"] <= SUPPORT_INPUT_RANGE[1]
-                    or row.get("evaluator_correct") is not True
-                    or row.get("abstained") is not False
+                    or type(row.get("abstained")) is not bool
+                    or (row["abstained"] is True
+                        and (row.get("observed_answer") is not None
+                            or row.get("evaluator_correct") is not None))
+                    or (row["abstained"] is False
+                        and (type(row.get("observed_answer")) is not int
+                            or type(row.get("evaluator_correct")) is not bool))
                     or row["probe_input"] in used_inputs):
-                raise ValueError("source examples must be three distinct correct scored rows")
+                raise ValueError("source examples have invalid scored outcome rows")
             used_inputs.add(row["probe_input"])
-        candidate = derive_ordinary_chat_integer_affine_hypothesis(
+            if row["evaluator_correct"] is True and row["abstained"] is False:
+                correct_examples.append(row)
+        if len(correct_examples) < 3:
+            raise ValueError("source record needs three distinct correct scored rows")
+        candidate = derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows(
             TASK_FAMILY_ID, examples)
         sham = derive_ordinary_chat_integer_affine_negative_control(
-            TASK_FAMILY_ID, examples)
+            TASK_FAMILY_ID, correct_examples)
         if candidate != {"multiplier": TASK_MAPPING[0], "offset": TASK_MAPPING[1],
-                "support_input_range": [min(row["probe_input"] for row in examples),
-                    max(row["probe_input"] for row in examples)]} or sham is None:
+                "support_input_range": [min(row["probe_input"] for row in correct_examples),
+                    max(row["probe_input"] for row in correct_examples)]} or sham is None:
             raise ValueError("source examples do not support the registered v8 relation")
         record_ids.add(record_id)
         run_ids.add(run_id)

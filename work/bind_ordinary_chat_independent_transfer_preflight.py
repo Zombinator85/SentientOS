@@ -10,7 +10,7 @@ from work.build_ordinary_chat_independent_transfer_plan import (
     _score_bound_evidence_digest,
 )
 from sentientos.cognition_retrieval import (
-    derive_ordinary_chat_integer_affine_hypothesis,
+    derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
     derive_ordinary_chat_integer_affine_negative_control,
 )
 
@@ -71,10 +71,16 @@ def bind_preflight(plan: Mapping[str, Any],
             bound_run_ids.add(binding["source_run_id"])
         elif binding is not None:
             raise ValueError("synthetic fixture unexpectedly carries source record claims")
-        candidate = derive_ordinary_chat_integer_affine_hypothesis(
-            task.get("task_family_id"), task.get("support_examples"))
+        examples = task.get("support_examples")
+        correct_examples = ([row for row in examples
+            if isinstance(row, Mapping)
+            and row.get("evaluator_correct") is True
+            and row.get("abstained") is False]
+            if isinstance(examples, list) else [])
+        candidate = derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows(
+            task.get("task_family_id"), examples)
         sham = derive_ordinary_chat_integer_affine_negative_control(
-            task.get("task_family_id"), task.get("support_examples"))
+            task.get("task_family_id"), correct_examples)
         if (candidate is None or sham is None
                 or candidate != task.get("candidate_hypothesis")
                 or sham != task.get("sham_hypothesis")

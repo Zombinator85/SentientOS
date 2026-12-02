@@ -84,10 +84,12 @@ def collect_source_claims(cycle_paths: Sequence[Path], scratch_root: Path
         if claim.get("task_family_id") != TASK_FAMILY_ID:
             raise ValueError(f"source cycle {index} used a different task family")
         examples = claim.get("examples")
-        if (not isinstance(examples, list) or len(examples) < 3
-                or any(row.get("evaluator_correct") is not True
-                    or row.get("abstained") is not False for row in examples)):
-            raise ValueError(f"source cycle {index} lacks three fully correct support rows")
+        correct_rows = ([row for row in examples if isinstance(row, dict)
+            and row.get("evaluator_correct") is True
+            and row.get("abstained") is False]
+            if isinstance(examples, list) else [])
+        if len(correct_rows) < 3:
+            raise ValueError(f"source cycle {index} lacks three score-bound correct support rows")
         if (claim["record_id"] in record_ids
                 or claim["source_run_id"] in run_ids):
             raise ValueError("source cycles share a resident record or scored run")
