@@ -9049,6 +9049,16 @@ of 10 correct answers. The gain came from two tasks (+10 and +3), was offset
 by two tasks (-1 and -2), and the other seven tasks tied. These results are
 heterogeneous and remain a mechanism probe in one fixed task family; they do
 not establish a stable improvement, learning, or transfer to arbitrary rules.
+A separate CPU recount of the 11 stored pair-score artifacts reproduced the
+published aggregate and every pair-level correct-count difference. Treatment
+answered 98 of 132 probes (74.2%), versus 87 of 132 (65.9%) for control. Its
+answered-only accuracy was 27/98 (27.6%), versus 17/87 (19.5%); abstentions
+were 34/132 (25.8%) versus 45/132 (34.1%). Thus the aggregate +10 correct
+answers accompanied 11 additional answers, of which one was incorrect. The
+answered-only percentages are selected-subset descriptions, not a causal
+accuracy estimate; response selection changed between arms. The two positive
+and two negative task-level differences, alongside seven ties, remain the
+strongest indication that the pooled gain is concentrated rather than uniform.
 
 Seed 768250622 and seed 768250633 were excluded before inference because
 held-out probes overlapped history. Seed 768250632 completed inference but was
