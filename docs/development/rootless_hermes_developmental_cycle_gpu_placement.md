@@ -3369,7 +3369,12 @@ aggregation, the journal revalidates those receipts, reconstructs the answer
 key from the sealed private task plan, and recomputes the score from the
 receipts. Legacy arm-result v1
 records remain readable, but lack archived receipt bodies and cannot enter the
-cohort aggregate. It computes the
+cohort aggregate. The preflight audit rejects probe inputs reused across
+trials, and the outcome scorer independently reconstructs every sealed task
+plan and rejects any cross-trial numeric probe overlap. Distinct task or
+probe-binding digests alone do not establish input independence. The scorer
+also requires the manifest's unique-input count to equal the reconstructed
+disjoint probe inventory. It computes the
 preregistered unweighted mean over per-task accuracy
 difference using exact rational arithmetic; the rounded decimal is only a
 convenience field. This is an immediate response comparison. The artifact
@@ -4945,3 +4950,272 @@ The follow-up plan corrected the owner-preflight acquisition-count reconstructio
 Cycle 0 acquisition scored 2/4 present, 4/4 withheld, and 2/4 restored. Transfer was skipped because the present-history acquisition set retained too few accurate examples. Cycle 1 scored 3/4, 4/4, and 3/4, clearing both gates; all three transfer conditions scored 0/12. Present/restored answered every transfer probe incorrectly at high confidence. Withheld abstained on eleven probes and answered one incorrectly at high confidence. Both runs preserved source provenance and ended with the governed unload receipt released; the GPU returned to its idle baseline after each cycle.
 
 The verified [audit](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/campaign_audit_v1.json), [sanitized summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/campaign_outcome_summary_v1.json), and [confidence report](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/calibration_summary_v1.json) bind the outcomes without raw prompts or answer values. The audit verifies campaign completion, append-only history, seed boundaries, runtime admission, and cognition recovery. It does not verify the action-consequence transfer-precondition snapshot chain, and independent preregistration timing is unattested. Confidence was 100% on answered transfer probes in all conditions, with Brier error 1.0; present/restored each produced twelve high-confidence errors. This is negative transfer evidence on the sampled tasks and a calibration failure in this run, not evidence of durable learning or a causal history effect. The model is unloaded.
+
+### Negative-history ablation follow-up (2026-12-01)
+
+A fresh-seed, 12-probe pair compared the resident prompt with prior incorrect
+examples present against the same prompt with only those incorrect-example
+packets removed. The selected records and their per-record strategies remained
+fixed; 13 incorrect examples across two packets were removed in the ablated
+arm. Both arms abstained on all 12 probes and scored 0/12 correct. The
+deterministic CPU shadow scorer reproduced the owner score exactly. This rules
+out removal of those examples as a sufficient fix for the observed abstention
+on this run; it does not identify the cause or establish that the feedback has
+no effect on other tasks. The [run summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_run_summary_20261201.json)
+and [shadow score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_shadow_score_20261201.json)
+retain only digests and outcome counts, not raw prompts or model outputs.
+
+The next comparison should have a preregistered answerability gate or a matched
+positive-evidence control that verifies the model can answer this task family
+under the current resident prompt. If that control answers, vary one
+evidence-reading or abstention instruction while keeping the records, task,
+probes, and response format fixed. This avoids interpreting another pair of
+all-abstain arms as evidence about the negative-history mechanism.
+
+### Resident-history seed consistency guard (2026-12-01)
+
+Reviewing the same run's history-seed evidence exposed that standalone pair
+modes copied records, writeback receipts, admission state, and cognition-
+recovery state from separate stores but did not re-read the source boundary
+after the copies. The campaign-cycle path already had a separate terminal
+source/destination check; standalone pair modes bypassed it. Their destination
+was checked against the initial record/receipt inventory, which did not detect
+a source mutation later in the multi-store copy. Seeded runs now re-read all
+four source components after destination verification and fail closed if any
+boundary changed or cannot be re-read.
+All resident-history pair executors now require seed evidence schema v4, the
+`non_atomic_boundary_rechecked` posture, and the successful recheck flag before
+inference. The evidence does not claim an atomic snapshot. Existing v3 run
+evidence, including the completed 2026-12-01 pair, retains its original
+interpretation. This source change was syntax-checked only; no inference or
+test suite was run for it.
+
+### Backend token-use audit for the two all-abstain pairs (2026-12-01)
+
+The four saved inference receipts report backend token counts. Each arm
+completed normally with 63 completion tokens, `finish_reason=stop`, and both
+`token_limit_reached` and `output_truncated` false. Output truncation therefore
+does not explain the all-null arrays. The history-present arms used 8,020/8,192
+and 8,023/8,192 prompt tokens, leaving 172 and 169 context tokens before
+generation even though each request allowed up to 512 new tokens. Removing
+negative examples lowered the prompt from 8,020 to 7,105 tokens, but the
+omitted arm still abstained on all probes. The [context-use audit](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/all_null_pair_context_usage_20261201.json)
+binds request and receipt digests without including prompts or outputs.
+
+This narrows the next prompt question: future comparisons need enough measured
+context headroom for their complete response budget, while a shorter matched
+prompt should preserve the evidence under comparison. High prompt occupancy is
+a plausible attention constraint, not an established cause of abstention.
+
+### Rejected-rule vector-check pair (2026-12-01)
+
+The fresh-seed policy-v12 pair then compared the same three history records and
+12 held-out probes with the rejected-rule vector check omitted versus present.
+The prompts differed only in the instruction field. Hermes abstained on all 12
+probes in both arms: 0/12 correct, 0 answered, and a treatment-minus-control
+correct-count difference of zero. The primary endpoint therefore showed no
+answer improvement on this pair; because neither arm answered, it also could
+not measure whether the check prevents repeated wrong answers. The CPU
+recomputed score matches the run's score digest.
+
+The [run report](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_run_policy_v12_20261201.json),
+[recomputed score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_score_recomputed_policy_v12_20261201.json),
+and [analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_analysis_plan_policy_v12_20261201.json)
+bind the result without retaining raw prompts or model outputs. The backend
+usage audit above shows that both prompts left less than 200 context tokens
+before generation. That is a serious design limitation for interpreting this
+run, but it does not establish why Hermes abstained. The next useful comparison
+needs a shorter, matched prompt with materially more context headroom and a
+predeclared answerability criterion; preserve the rejected-rule check as the
+single between-arm change. A [terminal status record](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_pair_terminal_status_20261201.json)
+supersedes the older pre-run readiness artifact, which still says the slot is
+launchable.
+
+### Compact-context rejected-rule vector-check pair (2026-12-01)
+
+A fresh, non-overlapping seed reran the matched pair with a 23,500-character
+owner prompt cap. The three history records and all 12 probes were identical
+between arms; only the rejected-rule check instruction changed. CPU rescoring
+reproduced the run score digest. Hermes answered all 12 probes in both arms,
+but scored 0/12 correct in each. Every response was classified as an
+`other_error`; neither arm repeated the exact rejected-rule prediction.
+
+The predeclared answerability gate was met, so this pair can assess whether the
+instruction changes answering behavior on this task set. It changed the answer
+on all 12 probes, but every answer remained wrong: the
+paired outcome matrix is entirely `other_error` to `other_error`, and the
+correct-count difference is zero. The separate rejected-rule opportunity gate
+was not met, so this run cannot measure whether the instruction prevents
+repetition of that particular error. No learning was established. The prompts
+used 6,640 and 6,699 of 8,192 context tokens, leaving 1,040 and 981 tokens
+respectively after reserving the complete 512-token generation budget; output
+was not truncated. A value-free diagnostic found zero input-copy matches in
+either arm and no single affine relation fitting all 12 answers in either arm.
+This distinguishes the current error pattern from the earlier input-copy failure,
+while leaving the specific source of these wrong answers unresolved. Near-full
+context occupancy is not required for the wrong-answer pattern observed here.
+
+The answer-free [answer-pattern diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_answer_pattern_diagnostic_2768344020.json),
+generated by the CPU-only [diagnostic script](../../work/diagnose_affine_vector_check_pair.py),
+confirms that the instruction changed all 12 predicted values
+while producing no correct answers.
+It retains no prompts or answer values. The [run summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_compact_context_run_summary_2768344020.json)
+and [independent CPU score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_compact_context_score_recomputed_2768344020.json)
+bind the result. The next cognition step should inspect which evidence the
+model is actually applying on these answerable prompts, while retaining the
+predeclared answerability and rejected-rule opportunity gates for any follow-up
+claim.
+### Compact-context negative-example ablation preflight (2026-12-01)
+
+A fresh 12-probe comparison will test whether removing score-bound prior
+incorrect examples changes answers when both prompts fit within a reduced
+owner budget. The source history contains 64 records; the fresh probe set has
+zero exact overlap with their recorded inputs. The present and omitted prompts
+are 23,398 and 20,878 characters under a 23,500-character owner cap and the
+source 28,672-character limit. Per-record strategies, accumulated strategy,
+and the general no-imitation instruction remain unchanged; only
+`developmental_history` changes.
+
+Building this budget-bound negative-guidance preview exposed a schema gap:
+the accepted cap was not recorded, so verification could not reconstruct the
+same constraint. Preview schema v3 now binds both owner and source limits, the
+verifier reconstructs that cap, and the resident runner applies it during
+execution. The runner also has a CPU-only `--check-negative-guidance-pair`
+readiness path. Its first identity check rejected the default model alias and
+seed; using the source-bound Hermes model and backend seed then matched the
+pinned identity without loading a model or allocating a run slot.
+
+The [verified preview](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_compact_context_preflight_768250511_v3.json),
+[verification](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_compact_context_verification_768250511_v3.json),
+and [predeclared analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_compact_context_analysis_plan_768250511.json)
+bind the pair and its answerability and correctness-floor gates. The completed
+run answered 12/12 with negative examples present and 1/12 with them omitted;
+neither arm was correct on any probe. Thus the answerability gate passed but
+the correctness-opportunity gate did not. Removing prior wrong examples cut
+coverage by 11 answers without changing correctness. On the sole probe answered
+in both arms, the predicted values differed. The present arm had 11 distinct
+integer answers, zero input-copy matches, and no single integer-affine fit. The
+omitted arm had one answer, also not an input copy; one point is insufficient
+to assess a fit. These are answer-pattern descriptions, not evidence of
+learning or a general causal effect. The Brier sum equals its mathematical
+maximum in both arms (mean Brier 1.0): all 12 answers with examples present and
+the single answer without them were wrong and assigned 10,000-basis-point
+confidence. This is a clear overconfidence signal for these answers, although
+it does not establish a general calibration failure.
+
+The verified preview shows that both selected records contributed a candidate
+strategy derived from score-verified correct examples, and both strategies were
+unchanged when the negative examples were removed. The prompt also already
+directs Hermes to infer the relation from correct rows and check it against
+every correct row. Thus the result is not explained by removing positive
+evidence or by missing a basic derivation instruction. The next cognition
+comparison needs evidence-use observability: bind the model's stated relation
+and support checks to the response, then compare them with the selected
+score-verified examples and each answer. A prose-only instruction repeat would
+not resolve whether the model misread, ignored, or contradicted the available
+evidence.
+
+### Versioned relation-reporting response prototype (2026-12-01)
+
+An opt-in response contract v2 now adds a structured `inferred_relation`
+alongside the existing answer and confidence fields for eligible affine
+transfer tasks. The response schema is bound into the public task commitment
+and persisted through the private task plan, resident request reconstruction,
+pair score, and CPU shadow score. Version 1 remains the default and retains its
+existing task descriptor and scoring contract.
+
+For v2, the pair scorer compares the model-reported relation against the private
+task oracle and counts how many non-abstained answers agree with the reported
+relation. Its value-free category separates an unreported rule, a rule that
+disagrees with the oracle, a matching rule with no answers to check, a matching
+rule with inconsistent answers, and a matching rule whose answered outputs all
+agree. It retains booleans and aggregate counts only; reported coefficients
+and answer values are omitted from the score and diagnostic artifacts. The
+existing digest-bound invocation receipt remains the raw-response source for
+rescoring; this prototype does not change receipt retention. This can
+distinguish a reported rule that is wrong from answers that fail to follow the
+reported rule, but a self-reported relation is not proof of the model's private
+reasoning or of which history rows it used. The independent shadow scorer
+recomputes the same aggregates from the receipt and checks agreement with the
+owner score.
+
+Response-v2 preflights now default to a 24,000-character owner prompt cap. At
+the higher of the two observed token-per-character ratios, that corresponds to
+about 7,063 of 8,192 context tokens, leaving roughly 617 tokens after the full
+512-token generation allowance. This is a sizing heuristic; it cannot replace
+the backend's measured prompt-token count, which must be checked before drawing
+conclusions from a later run.
+
+This is source implementation only. No v2 preflight, Hermes call, or inference
+result has been produced; the previously pinned source cycle is unavailable in
+the current workspace. The GPU remains available for the reserved frozen
+comparison when the correct source custody is present. Do not treat this
+prototype as a finding about model performance.
+
+**Source-status correction (2026-12-01):** a subsequent read-only search found
+the exact pinned cycle in the existing Ubuntu 24.04 WSL experiment store. Its
+receipt is `lmrec-f18c981a869e2639b078d17c` with digest
+`f18c981a869e2639b078d17c1e256e9e10c2246b786002bf3ce3f98b56e49332`; the
+cycle contains 64 history records, and the three record digests used by the
+earlier v1 preview match their retained source bytes. A CPU-only v2 preview was
+then reconstructed from that source with 12 disjoint probes and the pinned
+Hermes identity. Under its 24,000-character cap it selected two records in
+both arms, and the prompts differed only in the negative-guidance instruction.
+The preview verified with no model load or inference. This is a newly generated
+v2 preview, not a replacement for the previously frozen three-record pair;
+that pair remains untouched for its reserved execution window. The generated
+preview is private staging evidence, not a model result or launch authorization.
+
+The prompts used 6,704 and 5,789 of 8,192 context tokens. After reserving all
+512 generation tokens, that left 976 and 1,891 tokens, respectively; both
+responses stopped normally without truncation. CPU shadow rescoring exactly
+matched the owner score digest. The [shadow score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_compact_context_shadow_score_768250511.json)
+contains outcome categories and probe-binding digests, not raw prompts or
+answers. The answer-pattern counts are preserved separately in an
+[answer-free diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_answer_pattern_diagnostic_768250511.json);
+the raw receipt values are no longer retained there. The run was unloaded from
+the GPU after completion. The follow-up should target evidence use: the current
+general warning appears to increase answering while leaving all answers wrong.
+A new intervention should make correct evidence extraction explicit and
+measure whether the extracted rule actually supports each proposed answer
+before comparing accuracy.
+
+### Negative-guidance counterbalance outcome (2026-12-01)
+
+The fresh pair on seed `768250512` tested that prompt contrast: with prior
+incorrect examples present, Hermes answered 12 probes and got one correct;
+with those examples omitted, it answered 12 and got none correct. A follow-up
+on disjoint task seed `768250513` reversed arm order. The present arm abstained
+on all 12 probes; the omitted arm answered all 12 and got none correct. The
+follow-up was chosen after seeing the first result, so the combined counts are
+descriptive rather than a confirmatory replication. Across both pairs,
+presence yielded 1/24 correct and 12/24 answered; omission yielded 0/24
+correct and 24/24 answered. Receipt-backed, answer-free response dynamics
+found different answers on 11 paired probes, one same answer, and 12
+omitted-only answers. The
+[counterbalance analysis](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_descriptive_counterbalance_20261201.json)
+and [response-dynamics report](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_response_dynamics_counterbalance_20261201.json)
+establish response sensitivity in these runs, not learning, accuracy
+improvement, or generalization. Hermes was unloaded after the second pair.
+The next useful intervention remains explicit evidence extraction plus a
+check that the extracted rule supports each proposed answer.
+
+The opt-in response-contract-v2 prompt now states that check explicitly: after
+inferring and reporting the rule from verified correct examples, the model must
+compute each proposed answer from that rule, verify the match, and correct any
+mismatch before returning. If no rule is supported, it must abstain on every
+probe. This changes the exact prompt digest for newly built v2 requests; existing
+preflights remain historical and must not be silently regenerated or reused.
+
+A fresh CPU-only preflight on seed `768250515` rebuilt this revised prompt pair
+from the same 64-record source cycle. It selected two records, carried 13 prior
+incorrect examples in the present arm, and kept the omission arm's accumulated
+strategy and both arms' no-imitation instruction unchanged. The arms differed
+only in `developmental_history`; the present and omitted prompts measured
+23,902 and 21,382 characters under the 24,000-character cap. All 12 task
+probes were disjoint from the source history. Independent owner reconstruction
+verified both prompt digests and the execution protocol. The [preflight](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_rulecheck_seed_768250515_preflight_20261201.json)
+and [verification](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_rulecheck_seed_768250515_verification_20261201.json)
+contain no raw prompts or model answers. No model was loaded or invoked, and no
+runtime condition was created; whether the stronger check changes answers is
+still unmeasured.

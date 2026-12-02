@@ -40,6 +40,24 @@ A proposition identity hashes a bounded semantic key: schema, namespace, subject
 
 Evidence bindings retain exact source identity and digest, schema/class, observation time, relation, freshness, reliability posture, withdrawal, and one of `same_source_derivation`, `shared_upstream_evidence`, `repeated_observation`, `independently_sourced_observation`, `duplicate_alias`, or `unknown_dependency`. Mechanical posture reports absence, support, contradiction, mixed evidence, staleness, withdrawal, and dependency limitations. It is not a vote or truth oracle.
 
+An evidence binding's optional `superseded_by` pointer must resolve to another
+stored binding for the same proposition. The owner rejects dangling or
+cross-proposition pointers on append and during full-store verification; a
+supersession marker therefore cannot silently suppress context without a
+custodied successor.
+
+The evidence relation determines whether a binding supports or contradicts a proposition. `reliability_posture` supplies that direction only for `predictive_outcome`; for relations such as `contextualizes`, `undercuts`, or `reliability_evidence`, it cannot turn the binding into proposition support or contradiction.
+
+The v2 state schema introduced evidence-relation-based membership. New v3
+positions also derive aggregate freshness only from directional evidence.
+Existing v1 and v2 state digests remain verifiable under their original stored
+membership and freshness rules, while model-facing support and contradiction
+summaries are re-derived from the exact evidence relations.
+
+For v3 positions, aggregate freshness is derived only from active bindings
+that support or contradict the proposition. A current contextual note cannot
+refresh a position whose directional evidence is stale or unknown.
+
 Positions use `unknown`, `suspended`, `provisionally_supported`, `supported`, `contested`, `provisionally_contradicted`, `contradicted`, or `superseded`. Confidence is absent by default. A numeric representation is permitted only as an explicitly structured value bound to its update rule, assumptions, dependence model, prior, and result; the owner supplies no universal weights.
 
 Update reasons include initialization, new evidence, withdrawal, contradiction, duplicate correction, dependency correction, reliability revision, proposition refinement, update-rule correction, calibration outcome, and operator/error correction. This permits a correction without new external evidence and permits an attributable no-op. Model candidates remain proposals checked against exact predecessor and evidence custody; the deterministic owner commits.
@@ -57,6 +75,13 @@ The bounded mutation controller implements two independent transactions. An expl
 ## Composition and boundaries
 
 Resident cognition receives four separately typed channels: current World-State evidence, prior self-model, prior epistemic state, and developmental history. The epistemic projection binds proposition/state identities, generations, and evidence-set digests. Before inference, the owner verifies custody and captures the exact immutable update/state inventory as an epistemic epoch; only paired states in that capture are eligible. Update ticks order generations inside that epoch, while the daemon's string tick is never parsed, hashed, or treated as epistemic chronology. A second inventory comparison fails closed on concurrent advancement. Current evidence outranks a stale prior for current-condition reasoning while both remain visible.
+
+Plan-only allocation marks a positive position as `verified_positive_current`
+only when its active evidence is support-only, dependency-resolved, and has at
+least two independent groups with current support evidence. Context-only,
+stale, and unknown bindings do not satisfy that corroboration threshold. A
+positive stance with insufficient current corroboration remains available for
+review but cannot silently qualify a tagged goal.
 
 Version 8 semantic projections also carry verified, digest-bound proposition
 relations when both endpoints have eligible prior positions and at least one

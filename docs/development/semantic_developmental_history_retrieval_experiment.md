@@ -1193,6 +1193,23 @@ The v12 `query_stratum_label_validation.preregistered_query_design_consistent` f
 
 A read-only search of `/home/zombinator/.local/state` found no persisted retrieval query-set, cohort, or evaluation artifacts. Phase A therefore has no current local reviewer labels or scored retrieval results; the implementation and protocol are prepared, but retrieval quality remains unmeasured.
 
+### Blinded review workbook status (2026-12-02)
+
+The two prepared reviewer workbooks each contain all 4,260 query-record pairs
+(60 queries × 71 records) and a validated label cell for every row. Their rows
+match their respective digest-bound reviewer packets exactly and remain in
+packet order; the two reviewer digests are distinct. A read-only inspection
+found all 4,260 labels blank in both reviewer slots. No review annotations or
+retrieval score can therefore be reported yet; both independent review
+submissions and consensus remain outstanding. The workbook copies are
+`federated_history_review_slot_a.xlsx` and
+`federated_history_review_slot_b.xlsx` in the task's outputs directory. This
+status check did not change the workbooks. Each contains only visible
+Instructions, Review, and History sheets, with no hidden rows or columns,
+external links, or defined names. No explicit preregistered stratum or source-
+binding keys were found in workbook text; this is a structural blinding check,
+not authentication of reviewer independence.
+
 
 ## Rootless corpus capacity check (2026-11-23)
 
@@ -1337,8 +1354,11 @@ The ordinary-chat path and adapter now share
 scope, feedback, and typed embodiment text. The adapter applies the current
 overlap score, decision-polarity ordering, source-bound correction grouping,
 recency fill, bounded semantic candidate sampler, cosine threshold, and CPU
-embedder identity check over the global chronological union. Its policy ID is
-explicitly federated, and its implementation digest binds the adapter, the
+embedder identity check over the global chronological union. Parseable creation
+times are ordered by UTC instant, including records written with different UTC
+offsets; malformed legacy timestamps remain deterministic and sort before
+timestamped records. The ordering change is recorded by the federated policy
+ID v2, which is explicitly federated; its implementation digest binds the adapter, the
 production cognition module, tokenization, and semantic embedding source.
 It deliberately does not reuse the mutable per-owner semantic vector cache;
 the preregistered comparison therefore measures fresh global-union selection.
@@ -1396,6 +1416,13 @@ before using their templates. Consensus requires the operator to explicitly
 attest blind adjudication; score recomputes descriptive metrics from the full
 artifact chain. These checks do not authenticate reviewer independence or
 establish durable learning.
+
+For spreadsheet-based review, `labels-from-workbook` reads the `Review` sheet
+and verifies the pair ID, pair digest, question, record reference, and exact
+row order against the reviewer packet. It rejects hidden, missing, changed, or
+unlabeled rows and writes the same versioned labels JSON consumed by
+`complete-review`; workbook notes and calculated progress cells are not treated
+as annotations.
 
 `FederatedHistoryRecordResolver.build_review_pair` creates one reviewer unit
 from a validated query set and one resolved record. Its schema is
@@ -1703,6 +1730,22 @@ The earlier `*_v3.json` files remain immutable history, but their new fields
 were emitted under the old v2 schema label; use the v4 audit and receipt for
 validation and any subsequent scoring.
 
+### Exact federated record-to-cycle provenance (2026-11-30)
+
+The anchor audit now has schema v4. Each record carries explicit
+`source_bindings` pairs of `source_root_id` and `cycle_id`, in addition to the
+legacy separate root and cycle lists. This preserves which cycle contributed a
+record when one immutable record is present in multiple roots; consumers can
+replay and compare the exact pairs against current source custody. The v3
+reader remains available for historical reports, which do not contain this
+pairing and therefore cannot prove record-to-cycle membership at that
+granularity. The v4 contracts are the
+[`federated_experience_anchor_audit_v4.schema.json`](federated_experience_anchor_audit_v4.schema.json)
+and
+[`federated_experience_anchor_verification_v4.schema.json`](federated_experience_anchor_verification_v4.schema.json).
+The v4 report still does not establish independent experience, Phase A
+eligibility, learning, or authority.
+
 These anchors identify distinct recorded events, not independently sampled or
 independently adjudicated experiences. The corpus remains concentrated in
 three task families (37 developmental intervention runs and 34 synthetic
@@ -1735,6 +1778,16 @@ source-root-to-record membership, and emits the same blinded reviewer packet
 contract as the live-owner path. The standard comparison `run` and
 `review-packet` commands still re-resolve records through live owners; the
 archive-specific commands support the frozen rootless sources.
+
+For v2 archive bindings, `archive-review-packet` consumes the saved v4
+experience-anchor verification receipt and revalidates the binding's exact
+frozen snapshot rows against the current archive. It does not replay the old
+whole-corpus freeze against newly appended cycles; those are outside the frozen
+review corpus. Legacy v1 bindings still require full freeze replay inputs.
+Exhaustive reviewer packets may be written as `.json.gz`; the CLI reads them
+through the same digest validators with 64 MiB compressed and 256 MiB expanded
+limits. This avoids multiplying repeated record projections into an oversized
+plain JSON file without dropping any query-record pair.
 
 The new `archive-run` command closes that runner gap for a frozen archive. It
 loads the saved source-replay receipt and anchor audit, then rechecks the
@@ -1904,3 +1957,77 @@ CPU, and no generative model was invoked. WSL used
 `HF_HOME=/mnt/c/Users/aprmu/.cache/huggingface` with both Hugging Face offline
 flags enabled, so the pinned model was loaded from the existing local cache
 without network access.
+
+### CPU cosine-floor audit (2026-12-01)
+
+A follow-up scored the exact 60 frozen queries against all 71
+source-qualified records, producing 4,260 candidate cosine scores with complete
+coverage and no semantic fallback. It used the same frozen query set, archive,
+CPU MiniLM identity, and retrieval implementation; it invoked no generative
+model and used no CUDA. At the current 0.25 floor, 1,008 of 1,420 candidate
+pairs in the paraphrased-experience stratum and 1,025 of 1,420 in the
+lexical-distractor stratum clear the floor, with at least one candidate above
+the floor for all 20 queries in each stratum. No candidate in the 20
+no-applicable-history queries clears 0.25; one clears 0.20. These are
+candidate-score counts, not selected-record counts or relevance labels. The
+strata are construction labels, and no independent blinded relevance review
+has been completed, so these results do not estimate false inclusion or prove
+retrieval quality. The threshold and selector policy remain unchanged pending
+relevance adjudication.
+
+The first December 1 audit attempt is preserved as incomplete: its CPU
+environment lacked the embedding package, all 60 comparisons fell back to
+lexical selection, it produced zero cosine rows, and its digest was malformed
+by a duplicate prefix. The corrected, complete
+[score audit](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_similarity_audit_20261201_v2.json)
+and [threshold distribution](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_similarity_floor_distribution_20261201.json)
+are bound to the
+[corrected comparison](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_history_comparison_cpu_minilm_budget16k_score_audit_20261201_v2.json).
+The [attempt correction record](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_similarity_audit_attempt_correction_20261201.json)
+keeps the failed attempt separate from the valid replay. No CUDA, generative
+inference, learning, or authority was involved.
+
+### Retrieval-presence disclosure in resident chat guidance (2026-12-01)
+
+The resident history guidance now states that retrieval is heuristic and that
+inclusion, including recency fill, does not establish relevance. Integer and
+affine history guidance also warns that recency-filled or off-scope records
+must not be used as support for another task family. This follows the
+implemented selection path, which fills unused capacity with recent history,
+and the [CPU audit](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_history_comparison_cpu_minilm_budget16k_score_audit_20261201_v2.json)
+plus its [cosine-score summary](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_similarity_audit_20261201_v2.json),
+where the semantic selector found no candidate above the 0.25 floor for any
+no-applicable-history query. It does not alter selection,
+the cosine floor, or prompt budgeting. The wording has not been evaluated with
+Hermes; no effect on answers or retrieval quality is claimed. Blinded relevance
+adjudication remains necessary before changing the retrieval policy.
+
+### Per-record selection-basis labels (2026-12-01)
+
+Ordinary-chat packets produced by the general retrieval path now carry a
+`retrieval_basis` label. `query_ranked` means the record itself matched the
+lexical or semantic ranking; `query_grouped` means it was grouped with a ranked
+record to preserve linked history. `recency_fill` means it was added from recent
+history to use remaining record capacity. These labels describe the selection
+procedure; they do not establish relevance, truth, or evidential support. The
+prompt guidance states those limits explicitly. The resident builder checks that
+the three record-ID sets are disjoint and exactly cover the projection before
+labeling packets. `selection_basis_posture=complete_per_packet` is bound by the
+selection digest, while the outer context digest binds the packet labels with
+the selection. The conversation boundary requires every packet to retain one
+label and checks that allowlisted labels match the selection policy. Specialized
+task-family retrieval paths that do not publish these
+selection sets remain unlabeled. Selection order, thresholds, and retrieval
+capacity are unchanged. The existing prompt-budget policy remains in place;
+labels use some of its available character budget and can therefore reduce the
+number of packets that fit. This metadata has not been evaluated for its effect
+on Hermes answers.
+
+Ordinary-chat budgeting now also preserves linked correction-feedback records
+as atomic groups. Query-ranked groups remain contiguous, and the builder skips
+prefix sizes that would divide one group. The digest-bound selection receipt
+lists those groups; conversation validation requires each to be wholly selected
+or wholly omitted. When groups are present, compact omission encoding is
+disabled so the verifier has the record identities needed for that check. This
+preserves the provenance relation through prompt-size reduction without making
+a claim about retrieval relevance or model behavior.

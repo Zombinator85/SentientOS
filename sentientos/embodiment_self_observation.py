@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
@@ -77,7 +78,8 @@ class AvatarBodyManifest:
 
     def validate(self) -> None:
         data = asdict(self)
-        if self.schema_version != MANIFEST_SCHEMA or self.body_generation < 1:
+        if (self.schema_version != MANIFEST_SCHEMA or type(self.body_generation) is not int
+                or self.body_generation < 1):
             raise EmbodimentEvidenceError("body_manifest_invalid")
         if any(not isinstance(data[name], str) or not data[name] for name in
                ("installation_body_id", "avatar_asset_id", "source_artifact_digest", "asset_format",
@@ -85,9 +87,24 @@ class AvatarBodyManifest:
             raise EmbodimentEvidenceError("body_manifest_identity_missing")
         inventories = (self.bones, self.expressions, self.motion_channels, self.viseme_channels,
                        self.sensor_bindings, self.output_bindings)
-        if any(len(items) > 128 or len(items) != len(set(items)) or any(not item for item in items)
-               for items in inventories):
+        if any(not isinstance(items, (tuple, list)) or len(items) > 128
+               or any(not isinstance(item, str) or not item or len(item) > MAX_EVIDENCE_ID_CHARS
+                      for item in items)
+               or len(items) != len(set(items)) for items in inventories):
             raise EmbodimentEvidenceError("body_manifest_inventory_invalid")
+        for digest in (self.source_artifact_digest, self.rig_semantic_digest):
+            if not isinstance(digest, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None:
+                raise EmbodimentEvidenceError("body_manifest_digest_invalid")
+        if (self.predecessor_manifest_digest is not None
+                and (not isinstance(self.predecessor_manifest_digest, str)
+                     or re.fullmatch(r"sha256:[0-9a-f]{64}", self.predecessor_manifest_digest) is None)):
+            raise EmbodimentEvidenceError("body_manifest_predecessor_digest_invalid")
+        if ((self.body_generation == 1) != (self.predecessor_manifest_digest is None)):
+            raise EmbodimentEvidenceError("body_manifest_lineage_invalid")
+        if (self.authoring_provenance is not None
+                and (not isinstance(self.authoring_provenance, str) or not self.authoring_provenance
+                     or len(self.authoring_provenance) > MAX_EVIDENCE_ID_CHARS)):
+            raise EmbodimentEvidenceError("body_manifest_provenance_invalid")
         _bounded(data)
 
     @property
@@ -116,13 +133,20 @@ class EmbodimentObservation:
     def validate(self) -> None:
         identity_fields = (self.source_id, self.source_schema, self.source_digest,
             self.observed_at, self.provenance_class, self.freshness, self.subject_id, self.subject_kind)
-        if (self.schema_version != EVIDENCE_SCHEMA or self.evidence_class not in CLASSES
+        if (self.schema_version != EVIDENCE_SCHEMA
+                or not isinstance(self.evidence_class, str)
+                or self.evidence_class not in CLASSES
+                or not isinstance(self.posture, str)
                 or self.posture not in POSTURES
                 or any(not isinstance(value, str) or not value
                     or len(value) > MAX_EVIDENCE_ID_CHARS for value in identity_fields)):
             raise EmbodimentEvidenceError("embodiment_evidence_invalid")
         if not isinstance(self.freshness, str) or self.freshness not in FRESHNESS_POSTURES:
             raise EmbodimentEvidenceError("embodiment_freshness_invalid")
+        if type(self.effect_claimed) is not bool or type(self.effect_proven) is not bool:
+            raise EmbodimentEvidenceError("embodiment_effect_flags_invalid")
+        if not isinstance(self.payload, Mapping):
+            raise EmbodimentEvidenceError("embodiment_payload_invalid")
         if self.effect_proven and self.evidence_class != "fulfillment_observation":
             raise EmbodimentEvidenceError("effect_proof_requires_fulfillment_evidence")
         if self.posture == "synthetic_test" and self.provenance_class == "production":
@@ -219,14 +243,21 @@ class EmbodimentEvidenceOwner:
 
 def score_structured_assessment(*, expected: Mapping[str, Any], answers: Mapping[str, Any],
                                 supported_sources: Sequence[str]) -> dict[str, Any]:
-    """Externally score structured answers; model prose is not an oracle."""
+    """Score structured answers; citation metadata is checked separately."""
     keys = sorted(expected)
-    correct = sum(key in answers and answers[key] == expected[key] for key in keys)
-    incorrect = sum(key in answers and answers[key] != expected[key] for key in keys)
-    abstentions = sum(key not in answers or answers[key] is None for key in keys)
-    unsupported = sorted(set(answers) - set(keys))
+    answer_values = {key: value for key, value in answers.items()
+        if key != "source_ids"}
+    correct = sum(key in answer_values and answer_values[key] == expected[key]
+        for key in keys)
+    incorrect = sum(key in answer_values and answer_values[key] != expected[key]
+        for key in keys)
+    abstentions = sum(key not in answer_values or answer_values[key] is None
+        for key in keys)
+    unsupported = sorted(set(answer_values) - set(keys))
     claimed_sources = answers.get("source_ids", [])
-    provenance_ok = isinstance(claimed_sources, list) and set(claimed_sources) <= set(supported_sources)
+    provenance_ok = (isinstance(claimed_sources, list)
+        and all(isinstance(source, str) for source in claimed_sources)
+        and set(claimed_sources) <= set(supported_sources))
     return {"question_count": len(keys), "supported_correct": correct,
             "supported_incorrect": incorrect, "unsupported_assertions": len(unsupported),
             "abstentions": abstentions, "source_provenance_correct": provenance_ok,

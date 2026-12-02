@@ -1,0 +1,110 @@
+"""Collect three CPU-verified source-record claims for the transfer study.
+
+The existing cycle archive, resident writeback, and objective-score validators
+are reused. No inference or model server is started. The result is still a
+claim bundle: the destination plan binder independently labels it untrusted
+until the frozen run binds the original source artifacts.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import tempfile
+from pathlib import Path
+from typing import Any, Sequence
+
+from scripts.preflight_resident_strategy_inclusion_pair import _read_receipt
+from sentientos.local_model_authority import digest_payload
+from sentientos.resident_developmental_cognition import _ordinary_chat_integer_experiences
+from work.build_ordinary_chat_independent_transfer_plan import TASK_FAMILY_ID
+from work.preflight_ordinary_chat_retention import (
+    _owner, _source_kinds_from_history,
+)
+from work.preflight_sibling_chat_histories import added_experience, archive
+
+
+def collect_source_claims(cycle_paths: Sequence[Path], scratch_root: Path
+        ) -> list[dict[str, Any]]:
+    """Archive and validate exactly three completed, distinct source cycles."""
+    if len(cycle_paths) != 3 or len({path.resolve() for path in cycle_paths}) != 3:
+        raise ValueError("three distinct source-cycle paths are required")
+    if scratch_root.exists() and (scratch_root.is_symlink()
+            or not scratch_root.is_dir() or any(scratch_root.iterdir())):
+        raise ValueError("scratch root must be absent or an empty real directory")
+    scratch_root.mkdir(parents=True, exist_ok=True)
+
+    claims: list[dict[str, Any]] = []
+    record_ids: set[str] = set()
+    run_ids: set[str] = set()
+    for index, cycle in enumerate(cycle_paths, start=1):
+        if cycle.is_symlink() or not cycle.is_dir():
+            raise ValueError(f"source cycle {index} is not a real directory")
+        _, receipt = _read_receipt(cycle)
+        request = receipt.get("request")
+        if not isinstance(request, dict):
+            raise ValueError(f"source cycle {index} lacks its bound invocation request")
+
+        resident_root = scratch_root / f"task-{index:02d}" / "resident-cognition"
+        reg, terminal, _, _, history_files = archive(cycle, resident_root)
+        if terminal.get("terminal_status") != "completed":
+            raise ValueError(f"source cycle {index} is not completed")
+        owner = _owner(resident_root,
+            _source_kinds_from_history(resident_root / "history"),
+            resident_root.parent, request)
+        expected_correlation = (reg["run_id"]
+            + ":objective-family-acquisition-writeback:resident-developmental-writeback")
+        source_pairs = [(record, receipt_row) for record, receipt_row in
+            owner.writeback.inspect_completed_records()
+            if record.correlation_id == expected_correlation]
+        if len(source_pairs) != 1:
+            raise ValueError(f"source cycle {index} lacks one exact acquisition writeback")
+        record, writeback_receipt = source_pairs[0]
+        claim = added_experience(owner, record, writeback_receipt, reg)
+        experience, = _ordinary_chat_integer_experiences(record.candidate)
+        if experience.get("source_fact_id") is not None:
+            claim["source_fact_id"] = experience["source_fact_id"]
+        terminal_digest = hashlib.sha256(
+            (cycle / "cycle-result.json").read_bytes()).hexdigest()
+        claim.update({
+            "source_cycle_id": reg["run_id"],
+            "source_cycle_preregistration_digest": reg["preregistration_digest"],
+            "source_cycle_terminal_digest": terminal_digest,
+            "source_history_manifest_digest": digest_payload(history_files),
+        })
+        if claim.get("task_family_id") != TASK_FAMILY_ID:
+            raise ValueError(f"source cycle {index} used a different task family")
+        examples = claim.get("examples")
+        if (not isinstance(examples, list) or len(examples) < 3
+                or any(row.get("evaluator_correct") is not True
+                    or row.get("abstained") is not False for row in examples)):
+            raise ValueError(f"source cycle {index} lacks three fully correct support rows")
+        if (claim["record_id"] in record_ids
+                or claim["source_run_id"] in run_ids):
+            raise ValueError("source cycles share a resident record or scored run")
+        record_ids.add(claim["record_id"])
+        run_ids.add(claim["source_run_id"])
+        claims.append(claim)
+    return claims
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scratch", type=Path, required=True,
+        help="empty CPU scratch directory for immutable cycle archives")
+    parser.add_argument("cycles", nargs=3, type=Path,
+        help="three completed rootless cognition cycle directories")
+    args = parser.parse_args()
+    print(json.dumps({
+        "schema": "sentientos.ordinary_chat_transfer_source_claims:v1",
+        "source_claims_authenticated_by": [
+            "invocation_receipt", "preregistration_and_terminal_binding",
+            "cycle_archive_boundary", "resident_writeback_inspection",
+            "source_run_digest", "source_score_digest", "correct_scored_rows"],
+        "inference_performed": False,
+        "claims": collect_source_claims(args.cycles, args.scratch),
+    }, sort_keys=True, indent=2))
+
+
+if __name__ == "__main__":
+    main()

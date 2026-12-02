@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import threading
@@ -32,14 +33,34 @@ from .resident_developmental_writeback import (
 from .runtime_admission import (
     AdmissionError,
     AdmissionLedger,
+    MAX_LEDGER_BYTES,
     RuntimeAdmissionVerifier,
+)
+from .windows_handle_custody import (
+    WindowsHandleCustodyError,
+    read_explicit_file,
 )
 
 _CYCLE_ID = re.compile(r"rootless-cognition-cycle-[0-9a-f]{20}")
+_MAX_COMPOSITION_STATE_BYTES = 16_777_216
+# Match the resident cognition recovery ceiling while independently validating
+# explicitly selected (and potentially foreign) cycle checkpoints.
+_MAX_RECOVERED_TICKS = 4096
 
 
 class FederatedHistoryError(ValueError):
     """A selected federated history source failed its read-only checks."""
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("federated_history_nonfinite_json_constant:" + value)
+
+
+def _finite_json_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("federated_history_nonfinite_json_number")
+    return number
 
 
 class _SingleRecordStore:
@@ -77,9 +98,13 @@ def _reject_symlink_path(path: Path) -> Path:
 def _read_composition_state(path: Path) -> tuple[dict[str, Any], str]:
     safe_path = _reject_symlink_path(path)
     try:
-        raw = safe_path.read_bytes()
-        value = json.loads(raw.decode("utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raw = read_explicit_file(safe_path,
+            max_bytes=_MAX_COMPOSITION_STATE_BYTES)
+        value = json.loads(raw.decode("utf-8"),
+            parse_constant=_reject_json_constant,
+            parse_float=_finite_json_float)
+    except (OSError, UnicodeError, ValueError, RecursionError,
+            WindowsHandleCustodyError) as exc:
         raise FederatedHistoryError("federated_history_composition_state_invalid") from exc
     if (not isinstance(value, dict)
             or json.dumps(value, sort_keys=True, indent=2).encode("utf-8")
@@ -90,10 +115,25 @@ def _read_composition_state(path: Path) -> tuple[dict[str, Any], str]:
     if claimed != "sha256:" + digest_payload(semantic):
         raise FederatedHistoryError("federated_history_composition_state_digest_mismatch")
     completed = semantic.get("completed_ticks")
-    if not isinstance(completed, list) or any(not isinstance(row, dict)
-            for row in completed):
+    incomplete = semantic.get("incomplete_ticks", [])
+    if (not isinstance(completed, list)
+            or not isinstance(incomplete, list)
+            or len(completed) + len(incomplete) > _MAX_RECOVERED_TICKS
+            or any(not isinstance(row, dict) for row in completed + incomplete)):
         raise FederatedHistoryError("federated_history_completed_ticks_invalid")
     return value, hashlib.sha256(raw).hexdigest()
+
+
+def _bounded_source_hash(path: Path, *, max_bytes: int) -> str | None:
+    """Hash one explicit source file using the same bounded custody read."""
+    safe_path = _reject_symlink_path(path)
+    if not safe_path.exists():
+        return None
+    try:
+        raw = read_explicit_file(safe_path, max_bytes=max_bytes)
+    except (OSError, WindowsHandleCustodyError) as exc:
+        raise FederatedHistoryError("federated_history_source_file_invalid") from exc
+    return hashlib.sha256(raw).hexdigest()
 
 
 class FederatedDevelopmentalHistoryReadView:
@@ -124,6 +164,14 @@ class FederatedDevelopmentalHistoryReadView:
             self._load_cycle(cycle)
         if not self._records:
             raise FederatedHistoryError("federated_history_empty")
+        contributing_sources = {
+            (root_id, cycle_id)
+            for provenance in self._provenance.values()
+            for root_id, cycle_id in zip(provenance["source_root_ids"],
+                provenance["cycle_ids"], strict=True)}
+        if len(contributing_sources) < 2:
+            raise FederatedHistoryError(
+                "federated_history_source_count_invalid")
         self._record_refs = [{"record_id": record_id,
             "record_digest": self._records[record_id].record_digest,
             "receipt_id": self._receipts[record_id].receipt_id,
@@ -145,8 +193,8 @@ class FederatedDevelopmentalHistoryReadView:
         ledger = AdmissionLedger(state_root / "runtime_admissions.json")
         ledger_path = _reject_symlink_path(
             state_root / "runtime_admissions.json")
-        initial_ledger_hash = (hashlib.sha256(ledger_path.read_bytes()).hexdigest()
-            if ledger_path.exists() else None)
+        initial_ledger_hash = _bounded_source_hash(ledger_path,
+            max_bytes=MAX_LEDGER_BYTES)
         ledger.load()
         verifier = RuntimeAdmissionVerifier(definitions={
             RESIDENT_DEVELOPMENTAL_WRITEBACK:
@@ -175,8 +223,15 @@ class FederatedDevelopmentalHistoryReadView:
         refs: dict[str, str] = {}
         for row in state["completed_ticks"]:
             record_id, receipt_id = row.get("record_id"), row.get("receipt_id")
-            if not isinstance(record_id, str) or not isinstance(receipt_id, str):
+            # A completed tick with no durable writeback has neither reference.
+            # A half-populated pair is corrupt checkpoint lineage; silently
+            # dropping it would let a federated read present an incomplete view.
+            if record_id is None and receipt_id is None:
                 continue
+            if (not isinstance(record_id, str) or not record_id
+                    or not isinstance(receipt_id, str) or not receipt_id):
+                raise FederatedHistoryError(
+                    "federated_history_checkpoint_reference_invalid")
             if record_id in refs:
                 raise FederatedHistoryError("federated_history_checkpoint_reference_duplicated")
             refs[record_id] = receipt_id
@@ -214,12 +269,14 @@ class FederatedDevelopmentalHistoryReadView:
             self._receipts[record_id] = receipt
             provenance = self._provenance.setdefault(record_id, {
                 "record_digest": record.record_digest,
-                "cycle_ids": [], "source_root_ids": []})
+                "cycle_ids": [], "source_root_ids": [], "source_bindings": []})
             provenance["cycle_ids"].append(cycle_id)
             provenance["source_root_ids"].append(root_id)
+            provenance["source_bindings"].append((root_id, cycle_id))
 
         # Fail closed if any source changed while it was being read.
-        if hashlib.sha256(state_path.read_bytes()).hexdigest() != state_file_hash:
+        if _bounded_source_hash(state_path,
+                max_bytes=_MAX_COMPOSITION_STATE_BYTES) != state_file_hash:
             raise FederatedHistoryError("federated_history_state_changed_during_read")
         reread_records = store.records()
         reread_receipts = store.receipts()
@@ -229,8 +286,8 @@ class FederatedDevelopmentalHistoryReadView:
                 != [(row.receipt_id, row.receipt_digest) for row in receipts]):
             raise FederatedHistoryError("federated_history_store_changed_during_read")
         source_key = root_id + ":" + cycle_id
-        ledger_hash = (hashlib.sha256(ledger_path.read_bytes()).hexdigest()
-            if ledger_path.exists() else None)
+        ledger_hash = _bounded_source_hash(ledger_path,
+            max_bytes=MAX_LEDGER_BYTES)
         if ledger_hash != initial_ledger_hash:
             raise FederatedHistoryError("federated_history_ledger_changed_during_read")
         self._source_state_hashes[source_key] = state_file_hash
@@ -278,19 +335,19 @@ class FederatedDevelopmentalHistoryReadView:
         """Recheck every explicit source before/after a federated comparison."""
         for source_key, source in self._source_inventory.items():
             try:
-                state_hash = hashlib.sha256(
-                    _reject_symlink_path(Path(source["state_path"])).read_bytes()).hexdigest()
+                state_hash = _bounded_source_hash(Path(source["state_path"]),
+                    max_bytes=_MAX_COMPOSITION_STATE_BYTES)
                 ledger_path = Path(source["ledger_path"])
-                ledger_hash = (hashlib.sha256(_reject_symlink_path(
-                    ledger_path).read_bytes()).hexdigest()
-                    if ledger_path.exists() else None)
+                ledger_hash = _bounded_source_hash(ledger_path,
+                    max_bytes=MAX_LEDGER_BYTES)
                 AdmissionLedger(ledger_path).load()
                 store = DevelopmentalHistoryStore(Path(source["history_root"]))
                 record_rows = tuple((row.record_id, row.record_digest)
                     for row in store.records())
                 receipt_rows = tuple((row.receipt_id, row.receipt_digest)
                     for row in store.receipts())
-            except (OSError, DevelopmentalWritebackError) as exc:
+            except (OSError, DevelopmentalWritebackError,
+                    FederatedHistoryError, AdmissionError) as exc:
                 raise FederatedHistoryError(
                     "federated_history_source_revalidation_failed") from exc
             if (state_hash != self._source_state_hashes[source_key]
@@ -311,9 +368,18 @@ class FederatedDevelopmentalHistoryReadView:
 
     @property
     def source_provenance(self) -> dict[str, dict[str, Any]]:
+        """Return the legacy root and cycle sets without changing v1 digests."""
         return {record_id: {"record_digest": value["record_digest"],
             "cycle_ids": sorted(set(value["cycle_ids"])),
             "source_root_ids": sorted(set(value["source_root_ids"]))}
+            for record_id, value in sorted(self._provenance.items())}
+
+    @property
+    def source_origin_bindings(self) -> dict[str, list[dict[str, str]]]:
+        """Return exact record-to-source-root/cycle pairs for evidence export."""
+        return {record_id: [{"source_root_id": root_id,
+            "cycle_id": cycle_id} for root_id, cycle_id in sorted(
+                set(value["source_bindings"]))]
             for record_id, value in sorted(self._provenance.items())}
 
     @property

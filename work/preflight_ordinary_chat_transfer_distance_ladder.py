@@ -424,7 +424,8 @@ def build_report(cycles_root: Path | None, tiers_by_name: dict[str, tuple[int, .
                 "model_identity": identity_plan.get("model_identity"),
             } if identity_plan is not None else None),
             "answer_values_withheld": True,
-            "scoring": "Exact integer equality per probe, fixed three-probe denominator per tier and arm.",
+            "scoring": ("Exact integer equality per probe for valid JSON answers; malformed or wrong-shape output is unscorable. "
+                "Valid outputs use three probes per tier and arm; invalid outputs have no scored denominator."),
             "primary_outcome": ("Blinded derived-history minus sham-history exact-answer count per tier; provenance mapping remains in the frozen report and outside model-visible prompts."
                 if blind_affine_provenance else
                 "Derived-history minus sham-history exact-answer count per tier; report derived and sham against raw and empty history."

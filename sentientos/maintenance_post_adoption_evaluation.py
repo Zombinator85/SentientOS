@@ -46,7 +46,10 @@ def _identity(prefix: str, payload: Mapping[str,Any]) -> tuple[str,str]:
 
 
 def _false(value: Mapping[str,bool]) -> None:
-    if dict(value)!=FALSE_AUTHORITY: raise PostAdoptionEvaluationError("runtime_authority_must_be_all_false")
+    if (not isinstance(value, Mapping) or set(value) != set(FALSE_AUTHORITY)
+            or any(type(value[key]) is not bool or value[key] is not False
+                for key in FALSE_AUTHORITY)):
+        raise PostAdoptionEvaluationError("runtime_authority_must_be_all_false")
 
 
 def _payload(value: Any, id_field: str, digest_field: str) -> dict[str,Any]:

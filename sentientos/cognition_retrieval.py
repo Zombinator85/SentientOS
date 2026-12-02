@@ -46,7 +46,8 @@ def render_ordinary_chat_integer_examples(task_family_id: str,
         abstained = row.get("abstained")
         if (type(probe_input) is not int or type(evaluator_correct) is not bool
                 or type(abstained) is not bool
-                or (abstained and observed_answer is not None)
+                or (abstained and (observed_answer is not None
+                    or evaluator_correct is not False))
                 or (not abstained and type(observed_answer) is not int)):
             return None
         answer = "no answer" if abstained else str(observed_answer)
@@ -100,6 +101,41 @@ def derive_ordinary_chat_integer_affine_hypothesis(task_family_id: str,
     }
 
 
+def derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows(
+        task_family_id: str, examples: Any) -> dict[str, Any] | None:
+    """Fit only evaluator-correct rows while rejecting malformed outcome records.
+
+    Incorrect answers and valid abstentions remain visible in the parent history
+    packet but are not treated as observations of the task's input/output rule.
+    The returned fit is provisional and is limited to the observed support rows.
+    """
+    if (not isinstance(examples, (list, tuple)) or len(examples) < 3
+            or any(not isinstance(row, Mapping) for row in examples)):
+        return None
+    correct_rows = []
+    for row in examples:
+        probe_input = row.get("probe_input")
+        observed_answer = row.get("observed_answer")
+        evaluator_correct = row.get("evaluator_correct")
+        abstained = row.get("abstained")
+        if type(probe_input) is not int:
+            return None
+        if abstained is True:
+            if observed_answer is not None or evaluator_correct is not None:
+                return None
+            continue
+        if (abstained is not False or type(probe_input) is not int
+                or type(observed_answer) is not int
+                or type(evaluator_correct) is not bool):
+            return None
+        if evaluator_correct:
+            correct_rows.append({"probe_input": probe_input,
+                "observed_answer": observed_answer,
+                "evaluator_correct": True, "abstained": False})
+    return derive_ordinary_chat_integer_affine_hypothesis(
+        task_family_id, correct_rows)
+
+
 def derive_ordinary_chat_integer_affine_negative_control(task_family_id: str,
         examples: Any) -> dict[str, Any] | None:
     """Build a same-width false control from eligible scored rows.
@@ -124,7 +160,8 @@ def derive_ordinary_chat_integer_affine_negative_control(task_family_id: str,
     return control
 
 
-_QUERY_NEGATION_WORD_PATTERN = re.compile(r"\b(?:no|nor|not)\b")
+_QUERY_NEGATION_WORD_PATTERN = re.compile(
+    r"\b(?:never|neither|no|none|nor|not)\b")
 _QUERY_NEGATION_CONTRACTION_PATTERN = re.compile(
     r"\b(?:ain|aren|can|couldn|didn|doesn|don|hadn|hasn|haven|isn|mustn|"
     r"shouldn|wasn|weren|won|wouldn)['’]t\b")
@@ -136,11 +173,13 @@ _QUERY_NEGATION_CONTRACTION_FRAGMENTS = frozenset((
 _QUERY_STOP_WORDS = frozenset((
     "a", "about", "after", "again", "all", "also", "an", "and", "any", "are",
     "as", "at", "be", "because", "been", "before", "being", "between", "both",
-    "but", "by", "can", "could", "did", "do", "does", "doing", "down", "each",
+    "but", "by", "can", "cannot", "could", "did", "do", "does", "doing", "down",
+    "each",
     "few", "for", "from", "had", "has", "have", "he", "her", "here", "hers",
     "him", "his", "how", "i", "if", "in", "into", "is", "it", "its", "just",
     "learn", "like", "may", "me", "might", "more", "most", "much", "must", "my",
-    "now", "of", "off", "on", "once", "only", "or", "other",
+    "never", "neither", "no", "none", "nor", "now", "of", "off", "on",
+    "once", "only", "or", "other",
     "our", "ours", "out", "over", "same", "she", "should", "so", "some", "such",
     "than", "that", "the", "their", "theirs", "them", "then", "there", "these",
     "they", "this", "those", "through", "to", "under", "until", "up", "us", "very",
@@ -209,13 +248,18 @@ def cognition_tokens(text: str) -> tuple[str, ...]:
 
 
 def cognition_negation_terms(text: str) -> frozenset[str]:
-    """Normalize explicit negation cues used to retrieve prior decisions."""
+    """Add one shared polarity marker for explicit negation variants."""
     normalized = unicodedata.normalize("NFC", text.casefold())
-    terms = set(_QUERY_NEGATION_WORD_PATTERN.findall(normalized))
-    if (_QUERY_NEGATION_CONTRACTION_PATTERN.search(normalized)
+    cues = set(_QUERY_NEGATION_WORD_PATTERN.findall(normalized))
+    if (cues
+            or _QUERY_NEGATION_CONTRACTION_PATTERN.search(normalized)
             or _QUERY_CANNOT_PATTERN.search(normalized)):
-        terms.add("not")
-    return frozenset(terms)
+        # Retain the legacy `no` marker while giving every form one shared cue.
+        terms = {"not"}
+        if "no" in cues:
+            terms.add("no")
+        return frozenset(terms)
+    return frozenset()
 
 
 def cognition_query_terms(text: str) -> set[str]:

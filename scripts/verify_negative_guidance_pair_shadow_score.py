@@ -61,7 +61,9 @@ def _answer_key(task: Any, protocol: Mapping[str, Any]) -> tuple[list[int], dict
 
 def _score_arm(*, arm: str, receipt: Mapping[str, Any],
         protocol: Mapping[str, Any], probes: list[int],
-        answer_key: Mapping[str, int]) -> tuple[list[dict[str, Any]], int, int, int, int]:
+        answer_key: Mapping[str, int], task: Any
+        ) -> tuple[list[dict[str, Any]], int, int, int, int,
+            dict[str, Any] | None]:
     request = receipt.get("request")
     if (not isinstance(request, Mapping)
             or request.get("prompt_digest") !=
@@ -74,9 +76,22 @@ def _score_arm(*, arm: str, receipt: Mapping[str, Any],
     answers = decoded.get("answers") if isinstance(decoded, Mapping) else None
     confidence = (decoded.get("confidence_basis_points")
         if isinstance(decoded, Mapping) else None)
+    evidence_reporting = getattr(task, "response_contract_version", 1) == 2
+    inferred_relation = decoded.get("inferred_relation") if evidence_reporting else None
     if (not isinstance(answers, list) or len(answers) != len(probes)
-            or not isinstance(confidence, list) or len(confidence) != len(probes)):
+            or not isinstance(confidence, list) or len(confidence) != len(probes)
+            or set(decoded) != ({"answers", "confidence_basis_points",
+                "inferred_relation"} if evidence_reporting else
+                {"answers", "confidence_basis_points"})):
         raise ValueError("shadow_score_output_shape_invalid:" + arm)
+    if evidence_reporting and inferred_relation is not None and (
+            not isinstance(inferred_relation, Mapping)
+            or set(inferred_relation) != {"multiplier", "offset"}
+            or type(inferred_relation.get("multiplier")) is not int
+            or type(inferred_relation.get("offset")) is not int
+            or abs(inferred_relation["multiplier"]) > 1_000_000
+            or abs(inferred_relation["offset"]) > 1_000_000):
+        raise ValueError("shadow_score_inferred_relation_invalid:" + arm)
     rows: list[dict[str, Any]] = []
     correct = answered = brier_sum = brier_count = 0
     for index, (probe, answer, certainty) in enumerate(
@@ -96,7 +111,36 @@ def _score_arm(*, arm: str, receipt: Mapping[str, Any],
             brier_count += 1
         rows.append({"probe_binding_digest": binding_digest,
             "outcome": outcome})
-    return rows, correct, answered, brier_sum, brier_count
+    relation_diagnostic = None
+    if evidence_reporting:
+        relation_matches = (None if inferred_relation is None else
+            inferred_relation["multiplier"] == task.multiplier
+            and inferred_relation["offset"] == task.offset)
+        relation_consistent_count = (None if inferred_relation is None else sum(
+            answer == inferred_relation["multiplier"] * probe
+                + inferred_relation["offset"]
+            for probe, answer in zip(probes, answers, strict=True)
+            if type(answer) is int))
+        if inferred_relation is None:
+            diagnostic_category = "relation_not_reported"
+        elif not relation_matches:
+            diagnostic_category = "reported_relation_disagrees_with_task_oracle"
+        elif answered == 0:
+            diagnostic_category = "reported_relation_matches_oracle_no_answers_to_check"
+        elif relation_consistent_count < answered:
+            diagnostic_category = "reported_relation_matches_oracle_some_answers_disagree"
+        else:
+            diagnostic_category = "reported_relation_matches_oracle_all_answers_agree"
+        relation_diagnostic = {
+            "diagnostic_category": diagnostic_category,
+            "reported_relation_present": inferred_relation is not None,
+            "reported_relation_matches_task_oracle": relation_matches,
+            "answers_consistent_with_reported_relation_count": relation_consistent_count,
+            "answered_count": answered,
+            "relation_values_retained": False,
+            "private_reasoning_established": False,
+        }
+    return rows, correct, answered, brier_sum, brier_count, relation_diagnostic
 
 
 def _mcnemar_fraction(present_only: int, omitted_only: int) -> dict[str, int]:
@@ -126,19 +170,22 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
     answered_by_arm: dict[str, int] = {}
     brier_sums: dict[str, int] = {}
     brier_counts: dict[str, int] = {}
+    model_rule_diagnostics: dict[str, dict[str, Any]] = {}
     for arm in ARMS:
         state = pair_journal.arm_state(protocol_digest=protocol_digest, arm=arm)
         if state.get("status") != "completed" or not isinstance(
                 state.get("receipt"), Mapping):
             raise ValueError("shadow_score_pair_arm_incomplete:" + arm)
-        rows, correct, answered, brier_sum, brier_count = _score_arm(
+        rows, correct, answered, brier_sum, brier_count, relation_diagnostic = _score_arm(
             arm=arm, receipt=state["receipt"], protocol=protocol,
-            probes=probes, answer_key=answer_key)
+            probes=probes, answer_key=answer_key, task=task)
         rows_by_arm[arm] = rows
         correct_by_arm[arm] = correct
         answered_by_arm[arm] = answered
         brier_sums[arm] = brier_sum
         brier_counts[arm] = brier_count
+        if relation_diagnostic is not None:
+            model_rule_diagnostics[arm] = relation_diagnostic
     transitions = {"both_correct": 0, "present_only_correct": 0,
         "omitted_only_correct": 0, "neither_correct": 0}
     paired_rows = []
@@ -152,7 +199,11 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
         paired_rows.append({"probe_binding_digest": probe_digest,
             ARMS[0]: rows_by_arm[ARMS[0]][index]["outcome"],
             ARMS[1]: rows_by_arm[ARMS[1]][index]["outcome"]})
-    shadow = {"schema_version": "sentientos.negative_guidance_shadow_score:v1",
+    evidence_reporting = getattr(task, "response_contract_version", 1) == 2
+    shadow = {"schema_version": (
+            "sentientos.negative_guidance_shadow_score:v2"
+            if evidence_reporting else
+            "sentientos.negative_guidance_shadow_score:v1"),
         "protocol_digest": protocol_digest,
         "answer_key_digest": protocol["answer_key_digest"],
         "probe_count": len(probes),
@@ -162,6 +213,8 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
             for arm in ARMS},
         "confidence_brier_squared_error_sums": brier_sums,
         "confidence_scored_counts": brier_counts,
+        **({"model_reported_rule_diagnostics": model_rule_diagnostics}
+            if evidence_reporting else {}),
         "paired_correctness_transition_counts": transitions,
         "paired_probe_outcomes": paired_rows,
         "discordant_probe_count": (transitions["present_only_correct"]
@@ -179,10 +232,11 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
     owner_score = pair_journal.load_score(protocol_digest=protocol_digest)
     compare_fields = ("correct_counts", "answered_counts", "coverage_basis_points",
         "confidence_brier_squared_error_sums", "confidence_scored_counts",
+        "model_reported_rule_diagnostics" if evidence_reporting else "",
         "paired_correctness_transition_counts", "paired_probe_outcomes",
         "discordant_probe_count", "omitted_minus_present_correct_count",
         "exact_two_sided_mcnemar_p_value_fraction")
-    mismatches = [field for field in compare_fields
+    mismatches = [field for field in compare_fields if field
         if shadow[field] != owner_score.get(field)]
     if mismatches:
         raise ValueError("shadow_score_disagrees_with_owner:" + ",".join(mismatches))

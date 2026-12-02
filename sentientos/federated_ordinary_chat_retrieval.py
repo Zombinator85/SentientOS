@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -22,6 +23,19 @@ from .local_model_authority import digest_payload
 from . import resident_developmental_cognition as _resident
 
 
+def _created_at_order_key(value: str) -> tuple[int, datetime, str]:
+    """Order valid timestamps by instant; keep invalid historical values stable."""
+    if not isinstance(value, str) or value.endswith("-00:00"):
+        return (0, datetime.min.replace(tzinfo=timezone.utc), str(value))
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is not None and parsed.utcoffset() is not None:
+            return (1, parsed.astimezone(timezone.utc), "")
+    except (OverflowError, OSError, TypeError, ValueError):
+        pass
+    return (0, datetime.min.replace(tzinfo=timezone.utc), value)
+
+
 def project_federated_candidate_record(record: Mapping[str, Any]
         ) -> Mapping[str, Any]:
     """Keep the admitted candidate semantics needed by the shared selector."""
@@ -36,7 +50,8 @@ def project_federated_candidate_record(record: Mapping[str, Any]
 
 def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
         semantic_model_id: str | None, semantic_model_revision: str | None,
-        target_model_identity: Mapping[str, Any] | None = None
+        target_model_identity: Mapping[str, Any] | None = None,
+        semantic_score_audit_rows: list[dict[str, Any]] | None = None,
         ) -> dict[str, Any]:
     """Build global selectors using the ordinary-chat document and rank rules.
 
@@ -79,8 +94,8 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
             retrieval_policy_id: str, *, semantic_scores: Mapping[Any, float]
             ) -> list[Mapping[str, str]]:
         candidates = tuple(sorted(candidates, key=lambda row: (
-            row["record_projection"]["created_at"], row["source_id"],
-            row["record_id"])))
+            _created_at_order_key(row["record_projection"]["created_at"]),
+            row["source_id"], row["record_id"])))
         terms = cognition_query_terms(question)
         keys = [(row["source_id"], row["record_id"]) for row in candidates]
         weights: dict[Any, dict[str, int]] = {}
@@ -262,8 +277,8 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
         if expected_identity is None:
             return None
         candidates = tuple(sorted(candidates, key=lambda row: (
-            row["record_projection"]["created_at"], row["source_id"],
-            row["record_id"])))
+            _created_at_order_key(row["record_projection"]["created_at"]),
+            row["source_id"], row["record_id"])))
         terms = cognition_query_terms(question)
         recent = list(reversed(candidates[-192:]))
         older = list(candidates[:-192])
@@ -318,8 +333,29 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
             return None
         query_vector = embedded.vectors[0]
         semantic_scores = {}
+        question_digest_by_text = dict(zip(query_set["questions"],
+            query_set["question_digests"], strict=True))
+        question_index_by_digest = {value: index for index, value in
+            enumerate(query_set["question_digests"])}
+        question_digest = question_digest_by_text.get(question)
+        question_index = question_index_by_digest.get(question_digest)
+        strata = query_set.get("strata", ())
+        stratum = (strata[question_index] if isinstance(question_index, int)
+            and question_index < len(strata) else None)
         for (key, _), vector in zip(included, embedded.vectors[1:]):
             similarity = sum(a * b for a, b in zip(query_vector, vector))
+            if semantic_score_audit_rows is not None:
+                candidate = row_by_key[key]
+                semantic_score_audit_rows.append({
+                    "question_digest": question_digest,
+                    "query_stratum": stratum,
+                    "source_id": key[0],
+                    "record_id": key[1],
+                    "record_digest": candidate["record_digest"],
+                    "cosine_similarity_millionths": round(similarity * 1_000_000),
+                    "above_current_floor": (
+                        similarity >= SEMANTIC_HISTORY_MIN_COSINE_SIMILARITY),
+                })
             if similarity >= SEMANTIC_HISTORY_MIN_COSINE_SIMILARITY:
                 semantic_scores[key] = similarity
         return score(question, candidates, max_selected_records,
@@ -336,8 +372,8 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
     source_digest = hashlib.sha256(b"".join(
         len(body).to_bytes(8, "big") + body for body in source_bodies
     )).hexdigest()
-    lexical_policy_id = ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID + ":federated_global:v1"
-    semantic_policy_id = ("ordinary_chat_global_semantic_rank:v1:" +
+    lexical_policy_id = ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID + ":federated_global:v2"
+    semantic_policy_id = ("ordinary_chat_global_semantic_rank:v2:" +
         (expected_identity_digest or "unavailable"))
     return {"lexical_selector": lexical_selector,
         "semantic_selector": semantic_selector,
@@ -351,7 +387,9 @@ def run_federated_ordinary_chat_comparison(*, manifest: Mapping[str, Any],
         query_set: Mapping[str, Any], resolver: Any,
         semantic_model_id: str | None, semantic_model_revision: str | None,
         target_model_identity: Mapping[str, Any] | None = None,
-        max_selected_records: int = 8) -> dict[str, Any]:
+        max_selected_records: int = 8,
+        semantic_score_audit_rows: list[dict[str, Any]] | None = None
+        ) -> dict[str, Any]:
     """Execute the frozen federated query set with production ordinary-chat selectors."""
     from .federated_history_source_manifest import (
         run_federated_retrieval_comparison,
@@ -359,7 +397,8 @@ def run_federated_ordinary_chat_comparison(*, manifest: Mapping[str, Any],
     selectors = make_federated_ordinary_chat_selectors(
         query_set=query_set, semantic_model_id=semantic_model_id,
         semantic_model_revision=semantic_model_revision,
-        target_model_identity=target_model_identity)
+        target_model_identity=target_model_identity,
+        semantic_score_audit_rows=semantic_score_audit_rows)
     selectors["lexical_policy_id"] += (
         f":max_selected_records:{max_selected_records}")
     selectors["semantic_policy_id"] += (

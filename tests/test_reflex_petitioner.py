@@ -34,12 +34,16 @@ def test_reflex_petitioner_generates_petition_and_reinstates(tmp_path: Path) -> 
         encoding="utf-8",
     )
 
-    good_trial = {
-        "rule_id": "reflex-alpha",
-        "timestamp": (suppressed_at + timedelta(hours=2)).isoformat(),
-        "status": "ok",
-    }
-    trials_path.write_text("\n".join([json.dumps(good_trial) for _ in range(4)]), encoding="utf-8")
+    good_trials = [
+        {
+            "rule_id": "reflex-alpha",
+            "timestamp": (suppressed_at + timedelta(hours=2 + index)).isoformat(),
+            "status": "ok",
+        }
+        for index in range(4)
+    ]
+    trials_path.write_text("\n".join(json.dumps(trial)
+        for trial in good_trials), encoding="utf-8")
 
     agents = [("Approver", lambda vote: "approve"), ("Guardian", lambda vote: "approve")]
     council = GovernanceCouncil(

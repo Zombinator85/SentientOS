@@ -164,6 +164,7 @@ def verify_pair(*, left_path: Path, right_path: Path,
     for report in (left, right):
         if (report.get("schema_version") not in {
                     "sentientos.resident_negative_guidance_prompt_preview:v2",
+                    "sentientos.resident_negative_guidance_prompt_preview:v3",
                     "sentientos.resident_historical_examples_cpu_preflight:v7",
                     "sentientos.resident_historical_examples_cpu_preflight:v8",
                     "sentientos.resident_historical_examples_cpu_preflight:v9",

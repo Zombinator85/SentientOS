@@ -21,8 +21,9 @@ from typing import Any, Mapping, Sequence
 from .local_model_authority import digest_payload
 
 PROTOCOL_SCHEMA = "sentientos.resource_strategy_comparison_protocol:v2"
-REPORT_SCHEMA = "sentientos.resource_strategy_comparison_report:v4"
-LEGACY_REPORT_SCHEMA = "sentientos.resource_strategy_comparison_report:v3"
+REPORT_SCHEMA = "sentientos.resource_strategy_comparison_report:v5"
+LEGACY_REPORT_SCHEMA = "sentientos.resource_strategy_comparison_report:v4"
+OLDER_LEGACY_REPORT_SCHEMA = "sentientos.resource_strategy_comparison_report:v3"
 EVALUATOR = "deterministic_exact_integer_suite_oracle_v2"
 INVOCATION_PURPOSE = "resource_strategy_comparison_experiment"
 MAX_STRATEGIES = 8
@@ -35,8 +36,10 @@ MAX_STRATEGY_INPUT_CHARS = 8_000
 MAX_STRATEGY_OUTPUT_CHARS = 4_000
 MAX_STRATEGY_NEW_TOKENS = 512
 MAX_STRATEGY_TIMEOUT_SECONDS = 120
-CAMPAIGN_BUNDLE_SCHEMA = "sentientos.resource_strategy_comparison_campaign_bundle:v5"
-LEGACY_CAMPAIGN_BUNDLE_SCHEMA = "sentientos.resource_strategy_comparison_campaign_bundle:v4"
+CAMPAIGN_BUNDLE_SCHEMA = "sentientos.resource_strategy_comparison_campaign_bundle:v6"
+LEGACY_CAMPAIGN_BUNDLE_SCHEMA = "sentientos.resource_strategy_comparison_campaign_bundle:v5"
+OLDER_LEGACY_CAMPAIGN_BUNDLE_SCHEMA = (
+    "sentientos.resource_strategy_comparison_campaign_bundle:v4")
 SCORE_ATTESTATION_SCHEMA = (
     "sentientos.resource_strategy_comparison_score_attestation:v1")
 SCORE_ATTESTATION_SCORER = (
@@ -327,6 +330,7 @@ def load_resource_strategy_comparison_campaign(*, root: str | Path,
         "artifact_digest"}
     if (not isinstance(bundle, dict) or set(bundle) != expected_fields
             or bundle.get("schema_version") not in {
+                OLDER_LEGACY_CAMPAIGN_BUNDLE_SCHEMA,
                 LEGACY_CAMPAIGN_BUNDLE_SCHEMA, CAMPAIGN_BUNDLE_SCHEMA}
             or bundle.get("comparison_id") != comparison_id
             or not isinstance(bundle.get("protocol"), Mapping)
@@ -352,7 +356,9 @@ def load_resource_strategy_comparison_campaign(*, root: str | Path,
             bundle["outcomes"],
             owner_ledger_snapshot=bundle["owner_ledger_snapshot"],
             preregistration_record=bundle["preregistration_record"],
-            require_score_attestation=(bundle["schema_version"] ==
+            require_score_attestation=(bundle["schema_version"] in {
+                LEGACY_CAMPAIGN_BUNDLE_SCHEMA, CAMPAIGN_BUNDLE_SCHEMA}),
+            include_backend_resource_observations=(bundle["schema_version"] ==
                 CAMPAIGN_BUNDLE_SCHEMA))
     except ResourceStrategyComparisonError:
         raise
@@ -728,10 +734,12 @@ def _invocation_bindings(receipts: object, *, protocol: Mapping[str, Any],
                 or linkage.get("resource_strategy_task_digest") != protocol.get(
                     "task_digest")
                 or linkage.get("resource_strategy_id") != strategy_id
+                or type(linkage.get("resource_strategy_trial_index")) is not int
                 or linkage.get("resource_strategy_trial_index") != trial_index
                 or linkage.get("resource_strategy_trial_digest") != trial_digest
                 or linkage.get("resource_strategy_descriptor_digest") != strategy.get(
                     "descriptor_digest")
+                or type(linkage.get("strategy_call_index")) is not int
                 or linkage.get("strategy_call_index") != index):
             return [], "incomparable_invocation_binding_mismatch"
         if (receipt_id in seen_ids or receipt_digest in seen_digests):
@@ -753,7 +761,8 @@ def _invocation_bindings(receipts: object, *, protocol: Mapping[str, Any],
 
 
 def _resource_attempts(receipts: object, *,
-        invocation_bindings: Sequence[Mapping[str, Any]]) -> tuple[
+        invocation_bindings: Sequence[Mapping[str, Any]],
+        include_backend_resource_observations: bool) -> tuple[
             list[dict[str, Any]], str | None]:
     from .governed_local_model_resource_allocation import (
         GovernedLocalModelResourceConsumptionReceipt)
@@ -836,12 +845,18 @@ def _resource_attempts(receipts: object, *,
                 or len(measured_and_reconciled) != len(
                     binding["resource_consumption_receipt_digests"])):
             return [], "incomparable_invocation_resource_linkage_mismatch"
-        verified.append({"invocation_receipt_digest": binding["receipt_digest"],
+        attempt = {"invocation_receipt_digest": binding["receipt_digest"],
             "attempt_id": reconciled["attempt_id"],
             "receipt_ids": [row["receipt_id"] for row in rows],
             "receipt_digests": [row["receipt_digest"] for row in rows],
             "call_units_consumed": reconciled["resource_specific_measurement"][
-                "call_units_consumed"]})
+                "call_units_consumed"]}
+        if include_backend_resource_observations:
+            measurement = reconciled["resource_specific_measurement"]
+            observation = measurement.get("backend_resource_observation")
+            attempt["backend_resource_observation"] = (
+                dict(observation) if isinstance(observation, Mapping) else None)
+        verified.append(attempt)
     return verified, None
 
 
@@ -868,7 +883,9 @@ def _score_rows_bind_frozen_suite(score: Mapping[str, Any], *,
     for probe_input, result, answer_value in zip(probe_inputs, results, answer):
         if (not isinstance(result, Mapping)
                 or type(result.get("probe_input")) is not int
-                or result.get("probe_input") != probe_input):
+                or result.get("probe_input") != probe_input
+                or (type(answer_value) is not int
+                    and not (selective_schema and answer_value is None))):
             return False
         observed = result.get("observed_answer")
         correct = result.get("correct")
@@ -884,11 +901,16 @@ def _score_rows_bind_frozen_suite(score: Mapping[str, Any], *,
         else:
             answered_count += 1
             correct_count += int(correct)
-    if score.get("correct_count") != correct_count:
+    if (type(score.get("correct_count")) is not int
+            or score.get("correct_count") != correct_count
+            or type(score.get("probe_count")) is not int
+            or score.get("probe_count") != protocol["probe_count"]):
         return False
     if selective_schema:
         abstained_count = protocol["probe_count"] - answered_count
-        if (score.get("answered_count") != answered_count
+        if (type(score.get("answered_count")) is not int
+                or type(score.get("abstained_count")) is not int
+                or score.get("answered_count") != answered_count
                 or score.get("abstained_count") != abstained_count
                 or (score.get("status") == "selective") != (abstained_count > 0)):
             return False
@@ -1148,11 +1170,16 @@ def _evaluate_resource_strategy_comparison(protocol: Mapping[str, Any],
         outcomes: Sequence[Mapping[str, Any]], *,
         owner_ledger_snapshot: Mapping[str, Any],
         preregistration_record: Mapping[str, Any],
-        require_score_attestation: bool = True) -> dict[str, Any]:
+        require_score_attestation: bool = True,
+        include_backend_resource_observations: bool = True) -> dict[str, Any]:
     """Compare preregistered strategies across counterbalanced repeated trials."""
     if type(require_score_attestation) is not bool:
         raise ResourceStrategyComparisonError("score_attestation_posture_invalid")
-    report_schema = REPORT_SCHEMA if require_score_attestation else LEGACY_REPORT_SCHEMA
+    if type(include_backend_resource_observations) is not bool:
+        raise ResourceStrategyComparisonError("backend_observation_posture_invalid")
+    report_schema = (REPORT_SCHEMA if include_backend_resource_observations else
+        LEGACY_REPORT_SCHEMA if require_score_attestation else
+        OLDER_LEGACY_REPORT_SCHEMA)
     score_posture = ("private_plan_score_attestation_not_verified"
         if require_score_attestation else
         "score_digest_and_output_bound_execution_not_independently_attested")
@@ -1226,6 +1253,7 @@ def _evaluate_resource_strategy_comparison(protocol: Mapping[str, Any],
         strategy = expected[strategy_id]
         if (not isinstance(outcome, Mapping)
                 or outcome.get("strategy_id") != strategy_id
+                or type(outcome.get("trial_index")) is not int
                 or outcome.get("trial_index") != trial_index
                 or outcome.get("trial_digest") != trial_digest
                 or outcome.get("strategy_digest") != strategy["descriptor_digest"]):
@@ -1388,7 +1416,9 @@ def _evaluate_resource_strategy_comparison(protocol: Mapping[str, Any],
             posture = "incomparable_resource_owner_receipt_mismatch"
             break
         resource_attempts, resource_error = _resource_attempts(
-            owner_receipts, invocation_bindings=invocation_bindings)
+            owner_receipts, invocation_bindings=invocation_bindings,
+            include_backend_resource_observations=(
+                include_backend_resource_observations))
         if resource_error:
             posture = resource_error
             break

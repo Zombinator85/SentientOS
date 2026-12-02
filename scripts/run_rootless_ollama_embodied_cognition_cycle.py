@@ -57,7 +57,20 @@ if __name__ == "__main__" and len(sys.argv) > 1:
     # Parse before creating the private workspace or importing runtime owners.
     # In particular, `--help` must never fall through into a paid/resource-heavy
     # experimental run.
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-vector-pair", action="store_true",
+        help="verify the configured vector-check pair on CPU before any model or device access")
+    parser.add_argument("--check-negative-guidance-pair", action="store_true",
+        help="verify the configured negative-guidance pair on CPU before any model or device access")
+    parser.add_argument("--check-correct-subset-rule-pair", action="store_true",
+        help="verify the configured correct-subset rule pair on CPU before any model or device access")
+    parser.add_argument("--run-correct-subset-rule-pair", action="store_true",
+        help="execute the configured registered correct-subset rule pair")
+    parser.add_argument("--check-correct-subset-application-pair", action="store_true",
+        help="verify the configured rule-application pair on CPU before model access")
+    parser.add_argument("--run-correct-subset-application-pair", action="store_true",
+        help="execute the configured registered rule-application pair")
+    parser.parse_args()
 
 # Bind imports to this checkout even when WSL's login shell starts elsewhere.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -86,7 +99,7 @@ RUN_ROOT = (workspace / "sentientos-data" / "rootless-experimental"
     / "developmental-cognition-cycles" / RUN_ID)
 RUN_PREREGISTRATION_DIGEST: str | None = None
 HISTORY_SEED_EVIDENCE: dict[str, Any] = {
-    "schema_version": "sentientos.rootless_developmental_history_seed:v3",
+    "schema_version": "sentientos.rootless_developmental_history_seed:v4",
     "status": "not_configured",
     "record_count": 0,
     "receipt_count": 0,
@@ -97,6 +110,8 @@ HISTORY_SEED_EVIDENCE: dict[str, Any] = {
     "source_cognition_recovery_state": None,
     "cognition_recovery_state_copied": False,
     "model_attention_verified": False,
+    "source_snapshot_posture": "not_applicable",
+    "source_boundary_recheck_completed": False,
 }
 ACTIVE_HISTORY_CAMPAIGN_BINDING: dict[str, Any] | None = None
 WIDE_TRANSFER_PROBE_PREFLIGHT: dict[str, Any] | None = None
@@ -372,7 +387,12 @@ def _validate_history_campaign_launch() -> tuple[
         if (prior_raw is not None and prior_raw.strip()
                 and not os.environ.get(HISTORICAL_PAIR_PLAN_ENV)
                 and not os.environ.get(NEGATIVE_GUIDANCE_PREVIEW_ENV)
-                and not os.environ.get(STRATEGY_INCLUSION_PREVIEW_ENV)):
+                and not os.environ.get(STRATEGY_INCLUSION_PREVIEW_ENV)
+                and os.environ.get("SENTIENTOS_HERMES_AFFINE_VECTOR_CHECK_PAIR") != "1"
+                and os.environ.get(
+                    "SENTIENTOS_HERMES_CORRECT_SUBSET_RULE_PAIR") != "1"
+                and os.environ.get(
+                    "SENTIENTOS_HERMES_CORRECT_SUBSET_APPLICATION_PAIR") != "1"):
             raise RootlessExperimentalError(
                 "history_seed_requires_preregistered_campaign_or_pair_plan")
         return None, None, None, None
@@ -1090,6 +1110,135 @@ def _load_historical_pair_execution_context() -> dict[str, Any] | None:
         "source_max_input_chars": source_input_limit}
 
 
+def _load_vector_check_execution_context() -> dict[str, Any] | None:
+    configured = os.environ.get("SENTIENTOS_HERMES_AFFINE_VECTOR_CHECK_PAIR")
+    if configured is None:
+        return None
+    if configured != "1":
+        raise RootlessExperimentalError("invalid_vector_check_mode")
+    from scripts.run_affine_vector_check_pair import load_context
+    return load_context(workspace, RUN_ID, PREREGISTRATION_DIGEST)
+
+
+def _check_vector_pair_without_inference() -> dict[str, Any]:
+    context = _load_vector_check_execution_context()
+    if context is None:
+        raise RootlessExperimentalError("vector_check_mode_required")
+    manifest = _resolve_pinned_model_manifest_path()
+    sha, size = stream_sha256(manifest)
+    _require_experiment_runtime_dependencies()
+    if RUN_SOURCE_PROVENANCE.get("worktree_content_status") != "complete":
+        raise RootlessExperimentalError("vector_check_source_provenance_incomplete")
+    evidence = _preflight_historical_pair_model_identity(context=context,
+        manifest_path=manifest, manifest_digest=sha, manifest_size=size)
+    return {"run_id": RUN_ID, "model_identity": evidence["status"],
+        "analysis_plan_digest": context["prepared"][0]["analysis_plan_digest"],
+        "verified_prompt_count": 2, "source_revision": RUN_SOURCE_PROVENANCE["repository_revision"],
+        "worktree_content_status": RUN_SOURCE_PROVENANCE["worktree_content_status"],
+        "run_slot_already_allocated": RUN_ROOT.exists(),
+        "inference_performed": False}
+
+
+def _check_negative_guidance_pair_without_inference() -> dict[str, Any]:
+    context = _load_negative_guidance_execution_context()
+    if context is None:
+        raise RootlessExperimentalError("negative_guidance_mode_required")
+    manifest = _resolve_pinned_model_manifest_path()
+    sha, size = stream_sha256(manifest)
+    _require_experiment_runtime_dependencies()
+    if RUN_SOURCE_PROVENANCE.get("worktree_content_status") != "complete":
+        raise RootlessExperimentalError(
+            "negative_guidance_source_provenance_incomplete")
+    evidence = _preflight_historical_pair_model_identity(context=context,
+        manifest_path=manifest, manifest_digest=sha, manifest_size=size)
+    return {"run_id": RUN_ID, "model_identity": evidence["status"],
+        "protocol_digest": context["protocol"]["protocol_digest"],
+        "pair_preview_digest": context["protocol"]["owner_pair_preview_digest"],
+        "verified_prompt_count": 2,
+        "owner_prompt_char_budget": context.get(
+            "owner_prompt_char_budget", context["source_max_input_chars"]),
+        "source_revision": RUN_SOURCE_PROVENANCE["repository_revision"],
+        "worktree_content_status": RUN_SOURCE_PROVENANCE[
+            "worktree_content_status"],
+        "run_slot_already_allocated": RUN_ROOT.exists(),
+        "inference_performed": False}
+
+
+def _load_correct_subset_rule_execution_context() -> dict[str, Any] | None:
+    configured = os.environ.get("SENTIENTOS_HERMES_CORRECT_SUBSET_RULE_PAIR")
+    if configured is None:
+        return None
+    if configured != "1":
+        raise RootlessExperimentalError(
+            "invalid_correct_subset_rule_mode")
+    from scripts.run_correct_subset_rule_pair import load_context
+    return load_context(workspace, RUN_ID, PREREGISTRATION_DIGEST)
+
+
+def _check_correct_subset_rule_pair_without_inference() -> dict[str, Any]:
+    context = _load_correct_subset_rule_execution_context()
+    if context is None:
+        raise RootlessExperimentalError(
+            "correct_subset_rule_mode_required")
+    manifest = _resolve_pinned_model_manifest_path()
+    sha, size = stream_sha256(manifest)
+    _require_experiment_runtime_dependencies()
+    if RUN_SOURCE_PROVENANCE.get("worktree_content_status") != "complete":
+        raise RootlessExperimentalError(
+            "correct_subset_rule_source_provenance_incomplete")
+    evidence = _preflight_historical_pair_model_identity(context=context,
+        manifest_path=manifest, manifest_digest=sha, manifest_size=size)
+    return {"run_id": RUN_ID, "model_identity": evidence["status"],
+        "analysis_plan_digest": context["prepared"][0][
+            "analysis_plan_digest"],
+        "verified_prompt_count": 2,
+        "owner_prompt_char_budget": context["prepared"][1].get(
+            "owner_prompt_char_budget"),
+        "source_revision": RUN_SOURCE_PROVENANCE["repository_revision"],
+        "worktree_content_status": RUN_SOURCE_PROVENANCE[
+            "worktree_content_status"],
+        "run_slot_already_allocated": RUN_ROOT.exists(),
+        "inference_performed": False}
+
+
+def _load_correct_subset_application_execution_context() -> dict[str, Any] | None:
+    configured = os.environ.get(
+        "SENTIENTOS_HERMES_CORRECT_SUBSET_APPLICATION_PAIR")
+    if configured is None:
+        return None
+    if configured != "1":
+        raise RootlessExperimentalError(
+            "invalid_correct_subset_application_mode")
+    from scripts.run_correct_subset_application_pair import load_context
+    return load_context(workspace, RUN_ID, PREREGISTRATION_DIGEST)
+
+
+def _check_correct_subset_application_pair_without_inference() -> dict[str, Any]:
+    context = _load_correct_subset_application_execution_context()
+    if context is None:
+        raise RootlessExperimentalError(
+            "correct_subset_application_mode_required")
+    manifest = _resolve_pinned_model_manifest_path()
+    sha, size = stream_sha256(manifest)
+    _require_experiment_runtime_dependencies()
+    if RUN_SOURCE_PROVENANCE.get("worktree_content_status") != "complete":
+        raise RootlessExperimentalError(
+            "correct_subset_application_source_provenance_incomplete")
+    evidence = _preflight_historical_pair_model_identity(context=context,
+        manifest_path=manifest, manifest_digest=sha, manifest_size=size)
+    return {"run_id": RUN_ID, "model_identity": evidence["status"],
+        "analysis_plan_digest": context["prepared"][0][
+            "analysis_plan_digest"],
+        "verified_prompt_count": 2,
+        "owner_prompt_char_budget": context["prepared"][1].get(
+            "owner_prompt_char_budget"),
+        "source_revision": RUN_SOURCE_PROVENANCE["repository_revision"],
+        "worktree_content_status": RUN_SOURCE_PROVENANCE[
+            "worktree_content_status"],
+        "run_slot_already_allocated": RUN_ROOT.exists(),
+        "inference_performed": False}
+
+
 def _load_negative_guidance_execution_context() -> dict[str, Any] | None:
     configured = {"preview": os.environ.get(NEGATIVE_GUIDANCE_PREVIEW_ENV),
         "journal": os.environ.get(NEGATIVE_GUIDANCE_JOURNAL_ENV)}
@@ -1107,7 +1256,15 @@ def _load_negative_guidance_execution_context() -> dict[str, Any] | None:
     preview = report.get("owner_pair_preview")
     if (report.get("schema_version") !=
             "sentientos.resident_negative_guidance_prompt_preview:v1"
-            or report.get("model_loaded") is not False
+            and report.get("schema_version") !=
+            "sentientos.resident_negative_guidance_prompt_preview:v2"
+            and report.get("schema_version") !=
+            "sentientos.resident_negative_guidance_prompt_preview:v3"
+            and report.get("schema_version") !=
+            "sentientos.resident_negative_guidance_prompt_preview:v4"):
+        raise RootlessExperimentalError(
+            "negative_guidance_preview_report_invalid")
+    if (report.get("model_loaded") is not False
             or report.get("model_invoked") is not False
             or report.get("inference_performed") is not False
             or not isinstance(protocol, Mapping)
@@ -1157,7 +1314,7 @@ def _load_negative_guidance_execution_context() -> dict[str, Any] | None:
     source_receipt_id = report.get("source_receipt_id")
     source_receipt_digest = report.get("source_receipt_digest")
     if (not isinstance(cycle_root_id, str)
-            or re.fullmatch(r"rootless-cognition-cycle-[0-9]{20}",
+            or re.fullmatch(r"rootless-cognition-cycle-[0-9a-f]{20}",
                 cycle_root_id, flags=re.ASCII) is None
             or not isinstance(source_receipt_id, str)
             or not isinstance(source_receipt_digest, str)):
@@ -1192,6 +1349,21 @@ def _load_negative_guidance_execution_context() -> dict[str, Any] | None:
             or not 1024 <= source_input_limit <= 48_000):
         raise RootlessExperimentalError(
             "negative_guidance_source_generation_bounds_invalid")
+    owner_input_limit = report.get("owner_prompt_char_budget", source_input_limit)
+    if (type(owner_input_limit) is not int
+            or not 1024 <= owner_input_limit <= source_input_limit
+            or (report.get("schema_version") ==
+                "sentientos.resident_negative_guidance_prompt_preview:v3"
+                and (report.get("source_max_input_chars") != source_input_limit
+                    or owner_input_limit == source_input_limit))
+            or (report.get("schema_version") ==
+                "sentientos.resident_negative_guidance_prompt_preview:v4"
+                and (report.get("transfer_response_contract_version") != 2
+                    or "owner_prompt_char_budget" in report and (
+                        report.get("source_max_input_chars") != source_input_limit
+                        or owner_input_limit == source_input_limit)))):
+        raise RootlessExperimentalError(
+            "negative_guidance_owner_prompt_budget_invalid")
     prior_history_raw = os.environ.get("SENTIENTOS_ROOTLESS_PRIOR_HISTORY_ROOT")
     if not isinstance(prior_history_raw, str) or not prior_history_raw.strip():
         raise RootlessExperimentalError(
@@ -1219,6 +1391,7 @@ def _load_negative_guidance_execution_context() -> dict[str, Any] | None:
         "source_model_configuration_observation": None,
         "source_timeout_seconds": source_timeout,
         "source_max_input_chars": source_input_limit,
+        "owner_prompt_char_budget": owner_input_limit,
         "prior_history_root": prior_history_resolved}
 
 
@@ -1423,6 +1596,17 @@ def _persist_historical_pair_preload_binding(
     return receipt["receipt_digest"]
 
 
+def _resident_history_seed_rechecked(evidence: Mapping[str, Any]) -> bool:
+    return (
+        evidence.get("schema_version") ==
+            "sentientos.rootless_developmental_history_seed:v4"
+        and evidence.get("status") == "copied_and_reloaded_verified"
+        and evidence.get("copied_into_run_store") is True
+        and evidence.get("source_snapshot_posture") ==
+            "non_atomic_boundary_rechecked"
+        and evidence.get("source_boundary_recheck_completed") is True)
+
+
 def _execute_historical_pair_slot(*, context: Mapping[str, Any],
         owner: ResidentDevelopmentalCognitionOwner, session: Any,
         history_seed_evidence: Mapping[str, Any],
@@ -1436,8 +1620,7 @@ def _execute_historical_pair_slot(*, context: Mapping[str, Any],
     objective_task = context["objective_task"]
     trial_index = context["trial_index"]
     journal = context["journal"]
-    if (history_seed_evidence.get("status") != "copied_and_reloaded_verified"
-            or history_seed_evidence.get("copied_into_run_store") is not True):
+    if not _resident_history_seed_rechecked(history_seed_evidence):
         raise RootlessExperimentalError(
             "historical_examples_pair_history_seed_not_verified")
     model_identity_digest = "sha256:" + digest_payload(
@@ -1770,8 +1953,7 @@ def _execute_negative_guidance_pair_slot(*, context: Mapping[str, Any],
     global RUN_SOURCE_PROVENANCE_AT_END
     protocol = context["protocol"]
     objective_task = context["objective_task"]
-    if (history_seed_evidence.get("status") != "copied_and_reloaded_verified"
-            or history_seed_evidence.get("copied_into_run_store") is not True):
+    if not _resident_history_seed_rechecked(history_seed_evidence):
         raise RootlessExperimentalError(
             "negative_guidance_history_seed_not_verified")
     identity_digest = "sha256:" + digest_payload(
@@ -1796,7 +1978,8 @@ def _execute_negative_guidance_pair_slot(*, context: Mapping[str, Any],
             "negative_guidance_execution_tick_invalid")
     live_preview = owner.preview_objective_historical_examples_pair(
         snapshot=snapshot, tick_id=first_tick[:-len(suffix)],
-        objective_task=objective_task, ablation_target="negative_guidance")
+        objective_task=objective_task, ablation_target="negative_guidance",
+        history_record_allowlist=tuple(protocol["history_record_ids"]))
     try:
         runtime_protocol = bind_negative_guidance_runtime_preview(
             protocol=protocol, runtime_preview=live_preview)
@@ -1886,8 +2069,7 @@ def _execute_strategy_inclusion_pair_slot(*, context: Mapping[str, Any],
     global RUN_SOURCE_PROVENANCE_AT_END
     protocol = context["protocol"]
     objective_task = context["objective_task"]
-    if (history_seed_evidence.get("status") != "copied_and_reloaded_verified"
-            or history_seed_evidence.get("copied_into_run_store") is not True):
+    if not _resident_history_seed_rechecked(history_seed_evidence):
         raise RootlessExperimentalError(
             "strategy_inclusion_history_seed_not_verified")
     identity_digest = "sha256:" + digest_payload(
@@ -6161,7 +6343,7 @@ def _seed_resident_developmental_history(history_root: Path, state_root: Path,
     """Copy an explicitly selected, owner-verified history store into this run."""
     configured = os.environ.get("SENTIENTOS_ROOTLESS_PRIOR_HISTORY_ROOT")
     evidence = {
-        "schema_version": "sentientos.rootless_developmental_history_seed:v3",
+        "schema_version": "sentientos.rootless_developmental_history_seed:v4",
         "status": "not_configured",
         "record_count": 0,
         "receipt_count": 0,
@@ -6172,6 +6354,8 @@ def _seed_resident_developmental_history(history_root: Path, state_root: Path,
         "source_cognition_recovery_state": None,
         "cognition_recovery_state_copied": False,
         "model_attention_verified": False,
+        "source_snapshot_posture": "not_applicable",
+        "source_boundary_recheck_completed": False,
     }
     if configured is None or not configured.strip():
         return evidence
@@ -6292,8 +6476,33 @@ def _seed_resident_developmental_history(history_root: Path, state_root: Path,
     }
     if digest_payload(copied_boundary) != source_digest:
         raise RootlessExperimentalError("prior_developmental_history_copy_mismatch")
+    try:
+        final_records = tuple(sorted(source_store.records(),
+            key=lambda item: item.record_id))
+        final_receipts = tuple(sorted(source_store.receipts(),
+            key=lambda item: item.receipt_id))
+        final_source_boundary = {
+            "records": [{"record_id": item.record_id,
+                "record_digest": item.record_digest} for item in final_records],
+            "receipts": [{"receipt_id": item.receipt_id,
+                "receipt_digest": item.receipt_digest,
+                "record_id": item.record_id,
+                "record_digest": item.record_digest} for item in final_receipts],
+        }
+        final_admission_boundary = _runtime_admission_ledger_boundary(
+            source_admission_path)
+        final_recovery_boundary = _cognition_recovery_state_boundary(
+            source_root.parent / "state")
+    except Exception as exc:
+        raise RootlessExperimentalError(
+            "prior_developmental_history_source_recheck_failed") from exc
+    if (digest_payload(final_source_boundary) != source_digest
+            or final_admission_boundary != source_admission_boundary
+            or final_recovery_boundary != source_recovery_boundary):
+        raise RootlessExperimentalError(
+            "prior_developmental_history_source_changed_during_copy")
     return {
-        "schema_version": "sentientos.rootless_developmental_history_seed:v3",
+        "schema_version": "sentientos.rootless_developmental_history_seed:v4",
         "status": "copied_and_reloaded_verified",
         "record_count": len(records),
         "receipt_count": len(receipts),
@@ -6304,6 +6513,8 @@ def _seed_resident_developmental_history(history_root: Path, state_root: Path,
         "source_cognition_recovery_state": source_recovery_boundary,
         "cognition_recovery_state_copied": recovery_state_copied,
         "model_attention_verified": False,
+        "source_snapshot_posture": "non_atomic_boundary_rechecked",
+        "source_boundary_recheck_completed": True,
     }
 
 
@@ -6796,7 +7007,10 @@ def run() -> dict[str, Any]:
     strategy_inclusion_context = _load_strategy_inclusion_execution_context()
     configured_pair_modes = [context for context in (
         historical_pair_context, negative_guidance_context,
-        strategy_inclusion_context) if context is not None]
+        strategy_inclusion_context, _load_vector_check_execution_context(),
+        _load_correct_subset_rule_execution_context(),
+        _load_correct_subset_application_execution_context())
+        if context is not None]
     if len(configured_pair_modes) > 1:
         raise RootlessExperimentalError(
             "multiple_pair_execution_modes_configured")
@@ -6912,7 +7126,7 @@ def run() -> dict[str, Any]:
                 preload_binding_digest)
     history_root, state_root = _prepare_resident_cognition_roots(RUN_ROOT)
     HISTORY_SEED_EVIDENCE = {
-        "schema_version": "sentientos.rootless_developmental_history_seed:v3",
+        "schema_version": "sentientos.rootless_developmental_history_seed:v4",
         "status": "configured_seed_incomplete",
         "record_count": 0,
         "receipt_count": 0,
@@ -6923,10 +7137,12 @@ def run() -> dict[str, Any]:
         "source_cognition_recovery_state": None,
         "cognition_recovery_state_copied": False,
         "model_attention_verified": False,
+        "source_snapshot_posture": "recheck_pending",
+        "source_boundary_recheck_completed": False,
     }
     if synthetic_execution_context is not None:
         HISTORY_SEED_EVIDENCE = {
-            "schema_version": "sentientos.rootless_developmental_history_seed:v3",
+            "schema_version": "sentientos.rootless_developmental_history_seed:v4",
             "status": "verified_empty_synthetic_history",
             "record_count": 0,
             "receipt_count": 0,
@@ -6937,6 +7153,8 @@ def run() -> dict[str, Any]:
             "source_cognition_recovery_state": None,
             "cognition_recovery_state_copied": False,
             "model_attention_verified": False,
+            "source_snapshot_posture": "not_applicable",
+            "source_boundary_recheck_completed": False,
         }
     else:
         HISTORY_SEED_EVIDENCE = _seed_resident_developmental_history(
@@ -7119,8 +7337,9 @@ def run() -> dict[str, Any]:
             selected_fact_limit, retrieved_record_limit = 32, 8
             history_order_trial_index = None
             cognition_timeout = pair_execution_context["source_timeout_seconds"]
-            cognition_input_limit = pair_execution_context[
-                "source_max_input_chars"]
+            cognition_input_limit = pair_execution_context.get(
+                "owner_prompt_char_budget",
+                pair_execution_context["source_max_input_chars"])
         elif synthetic_execution_context is not None:
             allowed_source_kinds = ("developmental_experiment_input",)
             selected_fact_limit, retrieved_record_limit = 16, 4
@@ -7141,12 +7360,182 @@ def run() -> dict[str, Any]:
                 selected_fact_limit, retrieved_record_limit, True,
                 max_inference_input_chars=cognition_input_limit,
                 max_inference_timeout_seconds=cognition_timeout,
+                ordinary_chat_correct_subset_affine_hypothesis_enabled=(
+                    pair_execution_context is not None
+                    and pair_execution_context.get("mode") in {
+                        "correct_subset_rule", "correct_subset_application"}),
                 objective_history_order_trial_index=history_order_trial_index),
             writeback=writeback,
             admission_authority=RuntimeAdmissionAuthority(
                 definitions=definitions, ledger=ledger),
             invoker=session, current_sequence=next_sequence)
         if pair_execution_context is not None:
+            if pair_execution_context.get("mode") == "correct_subset_application":
+                from work.score_correct_subset_application_pair import score_run
+                prepared = pair_execution_context["prepared"]
+                if not _resident_history_seed_rechecked(HISTORY_SEED_EVIDENCE):
+                    raise RootlessExperimentalError(
+                        "correct_subset_application_seed_unverified")
+                snapshot = WorldStateBoardBuilder(clock=lambda: datetime(
+                    2026, 11, 23, tzinfo=timezone.utc)).build((),
+                        manifest_id="resident-correct-subset-application-pair")
+                _set_run_stage("correct_subset_application_execution")
+                observations = owner.run_frozen_correct_subset_application_pair(
+                    snapshot=snapshot, objective_task=prepared[2],
+                    preview=prepared[1], analysis=prepared[0])
+                score = score_run(prepared, RUN_ROOT)
+                for arm, observation_id in observations.items():
+                    observation = owner.verified_cognition_observation(
+                        observation_id)
+                    if observation["inference_receipt_digest"] != score[
+                            "by_arm"][arm]["receipt_digest"]:
+                        raise RootlessExperimentalError(
+                            "correct_subset_application_observation_receipt_mismatch")
+                if (len(inference_resource_evidence) != 2
+                        or any(item.get("gate_status") != "passed" or not
+                            _source_provenance_preinference_matches(item,
+                                source_provenance_at_start)
+                            for item in inference_resource_evidence)):
+                    raise RootlessExperimentalError(
+                        "correct_subset_application_resource_receipts_incomplete")
+                RUN_SOURCE_PROVENANCE_AT_END = _source_provenance()
+                if RUN_SOURCE_PROVENANCE_AT_END != source_provenance_at_start:
+                    raise RootlessExperimentalError(
+                        "correct_subset_application_source_changed")
+                _set_run_stage("governed_model_release")
+                session.close()
+                release = _verify_model_released(MODEL_NAME)
+                if release["status"] != "target_model_not_resident":
+                    raise RootlessExperimentalError(
+                        "correct_subset_application_model_release_unverified")
+                _set_run_stage("complete_result_persistence")
+                _write_private_json_exclusive(
+                    RUN_ROOT / "correct-subset-application-score.json", score)
+                result = {
+                    "schema_version":
+                        "sentientos.correct_subset_application_pair_run:v1",
+                    "status": "completed", "run_id": RUN_ID,
+                    "score_digest": score["score_digest"],
+                    "application_instruction_present_minus_omitted_correct_count":
+                        score["application_instruction_present_minus_omitted_correct_count"],
+                    "score_path": str(RUN_ROOT /
+                        "correct-subset-application-score.json"),
+                    "residency_verification": release,
+                    "observation_ids": observations,
+                    "preregistration_digest": RUN_PREREGISTRATION_DIGEST,
+                    "preload_resource_check": initial_resource_evidence,
+                    "invocation_resource_checks": inference_resource_evidence,
+                    "source_provenance_at_completion":
+                        RUN_SOURCE_PROVENANCE_AT_END,
+                    "learning_established": False,
+                }
+                _write_private_json_exclusive(
+                    RUN_ROOT / "correct-subset-application-run.json", result)
+                return result
+            if pair_execution_context.get("mode") == "correct_subset_rule":
+                from work.score_correct_subset_rule_pair import score_run
+                prepared = pair_execution_context["prepared"]
+                if not _resident_history_seed_rechecked(HISTORY_SEED_EVIDENCE):
+                    raise RootlessExperimentalError(
+                        "correct_subset_rule_seed_unverified")
+                snapshot = WorldStateBoardBuilder(clock=lambda: datetime(
+                    2026, 11, 23, tzinfo=timezone.utc)).build((),
+                        manifest_id="resident-correct-subset-rule-pair")
+                _set_run_stage("correct_subset_rule_execution")
+                observations = owner.run_frozen_correct_subset_rule_pair(
+                    snapshot=snapshot, objective_task=prepared[2],
+                    preview=prepared[1], analysis=prepared[0])
+                score = score_run(prepared, RUN_ROOT)
+                for arm, observation_id in observations.items():
+                    observation = owner.verified_cognition_observation(
+                        observation_id)
+                    if observation["inference_receipt_digest"] != score[
+                            "by_arm"][arm]["receipt_digest"]:
+                        raise RootlessExperimentalError(
+                            "correct_subset_rule_observation_receipt_mismatch")
+                if (len(inference_resource_evidence) != 2
+                        or any(item.get("gate_status") != "passed" or not
+                            _source_provenance_preinference_matches(item,
+                                source_provenance_at_start)
+                            for item in inference_resource_evidence)):
+                    raise RootlessExperimentalError(
+                        "correct_subset_rule_resource_receipts_incomplete")
+                RUN_SOURCE_PROVENANCE_AT_END = _source_provenance()
+                if RUN_SOURCE_PROVENANCE_AT_END != source_provenance_at_start:
+                    raise RootlessExperimentalError(
+                        "correct_subset_rule_source_changed")
+                _set_run_stage("governed_model_release")
+                session.close()
+                release = _verify_model_released(MODEL_NAME)
+                if release["status"] != "target_model_not_resident":
+                    raise RootlessExperimentalError(
+                        "correct_subset_rule_model_release_unverified")
+                _set_run_stage("complete_result_persistence")
+                _write_private_json_exclusive(
+                    RUN_ROOT / "correct-subset-rule-score.json", score)
+                result = {
+                    "schema_version":
+                        "sentientos.correct_subset_rule_pair_run:v1",
+                    "status": "completed", "run_id": RUN_ID,
+                    "score_digest": score["score_digest"],
+                    "correct_subset_rule_present_minus_omitted_correct_count":
+                        score["correct_subset_rule_present_minus_omitted_correct_count"],
+                    "score_path": str(RUN_ROOT /
+                        "correct-subset-rule-score.json"),
+                    "residency_verification": release,
+                    "observation_ids": observations,
+                    "preregistration_digest": RUN_PREREGISTRATION_DIGEST,
+                    "preload_resource_check": initial_resource_evidence,
+                    "invocation_resource_checks": inference_resource_evidence,
+                    "source_provenance_at_completion":
+                        RUN_SOURCE_PROVENANCE_AT_END,
+                    "learning_established": False,
+                }
+                _write_private_json_exclusive(
+                    RUN_ROOT / "correct-subset-rule-run.json", result)
+                return result
+            if pair_execution_context.get("mode") == "vector_check":
+                from work.score_affine_vector_check_pair import score_run
+                prepared = pair_execution_context["prepared"]
+                if not _resident_history_seed_rechecked(HISTORY_SEED_EVIDENCE):
+                    raise RootlessExperimentalError("vector_check_seed_unverified")
+                snapshot = WorldStateBoardBuilder(clock=lambda: datetime(
+                    2026, 11, 23, tzinfo=timezone.utc)).build((),
+                        manifest_id="resident-historical-examples-cpu-preflight")
+                _set_run_stage("vector_check_execution")
+                observations = owner.run_frozen_vector_check_pair(snapshot=snapshot,
+                    objective_task=prepared[2], preview=prepared[1], analysis=prepared[0])
+                score = score_run(prepared, RUN_ROOT)
+                for arm, observation_id in observations.items():
+                    observation = owner.verified_cognition_observation(observation_id)
+                    if observation["inference_receipt_digest"] != score["by_arm"][arm]["receipt_digest"]:
+                        raise RootlessExperimentalError("vector_check_observation_receipt_mismatch")
+                if (len(inference_resource_evidence) != 2
+                        or any(item.get("gate_status") != "passed" or not
+                            _source_provenance_preinference_matches(item, source_provenance_at_start)
+                            for item in inference_resource_evidence)):
+                    raise RootlessExperimentalError("vector_check_resource_receipts_incomplete")
+                RUN_SOURCE_PROVENANCE_AT_END = _source_provenance()
+                if RUN_SOURCE_PROVENANCE_AT_END != source_provenance_at_start:
+                    raise RootlessExperimentalError("vector_check_source_changed")
+                _set_run_stage("governed_model_release")
+                session.close()
+                release = _verify_model_released(MODEL_NAME)
+                if release["status"] != "target_model_not_resident":
+                    raise RootlessExperimentalError("vector_check_model_release_unverified")
+                _set_run_stage("complete_result_persistence")
+                _write_private_json_exclusive(RUN_ROOT / "vector-check-score.json", score)
+                result = {"schema_version": "sentientos.affine_vector_check_run:v1",
+                    "status": "completed", "run_id": RUN_ID, "score_digest": score["score_digest"],
+                    "treatment_minus_control_correct_count": score["treatment_minus_control_correct_count"],
+                    "score_path": str(RUN_ROOT / "vector-check-score.json"), "residency_verification": release,
+                    "observation_ids": observations, "preregistration_digest": RUN_PREREGISTRATION_DIGEST,
+                    "preload_resource_check": initial_resource_evidence,
+                    "invocation_resource_checks": inference_resource_evidence,
+                    "source_provenance_at_completion": RUN_SOURCE_PROVENANCE_AT_END,
+                    "learning_established": False}
+                _write_private_json_exclusive(RUN_ROOT / "vector-check-run.json", result)
+                return result
             if pair_execution_context.get("mode") == "negative_guidance":
                 return _execute_negative_guidance_pair_slot(
                     context=pair_execution_context, owner=owner, session=session,
@@ -9439,6 +9828,21 @@ def run() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
+    if "--check-correct-subset-application-pair" in sys.argv[1:]:
+        print(json.dumps(_check_correct_subset_application_pair_without_inference(),
+            sort_keys=True))
+        raise SystemExit(0)
+    if "--check-correct-subset-rule-pair" in sys.argv[1:]:
+        print(json.dumps(_check_correct_subset_rule_pair_without_inference(),
+            sort_keys=True))
+        raise SystemExit(0)
+    if "--check-vector-pair" in sys.argv[1:]:
+        print(json.dumps(_check_vector_pair_without_inference(), sort_keys=True))
+        raise SystemExit(0)
+    if "--check-negative-guidance-pair" in sys.argv[1:]:
+        print(json.dumps(_check_negative_guidance_pair_without_inference(),
+            sort_keys=True))
+        raise SystemExit(0)
     try:
         result = run()
     except Exception as exc:

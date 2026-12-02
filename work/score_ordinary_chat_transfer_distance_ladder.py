@@ -59,6 +59,22 @@ def _validate_plan_treatment(plan: dict) -> None:
         raise ValueError("semantic treatment is not bound to the execution plan")
 
 
+def _exact_difference(left: dict, right: dict) -> int | None:
+    """Return an arm contrast only when both arm-tier outputs are scorable."""
+    left_exact, right_exact = left.get("exact"), right.get("exact")
+    if type(left_exact) is not int or type(right_exact) is not int:
+        return None
+    return left_exact - right_exact
+
+
+def _history_selection_signature(selection):
+    """Compare selected history semantics, not its process-sensitive digest."""
+    if not isinstance(selection, dict):
+        return selection
+    return {key: value for key, value in selection.items()
+        if key != "selection_digest"}
+
+
 def execution_from_run(preflight: dict, preflight_bytes: bytes, run_directory: Path) -> dict:
     """Bind a completed runner directory to its frozen model-free preflight."""
     plan_path = run_directory / "plan.json"
@@ -140,8 +156,10 @@ def execution_from_run(preflight: dict, preflight_bytes: bytes, run_directory: P
                     != frozen_arm.get("derived_rule_hypotheses", [])
                 or arm_binding.get("history_instruction")
                     != frozen_arm.get("history_instruction")
-                or arm_binding.get("ordinary_history_selection")
-                    != frozen_arm.get("ordinary_history_selection")
+                or _history_selection_signature(arm_binding.get(
+                    "ordinary_history_selection"))
+                    != _history_selection_signature(frozen_arm.get(
+                        "ordinary_history_selection"))
                 or ((arm != "empty") != bool(arm_binding.get("history_block_digest")))
                 or arm_binding.get("prompt_sha256") != binding.get("prompt_sha256")
                 or arm_binding.get("invocation_prompt_digest")
@@ -333,38 +351,61 @@ def score(preflight: dict, execution: dict) -> dict:
             valid = (isinstance(answers, list) and len(answers) == len(expected)
                 and all(value is None or type(value) is int for value in answers))
             probe_correct = ([answer == target for answer, target in zip(answers, expected)]
-                if valid else [False] * len(expected))
+                if valid else None)
+            incorrect_count = (sum(answer is not None and answer != target
+                for answer, target in zip(answers, expected)) if valid else None)
             arm_results[arm] = {
                 "answers": answers if valid else None,
                 "probe_correct": probe_correct,
-                "exact": sum(probe_correct),
-                "denominator": len(expected),
+                "exact": sum(probe_correct) if valid else None,
+                "denominator": len(expected) if valid else None,
+                "planned_denominator": len(expected),
+                "answered_count": sum(answer is not None for answer in answers)
+                    if valid else None,
+                "abstained_count": sum(answer is None for answer in answers)
+                    if valid else None,
+                "incorrect_count": incorrect_count,
                 "valid_json": valid,
+                "scorable": valid,
                 "session_id": session_id,
                 "receipt_id": receipt["receipt_id"],
             }
         tier_result = {"tier": tier, "inputs": inputs, "expected": expected,
-            **arm_results, "history_minus_empty":
-                arm_results["history"]["exact"] - arm_results["empty"]["exact"]}
+            **arm_results, "history_minus_empty": _exact_difference(
+                arm_results["history"], arm_results["empty"])}
         if "derived_history" in arms:
             tier_result["derived_history_minus_empty"] = (
-                arm_results["derived_history"]["exact"]
-                - arm_results["empty"]["exact"])
+                _exact_difference(arm_results["derived_history"],
+                    arm_results["empty"]))
             tier_result["derived_minus_raw_history"] = (
-                arm_results["derived_history"]["exact"]
-                - arm_results["history"]["exact"])
+                _exact_difference(arm_results["derived_history"],
+                    arm_results["history"]))
         if "sham_history" in arms:
             tier_result["sham_history_minus_raw_history"] = (
-                arm_results["sham_history"]["exact"]
-                - arm_results["history"]["exact"])
+                _exact_difference(arm_results["sham_history"],
+                    arm_results["history"]))
             tier_result["sham_history_minus_empty"] = (
-                arm_results["sham_history"]["exact"]
-                - arm_results["empty"]["exact"])
+                _exact_difference(arm_results["sham_history"],
+                    arm_results["empty"]))
             tier_result["derived_minus_sham_history"] = (
-                arm_results["derived_history"]["exact"]
-                - arm_results["sham_history"]["exact"])
+                _exact_difference(arm_results["derived_history"],
+                    arm_results["sham_history"]))
         results.append(tier_result)
-    return {"schema": "sentientos.ordinary_chat_transfer_score:v2",
+    if "sham_history" in arms:
+        primary_name = "aggregate_derived_history_minus_sham_history_exact_answers"
+        primary_left, primary_right = "derived_history", "sham_history"
+    elif "derived_history" in arms:
+        primary_name = "aggregate_derived_history_minus_raw_history_exact_answers"
+        primary_left, primary_right = "derived_history", "history"
+    else:
+        primary_name = "aggregate_history_minus_empty_history_exact_answers"
+        primary_left, primary_right = "history", "empty"
+    primary_estimable = all(result[arm]["scorable"]
+        for result in results for arm in arms)
+    primary_value = (sum(result[primary_left]["exact"]
+        - result[primary_right]["exact"] for result in results)
+        if primary_estimable else None)
+    return {"schema": "sentientos.ordinary_chat_transfer_score:v3",
         "preflight_sha256": digest_payload(preflight), "model_identity": identity,
         "plan_sha256": execution.get("plan_sha256"),
         "format_treatment": execution.get("format_treatment"),
@@ -377,6 +418,13 @@ def score(preflight: dict, execution: dict) -> dict:
         "example_presentation": execution.get("example_presentation"),
         "ladder_design": execution.get("ladder_design"),
         "primary_outcome": preflight.get("primary_outcome"),
+        "primary_endpoint": {
+            "name": primary_name,
+            "estimable": primary_estimable,
+            "value": primary_value,
+            "denominator_per_arm": sum(len(preflight["tiers"][tier]["probe_inputs"])
+                for tier in TIERS),
+        },
         "arms": list(arms), "tiers": results, "inference_performed": True,
         "learning_established": False, "authority": False,
         "scorer_source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}

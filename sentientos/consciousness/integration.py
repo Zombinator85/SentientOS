@@ -139,7 +139,7 @@ def _resolve_posture_history(context: Mapping[str, object]) -> Sequence[str] | N
 
 def _maybe_run_arbitrator(context: Mapping[str, object]) -> Optional[Dict[str, object]]:
     arbitrator = context.get("arbitrator")
-    run_default = bool(context.get("run_arbitrator"))
+    run_default = context.get("run_arbitrator") is True
     if arbitrator is None and not run_default:
         return None
     if arbitrator is None:
@@ -157,7 +157,9 @@ def _maybe_run_arbitrator(context: Mapping[str, object]) -> Optional[Dict[str, o
 
 def _maybe_run_kernel(context: Mapping[str, object]) -> Optional[Dict[str, object]]:
     kernel = context.get("kernel")
-    run_default = bool(context.get("run_kernel"))
+    # A cognition cycle may publish an internal goal. Require an explicit
+    # boolean opt-in instead of treating arbitrary truthy context as consent.
+    run_default = context.get("run_kernel") is True
     if kernel is None and not run_default:
         return None
     if kernel is None:
@@ -181,7 +183,7 @@ def _maybe_run_kernel(context: Mapping[str, object]) -> Optional[Dict[str, objec
 
 def _maybe_run_narrator(context: Mapping[str, object]) -> Optional[str]:
     narrator = context.get("inner_narrator")
-    run_default = bool(context.get("run_narrator"))
+    run_default = context.get("run_narrator") is True
     if narrator is None and not run_default:
         return None
     if narrator is None:
@@ -212,7 +214,7 @@ def _maybe_run_narrator(context: Mapping[str, object]) -> Optional[str]:
 
 def _maybe_run_simulation(context: Mapping[str, object]) -> Optional[Dict[str, object]]:
     simulation_engine = context.get("simulation_engine")
-    run_default = bool(context.get("run_simulation"))
+    run_default = context.get("run_simulation") is True
     if simulation_engine is None and not run_default:
         return None
     if simulation_engine is None:
@@ -317,6 +319,11 @@ def run_cognitive_cycle(context: Mapping[str, object]) -> Dict[str, object]:
                 posture_history=posture_history,
                 posture_history_window=posture_history_window,
             )
+            # Downstream cognition must share the same normalized pressure view
+            # that produced the posture; retain the raw input separately in
+            # the cycle result for audit and diagnosis.
+            cycle_context["pressure_snapshot"] = cognitive_state_snapshot.get(
+                "pressure_snapshot")
             cycle_context["cognitive_posture"] = cognitive_state_snapshot.get("cognitive_posture")
             cycle_context["posture_history"] = cognitive_state_snapshot.get("posture_history")
             cycle_context["posture_duration"] = cognitive_state_snapshot.get("posture_duration")

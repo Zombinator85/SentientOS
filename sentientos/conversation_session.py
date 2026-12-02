@@ -22,6 +22,7 @@ from typing import IO, Any, Iterator, Mapping, Sequence
 from .cognition_retrieval import (
     COMPACT_CHAT_SELECTION, cognition_negation_terms, cognition_tokens,
     derive_ordinary_chat_integer_affine_hypothesis,
+    derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
     derive_ordinary_chat_integer_affine_negative_control,
     ordinary_chat_history_partition, render_ordinary_chat_integer_examples,
 )
@@ -45,6 +46,40 @@ ORDINARY_HISTORY_CONDITION_PERMUTATIONS = (
     ("history_restored", "history_present", "history_withheld"),
     ("history_restored", "history_withheld", "history_present"),
 )
+
+
+def _ordinary_history_atomic_groups_complete(selection: Mapping[str, Any], *,
+        available: Sequence[Mapping[str, Any]],
+        selected: Sequence[Mapping[str, Any]],
+        omitted: Sequence[Mapping[str, Any]]) -> bool:
+    """Check digest-bound linked-record groups remain whole across budgeting."""
+    groups = selection.get("atomic_record_groups")
+    if groups is None:
+        return True
+    if not isinstance(groups, list):
+        return False
+    available_ids = {row.get("record_id") for row in available
+        if isinstance(row, Mapping)}
+    selected_ids = {row.get("record_id") for row in selected
+        if isinstance(row, Mapping)}
+    omitted_ids = {row.get("record_id") for row in omitted
+        if isinstance(row, Mapping)}
+    if (selected_ids & omitted_ids
+            or (selected_ids | omitted_ids) != available_ids):
+        return False
+    seen: set[str] = set()
+    for group in groups:
+        if (not isinstance(group, list) or len(group) < 2
+                or any(not isinstance(record_id, str) for record_id in group)
+                or len(set(group)) != len(group)):
+            return False
+        group_ids = set(group)
+        if (not group_ids <= available_ids or seen & group_ids
+                or (group_ids & selected_ids and not group_ids <= selected_ids)
+                or (group_ids & omitted_ids and not group_ids <= omitted_ids)):
+            return False
+        seen.update(group_ids)
+    return True
 
 
 def ordinary_chat_history_condition_order(trial_index: int, *,
@@ -602,7 +637,7 @@ class ConversationSessionStore:
         if payload.get("schema_version") != SCHEMA or payload.get("session_id") != session_id: raise ValueError("invalid_session")
         for field in ("created_at", "latest_activity_at"):
             value = payload.get(field)
-            if not isinstance(value, str):
+            if not isinstance(value, str) or value.endswith("-00:00"):
                 raise ValueError("invalid_session_timestamp")
             try:
                 instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -640,6 +675,7 @@ class ConversationSessionStore:
                     or turn.get("character_count") != len(text)
                     or turn.get("text_digest") != _digest({"text": text})
                     or not isinstance(linkage, Mapping) or not isinstance(timestamp, str)
+                    or timestamp.endswith("-00:00")
                     or instant.tzinfo is None or instant.utcoffset() is None):
                 raise ValueError("invalid_turn_record")
             turn_id = turn.get("turn_id")
@@ -791,6 +827,8 @@ class ConversationSessionStore:
     def append_turn(self, session_id: str, *, role: str, text: str, linkage: Mapping[str, Any] | None = None,
                     retention_state: str = "not_requested") -> dict[str, Any]:
         if role not in {"user", "assistant"}: raise ValueError("invalid_turn_role")
+        if retention_state != "not_requested":
+            raise ValueError("retention_requests_require_append_user_request")
         if role == "assistant" and (not isinstance(linkage, Mapping)
                 or not isinstance(linkage.get("source_user_turn_id"), str)
                 or not _TURN_ID.fullmatch(str(linkage.get("source_user_turn_id")))):
@@ -1190,12 +1228,20 @@ def _validate_ordinary_chat_history_context(value: Mapping[str, Any] | None
         selection_fields.add("target_model_identity_digest")
     if selection_schema in {"sentientos.ordinary_chat_developmental_history_selection:v3", COMPACT_CHAT_SELECTION}:
         selection_fields.add("history_state_digest")
+    selection_optional_fields: set[str] = set()
+    if selection_schema in {"sentientos.ordinary_chat_developmental_history_selection:v3",
+            COMPACT_CHAT_SELECTION}:
+        selection_optional_fields.add("selection_basis_posture")
+    if selection_schema == "sentientos.ordinary_chat_developmental_history_selection:v3":
+        selection_optional_fields.add("atomic_record_groups")
     if selection_schema == COMPACT_CHAT_SELECTION:
         selection_fields.difference_update({"available_records", "omitted_records"})
         selection_fields.add("omitted_record_sha256")
     if (not isinstance(packets, (list, tuple)) or not packets or len(packets) > 16
             or not isinstance(selection, Mapping)
-            or set(selection) != selection_fields
+            or not selection_fields <= set(selection)
+            or bool(set(selection) - selection_fields
+                - selection_optional_fields)
             or selection_schema not in {
                 "sentientos.ordinary_chat_developmental_history_selection:v1",
                 "sentientos.ordinary_chat_developmental_history_selection:v2",
@@ -1244,7 +1290,19 @@ def _validate_ordinary_chat_history_context(value: Mapping[str, Any] | None
             or selection.get("omission_reason") != (
                 "ordinary_prompt_budget" if omitted else None)):
         raise ValueError("ordinary_chat_history_selection_invalid")
+    if not _ordinary_history_atomic_groups_complete(selection,
+            available=available, selected=refs, omitted=omitted):
+        raise ValueError("ordinary_chat_history_atomic_groups_invalid")
+    selection_basis_posture = selection.get("selection_basis_posture")
+    if (selection_basis_posture is not None
+            and selection_basis_posture != "complete_per_packet"):
+        raise ValueError("ordinary_chat_history_selection_basis_invalid")
+    valid_retrieval_bases = {
+        "query_ranked", "query_grouped", "recency_fill",
+        "allowlisted_query_ranked", "allowlisted_query_grouped",
+        "allowlisted_recency_fill"}
     packet_refs: list[dict[str, str]] = []
+    retrieval_bases: list[str | None] = []
     for packet in packets:
         if (not isinstance(packet, Mapping)
                 or not isinstance(packet.get("record_id"), str)
@@ -1253,10 +1311,22 @@ def _validate_ordinary_chat_history_context(value: Mapping[str, Any] | None
                 or re.fullmatch(r"sha256:[0-9a-f]{64}",
                     packet["record_digest"]) is None
                 or packet.get("current_truth") is not False
-                or packet.get("authority") is not False):
+                or packet.get("authority") is not False
+                or ("retrieval_basis" in packet
+                    and (not isinstance(packet.get("retrieval_basis"), str)
+                        or packet.get("retrieval_basis")
+                            not in valid_retrieval_bases))):
             raise ValueError("ordinary_chat_history_packet_invalid")
         packet_refs.append({"record_id": packet["record_id"],
             "record_digest": packet["record_digest"]})
+        retrieval_bases.append(packet.get("retrieval_basis"))
+    if selection_basis_posture == "complete_per_packet":
+        allowlisted = policy.startswith("resident_owner_exact_allowlist_")
+        if (any(basis not in valid_retrieval_bases
+                    for basis in retrieval_bases)
+                or any(basis.startswith("allowlisted_") is not allowlisted
+                    for basis in retrieval_bases if isinstance(basis, str))):
+            raise ValueError("ordinary_chat_history_selection_basis_invalid")
     if (not isinstance(refs, list) or refs != packet_refs
             or any(not isinstance(row, Mapping)
                 or set(row) != {"record_id", "record_digest"}
@@ -1711,6 +1781,11 @@ def assemble_local_chat_context(*, history: ContextSnapshot, memory_snapshot: Ma
                     != digest_payload(dict(semantic_history))
                 or len(set(packet["record_id"] for packet in packets)) != len(packets)):
             raise ValueError("ordinary_chat_developmental_history_context_invalid")
+        available_refs, omitted_refs = ordinary_chat_history_partition(selection)
+        if not _ordinary_history_atomic_groups_complete(selection,
+                available=available_refs, selected=refs or (),
+                omitted=omitted_refs):
+            raise ValueError("ordinary_chat_history_atomic_groups_invalid")
         for packet in packets:
             experiences = packet.get("task_relevant_experience", ())
             if not isinstance(experiences, (list, tuple)):
@@ -1730,6 +1805,9 @@ def assemble_local_chat_context(*, history: ContextSnapshot, memory_snapshot: Ma
                         "task_derived")
                     if hypothesis_kind == "task_derived":
                         derive_hypothesis = derive_ordinary_chat_integer_affine_hypothesis
+                    elif hypothesis_kind == "task_correct_subset":
+                        derive_hypothesis = (
+                            derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows)
                     elif hypothesis_kind == "sham_control":
                         derive_hypothesis = derive_ordinary_chat_integer_affine_negative_control
                     elif hypothesis_kind == "candidate":
@@ -1865,7 +1943,7 @@ def assemble_local_chat_context(*, history: ContextSnapshot, memory_snapshot: Ma
         for index, record in enumerate(memories):
             timestamp = record.get("timestamp") if isinstance(record, Mapping) else None
             valid_timestamp: str | None = None
-            if isinstance(timestamp, str):
+            if (isinstance(timestamp, str) and not timestamp.endswith("-00:00")):
                 try:
                     instant = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
                     if instant.tzinfo is not None and instant.utcoffset() is not None:

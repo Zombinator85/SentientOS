@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from typing import Any, Mapping, Sequence
 
@@ -135,7 +136,17 @@ class HostResourceGovernorValidationResult:
 
 
 def _tuple_str(value: Sequence[str] | None) -> tuple[str, ...]:
-    return tuple(str(item) for item in (value or ()))
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        items = (value,)
+    elif isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray)):
+        items = tuple(value)
+    else:
+        raise ValueError("host_resource_labels_invalid")
+    if any(not isinstance(item, str) or not item.strip() for item in items):
+        raise ValueError("host_resource_labels_invalid")
+    return tuple(items)
 
 
 def build_host_resource_telemetry_snapshot(
@@ -203,6 +214,108 @@ def evaluate_host_resource_pressure(
     battery_low_percent: float = 15.0,
     network_pressure_bytes_per_second: float | None = None,
 ) -> HostResourcePressureReport:
+    def finite_numeric(value: Any) -> bool:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        try:
+            return math.isfinite(float(value))
+        except OverflowError:
+            return False
+
+    percentage_thresholds = {
+        "cpu_pressure_percent": cpu_pressure_percent,
+        "ram_pressure_percent": ram_pressure_percent,
+        "gpu_pressure_percent": gpu_pressure_percent,
+        "vram_pressure_percent": vram_pressure_percent,
+        "disk_pressure_percent": disk_pressure_percent,
+        "battery_low_percent": battery_low_percent,
+    }
+    for name, value in percentage_thresholds.items():
+        if not finite_numeric(value) or not 0 <= value <= 100:
+            raise ValueError(f"{name}_invalid")
+    if not finite_numeric(thermal_pressure_c) or not -100 <= thermal_pressure_c <= 150:
+        raise ValueError("thermal_pressure_c_invalid")
+    if network_pressure_bytes_per_second is not None and (
+            not finite_numeric(network_pressure_bytes_per_second)
+            or network_pressure_bytes_per_second < 0):
+        raise ValueError("network_pressure_bytes_per_second_invalid")
+
+    labels: set[str] = set()
+    findings: list[str] = []
+    candidates: list[HostResourceProposalCandidate] = []
+    invalid_measurements: list[str] = []
+
+    def bounded_measurement(name: str, value: Any, *,
+            minimum: float | None = None,
+            maximum: float | None = None) -> float | None:
+        if value is None:
+            return None
+        if not finite_numeric(value):
+            invalid_measurements.append(name + "_invalid")
+            return None
+        number = float(value)
+        if ((minimum is not None and number < minimum)
+                or (maximum is not None and number > maximum)):
+            invalid_measurements.append(name + "_out_of_range")
+            return None
+        return number
+
+    measurements = {
+        "cpu": bounded_measurement("cpu_utilization_percent",
+            snapshot.cpu_utilization_percent, minimum=0, maximum=100),
+        "ram": bounded_measurement("ram_utilization_percent",
+            snapshot.ram_utilization_percent, minimum=0, maximum=100),
+        "gpu": bounded_measurement("gpu_utilization_percent",
+            snapshot.gpu_utilization_percent, minimum=0, maximum=100),
+        "vram": bounded_measurement("vram_utilization_percent",
+            snapshot.vram_utilization_percent, minimum=0, maximum=100),
+        "disk": bounded_measurement("disk_utilization_percent",
+            snapshot.disk_utilization_percent, minimum=0, maximum=100),
+        "battery": bounded_measurement("battery_percent",
+            snapshot.battery_percent, minimum=0, maximum=100),
+        "network_rx": bounded_measurement("network_rx_bytes_per_second",
+            snapshot.network_rx_bytes_per_second, minimum=0),
+        "network_tx": bounded_measurement("network_tx_bytes_per_second",
+            snapshot.network_tx_bytes_per_second, minimum=0),
+    }
+    if (network_pressure_bytes_per_second is not None
+            and (measurements["network_rx"] is None
+                or measurements["network_tx"] is None)):
+        invalid_measurements.append("network_pressure_telemetry_missing")
+    for name, value in (("disk_free_bytes", snapshot.disk_free_bytes),
+            ("process_count", snapshot.process_count)):
+        if value is not None and (type(value) is not int or value < 0):
+            invalid_measurements.append(name + "_invalid")
+    if (snapshot.battery_charging is not None
+            and type(snapshot.battery_charging) is not bool):
+        invalid_measurements.append("battery_charging_invalid")
+    if not isinstance(snapshot.thermal_zone_temperatures_c, Mapping):
+        invalid_measurements.append("thermal_zone_temperatures_invalid")
+        thermal_zones: dict[str, float] = {}
+    else:
+        thermal_zones = {}
+        for zone, temperature in snapshot.thermal_zone_temperatures_c.items():
+            if not isinstance(zone, str) or not zone:
+                invalid_measurements.append("thermal_zone_identity_invalid")
+                continue
+            number = bounded_measurement("thermal_zone_temperature_c",
+                temperature, minimum=-100, maximum=150)
+            if number is not None:
+                thermal_zones[zone] = number
+    if not isinstance(snapshot.fan_rpm_observations, Mapping):
+        invalid_measurements.append("fan_rpm_observations_invalid")
+        fan_observations: Mapping[str, Any] = {}
+    else:
+        fan_observations = snapshot.fan_rpm_observations
+        for fan, rpm in fan_observations.items():
+            if not isinstance(fan, str) or not fan:
+                invalid_measurements.append("fan_identity_invalid")
+                continue
+            bounded_measurement("fan_rpm", rpm, minimum=0)
+    if invalid_measurements:
+        labels.add("telemetry_incomplete")
+        findings.extend("invalid_measurement:" + item
+            for item in sorted(set(invalid_measurements)))
     threshold_policy = {
         "schema_version": "sentientos.host_resource_pressure_threshold_policy:v1",
         "cpu_pressure_percent": cpu_pressure_percent,
@@ -214,45 +327,46 @@ def evaluate_host_resource_pressure(
         "battery_low_percent": battery_low_percent,
         "network_pressure_bytes_per_second": network_pressure_bytes_per_second,
     }
-    labels: set[str] = set()
-    findings: list[str] = []
-    candidates: list[HostResourceProposalCandidate] = []
-    if snapshot.cpu_utilization_percent is None and snapshot.ram_utilization_percent is None and snapshot.disk_utilization_percent is None:
+    if (measurements["cpu"] is None and measurements["ram"] is None
+            and measurements["disk"] is None):
         labels.add("telemetry_incomplete")
         findings.append("core_cpu_ram_disk_telemetry_incomplete")
     if snapshot.unavailable_sensor_labels:
         labels.add("sensor_unavailable")
         findings.append("sensor_unavailable:" + ",".join(sorted(snapshot.unavailable_sensor_labels)))
-    if snapshot.cpu_utilization_percent is not None and snapshot.cpu_utilization_percent >= cpu_pressure_percent:
+    if measurements["cpu"] is not None and measurements["cpu"] >= cpu_pressure_percent:
         labels.add("cpu_pressure")
         candidates.append(_candidate(snapshot.snapshot_id, "reduce_model_load_candidate", ("cpu_pressure",), "CPU pressure observed; future governance may reduce model load."))
-    if snapshot.ram_utilization_percent is not None and snapshot.ram_utilization_percent >= ram_pressure_percent:
+    if measurements["ram"] is not None and measurements["ram"] >= ram_pressure_percent:
         labels.add("memory_pressure")
         candidates.append(_candidate(snapshot.snapshot_id, "defer_heavy_task_candidate", ("memory_pressure",), "Memory pressure observed; future governance may defer heavy work."))
-    if ((snapshot.gpu_utilization_percent is not None
-            and snapshot.gpu_utilization_percent >= gpu_pressure_percent)
-            or (snapshot.vram_utilization_percent is not None
-                and snapshot.vram_utilization_percent >= vram_pressure_percent)):
+    if ((measurements["gpu"] is not None
+            and measurements["gpu"] >= gpu_pressure_percent)
+            or (measurements["vram"] is not None
+                and measurements["vram"] >= vram_pressure_percent)):
         labels.add("gpu_pressure")
         candidates.append(_candidate(snapshot.snapshot_id, "reduce_model_load_candidate", ("gpu_pressure",), "GPU/VRAM pressure observed; future governance may reduce model load."))
-    if snapshot.disk_utilization_percent is not None and snapshot.disk_utilization_percent >= disk_pressure_percent:
+    if measurements["disk"] is not None and measurements["disk"] >= disk_pressure_percent:
         labels.add("disk_pressure")
         candidates.append(_candidate(snapshot.snapshot_id, "inspect_disk_pressure_candidate", ("disk_pressure",), "Disk pressure observed; future governance may inspect storage posture."))
     if network_pressure_bytes_per_second is not None:
-        rx = snapshot.network_rx_bytes_per_second or 0.0
-        tx = snapshot.network_tx_bytes_per_second or 0.0
-        if rx >= network_pressure_bytes_per_second or tx >= network_pressure_bytes_per_second:
+        rx, tx = measurements["network_rx"], measurements["network_tx"]
+        if ((rx is not None and rx >= network_pressure_bytes_per_second)
+                or (tx is not None and tx >= network_pressure_bytes_per_second)):
             labels.add("network_pressure")
             candidates.append(_candidate(snapshot.snapshot_id, "request_operator_review_candidate", ("network_pressure",), "Network pressure observed; future governance may request operator review."))
-    hot_zones = [zone for zone, temp in snapshot.thermal_zone_temperatures_c.items() if temp >= thermal_pressure_c]
+    hot_zones = [zone for zone, temp in thermal_zones.items()
+        if temp >= thermal_pressure_c]
     if hot_zones:
         labels.add("thermal_pressure")
         candidates.append(_candidate(snapshot.snapshot_id, "inspect_thermal_state_candidate", ("thermal_pressure",), "Thermal pressure observed; inspect-only candidate, not cooling action."))
         candidates.append(_candidate(snapshot.snapshot_id, "future_cooling_policy_candidate", ("thermal_pressure", "future_only"), "Future cooling policy candidate only; no fan/PWM or thermal writes are performed."))
-    if snapshot.fan_rpm_observations:
+    if fan_observations:
         labels.add("fan_signal_present")
         findings.append("fan_rpm_observation_is_telemetry_only")
-    if snapshot.battery_percent is not None and snapshot.battery_percent <= battery_low_percent and snapshot.battery_charging is not True:
+    if (measurements["battery"] is not None
+            and measurements["battery"] <= battery_low_percent
+            and snapshot.battery_charging is not True):
         labels.add("battery_pressure")
         candidates.append(_candidate(snapshot.snapshot_id, "request_operator_review_candidate", ("battery_pressure",), "Battery pressure observed; future governance may ask operator to review."))
     degraded = [label for label in snapshot.service_health_labels if "degraded" in label or "failed" in label or "unhealthy" in label]
@@ -287,15 +401,37 @@ def build_host_resource_telemetry_from_collector_results(
 
     from sentientos.host_collectors import HostCollectorResult, validate_host_collector_result
 
-    by_id: dict[str, HostCollectorResult] = {str(result.collector_id): result for result in results if isinstance(result, HostCollectorResult)}
+    supplied_result_count = len(results)
+    collector_results = [result for result in results
+        if isinstance(result, HostCollectorResult)]
+    malformed_result_present = len(collector_results) != supplied_result_count
+    by_id: dict[str, HostCollectorResult] = {}
+    ambiguous_collector_ids: set[str] = set()
+    for result in collector_results:
+        collector_id = str(result.collector_id)
+        if collector_id in ambiguous_collector_ids:
+            continue
+        if collector_id in by_id:
+            # A collector identity must designate one telemetry result. Do
+            # not silently let input ordering choose which duplicate wins.
+            del by_id[collector_id]
+            ambiguous_collector_ids.add(collector_id)
+            continue
+        by_id[collector_id] = result
     unavailable: list[str] = []
+    if ambiguous_collector_ids:
+        unavailable.append("collector_identity_ambiguous")
+    if malformed_result_present:
+        unavailable.append("collector_result_malformed")
     service_labels: list[str] = []
     model_labels: list[str] = []
     forbidden_markers: dict[str, bool] = {}
     observed_values = [result.observed_at for result in by_id.values() if result.observed_at]
     observed_at = min(observed_values) if observed_values else None
 
-    for result in by_id.values():
+    # Preserve validation findings and forbidden-effect markers from every
+    # supplied record, including duplicates excluded from telemetry selection.
+    for result in collector_results:
         if result.status in {"unavailable", "partial", "error"}:
             unavailable.append(result.collector_id)
         for finding in validate_host_collector_result(result).findings:
@@ -320,14 +456,49 @@ def build_host_resource_telemetry_from_collector_results(
     fan_values = _collector_values("fan_pwm")
     service_values = _collector_values("service_manager")
 
-    cpu_utilization_percent = cpu_values.get("utilization_percent")
+    def _percentage(values: Mapping[str, Any], key: str,
+            sensor_label: str) -> float | None:
+        raw = values.get(key)
+        if raw is None:
+            return None
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            unavailable.append(f"{sensor_label}_malformed")
+            return None
+        try:
+            number = float(raw)
+        except OverflowError:
+            unavailable.append(f"{sensor_label}_malformed")
+            return None
+        if not math.isfinite(number) or not 0.0 <= number <= 100.0:
+            unavailable.append(f"{sensor_label}_malformed")
+            return None
+        return number
+
+    def _nonnegative_integer(values: Mapping[str, Any], key: str,
+            sensor_label: str) -> int | None:
+        raw = values.get(key)
+        if raw is None:
+            return None
+        if type(raw) is not int or raw < 0:
+            unavailable.append(f"{sensor_label}_malformed")
+            return None
+        return raw
+
+    cpu_utilization_percent = _percentage(cpu_values,
+        "utilization_percent", "cpu_utilization")
     if cpu_utilization_percent is None and any(key in cpu_values for key in ("load_average_1m", "load_average_5m", "load_average_15m")):
         model_labels.append("cpu_load_average_observed_utilization_unavailable")
 
-    ram_utilization_percent = memory_values.get("used_percent") or memory_values.get("utilization_percent")
-    disk_utilization_percent = disk_values.get("used_percent")
-    disk_free_bytes = disk_values.get("free_bytes")
-    process_count = process_values.get("process_count")
+    memory_percent_key = ("used_percent" if memory_values.get("used_percent")
+        is not None else "utilization_percent")
+    ram_utilization_percent = _percentage(memory_values, memory_percent_key,
+        "memory_utilization")
+    disk_utilization_percent = _percentage(disk_values, "used_percent",
+        "disk_utilization")
+    disk_free_bytes = _nonnegative_integer(disk_values, "free_bytes",
+        "disk_free_bytes")
+    process_count = _nonnegative_integer(process_values, "process_count",
+        "process_count")
 
     # NVML reports one sample per device. Use the highest device-wide sample
     # for pressure admission so a busy/near-full accelerator cannot be hidden
@@ -354,7 +525,7 @@ def build_host_resource_telemetry_from_collector_results(
                     continue
                 try:
                     gpu_sample = float(raw_sample)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     unavailable.append(f"nvidia_gpu_{key}_malformed")
                     continue
                 if not 0.0 <= gpu_sample <= 100.0:
@@ -372,33 +543,67 @@ def build_host_resource_telemetry_from_collector_results(
                 else:
                     try:
                         temperature = float(raw_temperature)
-                    except (TypeError, ValueError):
+                    except (TypeError, ValueError, OverflowError):
                         unavailable.append(f"nvidia_gpu_temperature_c_malformed:{index}")
                     else:
                         if not 0.0 <= temperature <= 150.0:
                             unavailable.append(f"nvidia_gpu_temperature_c_malformed:{index}")
                         else:
                             thermal_zone_temperatures_c[f"nvidia_gpu_{index}"] = temperature
-    elif "nvidia_gpu" in by_id and gpu_values.get("device_count", 0):
+    elif ("nvidia_gpu" in by_id and (gpu_devices is not None
+            or gpu_values.get("device_count", 0))):
         unavailable.append("nvidia_gpu_devices_malformed")
 
     gpu_utilization_percent = max(gpu_samples) if gpu_samples else None
     vram_utilization_percent = max(vram_samples) if vram_samples else None
 
-    for index, zone in enumerate(tuple(thermal_values.get("zones") or ())):
-        if isinstance(zone, Mapping) and zone.get("temperature_c") is not None:
-            try:
-                thermal_zone_temperatures_c[str(zone.get("id") or zone.get("label") or index)] = float(zone["temperature_c"])
-            except (TypeError, ValueError):
-                unavailable.append("thermal_temperature_malformed")
+    thermal_zones = thermal_values.get("zones")
+    if thermal_zones is None:
+        thermal_zones = ()
+    elif not isinstance(thermal_zones, (list, tuple)):
+        unavailable.append("thermal_zones_malformed")
+        thermal_zones = ()
+    for index, zone in enumerate(thermal_zones):
+        if not isinstance(zone, Mapping):
+            unavailable.append("thermal_zone_malformed")
+            continue
+        raw_temperature = zone.get("temperature_c")
+        if raw_temperature is None:
+            continue
+        try:
+            temperature = float(raw_temperature)
+        except (TypeError, ValueError, OverflowError):
+            unavailable.append("thermal_temperature_malformed")
+            continue
+        if (isinstance(raw_temperature, bool) or not math.isfinite(temperature)
+                or not 0.0 <= temperature <= 150.0):
+            unavailable.append("thermal_temperature_malformed")
+            continue
+        thermal_zone_temperatures_c[str(zone.get("id") or zone.get("label") or index)] = temperature
 
     fan_rpm_observations: dict[str, float] = {}
-    for index, fan in enumerate(tuple(fan_values.get("fans") or ())):
-        if isinstance(fan, Mapping) and fan.get("rpm") is not None:
-            try:
-                fan_rpm_observations[str(fan.get("id") or index)] = float(fan["rpm"])
-            except (TypeError, ValueError):
-                unavailable.append("fan_rpm_malformed")
+    fan_rows = fan_values.get("fans")
+    if fan_rows is None:
+        fan_rows = ()
+    elif not isinstance(fan_rows, (list, tuple)):
+        unavailable.append("fan_inventory_malformed")
+        fan_rows = ()
+    for index, fan in enumerate(fan_rows):
+        if not isinstance(fan, Mapping):
+            unavailable.append("fan_observation_malformed")
+            continue
+        raw_rpm = fan.get("rpm")
+        if raw_rpm is None:
+            continue
+        try:
+            rpm = float(raw_rpm)
+        except (TypeError, ValueError, OverflowError):
+            unavailable.append("fan_rpm_malformed")
+            continue
+        if isinstance(raw_rpm, bool) or not math.isfinite(rpm) or rpm < 0.0:
+            unavailable.append("fan_rpm_malformed")
+            continue
+        fan_rpm_observations[str(fan.get("id") or index)] = rpm
     if fan_values.get("pwm_signal_observed"):
         model_labels.append("pwm_signal_observed_not_control_authority")
 
@@ -477,6 +682,16 @@ def validate_host_resource_pressure_report(
     max_temperature_c: float = 150.0,
 ) -> HostResourceGovernorValidationResult:
     findings: list[str] = []
+
+    def finite_number(value: Any) -> float | None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            number = float(value)
+        except OverflowError:
+            return None
+        return number if math.isfinite(number) else None
+
     if not snapshot.snapshot_id:
         findings.append("missing_snapshot_id")
     if report.snapshot_id != snapshot.snapshot_id:
@@ -500,7 +715,7 @@ def validate_host_resource_pressure_report(
                 snapshot, **threshold_arguments)
             if report != expected_report:
                 findings.append("pressure_report_not_derived_from_threshold_policy")
-        except (TypeError, ValueError, OverflowError):
+        except (AttributeError, TypeError, ValueError, OverflowError):
             findings.append("threshold_policy_values_invalid")
     percentage_fields = {
         "cpu_utilization_percent": snapshot.cpu_utilization_percent,
@@ -511,26 +726,62 @@ def validate_host_resource_pressure_report(
         "battery_percent": snapshot.battery_percent,
     }
     for name, value in percentage_fields.items():
-        if value is not None and not 0 <= float(value) <= 100:
-            findings.append(f"{name}:percent_out_of_range")
-    rate_fields = {
+        if value is not None:
+            number = finite_number(value)
+            if number is None:
+                findings.append(f"{name}:invalid_numeric_value")
+            elif not 0 <= number <= 100:
+                findings.append(f"{name}:percent_out_of_range")
+    integer_fields = {
         "disk_free_bytes": snapshot.disk_free_bytes,
-        "network_rx_bytes_per_second": snapshot.network_rx_bytes_per_second,
-        "network_tx_bytes_per_second": snapshot.network_tx_bytes_per_second,
         "process_count": snapshot.process_count,
     }
-    for name, value in rate_fields.items():
-        if value is not None and float(value) < 0:
-            findings.append(f"{name}:negative_value")
-    for zone, temp in snapshot.thermal_zone_temperatures_c.items():
-        if float(temp) < min_temperature_c or float(temp) > max_temperature_c:
-            findings.append(f"thermal_zone:{zone}:temperature_out_of_range")
-    for label, rpm in snapshot.fan_rpm_observations.items():
-        if float(rpm) < 0:
-            findings.append(f"fan_rpm:{label}:negative_value")
-    for key, value in snapshot.forbidden_markers.items():
-        if key in FORBIDDEN_MARKER_KEYS and bool(value):
-            findings.append(f"forbidden_marker:{key}")
+    for name, value in integer_fields.items():
+        if value is not None:
+            if type(value) is not int:
+                findings.append(f"{name}:invalid_integer_value")
+            elif value < 0:
+                findings.append(f"{name}:negative_value")
+    for name, value in {
+        "network_rx_bytes_per_second": snapshot.network_rx_bytes_per_second,
+        "network_tx_bytes_per_second": snapshot.network_tx_bytes_per_second,
+    }.items():
+        if value is not None:
+            number = finite_number(value)
+            if number is None:
+                findings.append(f"{name}:invalid_numeric_value")
+            elif number < 0:
+                findings.append(f"{name}:negative_value")
+    minimum_temperature = finite_number(min_temperature_c)
+    maximum_temperature = finite_number(max_temperature_c)
+    if (minimum_temperature is None or maximum_temperature is None
+            or minimum_temperature > maximum_temperature):
+        findings.append("temperature_bounds_invalid")
+    if isinstance(snapshot.thermal_zone_temperatures_c, Mapping):
+        for zone, temp in snapshot.thermal_zone_temperatures_c.items():
+            number = finite_number(temp)
+            if number is None:
+                findings.append(f"thermal_zone:{zone}:invalid_numeric_value")
+            elif (minimum_temperature is not None and maximum_temperature is not None
+                    and (number < minimum_temperature or number > maximum_temperature)):
+                findings.append(f"thermal_zone:{zone}:temperature_out_of_range")
+    else:
+        findings.append("thermal_zones_invalid_mapping")
+    if isinstance(snapshot.fan_rpm_observations, Mapping):
+        for label, rpm in snapshot.fan_rpm_observations.items():
+            number = finite_number(rpm)
+            if number is None:
+                findings.append(f"fan_rpm:{label}:invalid_numeric_value")
+            elif number < 0:
+                findings.append(f"fan_rpm:{label}:negative_value")
+    else:
+        findings.append("fan_observations_invalid_mapping")
+    if isinstance(snapshot.forbidden_markers, Mapping):
+        for key, value in snapshot.forbidden_markers.items():
+            if key in FORBIDDEN_MARKER_KEYS and bool(value):
+                findings.append(f"forbidden_marker:{key}")
+    else:
+        findings.append("forbidden_markers_invalid_mapping")
     for label in report.pressure_labels:
         if label not in PRESSURE_LABELS:
             findings.append(f"unknown_pressure_label:{label}")

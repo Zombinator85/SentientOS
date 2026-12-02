@@ -67,6 +67,12 @@ from work.negative_guidance_intervention import (
     validate_negative_guidance_protocol,
 )
 
+# Response v2 adds output fields, and vector-check prompts can be especially
+# dense. Keep both defaults below the source request limit so later inference
+# has room for its full generation budget. This character cap is a heuristic,
+# not a token count; backend prompt-token telemetry remains authoritative.
+V2_DEFAULT_OWNER_PROMPT_CHAR_BUDGET = 24_000
+
 
 def _generation_binding(*, invoker: Any, receipt: Mapping[str, Any],
         request_builder: Any | None) -> dict[str, Any]:
@@ -323,16 +329,20 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         transfer_probe_count: int = 3,
         model_identity_backend_seed: int | None = None,
         history_record_allowlist_file: Path | None = None,
+        owner_prompt_char_budget: int | None = None,
         objective_task: Any | None = None,
         task_commitment_nonces: tuple[str, str] | None = None,
         task_commitment_key_file_sha256: str | None = None,
         allow_recomputed_campaign_source_pin_mismatch: bool = False,
         arm_order_seed: str | None = None,
+        transfer_response_contract_version: int = 1,
         ablation_target: str = "raw_examples",
         prompt_preview_only: bool = False,
         history_prompt_identity_policy: str | None = None,
         authority_map_observed_at: str | None = None) -> dict[str, Any]:
-    if (type(transfer_probe_count) is not int
+    if (type(transfer_response_contract_version) is not int
+            or transfer_response_contract_version not in {1, 2}
+            or type(transfer_probe_count) is not int
             or not 1 <= transfer_probe_count <= 16
             or task_family_id not in {ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY,
             ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY}
@@ -345,7 +355,8 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                     or any(character not in "0123456789abcdef"
                         for character in task_commitment_key_file_sha256[7:]))):
         raise ValueError("historical_examples_task_commitment_key_binding_invalid")
-    if (ablation_target not in {"raw_examples", "negative_guidance", "vector_check"}
+    if (ablation_target not in {"raw_examples", "negative_guidance", "vector_check",
+            "correct_subset_rule", "correct_subset_application_instruction"}
             or prompt_preview_only != (ablation_target != "raw_examples")):
         raise ValueError("historical_examples_preflight_ablation_mode_invalid")
     if arm_order_seed is None:
@@ -386,11 +397,22 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
     generation = receipt.get("generation_config")
     if not isinstance(generation, Mapping):
         raise ValueError("historical_examples_generation_config_missing")
-    max_input_chars = generation.get("max_input_chars")
+    source_max_input_chars = generation.get("max_input_chars")
     timeout_seconds = generation.get("timeout_seconds")
-    if (type(max_input_chars) is not int or not 1024 <= max_input_chars <= 48_000
+    if (type(source_max_input_chars) is not int
+            or not 1024 <= source_max_input_chars <= 48_000
             or type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 300):
         raise ValueError("historical_examples_generation_bounds_invalid")
+    if owner_prompt_char_budget is None:
+        owner_prompt_char_budget = (
+            min(source_max_input_chars, V2_DEFAULT_OWNER_PROMPT_CHAR_BUDGET)
+            if (transfer_response_contract_version == 2
+                or ablation_target in {"vector_check",
+                    "correct_subset_application_instruction"}) else
+            source_max_input_chars)
+    if (type(owner_prompt_char_budget) is not int
+            or not 1024 <= owner_prompt_char_budget <= source_max_input_chars):
+        raise ValueError("historical_examples_owner_prompt_char_budget_invalid")
 
     source_root = cycle_root / "resident-cognition"
     with tempfile.TemporaryDirectory(prefix="sentientos-historical-examples-") as temp:
@@ -404,7 +426,10 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             max_selected_facts=32, max_retrieved_records=8,
             comparison_enabled=True, enabled=True,
             max_inference_timeout_seconds=timeout_seconds,
-            max_inference_input_chars=max_input_chars)
+            max_inference_input_chars=owner_prompt_char_budget,
+            ordinary_chat_correct_subset_affine_hypothesis_enabled=(
+                ablation_target in {"correct_subset_rule",
+                    "correct_subset_application_instruction"}))
         ledger = AdmissionLedger(state_root / "runtime_admissions.json")
         definitions = {RESIDENT_DEVELOPMENTAL_WRITEBACK:
             RESIDENT_DEVELOPMENTAL_WRITEBACK_DEFINITION}
@@ -428,9 +453,12 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                 definitions=definitions, ledger=ledger),
             invoker=invoker, current_sequence=ledger.current_sequence,
             invocation_receipt_verifier=_LocalReceiptVerifier(cycle_root))
+        owner.include_correct_subset_application_instruction = (
+            ablation_target == "correct_subset_application_instruction")
         generated_task = rootless_integer_affine_transfer_task_pair(seed,
             task_family_id=task_family_id,
             transfer_probe_count=transfer_probe_count,
+            transfer_response_contract_version=transfer_response_contract_version,
             commitment_nonces=task_commitment_nonces)[1]
         if history_prompt_identity_policy is not None:
             if history_prompt_identity_policy != (
@@ -453,6 +481,9 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                             != task_commitment_nonces[1])):
             raise ValueError("historical_examples_task_seed_binding_mismatch")
         task = objective_task if objective_task is not None else generated_task
+        if getattr(task, "response_contract_version", 1) != \
+                transfer_response_contract_version:
+            raise ValueError("historical_examples_response_contract_mismatch")
         commitment_evidence = ({} if task_commitment_nonces is None else {
             "task_commitment_key_file_sha256": task_commitment_key_file_sha256,
             "task_factory_source_sha256": _source_file_sha256(
@@ -494,7 +525,10 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         if history_allowlist is not None:
             ablation = preview.get({"raw_examples": "historical_examples_prompt_ablation",
                 "negative_guidance": "historical_negative_guidance_ablation",
-                "vector_check": "affine_vector_check_ablation"}[ablation_target])
+                "vector_check": "affine_vector_check_ablation",
+                "correct_subset_rule": "correct_subset_affine_rule_ablation",
+                "correct_subset_application_instruction":
+                    "correct_subset_application_instruction_ablation"}[ablation_target])
             selected_ids = (ablation.get("selected_record_ids")
                 if isinstance(ablation, Mapping) else None)
             selected_digests = (ablation.get("selected_record_digests")
@@ -516,8 +550,13 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
     if not isinstance(descriptor, Mapping) or not isinstance(specification, Mapping):
         raise ValueError("historical_examples_task_description_invalid")
     if prompt_preview_only:
-        ablation = preview.get("affine_vector_check_ablation" if ablation_target == "vector_check"
-            else "historical_negative_guidance_ablation")
+        ablation = preview.get({
+            "vector_check": "affine_vector_check_ablation",
+            "negative_guidance": "historical_negative_guidance_ablation",
+            "correct_subset_rule": "correct_subset_affine_rule_ablation",
+            "correct_subset_application_instruction":
+                "correct_subset_application_instruction_ablation",
+        }[ablation_target])
         if not isinstance(ablation, Mapping):
             raise ValueError("negative_guidance_preflight_ablation_missing")
         journal = HistoricalExamplesPairJournal(
@@ -551,13 +590,19 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                 "protocol_digest", "objective_task_plan_digest")}
                 for arm, row in preview["owner_protocols"].items()}
             return {
-                "schema_version": "sentientos.resident_vector_check_prompt_preview:v1",
+                "schema_version": (
+                    "sentientos.resident_vector_check_prompt_preview:v2"
+                    if owner_prompt_char_budget != source_max_input_chars else
+                    "sentientos.resident_vector_check_prompt_preview:v1"),
                 "cycle_root_id": cycle_root.name, "source_receipt_digest": receipt["receipt_digest"],
                 "source_model_identity_digest": identity_digest, "task_generation_seed": seed,
                 "arm_order_seed": arm_order_seed, "arm_order": list(vector_arms),
                 "task_family_id": descriptor["task_family_id"], "task_digest": descriptor["task_digest"],
                 "transfer_probe_count": len(probes), "private_task_plan_digest": private_task_plan_digest,
                 "answer_key_digest": _digest(answer_key), "generation_config_digest": generation_config_digest,
+                **({"owner_prompt_char_budget": owner_prompt_char_budget,
+                    "source_max_input_chars": source_max_input_chars}
+                    if owner_prompt_char_budget != source_max_input_chars else {}),
                 "held_out_probe_overlap_audit": probe_overlap_audit, **commitment_evidence,
                 "pair_preview_digest": preview["pair_preview_digest"], "owner_protocol_bindings": arm_bindings,
                 "snapshot_digest": preview["snapshot_digest"], "probe_binding_digests": preview["probe_binding_digests"],
@@ -566,6 +611,100 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                 "affine_vector_check_ablation": dict(ablation),
                 "runtime_condition_created": False, "model_loaded": False, "model_invoked": False,
                 "inference_performed": False, "learning_established": False, "authority": False,
+            }
+        if ablation_target == "correct_subset_rule":
+            if (identity_digest != preview["target_model_identity_digest"]
+                    or preview["changed_context_fields"] != ["developmental_history"]
+                    or preview.get("hypothesis_values_retained") is not False):
+                raise ValueError("correct_subset_rule_owner_binding_mismatch")
+            correct_subset_arms = (
+                "correct_subset_rule_present", "correct_subset_rule_omitted")
+            if arm_order[0] == "examples_omitted":
+                correct_subset_arms = tuple(reversed(correct_subset_arms))
+            arm_bindings = {arm: {key: row[key] for key in ("execution_tick_id",
+                "protocol_digest", "objective_task_plan_digest")}
+                for arm, row in preview["owner_protocols"].items()}
+            return {
+                "schema_version": "sentientos.resident_correct_subset_rule_prompt_preview:v1",
+                "cycle_root_id": cycle_root.name,
+                "source_receipt_digest": receipt["receipt_digest"],
+                "source_model_identity_digest": identity_digest,
+                "task_generation_seed": seed,
+                "arm_order_seed": arm_order_seed,
+                "arm_order": list(correct_subset_arms),
+                "task_family_id": descriptor["task_family_id"],
+                "task_digest": descriptor["task_digest"],
+                "transfer_probe_count": len(probes),
+                "private_task_plan_digest": private_task_plan_digest,
+                "answer_key_digest": _digest(answer_key),
+                "generation_config_digest": generation_config_digest,
+                **({"owner_prompt_char_budget": owner_prompt_char_budget,
+                    "source_max_input_chars": source_max_input_chars}
+                    if owner_prompt_char_budget != source_max_input_chars else {}),
+                "held_out_probe_overlap_audit": probe_overlap_audit,
+                **commitment_evidence,
+                "pair_preview_digest": preview["pair_preview_digest"],
+                "owner_protocol_bindings": arm_bindings,
+                "snapshot_digest": preview["snapshot_digest"],
+                "probe_binding_digests": preview["probe_binding_digests"],
+                "preview_request_digests": preview["preview_request_digests"],
+                "invocation_prompt_digests": preview["invocation_prompt_digests"],
+                "correct_subset_affine_rule_ablation": dict(ablation),
+                "runtime_condition_created": False,
+                "model_loaded": False,
+                "model_invoked": False,
+                "inference_performed": False,
+                "learning_established": False,
+                "authority": False,
+            }
+        if ablation_target == "correct_subset_application_instruction":
+            if (identity_digest != preview["target_model_identity_digest"]
+                    or preview["changed_context_fields"] != ["instruction"]
+                    or preview.get("hypothesis_values_retained") is not False
+                    or preview.get("hypothesis_count") != 1):
+                raise ValueError(
+                    "correct_subset_application_owner_binding_mismatch")
+            application_arms = (
+                "application_instruction_present", "application_instruction_omitted")
+            if arm_order[0] == "examples_omitted":
+                application_arms = tuple(reversed(application_arms))
+            arm_bindings = {arm: {key: row[key] for key in (
+                "execution_tick_id", "protocol_digest",
+                "objective_task_plan_digest")}
+                for arm, row in preview["owner_protocols"].items()}
+            return {
+                "schema_version":
+                    "sentientos.resident_correct_subset_application_prompt_preview:v1",
+                "cycle_root_id": cycle_root.name,
+                "source_receipt_digest": receipt["receipt_digest"],
+                "source_model_identity_digest": identity_digest,
+                "task_generation_seed": seed,
+                "arm_order_seed": arm_order_seed,
+                "arm_order": list(application_arms),
+                "task_family_id": descriptor["task_family_id"],
+                "task_digest": descriptor["task_digest"],
+                "transfer_probe_count": len(probes),
+                "private_task_plan_digest": private_task_plan_digest,
+                "answer_key_digest": _digest(answer_key),
+                "generation_config_digest": generation_config_digest,
+                **({"owner_prompt_char_budget": owner_prompt_char_budget,
+                    "source_max_input_chars": source_max_input_chars}
+                    if owner_prompt_char_budget != source_max_input_chars else {}),
+                "held_out_probe_overlap_audit": probe_overlap_audit,
+                **commitment_evidence,
+                "pair_preview_digest": preview["pair_preview_digest"],
+                "owner_protocol_bindings": arm_bindings,
+                "snapshot_digest": preview["snapshot_digest"],
+                "probe_binding_digests": preview["probe_binding_digests"],
+                "preview_request_digests": preview["preview_request_digests"],
+                "invocation_prompt_digests": preview["invocation_prompt_digests"],
+                "correct_subset_application_instruction_ablation": dict(ablation),
+                "runtime_condition_created": False,
+                "model_loaded": False,
+                "model_invoked": False,
+                "inference_performed": False,
+                "learning_established": False,
+                "authority": False,
             }
         protocol = prepare_negative_guidance_pair(preview=preview,
             target_model_identity_digest=identity_digest,
@@ -578,7 +717,11 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             arm_order=_negative_guidance_arm_order(arm_order_seed))
         return {
             "schema_version":
-                ("sentientos.resident_negative_guidance_prompt_preview:v2"
+                ("sentientos.resident_negative_guidance_prompt_preview:v4"
+                    if transfer_response_contract_version == 2 else
+                "sentientos.resident_negative_guidance_prompt_preview:v3"
+                    if owner_prompt_char_budget != source_max_input_chars else
+                    "sentientos.resident_negative_guidance_prompt_preview:v2"
                     if task_commitment_nonces is not None else
                     "sentientos.resident_negative_guidance_prompt_preview:v1"),
             "cycle_root_id": cycle_root.name,
@@ -586,11 +729,17 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             "source_receipt_digest": receipt.get("receipt_digest"),
             "source_model_identity_digest": identity_digest,
             "task_generation_seed": seed,
+            **({"owner_prompt_char_budget": owner_prompt_char_budget,
+                "source_max_input_chars": source_max_input_chars}
+                if owner_prompt_char_budget != source_max_input_chars else {}),
             "arm_order_seed": arm_order_seed,
             "arm_order_policy": "independent_os_random_seed_v1",
             **commitment_evidence,
             "task_family_id": descriptor.get("task_family_id"),
+            **({"transfer_probe_count": len(probes)} if len(probes) != 3 else {}),
             "task_digest": descriptor.get("task_digest"),
+            **({"transfer_response_contract_version": 2}
+                if transfer_response_contract_version == 2 else {}),
             "private_task_plan_digest": private_task_plan_digest,
             "answer_key_digest": _digest(answer_key),
             "history_record_ids": list(ablation["selected_record_ids"]),
@@ -651,7 +800,9 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         derive_historical_examples_objective_request_bindings(
             protocol=protocol, objective_task=task))
     return {
-        "schema_version": ("sentientos.resident_historical_examples_cpu_preflight:v10"
+        "schema_version": ("sentientos.resident_historical_examples_cpu_preflight:v11"
+            if owner_prompt_char_budget != source_max_input_chars else
+            "sentientos.resident_historical_examples_cpu_preflight:v10"
             if authority_map_observed_at is not None else
             "sentientos.resident_historical_examples_cpu_preflight:v9"
             if model_identity_backend_seed is not None else
@@ -666,6 +817,9 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         "source_receipt_id": receipt.get("receipt_id"),
         "source_receipt_digest": receipt.get("receipt_digest"),
         "source_model_identity_digest": identity_digest,
+        **({"owner_prompt_char_budget": owner_prompt_char_budget,
+            "source_max_input_chars": source_max_input_chars}
+            if owner_prompt_char_budget != source_max_input_chars else {}),
         **({"model_identity_backend_seed": model_identity_backend_seed}
             if model_identity_backend_seed is not None else {}),
         "source_identity_posture": (
@@ -722,8 +876,10 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
         transfer_probe_count: int | None = None,
         model_identity_backend_seed: int | None = None,
         history_record_allowlist_file: Path | None = None,
+        owner_prompt_char_budget: int | None = None,
         task_commitment_nonces: tuple[str, str] | None = None,
         task_commitment_key_file_sha256: str | None = None,
+        transfer_response_contract_version: int | None = None,
         history_prompt_identity_policy: str | None = None,
         authority_map_observed_at: str | None = None,
         allow_recomputed_campaign_source_pin_mismatch: bool = False
@@ -741,14 +897,32 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
                 and transfer_probe_count != saved_transfer_probe_count):
         raise ValueError("historical_examples_preflight_probe_count_mismatch")
     transfer_probe_count = saved_transfer_probe_count
-    if isinstance(saved, Mapping) and saved.get("schema_version") == "sentientos.resident_vector_check_prompt_preview:v1":
+    saved_owner_prompt_budget = (saved.get("owner_prompt_char_budget")
+        if isinstance(saved, Mapping) else None)
+    if (owner_prompt_char_budget is not None
+            and owner_prompt_char_budget != saved_owner_prompt_budget):
+        raise ValueError("historical_examples_owner_prompt_char_budget_mismatch")
+    if isinstance(saved, Mapping) and saved.get("schema_version") in {
+            "sentientos.resident_vector_check_prompt_preview:v1",
+            "sentientos.resident_vector_check_prompt_preview:v2"}:
         journal = HistoricalExamplesPairJournal(store=DevelopmentalExperimentStore(journal_root))
         task = journal.load_private_task_plan(task_digest=saved["task_digest"],
             task_plan_digest=saved["private_task_plan_digest"])
+        response_contract_version = getattr(task,
+            "response_contract_version", 1)
+        if (type(response_contract_version) is not int
+                or response_contract_version not in {1, 2}
+                or transfer_response_contract_version is not None
+                    and transfer_response_contract_version
+                        != response_contract_version):
+            raise ValueError(
+                "vector_check_prompt_preview_response_contract_mismatch")
         rebuilt = build_preflight(cycle_root=cycle_root, seed=seed, journal_root=journal_root,
             plan_path=plan_path, cycle_index=cycle_index, task_family_id=task_family_id,
             transfer_probe_count=transfer_probe_count, model_identity_backend_seed=model_identity_backend_seed,
-            history_record_allowlist_file=history_record_allowlist_file, objective_task=task,
+            history_record_allowlist_file=history_record_allowlist_file,
+            owner_prompt_char_budget=saved_owner_prompt_budget, objective_task=task,
+            transfer_response_contract_version=response_contract_version,
             task_commitment_nonces=task_commitment_nonces, task_commitment_key_file_sha256=task_commitment_key_file_sha256,
             allow_recomputed_campaign_source_pin_mismatch=allow_recomputed_campaign_source_pin_mismatch,
             arm_order_seed=saved["arm_order_seed"], ablation_target="vector_check", prompt_preview_only=True,
@@ -760,9 +934,101 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
             "preflight_report_digest": _digest(saved), "pair_preview_digest": saved["pair_preview_digest"],
             "owner_prompt_pair_reconstructed": True, "held_out_probe_overlap_verified": True,
             "model_invoked": False, "learning_established": False}
+    if (isinstance(saved, Mapping) and saved.get("schema_version")
+            == "sentientos.resident_correct_subset_rule_prompt_preview:v1"):
+        if saved.get("task_generation_seed") != seed:
+            raise ValueError("correct_subset_rule_prompt_preview_seed_mismatch")
+        journal = HistoricalExamplesPairJournal(
+            store=DevelopmentalExperimentStore(journal_root))
+        task = journal.load_private_task_plan(
+            task_digest=saved["task_digest"],
+            task_plan_digest=saved["private_task_plan_digest"])
+        response_contract_version = getattr(task,
+            "response_contract_version", 1)
+        if (type(response_contract_version) is not int
+                or response_contract_version not in {1, 2}
+                or transfer_response_contract_version is not None
+                    and transfer_response_contract_version
+                        != response_contract_version):
+            raise ValueError(
+                "correct_subset_rule_prompt_preview_response_contract_mismatch")
+        rebuilt = build_preflight(cycle_root=cycle_root, seed=seed,
+            journal_root=journal_root, plan_path=plan_path,
+            cycle_index=cycle_index, task_family_id=task_family_id,
+            transfer_probe_count=transfer_probe_count,
+            model_identity_backend_seed=model_identity_backend_seed,
+            history_record_allowlist_file=history_record_allowlist_file,
+            owner_prompt_char_budget=saved.get("owner_prompt_char_budget"),
+            objective_task=task,
+            transfer_response_contract_version=response_contract_version,
+            task_commitment_nonces=task_commitment_nonces,
+            task_commitment_key_file_sha256=task_commitment_key_file_sha256,
+            allow_recomputed_campaign_source_pin_mismatch=
+                allow_recomputed_campaign_source_pin_mismatch,
+            arm_order_seed=saved["arm_order_seed"],
+            ablation_target="correct_subset_rule", prompt_preview_only=True,
+            history_prompt_identity_policy=history_prompt_identity_policy,
+            authority_map_observed_at=authority_map_observed_at)
+        if rebuilt != dict(saved):
+            raise ValueError(
+                "correct_subset_rule_prompt_preview_reconstruction_mismatch")
+        return {
+            "schema_version":
+                "sentientos.correct_subset_rule_prompt_preview_verification:v1",
+            "preflight_report_digest": _digest(dict(saved)),
+            "pair_preview_digest": saved["pair_preview_digest"],
+            "owner_prompt_pair_reconstructed": True,
+            "held_out_probe_overlap_verified": True,
+            "model_invoked": False,
+            "learning_established": False,
+        }
+    if (isinstance(saved, Mapping) and saved.get("schema_version")
+            == "sentientos.resident_correct_subset_application_prompt_preview:v1"):
+        if saved.get("task_generation_seed") != seed:
+            raise ValueError(
+                "correct_subset_application_prompt_preview_seed_mismatch")
+        journal = HistoricalExamplesPairJournal(
+            store=DevelopmentalExperimentStore(journal_root))
+        task = journal.load_private_task_plan(
+            task_digest=saved["task_digest"],
+            task_plan_digest=saved["private_task_plan_digest"])
+        response_contract_version = getattr(task, "response_contract_version", 1)
+        rebuilt = build_preflight(cycle_root=cycle_root, seed=seed,
+            journal_root=journal_root, plan_path=plan_path,
+            cycle_index=cycle_index, task_family_id=task_family_id,
+            transfer_probe_count=transfer_probe_count,
+            model_identity_backend_seed=model_identity_backend_seed,
+            history_record_allowlist_file=history_record_allowlist_file,
+            owner_prompt_char_budget=saved.get("owner_prompt_char_budget"),
+            objective_task=task,
+            transfer_response_contract_version=response_contract_version,
+            task_commitment_nonces=task_commitment_nonces,
+            task_commitment_key_file_sha256=task_commitment_key_file_sha256,
+            allow_recomputed_campaign_source_pin_mismatch=
+                allow_recomputed_campaign_source_pin_mismatch,
+            arm_order_seed=saved["arm_order_seed"],
+            ablation_target="correct_subset_application_instruction",
+            prompt_preview_only=True,
+            history_prompt_identity_policy=history_prompt_identity_policy,
+            authority_map_observed_at=authority_map_observed_at)
+        if rebuilt != dict(saved):
+            raise ValueError(
+                "correct_subset_application_prompt_preview_reconstruction_mismatch")
+        return {
+            "schema_version":
+                "sentientos.correct_subset_application_prompt_preview_verification:v1",
+            "preflight_report_digest": _digest(dict(saved)),
+            "pair_preview_digest": saved["pair_preview_digest"],
+            "owner_prompt_pair_reconstructed": True,
+            "held_out_probe_overlap_verified": True,
+            "model_invoked": False,
+            "learning_established": False,
+        }
     if (isinstance(saved, Mapping) and saved.get("schema_version") in {
             "sentientos.resident_negative_guidance_prompt_preview:v1",
-            "sentientos.resident_negative_guidance_prompt_preview:v2"}):
+            "sentientos.resident_negative_guidance_prompt_preview:v2",
+            "sentientos.resident_negative_guidance_prompt_preview:v3",
+            "sentientos.resident_negative_guidance_prompt_preview:v4"}):
         if saved.get("task_generation_seed") != seed:
             raise ValueError("negative_guidance_prompt_preview_seed_mismatch")
         journal = HistoricalExamplesPairJournal(
@@ -774,6 +1040,16 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
             raise ValueError("negative_guidance_prompt_preview_task_binding_missing")
         task = journal.load_private_task_plan(task_digest=task_digest,
             task_plan_digest=task_plan_digest)
+        saved_response_contract_version = saved.get(
+            "transfer_response_contract_version", 1)
+        if (type(saved_response_contract_version) is not int
+                or saved_response_contract_version not in {1, 2}
+                or transfer_response_contract_version is not None
+                    and transfer_response_contract_version
+                        != saved_response_contract_version
+                or getattr(task, "response_contract_version", 1)
+                    != saved_response_contract_version):
+            raise ValueError("negative_guidance_response_contract_mismatch")
         protocol = saved.get("negative_guidance_execution_protocol")
         if not isinstance(protocol, Mapping):
             raise ValueError("negative_guidance_execution_protocol_missing")
@@ -800,7 +1076,10 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
             journal_root=journal_root, plan_path=plan_path,
             cycle_index=cycle_index, task_family_id=task_family_id,
             transfer_probe_count=transfer_probe_count,
+            model_identity_backend_seed=model_identity_backend_seed,
             history_record_allowlist_file=history_record_allowlist_file,
+            owner_prompt_char_budget=saved_owner_prompt_budget,
+            transfer_response_contract_version=saved_response_contract_version,
             task_commitment_nonces=task_commitment_nonces,
             task_commitment_key_file_sha256=task_commitment_key_file_sha256,
             allow_recomputed_campaign_source_pin_mismatch=
@@ -831,7 +1110,8 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
                 "sentientos.resident_historical_examples_cpu_preflight:v7",
                 "sentientos.resident_historical_examples_cpu_preflight:v8",
                 "sentientos.resident_historical_examples_cpu_preflight:v9",
-                "sentientos.resident_historical_examples_cpu_preflight:v10"}
+                "sentientos.resident_historical_examples_cpu_preflight:v10",
+                "sentientos.resident_historical_examples_cpu_preflight:v11"}
             or saved.get("task_generation_seed") != seed
             or not isinstance(saved.get("historical_examples_protocol"), Mapping)):
         raise ValueError("historical_examples_preflight_report_invalid")
@@ -875,6 +1155,7 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
         transfer_probe_count=transfer_probe_count,
         model_identity_backend_seed=model_identity_backend_seed,
         history_record_allowlist_file=history_record_allowlist_file,
+        owner_prompt_char_budget=saved_owner_prompt_budget,
         objective_task=task,
         task_commitment_nonces=task_commitment_nonces,
         task_commitment_key_file_sha256=task_commitment_key_file_sha256,
@@ -913,17 +1194,23 @@ def main() -> int:
         help="task family used for matched history and held-out probes")
     parser.add_argument("--transfer-probe-count", type=int,
         help="number of held-out probes per task (1 to 16; defaults to 3)")
+    parser.add_argument("--transfer-response-contract-version", type=int,
+        choices=(1, 2),
+        help="use response v2 to report an inferred relation alongside answers")
     parser.add_argument("--model-identity-backend-seed", type=int,
         help="bind target identity to the fixed runner backend seed")
     parser.add_argument("--authority-map-observed-at",
         help="fixed aware timestamp for CPU-only authority-map parity audits")
     parser.add_argument("--history-record-allowlist-file", type=Path,
         help="digest-bound common history set from a matched parity audit")
+    parser.add_argument("--owner-prompt-char-budget", type=int,
+        help="cap owner history/context projection below the source request limit")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--verify-report", type=Path)
     parser.add_argument("--verification-output", type=Path)
     parser.add_argument("--ablation-target",
-        choices=("raw_examples", "negative_guidance", "vector_check"),
+        choices=("raw_examples", "negative_guidance", "vector_check",
+            "correct_subset_rule", "correct_subset_application_instruction"),
         default="raw_examples")
     parser.add_argument("--prompt-preview-only", action="store_true")
     parser.add_argument("--shared-task-commitment-key-file", type=Path,
@@ -954,6 +1241,9 @@ def main() -> int:
             transfer_probe_count=args.transfer_probe_count,
             model_identity_backend_seed=args.model_identity_backend_seed,
             history_record_allowlist_file=args.history_record_allowlist_file,
+            owner_prompt_char_budget=args.owner_prompt_char_budget,
+            transfer_response_contract_version=(
+                args.transfer_response_contract_version),
             task_commitment_nonces=task_commitment_nonces,
             task_commitment_key_file_sha256=task_commitment_key_file_sha256,
             history_prompt_identity_policy=args.history_prompt_identity_policy,
@@ -978,12 +1268,15 @@ def main() -> int:
         model_identity_backend_seed=args.model_identity_backend_seed,
         ablation_target=args.ablation_target,
         history_record_allowlist_file=args.history_record_allowlist_file,
+        owner_prompt_char_budget=args.owner_prompt_char_budget,
         prompt_preview_only=args.prompt_preview_only,
         history_prompt_identity_policy=args.history_prompt_identity_policy,
         authority_map_observed_at=args.authority_map_observed_at,
         arm_order_seed=args.arm_order_seed,
         task_commitment_nonces=task_commitment_nonces,
         task_commitment_key_file_sha256=task_commitment_key_file_sha256,
+        transfer_response_contract_version=(
+            args.transfer_response_contract_version or 1),
         allow_recomputed_campaign_source_pin_mismatch=
             args.allow_recomputed_identity_recipe)
     args.output.parent.mkdir(parents=True, exist_ok=True)

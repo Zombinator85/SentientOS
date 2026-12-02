@@ -33,7 +33,9 @@ from .windows_peer_replay_custody import (
 PROPOSITION_SCHEMA = "sentientos.epistemic_proposition:v1"
 BINDING_SCHEMA = "sentientos.epistemic_evidence_binding:v1"
 BINDING_SCHEMA_V2 = "sentientos.epistemic_evidence_binding:v2"
-STATE_SCHEMA = "sentientos.epistemic_state:v1"
+STATE_SCHEMA_V1 = "sentientos.epistemic_state:v1"
+STATE_SCHEMA_V2 = "sentientos.epistemic_state:v2"
+STATE_SCHEMA = "sentientos.epistemic_state:v3"
 UPDATE_SCHEMA = "sentientos.epistemic_update_event:v1"
 CANDIDATE_SCHEMA = "sentientos.epistemic_update_candidate:v2"
 LEGACY_CANDIDATE_SCHEMA = "sentientos.epistemic_update_candidate:v1"
@@ -200,7 +202,11 @@ class EpistemicStateError(ValueError):
 
 
 def canonical_bytes(value: Any) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    try:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (OverflowError, RecursionError, TypeError, UnicodeEncodeError, ValueError) as exc:
+        raise EpistemicStateError("epistemic_payload_not_canonical") from exc
 
 
 def digest(value: Any) -> str:
@@ -219,9 +225,51 @@ def _valid_identity(value: Any, prefix: str) -> bool:
             and all(character in "0123456789abcdef" for character in value[len(marker):]))
 
 
+def _has_false_authority(value: Any) -> bool:
+    """Require literal false flags; integers must not pass through equality."""
+    return (isinstance(value, Mapping)
+        and set(value) == set(FALSE_AUTHORITY)
+        and all(type(value[key]) is bool and value[key] is False
+            for key in FALSE_AUTHORITY))
+
+
 def _authority(value: Mapping[str, bool]) -> None:
-    if dict(value) != FALSE_AUTHORITY:
+    if not _has_false_authority(value):
         raise EpistemicStateError("epistemic_authority_must_be_all_false")
+
+
+def _validate_confidence_payload(value: Any) -> None:
+    """Keep persisted confidence absent or explicitly structured as an object.
+
+    Confidence semantics remain caller-owned and non-canonical; this boundary
+    only enforces the declared storage shape before the value reaches cognition.
+    """
+    if value is None:
+        return
+    if not isinstance(value, Mapping):
+        raise EpistemicStateError("epistemic_confidence_payload_invalid")
+    try:
+        encoded = canonical_bytes(dict(value))
+    except EpistemicStateError as exc:
+        raise EpistemicStateError("epistemic_confidence_payload_invalid") from exc
+    if len(encoded) > MAX_EPISTEMIC_RECORD_BYTES:
+        raise EpistemicStateError("epistemic_confidence_payload_invalid")
+    pending = [value]
+    visited: set[int] = set()
+    while pending:
+        item = pending.pop()
+        if isinstance(item, Mapping):
+            if id(item) in visited:
+                continue
+            visited.add(id(item))
+            if any(not isinstance(key, str) for key in item):
+                raise EpistemicStateError("epistemic_confidence_payload_invalid")
+            pending.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            if id(item) in visited:
+                continue
+            visited.add(id(item))
+            pending.extend(item)
 
 
 def _aware_instant(value: Any) -> datetime:
@@ -253,15 +301,50 @@ class EpistemicProposition:
 
 def make_proposition(**kwargs: Any) -> EpistemicProposition:
     raw = EpistemicProposition("", "", **kwargs)
-    if raw.proposition_class not in PROPOSITION_CLASSES or raw.polarity not in {"positive", "negative"} or not all((raw.namespace, raw.subject, raw.predicate)):
+    if (raw.schema_version != PROPOSITION_SCHEMA
+            or not isinstance(raw.proposition_class, str)
+            or raw.proposition_class not in PROPOSITION_CLASSES
+            or not isinstance(raw.polarity, str)
+            or raw.polarity not in {"positive", "negative"}
+            or any(not isinstance(value, str) or not value.strip()
+                for value in (raw.namespace, raw.subject, raw.predicate))
+            or not isinstance(raw.qualifiers, Mapping)
+            or not isinstance(raw.temporal_scope, Mapping)
+            or not isinstance(raw.context_scope, Mapping)
+            or (raw.statement is not None and not isinstance(raw.statement, str))):
         raise EpistemicStateError("proposition_shape_invalid")
     pid, dg = _identity("proposition", raw.semantic_key())
-    return replace(raw, proposition_id=pid, proposition_digest=dg)
+    proposition = replace(raw, proposition_id=pid, proposition_digest=dg)
+    if len(canonical_bytes(asdict(proposition))) > MAX_EPISTEMIC_RECORD_BYTES:
+        raise EpistemicStateError("epistemic_record_size_limit_exceeded")
+    return proposition
 
 
 @dataclass(frozen=True)
 class PropositionRelation:
     source_proposition_id: str; target_proposition_id: str; relation: str; recorded_at: str
+
+
+def _validated_proposition_relation(
+        value: PropositionRelation | Mapping[str, Any]) -> PropositionRelation:
+    try:
+        relation = (value if isinstance(value, PropositionRelation)
+            else PropositionRelation(**value))
+    except (TypeError, KeyError) as exc:
+        raise EpistemicStateError("proposition_relation_invalid") from exc
+    if (not _valid_identity(relation.source_proposition_id, "proposition")
+            or not _valid_identity(relation.target_proposition_id,
+                "proposition")
+            or not isinstance(relation.relation, str)
+            or relation.relation not in RELATIONS
+            or relation.source_proposition_id ==
+                relation.target_proposition_id):
+        raise EpistemicStateError("proposition_relation_invalid")
+    try:
+        _aware_instant(relation.recorded_at)
+    except (TypeError, ValueError) as exc:
+        raise EpistemicStateError("proposition_relation_invalid") from exc
+    return relation
 
 
 @dataclass(frozen=True)
@@ -293,8 +376,40 @@ def make_evidence_binding(**kwargs: Any) -> EvidenceBinding:
             and "schema_version" not in kwargs):
         kwargs["schema_version"] = BINDING_SCHEMA_V2
     raw = EvidenceBinding("", "", **kwargs)
-    if raw.evidence_relation not in EVIDENCE_RELATIONS or raw.dependency_kind not in DEPENDENCIES or raw.freshness not in {"current", "stale", "unknown"}:
+    if (not _valid_identity(raw.proposition_id, "proposition")
+            or not isinstance(raw.source_artifact_id, str)
+            or not 1 <= len(raw.source_artifact_id) <= 256
+            or not isinstance(raw.source_digest, str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}", raw.source_digest) is None
+            or not isinstance(raw.source_schema, str)
+            or not 1 <= len(raw.source_schema) <= 256
+            or not isinstance(raw.source_class, str)
+            or not 1 <= len(raw.source_class) <= 128
+            or not isinstance(raw.evidence_relation, str)
+            or raw.evidence_relation not in EVIDENCE_RELATIONS
+            or not isinstance(raw.dependency_kind, str)
+            or raw.dependency_kind not in DEPENDENCIES
+            or not isinstance(raw.freshness, str)
+            or raw.freshness not in {"current", "stale", "unknown"}
+            or not isinstance(raw.reliability_posture, str)
+            or not 1 <= len(raw.reliability_posture) <= 128
+            or type(raw.withdrawn) is not bool
+            or (raw.superseded_by is not None
+                and not _valid_identity(raw.superseded_by, "evidence"))):
         raise EpistemicStateError("evidence_binding_shape_invalid")
+    try:
+        _aware_instant(raw.observation_time)
+    except ValueError as exc:
+        raise EpistemicStateError("evidence_binding_observation_time_invalid") from exc
+    group = raw.dependency_group
+    if group is not None:
+        try:
+            group_bytes = len(group.encode("utf-8")) if isinstance(group, str) else 1025
+        except UnicodeEncodeError:
+            group_bytes = 1025
+        if (not isinstance(group, str) or not group or group != group.strip()
+                or len(group) > 256 or group_bytes > 1024):
+            raise EpistemicStateError("evidence_dependency_group_invalid")
     if (not isinstance(raw.upstream_binding_ids, (list, tuple))
             or any(not _valid_identity(item, "evidence") for item in raw.upstream_binding_ids)
             or len(raw.upstream_binding_ids) != len(set(raw.upstream_binding_ids))
@@ -309,7 +424,7 @@ def make_evidence_binding(**kwargs: Any) -> EvidenceBinding:
         and raw.evidence_relation == "contextualizes"
         and raw.dependency_kind == "unknown_dependency"
         and raw.reliability_posture == "operator_assertion_unverified_context_only"
-        and dict(raw.authority) == FALSE_AUTHORITY)
+        and _has_false_authority(raw.authority))
     if raw.schema_version == BINDING_SCHEMA:
         if raw.unverified_context_text is not None:
             raise EpistemicStateError("evidence_binding_context_text_schema_mismatch")
@@ -325,10 +440,45 @@ def make_evidence_binding(**kwargs: Any) -> EvidenceBinding:
     return replace(raw, binding_id=bid, binding_digest=dg)
 
 
+def _binding_supports_position(binding: EvidenceBinding | Mapping[str, Any]) -> bool:
+    if isinstance(binding, Mapping):
+        relation = binding.get("evidence_relation")
+        reliability = binding.get("reliability_posture")
+    else:
+        relation = binding.evidence_relation
+        reliability = binding.reliability_posture
+    return (relation == "supports"
+        or (relation == "predictive_outcome" and reliability == "supports"))
+
+
+def _binding_contradicts_position(binding: EvidenceBinding | Mapping[str, Any]) -> bool:
+    if isinstance(binding, Mapping):
+        relation = binding.get("evidence_relation")
+        reliability = binding.get("reliability_posture")
+    else:
+        relation = binding.evidence_relation
+        reliability = binding.reliability_posture
+    return (relation == "contradicts"
+        or (relation == "predictive_outcome" and reliability == "contradicts"))
+
+
+def _legacy_binding_supports_position(binding: EvidenceBinding) -> bool:
+    """Preserve v1 state identity semantics for restart verification only."""
+    return (binding.evidence_relation == "supports"
+        or binding.reliability_posture == "supports")
+
+
+def _legacy_binding_contradicts_position(binding: EvidenceBinding) -> bool:
+    """Preserve v1 state identity semantics for restart verification only."""
+    return (binding.evidence_relation == "contradicts"
+        or binding.reliability_posture == "contradicts")
+
+
 def evidence_posture(bindings: Sequence[EvidenceBinding]) -> Mapping[str, Any]:
+    """Summarize stance evidence; corroboration counts only current bindings."""
     active = [b for b in bindings if not b.withdrawn]
-    support = [b for b in active if b.evidence_relation == "supports" or (b.evidence_relation == "predictive_outcome" and b.reliability_posture == "supports")]
-    contradiction = [b for b in active if b.evidence_relation == "contradicts" or (b.evidence_relation == "predictive_outcome" and b.reliability_posture == "contradicts")]
+    support = [b for b in active if _binding_supports_position(b)]
+    contradiction = [b for b in active if _binding_contradicts_position(b)]
     if not active: posture = "evidence_withdrawn" if bindings else "no_evidence"
     elif all(b.freshness == "stale" for b in active): posture = "all_evidence_stale"
     elif support and contradiction: posture = "mixed"
@@ -336,7 +486,11 @@ def evidence_posture(bindings: Sequence[EvidenceBinding]) -> Mapping[str, Any]:
     elif contradiction: posture = "contradiction_only"
     else: posture = "context_only"
     unresolved = any(b.dependency_kind == "unknown_dependency" for b in active)
-    independent = {b.dependency_group or b.binding_id for b in active if b.dependency_kind == "independently_sourced_observation"}
+    independent = {b.dependency_group or b.binding_id for b in active
+        if b.dependency_kind == "independently_sourced_observation"
+        and b.freshness == "current"
+        and (_binding_supports_position(b)
+            or _binding_contradicts_position(b))}
     return {"posture": posture, "dependency_unresolved": unresolved,
             "insufficient_independent_evidence": len(independent) < 2, "record_count": len(bindings),
             "active_count": len(active), "independent_group_count": len(independent)}
@@ -521,6 +675,9 @@ def make_cognitive_projection(states: Sequence[EpistemicState], *, source_tick: 
 
 def _normalize_state_record(raw: Mapping[str, Any]) -> EpistemicState:
     value = dict(raw)
+    if type(value.get("generation")) is not int or value["generation"] < 0:
+        raise EpistemicStateError("epistemic_state_generation_invalid")
+    _validate_confidence_payload(value.get("confidence"))
     value["support_binding_ids"] = tuple(value["support_binding_ids"])
     value["contradiction_binding_ids"] = tuple(value["contradiction_binding_ids"])
     return EpistemicState(**value)
@@ -534,6 +691,44 @@ def _normalize_binding_record(raw: Mapping[str, Any]) -> EvidenceBinding:
 
 def _normalize_update_record(raw: Mapping[str, Any]) -> EpistemicUpdateEvent:
     value = dict(raw)
+    if (type(value.get("generation")) is not int or value["generation"] < 0
+            or type(value.get("tick")) is not int or value["tick"] < 0):
+        raise EpistemicStateError("epistemic_update_chronology_invalid")
+    added = value.get("added_binding_ids")
+    removed = value.get("removed_binding_ids")
+    dependency_changes = value.get("dependency_changes")
+    reliability_changes = value.get("reliability_changes")
+    if (not _valid_identity(value.get("proposition_id"), "proposition")
+            or (value.get("prior_state_digest") is not None
+                and (not isinstance(value["prior_state_digest"], str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                        value["prior_state_digest"]) is None))
+            or not isinstance(value.get("successor_state_digest"), str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                value["successor_state_digest"]) is None
+            or not isinstance(value.get("reason"), str)
+            or value["reason"] not in UPDATE_REASONS
+            or not isinstance(added, (list, tuple))
+            or not isinstance(removed, (list, tuple))
+            or any(not _valid_identity(item, "evidence") for item in (*added, *removed))
+            or len(added) != len(set(added)) or len(removed) != len(set(removed))
+            or set(added) & set(removed)
+            or not isinstance(dependency_changes, Mapping)
+            or any(not isinstance(key, str) or not isinstance(item, str)
+                for key, item in dependency_changes.items())
+            or not isinstance(reliability_changes, Mapping)
+            or any(not isinstance(key, str) or not isinstance(item, str)
+                for key, item in reliability_changes.items())
+            or (value.get("update_rule_revision") is not None
+                and not isinstance(value["update_rule_revision"], str))
+            or (value.get("candidate_id") is not None
+                and not _valid_identity(value["candidate_id"], "epistemic-candidate"))
+            or value.get("validation_result") != "deterministically_validated"
+            or not isinstance(value.get("correlation_id"), str)
+            or not value["correlation_id"] or len(value["correlation_id"]) > 256
+            or value.get("schema_version") != UPDATE_SCHEMA
+            or not _has_false_authority(value.get("authority"))):
+        raise EpistemicStateError("epistemic_update_event_shape_invalid")
     value["added_binding_ids"] = tuple(value["added_binding_ids"])
     value["removed_binding_ids"] = tuple(value["removed_binding_ids"])
     return EpistemicUpdateEvent(**value)
@@ -606,6 +801,10 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
         ids = raw.get("proposition_ids")
         if not isinstance(states, (list, tuple)) or not isinstance(ids, (list, tuple)):
             raise EpistemicStateError("epistemic_projection_shape_invalid")
+        generations = raw.get("generations", ())
+        if (not isinstance(generations, (list, tuple))
+                or any(type(item) is not int or item < 0 for item in generations)):
+            raise EpistemicStateError("epistemic_projection_shape_invalid")
         normalized = tuple(_normalize_state_record(item) for item in states)
         if (tuple(ids) != tuple(item.proposition_id for item in normalized)
                 or len(set(ids)) != len(ids)
@@ -620,7 +819,7 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                 or any(raw.get(key) is not False for key in ("authority", "policy", "goal"))):
             raise EpistemicStateError("epistemic_projection_pairing_ambiguous")
         for state in normalized:
-            if (dict(state.authority) != FALSE_AUTHORITY
+            if (not _has_false_authority(state.authority)
                     or _identity("epistemic-state", state.payload()) !=
                         (state.state_id, state.state_digest)):
                 raise EpistemicStateError("epistemic_state_digest_mismatch")
@@ -660,6 +859,9 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
             "epistemic_semantic_update_candidate_projection_invalid")
     if (type(raw.get("current_tick")) is not int or type(raw.get("source_tick")) is not int
             or raw["source_tick"] >= raw["current_tick"]
+            or not isinstance(raw.get("generations"), (list, tuple))
+            or len(raw["generations"]) != len(states_raw)
+            or any(type(item) is not int or item < 0 for item in raw["generations"])
             or len(states_raw) > MAX_COGNITIVE_PROJECTION_STATES or not states_raw
             or any(len(value) != len(states_raw) for value in
                 (props_raw, active_raw, removed_raw, events_raw))):
@@ -685,6 +887,10 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
             or sum(len(row) for row in events_raw) > MAX_EPISTEMIC_RECORDS_PER_COLLECTION):
         raise EpistemicStateError("epistemic_semantic_event_history_bound_invalid")
     normalized_states = tuple(_normalize_state_record(item) for item in states_raw)
+    if any(item.schema_version not in {STATE_SCHEMA_V1, STATE_SCHEMA_V2,
+            STATE_SCHEMA}
+            for item in normalized_states):
+        raise EpistemicStateError("epistemic_state_schema_unsupported")
     if tuple(item.proposition_id for item in normalized_states) != tuple(raw.get("proposition_ids", ())):
         raise EpistemicStateError("epistemic_projection_pairing_ambiguous")
     if len({item.proposition_id for item in normalized_states}) != len(normalized_states):
@@ -811,7 +1017,7 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
         expected_proposition = make_proposition(**{key: value for key, value in
             asdict(proposition).items() if key not in {"proposition_id", "proposition_digest", "schema_version"}})
         if (proposition != expected_proposition or proposition.proposition_id != state.proposition_id
-                or dict(state.authority) != FALSE_AUTHORITY
+                or not _has_false_authority(state.authority)
                 or raw["state_ids"][i] != state.state_id
                 or raw["state_digests"][i] != state.state_digest
                 or raw["generations"][i] != state.generation
@@ -848,7 +1054,7 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
             event_id, event_digest = _identity("epistemic-update", event.identity_payload())
             added, removed_ids = set(event.added_binding_ids), set(event.removed_binding_ids)
             if (event.event_id != event_id or event.event_digest != event_digest
-                    or dict(event.authority) != FALSE_AUTHORITY
+                    or not _has_false_authority(event.authority)
                     or event.proposition_id != state.proposition_id
                     or event.generation != generation
                     or event.prior_state_digest != predecessor_digest
@@ -865,7 +1071,18 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
             historically_removed.update(removed_ids)
             predecessor_digest = event.successor_state_digest
         event = events[-1]
-        active_freshness = {binding.freshness for binding in active if not binding.withdrawn}
+        support_classifier = (_legacy_binding_supports_position
+            if state.schema_version == STATE_SCHEMA_V1
+            else _binding_supports_position)
+        contradiction_classifier = (_legacy_binding_contradicts_position
+            if state.schema_version == STATE_SCHEMA_V1
+            else _binding_contradicts_position)
+        directional_freshness = state.schema_version not in {
+            STATE_SCHEMA_V1, STATE_SCHEMA_V2}
+        active_freshness = {binding.freshness for binding in active
+            if not binding.withdrawn and (not directional_freshness
+                or support_classifier(binding)
+                or contradiction_classifier(binding))}
         expected_freshness = ("current" if "current" in active_freshness else
             "stale" if "stale" in active_freshness else "unknown")
         if (digest(sorted(reconstructed_active)) != state.evidence_set_digest
@@ -873,11 +1090,11 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                 or tuple(sorted(historically_removed)) != tuple(sorted(
                     binding.binding_id for binding in removed))
                 or tuple(sorted(state.support_binding_ids)) != tuple(sorted(
-                    binding.binding_id for binding in active if binding.evidence_relation == "supports"
-                    or binding.reliability_posture == "supports"))
+                    binding.binding_id for binding in active
+                    if support_classifier(binding)))
                 or tuple(sorted(state.contradiction_binding_ids)) != tuple(sorted(
-                    binding.binding_id for binding in active if binding.evidence_relation == "contradicts"
-                    or binding.reliability_posture == "contradicts"))
+                    binding.binding_id for binding in active
+                    if contradiction_classifier(binding)))
                 or state.dependency_unresolved != any(binding.dependency_kind == "unknown_dependency"
                     for binding in active)
                 or state.freshness != expected_freshness
@@ -945,7 +1162,7 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                             != event_row.prior_state_digest
                         or candidate.reason != event_row.reason
                         or candidate.candidate_digest != row["candidate_digest"]
-                        or dict(candidate.authority) != FALSE_AUTHORITY
+                        or not _has_false_authority(candidate.authority)
                         or not set(candidate.evidence_binding_ids)
                             <= set(all_binding_rows)):
                     raise EpistemicStateError(
@@ -1016,7 +1233,7 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                         or calibration.calibration_digest != calibration_digest
                         or calibration.proposition_id != state.proposition_id
                         or calibration.forecast_state_digest not in event_state_digests
-                        or calibration.authority != FALSE_AUTHORITY
+                        or not _has_false_authority(calibration.authority)
                         or calibration.schema_version != CALIBRATION_SCHEMA
                         or not isinstance(calibration.forecast_artifact_id, str)
                         or not 1 <= len(calibration.forecast_artifact_id) <= 256
@@ -1148,7 +1365,7 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                             != "operator_assertion_unverified_context_only"
                         or context_binding.withdrawn
                         or context_binding.superseded_by is not None
-                        or dict(context_binding.authority) != FALSE_AUTHORITY):
+                        or not _has_false_authority(context_binding.authority)):
                     raise EpistemicStateError(
                         "epistemic_semantic_unverified_context_join_invalid")
                 context_bindings.append(context_binding)
@@ -1314,8 +1531,10 @@ def semantic_packets_for_projection(projection: EpistemicCognitiveProjection) ->
             projection.states, projection.active_evidence_bindings,
             projection.removed_evidence_bindings, projection.update_events,
             calibration_histories, context_histories, candidate_histories):
-        support_ids = set(state["support_binding_ids"])
-        contradiction_ids = set(state["contradiction_binding_ids"])
+        support_ids = {item["binding_id"] for item in bindings
+            if _binding_supports_position(_normalize_binding_record(item))}
+        contradiction_ids = {item["binding_id"] for item in bindings
+            if _binding_contradicts_position(_normalize_binding_record(item))}
         packet_schema = (COGNITIVE_PACKET_SCHEMA_V4
             if projection.schema_version == COGNITIVE_PROJECTION_SCHEMA_V7 else
             COGNITIVE_PACKET_SCHEMA_V3
@@ -1433,17 +1652,34 @@ def make_epistemic_update_candidate(**kwargs: Any) -> EpistemicUpdateCandidate:
     if "schema_version" not in kwargs and kwargs.get("model_id"):
         kwargs["schema_version"] = LEGACY_CANDIDATE_SCHEMA
     raw = EpistemicUpdateCandidate("", **kwargs)
-    if (raw.proposed_stance not in STANCES or raw.reason not in UPDATE_REASONS
+    if (not _valid_identity(raw.proposition_id, "proposition")
+            or (raw.predecessor_state_digest is not None
+                and (not isinstance(raw.predecessor_state_digest, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                        raw.predecessor_state_digest) is None))
+            or not isinstance(raw.proposed_stance, str)
+            or raw.proposed_stance not in STANCES
+            or not isinstance(raw.reason, str)
+            or raw.reason not in UPDATE_REASONS
+            or not isinstance(raw.uncertainty, str)
             or raw.uncertainty not in {"low", "medium", "high", "unknown"}
+            or not isinstance(raw.rationale, str)
             or not raw.rationale.strip() or len(raw.rationale) > 4000
+            or not isinstance(raw.schema_version, str)
             or raw.schema_version not in {CANDIDATE_SCHEMA, LEGACY_CANDIDATE_SCHEMA}
+            or not isinstance(raw.evidence_binding_ids, (list, tuple))
+            or any(not _valid_identity(item, "evidence")
+                for item in raw.evidence_binding_ids)
             or len(raw.evidence_binding_ids) != len(set(raw.evidence_binding_ids))):
         raise EpistemicStateError("epistemic_candidate_shape_invalid")
     if raw.schema_version == LEGACY_CANDIDATE_SCHEMA:
-        if not raw.model_id or not raw.model_id.strip() or len(raw.model_id) > 256 or raw.proposer_kind or raw.proposer_id:
+        if (not isinstance(raw.model_id, str) or not raw.model_id.strip()
+                or len(raw.model_id) > 256 or raw.proposer_kind is not None
+                or raw.proposer_id is not None):
             raise EpistemicStateError("epistemic_candidate_shape_invalid")
     elif (raw.model_id is not None or raw.proposer_kind != "deterministic_rule"
-          or not raw.proposer_id or len(raw.proposer_id) > 256):
+            or not isinstance(raw.proposer_id, str)
+            or not raw.proposer_id.strip() or len(raw.proposer_id) > 256):
         raise EpistemicStateError("epistemic_candidate_shape_invalid")
     if (not raw.evidence_binding_ids and raw.reason != "initialization"
             and not (raw.reason == "evidence_withdrawal"
@@ -1451,7 +1687,10 @@ def make_epistemic_update_candidate(**kwargs: Any) -> EpistemicUpdateCandidate:
         raise EpistemicStateError("epistemic_candidate_evidence_required")
     _authority(raw.authority)
     candidate_id, _ = _identity("epistemic-candidate", raw.payload())
-    return replace(raw, candidate_id=candidate_id)
+    candidate = replace(raw, candidate_id=candidate_id)
+    if len(canonical_bytes(asdict(candidate))) > MAX_EPISTEMIC_RECORD_BYTES:
+        raise EpistemicStateError("epistemic_record_size_limit_exceeded")
+    return candidate
 
 
 @dataclass(frozen=True)
@@ -1752,23 +1991,33 @@ class PersistentEpistemicStateOwner:
                 normalized_state = dict(state_raw)
                 normalized_state["support_binding_ids"] = tuple(normalized_state["support_binding_ids"])
                 normalized_state["contradiction_binding_ids"] = tuple(normalized_state["contradiction_binding_ids"])
+                _validate_confidence_payload(normalized_state.get("confidence"))
                 normalized_event = dict(event_raw)
                 normalized_event["added_binding_ids"] = tuple(normalized_event["added_binding_ids"])
                 normalized_event["removed_binding_ids"] = tuple(normalized_event["removed_binding_ids"])
                 state = EpistemicState(**normalized_state)
-                event = EpistemicUpdateEvent(**normalized_event)
+                event = _normalize_update_record(normalized_event)
             except (KeyError, TypeError, ValueError) as exc:
                 raise EpistemicStateError("epistemic_transaction_record_invalid") from exc
             expected_state = _identity("epistemic-state", state.payload())
             expected_event = _identity("epistemic-update", event.identity_payload())
             if ((state.state_id, state.state_digest) != expected_state
                     or (event.event_id, event.event_digest) != expected_event
+                    or state.schema_version not in {
+                        STATE_SCHEMA_V1, STATE_SCHEMA_V2, STATE_SCHEMA}
+                    or event.schema_version != UPDATE_SCHEMA
                     or state.proposition_id != event.proposition_id
+                    or type(state.generation) is not int or state.generation < 0
+                    or type(event.generation) is not int or event.generation < 0
                     or state.generation != event.generation
                     or state.predecessor_state_digest != event.prior_state_digest
                     or state.state_digest != event.successor_state_digest
                     or state.last_update_event_id != event.event_id
-                    or not isinstance(event.tick, int) or isinstance(event.tick, bool) or event.tick < 0):
+                    or type(event.tick) is not int or event.tick < 0
+                    or state.stance not in STANCES
+                    or event.reason not in UPDATE_REASONS
+                    or not _has_false_authority(state.authority)
+                    or not _has_false_authority(event.authority)):
                 raise EpistemicStateError("epistemic_transaction_lineage_invalid")
             mutation_binding = raw.get("mutation_binding")
             if mutation_binding is not None:
@@ -1860,7 +2109,7 @@ class PersistentEpistemicStateOwner:
             f"{proposition.proposition_id}.json"), asdict(proposition))
 
     def add_relation(self, relation: PropositionRelation) -> None:
-        if relation.relation not in RELATIONS or relation.source_proposition_id == relation.target_proposition_id: raise EpistemicStateError("proposition_relation_invalid")
+        relation = _validated_proposition_relation(relation)
         self.proposition(relation.source_proposition_id); self.proposition(relation.target_proposition_id)
         _write_new(self._record_path("relations",
             f"{digest(asdict(relation))[7:]}.json"), asdict(relation))
@@ -1894,6 +2143,12 @@ class PersistentEpistemicStateOwner:
             if predecessor is None: raise EpistemicStateError("evidence_upstream_not_found")
             if predecessor.get("proposition_id") != binding.proposition_id:
                 raise EpistemicStateError("evidence_upstream_proposition_mismatch")
+        if binding.superseded_by is not None:
+            successor = known_bindings.get(binding.superseded_by)
+            if successor is None:
+                raise EpistemicStateError("evidence_superseding_binding_not_found")
+            if successor.get("proposition_id") != binding.proposition_id:
+                raise EpistemicStateError("evidence_superseding_proposition_mismatch")
         _write_new(self._record_path("bindings",
             f"{binding.binding_id}.json"), binding.record())
 
@@ -2686,13 +2941,14 @@ class PersistentEpistemicStateOwner:
                       correlation_id: str, tick: int, recorded_at: str, confidence: Mapping[str,Any] | None = None,
                       mutation_binding: Mapping[str, Any] | None = None) -> tuple[EpistemicState, EpistemicUpdateEvent]:
         self.validate_update_timestamp(tick=tick, recorded_at=recorded_at)
+        _validate_confidence_payload(confidence)
         self.verify(); self.proposition(proposition_id); prior=self.current_state(proposition_id)
         actual=prior.state_digest if prior else None
         if actual != expected_predecessor_digest: raise EpistemicStateError("epistemic_state_compare_and_swap_failed")
         if stance not in STANCES or reason not in UPDATE_REASONS: raise EpistemicStateError("epistemic_update_vocabulary_invalid")
         if candidate:
             expected_candidate = make_epistemic_update_candidate(**{k:v for k,v in asdict(candidate).items() if k != "candidate_id"})
-            if (candidate != expected_candidate or candidate.proposition_id != proposition_id or candidate.predecessor_state_digest != expected_predecessor_digest or candidate.proposed_stance != stance or candidate.reason != reason or dict(candidate.authority) != FALSE_AUTHORITY): raise EpistemicStateError("epistemic_candidate_validation_failed")
+            if (candidate != expected_candidate or candidate.proposition_id != proposition_id or candidate.predecessor_state_digest != expected_predecessor_digest or candidate.proposed_stance != stance or candidate.reason != reason or not _has_false_authority(candidate.authority)): raise EpistemicStateError("epistemic_candidate_validation_failed")
         sequences = (active_binding_ids, added_binding_ids, removed_binding_ids)
         if (any(not isinstance(values, (list, tuple)) for values in sequences)
                 or any(not _valid_identity(item, "evidence") for values in sequences for item in values)):
@@ -2710,12 +2966,14 @@ class PersistentEpistemicStateOwner:
         if any(known[binding_id].withdrawn for binding_id in active_set):
             raise EpistemicStateError("epistemic_withdrawn_evidence_active")
         selected=[known[x] for x in active_binding_ids]
-        posture=evidence_posture(selected); support=tuple(sorted(b.binding_id for b in selected if b.evidence_relation=="supports" or b.reliability_posture=="supports")); contradiction=tuple(sorted(b.binding_id for b in selected if b.evidence_relation=="contradicts" or b.reliability_posture=="contradicts"))
+        posture=evidence_posture(selected); support=tuple(sorted(b.binding_id for b in selected if _binding_supports_position(b))); contradiction=tuple(sorted(b.binding_id for b in selected if _binding_contradicts_position(b)))
         generation=(prior.generation+1 if prior else 0)
-        active_freshness = {b.freshness for b in selected if not b.withdrawn}
-        # Unknown evidence must not be promoted to current merely because it
-        # is present.  A current observation keeps a mixed set current; when
-        # no current observation exists, preserve stale or unknown posture.
+        active_freshness = {b.freshness for b in selected
+            if not b.withdrawn and (_binding_supports_position(b)
+                or _binding_contradicts_position(b))}
+        # Contextual bindings cannot make a proposition's directional evidence
+        # look current. Unknown directional evidence remains unknown unless an
+        # actual current support or contradiction binding is present.
         freshness = ("current" if "current" in active_freshness else
                      "stale" if "stale" in active_freshness else "unknown")
         state_payload={"proposition_id":proposition_id,"generation":generation,"predecessor_state_digest":actual,"stance":stance,"confidence":confidence,"evidence_set_digest":digest(sorted(active_binding_ids)),"support_binding_ids":support,"contradiction_binding_ids":contradiction,"dependency_unresolved":posture["dependency_unresolved"],"freshness":freshness,"last_update_event_id":None,"update_rule_id":update_rule_id,"created_at":prior.created_at if prior else recorded_at,"updated_at":recorded_at,"authority":dict(FALSE_AUTHORITY),"schema_version":STATE_SCHEMA}
@@ -2731,6 +2989,7 @@ class PersistentEpistemicStateOwner:
         event=EpistemicUpdateEvent(eid,edg,proposition_id,actual,sdg,reason,tuple(sorted(added_binding_ids)),
             tuple(sorted(removed_binding_ids)),dict(dependency_changes),dict(reliability_changes),update_rule_revision,
             candidate.candidate_id if candidate else None,"deterministically_validated",correlation_id,tick,generation,dict(FALSE_AUTHORITY))
+        event = _normalize_update_record(asdict(event))
         transaction_semantic = {"state": asdict(state), "event": asdict(event),
                                 "mutation_binding": dict(mutation_binding) if mutation_binding is not None else None}
         if candidate is not None:
@@ -2762,7 +3021,7 @@ class PersistentEpistemicStateOwner:
                     for item in raw.source_binding_ids)
                 or len(raw.source_binding_ids) != len(set(raw.source_binding_ids))
                 or not isinstance(raw.resolved_at, str) or len(raw.resolved_at) > 128
-                or raw.authority != FALSE_AUTHORITY
+                or not _has_false_authority(raw.authority)
                 or raw.schema_version != CALIBRATION_SCHEMA):
             raise EpistemicStateError("epistemic_calibration_invalid")
         states=[EpistemicState(**v) for v in self._read("states")]
@@ -2799,22 +3058,19 @@ class PersistentEpistemicStateOwner:
             expected_binding=make_evidence_binding(**{k:v for k,v in raw.items() if k not in {"binding_id","binding_digest","schema_version"}})
             if binding_value != expected_binding: raise EpistemicStateError("evidence_binding_digest_mismatch")
             bindings[binding_value.binding_id]=binding_value
+        for binding in bindings.values():
+            if binding.superseded_by is None:
+                continue
+            successor = bindings.get(binding.superseded_by)
+            if successor is None:
+                raise EpistemicStateError("evidence_superseding_binding_not_found")
+            if successor.proposition_id != binding.proposition_id:
+                raise EpistemicStateError("evidence_superseding_proposition_mismatch")
         for raw in self._read("relations"):
-            try:
-                relation = PropositionRelation(**raw)
-            except (TypeError, KeyError) as exc:
-                raise EpistemicStateError("proposition_relation_invalid") from exc
-            if (not _valid_identity(relation.source_proposition_id, "proposition")
-                    or not _valid_identity(relation.target_proposition_id, "proposition")
-                    or not isinstance(relation.relation, str) or relation.relation not in RELATIONS
-                    or relation.source_proposition_id == relation.target_proposition_id
-                    or relation.source_proposition_id not in propositions
+            relation = _validated_proposition_relation(raw)
+            if (relation.source_proposition_id not in propositions
                     or relation.target_proposition_id not in propositions):
                 raise EpistemicStateError("proposition_relation_invalid")
-            try:
-                _aware_instant(relation.recorded_at)
-            except (TypeError, ValueError) as exc:
-                raise EpistemicStateError("proposition_relation_invalid") from exc
         children: dict[str, list[str]] = {binding_id: [] for binding_id in bindings}
         indegree: dict[str, int] = {}
         for binding in bindings.values():
@@ -2836,7 +3092,7 @@ class PersistentEpistemicStateOwner:
                     ready.append(child)
         if visited != len(bindings):
             raise EpistemicStateError("evidence_dependency_cycle")
-        states=[EpistemicState(**v) for v in self._read("states")]; events=[EpistemicUpdateEvent(**v) for v in self._read("updates")]
+        states=[EpistemicState(**v) for v in self._read("states")]; events=[_normalize_update_record(v) for v in self._read("updates")]
         event_by_generation={(e.proposition_id,e.generation):e for e in events}
         state_by_generation={(state.proposition_id,state.generation):state for state in states}
         if (len(event_by_generation) != len(events) or len(state_by_generation) != len(states)
@@ -2874,9 +3130,29 @@ class PersistentEpistemicStateOwner:
                 raise EpistemicStateError("epistemic_withdrawn_evidence_active")
             if digest(sorted(active)) != state.evidence_set_digest:
                 raise EpistemicStateError("epistemic_active_evidence_lineage_mismatch")
+            support_classifier = (_legacy_binding_supports_position
+                if state.schema_version == STATE_SCHEMA_V1
+                else _binding_supports_position)
+            contradiction_classifier = (_legacy_binding_contradicts_position
+                if state.schema_version == STATE_SCHEMA_V1
+                else _binding_contradicts_position)
+            active_rows = [bindings[binding_id] for binding_id in active]
+            if (tuple(sorted(state.support_binding_ids)) != tuple(sorted(
+                    binding.binding_id for binding in active_rows
+                    if support_classifier(binding)))
+                    or tuple(sorted(state.contradiction_binding_ids)) != tuple(sorted(
+                        binding.binding_id for binding in active_rows
+                        if contradiction_classifier(binding)))):
+                raise EpistemicStateError(
+                    "epistemic_state_evidence_membership_mismatch")
         previous: dict[str, tuple[int, str]] = {}
         for state in sorted(states,key=lambda x:(x.proposition_id,x.generation)):
-            if state.proposition_id not in propositions or state.stance not in STANCES or dict(state.authority)!=FALSE_AUTHORITY: raise EpistemicStateError("epistemic_state_invalid")
+            _validate_confidence_payload(state.confidence)
+            if (state.proposition_id not in propositions or state.stance not in STANCES
+                    or state.schema_version not in {
+                        STATE_SCHEMA_V1, STATE_SCHEMA_V2, STATE_SCHEMA}
+                    or not _has_false_authority(state.authority)):
+                raise EpistemicStateError("epistemic_state_invalid")
             sid,sdg=_identity("epistemic-state",state.payload())
             if (sid,sdg)!=(state.state_id,state.state_digest): raise EpistemicStateError("epistemic_state_digest_mismatch")
             prior = previous.get(state.proposition_id)
@@ -2890,14 +3166,22 @@ class PersistentEpistemicStateOwner:
             previous[state.proposition_id]=(state.generation,state.state_digest)
         for event in events:
             eid,edg=_identity("epistemic-update",event.identity_payload())
-            if (eid,edg)!=(event.event_id,event.event_digest) or event.reason not in UPDATE_REASONS or dict(event.authority)!=FALSE_AUTHORITY: raise EpistemicStateError("epistemic_update_event_invalid")
+            if (eid,edg)!=(event.event_id,event.event_digest) or event.reason not in UPDATE_REASONS or not _has_false_authority(event.authority): raise EpistemicStateError("epistemic_update_event_invalid")
         state_by_digest={s.state_digest:s for s in states}
         for raw in self._read("calibrations"):
             calibration=EpistemicCalibrationEvent(**raw)
             source_binding_ids = calibration.source_binding_ids
             if (not _valid_identity(calibration.proposition_id, "proposition")
+                    or not isinstance(calibration.forecast_artifact_id, str)
+                    or not 1 <= len(calibration.forecast_artifact_id) <= 256
                     or not isinstance(calibration.forecast_state_digest, str)
+                    or not re.fullmatch(r"sha256:[0-9a-f]{64}", calibration.forecast_state_digest)
+                    or not isinstance(calibration.observed_outcome_id, str)
+                    or not 1 <= len(calibration.observed_outcome_id) <= 256
+                    or not isinstance(calibration.comparison_result, str)
+                    or calibration.comparison_result not in CALIBRATION_RESULTS
                     or not isinstance(calibration.resolved_at, str)
+                    or len(calibration.resolved_at) > 128
                     or not isinstance(source_binding_ids, (tuple, list))
                     or any(not _valid_identity(binding_id, "evidence") for binding_id in source_binding_ids)
                     or len(source_binding_ids) != len(set(source_binding_ids))):
@@ -2916,7 +3200,7 @@ class PersistentEpistemicStateOwner:
                     forecast.proposition_id != calibration.proposition_id or
                     not chronology_valid or not calibration.source_binding_ids or
                     calibration.schema_version != CALIBRATION_SCHEMA
-                    or calibration.authority != FALSE_AUTHORITY
+                    or not _has_false_authority(calibration.authority)
                     or any(binding_id not in bindings or bindings[binding_id].proposition_id != calibration.proposition_id
                         for binding_id in calibration.source_binding_ids)):
                 raise EpistemicStateError("epistemic_calibration_invalid")

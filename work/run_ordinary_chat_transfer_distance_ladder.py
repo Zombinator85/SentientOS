@@ -125,6 +125,14 @@ def _evidence_signature(items):
         for item in items]
 
 
+def _history_selection_signature(selection):
+    """Compare selected history semantics, not its process-sensitive compact digest."""
+    if not isinstance(selection, dict):
+        return selection
+    return {key: value for key, value in selection.items()
+        if key != "selection_digest"}
+
+
 def run(cycles: Path, install: Path, models: Path, root: Path, *,
         expected_plan_sha256: str | None = None, preflight_only: bool = False,
         gpu_layers: int = GPU_LAYERS, strict_json_output: bool = False,
@@ -287,29 +295,6 @@ def run(cycles: Path, install: Path, models: Path, root: Path, *,
                 raise ValueError("derived affine hypothesis preflight is not qualified")
             history_owner.include_affine_rule_guidance = True
             history_owner.blind_affine_rule_provenance = protocol_has_blinded_affine_provenance
-            derived_root = root / "derived-history" / "resident-cognition"
-            derived_root.parent.mkdir(parents=True, exist_ok=True)
-            _copy_without_symlinks(history_root, derived_root)
-            derived_owner = _owner(derived_root, kinds, history_root.parent,
-                historical_request)
-            derived_owner.include_human_readable_integer_examples = (
-                example_presentation == "record_linked")
-            derived_owner.include_affine_rule_hypothesis = True
-            derived_owner.include_affine_rule_guidance = True
-            derived_owner.blind_affine_rule_provenance = protocol_has_blinded_affine_provenance
-            owners_extra = {"derived_history": derived_owner}
-            if protocol_has_affine_negative_control:
-                sham_root = root / "sham-history" / "resident-cognition"
-                sham_root.parent.mkdir(parents=True, exist_ok=True)
-                _copy_without_symlinks(history_root, sham_root)
-                sham_owner = _owner(sham_root, kinds, history_root.parent,
-                    historical_request)
-                sham_owner.include_human_readable_integer_examples = (
-                    example_presentation == "record_linked")
-                sham_owner.include_affine_rule_negative_control = True
-                sham_owner.include_affine_rule_guidance = True
-                sham_owner.blind_affine_rule_provenance = protocol_has_blinded_affine_provenance
-                owners_extra["sham_history"] = sham_owner
         elif derive_affine_hypothesis:
             raise ValueError("derived affine hypothesis requires its frozen candidate preflight")
         expected_boundary = (protocol.get("parent_history_boundary_digest") if parent_snapshot is not None
@@ -322,7 +307,9 @@ def run(cycles: Path, install: Path, models: Path, root: Path, *,
         empty_owner = _owner(empty_root, kinds, target_cycle or parent_cycle, historical_request)
         owners = {"history": history_owner, "empty": empty_owner}
         if derive_affine_hypothesis:
-            owners.update(owners_extra)
+            owners["derived_history"] = history_owner
+            if protocol_has_affine_negative_control:
+                owners["sham_history"] = history_owner
         snapshots = {arm: owner.ordinary_chat_developmental_history_state_snapshot()
                      for arm, owner in owners.items()}
 
@@ -333,6 +320,14 @@ def run(cycles: Path, install: Path, models: Path, root: Path, *,
             for arm in protocol["arms"]:
                 key = tier + "_" + arm
                 current_owner = owners[arm]
+                if arm != "empty":
+                    current_owner.include_affine_rule_guidance = derive_affine_hypothesis
+                    current_owner.include_affine_rule_hypothesis = (
+                        derive_affine_hypothesis and arm == "derived_history")
+                    current_owner.include_affine_rule_negative_control = (
+                        protocol_has_affine_negative_control and arm == "sham_history")
+                    current_owner.blind_affine_rule_provenance = (
+                        protocol_has_blinded_affine_provenance)
                 base, captured = _service_request(current_owner, root / "preflight" / tier / arm,
                     identity, questions[tier], bind_invocation=True,
                     capture_adapter=inference,
@@ -355,8 +350,10 @@ def run(cycles: Path, install: Path, models: Path, root: Path, *,
                             "captures"][arm].get("history_instruction"):
                         raise ValueError(
                             f"{tier} {arm} prompt changed its frozen history guidance")
-                    if captured.get("ordinary_history_selection") != tier_protocol[
-                            "captures"][arm].get("ordinary_history_selection"):
+                    if _history_selection_signature(captured.get(
+                            "ordinary_history_selection")) != _history_selection_signature(
+                                tier_protocol["captures"][arm].get(
+                                    "ordinary_history_selection")):
                         raise ValueError(
                             f"{tier} {arm} prompt changed its frozen history selection")
                 elif (captured["prompt_score_evidence"]
@@ -466,6 +463,15 @@ def run(cycles: Path, install: Path, models: Path, root: Path, *,
         inference.capture_only = False
         for index, (tier, arm) in enumerate(trial_order):
             key = tier + "_" + arm
+            current_owner = owners[arm]
+            if arm != "empty":
+                current_owner.include_affine_rule_guidance = derive_affine_hypothesis
+                current_owner.include_affine_rule_hypothesis = (
+                    derive_affine_hypothesis and arm == "derived_history")
+                current_owner.include_affine_rule_negative_control = (
+                    protocol_has_affine_negative_control and arm == "sham_history")
+                current_owner.blind_affine_rule_provenance = (
+                    protocol_has_blinded_affine_provenance)
             inference.frozen_hash = captures[key]["prompt_sha256"]
             inference.receipt = None
             trial_root = root / "trials" / str(index)

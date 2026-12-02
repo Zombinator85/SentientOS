@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import os
+import posixpath
+import re
 import sys
+import zipfile
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.evaluate_semantic_history_retrieval import (
+    MAX_FEDERATED_ARTIFACT_COMPRESSED_BYTES,
+    MAX_FEDERATED_ARTIFACT_EXPANDED_BYTES,
     _read_json_object,
     _read_owner_for_experiment,
 )
@@ -54,7 +61,13 @@ def _write_new_artifact(path: Path, value: dict[str, Any]) -> None:
         raise ValueError("federated_comparison_output_path_invalid")
     payload = (json.dumps(value, ensure_ascii=False, sort_keys=True,
         indent=2, allow_nan=False) + "\n").encode("utf-8")
-    if len(payload) > 64 * 1024 * 1024:
+    if target.name.endswith(".json.gz"):
+        if len(payload) > MAX_FEDERATED_ARTIFACT_EXPANDED_BYTES:
+            raise ValueError("federated_comparison_output_unbounded")
+        payload = gzip.compress(payload, compresslevel=6, mtime=0)
+        if len(payload) > MAX_FEDERATED_ARTIFACT_COMPRESSED_BYTES:
+            raise ValueError("federated_comparison_output_unbounded")
+    elif len(payload) > 64 * 1024 * 1024:
         raise ValueError("federated_comparison_output_unbounded")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     descriptor = os.open(str(target), flags, 0o600)
@@ -69,6 +82,138 @@ def _write_new_artifact(path: Path, value: dict[str, Any]) -> None:
         except OSError:
             pass
         raise
+
+
+def _xlsx_column_index(cell_ref: str) -> tuple[int, int]:
+    match = re.fullmatch(r"([A-Z]+)([1-9][0-9]*)", cell_ref)
+    if match is None:
+        raise ValueError("federated_review_workbook_cell_reference_invalid")
+    column = 0
+    for char in match.group(1):
+        column = column * 26 + ord(char) - ord("A") + 1
+    return column, int(match.group(2))
+
+
+def _read_federated_review_workbook_labels(*, workbook_path: Path,
+        packet: dict[str, Any]) -> list[str]:
+    """Read a returned reviewer workbook and bind every row to its packet."""
+    if workbook_path.is_symlink() or not workbook_path.is_file():
+        raise ValueError("federated_review_workbook_path_invalid")
+    if workbook_path.stat().st_size > 64 * 1024 * 1024:
+        raise ValueError("federated_review_workbook_over_bound")
+    try:
+        archive = zipfile.ZipFile(workbook_path)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise ValueError("federated_review_workbook_invalid") from exc
+    with archive:
+        members = archive.infolist()
+        if (sum(item.file_size for item in members) > 256 * 1024 * 1024
+                or any(item.flag_bits & 0x1 for item in members)):
+            raise ValueError("federated_review_workbook_over_bound")
+        names = {item.filename for item in members}
+        if not {"xl/workbook.xml", "xl/_rels/workbook.xml.rels"} <= names:
+            raise ValueError("federated_review_workbook_structure_invalid")
+        ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+            "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+            "p": "http://schemas.openxmlformats.org/package/2006/relationships"}
+        try:
+            book = ET.fromstring(archive.read("xl/workbook.xml"))
+            rels = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+            relation_targets = {item.attrib["Id"]: item.attrib["Target"]
+                for item in rels.findall("p:Relationship", ns)}
+            review_sheets = [item for item in book.findall("m:sheets/m:sheet", ns)
+                if item.attrib.get("name") == "Review"]
+            if len(review_sheets) != 1:
+                raise ValueError("federated_review_workbook_review_sheet_missing")
+            rel_id = review_sheets[0].attrib.get(
+                "{" + ns["r"] + "}id")
+            target = relation_targets.get(rel_id)
+            if not isinstance(target, str):
+                raise ValueError("federated_review_workbook_review_sheet_missing")
+            sheet_path = (target.lstrip("/") if target.startswith("/")
+                else posixpath.normpath(posixpath.join("xl", target)))
+            if sheet_path not in names or not sheet_path.startswith("xl/worksheets/"):
+                raise ValueError("federated_review_workbook_review_sheet_missing")
+            sheet = ET.fromstring(archive.read(sheet_path))
+            if "xl/sharedStrings.xml" in names:
+                shared_root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
+                shared_strings = ["".join(node.text or "" for node in item.findall(
+                    ".//m:t", ns)) for item in shared_root.findall("m:si", ns)]
+            else:
+                shared_strings = []
+            sheet_rows = sheet.findall("m:sheetData/m:row", ns)
+            pair_count = len(packet.get("review_pairs", []))
+            if len(sheet_rows) != pair_count + 1:
+                raise ValueError("federated_review_workbook_row_count_mismatch")
+
+            def cell_value(cell: ET.Element | None) -> str:
+                if cell is None or cell.find("m:f", ns) is not None:
+                    return ""
+                value = cell.find("m:v", ns)
+                if cell.attrib.get("t") == "inlineStr":
+                    inline = cell.find("m:is", ns)
+                    return "" if inline is None else "".join(
+                        node.text or "" for node in inline.findall(".//m:t", ns))
+                if value is None:
+                    return ""
+                if cell.attrib.get("t") == "s":
+                    try:
+                        return shared_strings[int(value.text or "")]
+                    except (ValueError, IndexError) as exc:
+                        raise ValueError(
+                            "federated_review_workbook_shared_string_invalid") from exc
+                return value.text or ""
+
+            expected_headers = ["Pair ID", "Pair digest", "Question",
+                "Record ref", "Label", "Reviewer notes"]
+            header_cells = {}
+            for cell in sheet_rows[0].findall("m:c", ns):
+                column, row_number = _xlsx_column_index(cell.attrib.get("r", ""))
+                if row_number == 1:
+                    header_cells[column] = cell_value(cell)
+            if [header_cells.get(index, "") for index in range(1, 7)] != expected_headers:
+                raise ValueError("federated_review_workbook_headers_mismatch")
+            template = packet.get("review_template")
+            if (not isinstance(template, dict)
+                    or len(template.get("annotations", [])) != pair_count
+                    or template.get("review_pair_digests") != [
+                        pair.get("review_pair_digest")
+                        for pair in packet["review_pairs"]]):
+                raise ValueError("federated_review_workbook_packet_roster_invalid")
+            labels: list[str] = []
+            for row_number, (row, pair, annotation) in enumerate(zip(
+                    sheet_rows[1:], packet["review_pairs"],
+                    template["annotations"]), start=2):
+                if (row.attrib.get("hidden") in {"1", "true"}
+                        or row.attrib.get("r") != str(row_number)):
+                    raise ValueError("federated_review_workbook_row_order_invalid")
+                cells = {}
+                for cell in row.findall("m:c", ns):
+                    column, actual_row = _xlsx_column_index(cell.attrib.get("r", ""))
+                    if actual_row != row_number:
+                        raise ValueError("federated_review_workbook_row_order_invalid")
+                    cells[column] = cell
+                body = {key: value for key, value in pair.items()
+                    if key != "review_pair_digest"}
+                if (pair.get("review_pair_digest") != digest_payload(body)
+                        or any(pair.get(key) != annotation.get(key)
+                            for key in ("question_digest", "record_ref_id",
+                                "record_digest"))
+                        or cell_value(cells.get(1)) != f"P{row_number - 1:04d}"
+                        or cell_value(cells.get(2)) != pair.get("review_pair_digest")
+                        or cell_value(cells.get(3)) != pair.get("question")
+                        or cell_value(cells.get(4)) != pair.get("record_ref_id")):
+                    raise ValueError("federated_review_workbook_pair_binding_mismatch")
+                if cells.get(5) is not None and cells[5].find("m:f", ns) is not None:
+                    raise ValueError("federated_review_workbook_label_formula_invalid")
+                label = cell_value(cells.get(5)).strip()
+                if label not in {"relevant", "inapplicable", "neither"}:
+                    raise ValueError(
+                        f"federated_review_workbook_label_invalid_row_{row_number}")
+                labels.append(label)
+            return labels
+        except ET.ParseError as exc:
+            raise ValueError("federated_review_workbook_xml_invalid") from exc
 
 
 def _load_private_owners(path: Path,
@@ -151,10 +296,15 @@ def main(argv: list[str] | None = None) -> int:
     archive_review_parser = commands.add_parser("archive-review-packet",
         help="create a blinded packet from the verified rootless history archive")
     for name in ("manifest", "query-set", "archive-binding",
-            "experience-anchor-audit", "experiment-root", "freeze-export",
-            "reviewer-digest", "output"):
+            "experience-anchor-audit", "reviewer-digest", "output"):
         archive_review_parser.add_argument("--" + name, required=True,
             type=Path if name not in {"reviewer-digest"} else str)
+    archive_review_parser.add_argument("--experience-anchor-verification",
+        type=Path, help="saved source-replay receipt required by snapshot-scoped v2 bindings")
+    archive_review_parser.add_argument("--experiment-root", type=Path,
+        help="private corpus store required only by legacy v1 archive bindings")
+    archive_review_parser.add_argument("--freeze-export", type=Path,
+        help="frozen corpus export required only by legacy v1 archive bindings")
     archive_review_parser.add_argument("--cycle-parent", type=Path,
         action="append", required=True,
         help="parent directory containing archived cognition cycle roots")
@@ -177,6 +327,8 @@ def main(argv: list[str] | None = None) -> int:
     archive_run_parser.add_argument("--semantic-model-revision", required=True,
         help="immutable 40-character model commit already present in local cache")
     archive_run_parser.add_argument("--max-selected-records", type=int, default=8)
+    archive_run_parser.add_argument("--score-audit-output", type=Path,
+        help="optional separate CPU cosine-score diagnostic; contains no source text")
     complete_parser = commands.add_parser("complete-review",
         help="seal human labels against a blinded reviewer packet")
     complete_parser.add_argument("--manifest", required=True, type=Path)
@@ -185,6 +337,12 @@ def main(argv: list[str] | None = None) -> int:
     complete_parser.add_argument("--labels", required=True, type=Path,
         help="JSON label file ordered exactly like the packet template")
     complete_parser.add_argument("--output", required=True, type=Path)
+    workbook_labels_parser = commands.add_parser("labels-from-workbook",
+        help="extract labels from a packet-bound reviewer workbook")
+    workbook_labels_parser.add_argument("--packet", required=True, type=Path)
+    workbook_labels_parser.add_argument("--workbook", required=True, type=Path)
+    workbook_labels_parser.add_argument("--output", required=True, type=Path,
+        help="new labels JSON for complete-review")
     consensus_parser = commands.add_parser("consensus",
         help="seal blinded adjudication of two distinct review submissions")
     for name in ("manifest", "query-set", "packet-a", "submission-a",
@@ -209,6 +367,31 @@ def main(argv: list[str] | None = None) -> int:
         help="exported frozen corpus bound by the anchor audit")
     args = parser.parse_args(argv)
     try:
+        if args.command == "labels-from-workbook":
+            packet = _read_json_object(args.packet,
+                error_prefix="federated_reviewer_packet")
+            if (packet.get("schema_version") !=
+                    "sentientos.federated_semantic_history_reviewer_packet:v1"
+                    or packet.get("generative_model_invoked") is not False
+                    or packet.get("authority") is not False
+                    or not isinstance(packet.get("review_pairs"), list)
+                    or not isinstance(packet.get("review_template"), dict)):
+                raise ValueError("federated_reviewer_packet_invalid")
+            packet_body = {key: value for key, value in packet.items()
+                if key != "packet_digest"}
+            if packet.get("packet_digest") != digest_payload(packet_body):
+                raise ValueError("federated_reviewer_packet_digest_mismatch")
+            labels = _read_federated_review_workbook_labels(
+                workbook_path=args.workbook, packet=packet)
+            label_file = {"schema_version":
+                "sentientos.federated_semantic_history_review_labels:v1",
+                "labels": labels}
+            _write_new_artifact(args.output, label_file)
+            print(json.dumps({"packet_digest": packet["packet_digest"],
+                "annotation_count": len(labels),
+                "output": str(args.output.absolute()), "authority": False},
+                ensure_ascii=False, sort_keys=True))
+            return 0
         if args.command == "consensus":
             packet_a = _read_json_object(args.packet_a,
                 error_prefix="federated_reviewer_packet_a")
@@ -465,11 +648,24 @@ def main(argv: list[str] | None = None) -> int:
             query_set = validate_federated_retrieval_query_set(
                 manifest=manifest, value=query_set)
             cycle_roots = _expand_cycle_roots(None, args.cycle_parent)
-            experience_anchor_verification = verify_experience_anchor_report(
-                cycle_roots=cycle_roots,
-                experiment_root=args.experiment_root,
-                freeze_export=args.freeze_export,
-                audit_path=args.experience_anchor_audit)
+            if archive_binding.get("schema_version") == (
+                    "sentientos.federated_archive_source_binding:v2"):
+                if args.experience_anchor_verification is None:
+                    raise ValueError(
+                        "federated_archive_v2_verification_receipt_required")
+                experience_anchor_verification = _read_json_object(
+                    args.experience_anchor_verification,
+                    error_prefix="federated_experience_anchor_verification")
+            else:
+                if (args.experiment_root is None
+                        or args.freeze_export is None):
+                    raise ValueError(
+                        "federated_archive_v1_freeze_replay_inputs_required")
+                experience_anchor_verification = verify_experience_anchor_report(
+                    cycle_roots=cycle_roots,
+                    experiment_root=args.experiment_root,
+                    freeze_export=args.freeze_export,
+                    audit_path=args.experience_anchor_audit)
             _verified_query_experience_anchors(query_set=query_set,
                 anchor_audit=experience_anchor_audit,
                 anchor_verification=experience_anchor_verification)
@@ -527,21 +723,85 @@ def main(argv: list[str] | None = None) -> int:
                 experience_anchor_verification=experience_anchor_verification,
                 read_view=read_view,
                 project_record=project_federated_candidate_record)
+            output_paths = [args.output]
+            if args.score_audit_output is not None:
+                output_paths.append(args.score_audit_output)
+            normalized_output_paths = [path.absolute() for path in output_paths]
+            if len(set(normalized_output_paths)) != len(normalized_output_paths):
+                raise ValueError("federated_score_audit_output_must_be_separate")
+            for path in normalized_output_paths:
+                if (path.exists() or path.is_symlink()
+                        or not path.parent.is_dir()
+                        or path.parent.is_symlink()):
+                    raise ValueError("federated_comparison_output_path_invalid")
+            score_audit_rows: list[dict[str, Any]] | None = (
+                [] if args.score_audit_output is not None else None)
             comparison = run_federated_ordinary_chat_comparison(
                 manifest=manifest, query_set=query_set, resolver=resolver,
                 semantic_model_id=args.semantic_model_id,
                 semantic_model_revision=args.semantic_model_revision,
                 target_model_identity=query_set["target_model_identity"],
-                max_selected_records=args.max_selected_records)
+                max_selected_records=args.max_selected_records,
+                semantic_score_audit_rows=score_audit_rows)
             comparison = validate_federated_retrieval_comparison(
                 manifest=manifest, query_set=query_set, value=comparison)
             _write_new_artifact(args.output, comparison)
+            score_audit_summary = None
+            if args.score_audit_output is not None:
+                assert score_audit_rows is not None
+                question_digests = query_set["question_digests"]
+                rows_by_question = {row["question_digest"]
+                    for row in score_audit_rows}
+                audit = {
+                    "schema_version": (
+                        "sentientos.federated_semantic_similarity_audit:v1"),
+                    "federated_manifest_digest": manifest[
+                        "federated_manifest_digest"],
+                    "query_set_digest": query_set["query_set_digest"],
+                    "comparison_digest": comparison["comparison_digest"],
+                    "retrieval_implementation_digest": comparison[
+                        "retrieval_implementation_digest"],
+                    "semantic_embedder_identity_digest": comparison[
+                        "semantic_embedder_identity_digest"],
+                    "semantic_embedder_device": "cpu",
+                    "minimum_cosine_similarity_millionths": 250_000,
+                    "query_count": len(question_digests),
+                    "queries_with_scores": len(rows_by_question),
+                    "queries_without_scores": [value for value in question_digests
+                        if value not in rows_by_question],
+                    "semantic_fallback_query_count": sum(
+                        row["semantic_fallback_to_lexical"]
+                        for row in comparison["query_results"]),
+                    "candidate_score_count": len(score_audit_rows),
+                    "measurement_complete": (
+                        len(rows_by_question) == len(question_digests)),
+                    "score_rows": score_audit_rows,
+                    "limitations": [
+                        "Scores describe sampled-candidate cosine similarity, not relevance.",
+                        "No independent reviewer labels are included.",
+                        "This diagnostic does not validate or change the retrieval floor.",
+                    ],
+                    "generative_model_invoked": False,
+                    "learning_established": False,
+                    "authority": False,
+                }
+                audit["audit_digest"] = digest_payload(audit)
+                _write_new_artifact(args.score_audit_output, audit)
+                score_audit_summary = {
+                    "output": str(args.score_audit_output.absolute()),
+                    "audit_digest": audit["audit_digest"],
+                    "candidate_score_count": audit["candidate_score_count"],
+                    "semantic_fallback_query_count": audit[
+                        "semantic_fallback_query_count"],
+                    "measurement_complete": audit["measurement_complete"],
+                }
             print(json.dumps({"comparison_digest": comparison["comparison_digest"],
                 "query_set_id": query_set["query_set_id"],
                 "query_count": len(comparison["query_results"]),
                 "semantic_embedder_identity_digest":
                     comparison["semantic_embedder_identity_digest"],
                 "output": str(args.output.absolute()),
+                "semantic_score_audit": score_audit_summary,
                 "generative_model_invoked": False,
                 "semantic_embedder_device": "cpu",
                 "learning_established": False, "authority": False},

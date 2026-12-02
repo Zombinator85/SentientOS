@@ -65,7 +65,25 @@ def _read_bytes(path: Path, *, max_bytes: int = MAX_JSON_BYTES) -> bytes:
 
 
 def _read_json(path: Path, *, max_bytes: int = MAX_JSON_BYTES) -> dict[str, Any]:
-    value = json.loads(_read_bytes(path, max_bytes=max_bytes).decode("utf-8"))
+    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        value: dict[str, Any] = {}
+        for key, item in pairs:
+            if key in value:
+                raise ValueError("calibration_input_duplicate_json_key")
+            value[key] = item
+        return value
+
+    def reject_constant(_constant: str) -> Any:
+        raise ValueError("calibration_input_nonfinite_json_number")
+
+    try:
+        value = json.loads(
+            _read_bytes(path, max_bytes=max_bytes).decode("utf-8"),
+            object_pairs_hook=unique_object,
+            parse_constant=reject_constant,
+        )
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("calibration_input_invalid_json") from exc
     if not isinstance(value, dict):
         raise ValueError("calibration_input_not_object")
     return value

@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_LOG_PATH = Path(os.getenv("SENTIENTOS_SIMULATION_LOG", "/daemon/logs/simulation.jsonl"))
 DEFAULT_PULSE_STATE = Path("/pulse/system.json")
+MAX_SIMULATION_HISTORY = 32
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,7 @@ class SimulationMessage:
 class SimulationResult:
     name: str
     outcome: str
-    confidence: float
+    confidence: float | None
     summary: str
     transcript: Sequence[SimulationMessage]
 
@@ -53,7 +54,7 @@ class SimulationGuardViolation(RuntimeError):
 
 
 class SimulationEngine:
-    """Executes deterministic internal simulations between virtual agents."""
+    """Produces deterministic rehearsal messages without evaluating hypotheses."""
 
     def __init__(
         self,
@@ -142,7 +143,7 @@ class SimulationEngine:
     def _summarize(self, transcript: Sequence[SimulationMessage], focus: Mapping[str, object]) -> str:
         focus_target = str(focus.get("topic") or focus.get("focus") or "none")
         core = ", ".join(m.content for m in transcript[:2]) if transcript else "no activity"
-        return f"Mind's Eye consensus on focus '{focus_target}': {core}"[:320]
+        return f"Deterministic simulation rehearsal for focus '{focus_target}': {core}"[:320]
 
     def _write_private_log(
         self, *,
@@ -151,7 +152,7 @@ class SimulationEngine:
         context: Mapping[str, object],
         summary: str,
         transcript: Sequence[SimulationMessage],
-        confidence: float,
+        confidence: float | None,
     ) -> None:
         self._log_path.parent.mkdir(parents=True, exist_ok=True)
         entry = {
@@ -160,7 +161,9 @@ class SimulationEngine:
             "summary": summary,
             "focus": focus,
             "context": context,
-            "confidence": round(confidence, 3),
+            "confidence": round(confidence, 3) if confidence is not None else None,
+            "confidence_posture": ("unavailable_not_calibrated"
+                if confidence is None else "provided"),
             "transcript": [m.__dict__ for m in transcript],
             "deterministic_seed": self._seed,
         }
@@ -177,7 +180,7 @@ class SimulationEngine:
         mood: str = "stable",
     ) -> SimulationResult:
         focus_data = focus or {}
-        agents = ("Analyst", "Skeptic", "Archivist")
+        agents = ("Template A", "Template B", "Template C")
         transcript = [
             self._build_agent_message(
                 agent=agent,
@@ -189,16 +192,17 @@ class SimulationEngine:
             for round_id, agent in enumerate(agents, start=1)
         ]
         self._guard_transcript(transcript)
-        confidence = self._deterministic_score(name, hypothesis, json.dumps(focus_data, sort_keys=True))
         summary = self._summarize(transcript, focus_data)
         result = SimulationResult(
             name=name,
-            outcome=f"Hypothesis evaluated: {hypothesis}",
-            confidence=round(confidence, 3),
+            outcome=f"Hypothesis rehearsed; no outcome evaluated: {hypothesis}",
+            confidence=None,
             summary=summary,
             transcript=transcript,
         )
         self.history.append(result)
+        if len(self.history) > MAX_SIMULATION_HISTORY:
+            del self.history[:-MAX_SIMULATION_HISTORY]
         self._last_summary = summary
         self._last_transcript = transcript
         return result

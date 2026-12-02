@@ -63,7 +63,8 @@ from .conversation_session import (
     transcript_recall_terms, ordinary_chat_developmental_history_prompt_block_digest,
 )
 from .canonical_memory import (AdmittedRetentionWriter, CanonicalMemoryStore, CANDIDATE_TYPE,
-    ExplicitRetentionAdmissionGate, MAX_CHAT_CANONICAL_MEMORIES, MAX_MEMORY_CORRECTION_TARGETS,
+    ExplicitRetentionAdmissionGate, MAX_CHAT_CANONICAL_MEMORIES,
+    MAX_MEMORY_CORRECTION_TARGETS, MAX_MEMORY_TOTAL_BYTES,
     MemorySourceVerificationDeferred, retention_request_id,
     sentientos_data_dir, sentientos_memory_dir, valid_competing_correction_groups)
 from .cognition_retrieval import is_sparse_or_elliptical_cognition_query
@@ -1703,6 +1704,9 @@ class PersistentConversationService:
         self.admission_gate = admission_gate or ExplicitRetentionAdmissionGate()
         self.retention_writer = AdmittedRetentionWriter(
             memory_store, admission_gate=self.admission_gate)
+        if (type(memory_budget_chars) is not int
+                or not 0 <= memory_budget_chars <= MAX_MEMORY_TOTAL_BYTES):
+            raise ValueError("chat_memory_budget_out_of_range")
         self.context_budget_chars = context_budget_chars; self.memory_budget_chars = memory_budget_chars
 
     def history_intervention_available(self) -> bool:
@@ -3260,7 +3264,11 @@ class PersistentConversationService:
                     {row["memory_id"]: row["text"] for row in selected}):
                 return None
             semantic["competing_correction_groups"] = retrieved["competing_correction_groups"]
-        return {**semantic, "selection_digest": digest_payload(semantic)}
+        # Keep the model-facing context identity stable: the embedding/vector
+        # binding is observation metadata, not a prompt input.
+        selection_payload = {key: value for key, value in semantic.items()
+            if key != "semantic_selection_digest"}
+        return {**semantic, "selection_digest": digest_payload(selection_payload)}
 
     def _resident_historical_citation_context(self, *, bridge: Any,
             request_id: str, question: str,
@@ -4349,11 +4357,15 @@ class PersistentConversationService:
         identity_payload = self._inference.current_conversation_model_identity()
         session = self.sessions.create(model_identity=identity_payload) if session_id is None else self.sessions.load(session_id)
         if request_id is None:
-            user_linkage = ({"canonical_memory_correction_targets": correction_targets}
-                if correction_targets else None)
-            user_turn = self.sessions.append_turn(session["session_id"], role="user", text=message,
-                linkage=user_linkage,
-                retention_state="requested" if retain else "not_requested")
+            internal_request_id = "local-" + uuid.uuid4().hex
+            try:
+                user_turn, _created = self.sessions.append_user_request(
+                    session["session_id"], request_id=internal_request_id,
+                    text=message, retain=retain,
+                    request_options_digest=request_options_digest,
+                    correction_targets=correction_targets)
+            except ValueError as exc:
+                raise ChatRequestStateError(str(exc)) from exc
         else:
             try:
                 user_turn, created = self.sessions.append_user_request(session["session_id"],

@@ -136,7 +136,8 @@ def test_real_retention_writer_emits_and_reconciles_path_scoped_receipt(tmp_path
         "operation_id": operation,
     }
     admission = writer.admission_gate.decide(candidate)
-    receipt = writer.execute(candidate, admission, source_turn)
+    receipt = writer.execute(candidate, admission,
+        {**source_turn, "retention_state": "requested"})
     assert receipt["target_root_path_binding_digest"] == configured_root_path_binding_digest(
         writer.store.root)
     assert receipt["target_root_path_binding_scope"] == ROOT_PATH_BINDING_SCOPE
@@ -180,7 +181,8 @@ def test_filesystem_root_identity_survives_process_restart_and_rejects_replaceme
         "operation_id": operation,
     }
     admission = writer.admission_gate.decide(candidate)
-    receipt = writer.execute(candidate, admission, source_turn)
+    receipt = writer.execute(candidate, admission,
+        {**source_turn, "retention_state": "requested"})
     first = writer.verify_committed_artifact(receipt, source_turn, session_id)
     assert first["artifact_status"] == "verified"
     assert first["cross_restart_root_identity"] == "device_inode_rechecked_not_external_issuer"

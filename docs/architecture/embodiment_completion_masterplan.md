@@ -28,6 +28,8 @@ SENSE → FUSE → PRESSURE → GATE → PROPOSE → DIAGNOSE → REVIEW → HAN
 ### Wave A: reviewed proposal handoff/export candidates
 Purpose: derive non-authoritative handoff candidates from latest approved reviews only.
 Inputs: Phase 48 proposals + Phase 50 review receipts.
+Latest selection ignores missing or nonfinite review times, and a candidate is blocked
+when its review names a different proposal ID.
 Outputs: handoff candidate records and summaries.
 Modules: `sentientos.embodiment_proposal_handoff`.
 Non-authoritative: no memory/action/admission/execution/control-plane mutation.

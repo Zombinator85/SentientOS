@@ -15,6 +15,7 @@ from typing import Any, Mapping
 from sentientos.audit_trust_runtime import evaluate_audit_trust
 from sentientos.daemons import pulse_bus
 from sentientos.federated_enforcement_policy import resolve_policy
+from sentientos.federation_quorum_policy import peer_quorum_vote_eligible
 from sentientos.pulse_trust_epoch import get_manager as get_trust_epoch_manager
 from sentientos.trust_ledger import get_trust_ledger
 
@@ -338,12 +339,12 @@ class FederatedGovernanceController:
         compatible_peers: list[str] = []
         allowed_categories = self._compatibility_for_action(action_impact)
         with self._lock:
-            if (
-                trusted
-                and quorum_eligible
-                and epoch_status == "expected"
-                and compatibility_category in allowed_categories
-                and compatibility_category != "locally_restricted"
+            if peer_quorum_vote_eligible(
+                trusted_peer=trusted,
+                quorum_eligible=quorum_eligible,
+                epoch_status=epoch_status,
+                compatibility_category=compatibility_category,
+                allowed_categories=allowed_categories,
             ):
                 votes = self._quorum_votes.setdefault(action_key, set())
                 votes.add(peer_name)

@@ -18,6 +18,7 @@ import re
 import stat
 import tempfile
 import threading
+from types import MappingProxyType
 from typing import Any, Mapping
 
 from sentientos.causal_resource_principal import CausalResourcePrincipal, CausalResourcePrincipalVerifier
@@ -37,6 +38,7 @@ MAX_RESOURCE_RECEIPT_BYTES = 16 * 1024
 ALLOCATION_SCHEMA = "sentientos.governed_local_model_resource_allocation:v1"
 RECEIPT_SCHEMA = "sentientos.governed_local_model_resource_consumption_receipt:v1"
 _HEX = re.compile(r"[0-9a-f]{64}")
+_ATTEMPT_ID = re.compile(r"lmattempt-[0-9a-f]{32}")
 
 
 class GovernedLocalModelResourceError(ValueError):
@@ -247,7 +249,18 @@ class GovernedLocalModelAllocationValidity:
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> "GovernedLocalModelAllocationValidity":
         _closed(value, set(cls.__dataclass_fields__), "validity")
-        for field in cls.__dataclass_fields__: _time(value[field], field)
+        times = {field: _time(value[field], field)
+            for field in cls.__dataclass_fields__}
+        if times["not_before"] >= times["not_after"]:
+            raise GovernedLocalModelResourceError("invalid_allocation_validity_order")
+        if (times["principal_currentness_checked_at"] >=
+                times["principal_currentness_valid_until"]):
+            raise GovernedLocalModelResourceError(
+                "invalid_principal_currentness_window")
+        if (times["not_after"] > times["principal_currentness_valid_until"]
+                or times["not_after"] > times["allocator_policy_valid_until"]):
+            raise GovernedLocalModelResourceError(
+                "allocation_exceeds_evidence_validity")
         return cls(**dict(value))  # type: ignore[arg-type]
 
 
@@ -339,6 +352,9 @@ class GovernedLocalModelResourceConsumptionReceipt:
                 frozenset(_MEASUREMENT_FIELDS),
                 frozenset(_MEASUREMENT_FIELDS | {"backend_resource_observation"})}:
             raise GovernedLocalModelResourceError("measurement_fields_not_exact")
+        state = value["state"]
+        if not isinstance(state, str) or state not in _STATES:
+            raise GovernedLocalModelResourceError("invalid_receipt_state")
         if measurement["actual_token_count"] is not None: raise GovernedLocalModelResourceError("actual_token_count_untrusted")
         generation_attempted = measurement["generation_attempted"]
         call_units_consumed = measurement["call_units_consumed"]
@@ -347,10 +363,42 @@ class GovernedLocalModelResourceConsumptionReceipt:
                 or call_units_consumed not in (0, 1)
                 or call_units_consumed != int(generation_attempted)):
             raise GovernedLocalModelResourceError("invalid_measurement")
+        for name in ("generated_output_size_bytes", "returned_output_size_bytes",
+                "latency_ms"):
+            metric = measurement[name]
+            if (metric is not None and (type(metric) is not int or metric < 0)):
+                raise GovernedLocalModelResourceError("invalid_measurement")
+        if (type(measurement["output_truncated"]) is not bool
+                or not isinstance(measurement["invocation_outcome"], str)
+                or not measurement["invocation_outcome"].strip()
+                or len(measurement["invocation_outcome"]) > 128):
+            raise GovernedLocalModelResourceError("invalid_measurement")
+        if (not generation_attempted
+                and (measurement["generated_output_size_bytes"] is not None
+                    or measurement["returned_output_size_bytes"] is not None
+                    or measurement["output_truncated"])):
+            raise GovernedLocalModelResourceError("invalid_measurement")
         configured = measurement["configured_bounds"]
         if not isinstance(configured, Mapping): raise GovernedLocalModelResourceError("invalid_configured_bounds")
-        GovernedLocalModelResourceBounds.from_mapping(configured)
+        bounds = GovernedLocalModelResourceBounds.from_mapping(configured)
+        generated_size = measurement["generated_output_size_bytes"]
+        returned_size = measurement["returned_output_size_bytes"]
+        truncated = measurement["output_truncated"]
+        if (returned_size is not None
+                and returned_size > bounds.max_output_chars):
+            raise GovernedLocalModelResourceError("invalid_measurement")
+        if (generated_size is not None and returned_size is not None
+                and (returned_size > generated_size
+                    or not truncated and returned_size != generated_size)):
+            raise GovernedLocalModelResourceError("invalid_measurement")
         backend_observation = measurement.get("backend_resource_observation")
+        if (state in {"attempt_begun", "attempted_not_begun"}
+                and (measurement["generated_output_size_bytes"] is not None
+                    or measurement["returned_output_size_bytes"] is not None
+                    or measurement["output_truncated"]
+                    or measurement["latency_ms"] is not None
+                    or backend_observation is not None)):
+            raise GovernedLocalModelResourceError("invalid_measurement")
         if backend_observation is not None:
             if (not isinstance(backend_observation, Mapping)
                     or set(backend_observation) != _BACKEND_RESOURCE_OBSERVATION_FIELDS
@@ -369,7 +417,6 @@ class GovernedLocalModelResourceConsumptionReceipt:
             if rss is not None and (type(rss) is not int
                     or not 0 <= rss <= 1_099_511_627_776):
                 raise GovernedLocalModelResourceError("backend_resource_observation_invalid")
-        if value["state"] not in _STATES: raise GovernedLocalModelResourceError("invalid_receipt_state")
         _time(value["observed_at"], "observed_at")
         for field in ("allocation_digest", "receipt_digest"):
             _sha(value[field], field)
@@ -384,26 +431,85 @@ class GovernedLocalModelResourceConsumptionReceipt:
     def to_dict(self) -> dict[str, object]: return asdict(self)
 
 
+def _freeze_observation_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: _freeze_observation_value(item)
+            for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze_observation_value(item) for item in value)
+    return copy.deepcopy(value)
+
+
+def _copy_observation_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: _copy_observation_value(item)
+            for key, item in value.items()}
+    if isinstance(value, tuple):
+        return tuple(_copy_observation_value(item) for item in value)
+    return copy.deepcopy(value)
+
+
 @dataclass(frozen=True, slots=True)
 class GovernedLocalModelResourceLedgerObservation:
     """Validated immutable view of ledger bytes; it owns no allocation or write capability."""
 
     _snapshot: Mapping[str, object]
 
+    def __post_init__(self) -> None:
+        if not isinstance(self._snapshot, Mapping):
+            raise GovernedLocalModelResourceError(
+                "invalid_read_only_ledger_snapshot")
+        object.__setattr__(self, "_snapshot",
+            _freeze_observation_value(self._snapshot))
+
     def observation_snapshot(self) -> Mapping[str, object]:
-        allocations = self._snapshot["allocations"]
-        attempts = self._snapshot["attempts"]
-        receipts = self._snapshot["receipts"]
+        snapshot = _copy_observation_value(self._snapshot)
+        if (not isinstance(snapshot, dict)
+                or set(snapshot) != {"schema", "ledger_digest", "allocations",
+                    "attempts", "receipts"}):
+            raise GovernedLocalModelResourceError(
+                "invalid_read_only_ledger_snapshot")
+        allocations = snapshot["allocations"]
+        attempts = snapshot["attempts"]
+        receipts = snapshot["receipts"]
         if (not isinstance(allocations, (list, tuple))
                 or not isinstance(attempts, (list, tuple))
                 or not isinstance(receipts, (list, tuple))
                 or any(not isinstance(item, Mapping) for item in (*allocations, *attempts, *receipts))):
             raise GovernedLocalModelResourceError("invalid_read_only_ledger_snapshot")
+        allocations_by_id: dict[str, dict[str, object]] = {}
+        for allocation in allocations:
+            allocation_id = allocation.get("allocation_id")
+            if not isinstance(allocation_id, str) or allocation_id in allocations_by_id:
+                raise GovernedLocalModelResourceError(
+                    "invalid_read_only_ledger_snapshot")
+            allocations_by_id[allocation_id] = dict(allocation)
+        attempts_by_id: dict[str, dict[str, object]] = {}
+        for attempt in attempts:
+            attempt_id = attempt.get("attempt_id")
+            if not isinstance(attempt_id, str) or attempt_id in attempts_by_id:
+                raise GovernedLocalModelResourceError(
+                    "invalid_read_only_ledger_snapshot")
+            attempts_by_id[attempt_id] = {key: value for key, value in attempt.items()
+                if key != "attempt_id"}
+        body = {"schema": snapshot["schema"],
+            "allocations": allocations_by_id, "attempts": attempts_by_id,
+            "receipts": [dict(receipt) for receipt in receipts]}
+        if (snapshot["schema"] != LEDGER_SCHEMA
+                or snapshot["ledger_digest"] != _digest(body)):
+            raise GovernedLocalModelResourceError(
+                "ledger_digest_mismatch")
+        try:
+            GovernedLocalModelResourceLedger._verify_invariants(body)
+        except (AssertionError, KeyError, TypeError, ValueError) as exc:
+            raise GovernedLocalModelResourceError(
+                "invalid_read_only_ledger_snapshot") from exc
         return {
-            "schema": self._snapshot["schema"],
-            "ledger_digest": self._snapshot["ledger_digest"],
-            "allocations": tuple(dict(item) for item in allocations),
-            "attempts": tuple(dict(item) for item in attempts),
+            "schema": snapshot["schema"],
+            "ledger_digest": snapshot["ledger_digest"],
+            "allocations": tuple(allocations_by_id.values()),
+            "attempts": tuple({"attempt_id": key, **value}
+                for key, value in attempts_by_id.items()),
             "receipts": tuple(dict(item) for item in receipts),
         }
 
@@ -489,7 +595,8 @@ class GovernedLocalModelResourceLedger:
 
         attempt_allocations: dict[str, GovernedLocalModelResourceAllocation] = {}
         for attempt_id, attempt in attempts.items():
-            if (not isinstance(attempt_id, str) or not attempt_id.startswith("lmattempt-")
+            if (not isinstance(attempt_id, str)
+                    or _ATTEMPT_ID.fullmatch(attempt_id) is None
                     or not isinstance(attempt, dict)
                     or set(attempt) not in ({"allocation_id", "status"},
                         {"allocation_id", "status", "cpu_budget_reservation_seconds"})
@@ -501,7 +608,14 @@ class GovernedLocalModelResourceLedger:
                     or isinstance(reservation, bool) or not math.isfinite(reservation)
                     or reservation <= 0)):
                 raise GovernedLocalModelResourceError("malformed_ledger_cpu_reservation")
-            attempt_allocations[attempt_id] = allocation_values[attempt["allocation_id"]]
+            attempt_allocation = allocation_values[attempt["allocation_id"]]
+            if reservation is not None:
+                cpu_ceiling = (attempt_allocation.resource_specific_bounds
+                    .max_cpu_seconds_per_allocation)
+                if cpu_ceiling is None or reservation > cpu_ceiling:
+                    raise GovernedLocalModelResourceError(
+                        "malformed_ledger_cpu_reservation")
+            attempt_allocations[attempt_id] = attempt_allocation
 
         seen: dict[str, str] = {}
         histories: dict[str, list[GovernedLocalModelResourceConsumptionReceipt]] = {}
@@ -511,6 +625,28 @@ class GovernedLocalModelResourceLedger:
             receipt = GovernedLocalModelResourceConsumptionReceipt.from_mapping(item)
             if len(_canonical(receipt.to_dict())) > MAX_RESOURCE_RECEIPT_BYTES:
                 raise GovernedLocalModelResourceError("receipt_size_bound_exceeded")
+            outcome = receipt.resource_specific_measurement["invocation_outcome"]
+            if receipt.state == "attempt_begun":
+                outcome_matches = outcome == "backend_entry"
+            elif receipt.state == "attempted_not_begun":
+                outcome_matches = outcome in {"serving_guard_rejected",
+                    "recovered_before_backend_entry"}
+            elif receipt.state == "measured_timeout":
+                outcome_matches = outcome == "timeout"
+            elif receipt.state == "measured_backend_failure":
+                outcome_matches = outcome == "backend_failure"
+            elif receipt.state == "measured_cancelled":
+                outcome_matches = outcome == "cancelled"
+            elif receipt.state == "measured_completed":
+                outcome_matches = outcome not in {"backend_entry",
+                    "serving_guard_rejected", "recovered_before_backend_entry",
+                    "timeout", "backend_failure", "cancelled"}
+            else:
+                # A reconciliation receipt must repeat its measured predecessor.
+                outcome_matches = True
+            if not outcome_matches:
+                raise GovernedLocalModelResourceError(
+                    "receipt_outcome_state_mismatch")
             expected = seen.get(receipt.attempt_id)
             if receipt.previous_receipt_digest != expected:
                 raise GovernedLocalModelResourceError("broken_receipt_predecessor")
@@ -520,6 +656,10 @@ class GovernedLocalModelResourceLedger:
             if (receipt.allocation_digest != attempt_allocation.allocation_digest
                     or receipt.principal_binding_digest != attempt_allocation.principal_binding_digest):
                 raise GovernedLocalModelResourceError("receipt_allocation_or_principal_substitution")
+            if (receipt.resource_specific_measurement.get("configured_bounds")
+                    != attempt_allocation.resource_specific_bounds.to_dict()):
+                raise GovernedLocalModelResourceError(
+                    "receipt_resource_bounds_mismatch")
             seen[receipt.attempt_id] = receipt.receipt_digest
             histories.setdefault(receipt.attempt_id, []).append(receipt)
 

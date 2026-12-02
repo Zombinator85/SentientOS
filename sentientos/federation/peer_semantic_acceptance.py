@@ -15,7 +15,10 @@ from types import MappingProxyType
 from typing import Mapping, TypeGuard
 
 from .peer_authentication import VerifiedFederationPeerEvent
-from .peer_replay_owner import FederationPeerReplayAcceptance
+from .peer_replay_owner import (
+    FederationPeerReplayAcceptance,
+    _is_replay_owner_acceptance,
+)
 
 SEMANTIC_POLICY_SCHEMA = "sentientos.federation.peer_semantic_policy:v1"
 CLAIM_EVIDENCE_SCHEMA = "sentientos.federation.peer_claim_evidence:v1"
@@ -146,6 +149,9 @@ class FederationPeerSemanticAcceptancePolicy:
 
     def allows(self, *, peer_id: str, event_schema: str) -> bool:
         """Return true only for an exact locally pinned peer/schema pair."""
+        if (not isinstance(peer_id, str) or _PEER_ID.fullmatch(peer_id) is None
+                or not isinstance(event_schema, str)):
+            return False
         return event_schema in self._rules.get(peer_id, frozenset())
 
 
@@ -209,7 +215,7 @@ def _evidence_refs(value: object) -> tuple[str, ...] | None:
 def _provenance(
     replay: FederationPeerReplayAcceptance,
 ) -> tuple[VerifiedFederationPeerEvent, str]:
-    if not isinstance(replay, FederationPeerReplayAcceptance):
+    if not _is_replay_owner_acceptance(replay):
         raise FederationPeerSemanticAcceptanceError("semantic_replay_receipt_required")
     event = replay.verified_event
     if not isinstance(event, VerifiedFederationPeerEvent):

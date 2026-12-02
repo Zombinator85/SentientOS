@@ -222,6 +222,10 @@ def score_cohort(*, cohort: Mapping[str, Any], plan: Mapping[str, Any],
             or len({row.get("protocol_digest") for row in trials}) != len(trials)
             or len({row.get("task_generation_seed") for row in trials}) != len(trials)
             or len({row.get("task_digest") for row in trials}) != len(trials)
+            or any(type(row.get("probe_count")) is not int
+                or row["probe_count"] < 1 for row in trials)
+            or type(cohort.get("unique_probe_input_count")) is not int
+            or cohort["unique_probe_input_count"] < 1
             or sum(row.get("probe_count", 0) for row in trials)
                 != cohort.get("unique_probe_input_count")):
         raise ValueError("historical_examples_cohort_trial_set_invalid")
@@ -229,6 +233,7 @@ def score_cohort(*, cohort: Mapping[str, Any], plan: Mapping[str, Any],
         if isinstance(row, Mapping)}
     scores_by_protocol: dict[str, Mapping[str, Any]] = {}
     inventory_by_protocol: dict[str, Mapping[str, Any]] = {}
+    probe_inputs_seen: set[int] = set()
     for protocol_digest in trials_by_protocol:
         protocol = journal.load_protocol(protocol_digest=protocol_digest)
         trial = trials_by_protocol[protocol_digest]
@@ -241,6 +246,19 @@ def score_cohort(*, cohort: Mapping[str, Any], plan: Mapping[str, Any],
                 or _digest(sorted(protocol["probe_binding_digests"])) !=
                     trial.get("probe_binding_set_digest")):
             raise ValueError("historical_examples_cohort_journal_mismatch")
+        task = journal.load_task_for_protocol(protocol_digest=protocol_digest)
+        descriptor = task.public_descriptor()
+        if not isinstance(descriptor, Mapping):
+            raise ValueError("historical_examples_cohort_probe_inputs_not_independent")
+        probe_inputs = descriptor.get("probe_inputs")
+        if (descriptor.get("task_digest") != trial.get("task_digest")
+                or not isinstance(probe_inputs, (list, tuple))
+                or len(probe_inputs) != trial.get("probe_count")
+                or any(type(value) is not int for value in probe_inputs)
+                or len(set(probe_inputs)) != len(probe_inputs)
+                or probe_inputs_seen.intersection(probe_inputs)):
+            raise ValueError("historical_examples_cohort_probe_inputs_not_independent")
+        probe_inputs_seen.update(probe_inputs)
         scores_by_protocol[protocol_digest] = journal.load_score(
             protocol_digest=protocol_digest)
         states = [journal.arm_state(protocol_digest=protocol_digest, arm=arm)
@@ -259,6 +277,9 @@ def score_cohort(*, cohort: Mapping[str, Any], plan: Mapping[str, Any],
                     for value in inventories if isinstance(value, Mapping)}) != 1):
             raise ValueError("historical_examples_cohort_runtime_history_inventory_invalid")
         inventory_by_protocol[protocol_digest] = inventories[0]
+
+    if len(probe_inputs_seen) != cohort.get("unique_probe_input_count"):
+        raise ValueError("historical_examples_cohort_unique_probe_count_mismatch")
 
     rows = [_verify_score(scores_by_protocol[trial["protocol_digest"]], trial,
         runtime_history_inventory=inventory_by_protocol[trial["protocol_digest"]])

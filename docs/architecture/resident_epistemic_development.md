@@ -5,6 +5,8 @@ epistemic custody. Its versioned operator configuration names an existing
 proposition and digest, allowed namespace, bounded equality selectors over typed
 World-State fields, an explicit evidence relation, dependency and reliability
 postures, and a frozen qualitative rule revision.
+Configuration and recovered receipt JSON reject duplicate keys, nonfinite
+constants, and exponent overflow before rules or evidence links are interpreted.
 
 For each maintenance tick, cognition first captures and consumes its prior-only
 projection. Only after that slot closes may the runtime validate the same tick's
@@ -387,6 +389,63 @@ near-threshold lexical priority and strong lexically disjoint retrieval. The
 remaining open work is to calibrate the floor against real embedding behavior
 and measure whether relevant experience improves appropriate later responses;
 no real-model benefit is established.
+
+The archived federated retrieval runner now has an optional CPU-only similarity
+audit output. It records cosine scores for the exact candidates sampled by the
+production selector, keyed by query digest and source-qualified record identity,
+without copying query or history text into the score artifact. This supports
+inspection of score distributions against the frozen query strata. It does not
+supply independent relevance labels, validate the 0.25 floor, or change selection
+policy; those questions remain open until blinded adjudication is available.
+
+A CPU-only source-anchor audit of the frozen v2 comparison checked whether each
+query's exact source record appeared within the two retrievers' per-query
+common top-k. For the 20 paraphrased-experience queries, each policy included
+the source anchor on only 1 query. The lexical-distractor anchors appeared in
+1/20 lexical selections and 0/20 semantic selections; the no-applicable-history
+anchors appeared in 1/20 selections for each policy. These are exact
+provenance-anchor counts, not independent relevance labels, so they do not
+qualify the retrieval gate or prove the selected alternatives were irrelevant.
+The [answer-free audit](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_anchor_recall_audit_20261201.json)
+also found that the union of records selected by either policy comprised 265
+query-record pairs out of 4,260 exhaustive pairs. This helps estimate the size
+of a future top-selection review, but it does not replace the frozen exhaustive
+adjudication protocol. The [reproducible CPU analyzer](../../scripts/analyze_federated_semantic_anchor_recall.py)
+revalidates the manifest, query set, comparison digest, and every selected
+record binding before emitting aggregate counts.
+
+The companion [cosine-rank audit](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_anchor_rank_audit_20261201.json)
+checked all 71 candidate scores per query. Every paraphrased-experience source
+anchor was above the 0.25 cosine floor, yet its mean best competition rank was
+22.35 (range 1–53); only 3/20 anchors fell within the methods' common top-k by
+cosine, and the current semantic selector included 1/20. The no-applicable
+stratum had no source anchor above the floor, while the semantic condition
+still returned 2–5 records per query through the shared lexical relevance
+component. This confirms that the comparison is a lexical/semantic hybrid and
+that the score floor alone does not make its selection abstain. Neither result
+is a relevance judgment; the blinded review remains necessary before changing
+the policy or qualifying the gate. The [rank analyzer](../../scripts/analyze_federated_semantic_anchor_ranks.py)
+checks both comparison and score-audit digests before producing these counts.
+
+Canonical user-memory retrieval now carries its semantic selection digest into
+the immutable resident cognition observation alongside the source snapshot
+digest. The observation records the exact query/vector/candidate binding while
+the model-facing memory context and its selection digest remain unchanged. The
+digest carries no memory text and does not establish relevance, truth, or
+benefit; it does not change retrieval ranking or prompt content.
+
+The frozen v2 query set was replayed on CPU with the pinned MiniLM revision.
+All 60 queries encoded successfully and the source-bound corpus covered all
+4,260 query-record pairs. At the current 0.25 floor, zero of 1,420
+no-applicable-history candidate scores passed, while 20/20 queries in each of
+the paraphrased-experience and lexical-distractor strata had at least one score
+above the floor. This is a separation on the constructed cohort, not evidence
+that those candidates are independently relevant: the strata are not blinded
+labels, so the floor remains unchanged. The comparison reproduces the prior v3
+lexical and semantic selections exactly for all 60 queries. See the
+[score audit](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_similarity_audit_20261201_v2.json),
+[distribution analysis](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_similarity_floor_distribution_20261201.json),
+and [attempt correction](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_similarity_audit_attempt_correction_20261201.json).
 
 ## Experience application under controlled conditions
 
@@ -944,6 +1003,29 @@ preregistration and failure records remain in the private local evidence
 workspace; neither run is production-serving evidence. Focused custody,
 prompt-bound, runner, and serialization tests pass. The remaining empirical
 blocker is a completed bounded local-model response.
+
+### Qualitative uncertainty follows evidence posture
+
+Deterministic qualitative updates and calibration-review previews now keep
+uncertainty high when evidence dependencies are unresolved, fewer than two
+independent groups provide current support or contradiction, support and
+contradiction coexist, or all active evidence is stale. Stale, unknown, and
+context-only bindings remain visible but do not count as current independent
+corroboration. The preview verifier derives the expected
+uncertainty from the same posture rule as the writers, so it rejects a preview
+that understates these conditions. The shared prompt binder tells resident cognition and ordinary
+chat that unresolved dependencies and insufficient independent corroboration
+limit confidence without becoming contradictory evidence. It also treats
+stale or unknown-freshness bindings as historical rather than current evidence,
+including when a packet also has current bindings, and asks for fresh evidence
+when none remains. When current-condition freshness normalization changes an
+answer into an ask, it removes the current-evidence citation IDs from the
+recorded decision while preserving separate historical citations. These are
+conservative interpretation rules; they do not assign numeric probabilities
+or establish real-world truth. The same binder treats calibration outcomes as
+historical and lets them qualify confidence only when their cited evidence is
+consistent with the recorded result; unresolved or missing consistency cannot
+change the decision.
 
 ## Using oracle examples when model identity is unavailable
 

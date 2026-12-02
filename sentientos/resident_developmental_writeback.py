@@ -6,6 +6,7 @@ World-State truth, policy, authority, goals, or canonical explicit user memory.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import stat
@@ -71,6 +72,8 @@ MAX_RESOURCE_LINEAGE_SELECTED_EVIDENCE_BYTES = 10_240
 # to one verified model-replacement embodiment fact;
 # all general and mixed-source selections retain the 6 KB cap.
 MAX_MODEL_REPLACEMENT_SELECTED_EVIDENCE_BYTES = 8192
+MAX_MODEL_REPLACEMENT_SCORED_SELECTED_EVIDENCE_BYTES = 10_240
+MAX_MODEL_REPLACEMENT_SCORED_INPUT_CHARS = 16_384
 MAX_MODEL_REPLACEMENT_CAMPAIGN_SELECTED_EVIDENCE_BYTES = 1_114_112
 MAX_MODEL_REPLACEMENT_CAMPAIGN_INPUT_CHARS = 16_384
 # A completed three-condition history-intervention run carries a bounded set
@@ -118,6 +121,31 @@ class DevelopmentalWritebackError(ValueError):
         super().__init__(message)
         # Structural metadata only; callers must not persist evidence text.
         self.diagnostic = dict(diagnostic) if diagnostic is not None else None
+
+
+def _strict_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise DevelopmentalWritebackError("stored_payload_duplicate_json_key")
+        value[key] = item
+    return value
+
+
+def _strict_json_constant(value: str) -> None:
+    raise DevelopmentalWritebackError("stored_payload_nonfinite_json_constant")
+
+
+def _strict_json_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise DevelopmentalWritebackError("stored_payload_nonfinite_json_number")
+    return number
+
+
+def _strict_json_loads(value: str) -> Any:
+    return json.loads(value, object_pairs_hook=_strict_json_object,
+        parse_constant=_strict_json_constant, parse_float=_strict_json_float)
 
 
 class DevelopmentalInferenceDeferred(DevelopmentalWritebackError):
@@ -802,6 +830,9 @@ def _writeback_input_limit(facts: Sequence[Mapping[str, Any]]) -> int:
     if (_selected_fact_byte_limit(facts)
             == MAX_MODEL_REPLACEMENT_CAMPAIGN_SELECTED_EVIDENCE_BYTES):
         return MAX_MODEL_REPLACEMENT_CAMPAIGN_INPUT_CHARS
+    if (_selected_fact_byte_limit(facts)
+            == MAX_MODEL_REPLACEMENT_SCORED_SELECTED_EVIDENCE_BYTES):
+        return MAX_MODEL_REPLACEMENT_SCORED_INPUT_CHARS
     return (52_000 if _selected_fact_byte_limit(facts) == 48_000 else 8000)
 
 
@@ -854,6 +885,28 @@ def _selected_fact_byte_limit(facts: Sequence[Mapping[str, Any]]) -> int:
         source, subject, payload = fact.get("source"), fact.get("subject"), fact.get("payload")
         projection = (payload.get("interpretation_projection")
             if isinstance(payload, Mapping) else None)
+        score_contract = (payload.get("objective_score_contract")
+            if isinstance(payload, Mapping) else None)
+        objective_evaluation = (payload.get("objective_evaluation")
+            if isinstance(payload, Mapping) else None)
+        if (isinstance(source, Mapping) and source.get("kind") == "embodiment"
+                and isinstance(subject, Mapping)
+                and subject.get("subject_kind") == "developmental_model_replacement_experiment"
+                and isinstance(payload, Mapping)
+                and payload.get("current_truth") is False
+                and payload.get("authority") is False
+                and isinstance(projection, Mapping)
+                and projection.get("schema_version") ==
+                    "sentientos.model_replacement_interpretation_projection:v6"
+                and isinstance(score_contract, Mapping)
+                and score_contract.get("schema_version") ==
+                    "sentientos.model_replacement_objective_score_contract:v1"
+                and isinstance(objective_evaluation, Mapping)
+                and objective_evaluation.get("assessment") ==
+                    "preregistered_probe_suite_scored"
+                and _valid_model_replacement_continuity_assessment(
+                    payload.get("continuity_assessment"), disposition=fact.get("disposition"))):
+            return MAX_MODEL_REPLACEMENT_SCORED_SELECTED_EVIDENCE_BYTES
         if (isinstance(source, Mapping) and source.get("kind") == "embodiment"
                 and isinstance(subject, Mapping)
                 and subject.get("subject_kind") == "developmental_model_replacement_experiment"
@@ -1936,15 +1989,15 @@ def _resource_interpretation_projection(fact: Mapping[str, Any]) -> dict[str, An
             summary["resource_consumption_evidence"] = [{
                 "receipt_id": item["receipt_id"],
                 "receipt_digest": item["receipt_digest"],
-                **({"state": item["state"]} if isinstance(item.get("state"), str) else {}),
-                **({"attempt_id": item["attempt_id"]}
-                    if isinstance(item.get("attempt_id"), str) else {}),
+                **({"state": item.get("state")} if "state" in item else {}),
+                **({"attempt_id": item.get("attempt_id")}
+                    if "attempt_id" in item else {}),
                 **({"observed_at": item["observed_at"]}
                     if isinstance(item.get("observed_at"), str) else {}),
-                **({"previous_receipt_digest": item["previous_receipt_digest"]}
-                    if isinstance(item.get("previous_receipt_digest"), str) else {}),
-                **({"effect_receipt_digest": item["effect_receipt_digest"]}
-                    if isinstance(item.get("effect_receipt_digest"), str) else {}),
+                **({"previous_receipt_digest": item.get("previous_receipt_digest")}
+                    if "previous_receipt_digest" in item else {}),
+                **({"effect_receipt_digest": item.get("effect_receipt_digest")}
+                    if "effect_receipt_digest" in item else {}),
                 "measured_values": {key: value for key, value in
                     item["measured_values"].items() if key in measurement_fields},
                 "measurement_posture": {key: value for key, value in
@@ -2952,6 +3005,8 @@ class DevelopmentalHistoryProjection:
     task_family_unsettled_outcome_groups: tuple[tuple[str, str], ...] = ()
     task_family_unsettled_confidence_groups: tuple[tuple[str, str, str], ...] = ()
     retrieval_policy_id: str | None = None
+    task_family_contrast_record_ids: tuple[str, ...] = ()
+    task_family_contrast_capacity_omissions: tuple[Mapping[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -3231,7 +3286,7 @@ class DevelopmentalHistoryStore:
                 data = _read_store_file(directory_fd, path.name)
             finally:
                 os.close(directory_fd)
-        value = json.loads(data.decode("utf-8"))
+        value = _strict_json_loads(data.decode("utf-8"))
         if not isinstance(value, dict): raise DevelopmentalWritebackError("stored_payload_not_object")
         if json.dumps(value, sort_keys=True, indent=2).encode("utf-8") + b"\n" != data:
             raise DevelopmentalWritebackError("stored_payload_noncanonical")
@@ -3242,7 +3297,7 @@ class DevelopmentalHistoryStore:
         recovered: list[DevelopmentalRecord] = []
         for name, data in entries:
             try:
-                payload = json.loads(data.decode("utf-8"))
+                payload = _strict_json_loads(data.decode("utf-8"))
                 if (not isinstance(payload, dict)
                         or json.dumps(payload, sort_keys=True, indent=2).encode("utf-8") + b"\n" != data):
                     raise DevelopmentalWritebackError("stored_payload_noncanonical")
@@ -3261,7 +3316,7 @@ class DevelopmentalHistoryStore:
         recovered: list[WritebackReceipt] = []
         for name, data in entries:
             try:
-                payload = json.loads(data.decode("utf-8"))
+                payload = _strict_json_loads(data.decode("utf-8"))
                 if (not isinstance(payload, dict)
                         or json.dumps(payload, sort_keys=True, indent=2).encode("utf-8") + b"\n" != data):
                     raise DevelopmentalWritebackError("stored_payload_noncanonical")
@@ -3386,7 +3441,7 @@ class ResidentDevelopmentalWritebackController:
                     != tuple(str(fact.get("fact_id", "")) for fact in selection.facts)):
             raise DevelopmentalWritebackError("cognition_observation_binding_invalid")
         try:
-            output = json.loads(source_output_text)
+            output = _strict_json_loads(source_output_text)
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise DevelopmentalWritebackError("cognition_source_output_invalid") from exc
         if (not isinstance(output, dict)
@@ -3774,7 +3829,7 @@ class ResidentDevelopmentalWritebackController:
                     and completion.get("token_limit_reached") is True):
             raise DevelopmentalWritebackError(
                 "developmental_output_token_limit_reached")
-        try: output = json.loads(receipt.output_text)
+        try: output = _strict_json_loads(receipt.output_text)
         except json.JSONDecodeError as exc: raise DevelopmentalWritebackError("malformed_developmental_output") from exc
         if not isinstance(output, dict) or set(output) != {"interpretation", "uncertainty"} or not isinstance(output["interpretation"], str) or not output["interpretation"].strip() or len(output["interpretation"]) > MAX_INTERPRETATION_CHARS or output["uncertainty"] not in {"low","medium","high","unknown"}:
             raise DevelopmentalWritebackError("malformed_developmental_output")
@@ -4322,7 +4377,7 @@ def _verify_history_conditioned_candidate(candidate: DevelopmentalCandidate) -> 
             or not isinstance(provenance.get("observation_digest"), str)):
         raise DevelopmentalWritebackError("cognition_candidate_source_output_invalid")
     try:
-        output = json.loads(source_text)
+        output = _strict_json_loads(source_text)
     except (TypeError, ValueError, json.JSONDecodeError) as exc:
         raise DevelopmentalWritebackError("cognition_candidate_source_output_invalid") from exc
     lesson = provenance.get("lesson_candidate")

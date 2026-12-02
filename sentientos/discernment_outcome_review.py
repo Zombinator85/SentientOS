@@ -36,9 +36,12 @@ def _digest(value: Mapping[str, Any]) -> str:
 
 
 def _timestamp(value: Any) -> datetime:
-    parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    if parsed.tzinfo is None:
-        raise ValueError("timestamps must include a timezone")
+    text = str(value)
+    if text.endswith("-00:00"):
+        raise ValueError("timestamps must identify a known instant")
+    parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("timestamps must include a known timezone")
     return parsed
 
 

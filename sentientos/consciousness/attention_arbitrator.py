@@ -13,6 +13,7 @@ wiring.
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -85,7 +86,7 @@ class PulseEvent:
 
 
 class AttentionArbitrator:
-    """Stub attention arbitrator that picks a single winner."""
+    """Deterministic attention arbitration over one submitted event batch."""
 
     def __init__(self) -> None:
         self.history: List[PulseEvent] = []
@@ -110,6 +111,10 @@ class AttentionArbitrator:
             valid_events.append((event, score))
 
         if not valid_events:
+            # The queue is a batch of pulses, not an archive. Consuming rejected
+            # entries prevents one malformed or unauthorized event from being
+            # retried and logged on every later cycle.
+            self.history.clear()
             self._record_decision("no_valid_events", skipped=skipped)
             return self.last_focus
 
@@ -147,7 +152,9 @@ class AttentionArbitrator:
         origin_score = ORIGIN_ORDER.get(event.event_origin, len(ORIGIN_ORDER))
         focus_bias = 0 if self.last_focus and event.focus == self.last_focus.focus else 1
         context_depth = -len(event.context)
-        timestamp_bias = -float(event.timestamp or datetime.now(timezone.utc).timestamp())
+        # An absent timestamp is unknown recency, not an observation from the
+        # wall clock. Giving it a stable score keeps identical batches deterministic.
+        timestamp_bias = -float(event.timestamp) if event.timestamp is not None else 0.0
         return (priority_score, internal_score, origin_score, focus_bias, context_depth, timestamp_bias)
 
     def _validate_event(self, event: PulseEvent) -> bool:
@@ -165,17 +172,36 @@ class AttentionArbitrator:
         if not isinstance(event.context, dict):
             logger.warning("Rejected pulse with invalid context", extra={"context_type": type(event.context)})
             return False
-        if event.internal_priority is not None and not isinstance(
-            event.internal_priority, (str, int, float)
+        internal_priority = event.internal_priority
+        invalid_internal_priority = (
+            internal_priority is not None
+            and (isinstance(internal_priority, bool)
+                or not isinstance(internal_priority, (str, int, float)))
+        )
+        if isinstance(internal_priority, (int, float)) and not isinstance(
+            internal_priority, bool
         ):
-            logger.warning(
-                "Rejected pulse with invalid internal priority",
-                extra={"internal_priority": event.internal_priority},
-            )
+            try:
+                invalid_internal_priority = not math.isfinite(float(internal_priority))
+            except OverflowError:
+                invalid_internal_priority = True
+        if invalid_internal_priority:
+            logger.warning("Rejected pulse with invalid internal priority",
+                extra={"internal_priority": internal_priority})
             return False
         if event.focus is not None and not isinstance(event.focus, str):
             logger.warning("Rejected pulse with invalid focus", extra={"focus_type": type(event.focus)})
             return False
+        if event.timestamp is not None:
+            try:
+                timestamp = float(event.timestamp)
+            except (OverflowError, TypeError, ValueError):
+                timestamp = float("nan")
+            if (type(event.timestamp) not in (int, float)
+                    or not math.isfinite(timestamp)):
+                logger.warning("Rejected pulse with invalid timestamp",
+                    extra={"timestamp_type": type(event.timestamp).__name__})
+                return False
         return True
 
     def _record_decision(self, reason: str, *, skipped: int, winner: PulseEvent | None = None) -> None:
@@ -209,7 +235,7 @@ class AttentionArbitratorDaemon:
         cognitive_posture = None
         if isinstance(pressure_snapshot, Mapping):
             pressure_total = pressure_snapshot.get("total_active_pressure")
-            overload = pressure_snapshot.get("overload")
+            overload = pressure_snapshot.get("overload") is True
             cognitive_posture = derive_cognitive_posture(pressure_snapshot).value
         if isinstance(context, Mapping):
             posture_value = context.get("cognitive_posture")

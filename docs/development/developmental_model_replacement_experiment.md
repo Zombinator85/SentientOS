@@ -2,6 +2,12 @@
 
 This explicitly invoked instrument asks what digest-level observations change when one frozen current World-State projection and one frozen developmental history projection are presented to two distinct, already-governed local cognitive endpoints. It is not a production hot-swap and performs no model activation, serving transition, adoption, download, history write, or canonical explicit-user-retention write.
 
+Persisted provenance, protocol, context, run, and condition artifacts use strict
+JSON decoding. Duplicate object keys, nonstandard `NaN`/`Infinity` constants,
+and numeric values that overflow to infinity are rejected on both publication
+and reconstruction. Objective model answers use the same numeric restrictions
+before scoring.
+
 ## Frozen causal context and operational identity
 
 Context v1 binds the exact snapshot and current-projection IDs/digests, fact IDs, projected fact/source/conflict content digest, developmental record IDs/digests and record-set digest, instruction/template digest, inference budget, temperature-zero generation posture, schema, and optional repository generation identity. Context v2 keeps those frozen content fields and changes how its compact binding manifest is content-addressed. Context v3 adds digest-only bindings from each selected current fact ID to the canonical digest of its exact projected row. The semantic prompt is constructed from that object once: matching A/B conditions are byte-equivalent except that withheld conditions contain no history projection. Neither model labels nor lineage evidence enter the prompt.
@@ -347,9 +353,15 @@ and are not inferred from the payload. Its mode-0600 report stores only
 identifiers and digests. `source_authority_verified` remains false. With
 `--history-root`, the utility loads each selected row from the durable history
 store, verifies the record digest, and checks the deterministic storage-receipt
-binding. This establishes the stored record/receipt pair only: it does not
-verify admission-ledger lineage or authenticate the current projection source.
-The report exposes those limits separately.
+binding. With `--admission-ledger`, it also runs the history store's read-only
+integrity inspection against the supplied runtime admission ledger, verifying
+the complete store's record, receipt, candidate, and historical admission
+lineage before reconstructing the selected rows. This still does not
+authenticate the current projection source or establish current authority;
+the reconstruction report binds the semantic admission-ledger digest and the
+complete-store record count. If the ledger digest changes during inspection,
+the reconstruction fails. Without that option, the utility verifies the
+selected record/receipt pairs only.
 
 The context JSON inputs must be canonical compact UTF-8 JSON with sorted keys,
 no insignificant whitespace, and no trailing newline. The context root
@@ -362,7 +374,8 @@ history-source options are mutually exclusive. The instruction file contains
 the exact original template text. The verifier never copies raw source payloads
 into the report.
 
-This utility has been added but has not yet been exercised against a persisted
-context with independently reloaded source rows. It performs no inference and
-does not establish learning or model continuity.
+The utility, including the optional full-store admission-lineage path, has not
+yet been exercised against a persisted context with independently reloaded
+source rows. It performs no inference and does not establish learning or model
+continuity.
 

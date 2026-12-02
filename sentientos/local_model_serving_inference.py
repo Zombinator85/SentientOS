@@ -66,6 +66,7 @@ from .local_model_production_serving import (
 from .host_resource_runtime import (
     HOST_RESOURCE_EVIDENCE_MAX_AGE_SECONDS,
     HostResourceRuntimeCoordinator,
+    gpu_telemetry_complete,
     summarize_gpu_telemetry_source,
     validate_evaluation as validate_host_resource_evaluation,
 )
@@ -319,9 +320,8 @@ class ProductionServingInferenceController:
             "gpu_telemetry_available": (
                 evaluation.snapshot.gpu_utilization_percent is not None
                 or evaluation.snapshot.vram_utilization_percent is not None),
-            "gpu_telemetry_complete": (
-                evaluation.snapshot.gpu_utilization_percent is not None
-                and evaluation.snapshot.vram_utilization_percent is not None),
+            "gpu_telemetry_complete": gpu_telemetry_complete(
+                evaluation.epoch.results),
             "no_effect_authority": True,
         }
 
@@ -344,7 +344,10 @@ class ProductionServingInferenceController:
         return {
             "status": "current",
             "evaluation_id": evaluation.evaluation_id,
+            "semantic_digest": evaluation.semantic_digest,
+            "epoch_id": evaluation.epoch.epoch_id,
             "observation_correlation_id": evaluation.epoch.correlation_id,
+            "snapshot_id": evaluation.snapshot.snapshot_id,
             "report_id": evaluation.pressure_report.report_id,
             "report_digest": evaluation.policy_decision.report_digest,
             "policy_decision_id": evaluation.policy_decision.decision_id,
@@ -370,9 +373,8 @@ class ProductionServingInferenceController:
             "gpu_telemetry_available": (
                 evaluation.snapshot.gpu_utilization_percent is not None
                 or evaluation.snapshot.vram_utilization_percent is not None),
-            "gpu_telemetry_complete": (
-                evaluation.snapshot.gpu_utilization_percent is not None
-                and evaluation.snapshot.vram_utilization_percent is not None),
+            "gpu_telemetry_complete": gpu_telemetry_complete(
+                evaluation.epoch.results),
             "no_effect_authority": True,
         }
 
@@ -388,8 +390,12 @@ class ProductionServingInferenceController:
                 or not evaluation.no_effect_authority):
             return False
         expected = {
+            "status": "current",
             "evaluation_id": evaluation.evaluation_id,
+            "semantic_digest": evaluation.semantic_digest,
+            "epoch_id": evaluation.epoch.epoch_id,
             "observation_correlation_id": evaluation.epoch.correlation_id,
+            "snapshot_id": evaluation.snapshot.snapshot_id,
             "report_id": evaluation.pressure_report.report_id,
             "report_digest": evaluation.policy_decision.report_digest,
             "policy_decision_id": evaluation.policy_decision.decision_id,
@@ -400,6 +406,23 @@ class ProductionServingInferenceController:
                 evaluation.policy_decision.to_dict(), sort_keys=True)),
             "policy_proposal_only": evaluation.policy_decision.proposal_only,
             "observed_at": evaluation.epoch.observed_at,
+            "pressure_labels": list(evaluation.pressure_report.pressure_labels),
+            "cpu_utilization_percent": evaluation.snapshot.cpu_utilization_percent,
+            "ram_utilization_percent": evaluation.snapshot.ram_utilization_percent,
+            "gpu_utilization_percent": evaluation.snapshot.gpu_utilization_percent,
+            "vram_utilization_percent": evaluation.snapshot.vram_utilization_percent,
+            "thermal_zone_temperatures_c": _bounded_thermal_zone_temperatures(
+                evaluation.snapshot),
+            "gpu_telemetry_sources": [
+                summarize_gpu_telemetry_source(result)
+                for result in evaluation.epoch.results
+                if result.collector_id == "nvidia_gpu"],
+            "gpu_telemetry_available": (
+                evaluation.snapshot.gpu_utilization_percent is not None
+                or evaluation.snapshot.vram_utilization_percent is not None),
+            "gpu_telemetry_complete": gpu_telemetry_complete(
+                evaluation.epoch.results),
+            "no_effect_authority": True,
         }
         return all(observation.get(key) == value for key, value in expected.items())
 

@@ -83,7 +83,7 @@ match within each attempt. Total cost is the sum of the terminal reconciled
 unknown measurements, identity drift, task drift, score mismatch, and ambiguous
 joins make that strategy/trial incomparable; missing cost is never inferred.
 Score rows must cover the protocol's exact ordered probe inputs, and their
-answer and aggregate counts must agree. New v5 campaign outcomes also carry the
+answer and aggregate counts must agree. Current v6 campaign outcomes also carry the
 private frozen objective task plan and a deterministic scorer receipt. The
 scorer reconstructs the task from its nonce-bound plan, checks that its public
 descriptor matches the preregistered task, binds the exact retained invocation
@@ -152,9 +152,13 @@ invariants from bundled evidence. Publication is write-once at the API
 boundary, but the bundle and ledger digests are unkeyed: an actor able to
 rewrite the files can recompute them. They are not signatures or adversarial
 custody proofs.
-New campaign persistence and direct evaluator calls require the v5 scorer gate
-by default; only the restart loader's explicit v4 compatibility path preserves
-the historical unattested scoring posture.
+New campaign persistence and direct evaluator calls use the v6 bundle and v5
+report schemas. In addition to the v5 scorer gate, resource-attempt rows retain
+the validated backend CPU, wall-time, and peak-RSS observation when one was
+recorded; otherwise the field is explicitly `null`. These observations are
+historical measurements and do not affect the call-unit recommendation. Restart
+loading preserves v5 bundles with v4 reports and v4 bundles with v3 reports,
+including the historical unattested scoring posture of v4 bundles.
 The separate preregistration record must already exist and must exactly match
 the campaign protocol. Each invocation receipt's timezone-aware event time is
 required to be no earlier than that record's timestamp. Since both values are
@@ -163,14 +167,15 @@ process, not an independently trusted timestamp or proof against a post-hoc
 operator rewrite.
 The evaluator requires every preregistered trial/strategy outcome in schedule
 order and aggregates only after every trial passes validation. It does not
-estimate statistical significance or confidence intervals. New v5 campaign
+estimate statistical significance or confidence intervals. Current v6 campaign
 bundles independently reconstruct each score from the frozen private objective
 plan and exact final invocation output; `build_resource_strategy_trial_outcome`
 checks the scheduled call receipts against the preregistration time and
 constructs this score-and-receipt pair from completed evidence, and restart
 loading recomputes the attestation before accepting the report. No inference
-runner currently calls this helper. Legacy v4 bundles retain their original report
-reconstruction semantics, but their self-digested scores are not eligible for
+runner currently calls this helper. Legacy v5 bundles retain v4 report
+reconstruction, and legacy v4 bundles retain v3 report reconstruction; their
+original score postures are preserved and only score-attested versions can enter
 resident cognition projections. The comparison APIs do not invoke models or
 write developmental-history facts. The resident cognition owner can expose a
 configured, exact-model campaign only when its score posture is
@@ -214,8 +219,11 @@ and the owner does not pass it to the objective prompt. Different-digest evidenc
 current-task performance. The task-family label is operator-declared, protocol-bound metadata,
 not proof that two task suites are equivalent. Invalid or unprojectable campaigns do not provide strategy
 guidance. It carries the frozen strategy descriptor (verified against its
-protocol digest) along with aggregate scored outcome and reconciled call cost,
-so later cognition can inspect what the compared procedure actually specified.
+protocol digest) along with aggregate scored outcome, reconciled call cost, and
+a bounded summary of recorded llama_cpp worker CPU time, wall time, and sampled
+process lifetime peak RSS, so later cognition can inspect the procedure and
+measured resource observations. The RSS value is a worker-process high-water
+mark, not memory attributable to an individual invocation.
 The descriptor is presented as historical data, not executable instruction or
 authority. It retains `selection_reason` and the evaluator's
 `correctness_equivalent_receipt_chain_cost_variation_observed` flag, so a quality

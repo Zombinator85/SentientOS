@@ -15,7 +15,7 @@ from .persistent_epistemic_state import (
     DEPENDENCIES, EVIDENCE_RELATIONS, FALSE_AUTHORITY, STANCES, UPDATE_REASONS,
     EpistemicStateError, EpistemicUpdateCandidate, EvidenceBinding,
     PersistentEpistemicStateOwner, canonical_bytes, digest,
-    make_epistemic_update_candidate, make_evidence_binding,
+    make_epistemic_update_candidate, make_evidence_binding, _has_false_authority,
 )
 from .runtime_admission import AdmissionError, AdmissionEvidence, RuntimeAdmissionVerifier
 from .windows_handle_custody import (
@@ -73,7 +73,7 @@ class EpistemicEvidenceSourceProof:
 def make_epistemic_evidence_source_proof(**kwargs: Any) -> EpistemicEvidenceSourceProof:
     kwargs.setdefault("authority", dict(FALSE_AUTHORITY))
     raw = EpistemicEvidenceSourceProof("", "", **kwargs)
-    if (dict(raw.authority) != FALSE_AUTHORITY or not all((raw.source_artifact_id,
+    if (not _has_false_authority(raw.authority) or not all((raw.source_artifact_id,
             raw.source_digest, raw.source_schema, raw.source_class, raw.recorded_at,
             raw.adapter_id, raw.provenance_id))):
         raise EpistemicMutationError("source_proof_shape_invalid")
@@ -449,7 +449,7 @@ class ResidentEpistemicStateMutationController:
                     proposition = self.owner.proposition(binding.proposition_id)
                 except (KeyError, TypeError, ValueError, EpistemicStateError) as exc:
                     raise EpistemicMutationError("mutation_intent_binding_invalid") from exc
-                if binding != expected_binding or dict(binding.authority) != FALSE_AUTHORITY:
+                if binding != expected_binding or not _has_false_authority(binding.authority):
                     raise EpistemicMutationError("mutation_intent_binding_digest_mismatch")
                 if current:
                     try:
@@ -465,7 +465,7 @@ class ResidentEpistemicStateMutationController:
                         binding.source_schema, binding.source_class, binding.observation_time)
                     proof_fields = (source_proof.source_artifact_id, source_proof.source_digest,
                         source_proof.source_schema, source_proof.source_class, source_proof.recorded_at)
-                    if (source_proof != expected_proof or dict(source_proof.authority) != FALSE_AUTHORITY
+                    if (source_proof != expected_proof or not _has_false_authority(source_proof.authority)
                             or binding_fields != proof_fields
                             or admission.provenance != source_proof.provenance_id):
                         raise EpistemicMutationError("mutation_intent_source_proof_binding_mismatch")
@@ -720,7 +720,7 @@ class ResidentEpistemicStateMutationController:
                                             if k not in {"proof_id","proof_digest","schema_version"}})
         if expected != binding: raise EpistemicMutationError("evidence_binding_identity_mismatch")
         if expected_proof != source_proof: raise EpistemicMutationError("source_proof_identity_mismatch")
-        if dict(binding.authority) != FALSE_AUTHORITY: raise EpistemicMutationError("evidence_authority_widened")
+        if not _has_false_authority(binding.authority): raise EpistemicMutationError("evidence_authority_widened")
         source_fields = (binding.source_artifact_id, binding.source_digest, binding.source_schema,
                          binding.source_class, binding.observation_time)
         proof_fields = (source_proof.source_artifact_id, source_proof.source_digest,
@@ -738,7 +738,7 @@ class ResidentEpistemicStateMutationController:
             admission=admission, operation_id=operation_id, correlation_id=correlation_id)
         self.owner.bind_evidence(binding); self.owner.verify()
         matches = [item for item in self.owner.bindings(binding.proposition_id) if item.binding_id == binding.binding_id]
-        if matches != [binding] or dict(matches[0].authority) != FALSE_AUTHORITY:
+        if matches != [binding] or not _has_false_authority(matches[0].authority):
             raise EpistemicMutationError("evidence_post_write_verification_failed")
         raw = EvidenceBindingMutationReceipt("", "", "evidence_binding_append", binding.binding_id,
             binding.binding_digest, binding.proposition_id, binding.source_artifact_id, binding.source_digest,
@@ -846,7 +846,8 @@ class ResidentEpistemicStateMutationController:
                 or event.successor_state_digest != state.state_digest
                 or state.evidence_set_digest != digest(sorted(active_ids))
                 or state.generation != (prior.generation + 1 if prior else 0)
-                or dict(state.authority) != FALSE_AUTHORITY or dict(event.authority) != FALSE_AUTHORITY):
+                or not _has_false_authority(state.authority)
+                or not _has_false_authority(event.authority)):
             raise EpistemicMutationError("state_post_write_verification_failed")
         raw = EpistemicStateMutationReceipt("", "", "epistemic_state_update", candidate.candidate_id,
             candidate.proposition_id, candidate.predecessor_state_digest, state.state_id, state.state_digest,

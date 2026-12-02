@@ -66,6 +66,27 @@ The exact protocol-plan bytes in `docs/development/evidence/synthetic_conflict_p
 
 This closes the protocol-plan timing gate only. The plan explicitly leaves `launch_authorized` false because the finalized inference runner and model identity are not yet bound. A second execution-plan timestamp must bind those exact identities after runner finalization and before the first inference, and the operator must confirm GPU availability. No inference, model load, or GPU work was performed for this attestation. The timestamp makes no claim about learning, performance, causality, transfer, current truth, authority, or model-independent continuity.
 
+## Runner implementation and current execution gate (2026-11-30)
+
+The earlier entries above describe the implementation state at their recorded
+time. The current checkout now includes
+[`run_synthetic_conflict_history_intervention.py`](../../tools/run_synthetic_conflict_history_intervention.py),
+the independent CPU scorer,
+[`synthetic_conflict_execution_plan.py`](../../tools/synthetic_conflict_execution_plan.py),
+and integration in the rootless resident runner. The runner creates the two
+synthetic contradiction records through governed writeback, previews the
+present/withheld/restored conditions, performs six bounded inferences, and
+emits a sanitized result for independent scoring. It disables raw output and
+rejected-feedback persistence for this intervention.
+
+Implementation does not satisfy the execution gate. The checkout contains the
+protocol preregistration, but no recorded execution-plan timestamp, authorized
+execution plan, completed six-call result, or score artifact for this conflict
+campaign. The run remains gated on a separately timestamped plan binding the
+final source and exact model identity, plus operator GPU availability. This
+entry records source status only; it reports no inference, model load, or
+learning result.
+
 ## Synthetic output-retention boundary
 
 The controlled intervention now exposes `persist_output_text_in_invocation_receipt`, with the existing default preserved for callers that depend on stored response text. A synthetic runner can pass `false` to keep generated text transient for the resident owner's validation while persisting only the governed output digest in the invocation receipt. It should pair this with `persist_rejected_withheld_owner_feedback=false` so a rejected withheld answer neither creates owner-feedback history nor retains raw output text. Prompt receipts already carry prompt digests and mark raw prompt storage false. The sanitized result and independent scorer remain limited to bounded response classes, IDs, and digests; they do not independently verify receipt cryptography or prove learning.

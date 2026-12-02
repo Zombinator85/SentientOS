@@ -10,12 +10,14 @@ scheduler, daemon, background mode, or authority grant. A later trial requires a
 operator invocation and a newly reconstructed runner.
 
 The receipt schema is
-`sentientos.developmental_model_replacement_production_trial_receipt:v1`. It binds
+`sentientos.developmental_model_replacement_production_trial_receipt:v2`. It binds
 campaign, base protocol, causal context, next trial, commissioned identities and
 receipts, both serving lifetimes and `MODEL_SERVING` admission references, all five
 inference receipt identities (each produced through normal independent
 `LOCAL_MODEL_INFERENCE` admission), the resulting run and updated campaign state,
-both closure receipts, invocation correlation, and evidence posture. It stores no raw
+both full closure receipts (including the successful unload claims), invocation correlation,
+and evidence posture. Receipt verification checks each closure digest and its links to
+the corresponding serving lifetime and serving receipt. It stores no raw
 prompt or model output.
 
 `production_experimental_trial` is permitted only with non-synthetic hardened

@@ -82,20 +82,49 @@ read-only to downstream modules unless explicitly opened for bounded updates.
 
 - **Attention Arbitrator** (`sentientos/consciousness/attention_arbitrator.py`):
   Prepares focus changes and resolves incoming internal priorities. Acts as a
-  deterministic priority resolver for Pulse events.
+  deterministic priority resolver for Pulse events. Each arbitration consumes
+  its submitted event batch once, including when every event is rejected, so a
+  malformed pulse is not retried on every later cycle. If no valid event wins,
+  the prior focus is carried forward; `last_decision.reason` distinguishes that
+  carry-forward from a newly selected event. Missing timestamps remain unknown
+  for tie-breaking rather than being replaced with the current clock, and
+  non-finite or nonnumeric timestamps are rejected.
 - **Sentience Kernel** (`sentientos/consciousness/sentience_kernel.py`):
   Implements bounded goal-selection logic using validated inputs from the Pulse
-  Bus and self-model. No unbounded exploration is permitted.
+  Bus and self-model. If the emitter returns a record, the kernel requires a
+  matching `internal_goal` with the same goal and attention hint. A callback
+  that returns no receipt retains the callback-completed success contract;
+  exceptions and unrelated returned records do not advance novelty. No
+  unbounded exploration is permitted. Novelty is descriptive by default and
+  does not trigger goals, change priority, or advance after goal emission. An
+  explicit `novelty_drive_enabled=True` constructor setting preserves the
+  novelty-driven behavior only as a separable experiment; the default kernel
+  and integration path leave it disabled. An active focus only qualifies for
+  `available_capacity` goal generation when `goal_context.system_load` contains
+  an explicit valid low-load observation; absent or malformed load is not
+  evidence of spare capacity. A validated overload can trigger one reflection
+  for each distinct pressure snapshot, including during active focus; the
+  recent-failure guard remains authoritative, and an unchanged snapshot is
+  deduplicated using its deterministic hash.
 - **Inner Narrator** (`sentientos/consciousness/inner_narrator.py`): Summarizes
   reflection state and records introspection outputs for downstream
-  persistence.
-- **Simulation Engine** (`sentientos/consciousness/simulation_engine.py`): Evaluates scenarios with
-  constrained inputs, producing candidate outcomes without external side
-  effects.
+  persistence. The log writer revalidates text itself, so calling the persistence
+  API directly cannot bypass reflection constraints.
+- **Simulation Engine** (`sentientos/consciousness/simulation_engine.py`): Produces
+  deterministic, template-based rehearsal messages for a supplied hypothesis.
+  It does not evaluate outcomes or run independent agents; confidence remains
+  unknown until a calibrated evidence source exists. Its in-memory history is
+  bounded to the most recent 32 rehearsals and is not a durable learning record.
 
 ## Cycle Outline
 
 Each cycle proceeds as a deterministic state transformation:
+
+Default module construction is opt-in: `run_arbitrator`, `run_kernel`,
+`run_narrator`, and `run_simulation` activate their default module only when
+the corresponding context value is the literal boolean `true`. Supplying a
+module instance explicitly passes it to that hook without consulting the
+default-construction flag.
 
 1. **Read state** from `/glow/self.json` and the Pulse Bus.
 2. **Validate inputs** against Pulse Bus 2.0 schema and self-model schema.

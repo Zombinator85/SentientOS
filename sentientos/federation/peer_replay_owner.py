@@ -6,7 +6,7 @@ no network, enrollment, Health, admission, planning, or execution interface.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -36,6 +36,7 @@ from .peer_authentication import (
     FederationPeerEventVerificationError,
     FederationPeerSignatureVerifier,
     VerifiedFederationPeerEvent,
+    _is_verified_peer_event,
     verify_federation_peer_event,
 )
 from .peer_trust_catalog import ReadOnlyFederationPeerTrustCatalog
@@ -64,12 +65,40 @@ class FederationPeerReplayOwnerError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class FederationPeerReplayAcceptance:
-    """One persisted signed peer envelope and the verification result it binds."""
+    """One persisted signed envelope; ordinary construction is owner-only."""
 
     sequence: int
     record_digest: str
     created: bool
     verified_event: VerifiedFederationPeerEvent
+    _owner_marker: object = field(init=False, repr=False, compare=False)
+
+    def __init__(self, *_args: object, **_kwargs: object) -> None:
+        raise TypeError("peer replay acceptances must come from the replay owner")
+
+
+_REPLAY_OWNER_MARKER = object()
+
+
+def _is_replay_owner_acceptance(value: object) -> bool:
+    return (isinstance(value, FederationPeerReplayAcceptance)
+            and getattr(value, "_owner_marker", None) is _REPLAY_OWNER_MARKER
+            and _is_verified_peer_event(getattr(value, "verified_event", None)))
+
+
+def _make_replay_acceptance(*, sequence: int, record_digest: str,
+                            created: bool,
+                            verified_event: VerifiedFederationPeerEvent
+                            ) -> FederationPeerReplayAcceptance:
+    if not _is_verified_peer_event(verified_event):
+        raise FederationPeerReplayOwnerError("replay_owner_verified_event_required")
+    acceptance = object.__new__(FederationPeerReplayAcceptance)
+    object.__setattr__(acceptance, "sequence", sequence)
+    object.__setattr__(acceptance, "record_digest", record_digest)
+    object.__setattr__(acceptance, "created", created)
+    object.__setattr__(acceptance, "verified_event", verified_event)
+    object.__setattr__(acceptance, "_owner_marker", _REPLAY_OWNER_MARKER)
+    return acceptance
 
 
 def _canonical(value: object) -> bytes:
@@ -368,7 +397,7 @@ class FederationPeerReplayOwner:
                         "replay_history_event_binding_mismatch"
                     )
                 verified_history.append(
-                    FederationPeerReplayAcceptance(
+                    _make_replay_acceptance(
                         sequence=sequence,
                         record_digest=str(record["record_digest"]),
                         created=False,
@@ -444,7 +473,7 @@ class FederationPeerReplayOwner:
             if (len(persisted) != verified.sequence
                     or persisted[-1].get("record_digest") != digest):
                 raise FederationPeerReplayOwnerError("replay_owner_persistence_unverified")
-            return FederationPeerReplayAcceptance(
+            return _make_replay_acceptance(
                 sequence=verified.sequence, record_digest=digest,
                 created=created, verified_event=verified,
             )

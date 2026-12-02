@@ -1,0 +1,15 @@
+# Construction snapshot provenance — 2026-12-02
+
+This branch is a sanitized source snapshot of SentientOS cognition and adjacent development work.
+
+- Snapshot source repository: `Zombinator85/SentientOS`.
+- Source branch at capture: `codex/synthetic-conflict-execution-plan-v1-20261129`.
+- Source HEAD at capture: `9ea6bce32dff1186cb462e408fba1e3f77fd5f9b`.
+- Construction branch base: `origin/codex/synthetic-conflict-execution-plan-v1-20261129` at `641ea780ee3828cfcc004efd45d50ac303a80ddf`.
+- Capture includes the source worktree state, including its uncommitted tracked changes, plus selected runner/scorer code, the experiment plan, and a sanitized partial-series summary.
+- The source worktree was 342 commits ahead of the branch base. Its raw experiment history is intentionally not copied into this branch because it includes task-bound probe/input records and other private artifacts. This snapshot preserves source code and reviewable evidence without publishing those raw records.
+- The published partial-series summary records 11 valid pairs (132 probe slots per arm), two pre-inference overlap exclusions, one unscorable post-inference attempt, and an unfinished 18-pair target. It is descriptive only; it makes no learning or general-improvement claim.
+- GPU testing is paused at the operator's request. Seed 768250634 has only an unbound CPU preflight; there was no model invocation.
+- The partial summary's own digest is `sha256:4f4bcbe533c2ec733d507d5cb3e62be6aa5baca4ac6f8d1eb82a24a28e60b4cb`.
+
+The isolated experiment worktree, allowlists, raw preflights, prompt/probe arrays, model outputs, and receipt-bound private run inputs are not part of this snapshot. This provenance note does not claim that the planned cohort is complete or that tests were run for this snapshot.

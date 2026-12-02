@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import hashlib
 import hmac
+import math
 import os
 import random
 import re
@@ -23,7 +24,16 @@ from .local_model_authority import digest_payload
 from .persistent_epistemic_state import validate_cognitive_projection
 from .developmental_model_replacement_conditions import (
     CONDITION_ORDER, COUNTERBALANCED_CONDITION_ORDERS)
-from .windows_handle_custody import WindowsHandleCustodyError, read_regular_files
+from .windows_handle_custody import (
+    WindowsHandleCustodyError,
+    ensure_private_child_directory,
+    observe_private_directory_identity,
+    read_regular_files,
+)
+from .windows_peer_replay_custody import (
+    WindowsReplayCustodyError,
+    publish_immutable_replay_bytes,
+)
 
 PURPOSE = "resident_developmental_model_replacement_experiment"
 CONTEXT_SCHEMA = "sentientos.developmental_model_replacement_context:v1"
@@ -50,6 +60,9 @@ FAMILY_TASK_SCHEMA_V3 = "sentientos.affine_prediction_task_family_suite:v3"
 FAMILY_TASK_SCHEMA_V4 = "sentientos.affine_prediction_task_family_suite:v4"
 FAMILY_TASK_SCHEMA_V5 = "sentientos.affine_prediction_task_family_suite:v5"
 FAMILY_TASK_SCHEMA_V6 = "sentientos.affine_prediction_task_family_suite:v6"
+TASK_RESPONSE_CONTRACT_V1 = "sentientos.integer_prediction_response:v1"
+TASK_RESPONSE_CONTRACT_EVIDENCE_V2 = (
+    "sentientos.integer_prediction_response_with_inferred_relation:v2")
 OBJECTIVE_TASK_CONTRACT_BY_SCHEMA = MappingProxyType({
     "sentientos.affine_prediction_task:v1": (
         "affine_integer_prediction", "single_integer"),
@@ -60,6 +73,20 @@ OBJECTIVE_TASK_CONTRACT_BY_SCHEMA = MappingProxyType({
     FAMILY_TASK_SCHEMA_V5: ("affine_integer_prediction", "integer_suite"),
     FAMILY_TASK_SCHEMA_V6: ("affine_integer_prediction", "integer_suite"),
 })
+
+
+def _response_contract_version_from_descriptor(
+        descriptor: Mapping[str, Any] | None) -> int:
+    """Reconstruct the response schema from its plan-bound public descriptor."""
+    if not isinstance(descriptor, Mapping):
+        return 1
+    schema = descriptor.get("response_schema_version")
+    if schema is None:
+        return 1
+    if schema == TASK_RESPONSE_CONTRACT_EVIDENCE_V2:
+        return 2
+    raise DevelopmentalModelReplacementError(
+        "objective_task_response_contract_invalid")
 ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY = (
     "rootless_integer_affine_transfer_low_range_v6")
 ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY = (
@@ -344,6 +371,36 @@ class DevelopmentalModelReplacementError(ValueError):
     def __init__(self, code: str, *, evidence: Mapping[str, Any] | None = None) -> None:
         self.evidence = dict(evidence) if evidence is not None else None
         super().__init__(code)
+
+
+def _finite_model_replacement_json_float(value: str) -> float:
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise json.JSONDecodeError("nonfinite_number", value, 0)
+    return parsed
+
+
+def _reject_model_replacement_json_constant(value: str) -> None:
+    raise json.JSONDecodeError("nonfinite_number", value, 0)
+
+
+def _unique_model_replacement_json_object(
+        pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise json.JSONDecodeError("duplicate_key", "", 0)
+        result[key] = value
+    return result
+
+
+def _strict_model_replacement_json_loads(value: str, *,
+        object_pairs_hook: Any = None) -> Any:
+    """Decode persisted experiment data and model answers strictly."""
+    return json.loads(value,
+        object_pairs_hook=(object_pairs_hook or _unique_model_replacement_json_object),
+        parse_float=_finite_model_replacement_json_float,
+        parse_constant=_reject_model_replacement_json_constant)
 
 
 def _digest(value: Any) -> str:
@@ -830,6 +887,26 @@ class ModelReplacementArtifactStore:
                 or any(function not in os.supports_dir_fd for function in required)):
             raise DevelopmentalModelReplacementError("artifact_store_unsupported_platform")
 
+    def _ensure_windows_kind_directory(self, kind: str) -> tuple[Path, tuple[int, bytes]]:
+        if kind not in {"provenance", "protocols", "contexts", "runs",
+                "condition-starts", "condition-results"}:
+            raise DevelopmentalModelReplacementError("artifact_store_path_invalid")
+        try:
+            if self.state_root.exists():
+                observe_private_directory_identity(self.state_root)
+                state_root = self.state_root
+            else:
+                state_root = ensure_private_child_directory(
+                    self.state_root.parent, self.state_root.name)
+            experiments = ensure_private_child_directory(
+                state_root, "developmental_experiments")
+            root = ensure_private_child_directory(experiments, "model_replacement")
+            directory = ensure_private_child_directory(root, kind)
+            return directory, observe_private_directory_identity(directory)
+        except WindowsHandleCustodyError as exc:
+            raise DevelopmentalModelReplacementError(
+                "artifact_store_windows_custody_invalid") from exc
+
     def _open_kind_directory(self, kind: str, *, create: bool) -> int:
         if kind not in {"provenance", "protocols", "contexts", "runs", "condition-starts", "condition-results"}:
             raise DevelopmentalModelReplacementError("artifact_store_path_invalid")
@@ -879,7 +956,8 @@ class ModelReplacementArtifactStore:
     def _write(self, path: Path, payload: Mapping[str, Any]) -> bool:
         if self.read_only:
             raise DevelopmentalModelReplacementError("artifact_store_read_only")
-        normalized = json.loads(json.dumps(dict(payload), sort_keys=True))
+        normalized = json.loads(json.dumps(dict(payload), sort_keys=True,
+            allow_nan=False))
         limits = {"provenance": MAX_PROVENANCE_ARTIFACT_BYTES,
             "protocols": MAX_PROTOCOL_ARTIFACT_BYTES, "contexts": MAX_CONTEXT_ARTIFACT_BYTES,
             "runs": MAX_RUN_ARTIFACT_BYTES,
@@ -888,9 +966,30 @@ class ModelReplacementArtifactStore:
         kind, filename = self._artifact_location(path)
         maximum = limits[kind]
         encoded = json.dumps(normalized, sort_keys=True, separators=(",", ":"),
-            ensure_ascii=True).encode("utf-8")
+            ensure_ascii=True, allow_nan=False).encode("utf-8")
         if len(encoded) > maximum:
             raise DevelopmentalModelReplacementError("artifact_size_limit_exceeded")
+        if os.name == "nt":
+            _directory, root_identity = self._ensure_windows_kind_directory(kind)
+            publication_policy = {
+                "provenance": "model_replacement_provenance",
+                "protocols": "model_replacement_protocol",
+                "contexts": "model_replacement_context",
+                "runs": "model_replacement_run",
+                "condition-starts": "model_replacement_condition_start",
+                "condition-results": "model_replacement_condition_result",
+            }[kind]
+            try:
+                return publish_immutable_replay_bytes(path, encoded,
+                    max_bytes=maximum, max_entries=4096,
+                    expected_root_identity=root_identity,
+                    filename_policy=publication_policy)
+            except WindowsReplayCustodyError as exc:
+                if exc.code == "replay_owner_record_conflict":
+                    raise DevelopmentalModelReplacementError(
+                        "artifact_identity_collision") from exc
+                raise DevelopmentalModelReplacementError(
+                    "artifact_publication_failed") from exc
         directory_fd = self._open_kind_directory(kind, create=True)
         temporary_name: str | None = None
         try:
@@ -942,18 +1041,21 @@ class ModelReplacementArtifactStore:
     def _read_artifact_json(self, path: Path, *, maximum_bytes: int,
                             missing_code: str, invalid_code: str) -> dict[str, Any]:
         kind, filename = self._artifact_location(path)
-        if os.name == "nt" and self.read_only:
+        if os.name == "nt":
+            if not path.parent.exists():
+                raise DevelopmentalModelReplacementError(missing_code)
             try:
                 entries = read_regular_files(path.parent, max_entries=1,
                     max_file_bytes=maximum_bytes, max_total_bytes=maximum_bytes,
                     selected_names=(filename,))
             except WindowsHandleCustodyError as exc:
-                raise DevelopmentalModelReplacementError(invalid_code) from exc
+                code = missing_code if exc.code == "explicit_file_missing" else invalid_code
+                raise DevelopmentalModelReplacementError(code) from exc
             if len(entries) != 1 or entries[0][0] != filename:
                 raise DevelopmentalModelReplacementError(missing_code)
             try:
                 raw = entries[0][1]
-                value = json.loads(raw.decode("utf-8"))
+                value = _strict_model_replacement_json_loads(raw.decode("utf-8"))
             except (UnicodeError, json.JSONDecodeError) as exc:
                 raise DevelopmentalModelReplacementError(invalid_code) from exc
             canonical = json.dumps(value, sort_keys=True, separators=(",", ":"),
@@ -980,7 +1082,7 @@ class ModelReplacementArtifactStore:
                 remaining -= len(chunk)
             raw = b"".join(chunks)
             after = os.fstat(descriptor)
-            value = json.loads(raw.decode("utf-8"))
+            value = _strict_model_replacement_json_loads(raw.decode("utf-8"))
             canonical = json.dumps(value, sort_keys=True, separators=(",", ":"),
                 ensure_ascii=True).encode("utf-8") if isinstance(value, dict) else b""
             if (not isinstance(value, dict) or canonical != raw
@@ -1463,6 +1565,8 @@ class ModelReplacementArtifactStore:
             invalid_code="objective_plan_invalid")
         try:
             specification = value["task"]
+            response_contract_version = _response_contract_version_from_descriptor(
+                value.get("task_descriptor"))
             nonce = value.get("task_commitment_nonce")
             if value.get("schema_version") == "sentientos.objective_task_plan:v2":
                 if not isinstance(nonce, str):
@@ -1486,6 +1590,7 @@ class ModelReplacementArtifactStore:
                             "schema_version") == FAMILY_TASK_SCHEMA_V4 else
                         6 if specification.get("schema_version") ==
                             FAMILY_TASK_SCHEMA_V6 else 5),
+                    response_contract_version=response_contract_version,
                     history_task_family_ids=tuple(specification.get(
                         "history_task_family_ids", ())))
             else:
@@ -1511,6 +1616,8 @@ class ModelReplacementArtifactStore:
         protocol = self.load_verified_protocol(str(protocol_id or ""), str(protocol_digest or ""))
         try:
             specification = plan["task"]
+            response_contract_version = _response_contract_version_from_descriptor(
+                plan.get("task_descriptor"))
             nonce = plan.get("task_commitment_nonce")
             if plan.get("schema_version") != "sentientos.objective_task_plan:v2" or not isinstance(nonce, str):
                 raise ValueError("objective_task_commitment_nonce_missing")
@@ -1527,6 +1634,7 @@ class ModelReplacementArtifactStore:
                         "schema_version") == FAMILY_TASK_SCHEMA_V4 else
                         6 if specification.get("schema_version") ==
                             FAMILY_TASK_SCHEMA_V6 else 5),
+                    response_contract_version=response_contract_version,
                     history_task_family_ids=tuple(specification.get(
                         "history_task_family_ids", ())))
             else:
@@ -2083,6 +2191,7 @@ class ObjectivePredictionTask:
     family_contract_version: int = field(default=4, repr=False)
     history_task_family_ids: tuple[str, ...] = ()
     history_prompt_identity_policy: str | None = field(default=None, repr=False)
+    response_contract_version: int = field(default=1, repr=False)
 
     def specification(self) -> dict[str, Any]:
         if any(type(value) is not int or abs(value) > 1_000_000
@@ -2129,6 +2238,13 @@ class ObjectivePredictionTask:
         if (type(self.family_contract_version) is not int
                 or self.family_contract_version not in {3, 4, 5, 6}):
             raise DevelopmentalModelReplacementError("objective_task_family_contract_invalid")
+        if (type(self.response_contract_version) is not int
+                or self.response_contract_version not in {1, 2}
+                or (self.response_contract_version == 2 and
+                    (self.task_family_id is None
+                        or self.family_contract_version not in {5, 6}))):
+            raise DevelopmentalModelReplacementError(
+                "objective_task_response_contract_invalid")
         if (type(self.history_task_family_ids) is not tuple
                 or len(self.history_task_family_ids) > 4
                 or any(not isinstance(item, str) or item not in
@@ -2185,8 +2301,17 @@ class ObjectivePredictionTask:
         # The nonce is retained only with the private task plan.  Publishing a
         # plain hash of this low-entropy oracle would let the model brute-force
         # the answer parameters from upstream metadata.
-        task_digest = _digest({"schema_version": "sentientos.objective_task_commitment:v1",
-            "task": self.specification(), "nonce": self.commitment_nonce})
+        if self.response_contract_version == 1:
+            task_digest = _digest({
+                "schema_version": "sentientos.objective_task_commitment:v1",
+                "task": self.specification(), "nonce": self.commitment_nonce})
+            response_schema = TASK_RESPONSE_CONTRACT_V1
+        else:
+            response_schema = TASK_RESPONSE_CONTRACT_EVIDENCE_V2
+            task_digest = _digest({
+                "schema_version": "sentientos.objective_task_commitment:v2",
+                "task": self.specification(), "nonce": self.commitment_nonce,
+                "response_schema_version": response_schema})
         if self.additional_probe_inputs:
             inputs = [self.probe_input, *self.additional_probe_inputs]
             question = f"Predict the outputs for inputs {inputs} from the historical examples."
@@ -2263,15 +2388,34 @@ class ObjectivePredictionTask:
                     "probability that the answer is correct as an integer from "
                     "0 to 10000 basis points. Use null confidence for an abstained "
                     "answer. Confidence is a probability estimate, not a guarantee.")
+            if self.response_contract_version == 2:
+                question += (
+                    " Also report the inferred integer affine relation as "
+                    "inferred_relation with integer multiplier and offset. "
+                    "Report null if the verified correct examples do not support "
+                    "one relation; do not use prior incorrect answers to fit it. "
+                    "Check every answer equals m*x+b and correct mismatches. "
+                    "If no relation is supported, abstain on all probes.")
             answer_format = (
                 'Exactly one JSON object: {"answers": [<integer-or-null>, ...], '
-                '"confidence_basis_points": [<integer-0-through-10000-or-null>, ...]}'
+                '"confidence_basis_points": [<integer-0-through-10000-or-null>, ...], '
+                '"inferred_relation": {"multiplier": <integer>, "offset": <integer>} or null}'
+                if self.response_contract_version == 2 and self.task_family_id is not None
+                    and self.family_contract_version in {5, 6}
+                else 'Exactly one JSON object: {"answers": [<integer-or-null>, ...], '
+                    '"confidence_basis_points": [<integer-0-through-10000-or-null>, ...]}'
                 if self.task_family_id is not None and self.family_contract_version in {5, 6}
+                else 'Exactly one JSON object: {"answers": [<integer-or-null>, ...], '
+                    '"inferred_relation": {"multiplier": <integer>, "offset": <integer>} or null}'
+                if self.response_contract_version == 2 and self.task_family_id is not None
                 else 'Exactly one JSON object: {"answers": [<integer-or-null>, ...]}'
                 if self.task_family_id is not None and self.family_contract_version == 4
                 else 'Exactly one JSON object: {"answers": [<integer>, ...]}')
-            return {"task_digest": task_digest,
-                "task_digest_posture": "salted_private_oracle_commitment:v1",
+            descriptor = {"task_digest": task_digest,
+                "task_digest_posture": (
+                    "salted_private_oracle_commitment:v2"
+                    if self.response_contract_version == 2 else
+                    "salted_private_oracle_commitment:v1"),
                 "question": question,
                 "answer_format": answer_format,
                 "probe_inputs": inputs, "probe_count": len(inputs),
@@ -2286,6 +2430,9 @@ class ObjectivePredictionTask:
                         if self.history_prompt_identity_policy is not None else {})}
                     if self.task_family_id is not None else {}),
                 **synthetic_training}
+            if self.response_contract_version == 2:
+                descriptor["response_schema_version"] = response_schema
+            return descriptor
         return {"task_digest": task_digest,
             "task_digest_posture": "salted_private_oracle_commitment:v1",
             "question": f"Predict the output for input {self.probe_input} from the historical examples.",
@@ -2293,6 +2440,9 @@ class ObjectivePredictionTask:
 
     def legacy_public_descriptor(self) -> dict[str, Any]:
         """Reproduce the pre-commitment descriptor for historical v1 artifacts."""
+        if self.response_contract_version != 1:
+            raise DevelopmentalModelReplacementError(
+                "objective_task_legacy_descriptor_not_supported_for_response_v2")
         task_digest = _digest(self.specification())
         if self.additional_probe_inputs:
             inputs = [self.probe_input, *self.additional_probe_inputs]
@@ -2339,7 +2489,8 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
         acquisition_probe_count: int = 3,
         transfer_probe_count: int = 3,
         commitment_nonces: tuple[str, str] | None = None,
-        transfer_probe_seed: int | None = None
+        transfer_probe_seed: int | None = None,
+        transfer_response_contract_version: int = 1
         ) -> tuple[ObjectivePredictionTask, ObjectivePredictionTask]:
     """Build one fixed-mapping acquisition/transfer pair for a registered family.
 
@@ -2352,6 +2503,10 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
     Matched target preflights may provide a private acquisition/transfer nonce
     pair so independently constructed plans commit to the same task. Leave it
     unset for ordinary plans, which continue to receive fresh nonces.
+    ``transfer_response_contract_version=2`` requests a declared inferred-rule
+    field in the transfer response while retaining the answer and confidence
+    fields. It improves output observability but does not prove the reported
+    rule reflects private reasoning.
     """
     if type(seed) is not int or not 0 < seed <= 2**32 - 1:
         raise DevelopmentalModelReplacementError(
@@ -2363,6 +2518,10 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
     if type(transfer_probe_count) is not int or not 1 <= transfer_probe_count <= 16:
         raise DevelopmentalModelReplacementError(
             "objective_transfer_probe_count_invalid")
+    if (type(transfer_response_contract_version) is not int
+            or transfer_response_contract_version not in {1, 2}):
+        raise DevelopmentalModelReplacementError(
+            "objective_task_response_contract_invalid")
     if (commitment_nonces is not None and (
             type(commitment_nonces) is not tuple or len(commitment_nonces) != 2
             or any(not isinstance(nonce, str) or len(nonce) != 64
@@ -2422,6 +2581,7 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
         additional_probe_inputs=transfer_inputs[1:], task_family_id=family,
         requires_task_family_history=True,
         family_contract_version=6 if registered_history_families else 4,
+        response_contract_version=transfer_response_contract_version,
         history_task_family_ids=tuple(registered_history_families),
         **({} if commitment_nonces is None else {
             "commitment_nonce": commitment_nonces[1]}))
@@ -2505,7 +2665,9 @@ def _objective_expected_answers(task: Mapping[str, Any]) -> list[int]:
 
 
 def _objective_score(plan: Mapping[str, Any], output: object, output_digest: object,
-                     *, output_truncated: bool = False) -> dict[str, Any]:
+                     *, output_truncated: bool = False,
+                     response_contract_version_override: int | None = None
+                     ) -> dict[str, Any]:
     task = plan["task"]
     is_suite = task.get("schema_version") in {"sentientos.affine_prediction_task_suite:v2",
         FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
@@ -2514,6 +2676,15 @@ def _objective_score(plan: Mapping[str, Any], output: object, output_digest: obj
         FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
     calibrated_family_suite = task.get("schema_version") in {
         FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
+    response_contract_version = (
+        response_contract_version_override
+        if response_contract_version_override is not None else
+        _response_contract_version_from_descriptor(
+            plan.get("task_descriptor")))
+    if (type(response_contract_version) is not int
+            or response_contract_version not in {1, 2}):
+        raise DevelopmentalModelReplacementError(
+            "objective_task_response_contract_invalid")
     if is_suite:
         probes = task.get("probe_inputs")
         if (not isinstance(probes, list) or not 2 <= len(probes) <= 16
@@ -2553,12 +2724,24 @@ def _objective_score(plan: Mapping[str, Any], output: object, output_digest: obj
         try:
             if status == "invalid_answer":
                 raise ValueError("answer_size_invalid")
-            parsed = json.loads(output, object_pairs_hook=unique_object)
+            parsed = _strict_model_replacement_json_loads(output,
+                object_pairs_hook=unique_object)
             expected_key = "answers" if is_suite else "answer"
             expected_output_fields = ({expected_key, "confidence_basis_points"}
                 if calibrated_family_suite else {expected_key})
+            if response_contract_version == 2:
+                expected_output_fields.add("inferred_relation")
             if not isinstance(parsed, dict) or set(parsed) != expected_output_fields:
                 raise ValueError("answer_shape_invalid")
+            if response_contract_version == 2:
+                relation = parsed["inferred_relation"]
+                if (relation is not None and (not isinstance(relation, dict)
+                        or set(relation) != {"multiplier", "offset"}
+                        or type(relation.get("multiplier")) is not int
+                        or type(relation.get("offset")) is not int
+                        or abs(relation["multiplier"]) > 1_000_000
+                        or abs(relation["offset"]) > 1_000_000)):
+                    raise ValueError("inferred_relation_shape_invalid")
             answer = parsed[expected_key]
             if is_suite:
                 if (not isinstance(answer, list) or len(answer) != len(expected)
@@ -2687,7 +2870,8 @@ def _objective_score_legacy(plan: Mapping[str, Any], output: object,
                 parsed[key] = value
             return parsed
         try:
-            parsed = json.loads(output, object_pairs_hook=unique_object)
+            parsed = _strict_model_replacement_json_loads(output,
+                object_pairs_hook=unique_object)
             semantic["answer"] = parsed.get(expected_key) if isinstance(parsed, dict) else None
         except (TypeError, ValueError):
             semantic["answer"] = None
@@ -2779,7 +2963,12 @@ def _verify_objective_score(plan: Mapping[str, Any], score: object,
             scorer = (_objective_score_v4_legacy
                 if value.get("schema_version") == "sentientos.objective_task_score:v4"
                 else _objective_score)
-            expected = scorer(plan, canonical_output, canonical_digest)
+            if _response_contract_version_from_descriptor(
+                    plan.get("task_descriptor")) == 2:
+                expected = _objective_score(plan, canonical_output,
+                    canonical_digest, response_contract_version_override=1)
+            else:
+                expected = scorer(plan, canonical_output, canonical_digest)
         except (TypeError, ValueError) as exc:
             raise DevelopmentalModelReplacementError("objective_score_answer_invalid") from exc
         expected["output_digest"] = expected_output_digest
@@ -3111,6 +3300,9 @@ class DevelopmentalModelReplacementExperiment:
                         "schema_version") == FAMILY_TASK_SCHEMA_V4 else
                         6 if specification.get("schema_version") ==
                             FAMILY_TASK_SCHEMA_V6 else 5)
+                response_contract_version = (
+                    _response_contract_version_from_descriptor(
+                        recovered_plan.get("task_descriptor")))
                 task_arguments = (specification["multiplier"],
                     specification["offset"], probes[0], tuple(probes[1:]),
                     specification.get("task_family_id"),
@@ -3119,6 +3311,7 @@ class DevelopmentalModelReplacementExperiment:
                     **({"commitment_nonce": commitment_nonce}
                         if isinstance(commitment_nonce, str) else {}),
                     family_contract_version=family_contract_version,
+                    response_contract_version=response_contract_version,
                     history_task_family_ids=tuple(specification.get(
                         "history_task_family_ids", ())))
             else:

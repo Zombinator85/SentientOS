@@ -77,10 +77,69 @@ modified history packet. This is mechanism evidence only. It does not establish
 real-model use, beneficial transfer, or improved decisions. Hermes was not run
 for this update; GPU testing remains paused while the operator is using it.
 
-The next cognition question is whether the ordinary pathway yields durable,
-scored improvement under matched history-present, history-withheld, and
-history-restored conditions. The scoring rule and task family need to be fixed
-before any model run; a changed answer alone is not a success criterion.
+### Ordinary-chat held-out rule transfer (CPU reverified 2026-11-30)
+
+The archived v10 transfer ladder tested ordinary chat with four matched
+conditions: raw history examples, a score-derived affine-rule candidate, a
+same-width sham rule, and empty history. On one synthetic held-out task, the
+derived-rule condition scored 2/3 near, 3/3 middle, and 0/3 far; each other
+condition scored 0/9. The CPU scorer was rerun from the frozen preflight,
+execution plan, result, and governed receipts, reproducing the stored outcome
+for every tier. The [reverification record](artifacts/experiments/ordinary-chat-retention-20261125/ordinary-chat-candidate-rule-cpu-reverification-20261130.json)
+binds those inputs and the scorer digest.
+
+Answerability differed too: derived-rule history answered all nine probes and
+got five correct; raw history answered six and got none correct; the sham
+answered all nine and got none correct; empty history abstained on all nine.
+The four-condition comparison shows that the extra answers alone do not
+explain the derived-rule accuracy difference in this run.
+
+A second CPU audit rescored six archived variants from their frozen plans,
+outputs, and governed receipts. Every tier matched its archived score. Across
+five earlier prompt variants, history-scope clarification, general guidance,
+and record-linked examples left the raw-history result at 0/9 correct with
+6/9 answered; a direct “infer a rule” instruction instead yielded invalid JSON
+for all three history trials. The [cross-run audit](artifacts/experiments/ordinary-chat-retention-20261125/ordinary-chat-history-variants-cpu-audit-20261130.json)
+keeps those invalid outputs separate from abstentions. All six use the same
+pinned Hermes artifact and task family; the five earlier variants share one
+probe set, while the candidate run uses a disjoint set. Only that four-arm run
+provides the matched candidate-versus-sham accuracy contrast.
+
+This is an immediate, task-specific transfer signal for making a candidate
+rule explicit from evaluator-correct history. The candidate treatment is
+experimental and remains off by default. One task does not establish durable
+learning or general performance improvement. The separate rejected-rule
+Hermes pair ended in complete abstention in both arms, so it does not yet show
+whether feedback can correct answers while preserving answerability.
+
+The next cognition question is whether rule-derived history transfer
+replicates across independently sampled tasks and persists in a later ordinary
+chat turn, while answerability and incorrect answers are scored alongside
+accuracy. These comparisons need distinct task and support examples and must
+keep the rule candidate, sham, raw history, and no-history conditions matched.
+
+### Rejected-rule feedback and retrieval follow-ups (2026-12-01)
+
+Across five post-result exploratory pairs, the rejected-rule reminder condition
+scored 1/60 correct, answered 49 probes, and abstained on 11; the matched
+check-omitted condition scored 18/60 and answered all 60. The reminder arm's
+answered-only Brier score was 0.96989388 versus 0.70000000 without it, but
+abstentions are excluded and the arms score different answer subsets. Only one
+of the five controls repeated the rejected rule; the reminder repeated it too.
+These results show task-specific response sensitivity and a possible answerability
+cost, not a causal effect, learning, or generalization. See the [five-pair
+comparison](artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_five_pair_descriptive_counterbalance_20261201.json),
+[answered-confidence summary](artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_five_pair_answered_confidence_summary_20261201.json),
+and [detailed cognition record](docs/development/resident_developmental_cognition.md).
+
+A CPU-only semantic-history audit scored 4,260 candidate similarities across
+60 frozen queries and 71 archived records. At the unchanged 0.25 floor, at
+least one candidate crossed the floor for every paraphrased-experience and
+lexical-distractor query, while none did for the no-applicable-history queries.
+There are no independent blinded relevance labels, so these counts do not
+estimate false inclusion or qualify retrieval quality; the floor remains
+unchanged. See the [threshold distribution](artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_similarity_floor_distribution_20261201.json)
+and [retrieval experiment record](docs/development/semantic_developmental_history_retrieval_experiment.md).
 
 ### Latest owner-composition checkpoint
 

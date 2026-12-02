@@ -17,7 +17,7 @@ Modeled state machines:
 
 Formal artifacts are under `formal/`:
 
-- `formal/specs/*.tla` — explicit state-machine specs and invariants
+- `formal/specs/*.tla` — design sketches of the modeled state machines; these files are not currently executable TLA+ modules
 - `formal/models/*.json` — bounded model configurations for deterministic checking
 - `formal/README.md` — runbook and artifacts
 
@@ -26,6 +26,8 @@ Programmatic checker:
 - `sentientos/formal_verification.py`
 - `scripts/formal_check.py`
 - `python -m sentientos.ops verify formal`
+
+The executable bounded checks currently come from `sentientos/formal_verification.py` and the JSON model inputs. The `.tla` sketches are included in manifests as reviewed inputs, but are not parsed or model-checked by the Python checker. Do not interpret their presence or hashes as TLC verification.
 
 ## Outputs
 

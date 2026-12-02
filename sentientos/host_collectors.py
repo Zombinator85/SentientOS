@@ -705,6 +705,7 @@ def collect_nvidia_gpu_observation(
                     and fallback_elapsed >= 0 else None)
 
     initialized = False
+    enumerated_device_count = 0
     devices: list[dict[str, Any]] = []
     findings: list[HostCollectorFinding] = []
     try:
@@ -713,6 +714,7 @@ def collect_nvidia_gpu_observation(
         count = nvml_provider.nvmlDeviceGetCount()
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             raise ValueError("nvml_device_count_invalid")
+        enumerated_device_count = count
         for index in range(count):
             device_findings: list[str] = []
             try:
@@ -796,6 +798,7 @@ def collect_nvidia_gpu_observation(
     if not elapsed_valid:
         findings.append(_finding("collector_overhead_unavailable", "warning"))
     values = {"devices": devices, "device_count": len(devices),
+              "enumerated_device_count": enumerated_device_count,
               "collector_overhead_seconds": elapsed, "sample_scope": "device_wide",
               "per_process_attribution_available": False}
     has_measurement = any(

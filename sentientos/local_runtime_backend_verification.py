@@ -124,7 +124,8 @@ def authorization_for(plan: Mapping[str, Any], *, operator_confirmed: bool) -> d
 def sanitized_backend_environment() -> dict[str, str]:
     remove = {"PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONSTARTUP", "PYTHONINSPECT",
               "LLAMA_CPP_LIB_PATH", "VIRTUAL_ENV", "CONDA_PREFIX", "GGML_CUDA_DEVICES",
-              "GGML_METAL_DEVICES"}
+              "GGML_METAL_DEVICES", "LD_PRELOAD", "LD_AUDIT",
+              "DYLD_INSERT_LIBRARIES", "DYLD_FORCE_FLAT_NAMESPACE"}
     env = {k: v for k, v in os.environ.items()
            if k not in remove and not k.startswith(("PIP_", "UV_", "POETRY_"))}
     env["PYTHONDONTWRITEBYTECODE"] = "1"

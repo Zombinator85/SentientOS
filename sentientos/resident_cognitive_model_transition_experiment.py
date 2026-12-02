@@ -228,6 +228,50 @@ def developmental_history_boundary(*, writeback: Any, composition_state_path: Pa
     return MappingProxyType({**body, "boundary_digest": digest(body)})
 
 
+def verify_transition_history_projection(observation: Mapping[str, Any], *,
+        initial_boundary: Mapping[str, Any], stage: str,
+        additional_records: Sequence[tuple[str, str]] = ()) -> None:
+    """Require a transition epoch to retrieve only history in its frozen boundary."""
+    if (not isinstance(observation, Mapping)
+            or not isinstance(initial_boundary, Mapping)
+            or stage not in {"b_epoch_observed", "post_restoration_observed"}):
+        raise TransitionError("transition_history_projection_stage_invalid")
+    boundary_ids = initial_boundary.get("record_ids")
+    boundary_digests = initial_boundary.get("record_digests")
+    if (not isinstance(boundary_ids, (list, tuple))
+            or not isinstance(boundary_digests, (list, tuple))
+            or len(boundary_ids) != len(boundary_digests)
+            or any(not isinstance(record_id, str) or not record_id
+                or not isinstance(record_digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", record_digest) is None
+                for record_id, record_digest in zip(
+                    boundary_ids, boundary_digests, strict=True))):
+        raise TransitionError("transition_initial_history_boundary_invalid")
+    if len(set(boundary_ids)) != len(boundary_ids):
+        raise TransitionError("transition_initial_history_boundary_invalid")
+    permitted = dict(zip(boundary_ids, boundary_digests, strict=True))
+    for record_id, record_digest in additional_records:
+        if (not isinstance(record_id, str) or not record_id
+                or not isinstance(record_digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", record_digest) is None
+                or (record_id in permitted
+                    and permitted[record_id] != record_digest)):
+            raise TransitionError("transition_additional_history_binding_invalid")
+        permitted[record_id] = record_digest
+    retrieved_ids = observation.get("retrieved_record_ids")
+    retrieved_digests = observation.get("retrieved_record_digests")
+    if (not isinstance(retrieved_ids, (list, tuple))
+            or not isinstance(retrieved_digests, (list, tuple))
+            or len(retrieved_ids) != len(retrieved_digests)
+            or any(not isinstance(record_id, str)
+                or permitted.get(record_id) != record_digest
+                for record_id, record_digest in zip(
+                    retrieved_ids, retrieved_digests, strict=True))):
+        raise TransitionError("transition_observed_history_outside_frozen_boundary")
+    if len(set(retrieved_ids)) != len(retrieved_ids):
+        raise TransitionError("transition_observed_history_outside_frozen_boundary")
+
+
 @dataclass(frozen=True)
 class TransitionProtocol:
     value: Mapping[str, Any]

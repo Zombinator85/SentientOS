@@ -54,6 +54,58 @@ pytestmark = pytest.mark.no_legacy_skip
 
 
 @pytest.mark.parametrize("name", [
+    "objective-score-devexp-protocol-0123456789abcdef01234567-history_present.json",
+    "objective-score-devexp-protocol-0123456789abcdef01234567-history_present-"
+    "89abcdef0123456789abcdef.json",
+])
+def test_objective_condition_score_filename_accepts_current_store_shape(name: str) -> None:
+    assert publication_module._OBJECTIVE_CONDITION_SCORE_FILENAME.fullmatch(name)
+
+
+@pytest.mark.parametrize("name", [
+    "objective-score-devexp-protocol-0123456789abcdef01234567-history_typo-"
+    "89abcdef0123456789abcdef.json",
+    "objective-score-devexp-protocol-0123456789abcdef01234567-history_present-"
+    "not-a-digest.json",
+])
+def test_objective_condition_score_filename_rejects_unbound_shape(name: str) -> None:
+    assert publication_module._OBJECTIVE_CONDITION_SCORE_FILENAME.fullmatch(name) is None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires native Windows artifact publication")
+@pytest.mark.parametrize(("kind", "filename"), [
+    ("provenance", "a" * 64 + ".json"),
+    ("protocols", "model-replacement-protocol-" + "b" * 24 + ".json"),
+    ("protocols", "objective-task-plan-model-replacement-protocol-"
+        + "b" * 24 + ".json"),
+    ("contexts", "model-replacement-context-" + "c" * 24 + ".json"),
+    ("runs", "model-replacement-run-" + "d" * 24 + ".json"),
+    ("condition-starts", "model-replacement-condition-" + "e" * 24 + ".json"),
+    ("condition-results", "model-replacement-condition-" + "e" * 24 + ".json"),
+])
+def test_windows_model_replacement_artifact_publication_is_immutable(
+        tmp_path: Path, kind: str, filename: str) -> None:
+    from sentientos.developmental_model_replacement_experiment import (
+        DevelopmentalModelReplacementError,
+        ModelReplacementArtifactStore,
+    )
+
+    _make_current_user_private(tmp_path, directory=True)
+    store = ModelReplacementArtifactStore(tmp_path)
+    path = getattr(store, kind.replace("-", "_")) / filename
+    payload = {"schema_version": "test.model_replacement_artifact:v1",
+        "value": "cpu-verified"}
+
+    assert store._write(path, payload) is True
+    assert store._read_artifact_json(path, maximum_bytes=4_194_304,
+        missing_code="missing", invalid_code="invalid") == payload
+    assert store._write(path, payload) is False
+    with pytest.raises(DevelopmentalModelReplacementError,
+            match="artifact_identity_collision"):
+        store._write(path, {**payload, "value": "substituted"})
+
+
+@pytest.mark.parametrize("name", [
     "receipt.json:claim", "receipt.json::$DATA", "C:receipt.json", "a/b.json",
     "a\\b.json", "receipt.json\x00", "receipt\n.json", "receipt?.json",
     "receipt*.json", 'receipt".json', "receipt<.json", "receipt>.json",

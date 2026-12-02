@@ -17,7 +17,7 @@ from .resident_cognitive_model_serving import (
 from .resident_cognitive_model_transition_experiment import (
     ResidentCognitionQuiescenceGate, TransitionError, TransitionJournal,
     TransitionProtocol, TransitionStageExecutionContext, recovered_quiescence_token,
-    stage_serving_binding,
+    stage_serving_binding, verify_transition_history_projection,
 )
 
 
@@ -163,6 +163,25 @@ class ResidentCognitiveTransitionStageOperations:
             expected_serving_session=session,
             expected_serving_session_receipt=session_receipt,
             b_epoch_evidence=b_evidence)
+        observation_id = (evidence.get("b_observation_id") if stage == "b_epoch_observed"
+            else evidence.get("restored_a_observation_id"))
+        observation_digest = (evidence.get("b_observation_digest")
+            if stage == "b_epoch_observed"
+            else evidence.get("restored_a_observation_digest"))
+        observation_reader = getattr(owner, "verified_cognition_observation", None)
+        if not callable(observation_reader):
+            raise TransitionError("transition_history_observation_reader_unavailable")
+        observation = observation_reader(str(observation_id or ""),
+            str(observation_digest or ""))
+        additional_records = ()
+        if stage == "post_restoration_observed":
+            if not isinstance(b_evidence, Mapping):
+                raise TransitionError("transition_b_epoch_predecessor_missing")
+            additional_records = ((str(b_evidence.get("b_record_id", "")),
+                str(b_evidence.get("b_record_digest", ""))),)
+        verify_transition_history_projection(observation,
+            initial_boundary=self.protocol.value["initial_history_boundary"],
+            stage=stage, additional_records=additional_records)
 
     def _quiescence(self) -> Mapping[str, Any]:
         for entry in reversed(self.journal.entries()):

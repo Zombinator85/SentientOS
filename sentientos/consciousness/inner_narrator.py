@@ -90,7 +90,8 @@ def _derive_mood(
     warnings_present = bool(pulse_snapshot.get("warnings"))
     if warnings_present:
         return "uncertain"
-    if pressure_snapshot and (pressure_snapshot.get("overload") or pressure_snapshot.get("total_active_pressure")):
+    if (pressure_snapshot and derive_cognitive_posture(pressure_snapshot)
+            is not CognitivePosture.STABLE):
         return "uncertain"
     if isinstance(events, list) and events:
         return "curious"
@@ -257,8 +258,11 @@ def _introspection_log_path(log_path: Path | None = None) -> Path:
 def write_introspection_entry(
     reflection: str, focus: str, mood: str, cycle: object | None, *, log_path: Path | None = None
 ) -> Path:
-    """Append an introspection entry within the glow mount."""
+    """Validate and append one introspection entry within the glow mount."""
 
+    # This writer is public and may be called without generate_reflection();
+    # enforce the same constraints at the persistence boundary.
+    validate_reflection(reflection)
     target = _introspection_log_path(log_path)
     entry = {
         "timestamp": datetime.now(timezone.utc).isoformat(),

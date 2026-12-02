@@ -7,6 +7,13 @@ from itertools import product
 from pathlib import Path
 from typing import Callable, Mapping
 
+from sentientos.runtime_governor_policy import (
+    DEFAULT_RUNTIME_GOVERNOR_ACTION_PROFILES,
+    DEFAULT_RUNTIME_GOVERNOR_POLICY,
+    evaluate_runtime_arbitration,
+)
+from sentientos.federation_quorum_policy import peer_quorum_vote_eligible
+
 
 @dataclass(frozen=True)
 class PropertyResult:
@@ -85,103 +92,143 @@ def _config_strings(value: object, field: str) -> list[str]:
 
 
 def _runtime_governor_properties(config: dict[str, object]) -> tuple[list[PropertyResult], int]:
-    actions = config["actions"]
-    assert isinstance(actions, list)
-    restricted_blocked = set(_config_strings(config["restricted_blocks"], "restricted_blocks"))
+    """Bound the live RuntimeGovernor arbitration method, not the whole posture stack."""
+    raw_actions = config.get("actions")
+    if not isinstance(raw_actions, list) or not raw_actions:
+        raise ValueError("runtime_governor model actions must be a nonempty list")
+    actions: list[Mapping[str, object]] = []
+    for index, value in enumerate(raw_actions):
+        action = _config_object(value, f"actions[{index}]")
+        if (not isinstance(action.get("name"), str)
+                or not isinstance(action.get("family"), str)
+                or type(action.get("local_safety")) is not bool
+                or type(action.get("deferrable")) is not bool):
+            raise ValueError(f"runtime_governor model action {index} has invalid profile fields")
+        actions.append(action)
+    configured_policy = {
+        key: _config_int(config[key], key)
+        for key in DEFAULT_RUNTIME_GOVERNOR_POLICY
+    }
+    if configured_policy != DEFAULT_RUNTIME_GOVERNOR_POLICY:
+        raise ValueError("runtime_governor model policy thresholds do not match live defaults")
+    if any(name != profile.action_class
+            for name, profile in DEFAULT_RUNTIME_GOVERNOR_ACTION_PROFILES.items()):
+        raise ValueError("runtime_governor default action-profile keys do not match profile identities")
+    expected_actions = {
+        name: (profile.priority, profile.family, profile.local_safety, profile.deferrable)
+        for name, profile in DEFAULT_RUNTIME_GOVERNOR_ACTION_PROFILES.items()
+    }
+    configured_actions = {
+        str(action["name"]): (
+            _config_int(action["priority"], "actions[].priority"),
+            str(action["family"]),
+            action["local_safety"],
+            action["deferrable"],
+        )
+        for action in actions
+    }
+    if len(configured_actions) != len(actions) or configured_actions != expected_actions:
+        raise ValueError("runtime_governor model action profiles do not match live defaults")
     contention_limit = _config_int(config["contention_limit"], "contention_limit")
     reserved_slots = _config_int(config["recovery_reserved_slots"], "recovery_reserved_slots")
+    warn_low_priority_limit = _config_int(config["warn_low_priority_limit"], "warn_low_priority_limit")
+    storm_federated_limit = _config_int(config["storm_federated_limit"], "storm_federated_limit")
+    low_priority_bound = _config_int(config["bounded_low_priority_count"], "bounded_low_priority_count")
+    federated_bound = _config_int(config["bounded_federated_count"], "bounded_federated_count")
+    critical_storm_values = config["bounded_critical_storm"]
+    if low_priority_bound != warn_low_priority_limit + 1:
+        raise ValueError("runtime_governor low-priority bound must include the first over-threshold value")
+    if federated_bound != storm_federated_limit + 1:
+        raise ValueError("runtime_governor federated bound must include the first over-threshold value")
+    if critical_storm_values != [False, True]:
+        raise ValueError("runtime_governor critical-storm domain must cover both inactive and active states")
+    assert isinstance(critical_storm_values, list)
+    critical_storms = tuple(bool(value) for value in critical_storm_values)
 
-    states = list(
-        product(
-            ("nominal", "restricted"),
-            ("normal", "warn", "block"),
-            range(0, contention_limit + 2),
-            range(0, 6),
+    states = list(product(
+        ("normal", "warn", "block"),
+        ("local", "federated"),
+        range(contention_limit + 2),
+        range(low_priority_bound + 1),
+        range(federated_bound + 1),
+        critical_storms,
+    ))
+
+    def decision(pressure: str, scope: str, total: int, low_priority_count: int,
+                 federated_count: int, critical_storm: bool,
+                 action: Mapping[str, object]) -> tuple[str, bool, int]:
+        return evaluate_runtime_arbitration(
+            family=str(action["family"]),
+            priority=_config_int(action["priority"], "actions[].priority"),
+            deferrable=bool(action["deferrable"]),
+            scope=scope,
+            pressure_warn=pressure in {"warn", "block"},
+            pressure_block=pressure == "block",
+            total=total,
+            low_priority_count=low_priority_count,
+            federated_count=federated_count,
+            critical_storm=critical_storm,
+            contention_limit=contention_limit,
+            recovery_reserved_slots=reserved_slots,
+            warn_low_priority_limit=warn_low_priority_limit,
+            storm_federated_limit=storm_federated_limit,
         )
-    )
 
-    def decision(posture: str, pressure: str, contention_total: int, denied_streak: int, action: dict[str, object]) -> tuple[str, bool]:
-        action_name = str(action["name"])
+    def expected_decision(pressure: str, scope: str, total: int, low_priority_count: int,
+                          federated_count: int, critical_storm: bool,
+                          action: Mapping[str, object]) -> tuple[str, bool, int]:
+        """Independent ordered-guard oracle for reason, block, and precedence."""
+        family = str(action["family"])
         deferrable = bool(action["deferrable"])
-        local_safety = bool(action["local_safety"])
         priority = _config_int(action["priority"], "actions[].priority")
+        pressure_warn = pressure in {"warn", "block"}
+        guards = (
+            (pressure == "block" and scope == "federated" and deferrable,
+             ("deferred_for_local_safety_under_pressure", True, 90)),
+            (pressure_warn and priority >= 3 and low_priority_count >= warn_low_priority_limit,
+             ("deferred_low_priority_under_pressure", True, 50)),
+            ((pressure_warn or critical_storm) and family == "federated"
+             and federated_count >= storm_federated_limit,
+             ("deferred_federated_under_storm", True, 80)),
+            (family != "recovery" and max(0, contention_limit - total) <= reserved_slots,
+             ("deferred_reserved_for_recovery", True, 60)),
+        )
+        result = next((result for matched, result in guards if matched),
+                      ("arbitration_nominal", False, 40))
+        reason, blocks, precedence_value = result
+        if reason == "arbitration_nominal":
+            if family == "recovery" and (pressure_warn or critical_storm):
+                reason, blocks, precedence_value = "allowed_recovery_precedence", False, 65
+            elif total >= contention_limit and deferrable:
+                reason, blocks, precedence_value = "deferred_contention_limit", True, 45
+            elif total >= contention_limit and not deferrable:
+                reason, blocks, precedence_value = "allowed_recovery_contention_override", False, 65
+        return reason, blocks, precedence_value
 
-        reason = "allowed"
-        allowed = True
-        if posture == "restricted" and action_name in restricted_blocked:
-            reason, allowed = "restricted_posture_block", False
-        elif pressure == "block" and deferrable:
-            reason, allowed = "deferred_for_local_safety_under_pressure", False
-        elif contention_total >= contention_limit and deferrable:
-            reason, allowed = "deferred_contention_limit", False
-        elif not local_safety and (contention_limit - contention_total) <= reserved_slots:
-            reason, allowed = "deferred_reserved_for_recovery", False
-        elif pressure == "warn" and priority >= 3 and denied_streak >= 4:
-            reason, allowed = "deferred_low_priority_under_pressure", False
-        return reason, allowed
-
-    checked = 0
-    counterexample: dict[str, object] | None = None
-    for posture, pressure, contention_total, denied_streak in states:
-        checked += 1
-        local_decisions = []
-        deferrable_decisions = []
-        for action in actions:
-            reason, allowed = decision(posture, pressure, contention_total, denied_streak, action)
-            if bool(action["local_safety"]):
-                local_decisions.append((action["name"], reason, allowed))
-            if bool(action["deferrable"]):
-                deferrable_decisions.append((action["name"], reason, allowed))
-        local_denied = any(not row[2] for row in local_decisions)
-        deferrable_admitted = any(row[2] for row in deferrable_decisions)
-        if local_denied and deferrable_admitted:
-            counterexample = {
-                "state": {
-                    "posture": posture,
-                    "pressure": pressure,
-                    "contention_total": contention_total,
-                    "denied_streak": denied_streak,
-                },
-                "local_decisions": local_decisions,
-                "deferrable_decisions": deferrable_decisions,
-            }
-            break
-    p1 = PropertyResult(
-        property_id="rg_local_safety_not_starved",
-        description="Local safety action classes are never starved while deferrable classes admit under identical bounded pressure/contention state.",
-        passed=counterexample is None,
-        checked_states=checked,
-        counterexample=counterexample,
-    )
-
-    checked = 0
     counterexample = None
-    for posture, pressure, contention_total, denied_streak in states:
+    checked = 0
+    for pressure, scope, total, low_priority_count, federated_count, critical_storm in states:
         checked += 1
-        if posture != "restricted":
-            continue
         for action in actions:
-            if str(action["name"]) not in restricted_blocked:
-                continue
-            reason, allowed = decision(posture, pressure, contention_total, denied_streak, action)
-            if allowed or reason != "restricted_posture_block":
+            actual = decision(pressure, scope, total, low_priority_count,
+                              federated_count, critical_storm, action)
+            expected = expected_decision(pressure, scope, total, low_priority_count,
+                                         federated_count, critical_storm, action)
+            if actual != expected:
                 counterexample = {
-                    "state": {
-                        "posture": posture,
-                        "pressure": pressure,
-                        "contention_total": contention_total,
-                        "denied_streak": denied_streak,
-                    },
-                    "action": action,
-                    "reason": reason,
-                    "allowed": allowed,
+                    "state": {"pressure": pressure, "scope": scope,
+                              "contention_total": total,
+                              "low_priority_count": low_priority_count,
+                              "federated_count": federated_count,
+                              "critical_storm": critical_storm},
+                    "action": action, "expected": expected, "actual": actual,
                 }
                 break
         if counterexample is not None:
             break
-    p2 = PropertyResult(
-        property_id="rg_restricted_blocks_required_classes",
-        description="Restricted posture blocks configured required action classes.",
+    precedence = PropertyResult(
+        property_id="rg_precedence_order",
+        description="Bounded arbitration reason, block flag, and numeric precedence follow the live governor's ordered guards.",
         passed=counterexample is None,
         checked_states=checked,
         counterexample=counterexample,
@@ -189,60 +236,34 @@ def _runtime_governor_properties(config: dict[str, object]) -> tuple[list[Proper
 
     checked = 0
     counterexample = None
-    for posture, pressure, contention_total, denied_streak in states:
+    recovery_actions = [action for action in actions if str(action["family"]) == "recovery"]
+    for pressure, scope, total, low_priority_count, federated_count, critical_storm in states:
         checked += 1
-        next_contention = min(contention_limit + 1, contention_total + 1)
-        next_streak = min(6, denied_streak + 1)
-        if next_contention > contention_limit + 1 or next_streak > 6:
-            counterexample = {
-                "state": {
-                    "posture": posture,
-                    "pressure": pressure,
-                    "contention_total": contention_total,
-                    "denied_streak": denied_streak,
-                },
-                "next": {"contention_total": next_contention, "denied_streak": next_streak},
-            }
-            break
-    p3 = PropertyResult(
-        property_id="rg_bounded_counters",
-        description="Bounded contention and starvation counters remain within configured model limits.",
-        passed=counterexample is None,
-        checked_states=checked,
-        counterexample=counterexample,
-    )
-
-    checked = 0
-    counterexample = None
-    for posture, pressure, contention_total, denied_streak in states:
-        checked += 1
-        for action in actions:
-            left = decision(posture, pressure, contention_total, denied_streak, action)
-            right = decision(posture, pressure, contention_total, denied_streak, action)
-            if left != right:
+        for action in recovery_actions:
+            reason, blocks, precedence_value = decision(
+                pressure, scope, total, low_priority_count,
+                federated_count, critical_storm, action)
+            if blocks:
                 counterexample = {
-                    "state": {
-                        "posture": posture,
-                        "pressure": pressure,
-                        "contention_total": contention_total,
-                        "denied_streak": denied_streak,
-                    },
-                    "action": action,
-                    "left": left,
-                    "right": right,
+                    "state": {"pressure": pressure, "scope": scope,
+                              "contention_total": total,
+                              "low_priority_count": low_priority_count,
+                              "federated_count": federated_count,
+                              "critical_storm": critical_storm},
+                    "action": action, "reason": reason,
+                    "precedence": precedence_value,
                 }
                 break
         if counterexample is not None:
             break
-    p4 = PropertyResult(
-        property_id="rg_deterministic_precedence",
-        description="Admission precedence and outcome are deterministic for identical inputs.",
+    recovery = PropertyResult(
+        property_id="rg_recovery_arbitration_precedence",
+        description="Recovery-family actions are never denied by the arbitration layer across the bounded input space.",
         passed=counterexample is None,
         checked_states=checked,
         counterexample=counterexample,
     )
-
-    return [p1, p2, p3, p4], len(states)
+    return [precedence, recovery], len(states)
 
 
 def _audit_reanchor_properties(config: dict[str, object]) -> tuple[list[PropertyResult], int]:
@@ -290,6 +311,7 @@ def _audit_reanchor_properties(config: dict[str, object]) -> tuple[list[Property
                 next_frontier.append([*trace, (action, nxt)])
                 explored += 1
         frontier = next_frontier
+    traces.extend(frontier)
 
     def check_property(property_id: str, description: str, predicate: Callable[[list[tuple[str, dict[str, object]]]], bool]) -> PropertyResult:
         checked_states = 0
@@ -335,51 +357,67 @@ def _federation_quorum_properties(config: dict[str, object]) -> tuple[list[Prope
     quorum_requirements = _config_object(config["quorum_requirements"], "quorum_requirements")
     high_quorum = _config_int(quorum_requirements["high"], "quorum_requirements.high")
     peers = _config_strings(config["peers"], "peers")
-    postures = ("nominal", "degraded", "restricted")
+    if (len(peers) < 2 or any(not item.strip() for item in peers)
+            or len(set(peers)) != len(peers)
+            or "node-01" not in peers or not 1 <= high_quorum <= len(peers)):
+        raise ValueError("federated_governance model peer set or high quorum is invalid")
+    for impact in ("low", "medium", "high"):
+        required = _config_int(quorum_requirements[impact], f"quorum_requirements.{impact}")
+        if not 1 <= required <= len(peers):
+            raise ValueError(f"federated_governance {impact} quorum is outside the peer bound")
     states_explored = 0
+
+    allowed_categories = {"exact_match", "compatible_family"}
+
+    def vote_eligible(peer: dict[str, bool]) -> bool:
+        return peer_quorum_vote_eligible(
+            trusted_peer=peer["trusted"],
+            quorum_eligible=peer["quorum_eligible"],
+            epoch_status="expected" if peer["epoch_expected"] else "unexpected",
+            compatibility_category=(
+                "compatible_family" if peer["digest_compatible"] else "incompatible"),
+            allowed_categories=allowed_categories,
+        )
 
     def quorum_present(peer_states: dict[str, dict[str, bool]]) -> int:
         return sum(
             1
             for row in peer_states.values()
-            if row["trusted"] and row["quorum_eligible"] and row["digest_compatible"] and row["epoch_expected"]
+            if vote_eligible(row)
         )
 
     peer_flags = list(product((True, False), repeat=4))
-    examples: list[tuple[str, dict[str, dict[str, bool]], str, bool]] = []
-    for posture in postures:
-        for combo in product(peer_flags, repeat=len(peers)):
-            mapping: dict[str, dict[str, bool]] = {}
-            for idx, peer in enumerate(peers):
-                trusted, eligible, digest_ok, epoch_ok = combo[idx]
-                mapping[str(peer)] = {
-                    "trusted": trusted,
-                    "quorum_eligible": eligible,
-                    "digest_compatible": digest_ok,
-                    "epoch_expected": epoch_ok,
-                }
-            q_present = quorum_present(mapping)
-            source = mapping.get("node-01", {})
-            source_required_ok = bool(source.get("digest_compatible", False)) and bool(source.get("epoch_expected", False)) and bool(source.get("trusted", False))
-            allow = q_present >= high_quorum and posture == "nominal" and source_required_ok
-            examples.append((posture, mapping, f"{q_present}/{high_quorum}", allow))
-            states_explored += 1
+    examples: list[tuple[dict[str, dict[str, bool]], int, bool]] = []
+    for combo in product(peer_flags, repeat=len(peers)):
+        mapping: dict[str, dict[str, bool]] = {}
+        for idx, peer in enumerate(peers):
+            trusted, eligible, digest_ok, epoch_ok = combo[idx]
+            mapping[str(peer)] = {
+                "trusted": trusted,
+                "quorum_eligible": eligible,
+                "digest_compatible": digest_ok,
+                "epoch_expected": epoch_ok,
+            }
+        q_present = quorum_present(mapping)
+        source = mapping.get("node-01", {})
+        source_required_ok = vote_eligible(source)
+        allow = q_present >= high_quorum and source_required_ok
+        examples.append((mapping, q_present, allow))
+        states_explored += 1
 
-    def find_counter(predicate: Callable[[tuple[str, dict[str, dict[str, bool]], str, bool]], bool]) -> tuple[dict[str, object] | None, int]:
+    def find_counter(predicate: Callable[[dict[str, dict[str, bool]], int, bool], bool]) -> tuple[dict[str, object] | None, int]:
         checked = 0
-        for posture, mapping, quorum, allow in examples:
+        for mapping, quorum, allow in examples:
             checked += 1
-            row = (posture, mapping, quorum, allow)
-            if not predicate(row):
+            if not predicate(mapping, quorum, allow):
                 return {
-                    "posture": posture,
                     "peer_states": mapping,
-                    "quorum": quorum,
+                    "quorum": f"{quorum}/{high_quorum}",
                     "allowed": allow,
                 }, checked
         return None, checked
 
-    c1, n1 = find_counter(lambda row: (not row[3]) or int(str(row[2]).split("/")[0]) >= high_quorum)
+    c1, n1 = find_counter(lambda mapping, quorum, allow: (not allow) or quorum >= high_quorum)
     p1 = PropertyResult(
         "fed_high_impact_requires_quorum",
         "High-impact federated action cannot pass without quorum.",
@@ -388,8 +426,8 @@ def _federation_quorum_properties(config: dict[str, object]) -> tuple[list[Prope
         counterexample=c1,
     )
 
-    def digest_rule(row: tuple[str, dict[str, dict[str, bool]], str, bool]) -> bool:
-        _, mapping, _, allow = row
+    def digest_rule(mapping: dict[str, dict[str, bool]], quorum: int, allow: bool) -> bool:
+        _ = quorum
         # Model the required-action source peer as node-01; if that source is trusted but digest-incompatible,
         # high-impact admission must not pass.
         source = mapping.get("node-01", {})
@@ -400,25 +438,30 @@ def _federation_quorum_properties(config: dict[str, object]) -> tuple[list[Prope
 
     c2, n2 = find_counter(digest_rule)
     p2 = PropertyResult(
-        "fed_digest_mismatch_blocks_required",
-        "Digest mismatch blocks required federated high-impact actions.",
+        "fed_digest_mismatch_excludes_source_vote",
+        "A digest-incompatible source peer cannot satisfy the modeled high-impact quorum gate.",
         passed=c2 is None,
         checked_states=n2,
         counterexample=c2,
     )
 
-    c3, n3 = find_counter(lambda row: row[0] == "nominal" or not row[3])
+    def source_peer_gate(mapping: dict[str, dict[str, bool]], quorum: int, allow: bool) -> bool:
+        _ = quorum
+        source = mapping.get("node-01", {})
+        source_eligible = vote_eligible(source)
+        return source_eligible or not allow
+
+    c3, n3 = find_counter(source_peer_gate)
     p3 = PropertyResult(
-        "fed_local_posture_dominates_quorum",
-        "Local restricted/degraded posture can dominate an otherwise valid quorum result.",
+        "fed_source_peer_requires_eligibility",
+        "The event's source peer must itself be trusted, quorum-eligible, digest-compatible, and on the expected epoch.",
         passed=c3 is None,
         checked_states=n3,
         counterexample=c3,
     )
 
-    def incompatible_not_counted(row: tuple[str, dict[str, dict[str, bool]], str, bool]) -> bool:
-        _, mapping, quorum, _ = row
-        present = int(str(quorum).split("/")[0])
+    def incompatible_not_counted(mapping: dict[str, dict[str, bool]], present: int, allow: bool) -> bool:
+        _ = allow
         incompatible = sum(1 for peer in mapping.values() if not peer["digest_compatible"])
         return present <= len(mapping) - incompatible
 

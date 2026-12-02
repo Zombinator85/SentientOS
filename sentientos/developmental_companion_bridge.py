@@ -250,13 +250,10 @@ def _screen_record(observation: Mapping[str, Any], *, staleness: str = "unknown"
             or any(char not in "0123456789abcdef" for char in capture_digest)):
         raise DevelopmentalCompanionBridgeError("consented_screen_observation_invalid")
     try:
-        event_time = datetime.fromisoformat(captured_at.replace("Z", "+00:00"))
+        event_time = _known_aware_datetime(captured_at)
     except ValueError as exc:
         raise DevelopmentalCompanionBridgeError(
             "consented_screen_observation_time_invalid") from exc
-    if event_time.tzinfo is None or event_time.utcoffset() is None:
-        raise DevelopmentalCompanionBridgeError(
-            "consented_screen_observation_time_invalid")
     text_digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     return {
         "source_kind": "embodiment",
@@ -303,6 +300,15 @@ def _screen_record(observation: Mapping[str, Any], *, staleness: str = "unknown"
             } if request_freshness is not None else {}),
         },
     }
+
+
+def _known_aware_datetime(value: str) -> datetime:
+    if not isinstance(value, str) or value.endswith("-00:00"):
+        raise ValueError("known_timezone_offset_required")
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("timezone_required")
+    return parsed
 
 
 def make_operator_feedback_record(feedback: str, *, request_id: str,
@@ -890,7 +896,7 @@ class ResidentDevelopmentalCompanionBridge:
         now = self._clock() if callable(self._clock) else datetime.now(timezone.utc)
         if isinstance(now, str):
             try:
-                now = datetime.fromisoformat(now.replace("Z", "+00:00"))
+                now = _known_aware_datetime(now)
             except ValueError as exc:
                 raise DevelopmentalCompanionBridgeError(
                     "cognitive_projection_time_invalid") from exc
@@ -1093,14 +1099,14 @@ class ResidentDevelopmentalCompanionBridge:
         now = self._clock() if callable(self._clock) else datetime.now(timezone.utc)
         if isinstance(now, str):
             try:
-                now = datetime.fromisoformat(now.replace("Z", "+00:00"))
+                now = _known_aware_datetime(now)
             except ValueError as exc:
                 raise DevelopmentalCompanionBridgeError(
                     "history_intervention_clock_invalid") from exc
         request_freshness = _request_bound_capture_freshness(screen_observation)
         if request_freshness is None:
-            captured_at = datetime.fromisoformat(
-                str(screen_observation["captured_at"]).replace("Z", "+00:00"))
+            captured_at = _known_aware_datetime(
+                str(screen_observation["captured_at"]))
             if (not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None
                     or captured_at.tzinfo is None or captured_at.utcoffset() is None):
                 raise DevelopmentalCompanionBridgeError(
@@ -1176,14 +1182,14 @@ class ResidentDevelopmentalCompanionBridge:
             now = self._clock() if callable(self._clock) else datetime.now(timezone.utc)
             if isinstance(now, str):
                 try:
-                    now = datetime.fromisoformat(now.replace("Z", "+00:00"))
+                    now = _known_aware_datetime(now)
                 except ValueError as exc:
                     raise DevelopmentalCompanionBridgeError(
                         "developmental_cycle_clock_invalid") from exc
             request_freshness = _request_bound_capture_freshness(screen_observation)
             if request_freshness is None:
-                captured_at = datetime.fromisoformat(
-                    str(screen_observation["captured_at"]).replace("Z", "+00:00"))
+                captured_at = _known_aware_datetime(
+                    str(screen_observation["captured_at"]))
                 if (not isinstance(now, datetime) or now.tzinfo is None
                         or now.utcoffset() is None or captured_at.tzinfo is None
                         or captured_at.utcoffset() is None):
@@ -1264,9 +1270,7 @@ class ResidentDevelopmentalCompanionBridge:
                     # Match the daemon's post-cognition, next-tick-only ordering.
                     # The same validated snapshot that informed this cognition is
                     # the sole input to the governed epistemic-development owner.
-                    if tick_time.endswith("-00:00"):
-                        raise ValueError("epistemic_development_tick_offset_unknown")
-                    instant = datetime.fromisoformat(tick_time.replace("Z", "+00:00"))
+                    instant = _known_aware_datetime(tick_time)
                     if instant.tzinfo is None or instant.utcoffset() is None:
                         raise ValueError("epistemic_development_tick_timezone_required")
                     epistemic_result = epistemic_runtime.process_snapshot(

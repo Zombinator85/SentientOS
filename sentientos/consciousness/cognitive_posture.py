@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from enum import Enum
 from typing import Iterable, Mapping, Sequence
 
@@ -23,6 +24,8 @@ class LoadNarrative(str, Enum):
 
 
 DEFAULT_POSTURE_HISTORY_WINDOW = 4
+MAX_POSTURE_HISTORY_WINDOW = 256
+MAX_POSTURE_HISTORY_SCAN = 4096
 
 
 def _normalize_posture(value: str | CognitivePosture | None) -> str | None:
@@ -56,24 +59,43 @@ def update_posture_history(
     history: Iterable[str] | None,
     posture: str | CognitivePosture | None,
     *,
-    window: int = DEFAULT_POSTURE_HISTORY_WINDOW,
+    window: int | None = DEFAULT_POSTURE_HISTORY_WINDOW,
 ) -> list[str]:
-    """Return a bounded history window with the latest posture appended."""
+    """Return a bounded history window with the latest posture appended.
 
-    if window <= 0:
+    Invalid or non-positive windows disable history. Positive windows are capped
+    so callers cannot request unbounded snapshot growth. Input scanning is also
+    bounded; oversized histories fail closed with an empty history.
+    """
+
+    if isinstance(window, bool) or not isinstance(window, int) or window <= 0:
         return []
-    normalized_history = []
-    if history is not None:
-        for item in history:
+    bounded_window = min(window, MAX_POSTURE_HISTORY_WINDOW)
+    normalized_history: deque[str] = deque(maxlen=bounded_window)
+    if isinstance(history, Sequence):
+        scanned = 0
+        for item in reversed(history):
+            scanned += 1
+            if scanned > MAX_POSTURE_HISTORY_SCAN:
+                return []
+            normalized = _normalize_posture(item)
+            if normalized:
+                normalized_history.append(normalized)
+                if len(normalized_history) == bounded_window:
+                    break
+    elif history is not None:
+        for index, item in enumerate(history):
+            if index >= MAX_POSTURE_HISTORY_SCAN:
+                return []
             normalized = _normalize_posture(item)
             if normalized:
                 normalized_history.append(normalized)
     latest = _normalize_posture(posture)
     if latest:
         normalized_history.append(latest)
-    if len(normalized_history) > window:
-        normalized_history = normalized_history[-window:]
-    return normalized_history
+    if isinstance(history, Sequence):
+        return list(reversed(normalized_history))
+    return list(normalized_history)
 
 
 def derive_posture_transition(history: Sequence[str]) -> dict[str, object]:
@@ -136,7 +158,8 @@ def derive_load_narrative(
         prior = None
         if isinstance(transition, str) and "→" in transition:
             prior = transition.split("→", maxsplit=1)[0].lower()
-        if prior in {CognitivePosture.TENSE.value, CognitivePosture.OVERLOADED.value} and duration <= 2:
+        if (prior in {CognitivePosture.TENSE.value, CognitivePosture.OVERLOADED.value}
+                and 1 <= duration <= 2):
             return LoadNarrative.RECOVERING
         return LoadNarrative.STABLE_OPERATION
     return LoadNarrative.STABLE_OPERATION
@@ -146,12 +169,13 @@ def derive_cognitive_posture(pressure_snapshot: Mapping[str, object]) -> Cogniti
     """Derive a qualitative posture from a deterministic pressure snapshot.
 
     Mapping rules:
-    - OVERLOADED: one or more budgets exceeded (pressure_snapshot["overload"] truthy).
+    - OVERLOADED: one or more budgets exceeded
+      (pressure_snapshot["overload"] is the literal boolean ``true``).
     - TENSE: pressure is accumulating but budgets are not exceeded (total_active_pressure > 0).
     - STABLE: pressure within budget (no overload and no active pressure).
     """
 
-    overload = bool(pressure_snapshot.get("overload"))
+    overload = pressure_snapshot.get("overload") is True
     total_pressure = _integer_value(pressure_snapshot.get("total_active_pressure", 0))
     if overload:
         return CognitivePosture.OVERLOADED
@@ -164,6 +188,8 @@ __all__ = [
     "CognitivePosture",
     "LoadNarrative",
     "DEFAULT_POSTURE_HISTORY_WINDOW",
+    "MAX_POSTURE_HISTORY_WINDOW",
+    "MAX_POSTURE_HISTORY_SCAN",
     "derive_cognitive_posture",
     "derive_load_narrative",
     "derive_posture_transition",

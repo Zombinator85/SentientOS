@@ -4978,6 +4978,9 @@ def test_storage_rejects_symlink_and_size_and_cross_session_leakage(tmp_path: Pa
     store.append_turn(one["session_id"], role="user", text="only one")
     assert store.load(two["session_id"])["turns"] == []
     with pytest.raises(ValueError, match="size"): store.append_turn(one["session_id"], role="user", text="x" * (65 * 1024))
+    with pytest.raises(ValueError, match="append_user_request"):
+        store.append_turn(one["session_id"], role="user", text="fabricated consent",
+            retention_state="requested")
 
 
 def test_duplicate_or_malformed_session_fails_closed(tmp_path: Path) -> None:
@@ -5007,7 +5010,7 @@ def test_admission_denial_and_fabrication_cause_zero_write(tmp_path: Path) -> No
 
 def test_exact_admitted_retention_writes_canonical_memory_once(tmp_path: Path) -> None:
     store = CanonicalMemoryStore(tmp_path / "memory"); writer = AdmittedRetentionWriter(store)
-    turn = {"turn_id":"turn-12345678", "role":"user", "text":"blue comet", "text_digest":digest({"text":"blue comet"})}
+    turn = {"turn_id":"turn-12345678", "role":"user", "text":"blue comet", "text_digest":digest({"text":"blue comet"}), "retention_state":"requested"}
     operation_id = "retain:session-12345678:turn-12345678"
     candidate = {"candidate_type":CANDIDATE_TYPE,"explicitly_requested":True,"source_role":"user","session_id":"session-12345678","source_turn_id":turn["turn_id"],"source_text_digest":turn["text_digest"],"request_id":retention_request_id(operation_id),"operation_id":operation_id}
     admission=ExplicitRetentionAdmissionGate().decide(candidate)

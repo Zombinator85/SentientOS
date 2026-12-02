@@ -23,6 +23,7 @@ from .resident_cognitive_model_transition_experiment import (
     PHASES, QuiescedDevelopmentalCognitionOwner, ResidentCognitionQuiescenceGate,
     ResidentCognitiveModelTransitionController, TransitionJournal, TransitionProtocol,
     developmental_history_boundary, make_stage_approval, stage_serving_binding,
+    verify_transition_history_projection,
 )
 
 
@@ -112,6 +113,22 @@ class _RealTransitionOperations:
             expected_serving_session=session,
             expected_serving_session_receipt=serving_receipt,
             b_epoch_evidence=b_evidence)
+        observation_id = (evidence.get("b_observation_id") if stage == "b_epoch_observed"
+            else evidence.get("restored_a_observation_id"))
+        observation_digest = (evidence.get("b_observation_digest")
+            if stage == "b_epoch_observed"
+            else evidence.get("restored_a_observation_digest"))
+        observation = self.developmental_owner.verified_cognition_observation(
+            str(observation_id or ""), str(observation_digest or ""))
+        additional_records = ()
+        if stage == "post_restoration_observed":
+            if not isinstance(b_evidence, Mapping):
+                raise ValueError("transition_b_epoch_predecessor_missing")
+            additional_records = ((str(b_evidence.get("b_record_id", "")),
+                str(b_evidence.get("b_record_digest", ""))),)
+        verify_transition_history_projection(observation,
+            initial_boundary=self.protocol.value["initial_history_boundary"],
+            stage=stage, additional_records=additional_records)
 
     def activate_successor(self, context: Any | None = None) -> Mapping[str, Any]:
         current = verify_current_activation(self.handle, allow_synthetic_evidence_for_tests=True)

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import gzip
+import io
 import json
 import os
 import sys
@@ -16,6 +18,9 @@ from sentientos.developmental_history_intervention_experiment import (
     DevelopmentalHistoryInterventionError,
     MAX_EXPERIMENT_ARTIFACT_BYTES,
 )
+
+MAX_FEDERATED_ARTIFACT_COMPRESSED_BYTES = 64 * 1024 * 1024
+MAX_FEDERATED_ARTIFACT_EXPANDED_BYTES = 256 * 1024 * 1024
 from sentientos.installation_state import InstallationIdentity, InstallationStateRegistry
 from sentientos.resident_cognitive_model_serving import (
     CONFIG_ENV as SERVING_CONFIG_ENV, ResidentCognitiveInvocationReceiptReader,
@@ -58,9 +63,26 @@ def _reject_constant(value: str) -> None:
 def _read_json_object(path: Path, *, error_prefix: str) -> dict[str, Any]:
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"{error_prefix}_file_not_regular")
-    if path.stat().st_size > MAX_EXPERIMENT_ARTIFACT_BYTES:
-        raise ValueError(f"{error_prefix}_file_unbounded")
-    value = json.loads(path.read_text(encoding="utf-8"),
+    try:
+        if path.name.endswith(".json.gz"):
+            if path.stat().st_size > MAX_FEDERATED_ARTIFACT_COMPRESSED_BYTES:
+                raise ValueError(f"{error_prefix}_file_unbounded")
+            with path.open("rb") as stream:
+                compressed = stream.read(
+                    MAX_FEDERATED_ARTIFACT_COMPRESSED_BYTES + 1)
+            if len(compressed) > MAX_FEDERATED_ARTIFACT_COMPRESSED_BYTES:
+                raise ValueError(f"{error_prefix}_file_unbounded")
+            with gzip.GzipFile(fileobj=io.BytesIO(compressed), mode="rb") as stream:
+                payload = stream.read(MAX_FEDERATED_ARTIFACT_EXPANDED_BYTES + 1)
+            if len(payload) > MAX_FEDERATED_ARTIFACT_EXPANDED_BYTES:
+                raise ValueError(f"{error_prefix}_file_unbounded")
+        else:
+            if path.stat().st_size > MAX_EXPERIMENT_ARTIFACT_BYTES:
+                raise ValueError(f"{error_prefix}_file_unbounded")
+            payload = path.read_bytes()
+    except (OSError, EOFError, gzip.BadGzipFile) as exc:
+        raise ValueError(f"{error_prefix}_file_invalid") from exc
+    value = json.loads(payload.decode("utf-8"),
         object_pairs_hook=_unique_object, parse_constant=_reject_constant)
     if not isinstance(value, dict):
         raise ValueError(f"{error_prefix}_object_required")

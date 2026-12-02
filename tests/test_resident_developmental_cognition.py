@@ -38,6 +38,7 @@ from sentientos.local_model_authority import (
 )
 from sentientos.resident_developmental_cognition import (
     CONFIG_SCHEMA, CONFIG_SCHEMA_V2, CONFIG_SCHEMA_V3, CONFIG_SCHEMA_V4,
+    COGNITION_OBSERVATION_SCHEMA_V16,
     ResidentDevelopmentalCognitionConfig,
     ResidentDevelopmentalCognitionError,
     ResidentDevelopmentalCognitionOwner, load_config, _bind_epistemic_context,
@@ -171,6 +172,7 @@ class FakeInvoker:
             "allowed_effects": {"local_model_inference": True},
             "forbidden_effects": dict(FORBIDDEN_EFFECTS),
         }
+        request.semantic_payload = lambda: dict(semantic)
         request.request_digest = digest_payload(semantic); request.request_id = "lmreq-" + request.request_digest[:24]
         request.to_receipt_request_dict = lambda: {**semantic, "request_id":request.request_id,
             "request_digest":request.request_digest, "raw_prompt_stored":False,
@@ -679,7 +681,8 @@ def test_completed_objective_run_is_read_only_projected_into_a_later_world_state
     assert later_snapshot is not None
     run_source_id = "developmental-history-run:" + trial.changed_cognition_measurement_id
     run_fact = next(fact for fact in later_snapshot.facts if fact.source.source_id == run_source_id)
-    assert run_fact.observed_at == "2026-01-01T00:00:00+00:00"
+    assert run_fact.observed_at == (datetime(2026, 1, 1, tzinfo=timezone.utc)
+        + timedelta(seconds=len(fake.requests))).isoformat()
     assert run_fact.payload["current_truth"] is False
     assert run_fact.payload["learning_established"] is False
     assert run_fact.payload["objective_task_family"] == "integer_affine_prediction"
@@ -1078,7 +1081,7 @@ def test_task_family_example_flows_through_admitted_history_and_is_not_current_c
         tick_id="family-acquisition-run", objective_task=acquisition,
         request_id="family-acquisition", request_digest=request["request_digest"])
     from sentientos.governed_local_model_invocation import (
-        RESIDENT_OBJECTIVE_TASK_ANSWER_OUTPUT_SCHEMA,
+        resident_objective_task_answer_output_schema,
     )
     objective_requests = [item for item in fake.requests
         if item.purpose == "resident_developmental_history_intervention_experiment"
@@ -1087,7 +1090,10 @@ def test_task_family_example_flows_through_admitted_history_and_is_not_current_c
     assert all(item.budget.max_input_chars == cognition.max_inference_input_chars
         and len(item.prompt) <= cognition.max_inference_input_chars
         for item in objective_requests)
-    assert all(item.structured_output_schema == RESIDENT_OBJECTIVE_TASK_ANSWER_OUTPUT_SCHEMA
+    expected_schema = resident_objective_task_answer_output_schema(task_shape="suite",
+        probe_count=3, allow_abstention=True)
+    assert expected_schema is not None
+    assert all(item.structured_output_schema == expected_schema
         for item in objective_requests)
     run = cognition.experiments.load_run(run_result.changed_cognition_measurement_id)
     from sentientos.developmental_history_intervention_experiment import _digest as experiment_digest
@@ -1265,7 +1271,16 @@ print(json.dumps({"context_id": context["context_id"],
             for record in body["developmental_history"]:
                 for fact in record["candidate"]["selected_facts"]:
                     if fact["payload"].get("objective_task_family") == "integer_affine_prediction":
-                        examples = fact["payload"].get("acquisition_examples", [])
+                        for score in fact["payload"].get("objective_scores", []):
+                            if (score.get("condition_id") == "history_present"
+                                    and score.get("evaluator") ==
+                                        "deterministic_exact_integer_suite_oracle_v2"):
+                                examples = [{"probe_input": row["probe_input"],
+                                    "observed_answer": row["observed_answer"]}
+                                    for row in score.get("probe_results", [])
+                                    if row.get("correct") is True
+                                    and type(row.get("probe_input")) is int
+                                    and type(row.get("observed_answer")) is int]
             answers = [0 for _ in descriptor["probe_inputs"]]
             if self.history_effect and len(examples) >= 2:
                 left, right = examples[:2]
@@ -1430,7 +1445,7 @@ print(json.dumps({"context_id": context["context_id"],
         request_id="family-transfer", task=transfer)
     assert staged_path.exists() and matching_count >= 1
     # The scoped packet omits unscoped narrative; derive only from exact score-bound examples.
-    fake.objective_mode = "derive_from_controlled_effect"
+    fake.objective_mode = "derive_from_latest_admitted_family"
     staged = load_objective_request(tmp_path / "state")
     assert staged is not None
     result = cognition.run_objective_intervention_once(snapshot=world,
@@ -1441,7 +1456,7 @@ print(json.dumps({"context_id": context["context_id"],
     assert later.written_record_id in family_record_ids
     conditions = recovered["conditions"]
     present, withheld, restored = conditions
-    assert all(item["schema_version"] == "sentientos.resident_cognition_observation:v15"
+    assert all(item["schema_version"] == COGNITION_OBSERVATION_SCHEMA_V16
         for item in conditions)
     # This fixture uses genuinely unlinked historical-compatible invocation
     # receipts; the new observation version must retain that empty linkage.
@@ -1459,7 +1474,7 @@ print(json.dumps({"context_id": context["context_id"],
     assert later.written_record_id not in withheld["retrieved_record_ids"]
     assert later.written_record_id in restored["retrieved_record_ids"]
     assert present["developmental_history_selection"]["retrieval_policy_id"] == \
-        "task_family_outcome_guidance_then_model_identity_then_probe_overlap_before_example_volume_then_recency_fill:v7"
+        "task_family_outcome_then_scored_example_coverage_then_model_probe_overlap_recency:v10"
     assert present["developmental_history_selection"]["task_family_id"] == \
         "integer_affine_prediction"
     assert withheld["developmental_history_selection"]["treatment"] == "withheld"
@@ -1512,7 +1527,8 @@ print(json.dumps({"context_id": context["context_id"],
     assert progression["episode_count"] == 3
     assert [episode["task_family"]["probe_inputs"] for episode in progression["episodes"]] == [
         [7, 8, 9], [10, 11, 12], [13, 14, 15]]
-    assert progression["same_model_generation_controls"] is True
+    assert progression[
+        "same_model_generation_settings_excluding_task_output_schema"] is True
     assert progression["distinct_task_instances"] is True
     assert progression["distinct_probe_sets"] is True
     assert progression["episodes_with_admitted_task_family_history"] == 2
@@ -2686,6 +2702,19 @@ def test_unsettled_task_family_outcomes_withhold_candidate_strategy_from_context
             records=(record,), projection=None, history_present=False))
     assert fake_apply(unbound_prompt, heldout_probe) == 34
     assert fake_apply(history_withheld_prompt, heldout_probe) is None
+
+
+def test_compact_task_family_history_preserves_scored_event_scope() -> None:
+    from sentientos.resident_developmental_cognition import (
+        _compact_task_family_history_example,
+    )
+    compact = _compact_task_family_history_example({
+        "task_family_id": "integer_affine_prediction",
+        "event_scope": "scored_benchmark_outcome_not_external_environmental_event",
+        "examples": [],
+    })
+    assert compact["event_scope"] == \
+        "scored_benchmark_outcome_not_external_environmental_event"
 
 
 def test_task_family_projection_separates_correct_and_incorrect_examples() -> None:
@@ -4651,7 +4680,8 @@ def test_task_family_progression_is_receipt_bound_bounded_and_restart_read_only(
     assert progression["matching_task_family_history_retrieved_for_all_episodes"] is False
     assert [episode["tick_id"] for episode in progression["episodes"]] == [
         "progression-tick-1", "progression-tick-2"]
-    assert progression["same_model_generation_controls"] is True
+    assert progression[
+        "same_model_generation_settings_excluding_task_output_schema"] is True
     assert progression["distinct_task_instances"] is True
     assert progression["distinct_probe_sets"] is True
     assert progression["actual_nonsynthetic_inference_verified"] is False
@@ -4689,7 +4719,8 @@ def test_task_family_progression_is_receipt_bound_bounded_and_restart_read_only(
     changed = restarted.verified_objective_task_family_progression(
         request_refs=(*requests, (third_request["request_id"], third_request["request_digest"])))
     assert changed["status"] == "descriptive_episodes_not_comparable"
-    assert changed["same_model_generation_controls"] is False
+    assert changed[
+        "same_model_generation_settings_excluding_task_output_schema"] is False
     assert changed["episodes"][2]["scoreable"] is False
     assert changed["episodes"][2]["score_contrasts"] == {
         "schema_version": "sentientos.task_family_episode_score_contrast:v1",
@@ -8468,6 +8499,11 @@ def owner(root: Path, *, comparison: bool = False, invoker: FakeInvoker | None =
           max_inference_input_chars: int | None = None,
           semantic_history_model_id: str | None = None,
           semantic_history_model_revision: str | None = None):
+    if os.name == "nt":
+        from sentientos.windows_handle_custody import ensure_private_child_directory
+        root = ensure_private_child_directory(root.parent, root.name)
+        ensure_private_child_directory(root, "state")
+        ensure_private_child_directory(root, "history")
     ledger = AdmissionLedger(root / "state" / "runtime_admissions.json")
     definitions = {RESIDENT_DEVELOPMENTAL_WRITEBACK: RESIDENT_DEVELOPMENTAL_WRITEBACK_DEFINITION}
     def current():

@@ -23,6 +23,11 @@ from sentientos.windows_handle_custody import (
     verify_replay_ancestor_handle_acl,
 )
 
+_OBJECTIVE_CONDITION_SCORE_FILENAME = re.compile(
+    r"objective-score-devexp-protocol-[0-9a-f]{24}-"
+    r"(history_present|history_withheld|history_restored)"
+    r"(?:-[0-9a-f]{24})?\.json")
+
 
 class WindowsReplayCustodyError(ValueError):
     """Publication or durability could not be established under exact custody."""
@@ -137,6 +142,17 @@ def publish_immutable_replay_bytes(
         else re.fullmatch(r"durable-learning-worker-scope\.json", path.name)
         if filename_policy == "durable_learning_condition_worker_scope"
         else None)
+    model_replacement_artifact_patterns = {
+        "model_replacement_provenance": r"[0-9a-f]{64}\.json",
+        "model_replacement_protocol": r"(?:model-replacement-protocol-[0-9a-f]{24}|objective-task-plan-model-replacement-protocol-[0-9a-f]{24})\.json",
+        "model_replacement_context": r"model-replacement-context-[0-9a-f]{24}\.json",
+        "model_replacement_run": r"model-replacement-run-[0-9a-f]{24}\.json",
+        "model_replacement_condition_start": r"model-replacement-condition-[0-9a-f]{24}\.json",
+        "model_replacement_condition_result": r"model-replacement-condition-[0-9a-f]{24}\.json",
+    }
+    model_replacement_artifact_match = (re.fullmatch(
+        model_replacement_artifact_patterns[filename_policy], path.name)
+        if filename_policy in model_replacement_artifact_patterns else None)
     ordinary_chat_experiment_artifact_match = (
         re.fullmatch(r"ordinary-history-protocol-[0-9a-f]{24}\.json", path.name)
         if filename_policy == "ordinary_chat_history_protocol" else None)
@@ -186,9 +202,12 @@ def publish_immutable_replay_bytes(
         re.fullmatch(r"ordinary-history-score-[0-9a-f]{24}\.json", path.name)
         if filename_policy == "ordinary_chat_history_score" else None)
     objective_artifact_match = (
-        re.fullmatch(r"objective-task-plan-devexp-protocol-[0-9a-f]{24}\.json", path.name)
+        (re.fullmatch(r"objective-task-plan-devexp-protocol-[0-9a-f]{24}\.json", path.name)
+            or re.fullmatch(
+                r"devexp-task-plan-[0-9a-f]{24}-[0-9a-f]{24}-[0-9a-f]{24}\.json",
+                path.name))
         if filename_policy == "objective_task_plan" else
-        re.fullmatch(r"objective-score-devexp-protocol-[0-9a-f]{24}-(history_present|history_withheld|history_restored)\.json", path.name)
+        _OBJECTIVE_CONDITION_SCORE_FILENAME.fullmatch(path.name)
         if filename_policy == "objective_condition_score" else None)
     objective_archive_match = (re.fullmatch(r"[0-9a-f]{64}\.json", path.name)
         if filename_policy == "objective_request_archive" else None)
@@ -215,6 +234,7 @@ def publish_immutable_replay_bytes(
             or condition_invocation_receipt_match is not None
             or condition_invocation_receipt_index_match is not None
             or condition_worker_journal_match is not None
+            or model_replacement_artifact_match is not None
             or ordinary_chat_experiment_artifact_match is not None
             or ordinary_chat_schedule_artifact_match is not None
             or ordinary_chat_execution_artifact_match is not None
@@ -261,6 +281,13 @@ def publish_immutable_replay_bytes(
             "developmental_history_retrieval_query_set",
             "developmental_history_retrieval_comparison_cohort",
             "developmental_history_retrieval_evaluation"}
+        else {"model_replacement_provenance": 262_144,
+            "model_replacement_protocol": 1_048_576,
+            "model_replacement_context": 2_097_152,
+            "model_replacement_run": 4_194_304,
+            "model_replacement_condition_start": 1_048_576,
+            "model_replacement_condition_result": 1_048_576}[filename_policy]
+        if filename_policy in model_replacement_artifact_patterns
         else 4_194_304 if filename_policy in {
             "objective_task_plan", "objective_condition_score"}
         else 1_048_576 if filename_policy in {
@@ -274,6 +301,7 @@ def publish_immutable_replay_bytes(
                 and condition_invocation_receipt_match is None
                 and condition_invocation_receipt_index_match is None
                 and condition_worker_journal_match is None
+                and model_replacement_artifact_match is None
                 and ordinary_chat_experiment_artifact_match is None
                 and ordinary_chat_schedule_artifact_match is None
                 and ordinary_chat_execution_artifact_match is None

@@ -1,5 +1,19 @@
 # Developmental-history intervention experiment
 
+## Private objective task-plan custody
+
+The Windows peer-replay publisher's `objective_task_plan` filename policy
+accepts both the legacy
+`objective-task-plan-devexp-protocol-<24 lowercase hex>.json` name and the
+current
+`devexp-task-plan-<24 lowercase hex>-<24 lowercase hex>-<24 lowercase hex>.json`
+name. The experiment store routes both forms through that policy, and the
+publisher still requires an exact anchored filename match before it accepts a
+private plan. A Dec 1 CPU prompt preflight produced a v3 private task plan with
+a digest matching the preview; it reported no model load, model invocation, or
+runtime-condition creation. This verifies the custody path used by that
+preflight only, not the intervention's behavioral effect.
+
 This is the first preregistered resident developmental-history intervention. It
 is an observational instrument, not a learning, improvement, identity,
 selfhood, consciousness, sentience, or causal-closure claim.
@@ -177,6 +191,9 @@ digest before projecting it. Missing or changed retained state is therefore not
 reported as deliberate withholding. Protocol and completed run artifacts live
 under `state_root/developmental_experiments/{protocols,runs}`, separate from
 developmental-history records/receipts and canonical user memory.
+Artifact recovery rejects duplicate JSON keys, `NaN`/`Infinity`, and numbers
+whose exponents overflow to a nonfinite value before canonical-byte or digest
+verification. Recovered structured model output uses the same strict decoder.
 
 All three requests use the cognition-only governed purpose
 `resident_developmental_history_intervention_experiment`, the same current

@@ -9,6 +9,9 @@ source-bound provenance manifests; history record-set and current-projection dig
 inference budget, generation posture, condition order, aggregation rules, and explicit
 non-claims. It is persisted before trial one.
 
+Campaign protocol, state, failure, report, and history artifacts reject
+duplicate JSON keys and nonfinite numbers at persistence and reconstruction.
+
 ## Offline preregistration boundary
 
 `DevelopmentalModelReplacementCampaign.create(...)` persists the frozen context,

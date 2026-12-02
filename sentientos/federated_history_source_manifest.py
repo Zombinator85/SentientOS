@@ -97,10 +97,17 @@ def _verified_query_experience_anchors(*, query_set: Mapping[str, Any],
     if (not isinstance(anchor_audit, Mapping)
             or not isinstance(anchor_verification, Mapping)):
         raise ValueError("federated_query_experience_anchor_audit_invalid")
+    audit_schema = anchor_audit.get("schema_version")
+    verification_schema = (
+        "sentientos.federated_experience_anchor_verification:v4"
+        if audit_schema == "sentientos.federated_experience_anchor_audit:v4"
+        else "sentientos.federated_experience_anchor_verification:v3")
     verification_body = {key: value for key, value in anchor_verification.items()
         if key != "verification_digest"}
-    if (anchor_verification.get("schema_version") !=
-            "sentientos.federated_experience_anchor_verification:v3"
+    if (not isinstance(audit_schema, str) or audit_schema not in {
+                "sentientos.federated_experience_anchor_audit:v3",
+                "sentientos.federated_experience_anchor_audit:v4"}
+            or anchor_verification.get("schema_version") != verification_schema
             or anchor_verification.get("status") != "verified"
             or anchor_verification.get("audit_digest") !=
                 anchor_audit.get("audit_digest")
@@ -125,9 +132,7 @@ def _verified_query_experience_anchors(*, query_set: Mapping[str, Any],
         raise ValueError("federated_query_experience_anchor_verification_invalid")
     semantic = {key: value for key, value in anchor_audit.items()
         if key != "audit_digest"}
-    if (anchor_audit.get("schema_version") !=
-            "sentientos.federated_experience_anchor_audit:v3"
-            or anchor_audit.get("audit_digest") != digest_payload(semantic)
+    if (anchor_audit.get("audit_digest") != digest_payload(semantic)
             or anchor_audit.get("authority") is not False
             or anchor_audit.get("inference_performed") is not False
             or anchor_audit.get("learning_established") is not False
@@ -155,6 +160,34 @@ def _verified_query_experience_anchors(*, query_set: Mapping[str, Any],
                 or re.fullmatch(r"[0-9a-f]{64}",
                     row["experience_unit_digest"]) is None):
             raise ValueError("federated_query_experience_anchor_row_invalid")
+        if audit_schema.endswith(":v4"):
+            source_bindings = row.get("source_bindings")
+            source_root_ids = row.get("source_root_ids")
+            if (not isinstance(source_root_ids, list) or not source_root_ids
+                    or any(not isinstance(root_id, str)
+                        or re.fullmatch(r"[0-9a-f]{64}", root_id) is None
+                        for root_id in source_root_ids)
+                    or len(set(source_root_ids)) != len(source_root_ids)
+                    or source_root_ids != sorted(source_root_ids)
+                    or not isinstance(source_bindings, list) or not source_bindings
+                    or any(not isinstance(binding, Mapping)
+                        or set(binding) != {"source_root_id", "cycle_id"}
+                        or not isinstance(binding.get("source_root_id"), str)
+                        or re.fullmatch(r"[0-9a-f]{64}",
+                            binding["source_root_id"]) is None
+                        or not isinstance(binding.get("cycle_id"), str)
+                        or re.fullmatch(
+                            r"rootless-cognition-cycle-[0-9a-f]{20}",
+                            binding["cycle_id"]) is None
+                        for binding in source_bindings)
+                    or len({(binding["source_root_id"], binding["cycle_id"])
+                        for binding in source_bindings}) != len(source_bindings)
+                    or source_bindings != sorted(source_bindings, key=lambda binding: (
+                        binding["source_root_id"], binding["cycle_id"]))
+                    or sorted({binding["source_root_id"]
+                        for binding in source_bindings}) != source_root_ids):
+                raise ValueError(
+                    "federated_query_experience_anchor_source_bindings_invalid")
         key = (row["record_id"], row["record_digest"])
         event_digest = "sha256:" + row["experience_unit_digest"]
         prior = anchors.get(key)
@@ -1600,6 +1633,11 @@ class FederatedArchiveHistoryRecordResolver(FederatedHistoryRecordResolver):
         verification_semantic = {key: value for key, value in
             experience_anchor_verification.items() if key != "verification_digest"}
         binding_schema = archive_binding.get("schema_version")
+        audit_schema = experience_anchor_audit.get("schema_version")
+        verification_schema = (
+            "sentientos.federated_experience_anchor_verification:v4"
+            if audit_schema == "sentientos.federated_experience_anchor_audit:v4"
+            else "sentientos.federated_experience_anchor_verification:v3")
         if (binding_schema == "sentientos.federated_archive_source_binding:v2"
                 and set(archive_binding) != {"schema_version",
                     "federated_manifest_digest",
@@ -1616,12 +1654,14 @@ class FederatedArchiveHistoryRecordResolver(FederatedHistoryRecordResolver):
                     digest_payload(binding_semantic)
                 or archive_binding.get("federated_manifest_digest") !=
                     manifest.get("federated_manifest_digest")
-                or experience_anchor_audit.get("schema_version") !=
-                    "sentientos.federated_experience_anchor_audit:v3"
+                or not isinstance(audit_schema, str)
+                or audit_schema not in {
+                    "sentientos.federated_experience_anchor_audit:v3",
+                    "sentientos.federated_experience_anchor_audit:v4"}
                 or experience_anchor_audit.get("audit_digest") !=
                     digest_payload(audit_semantic)
                 or experience_anchor_verification.get("schema_version") !=
-                    "sentientos.federated_experience_anchor_verification:v3"
+                    verification_schema
                 or experience_anchor_verification.get("status") != "verified"
                 or experience_anchor_verification.get("verification_digest") !=
                     digest_payload(verification_semantic)
@@ -1681,6 +1721,7 @@ class FederatedArchiveHistoryRecordResolver(FederatedHistoryRecordResolver):
                 raise ValueError("federated_archive_binding_invalid")
 
         audit_rows: dict[tuple[str, str], list[str]] = {}
+        audit_source_bindings: dict[tuple[str, str], list[dict[str, str]]] = {}
         for row in experience_anchor_audit.get("records", []):
             if (not isinstance(row, Mapping)
                     or not isinstance(row.get("record_id"), str)
@@ -1691,6 +1732,23 @@ class FederatedArchiveHistoryRecordResolver(FederatedHistoryRecordResolver):
             if key in audit_rows:
                 raise ValueError("federated_archive_audit_record_duplicated")
             audit_rows[key] = row["source_root_ids"]
+            if audit_schema.endswith(":v4"):
+                bindings = row.get("source_bindings")
+                if (not isinstance(bindings, list) or not bindings
+                        or any(not isinstance(item, Mapping)
+                            or set(item) != {"source_root_id", "cycle_id"}
+                            or not isinstance(item.get("source_root_id"), str)
+                            or not isinstance(item.get("cycle_id"), str)
+                            for item in bindings)
+                        or len({(item["source_root_id"], item["cycle_id"])
+                            for item in bindings}) != len(bindings)
+                        or bindings != sorted(bindings, key=lambda item: (
+                            item["source_root_id"], item["cycle_id"]))
+                        or sorted({item["source_root_id"] for item in bindings}) !=
+                            sorted(row["source_root_ids"])):
+                    raise ValueError(
+                        "federated_archive_audit_source_bindings_invalid")
+                audit_source_bindings[key] = [dict(item) for item in bindings]
 
         snapshots_by_root: dict[str, list[dict[str, Any]]] = {}
         for row in frozen_snapshots:
@@ -1757,6 +1815,11 @@ class FederatedArchiveHistoryRecordResolver(FederatedHistoryRecordResolver):
                     or sorted(provenance.get("source_root_ids", [])) !=
                         sorted(root_ids)):
                 raise ValueError("federated_archive_source_provenance_mismatch")
+            if (audit_schema.endswith(":v4")
+                    and audit_source_bindings.get(key) !=
+                        read_view.source_origin_bindings.get(key[0])):
+                raise ValueError(
+                    "federated_archive_source_binding_pairs_mismatch")
 
         self._manifest = deepcopy(dict(manifest))
         self._source_bindings = {source_id: (read_view,

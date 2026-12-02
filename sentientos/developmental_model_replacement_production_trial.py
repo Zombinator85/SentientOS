@@ -17,7 +17,7 @@ from .developmental_model_replacement_experiment import (
     ModelDevelopmentProvenance, ModelReplacementArtifactStore, ObjectivePredictionTask,
 )
 from .developmental_model_replacement_experimental_serving import (
-    ExperimentalModelServingController, ExperimentalCognitiveEndpoint,
+    CLOSURE_SCHEMA, ExperimentalModelServingController, ExperimentalCognitiveEndpoint,
     verify_runtime_approval,
 )
 from .installation_state import InstallationStateHandle
@@ -26,7 +26,7 @@ from .local_model_runtime_worker import ExactRuntimeLocalModel
 from .local_runtime_provisioning import semantic_digest
 from .production_chat_resource_context import ProductionChatResourceContextOwner
 
-RECEIPT_SCHEMA = "sentientos.developmental_model_replacement_production_trial_receipt:v1"
+RECEIPT_SCHEMA = "sentientos.developmental_model_replacement_production_trial_receipt:v2"
 POSTURES = {"production_experimental_trial", "synthetic_test_trial"}
 _ALIASES = {"", "current", "latest", "default", "any", "*"}
 
@@ -252,10 +252,18 @@ class DevelopmentalModelReplacementProductionTrialRunner:
             if campaign.state["next_trial_id"] != trial_id: raise ProductionTrialError("next_trial_changed_before_execution")
             run = campaign.run_next_trial()
         finally:
-            if endpoint_b is not None: endpoint_b.close(reason="production_trial_complete")
-            if endpoint_a is not None: endpoint_a.close(reason="production_trial_complete")
+            try:
+                if endpoint_b is not None: endpoint_b.close(reason="production_trial_complete")
+            finally:
+                if endpoint_a is not None: endpoint_a.close(reason="production_trial_complete")
         if endpoint_a is None or endpoint_b is None or endpoint_a.closure_receipt is None or endpoint_b.closure_receipt is None:
             raise ProductionTrialError("bounded_closure_evidence_missing")
+        for endpoint in (endpoint_a, endpoint_b):
+            closure = endpoint.closure_receipt
+            if (closure.get("status") != "closed" or closure.get("bounded_unload_performed") is not True
+                    or closure.get("worker_current") is not False
+                    or closure.get("serving_lifetime_id") != endpoint.serving_receipt["serving_lifetime_id"]):
+                raise ProductionTrialError("bounded_closure_evidence_invalid")
         after_activation, after_serving = _file_snapshot(activation_path), _file_snapshot(serving_path)
         context.verify()
         if before_activation != after_activation: raise ProductionTrialError("canonical_activation_changed")
@@ -281,8 +289,8 @@ class DevelopmentalModelReplacementProductionTrialRunner:
             "activation_preserved": True, "production_serving_preserved": True, "developmental_history_preserved": True,
             "resident_default_model_preserved": True, "autonomous_repetition_performed": False,
             "invocation_correlation": invocation_correlation,
-            "model_a_closure": {k: endpoint_a.closure_receipt[k] for k in ("closure_id", "closure_digest")},
-            "model_b_closure": {k: endpoint_b.closure_receipt[k] for k in ("closure_id", "closure_digest")}}
+            "model_a_closure": dict(endpoint_a.closure_receipt),
+            "model_b_closure": dict(endpoint_b.closure_receipt)}
         body["receipt_id"] = "production-model-replacement-trial-" + semantic_digest(body)[:24]
         body["receipt_digest"] = semantic_digest(body)
         path = self._handle.root / "local-model" / "developmental-model-replacement" / "production-trials" / f"{body['receipt_id']}.json"
@@ -301,6 +309,25 @@ def verify_production_trial_receipt(value: Mapping[str, Any]) -> None:
         raise ProductionTrialError("production_trial_receipt_tampered")
     if body.get("evidence_posture") not in POSTURES or body.get("autonomous_repetition_performed") is not False:
         raise ProductionTrialError("production_trial_receipt_invalid")
+    for role in ("model_a", "model_b"):
+        closure = body.get(f"{role}_closure")
+        serving = body.get(f"{role}_serving")
+        if not isinstance(closure, Mapping) or not isinstance(serving, Mapping):
+            raise ProductionTrialError("production_trial_closure_evidence_invalid")
+        closure_body = dict(closure)
+        closure_digest = closure_body.pop("closure_digest", None)
+        closure_id = closure_body.pop("closure_id", None)
+        expected_closure_id = "experimental-serving-closure-" + semantic_digest(closure_body)[:24]
+        if (closure.get("schema_version") != CLOSURE_SCHEMA
+                or closure_digest != semantic_digest({**closure_body, "closure_id": closure_id})
+                or closure_id != expected_closure_id
+                or closure.get("status") != "closed"
+                or closure.get("bounded_unload_performed") is not True
+                or closure.get("worker_current") is not False
+                or closure.get("serving_lifetime_id") != serving.get("serving_lifetime_id")
+                or closure.get("prior_serving_receipt_id") != serving.get("receipt_id")
+                or closure.get("prior_serving_receipt_digest") != serving.get("receipt_digest")):
+            raise ProductionTrialError("production_trial_closure_evidence_invalid")
     plan_digest = body.get("objective_task_plan_digest")
     if (plan_digest is not None and (not isinstance(plan_digest, str) or len(plan_digest) != 71
             or not plan_digest.startswith("sha256:")

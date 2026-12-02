@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 from dataclasses import asdict, dataclass, replace
@@ -215,6 +216,33 @@ MAX_EXPERIMENT_ARTIFACT_BYTES = 4_194_304
 
 class DevelopmentalHistoryInterventionError(ValueError):
     pass
+
+
+def _reject_experiment_json_constant(value: str) -> None:
+    raise json.JSONDecodeError("nonfinite_number", value, 0)
+
+
+def _finite_experiment_json_float(value: str) -> float:
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise json.JSONDecodeError("nonfinite_number", value, 0)
+    return parsed
+
+
+def _unique_experiment_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise json.JSONDecodeError("duplicate_key", "", 0)
+        result[key] = value
+    return result
+
+
+def _strict_experiment_json_loads(value: str) -> Any:
+    """Decode experiment artifacts and answers without duplicate or nonfinite JSON."""
+    return json.loads(value, object_pairs_hook=_unique_experiment_json_object,
+        parse_float=_finite_experiment_json_float,
+        parse_constant=_reject_experiment_json_constant)
 
 
 def _digest(value: Any) -> str:
@@ -548,7 +576,7 @@ class DevelopmentalExperimentStore:
             finally:
                 os.close(directory_fd)
         try:
-            value = json.loads(raw.decode("utf-8"))
+            value = _strict_experiment_json_loads(raw.decode("utf-8"))
         except (UnicodeError, json.JSONDecodeError) as exc:
             raise DevelopmentalHistoryInterventionError("experiment_artifact_invalid") from exc
         if (not isinstance(value, dict)
@@ -584,7 +612,8 @@ class DevelopmentalExperimentStore:
             root_identity = self._ensure_windows_collection(path.parent)
             policy = ("objective_task_plan"
                 if (path.parent == self.protocols
-                    and path.name.startswith("objective-task-plan-")) else
+                    and path.name.startswith(("objective-task-plan-",
+                        "devexp-task-plan-"))) else
                 "strategy_inclusion_protocol"
                 if (path.parent == self.protocols
                     and path.name.startswith("strategy-inclusion-protocol-")) else
@@ -938,7 +967,8 @@ class DevelopmentalExperimentStore:
             expected_task_fields.add("history_task_family_ids")
         if not isinstance(task, Mapping) or set(task) != expected_task_fields:
             raise DevelopmentalHistoryInterventionError("objective_task_plan_invalid")
-        from .developmental_model_replacement_experiment import ObjectivePredictionTask
+        from .developmental_model_replacement_experiment import (
+            ObjectivePredictionTask, _response_contract_version_from_descriptor)
         try:
             if suite:
                 probes = task["probe_inputs"]
@@ -964,7 +994,10 @@ class DevelopmentalExperimentStore:
                             "history_prompt_identity_policy")
                         if task.get("schema_version") ==
                             "sentientos.affine_prediction_task_family_suite:v6"
-                        else None))
+                        else None),
+                    response_contract_version=(
+                        _response_contract_version_from_descriptor(
+                            value.get("task_descriptor"))))
             else:
                 reconstructed = ObjectivePredictionTask(task["multiplier"], task["offset"], task["probe_input"],
                     **({"commitment_nonce": value["task_commitment_nonce"]}
@@ -2818,7 +2851,7 @@ class DevelopmentalExperimentStore:
                             "run_artifact_companion_receipt_output_unverified")
                     if output_text is not None:
                         try:
-                            output_value = json.loads(output_text)
+                            output_value = _strict_experiment_json_loads(output_text)
                         except json.JSONDecodeError:
                             output_value = None
                         response = (output_value.get("response")

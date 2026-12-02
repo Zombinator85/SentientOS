@@ -512,16 +512,27 @@ class ExperimentalCognitiveEndpoint:
     def close(self, *, reason: str = "operator_close", status: str = "closed") -> None:
         if self._closed: return
         self._closed = True
-        try: self._worker.close()
-        finally:
-            value: dict[str, Any] = {"schema_version": CLOSURE_SCHEMA, "status": status,
-                "serving_lifetime_id": self._receipt["serving_lifetime_id"], "bounded_unload_performed": True,
-                "unload_reason": reason, "prior_serving_receipt_id": self._receipt["receipt_id"],
-                "prior_serving_receipt_digest": self._receipt["receipt_digest"], "worker_current": False}
-            value["closure_id"] = "experimental-serving-closure-" + semantic_digest(value)[:24]
-            value["closure_digest"] = semantic_digest(value)
-            _create(self._controller._handle, f"local-model/developmental-model-replacement/experimental-serving/receipts/{value['closure_id']}.json", value)
-            self._closure = value
+        unload_error: Exception | None = None
+        try:
+            self._worker.close()
+        except Exception as exc:
+            unload_error = exc
+        value: dict[str, Any] = {"schema_version": CLOSURE_SCHEMA,
+            "status": status if unload_error is None else "unload_failed",
+            "serving_lifetime_id": self._receipt["serving_lifetime_id"],
+            "bounded_unload_performed": unload_error is None,
+            "unload_reason": reason, "prior_serving_receipt_id": self._receipt["receipt_id"],
+            "prior_serving_receipt_digest": self._receipt["receipt_digest"],
+            "worker_current": False if unload_error is None else None}
+        if unload_error is not None:
+            value["unload_failure_observed"] = True
+            value["unload_error_type"] = type(unload_error).__name__
+        value["closure_id"] = "experimental-serving-closure-" + semantic_digest(value)[:24]
+        value["closure_digest"] = semantic_digest(value)
+        _create(self._controller._handle, f"local-model/developmental-model-replacement/experimental-serving/receipts/{value['closure_id']}.json", value)
+        self._closure = value
+        if unload_error is not None:
+            raise ExperimentalModelServingError("experimental_worker_unload_failed") from unload_error
 
     def __enter__(self) -> "ExperimentalCognitiveEndpoint": return self
     def __exit__(self, *_: object) -> None: self.close()

@@ -102,7 +102,7 @@ class SemanticHistoryIndex:
         self._lock = threading.RLock()
         self._root_identity: tuple[int, bytes] | None = None
         self._root_ready = False
-        self._cache_signature: tuple[int, int, int] | None = None
+        self._cache_signature: tuple[int, int, int, int] | None = None
         self._cache_loaded = False
         self._payload_cache: dict[str, dict[str, Any]] = {}
         self._entry_count = 0
@@ -285,7 +285,7 @@ class SemanticHistoryIndex:
         return SemanticHistoryIndexSnapshot(MappingProxyType(result),
             snapshot_digest, observed_entry_count, nonuse_reason)
 
-    def _signature(self) -> tuple[int, int, int] | None:
+    def _signature(self) -> tuple[int, int, int, int] | None:
         try:
             metadata = self.root.stat()
         except FileNotFoundError:
@@ -295,7 +295,12 @@ class SemanticHistoryIndex:
                 "semantic_history_index_root_unavailable") from exc
         if not stat.S_ISDIR(metadata.st_mode):
             raise SemanticHistoryIndexError("semantic_history_index_root_invalid")
-        return metadata.st_mtime_ns, metadata.st_ctime_ns, metadata.st_ino
+        # Inode numbers are only unique within a filesystem. Include the
+        # device identity so a cross-volume root replacement cannot alias a
+        # previously cached directory generation with matching timestamps and
+        # inode number.
+        return (metadata.st_dev, metadata.st_ino, metadata.st_mtime_ns,
+            metadata.st_ctime_ns)
 
     def _refresh_cache(self) -> None:
         # Bind the in-memory cache to a directory generation that brackets the
@@ -374,9 +379,15 @@ class SemanticHistoryIndex:
             raise SemanticHistoryIndexError("semantic_history_index_root_invalid")
         if os.name == "nt":
             try:
+                root_identity = self._root_identity
+                if root_identity is None:
+                    root_identity = observe_private_directory_identity(self.root)
+                    self._root_identity = root_identity
+                    self._root_ready = True
                 return tuple(read_regular_files(self.root, max_entries=MAX_INDEX_RECORDS,
                     max_file_bytes=MAX_INDEX_ENTRY_BYTES, max_total_bytes=MAX_INDEX_BYTES,
-                    require_private_acl=True))
+                    require_private_acl=True,
+                    expected_root_identity=root_identity))
             except WindowsHandleCustodyError as exc:
                 raise SemanticHistoryIndexError(
                     "semantic_history_index_windows_recovery_failed") from exc

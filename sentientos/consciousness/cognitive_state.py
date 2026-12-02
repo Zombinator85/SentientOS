@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from typing import Mapping, Sequence
 
 from sentientos.consciousness.cognitive_posture import (
@@ -27,6 +28,10 @@ _ALLOWED_PRESSURE_FIELDS = {
     "overload_domains",
     "oldest_unresolved_age",
 }
+MAX_PRESSURE_DOMAINS = 64
+MAX_PRESSURE_PHASES = 32
+MAX_PRESSURE_LABEL_CHARS = 128
+MAX_PRESSURE_COUNT = 2_147_483_647
 
 
 def _hash_payload(payload: Mapping[str, object]) -> str:
@@ -105,10 +110,27 @@ def _coerce_int(value: object, *, default: int | None = 0) -> int | None:
     if value is None:
         return default
     if isinstance(value, bool):
+        return default
+    if isinstance(value, int):
         return int(value)
-    if isinstance(value, (int, float)):
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return default
         return int(value)
     return default
+
+
+def _pressure_count(value: object, *, field_name: str,
+        default: int | None = 0) -> int | None:
+    if value is None:
+        return default
+    if type(value) is not int:
+        raise ValueError(f"{field_name}_not_integer")
+    if value < 0:
+        raise ValueError(f"{field_name}_negative")
+    if value > MAX_PRESSURE_COUNT:
+        raise ValueError(f"{field_name}_bound_exceeded")
+    return value
 
 
 def _normalize_pressure_snapshot(snapshot: Mapping[str, object] | None) -> dict[str, object] | None:
@@ -120,19 +142,31 @@ def _normalize_pressure_snapshot(snapshot: Mapping[str, object] | None) -> dict[
     phase_counts_raw = snapshot.get("phase_counts")
     phase_counts: dict[str, int] = {}
     if isinstance(phase_counts_raw, Mapping):
-        for key, value in phase_counts_raw.items():
-            phase_counts[str(key)] = int(_coerce_int(value, default=0) or 0)
+        for index, (key, value) in enumerate(phase_counts_raw.items()):
+            if index >= MAX_PRESSURE_PHASES:
+                raise ValueError("pressure_phase_count_bound_exceeded")
+            if (not isinstance(key, str) or not key
+                    or len(key) > MAX_PRESSURE_LABEL_CHARS):
+                raise ValueError("pressure_phase_label_invalid")
+            phase_counts[key] = int(_pressure_count(value,
+                field_name="pressure_phase_count", default=0) or 0)
 
     pressure_by_subsystem: list[dict[str, object]] = []
     pressure_items = snapshot.get("pressure_by_subsystem")
     if isinstance(pressure_items, (list, tuple)):
+        if len(pressure_items) > MAX_PRESSURE_DOMAINS:
+            raise ValueError("pressure_subsystem_count_bound_exceeded")
         for item in pressure_items:
             if not isinstance(item, Mapping):
                 continue
             subsystem = item.get("subsystem")
             if subsystem is None:
                 continue
-            count = _coerce_int(item.get("count"), default=0)
+            if (not isinstance(subsystem, str) or not subsystem
+                    or len(subsystem) > MAX_PRESSURE_LABEL_CHARS):
+                raise ValueError("pressure_subsystem_label_invalid")
+            count = _pressure_count(item.get("count"),
+                field_name="pressure_subsystem_count", default=0)
             pressure_by_subsystem.append({
                 "subsystem": str(subsystem),
                 "count": int(count or 0),
@@ -142,23 +176,34 @@ def _normalize_pressure_snapshot(snapshot: Mapping[str, object] | None) -> dict[
     overload_domains: list[dict[str, object]] = []
     overload_items = snapshot.get("overload_domains")
     if isinstance(overload_items, (list, tuple)):
+        if len(overload_items) > MAX_PRESSURE_DOMAINS:
+            raise ValueError("pressure_overload_domain_count_bound_exceeded")
         for item in overload_items:
             if not isinstance(item, Mapping):
                 continue
             subsystem = item.get("subsystem")
             if subsystem is None:
                 continue
-            outstanding = _coerce_int(item.get("outstanding"), default=0)
+            if (not isinstance(subsystem, str) or not subsystem
+                    or len(subsystem) > MAX_PRESSURE_LABEL_CHARS):
+                raise ValueError("pressure_overload_domain_label_invalid")
+            outstanding = _pressure_count(item.get("outstanding"),
+                field_name="pressure_overload_outstanding", default=0)
             overload_domains.append({
                 "subsystem": str(subsystem),
                 "outstanding": int(outstanding or 0),
             })
     overload_domains.sort(key=lambda entry: str(entry.get("subsystem", "")))
 
-    total_active = _coerce_int(snapshot.get("total_active_pressure"), default=0)
-    refusal_count = _coerce_int(snapshot.get("refusal_count"), default=0)
-    deferred_count = _coerce_int(snapshot.get("deferred_count"), default=0)
-    oldest_unresolved_age = _coerce_int(snapshot.get("oldest_unresolved_age"), default=None)
+    total_active = _pressure_count(snapshot.get("total_active_pressure"),
+        field_name="pressure_total_active", default=0)
+    refusal_count = _pressure_count(snapshot.get("refusal_count"),
+        field_name="pressure_refusal_count", default=0)
+    deferred_count = _pressure_count(snapshot.get("deferred_count"),
+        field_name="pressure_deferred_count", default=0)
+    oldest_unresolved_age = _pressure_count(
+        snapshot.get("oldest_unresolved_age"),
+        field_name="pressure_oldest_unresolved_age", default=None)
 
     sanitized = {
         "total_active_pressure": int(total_active or 0),
@@ -195,8 +240,11 @@ def build_cognitive_state_snapshot(
     if posture_value is None and sanitized_pressure is not None:
         posture_value = derive_cognitive_posture(sanitized_pressure).value
 
-    window_value = int(posture_history_window or 0) if posture_history_window is not None else 0
-    history = update_posture_history(posture_history, posture_value, window=window_value)
+    history = update_posture_history(
+        posture_history,
+        posture_value,
+        window=posture_history_window,
+    )
     transition_data = derive_posture_transition(history)
 
     posture_duration = _coerce_int(transition_data.get("posture_duration"), default=0) or 0

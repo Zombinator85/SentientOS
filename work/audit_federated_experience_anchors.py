@@ -74,7 +74,12 @@ def _anchor(record: Any) -> dict[str, str] | None:
 
 
 def build_report(*, cycle_roots: Sequence[Path], experiment_root: Path,
-        freeze_export: Path) -> dict[str, Any]:
+        freeze_export: Path, schema_version: str =
+            "sentientos.federated_experience_anchor_audit:v4") -> dict[str, Any]:
+    if (not isinstance(schema_version, str) or schema_version not in {
+            "sentientos.federated_experience_anchor_audit:v3",
+            "sentientos.federated_experience_anchor_audit:v4"}):
+        raise ValueError("experience_anchor_audit_schema_unsupported")
     view = FederatedDevelopmentalHistoryReadView(cycle_roots)
     try:
         frozen = json.loads(freeze_export.read_text(encoding="utf-8"))
@@ -102,17 +107,21 @@ def build_report(*, cycle_roots: Sequence[Path], experiment_root: Path,
             separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
         anchors_to_records[unit_digest].add(record.record_id)
         kinds[anchor["anchor_kind"]] += 1
-        rows.append({"record_id": record.record_id,
+        row = {"record_id": record.record_id,
             "record_digest": record.record_digest,
             "experience_anchor": anchor,
             "experience_unit_digest": unit_digest,
             "source_root_ids": view.source_provenance[
-                record.record_id]["source_root_ids"]})
+                record.record_id]["source_root_ids"]}
+        if schema_version.endswith(":v4"):
+            row["source_bindings"] = view.source_origin_bindings[
+                record.record_id]
+        rows.append(row)
     duplicate_anchor_groups = [sorted(record_ids)
         for record_ids in anchors_to_records.values() if len(record_ids) > 1]
     unit_count = len(anchors_to_records)
     semantic = {
-        "schema_version": "sentientos.federated_experience_anchor_audit:v3",
+        "schema_version": schema_version,
         "corpus_freeze_id": frozen["freeze_id"],
         "corpus_freeze_digest": frozen["freeze_digest"],
         "corpus_manifest_digest": frozen["corpus_manifest_digest"],
@@ -150,12 +159,16 @@ def verify_report(*, cycle_roots: Sequence[Path], experiment_root: Path,
         if key != "audit_digest"}
     if audit.get("audit_digest") != "sha256:" + digest_payload(semantic):
         raise ValueError("experience_anchor_audit_digest_mismatch")
+    schema_version = audit.get("schema_version")
     expected = build_report(cycle_roots=cycle_roots,
-        experiment_root=experiment_root, freeze_export=freeze_export)
+        experiment_root=experiment_root, freeze_export=freeze_export,
+        schema_version=schema_version)
     if audit != expected:
         raise ValueError("experience_anchor_source_inventory_mismatch")
-    semantic = {"schema_version":
-            "sentientos.federated_experience_anchor_verification:v3",
+    verification_version = ("sentientos.federated_experience_anchor_verification:v4"
+        if schema_version.endswith(":v4") else
+        "sentientos.federated_experience_anchor_verification:v3")
+    semantic = {"schema_version": verification_version,
         "status": "verified", "audit_digest": audit["audit_digest"],
         "corpus_freeze_id": audit["corpus_freeze_id"],
         "source_snapshot_count": audit["source_snapshot_count"],

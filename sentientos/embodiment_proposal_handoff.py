@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
 from typing import Any, Mapping, Sequence
 
@@ -28,16 +29,28 @@ def classify_embodied_handoff_candidate_kind(proposal_kind: str) -> str:
     return _HANDOFF_KIND_BY_PROPOSAL_KIND.get(str(proposal_kind or ""), "unsupported_handoff_candidate")
 
 
+def _finite_timestamp(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        timestamp = float(value)
+    except (OverflowError, TypeError, ValueError):
+        return None
+    return timestamp if math.isfinite(timestamp) else None
+
+
 def _latest_review_receipts(review_receipts: Sequence[Mapping[str, Any]]) -> dict[tuple[str, str | None], Mapping[str, Any]]:
     latest: dict[tuple[str, str | None], tuple[float, str, Mapping[str, Any]]] = {}
     for row in review_receipts:
-        pid = str(row.get("proposal_id") or "")
-        if not pid:
+        pid = row.get("proposal_id")
+        receipt_id = row.get("review_receipt_id")
+        created_at = _finite_timestamp(row.get("created_at"))
+        if (not isinstance(pid, str) or not pid
+                or not isinstance(receipt_id, str) or not receipt_id
+                or created_at is None):
             continue
         supplied_digest = row.get("proposal_digest")
         key = (pid, supplied_digest if isinstance(supplied_digest, str) else None)
-        created_at = float(row.get("created_at") or 0.0)
-        receipt_id = str(row.get("review_receipt_id") or "")
         cur = latest.get(key)
         if cur is None or (created_at, receipt_id) >= (cur[0], cur[1]):
             latest[key] = (created_at, receipt_id, row)
@@ -66,6 +79,10 @@ def build_embodied_handoff_candidate(*, proposal_record: Mapping[str, Any], revi
     proposal_digest = proposal_record.get("proposal_digest")
     review_digest = review_receipt.get("proposal_digest")
     digest_conflict = proposal_digest is not None and proposal_digest != review_digest
+    proposal_id = proposal_record.get("proposal_id")
+    review_proposal_id = review_receipt.get("proposal_id")
+    identity_conflict = (not isinstance(proposal_id, str) or not proposal_id
+        or review_proposal_id != proposal_id)
 
     posture = {
         "pending_review": "blocked_missing_review",
@@ -74,13 +91,15 @@ def build_embodied_handoff_candidate(*, proposal_record: Mapping[str, Any], revi
         "reviewed_needs_more_context": "blocked_needs_more_context",
         "reviewed_approved_for_next_stage": "eligible_for_next_stage_review",
     }[review_outcome]
+    if identity_conflict:
+        posture = "blocked_review_proposal_mismatch"
     if digest_conflict:
         posture = "blocked_proposal_digest_mismatch"
     if handoff_kind == "unsupported_handoff_candidate":
         posture = "blocked_unsupported_kind"
 
     material = {
-        "proposal_id": proposal_record.get("proposal_id"),
+        "proposal_id": proposal_id,
         "review_receipt_id": review_receipt.get("review_receipt_id"),
         "handoff_kind": handoff_kind,
         "posture": posture,
@@ -89,6 +108,10 @@ def build_embodied_handoff_candidate(*, proposal_record: Mapping[str, Any], revi
         material["proposal_digest"] = proposal_digest
     candidate_id = "ehc_" + hashlib.sha256(json.dumps(material, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()[:24]
 
+    handoff_created_at = _finite_timestamp(
+        created_at if created_at is not None else time.time())
+    if handoff_created_at is None:
+        raise ValueError("handoff_candidate_created_at_invalid")
     return {
         "schema_version": SCHEMA_VERSION,
         "handoff_candidate_id": candidate_id,
@@ -111,7 +134,7 @@ def build_embodied_handoff_candidate(*, proposal_record: Mapping[str, Any], revi
         "consent_posture": proposal_record.get("consent_posture", "not_asserted"),
         "candidate_payload_summary": dict(proposal_record.get("candidate_payload_summary") or {}),
         "rationale": list(proposal_record.get("rationale") or []),
-        "created_at": float(created_at if created_at is not None else time.time()),
+        "created_at": handoff_created_at,
         "non_authoritative": True,
         "decision_power": "none",
         "does_not_write_memory": True,

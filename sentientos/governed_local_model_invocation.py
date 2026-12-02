@@ -646,13 +646,15 @@ RESIDENT_OBJECTIVE_TASK_SINGLE_ANSWER_OUTPUT_SCHEMA = {
 
 def resident_objective_task_answer_output_schema(*, task_shape: str,
         probe_count: int | None = None, allow_abstention: bool = False,
-        include_confidence: bool = False) -> dict[str, Any] | None:
+        include_confidence: bool = False,
+        include_inferred_relation: bool = False) -> dict[str, Any] | None:
     """Return a closed JSON schema bound to one objective answer contract."""
     if (type(allow_abstention) is not bool or type(include_confidence) is not bool
+            or type(include_inferred_relation) is not bool
             or (include_confidence and not allow_abstention)):
         return None
     if task_shape == "single" and probe_count == 1:
-        if allow_abstention or include_confidence:
+        if allow_abstention or include_confidence or include_inferred_relation:
             return None
         return dict(RESIDENT_OBJECTIVE_TASK_SINGLE_ANSWER_OUTPUT_SCHEMA)
     if task_shape == "suite" and type(probe_count) is int and 2 <= probe_count <= 16:
@@ -669,6 +671,19 @@ def resident_objective_task_answer_output_schema(*, task_shape: str,
                     {"type": "integer", "minimum": 0, "maximum": 10000},
                     {"type": "null"}]}}
             required.append("confidence_basis_points")
+        if include_inferred_relation:
+            properties["inferred_relation"] = {"anyOf": [
+                {"type": "null"},
+                {"type": "object", "required": ["multiplier", "offset"],
+                    "additionalProperties": False,
+                    "properties": {
+                        "multiplier": {"type": "integer",
+                            "minimum": -1_000_000, "maximum": 1_000_000},
+                        "offset": {"type": "integer",
+                            "minimum": -1_000_000, "maximum": 1_000_000},
+                    }},
+            ]}
+            required.append("inferred_relation")
         return {"type": "object", "required": required,
             "additionalProperties": False, "properties": properties}
     return None
@@ -1122,6 +1137,20 @@ class LocalModelResidencyPreloadReceipt:
         return payload
 
 
+def _known_aware_timestamp(value: object) -> datetime | None:
+    """Parse only bounded ISO timestamps that identify a definite instant."""
+    if (not isinstance(value, str) or not value or len(value) > 128
+            or value.endswith("-00:00")):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (OverflowError, OSError, TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed
+
+
 def validate_receipt(payload: Mapping[str, Any]) -> tuple[bool, list[str]]:
     reasons: list[str] = []
     request_payload = payload.get("request")
@@ -1257,13 +1286,8 @@ def validate_receipt(payload: Mapping[str, Any]) -> tuple[bool, list[str]]:
             semantic["cancellation_admission_record"] = record
             if cancellation_ref := semantic.get("cancellation_admission_decision_ref"):
                 witness = semantic.get("cancellation_admission_decision")
-                record_timestamp = None
-                if isinstance(record, Mapping):
-                    try:
-                        record_timestamp = datetime.fromisoformat(
-                            str(record.get("timestamp")).replace("Z", "+00:00"))
-                    except ValueError:
-                        pass
+                record_timestamp = (_known_aware_timestamp(record.get("timestamp"))
+                    if isinstance(record, Mapping) else None)
                 if (not isinstance(record, Mapping)
                         or record.get("event_type") != "control_plane_decision"
                         or record_timestamp is None
@@ -1288,13 +1312,9 @@ def validate_receipt(payload: Mapping[str, Any]) -> tuple[bool, list[str]]:
                     reasons.append("inference_admission_record_missing")
             else:
                 request = payload.get("request")
-                timestamp = None
-                if isinstance(admission_record, Mapping):
-                    try:
-                        timestamp = datetime.fromisoformat(str(
-                            admission_record.get("timestamp")).replace("Z", "+00:00"))
-                    except ValueError:
-                        pass
+                timestamp = (_known_aware_timestamp(
+                    admission_record.get("timestamp"))
+                    if isinstance(admission_record, Mapping) else None)
                 expected_fields = {
                     "event_type", "timestamp", "final_disposition", "outcome",
                     "reason_codes", "delegate_checks_consulted", "lifecycle_phase",
@@ -1307,8 +1327,7 @@ def validate_receipt(payload: Mapping[str, Any]) -> tuple[bool, list[str]]:
                 if (not isinstance(admission_record, Mapping)
                         or set(admission_record) != expected_fields
                         or admission_record.get("event_type") != "control_plane_decision"
-                        or timestamp is None or timestamp.tzinfo is None
-                        or timestamp.utcoffset() is None
+                        or timestamp is None
                         or admission_record.get("final_disposition")
                             != admission_record.get("outcome")
                         or admission_record.get("outcome") not in {
@@ -1335,12 +1354,8 @@ def validate_receipt(payload: Mapping[str, Any]) -> tuple[bool, list[str]]:
                         or payload.get("status") == "admission_unrecorded"):
                     reasons.append("inference_admission_record_invalid")
         observed_at = payload.get("observed_at")
-        try:
-            timestamp = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
-        except (TypeError, ValueError):
-            timestamp = None
-        if (not isinstance(observed_at, str) or timestamp is None
-                or timestamp.tzinfo is None or timestamp.utcoffset() is None):
+        timestamp = _known_aware_timestamp(observed_at)
+        if timestamp is None:
             reasons.append("receipt_event_time_invalid")
     else:
         semantic = {key: payload.get(key) for key in legacy_semantic_keys}
@@ -1716,11 +1731,10 @@ class GovernedLocalModelInvoker:
         if isinstance(threshold, (int, float)) and not isinstance(threshold, bool):
             threshold_value = float(threshold)
         observed_at = resource_state.get("observed_at")
-        try:
-            observed_time = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
-            age_seconds = (datetime.now(timezone.utc) - observed_time.astimezone(timezone.utc)).total_seconds()
-        except (TypeError, ValueError):
-            age_seconds = None
+        observed_time = _known_aware_timestamp(observed_at)
+        age_seconds = (None if observed_time is None else
+            (datetime.now(timezone.utc) - observed_time.astimezone(
+                timezone.utc)).total_seconds())
         resource_ready = (
             resource_state.get("admission_status") == "available"
             and resource_state.get("preload_admission_status") == "available"
@@ -1850,13 +1864,17 @@ class GovernedLocalModelInvoker:
                     "objective_task_allow_abstention", False)
                 include_confidence = request_evidence.get(
                     "objective_task_include_confidence", False)
+                include_inferred_relation = request_evidence.get(
+                    "objective_task_include_inferred_relation", False)
                 if (type(allow_abstention) is not bool
-                        or type(include_confidence) is not bool):
+                        or type(include_confidence) is not bool
+                        or type(include_inferred_relation) is not bool):
                     raise ValueError("structured_output_schema_not_canonical")
                 objective_schema = resident_objective_task_answer_output_schema(
                     task_shape=task_shape, probe_count=probe_count,
                     allow_abstention=allow_abstention,
-                    include_confidence=include_confidence)
+                    include_confidence=include_confidence,
+                    include_inferred_relation=include_inferred_relation)
                 if objective_schema is not None:
                     allowed_intervention_schemas.append(objective_schema)
                 elif "objective_task_response_shape" not in request_evidence:
@@ -1984,15 +2002,20 @@ class GovernedLocalModelInvoker:
                         "objective_task_allow_abstention", False)
                     include_confidence = request.upstream_evidence.get(
                         "objective_task_include_confidence", False)
+                    include_inferred_relation = request.upstream_evidence.get(
+                        "objective_task_include_inferred_relation", False)
                     if (type(allow_abstention) is not bool
-                            or type(include_confidence) is not bool):
+                            or type(include_confidence) is not bool
+                            or type(include_inferred_relation) is not bool):
                         reasons.append("structured_output_schema_not_canonical")
                         allow_abstention = False
                         include_confidence = False
+                        include_inferred_relation = False
                     objective_schema = resident_objective_task_answer_output_schema(
                         task_shape=task_shape, probe_count=probe_count,
                         allow_abstention=allow_abstention,
-                        include_confidence=include_confidence)
+                        include_confidence=include_confidence,
+                        include_inferred_relation=include_inferred_relation)
                     if objective_schema is not None:
                         allowed_intervention_schemas.append(objective_schema)
                     elif "objective_task_response_shape" not in request.upstream_evidence:

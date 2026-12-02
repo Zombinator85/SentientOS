@@ -72,7 +72,10 @@ def freeze(*, cycle_roots: list[Path], experiment_root: Path,
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     audit = _read_object(anchor_audit_path,
         code="federated_archive_anchor_audit")
-    if audit.get("schema_version") != "sentientos.federated_experience_anchor_audit:v3":
+    if (not isinstance(audit.get("schema_version"), str)
+            or audit.get("schema_version") not in {
+            "sentientos.federated_experience_anchor_audit:v3",
+            "sentientos.federated_experience_anchor_audit:v4"}):
         raise ValueError("federated_archive_anchor_audit_schema_invalid")
 
     # Verify the source-backed audit before using its record-to-root claims.

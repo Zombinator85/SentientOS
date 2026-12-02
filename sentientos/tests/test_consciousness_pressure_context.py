@@ -82,7 +82,7 @@ def test_kernel_behavior_unchanged_without_pressure_snapshot() -> None:
 
     should_generate, trigger = kernel._should_generate_goal(state, pressure_snapshot=None)
     assert should_generate is True
-    assert trigger == "curiosity"
+    assert trigger == "idle"
 
 
 def test_kernel_reflects_overload_bias() -> None:
@@ -95,7 +95,7 @@ def test_kernel_reflects_overload_bias() -> None:
     assert trigger == "reflection_overload"
 
 
-def test_kernel_uses_safe_defaults_for_malformed_persisted_scalars() -> None:
+def test_kernel_does_not_infer_spare_capacity_from_malformed_persisted_scalars() -> None:
     kernel = SentienceKernel()
     state = {
         "last_focus": "active-task",
@@ -107,11 +107,11 @@ def test_kernel_uses_safe_defaults_for_malformed_persisted_scalars() -> None:
     should_generate, trigger = kernel._should_generate_goal(state)
     goal = kernel._build_goal(state, trigger)
 
-    assert should_generate is True
-    assert trigger == "curiosity"
+    assert should_generate is False
+    assert trigger == "high_priority_activity"
     assert goal["context"]["confidence"] == 0.5
     assert goal["context"]["novelty_score"] == 0.0
-    assert goal["priority"] == 0.6
+    assert goal["priority"] == 0.45
 
 
 def test_overload_reflected_in_narrative_summary() -> None:

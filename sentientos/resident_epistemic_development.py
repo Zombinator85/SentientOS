@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import math
 import re
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -18,9 +19,12 @@ from .codex_task_authority_admission import (
     RESIDENT_EPISTEMIC_STATE_MUTATION_DEFINITION,
 )
 from .persistent_epistemic_state import (
-    EpistemicCalibrationEvent, EpistemicStateError, EvidenceBinding,
+    STATE_SCHEMA_V1, STATE_SCHEMA_V2, EpistemicCalibrationEvent,
+    EpistemicStateError, EvidenceBinding,
     PersistentEpistemicStateOwner, _aware_instant,
-    _calibration_evidence_consistency, digest,
+    _binding_contradicts_position, _binding_supports_position,
+    _legacy_binding_contradicts_position, _legacy_binding_supports_position,
+    _calibration_evidence_consistency, _has_false_authority, digest,
     _identity, _normalize_state_record, evidence_posture,
     FALSE_AUTHORITY, STANCES, UPDATE_REASONS,
     make_epistemic_update_candidate, make_evidence_binding,
@@ -58,6 +62,38 @@ SELECTOR_FIELDS = frozenset({"source_kind", "source_id", "subject_kind", "subjec
 
 class EpistemicDevelopmentError(ValueError):
     """Configuration, provenance, bound, or custody failed closed."""
+
+
+def _strict_epistemic_development_json_loads(value: str) -> Any:
+    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, item in pairs:
+            if key in result:
+                raise json.JSONDecodeError("duplicate_key", "", 0)
+            result[key] = item
+        return result
+
+    def finite_float(value: str) -> float:
+        parsed = float(value)
+        if not math.isfinite(parsed):
+            raise json.JSONDecodeError("nonfinite_number", value, 0)
+        return parsed
+
+    def reject_constant(value: str) -> None:
+        raise json.JSONDecodeError("nonfinite_number", value, 0)
+
+    return json.loads(value, object_pairs_hook=unique_object,
+        parse_float=finite_float, parse_constant=reject_constant)
+
+
+def _uncertainty_from_evidence_posture(posture: Mapping[str, Any]) -> str:
+    """Keep uncertainty high for conflicts, weak corroboration, or stale-only evidence."""
+    return "high" if (
+        posture.get("dependency_unresolved") is True
+        or posture.get("insufficient_independent_evidence") is True
+        or posture.get("posture") == "mixed"
+        or posture.get("posture") == "all_evidence_stale"
+    ) else "medium"
 
 
 def _valid_optional_lower_sha256(value: Any) -> bool:
@@ -211,9 +247,11 @@ def verify_epistemic_calibration_review_preview(value: Mapping[str, Any]) -> boo
                     for field in ("record_count", "active_count",
                         "independent_group_count"))
                 or posture.get("record_count") != len(active_ids)
-                or posture.get("active_count") > posture.get("record_count")
+                or posture.get("active_count") != posture.get("record_count")
                 or posture.get("independent_group_count") >
-                    posture.get("active_count")):
+                    posture.get("active_count")
+                or posture.get("insufficient_independent_evidence") !=
+                    (posture.get("independent_group_count") < 2)):
             return False
     semantic = {key: item for key, item in value.items()
         if key != "preview_digest"}
@@ -292,8 +330,8 @@ def verify_epistemic_calibration_review_preview(value: Mapping[str, Any]) -> boo
             and proposed.get("evidence_binding_ids") ==
                 value.get("active_binding_ids")
             and proposed.get("reason") == "calibration_outcome"
-            and proposed.get("uncertainty") == (
-                "high" if posture["dependency_unresolved"] else "medium")
+            and proposed.get("uncertainty") ==
+                _uncertainty_from_evidence_posture(posture)
             and proposed.get("model_id") is None
             and proposed.get("proposer_kind") == "deterministic_rule"
             and isinstance(proposed.get("proposer_id"), str)
@@ -338,7 +376,7 @@ class EpistemicDevelopmentFeedback:
 
 def load_epistemic_development_config(path: str | Path) -> EpistemicDevelopmentConfig:
     try:
-        raw = json.loads(read_explicit_file(Path(path),
+        raw = _strict_epistemic_development_json_loads(read_explicit_file(Path(path),
             max_bytes=MAX_EPISTEMIC_DEVELOPMENT_CONFIG_BYTES).decode("utf-8"))
     except (WindowsHandleCustodyError, UnicodeError, json.JSONDecodeError) as exc:
         raise EpistemicDevelopmentError("configuration_unreadable_or_invalid") from exc
@@ -369,6 +407,15 @@ def _validate_config(config: EpistemicDevelopmentConfig) -> None:
             raise EpistemicDevelopmentError("rule_invalid")
         if rule.dependency_kind == "independently_sourced_observation" and not rule.independence_basis:
             raise EpistemicDevelopmentError("independence_not_established")
+        basis = rule.independence_basis
+        if basis is not None:
+            try:
+                basis_bytes = len(basis.encode("utf-8")) if isinstance(basis, str) else 1025
+            except UnicodeEncodeError:
+                basis_bytes = 1025
+            if (not isinstance(basis, str) or not basis or basis != basis.strip()
+                    or len(basis) > 256 or basis_bytes > 1024):
+                raise EpistemicDevelopmentError("independence_basis_invalid")
         ids.add(rule.rule_id)
 
 
@@ -537,7 +584,7 @@ class ResidentEpistemicDevelopmentRuntime:
                     or state.generation != generation
                     or state.predecessor_state_digest != prior_digest
                     or state.stance not in STANCES
-                    or dict(state.authority) != FALSE_AUTHORITY):
+                    or not _has_false_authority(state.authority)):
                 raise EpistemicDevelopmentError(
                     "epistemic_trace_state_lineage_invalid")
             prior_digest = state.state_digest
@@ -545,7 +592,7 @@ class ResidentEpistemicDevelopmentRuntime:
             if (_identity("epistemic-update", event.identity_payload()) != (
                     event.event_id, event.event_digest)
                     or event.reason not in UPDATE_REASONS
-                    or dict(event.authority) != FALSE_AUTHORITY):
+                    or not _has_false_authority(event.authority)):
                 raise EpistemicDevelopmentError(
                     "epistemic_trace_event_identity_invalid")
         state_by_digest = {item["state_digest"]: item for item in states}
@@ -556,7 +603,7 @@ class ResidentEpistemicDevelopmentRuntime:
                 raw = self.controller._read_bounded(path)
                 if raw is None:
                     raise EpistemicDevelopmentError("epistemic_trace_receipt_missing")
-                value = json.loads(raw.decode("utf-8"))
+                value = _strict_epistemic_development_json_loads(raw.decode("utf-8"))
                 if stage == "evidence" and value.get("binding_id") in {
                         item.binding_id for item in bindings}:
                     receipts.append({"receipt_id": value["receipt_id"],
@@ -594,13 +641,24 @@ class ResidentEpistemicDevelopmentRuntime:
             if any(binding.withdrawn for binding in active_bindings):
                 raise EpistemicDevelopmentError(
                     "epistemic_trace_withdrawn_evidence_active")
+            legacy_state = (isinstance(successor, Mapping)
+                and successor.get("schema_version") == STATE_SCHEMA_V1)
+            support_classifier = (_legacy_binding_supports_position
+                if legacy_state else _binding_supports_position)
+            contradiction_classifier = (_legacy_binding_contradicts_position
+                if legacy_state else _binding_contradicts_position)
             expected_support = tuple(sorted(binding_id for binding_id in active_ids
-                if binding_by_id[binding_id].evidence_relation == "supports"
-                    or binding_by_id[binding_id].reliability_posture == "supports"))
+                if support_classifier(binding_by_id[binding_id])))
             expected_contradiction = tuple(sorted(binding_id for binding_id in active_ids
-                if binding_by_id[binding_id].evidence_relation == "contradicts"
-                    or binding_by_id[binding_id].reliability_posture == "contradicts"))
-            active_freshness = {binding.freshness for binding in active_bindings}
+                if contradiction_classifier(binding_by_id[binding_id])))
+            state_schema = (successor.get("schema_version")
+                if isinstance(successor, Mapping) else None)
+            directional_freshness = state_schema not in {
+                STATE_SCHEMA_V1, STATE_SCHEMA_V2}
+            active_freshness = {binding.freshness
+                for binding in active_bindings if not directional_freshness
+                or support_classifier(binding)
+                or contradiction_classifier(binding)}
             expected_freshness = ("current" if "current" in active_freshness else
                 "stale" if "stale" in active_freshness else "unknown")
             if (successor is None
@@ -1755,7 +1813,7 @@ class ResidentEpistemicDevelopmentRuntime:
                 else "contradiction_arrival" if "contradicts" in new_relations
                 else "new_evidence"),
             rationale=f"{QUALITATIVE_RULE}:{posture['posture']}; fixture scope preserved",
-            uncertainty="high" if posture["dependency_unresolved"] else "medium",
+            uncertainty=_uncertainty_from_evidence_posture(posture),
             model_id=None, proposer_kind="deterministic_rule", proposer_id=rule_id)
         operation = f"{tick}:{rule_id}:{candidate.candidate_id}:state"
         configuration = self.controller.state_configuration_digest(
@@ -1785,6 +1843,11 @@ class ResidentEpistemicDevelopmentRuntime:
         if proposition.proposition_digest != rule.proposition_digest:
             raise EpistemicDevelopmentError("proposition_digest_mismatch")
         try:
+            self.owner.validate_update_timestamp(tick=tick, recorded_at=recorded_at)
+        except EpistemicStateError as exc:
+            raise EpistemicDevelopmentError(
+                "calibration_event_chronology_invalid") from exc
+        try:
             self.owner.verify()
             recovery = self.controller.verify_receipts()
         except (EpistemicStateError, ValueError) as exc:
@@ -1809,15 +1872,10 @@ class ResidentEpistemicDevelopmentRuntime:
             raise EpistemicDevelopmentError(
                 "calibration_forecast_not_superseded_by_outcome_state")
         try:
-            event_time = datetime.fromisoformat(
-                calibration.resolved_at.replace("Z", "+00:00"))
-            update_time = datetime.fromisoformat(recorded_at.replace("Z", "+00:00"))
-            if (event_time.tzinfo is None or update_time.tzinfo is None
-                    or event_time.utcoffset() is None or update_time.utcoffset() is None
-                    or event_time >= update_time):
+            event_time = _aware_instant(calibration.resolved_at)
+            update_time = _aware_instant(recorded_at)
+            if event_time >= update_time:
                 raise ValueError("calibration_event_not_before_update")
-            self.owner.validate_update_timestamp(tick=tick,
-                recorded_at=recorded_at)
         except (EpistemicStateError, OverflowError, OSError, ValueError) as exc:
             raise EpistemicDevelopmentError(
                 "calibration_event_chronology_invalid") from exc
@@ -1887,8 +1945,7 @@ class ResidentEpistemicDevelopmentRuntime:
             "stance": stance,
             "evidence_binding_ids": list(active_ids),
             "reason": "calibration_outcome",
-            "uncertainty": ("high" if posture["dependency_unresolved"]
-                else "medium"),
+            "uncertainty": _uncertainty_from_evidence_posture(posture),
             "model_id": None,
             "proposer_kind": "deterministic_rule",
             "proposer_id": rule.rule_id,
@@ -2188,7 +2245,7 @@ class ResidentEpistemicDevelopmentRuntime:
                 predecessor_state_digest=prior.state_digest if prior else None, proposed_stance=stance,
                 evidence_binding_ids=active_ids, reason=reason,
                 rationale=f"{QUALITATIVE_RULE}:{posture['posture']}; dependency posture preserved",
-                uncertainty="high" if posture["dependency_unresolved"] else "medium",
+                uncertainty=_uncertainty_from_evidence_posture(posture),
                 model_id=None, proposer_kind="deterministic_rule", proposer_id="+".join(rules))
             operation = f"{tick}:{proposition_id}:state"
             configuration = self.controller.state_configuration_digest(candidate=candidate, operation_id=operation)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import secrets
@@ -56,6 +57,33 @@ AGGREGATION_RULES = (
     "exact_verified_trial_artifacts_only", "ordered_counting_without_inference",
     "preserve_negative_unstable_and_invalid_outcomes",
 )
+
+
+def _finite_campaign_json_float(value: str) -> float:
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise json.JSONDecodeError("nonfinite_number", value, 0)
+    return parsed
+
+
+def _reject_campaign_json_constant(value: str) -> None:
+    raise json.JSONDecodeError("nonfinite_number", value, 0)
+
+
+def _unique_campaign_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise json.JSONDecodeError("duplicate_key", "", 0)
+        result[key] = value
+    return result
+
+
+def _strict_campaign_json_loads(value: str) -> Any:
+    """Decode campaign artifacts without duplicate keys or nonfinite numbers."""
+    return json.loads(value, object_pairs_hook=_unique_campaign_json_object,
+        parse_float=_finite_campaign_json_float,
+        parse_constant=_reject_campaign_json_constant)
 
 
 @dataclass(frozen=True)
@@ -256,7 +284,7 @@ class CampaignStore:
                 raise DevelopmentalModelReplacementError(invalid_code)
             try:
                 raw = entries[0][1]
-                value = json.loads(raw.decode("utf-8"))
+                value = _strict_campaign_json_loads(raw.decode("utf-8"))
                 canonical = json.dumps(value, sort_keys=True, separators=(",", ":"),
                     ensure_ascii=True).encode("utf-8") if isinstance(value, dict) else b""
             except (UnicodeError, json.JSONDecodeError) as exc:
@@ -283,7 +311,7 @@ class CampaignStore:
                 remaining -= len(chunk)
             raw = b"".join(chunks)
             after = os.fstat(descriptor)
-            value = json.loads(raw.decode("utf-8"))
+            value = _strict_campaign_json_loads(raw.decode("utf-8"))
             canonical = json.dumps(value, sort_keys=True, separators=(",", ":"),
                 ensure_ascii=True).encode("utf-8") if isinstance(value, dict) else b""
             if not isinstance(value, dict):
@@ -306,9 +334,10 @@ class CampaignStore:
                 os.close(directory_fd)
 
     def _write_immutable(self, path: Path, value: Mapping[str, Any]) -> None:
-        normalized = json.loads(json.dumps(dict(value), sort_keys=True))
+        normalized = json.loads(json.dumps(dict(value), sort_keys=True,
+            allow_nan=False))
         encoded = json.dumps(normalized, sort_keys=True, separators=(",", ":"),
-            ensure_ascii=True).encode("utf-8")
+            ensure_ascii=True, allow_nan=False).encode("utf-8")
         if len(encoded) > MAX_CAMPAIGN_ARTIFACT_BYTES:
             raise DevelopmentalModelReplacementError("campaign_artifact_size_limit_exceeded")
         kind, filename = self._artifact_location(path)

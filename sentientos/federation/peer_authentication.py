@@ -4,11 +4,13 @@ The verifier checks an operator-pinned peer key, endpoint binding, signature,
 freshness, and one expected next sequence. It is pure with respect to replay
 state: the caller must supply its independently committed sequence and persist a
 new sequence through its own governed owner. No relay, Health, network, signing,
-enrollment, or admission surface is provided here.
+enrollment, or admission surface is provided here. Verified-event objects have
+no ordinary public constructor; consumers should accept them only through the
+replay owner's separately marked acceptance object.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import base64
 import hashlib
@@ -56,6 +58,27 @@ class VerifiedFederationPeerEvent:
     catalog_version: int
     catalog_digest: str
     event: Mapping[str, object]
+    _verification_marker: object = field(init=False, repr=False, compare=False)
+
+    def __init__(self, *_args: object, **_kwargs: object) -> None:
+        raise TypeError("verified peer events must come from signature verification")
+
+
+_VERIFIED_EVENT_MARKER = object()
+
+
+def _is_verified_peer_event(value: object) -> bool:
+    return (isinstance(value, VerifiedFederationPeerEvent)
+            and getattr(value, "_verification_marker", None)
+                is _VERIFIED_EVENT_MARKER)
+
+
+def _make_verified_peer_event(**values: object) -> VerifiedFederationPeerEvent:
+    event = object.__new__(VerifiedFederationPeerEvent)
+    for name, value in values.items():
+        object.__setattr__(event, name, value)
+    object.__setattr__(event, "_verification_marker", _VERIFIED_EVENT_MARKER)
+    return event
 
 
 def _canonical(value: object) -> bytes:
@@ -249,7 +272,7 @@ def verify_federation_peer_event(
     if verified is not True:
         raise FederationPeerEventVerificationError("peer_event_signature_invalid")
     frozen_event = _freeze(event)
-    return VerifiedFederationPeerEvent(
+    return _make_verified_peer_event(
         peer_id=peer_id,
         signing_key_id=key_id,
         endpoint=endpoint,

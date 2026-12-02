@@ -15,6 +15,9 @@ Later generations use ordinal filenames under its exact external custody roots; 
 glob, timestamp, newest-file, or caller-selected later-generation authority is used.
 Every adjacent descriptor and receipt is verified, and orphaned, corrupt, conflicting,
 or branched custody fails closed.
+All JSON inputs reject duplicate object keys and nonfinite values before closed-record
+schema, digest, or lineage validation. The canonical digest encoder also refuses to
+serialize nonfinite numbers.
 
 Generation descriptors bind the exact activation manifest, profile bundle, base SHA,
 predecessor generation, and prior continuity receipt.  A derived generation is the

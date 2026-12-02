@@ -8,10 +8,10 @@ Model: `formal/models/runtime_governor.json`
 
 Checked properties:
 
-- `rg_local_safety_not_starved`
-- `rg_restricted_blocks_required_classes`
-- `rg_bounded_counters`
-- `rg_deterministic_precedence`
+- `rg_precedence_order`
+- `rg_recovery_arbitration_precedence`
+
+The runtime governor model covers only `_evaluate_arbitration`, not the complete posture stack. It shares the pure decision function used by the live governor and exhaustively checks that function against an independently assembled ordered guard list over bounded pressure, scope, contention, storm-count, and action-class inputs. `rg_recovery_arbitration_precedence` checks that recovery-family actions remain admitted by this arbitration layer. Other posture dimensions can still deny an action and are outside this model.
 
 ## audit_reanchor
 
@@ -28,11 +28,13 @@ Checked properties:
 
 Model: `formal/models/federated_governance.json`
 
+This model shares the live peer-vote eligibility predicate and abstracts the high-impact quorum gate under enforced policy. It does not cover protocol compatibility, replay windows, equivocation handling, or shadow/advisory policy modes.
+
 Checked properties:
 
 - `fed_high_impact_requires_quorum`
-- `fed_digest_mismatch_blocks_required`
-- `fed_local_posture_dominates_quorum`
+- `fed_digest_mismatch_excludes_source_vote`
+- `fed_source_peer_requires_eligibility`
 - `fed_incompatible_peers_cannot_satisfy_quorum`
 
 ## pulse_trust_epoch

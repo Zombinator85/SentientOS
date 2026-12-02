@@ -633,6 +633,7 @@ def build_resident_negative_guidance_arm_executor(*, owner: Any,
                 snapshot=snapshot, tick_id=tick_id, objective_task=objective_task,
                 request_id=bindings[arm]["request_id"],
                 request_digest=bindings[arm]["request_digest"],
+                history_record_allowlist=tuple(protocol["history_record_ids"]),
                 accumulated_strategy_inclusion="included",
                 negative_guidance_condition=arm,
                 negative_guidance_protocol=protocol)
@@ -721,11 +722,16 @@ def score_negative_guidance_pair(*, protocol: Mapping[str, Any], task: Any,
             "negative_guidance_score_inputs_invalid")
     expected_fields = {"answers"}
     specification = task.specification()
-    if specification.get("schema_version") in {
+    calibrated = specification.get("schema_version") in {
             "sentientos.affine_prediction_task_family_suite:v5",
-            "sentientos.affine_prediction_task_family_suite:v6"}:
+            "sentientos.affine_prediction_task_family_suite:v6"}
+    if calibrated:
         expected_fields.add("confidence_basis_points")
+    evidence_reporting = getattr(task, "response_contract_version", 1) == 2
+    if evidence_reporting:
+        expected_fields.add("inferred_relation")
     outcomes: dict[str, list[dict[str, Any]]] = {}
+    model_rule_diagnostics: dict[str, dict[str, Any]] = {}
     correct_counts = {arm: 0 for arm in ARMS}
     answered_counts = {arm: 0 for arm in ARMS}
     confidence_sums = {arm: 0 for arm in ARMS}
@@ -761,6 +767,51 @@ def score_negative_guidance_pair(*, protocol: Mapping[str, Any], task: Any,
                         for answer, value in zip(answers, confidence, strict=True))):
                 raise NegativeGuidanceInterventionError(
                     "negative_guidance_score_confidence_invalid:" + arm)
+        inferred_relation = decoded.get("inferred_relation")
+        if evidence_reporting and inferred_relation is not None and (
+                not isinstance(inferred_relation, Mapping)
+                or set(inferred_relation) != {"multiplier", "offset"}
+                or type(inferred_relation.get("multiplier")) is not int
+                or type(inferred_relation.get("offset")) is not int
+                or abs(inferred_relation["multiplier"]) > 1_000_000
+                or abs(inferred_relation["offset"]) > 1_000_000):
+            raise NegativeGuidanceInterventionError(
+                "negative_guidance_score_inferred_relation_invalid:" + arm)
+        if evidence_reporting:
+            probes_in_order = task.public_descriptor().get("probe_inputs")
+            if (not isinstance(probes_in_order, list)
+                    or len(probes_in_order) != len(answers)
+                    or any(type(value) is not int for value in probes_in_order)):
+                raise NegativeGuidanceInterventionError(
+                    "negative_guidance_score_task_probes_invalid")
+            relation_matches = (None if inferred_relation is None else
+                inferred_relation["multiplier"] == task.multiplier
+                and inferred_relation["offset"] == task.offset)
+            relation_consistent_count = (None if inferred_relation is None else sum(
+                answer == inferred_relation["multiplier"] * probe
+                    + inferred_relation["offset"]
+                for probe, answer in zip(probes_in_order, answers, strict=True)
+                if type(answer) is int))
+            answered_count = sum(type(answer) is int for answer in answers)
+            if inferred_relation is None:
+                diagnostic_category = "relation_not_reported"
+            elif not relation_matches:
+                diagnostic_category = "reported_relation_disagrees_with_task_oracle"
+            elif answered_count == 0:
+                diagnostic_category = "reported_relation_matches_oracle_no_answers_to_check"
+            elif relation_consistent_count < answered_count:
+                diagnostic_category = "reported_relation_matches_oracle_some_answers_disagree"
+            else:
+                diagnostic_category = "reported_relation_matches_oracle_all_answers_agree"
+            model_rule_diagnostics[arm] = {
+                "diagnostic_category": diagnostic_category,
+                "reported_relation_present": inferred_relation is not None,
+                "reported_relation_matches_task_oracle": relation_matches,
+                "answers_consistent_with_reported_relation_count": relation_consistent_count,
+                "answered_count": answered_count,
+                "relation_values_retained": False,
+                "private_reasoning_established": False,
+            }
         rows = []
         for index, (probe, answer) in enumerate(zip(probes, answers, strict=True)):
             outcome = ("abstained" if answer is None else
@@ -812,7 +863,9 @@ def score_negative_guidance_pair(*, protocol: Mapping[str, Any], task: Any,
     else:
         probability = {"numerator": 1, "denominator": 1}
     semantic = {
-        "schema_version": "sentientos.negative_guidance_intervention_score:v1",
+        "schema_version": ("sentientos.negative_guidance_intervention_score:v2"
+            if evidence_reporting else
+            "sentientos.negative_guidance_intervention_score:v1"),
         "protocol_digest": protocol["protocol_digest"],
         "answer_key_digest": protocol["answer_key_digest"],
         "probe_count": len(protocol["probe_binding_digests"]),
@@ -832,6 +885,8 @@ def score_negative_guidance_pair(*, protocol: Mapping[str, Any], task: Any,
             len(protocol["probe_binding_digests"]) for arm in ARMS},
         "confidence_brier_squared_error_sums": confidence_sums,
         "confidence_scored_counts": confidence_counts,
+        **({"model_reported_rule_diagnostics": model_rule_diagnostics}
+            if evidence_reporting else {}),
         "invocation_receipt_bindings": receipt_bindings,
         "owner_pair_preview_digest": protocol["owner_pair_preview_digest"],
         "paired_delivery_verified": True,

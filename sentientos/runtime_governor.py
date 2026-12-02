@@ -20,6 +20,12 @@ from sentientos.foreground_game_detection import (
     CONSERVATIVE_RESOURCE_GOVERNANCE_FAILURE_STATUSES,
 )
 from sentientos.pulse_trust_epoch import get_manager as get_trust_epoch_manager
+from sentientos.runtime_governor_policy import (
+    ActionProfile,
+    DEFAULT_RUNTIME_GOVERNOR_ACTION_PROFILES,
+    DEFAULT_RUNTIME_GOVERNOR_POLICY,
+    evaluate_runtime_arbitration,
+)
 from sentientos.trust_ledger import get_trust_ledger
 
 MAX_RETAINED_HOST_RESOURCE_EVIDENCE = 64
@@ -197,15 +203,6 @@ class GovernorDecision:
 
 
 @dataclass(frozen=True)
-class ActionProfile:
-    action_class: str
-    priority: int
-    family: str
-    local_safety: bool
-    deferrable: bool
-
-
-@dataclass(frozen=True)
 class PostureRuleEvaluation:
     dimension: str
     reason: str
@@ -284,10 +281,10 @@ class RuntimeGovernor:
         self._contention_window = timedelta(
             seconds=self._env_int("SENTIENTOS_GOVERNOR_CONTENTION_WINDOW_SECONDS", 90)
         )
-        self._contention_limit = self._env_int("SENTIENTOS_GOVERNOR_CONTENTION_LIMIT", 24)
-        self._recovery_reserved_slots = self._env_int("SENTIENTOS_GOVERNOR_RECOVERY_RESERVED_SLOTS", 4)
-        self._warn_low_priority_limit = self._env_int("SENTIENTOS_GOVERNOR_WARN_LOW_PRIORITY_LIMIT", 8)
-        self._storm_federated_limit = self._env_int("SENTIENTOS_GOVERNOR_STORM_FEDERATED_LIMIT", 2)
+        self._contention_limit = self._env_int("SENTIENTOS_GOVERNOR_CONTENTION_LIMIT", DEFAULT_RUNTIME_GOVERNOR_POLICY["contention_limit"])
+        self._recovery_reserved_slots = self._env_int("SENTIENTOS_GOVERNOR_RECOVERY_RESERVED_SLOTS", DEFAULT_RUNTIME_GOVERNOR_POLICY["recovery_reserved_slots"])
+        self._warn_low_priority_limit = self._env_int("SENTIENTOS_GOVERNOR_WARN_LOW_PRIORITY_LIMIT", DEFAULT_RUNTIME_GOVERNOR_POLICY["warn_low_priority_limit"])
+        self._storm_federated_limit = self._env_int("SENTIENTOS_GOVERNOR_STORM_FEDERATED_LIMIT", DEFAULT_RUNTIME_GOVERNOR_POLICY["storm_federated_limit"])
         self._starvation_streak_threshold = self._env_int("SENTIENTOS_GOVERNOR_STARVATION_STREAK_THRESHOLD", 5)
         self._subject_summary_limit = self._env_int("SENTIENTOS_GOVERNOR_SUBJECT_SUMMARY_LIMIT", 16)
         self._subject_state_cap = self._env_int("SENTIENTOS_GOVERNOR_SUBJECT_STATE_CAP", 64)
@@ -307,17 +304,7 @@ class RuntimeGovernor:
         self._quarantine: dict[str, bool] = defaultdict(bool)
         self._contention_allowed: Deque[tuple[datetime, str]] = deque()
 
-        self._profiles: dict[str, ActionProfile] = {
-            "restart_daemon": ActionProfile("restart_daemon", priority=0, family="recovery", local_safety=True, deferrable=False),
-            "repair_action": ActionProfile("repair_action", priority=1, family="recovery", local_safety=True, deferrable=False),
-            "federated_control": ActionProfile("federated_control", priority=2, family="federated", local_safety=False, deferrable=True),
-            "control_plane_task": ActionProfile("control_plane_task", priority=3, family="control_plane", local_safety=False, deferrable=True),
-            "local_model_inference": ActionProfile("local_model_inference", priority=3, family="local_model", local_safety=True, deferrable=True),
-            "local_model_serving": ActionProfile("local_model_serving", priority=3, family="local_model", local_safety=True, deferrable=True),
-            "local_model_resource_release": ActionProfile("local_model_resource_release", priority=0, family="local_model", local_safety=True, deferrable=False),
-            "amendment_apply": ActionProfile("amendment_apply", priority=4, family="amendment", local_safety=False, deferrable=True),
-            "unknown": ActionProfile("unknown", priority=5, family="unknown", local_safety=False, deferrable=True),
-        }
+        self._profiles: dict[str, ActionProfile] = dict(DEFAULT_RUNTIME_GOVERNOR_ACTION_PROFILES)
         self._decision_totals: dict[str, int] = defaultdict(int)
         self._family_decisions: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         self._class_decisions: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
@@ -1203,7 +1190,8 @@ class RuntimeGovernor:
         """Accept only a valid proposal-only collector evaluation for scheduling."""
         try:
             from sentientos.host_resource_runtime import (
-                HostResourceRuntimeEvaluation, summarize_gpu_telemetry_source,
+                HostResourceRuntimeEvaluation, gpu_telemetry_complete,
+                summarize_gpu_telemetry_source,
                 validate_evaluation,
             )
             from sentientos.host_resource_policy import host_resource_policy_decision_digest
@@ -1243,10 +1231,8 @@ class RuntimeGovernor:
                     evaluation.snapshot.gpu_utilization_percent is not None
                     or evaluation.snapshot.vram_utilization_percent is not None
                 ),
-                "gpu_telemetry_complete": (
-                    evaluation.snapshot.gpu_utilization_percent is not None
-                    and evaluation.snapshot.vram_utilization_percent is not None
-                ),
+                "gpu_telemetry_complete": gpu_telemetry_complete(
+                    evaluation.epoch.results),
                 "observation_correlation_id": evaluation.epoch.correlation_id,
             }
             with self._resource_evidence_lock:
@@ -4242,30 +4228,22 @@ class RuntimeGovernor:
         low_priority_count = counts.get("control_plane_task", 0) + counts.get("amendment_apply", 0)
         federated_count = counts.get("federated_control", 0)
 
-        reason = "arbitration_nominal"
-        blocks = False
-        precedence = 40
-        if pressure.composite >= self._pressure_block and scope == "federated" and profile.deferrable:
-            reason, blocks, precedence = "deferred_for_local_safety_under_pressure", True, 90
-        elif pressure.composite >= self._pressure_warn and profile.priority >= 3 and low_priority_count >= self._warn_low_priority_limit:
-            reason, blocks, precedence = "deferred_low_priority_under_pressure", True, 50
-        elif (
-            (pressure.composite >= self._pressure_warn or len(self._critical_events) > self._critical_limit)
-            and profile.family == "federated"
-            and federated_count >= self._storm_federated_limit
-        ):
-            reason, blocks, precedence = "deferred_federated_under_storm", True, 80
-        elif profile.family != "recovery":
-            remaining = max(0, self._contention_limit - total)
-            if remaining <= self._recovery_reserved_slots:
-                reason, blocks, precedence = "deferred_reserved_for_recovery", True, 60
-        if reason == "arbitration_nominal":
-            if profile.family == "recovery" and (pressure.composite >= self._pressure_warn or len(self._critical_events) > self._critical_limit):
-                reason, blocks, precedence = "allowed_recovery_precedence", False, 65
-            elif total >= self._contention_limit and profile.deferrable:
-                reason, blocks, precedence = "deferred_contention_limit", True, 45
-            elif total >= self._contention_limit and not profile.deferrable:
-                reason, blocks, precedence = "allowed_recovery_contention_override", False, 65
+        reason, blocks, precedence = evaluate_runtime_arbitration(
+            family=profile.family,
+            priority=profile.priority,
+            deferrable=profile.deferrable,
+            scope=scope,
+            pressure_warn=pressure.composite >= self._pressure_warn,
+            pressure_block=pressure.composite >= self._pressure_block,
+            total=total,
+            low_priority_count=low_priority_count,
+            federated_count=federated_count,
+            critical_storm=len(self._critical_events) > self._critical_limit,
+            contention_limit=self._contention_limit,
+            recovery_reserved_slots=self._recovery_reserved_slots,
+            warn_low_priority_limit=self._warn_low_priority_limit,
+            storm_federated_limit=self._storm_federated_limit,
+        )
 
         return PostureRuleEvaluation(
             dimension="arbitration",

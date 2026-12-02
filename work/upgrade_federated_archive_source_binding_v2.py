@@ -67,14 +67,20 @@ def upgrade(*, manifest: dict[str, Any], binding_v1: dict[str, Any],
         "federated_archive_anchor_audit_digest_invalid")
     _verify_digest(verification, "verification_digest",
         "federated_archive_anchor_verification_digest_invalid")
+    audit_schema = audit.get("schema_version")
+    verification_schema = (
+        "sentientos.federated_experience_anchor_verification:v4"
+        if audit_schema == "sentientos.federated_experience_anchor_audit:v4"
+        else "sentientos.federated_experience_anchor_verification:v3")
     if (binding_v1.get("schema_version") !=
             "sentientos.federated_archive_source_binding:v1"
             or freeze_binding.get("schema_version") !=
                 "sentientos.federated_retrieval_corpus_freeze_binding:v1"
-            or audit.get("schema_version") !=
-                "sentientos.federated_experience_anchor_audit:v3"
-            or verification.get("schema_version") !=
-                "sentientos.federated_experience_anchor_verification:v3"
+            or not isinstance(audit_schema, str)
+            or audit_schema not in {
+                "sentientos.federated_experience_anchor_audit:v3",
+                "sentientos.federated_experience_anchor_audit:v4"}
+            or verification.get("schema_version") != verification_schema
             or verification.get("status") != "verified"
             or binding_v1.get("federated_manifest_digest") !=
                 manifest.get("federated_manifest_digest")
@@ -130,6 +136,22 @@ def upgrade(*, manifest: dict[str, Any], binding_v1: dict[str, Any],
                 or not isinstance(row.get("record_digest"), str)
                 or not isinstance(row.get("source_root_ids"), list)):
             raise ValueError("federated_archive_upgrade_audit_row_invalid")
+        if audit_schema.endswith(":v4"):
+            bindings = row.get("source_bindings")
+            if (not isinstance(bindings, list) or not bindings
+                    or any(not isinstance(item, dict)
+                        or set(item) != {"source_root_id", "cycle_id"}
+                        or not isinstance(item.get("source_root_id"), str)
+                        or not isinstance(item.get("cycle_id"), str)
+                        for item in bindings)
+                    or len({(item["source_root_id"], item["cycle_id"])
+                        for item in bindings}) != len(bindings)
+                    or any((item["source_root_id"], item["cycle_id"])
+                        not in snapshot_keys for item in bindings)
+                    or sorted({item["source_root_id"] for item in bindings}) !=
+                        sorted(row["source_root_ids"])):
+                raise ValueError(
+                    "federated_archive_upgrade_audit_source_bindings_invalid")
         for root_id in row["source_root_ids"]:
             audit_rows.setdefault(root_id, {})[row["record_id"]] = row["record_digest"]
 
