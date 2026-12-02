@@ -42,7 +42,7 @@ MAX_ORDINARY_CHAT_PROMPT_CHARS = 9216
 MAX_ORDINARY_HISTORY_INTERVENTION_TRIALS = 65_536
 TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID = (
     "conversation_exchange_lexical_coverage_polarity_idf_recency_"
-    "answer_scoped_decision_polarity_unpunctuated_question_guard:v5")
+    "answer_scoped_decision_polarity_unpunctuated_question_guard:v6")
 TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = "conversation_turn_lexical_relevance:v1"
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window:v1")
@@ -156,17 +156,20 @@ def _transcript_recall_is_question(text: str) -> bool:
     if "?" in text:
         return True
     question_openers = {
-        "can", "could", "did", "do", "does", "had", "has", "have",
-        "how", "is", "was", "were", "what", "when", "where", "which",
-        "who", "whom", "whose", "why", "will", "would",
+        "are", "can", "could", "did", "do", "does", "had", "has",
+        "have", "how", "is", "may", "might", "must", "shall", "was",
+        "were", "what", "when", "where", "which", "who", "whom",
+        "whose", "why", "will", "would",
     }
     if tokens and tokens[0] in question_openers:
         return True
     question_auxiliaries = {
-        "can", "could", "did", "do", "does", "had", "has", "have",
-        "is", "should", "was", "were", "will", "would",
+        "are", "can", "could", "did", "do", "does", "had", "has",
+        "have", "is", "may", "might", "must", "shall", "should", "was",
+        "were", "will", "would",
     }
-    return any(token in question_auxiliaries for token in tokens[:3])
+    return (any(token in question_auxiliaries for token in tokens[:3])
+        or "whether" in tokens[:5])
 
 
 def _transcript_recall_exchange_polarity(query_text: str,

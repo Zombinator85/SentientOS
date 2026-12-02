@@ -1083,5 +1083,7 @@ also present. For a paired exchange, polarity comes from the assistant's
 decision-bearing answer so the user's question does not cancel the answer's
 outcome; a bare yes/no answer is interpreted relative to the question. If the
 answer discusses a decision but stays ambiguous, the selector leaves polarity
-unresolved. Any change to scoring or tie-breaking must introduce a new policy
-identifier so stored provenance does not silently describe a different selector.
+unresolved. The user-statement fallback also guards common unpunctuated modal
+questions and nearby “whether” clauses. Any change to scoring or tie-breaking
+must introduce a new policy identifier so stored provenance does not silently
+describe a different selector.
