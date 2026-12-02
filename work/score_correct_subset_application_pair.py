@@ -208,6 +208,9 @@ def score_run(prepared: tuple[dict[str, Any], ...], run_root: Path) -> dict[str,
                 same_wrong_answer_count += 1
             else:
                 changed_wrong_answer_count += 1
+    if (same_wrong_answer_count + changed_wrong_answer_count
+            != transitions["incorrect", "incorrect"]):
+        raise ValueError("correct_subset_application_answer_dynamics_mismatch")
     report = {
         "schema_version": "sentientos.correct_subset_application_pair_score:v2",
         "run_id": run_root.name,
