@@ -118,7 +118,8 @@ review already required by the runner.
    `work/collect_ordinary_chat_transfer_support_claims.py` now composes the
    existing cycle archive, resident writeback, invocation-receipt, and score
    validators to collect those rows from three completed cycles without model
-   inference. Its orchestration fixture passes. A local v8 source scan found
+   inference. Its CLI writes a mode-restricted private claim bundle and prints
+   only its digest and claim count. A local v8 source scan found
    two completed acquisition cycles, each with zero score-bound correct
    examples; neither is eligible support, and the required three independent
    source records/runs/cycles are not available from that cohort. The scan
