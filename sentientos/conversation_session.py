@@ -42,7 +42,7 @@ MAX_ORDINARY_CHAT_PROMPT_CHARS = 9216
 MAX_ORDINARY_HISTORY_INTERVENTION_TRIALS = 65_536
 TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID = (
     "conversation_exchange_lexical_coverage_polarity_idf_recency_"
-    "decision_nouns:v2")
+    "decision_nouns_and_grant_verbs:v3")
 TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = "conversation_turn_lexical_relevance:v1"
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window:v1")
@@ -130,10 +130,24 @@ _TRANSCRIPT_RECALL_STOP_WORDS = frozenset((
     "exact", "foreground", "game", "gameplay", "guess", "our", "reply",
     "replied", "screen", "see", "they", "two", "word", "words",
 ))
-_TRANSCRIPT_RECALL_DECISION_TERMS = COGNITION_DECISION_TERMS | frozenset((
+_TRANSCRIPT_RECALL_DECISION_VERB_TERMS = COGNITION_DECISION_TERMS | frozenset((
+    "grant"))
+_TRANSCRIPT_RECALL_DECISION_NOUN_TERMS = frozenset((
     "acceptance", "agreement", "approval", "authorization",
     "confirmation", "permission"))
+_TRANSCRIPT_RECALL_DECISION_TERMS = (
+    _TRANSCRIPT_RECALL_DECISION_VERB_TERMS
+    | _TRANSCRIPT_RECALL_DECISION_NOUN_TERMS)
 _TRANSCRIPT_RECALL_NEGATION_TERMS = frozenset(("no", "nor", "not"))
+
+
+def _transcript_recall_decision_polarity(text: str) -> bool | None:
+    """Let an explicit decision verb govern its nearby decision noun."""
+    terms = set(cognition_tokens(text))
+    predicates = (_TRANSCRIPT_RECALL_DECISION_VERB_TERMS
+        if terms & _TRANSCRIPT_RECALL_DECISION_VERB_TERMS
+        else _TRANSCRIPT_RECALL_DECISION_TERMS)
+    return cognition_decision_polarity(text, predicates)
 
 
 def transcript_recall_terms(text: str) -> frozenset[str]:
@@ -172,8 +186,7 @@ def rank_transcript_exchange_terms(
     query_polarity: bool | None = None
     ranking_query_terms = query_terms
     if query_text is not None:
-        query_polarity = cognition_decision_polarity(
-            query_text, _TRANSCRIPT_RECALL_DECISION_TERMS)
+        query_polarity = _transcript_recall_decision_polarity(query_text)
         if (query_terms & _TRANSCRIPT_RECALL_DECISION_TERMS
                 and query_polarity is not True):
             # An unrelated or ambiguous negative clause must not match only
@@ -196,8 +209,8 @@ def rank_transcript_exchange_terms(
         polarity_match = 1
         if (query_text is not None and exchange_texts is not None
                 and query_polarity is not None and exchange_mentions_decision):
-            exchange_polarity = cognition_decision_polarity(
-                exchange_texts[index], _TRANSCRIPT_RECALL_DECISION_TERMS)
+            exchange_polarity = _transcript_recall_decision_polarity(
+                exchange_texts[index])
             if exchange_polarity is not None:
                 polarity_match = int(query_polarity == exchange_polarity)
         elif query_text is None:

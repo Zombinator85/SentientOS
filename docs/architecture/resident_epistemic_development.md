@@ -1076,6 +1076,9 @@ the selected turns are relevant, true, or correctly interpreted.
 The exchange-retrieval identifier names the current lexical coverage, decision
 polarity, inverse-frequency, and recency ranking order. Its decision predicates
 include common positive nouns such as “approval” and “permission”, so a question
-about either can distinguish affirmative from rejected history. Any change to
-scoring or tie-breaking must introduce a new policy identifier so stored
-provenance does not silently describe a different selector.
+about either can distinguish affirmative from rejected history. When a decision
+verb is present, it controls the polarity (for example, “permission denied” is
+negative); “grant” is recognized as an affirmative verb even when the noun is
+also present. Any change to scoring or tie-breaking must introduce a new policy
+identifier so stored provenance does not silently describe a different
+selector.
