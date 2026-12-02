@@ -4944,6 +4944,9 @@ class PersistentConversationService:
                        "social_checkin" if social_checkin else "default"),
                    "recent_session_recall": recent_session_recall,
                    "conversation_context_snapshot_digest": history.snapshot_digest,
+                   "conversation_retrieval_policy_id": history.retrieval_policy_id,
+                   "conversation_relevance_query_digest": history.relevance_query_digest,
+                   "conversation_selection_config_digest": history.selection_config_digest,
                    "memory_retrieval_snapshot_digest": memory["snapshot_digest"]}
         developmental_history_lineage: dict[str, Any] = {
             "ordinary_developmental_history_context_posture": (
@@ -5430,6 +5433,9 @@ class PersistentConversationService:
                          if predecessor_invocation_reference is not None else None),
                      "model_identity_continuity_posture": continuity_posture,
                      "context_snapshot_digest": history.snapshot_digest,
+                     "conversation_retrieval_policy_id": history.retrieval_policy_id,
+                     "conversation_relevance_query_digest": history.relevance_query_digest,
+                     "conversation_selection_config_digest": history.selection_config_digest,
                      "memory_snapshot_digest": memory["snapshot_digest"],
                      **epistemic_context_lineage,
                      **developmental_history_lineage,
