@@ -42,7 +42,7 @@ MAX_ORDINARY_CHAT_PROMPT_CHARS = 9216
 MAX_ORDINARY_HISTORY_INTERVENTION_TRIALS = 65_536
 TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID = (
     "conversation_exchange_lexical_coverage_polarity_idf_recency_"
-    "answer_scoped_decision_polarity_unpunctuated_question_guard:v6")
+    "answer_scoped_decision_polarity_contracted_question_guard:v7")
 TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = "conversation_turn_lexical_relevance:v1"
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window:v1")
@@ -152,14 +152,18 @@ def _transcript_recall_decision_polarity(text: str) -> bool | None:
 
 def _transcript_recall_is_question(text: str) -> bool:
     """Recognize common question forms even when chat punctuation is absent."""
-    tokens = re.findall(r"[a-z]+", text.casefold())
+    tokens = [token.replace("’", "'") for token in re.findall(
+        r"[a-z]+(?:['’][a-z]+)?", text.casefold())]
     if "?" in text:
         return True
     question_openers = {
         "are", "can", "could", "did", "do", "does", "had", "has",
         "have", "how", "is", "may", "might", "must", "shall", "was",
         "were", "what", "when", "where", "which", "who", "whom",
-        "whose", "why", "will", "would",
+        "whose", "why", "will", "would", "ain't", "aren't", "can't",
+        "couldn't", "didn't", "doesn't", "don't", "hadn't", "hasn't",
+        "haven't", "isn't", "mustn't", "shan't", "shouldn't", "wasn't",
+        "weren't", "won't", "wouldn't",
     }
     if tokens and tokens[0] in question_openers:
         return True
