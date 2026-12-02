@@ -20,8 +20,10 @@ from pathlib import Path
 from typing import IO, Any, Iterator, Mapping, Sequence
 
 from .cognition_retrieval import (
+    ALLOWLISTED_RETRIEVAL_BASIS_PREFIX,
     COGNITION_DECISION_TERMS, COGNITION_NEGATIVE_DECISION_TERMS,
     COMPACT_CHAT_SELECTION,
+    VALID_RETRIEVAL_BASES,
     cognition_negation_terms, cognition_tokens, cognition_decision_polarity,
     derive_ordinary_chat_integer_affine_hypothesis,
     derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
@@ -1457,15 +1459,6 @@ def _validate_ordinary_chat_history_context(value: Mapping[str, Any] | None
     if (selection_basis_posture is not None
             and selection_basis_posture != "complete_per_packet"):
         raise ValueError("ordinary_chat_history_selection_basis_invalid")
-    valid_retrieval_bases = {
-        "query_ranked", "query_grouped", "recency_fill",
-        "allowlisted_query_ranked", "allowlisted_query_grouped",
-        "allowlisted_recency_fill", "task_family_ranked",
-        "task_family_contrast_reserved", "task_family_anchor_reserved",
-        "task_family_recency_fill", "allowlisted_task_family_ranked",
-        "allowlisted_task_family_contrast_reserved",
-        "allowlisted_task_family_anchor_reserved",
-        "allowlisted_task_family_recency_fill"}
     packet_refs: list[dict[str, str]] = []
     retrieval_bases: list[str | None] = []
     for packet in packets:
@@ -1480,16 +1473,17 @@ def _validate_ordinary_chat_history_context(value: Mapping[str, Any] | None
                 or ("retrieval_basis" in packet
                     and (not isinstance(packet.get("retrieval_basis"), str)
                         or packet.get("retrieval_basis")
-                            not in valid_retrieval_bases))):
+                            not in VALID_RETRIEVAL_BASES))):
             raise ValueError("ordinary_chat_history_packet_invalid")
         packet_refs.append({"record_id": packet["record_id"],
             "record_digest": packet["record_digest"]})
         retrieval_bases.append(packet.get("retrieval_basis"))
     if selection_basis_posture == "complete_per_packet":
         allowlisted = policy.startswith("resident_owner_exact_allowlist_")
-        if (any(basis not in valid_retrieval_bases
+        if (any(basis not in VALID_RETRIEVAL_BASES
                     for basis in retrieval_bases)
-                or any(basis.startswith("allowlisted_") is not allowlisted
+                or any(basis.startswith(ALLOWLISTED_RETRIEVAL_BASIS_PREFIX)
+                    is not allowlisted
                     for basis in retrieval_bases if isinstance(basis, str))):
             raise ValueError("ordinary_chat_history_selection_basis_invalid")
     if (not isinstance(refs, list) or refs != packet_refs

@@ -8,6 +8,16 @@ from typing import Any, Mapping
 
 
 COMPACT_CHAT_SELECTION = "sentientos.ordinary_chat_developmental_history_selection:v4"
+QUERY_RETRIEVAL_BASES = frozenset((
+    "query_ranked", "query_grouped", "recency_fill"))
+TASK_FAMILY_RETRIEVAL_BASES = frozenset((
+    "task_family_ranked", "task_family_contrast_reserved",
+    "task_family_anchor_reserved", "task_family_recency_fill"))
+ALLOWLISTED_RETRIEVAL_BASIS_PREFIX = "allowlisted_"
+VALID_RETRIEVAL_BASES = frozenset(
+    QUERY_RETRIEVAL_BASES | TASK_FAMILY_RETRIEVAL_BASES
+    | frozenset(ALLOWLISTED_RETRIEVAL_BASIS_PREFIX + basis
+        for basis in QUERY_RETRIEVAL_BASES | TASK_FAMILY_RETRIEVAL_BASES))
 COGNITION_POSITIVE_DECISION_TERMS = frozenset((
     "accept", "agree", "allow", "approve", "authorize", "confirm",
     "consent", "decide", "permit", "support"))

@@ -41,6 +41,7 @@ from .canonical_memory import (MAX_CHAT_CANONICAL_MEMORIES, MAX_MEMORY_CORRECTIO
     sentientos_memory_dir, valid_competing_correction_groups)
 from .cognition_retrieval import (
     COGNITION_DECISION_TERMS, COMPACT_CHAT_SELECTION,
+    VALID_RETRIEVAL_BASES,
     cognition_decision_polarity, cognition_query_terms,
     derive_ordinary_chat_integer_affine_hypothesis,
     derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
@@ -12926,15 +12927,8 @@ def _resident_chat_history_instruction(packets: Sequence[Mapping[str, Any]], *,
         "Model identity relations compare recorded digests only. They cannot establish model "
         "use, continuity, correctness, or transfer.")
     has_selection_basis = any(isinstance(packet, Mapping)
-        and packet.get("retrieval_basis") in {
-            "query_ranked", "query_grouped", "recency_fill",
-            "allowlisted_query_ranked", "allowlisted_query_grouped",
-            "allowlisted_recency_fill", "task_family_ranked",
-            "task_family_contrast_reserved", "task_family_anchor_reserved",
-            "task_family_recency_fill", "allowlisted_task_family_ranked",
-            "allowlisted_task_family_contrast_reserved",
-            "allowlisted_task_family_anchor_reserved",
-            "allowlisted_task_family_recency_fill"} for packet in packets)
+        and packet.get("retrieval_basis") in VALID_RETRIEVAL_BASES
+        for packet in packets)
     has_scored_integer_examples = False
     for packet in packets:
         if not isinstance(packet, Mapping):
