@@ -108,6 +108,7 @@ def score_run(prepared: tuple[dict[str, Any], ...], run_root: Path) -> dict[str,
         preview["invocation_prompt_digests"].items()}
     summaries: dict[str, dict[str, Any]] = {}
     outcome_rows: dict[str, list[str]] = {}
+    answer_rows: dict[str, list[int | None]] = {}
     observed_at: dict[str, datetime] = {}
     receipt_dir = run_root / "inference-custody/receipts"
     ablation = preview["correct_subset_application_instruction_ablation"]
@@ -188,6 +189,8 @@ def score_run(prepared: tuple[dict[str, Any], ...], run_root: Path) -> dict[str,
                 receipt["output_text"], expected, probes, task)
         summaries[arm] = summary
         outcome_rows[arm] = labels
+        answer_rows[arm] = [row["observed_answer"]
+            for row in score["probe_results"]]
         observed_at[arm] = datetime.fromisoformat(receipt["observed_at"])
     if (set(summaries) != {PRESENT, OMITTED}
             or any(stamp.utcoffset() is None for stamp in observed_at.values())
@@ -196,8 +199,17 @@ def score_run(prepared: tuple[dict[str, Any], ...], run_root: Path) -> dict[str,
         raise ValueError("correct_subset_application_receipt_pair_incomplete_or_out_of_order")
     transitions = Counter(zip(outcome_rows[OMITTED], outcome_rows[PRESENT],
         strict=True))
+    same_wrong_answer_count = changed_wrong_answer_count = 0
+    for before, after, expected_answer in zip(
+            answer_rows[OMITTED], answer_rows[PRESENT], expected, strict=True):
+        if (type(before) is int and type(after) is int
+                and before != expected_answer and after != expected_answer):
+            if before == after:
+                same_wrong_answer_count += 1
+            else:
+                changed_wrong_answer_count += 1
     report = {
-        "schema_version": "sentientos.correct_subset_application_pair_score:v1",
+        "schema_version": "sentientos.correct_subset_application_pair_score:v2",
         "run_id": run_root.name,
         "analysis_plan_digest": plan["analysis_plan_digest"],
         "preflight_report_digest": plan["preflight_report_digest"],
@@ -209,6 +221,13 @@ def score_run(prepared: tuple[dict[str, Any], ...], run_root: Path) -> dict[str,
         "omitted_to_present_outcome_transitions": {
             before: {after: transitions[before, after] for after in OUTCOMES}
             for before in OUTCOMES},
+        "incorrect_to_incorrect_answer_comparison": {
+            "paired_incorrect_count": (same_wrong_answer_count
+                + changed_wrong_answer_count),
+            "same_wrong_answer_count": same_wrong_answer_count,
+            "changed_wrong_answer_count": changed_wrong_answer_count,
+            "answer_values_retained": False,
+        },
         "analysis_is_descriptive_single_pair": True,
         "learning_established": False,
         "authority": False,
