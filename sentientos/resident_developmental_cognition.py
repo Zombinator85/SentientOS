@@ -40,7 +40,7 @@ from .governed_local_model_invocation import (
 from .canonical_memory import (MAX_CHAT_CANONICAL_MEMORIES, MAX_MEMORY_CORRECTION_TARGETS,
     sentientos_memory_dir, valid_competing_correction_groups)
 from .cognition_retrieval import (
-    COMPACT_CHAT_SELECTION, cognition_query_terms,
+    COMPACT_CHAT_SELECTION, cognition_decision_polarity, cognition_query_terms,
     derive_ordinary_chat_integer_affine_hypothesis,
     derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
     derive_ordinary_chat_integer_affine_negative_control,
@@ -536,16 +536,22 @@ CONFIG_SCHEMA_V4 = "sentientos.resident_developmental_cognition_config:v4"
 CONFIG_SCHEMA_V5 = "sentientos.resident_developmental_cognition_config:v5"
 CONFIG_SCHEMA_V6 = "sentientos.resident_developmental_cognition_config:v6"
 SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID = (
-    "query_decision_polarity_then_overlap_with_identity_bound_correction_groups_"
+    "query_decision_scoped_polarity_then_overlap_with_identity_bound_correction_groups_"
     "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
-    "recency_fill:v12:semantic_model_unavailable_lexical_fallback:v1")
+    "recency_fill:v13:semantic_model_unavailable_lexical_fallback:v1")
 _LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS = frozenset({
     "query_decision_polarity_then_overlap_with_identity_bound_correction_groups_"
     "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
-    "recency_fill:v11:semantic_model_unavailable_lexical_fallback:v1"})
+    "recency_fill:v11:semantic_model_unavailable_lexical_fallback:v1",
+    "query_decision_polarity_then_overlap_with_identity_bound_correction_groups_"
+    "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
+    "recency_fill:v12:semantic_model_unavailable_lexical_fallback:v1"})
 ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID = (
+    "ordinary_chat_query_decision_scoped_polarity_then_lexical_overlap_with_"
+    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v3")
+_LEGACY_ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_IDS = frozenset({
     "ordinary_chat_query_decision_polarity_then_lexical_overlap_with_"
-    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v2")
+    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v2"})
 # A positive cosine is not by itself evidence that a history record is relevant.
 # Require a modest absolute signal before semantic similarity can displace the
 # established lexical and recency selectors. The model identity and candidate
@@ -11396,11 +11402,13 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                 "query_overlap_with_identity_bound_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v9",
                 "query_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v10",
                 "query_decision_polarity_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v11",
+                ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID,
+                *_LEGACY_ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_IDS,
                 SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID,
                 *_LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS}
             and not (isinstance(selection.get("retrieval_policy_id"), str)
                 and re.fullmatch(
-                    r"query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:12|13|14|15):[0-9a-f]{64}|query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:16|17):[0-9a-f]{64}:[0-9a-f]{64}|query_decision_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v18:[0-9a-f]{64}:[0-9a-f]{64}",
+                    r"query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:12|13|14|15):[0-9a-f]{64}|query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:16|17):[0-9a-f]{64}:[0-9a-f]{64}|query_decision_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v18:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_scoped_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v19:[0-9a-f]{64}:[0-9a-f]{64}",
                     selection["retrieval_policy_id"]))
             or selection.get("treatment") not in {"present", "withheld"}
             or claimed != _digest(semantic)):
@@ -16036,9 +16044,19 @@ class ResidentDevelopmentalCognitionOwner:
                 # instead of the generic owner_default label used by older
                 # callers.
                 retrieval_policy_id = ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID
+            query_text = relevance_query
             query_terms = cognition_query_terms(relevance_query)
             if len(query_terms) < 2:
-                query_terms.update(cognition_query_terms(relevance_context or ""))
+                context_text = relevance_context or ""
+                query_terms.update(cognition_query_terms(context_text))
+                if context_text:
+                    query_text = f"{context_text} {relevance_query}"
+            query_decision_polarity = cognition_decision_polarity(
+                query_text, _HISTORY_DECISION_PREDICATE_TERMS)
+            ranking_query_terms = query_terms
+            if (query_terms & _HISTORY_DECISION_PREDICATE_TERMS
+                    and query_decision_polarity is not True):
+                ranking_query_terms = query_terms - _HISTORY_DECISION_NEGATION_TERMS
             checkpoint_order = {record_id: order
                 for order, record_id in enumerate(ids)}
             document_term_weights: dict[str, dict[str, int]] = {}
@@ -16079,11 +16097,8 @@ class ResidentDevelopmentalCognitionOwner:
                             document_term_weights[record_id][term] = max(
                                 1, document_term_weights[record_id].get(term, 0))
             document_frequency = {term: sum(term in weights
-                for weights in document_term_weights.values()) for term in query_terms}
-            query_decision_polarity = bool(
-                query_terms & _HISTORY_DECISION_PREDICATE_TERMS)
-            query_is_negative_decision = bool(
-                query_terms & _HISTORY_DECISION_NEGATION_TERMS)
+                for weights in document_term_weights.values())
+                for term in ranking_query_terms}
             semantic_scores: dict[str, float] = {}
             semantic_identity_digest: str | None = None
             semantic_index_snapshot_digest: str | None = None
@@ -16112,15 +16127,12 @@ class ResidentDevelopmentalCognitionOwner:
                 older_ids = ids[:-192]
                 older_lexical_hits = [record_id for record_id in
                     reversed(older_ids) if document_term_weights[record_id].keys()
-                        & query_terms][:32]
+                        & ranking_query_terms][:32]
                 older_lexical_set = set(older_lexical_hits)
                 older_sample_pool = [record_id for record_id in older_ids
                     if record_id not in older_lexical_set]
                 older_sample_count = min(
                     64 - len(older_lexical_hits), len(older_sample_pool))
-                query_text = relevance_query
-                if len(query_terms) < 2 and relevance_context:
-                    query_text = f"{relevance_context} {relevance_query}"
                 sample_phase = (int.from_bytes(hashlib.sha256(
                     json.dumps([query_text[:4000], tick_id],
                         ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -16288,31 +16300,31 @@ class ResidentDevelopmentalCognitionOwner:
                         SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID)
             if semantic_identity_digest is not None:
                 retrieval_policy_id = (
-                    "query_decision_polarity_then_overlap_then_semantic_with_"
+                    "query_decision_scoped_polarity_then_overlap_then_semantic_with_"
                     "identity_bound_correction_groups_decision_contrasts_"
                     "embodied_reports_and_elliptical_session_context_then_"
-                    f"recency_fill:v18:{semantic_identity_digest}:"
+                    f"recency_fill:v19:{semantic_identity_digest}:"
                     f"{semantic_selection_digest or hashlib.sha256(b'').hexdigest()}")
             ranked: list[tuple[int, float, float, int, str]] = []
             document_count = max(1, len(document_term_weights))
             for order, record_id in enumerate(ids):
                 weights = document_term_weights[record_id]
-                shared = query_terms & weights.keys()
+                shared = ranking_query_terms & weights.keys()
                 relevance_score = sum(weights[term] * (math.log((document_count + 1) /
                     (document_frequency[term] + 0.5)) + 1) ** 2
                     for term in sorted(shared))
                 exchange_mentions_decision = bool(
-                    weights.keys() & _HISTORY_DECISION_PREDICATE_TERMS)
+                    weights.keys() & ranking_query_terms
+                    & _HISTORY_DECISION_PREDICATE_TERMS)
                 if relevance_score or record_id in semantic_scores:
-                    exchange_is_negative_decision = (
-                        exchange_mentions_decision
-                        and bool(weights.keys() & _HISTORY_DECISION_NEGATION_TERMS))
-                    polarity_match = int(
-                        not query_decision_polarity
-                        or (not exchange_mentions_decision
-                            and not query_is_negative_decision)
-                        or query_is_negative_decision
-                            == exchange_is_negative_decision)
+                    polarity_match = 1
+                    if query_decision_polarity is not None and exchange_mentions_decision:
+                        exchange_polarity = cognition_decision_polarity(
+                            document_texts[record_id],
+                            _HISTORY_DECISION_PREDICATE_TERMS)
+                        if exchange_polarity is not None:
+                            polarity_match = int(
+                                query_decision_polarity == exchange_polarity)
                     ranked.append((polarity_match, relevance_score,
                         semantic_scores.get(record_id, 0.0),
                         order, record_id))

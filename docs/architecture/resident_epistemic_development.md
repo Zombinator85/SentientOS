@@ -962,6 +962,16 @@ matching negative or positive exchange. This validates retrieval ranking and
 source-turn linkage; it does not establish that a real model will interpret
 selected context correctly.
 
+Decision polarity is now scoped to explicit negation immediately before the
+decision predicate. An unrelated or uncertain negative clause is treated as
+ambiguous and its `not` marker is removed from lexical-coverage ranking, so a
+recent denial cannot outrank an approval merely because the question says
+"wasn't sure" about another detail. The same scoped rule is used by resident
+developmental-history and federated ordinary-chat selection; their retrieval
+policy IDs are versioned, while earlier IDs remain valid for historical
+selections. This is a bounded lexical heuristic: mixed clauses and other
+ambiguous constructions remain neutral rather than being resolved as truth.
+
 Persistent developmental-history retrieval now uses the same negation-aware
 query terms and ranks matching approval/decision polarity ahead of recency when
 topic relevance ties. A one-slot counterfactual places a negative approval

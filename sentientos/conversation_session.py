@@ -21,6 +21,7 @@ from typing import IO, Any, Iterator, Mapping, Sequence
 
 from .cognition_retrieval import (
     COMPACT_CHAT_SELECTION, cognition_negation_terms, cognition_tokens,
+    cognition_decision_polarity,
     derive_ordinary_chat_integer_affine_hypothesis,
     derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
     derive_ordinary_chat_integer_affine_negative_control,
@@ -149,6 +150,8 @@ def transcript_recall_terms(text: str) -> frozenset[str]:
 def rank_transcript_exchange_terms(
         query_terms: frozenset[str],
         exchange_terms: Sequence[frozenset[str]],
+        *, query_text: str | None = None,
+        exchange_texts: Sequence[str] | None = None,
         ) -> list[tuple[int, int, float, int]]:
     """Rank by query coverage, decision polarity, rarity, and recency.
 
@@ -159,30 +162,51 @@ def rank_transcript_exchange_terms(
     """
     if not query_terms:
         return []
-    query_decision_polarity = bool(
-        query_terms & _TRANSCRIPT_RECALL_DECISION_TERMS)
-    query_is_negative_decision = bool(
-        query_terms & _TRANSCRIPT_RECALL_NEGATION_TERMS)
+    query_polarity: bool | None = None
+    ranking_query_terms = query_terms
+    if query_text is not None:
+        query_polarity = cognition_decision_polarity(
+            query_text, _TRANSCRIPT_RECALL_DECISION_TERMS)
+        if (query_terms & _TRANSCRIPT_RECALL_DECISION_TERMS
+                and query_polarity is not True):
+            # An unrelated or ambiguous negative clause must not match only
+            # negative records and distort lexical coverage.
+            ranking_query_terms = query_terms - _TRANSCRIPT_RECALL_NEGATION_TERMS
+    if exchange_texts is not None and len(exchange_texts) != len(exchange_terms):
+        raise ValueError("conversation_recall_exchange_texts_invalid")
     document_frequency = {term: sum(term in terms for terms in exchange_terms)
-        for term in query_terms}
+        for term in ranking_query_terms}
     term_weights = {term: math.log((len(exchange_terms) + 1)
         / (frequency + 0.5)) + 1
         for term, frequency in document_frequency.items()}
     ranked = []
     for index, terms in enumerate(exchange_terms):
-        overlap = query_terms & terms
+        overlap = ranking_query_terms & terms
         if not overlap:
             continue
         exchange_mentions_decision = bool(
-            terms & query_terms & _TRANSCRIPT_RECALL_DECISION_TERMS)
-        exchange_is_negative_decision = (
-            exchange_mentions_decision
-            and bool(terms & _TRANSCRIPT_RECALL_NEGATION_TERMS))
-        polarity_match = int(
-            not query_decision_polarity
-            or not exchange_mentions_decision
-            and not query_is_negative_decision
-            or query_is_negative_decision == exchange_is_negative_decision)
+            terms & ranking_query_terms & _TRANSCRIPT_RECALL_DECISION_TERMS)
+        polarity_match = 1
+        if (query_text is not None and exchange_texts is not None
+                and query_polarity is not None and exchange_mentions_decision):
+            exchange_polarity = cognition_decision_polarity(
+                exchange_texts[index], _TRANSCRIPT_RECALL_DECISION_TERMS)
+            if exchange_polarity is not None:
+                polarity_match = int(query_polarity == exchange_polarity)
+        elif query_text is None:
+            # Preserve the historical API for callers that supply only terms.
+            query_decision_polarity = bool(
+                query_terms & _TRANSCRIPT_RECALL_DECISION_TERMS)
+            query_is_negative_decision = bool(
+                query_terms & _TRANSCRIPT_RECALL_NEGATION_TERMS)
+            exchange_is_negative_decision = (
+                exchange_mentions_decision
+                and bool(terms & _TRANSCRIPT_RECALL_NEGATION_TERMS))
+            polarity_match = int(
+                not query_decision_polarity
+                or not exchange_mentions_decision
+                and not query_is_negative_decision
+                or query_is_negative_decision == exchange_is_negative_decision)
         ranked.append((len(overlap), polarity_match,
             sum(term_weights[term] for term in overlap), index))
     ranked.sort(reverse=True)
@@ -999,8 +1023,11 @@ class ConversationSessionStore:
             exchange_terms = [frozenset(term for turn in exchange
                 for term in transcript_recall_terms(str(turn.get("text", ""))))
                 for exchange in exchanges]
+            exchange_texts = [" ".join(str(turn.get("text", ""))
+                for turn in exchange) for exchange in exchanges]
             ranked_exchanges = rank_transcript_exchange_terms(
-                query_terms, exchange_terms)
+                query_terms, exchange_terms, query_text=relevance_query,
+                exchange_texts=exchange_texts)
             if ranked_exchanges:
                 eligible_exchanges = [exchange_index for exchange_index, exchange in
                     enumerate(exchanges) if not any(

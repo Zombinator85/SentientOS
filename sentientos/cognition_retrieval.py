@@ -262,6 +262,68 @@ def cognition_negation_terms(text: str) -> frozenset[str]:
     return frozenset()
 
 
+def cognition_decision_polarity(text: str,
+        decision_terms: set[str] | frozenset[str]) -> bool | None:
+    """Return local decision negation, or None when negation is out of scope.
+
+    Retrieval questions and history often contain several clauses. A negation
+    elsewhere in the sentence must not reverse an approval/decision predicate.
+    This deliberately recognizes only a small local window before the predicate;
+    ambiguous, mixed, or unscoped negation is neutral rather than guessed.
+    """
+    if not isinstance(text, str) or not isinstance(decision_terms, (set, frozenset)):
+        return None
+    raw_tokens = re.findall(r"[^\W_]+(?:['’][^\W_]+)?|[,.;!?]", text.casefold())
+    normalized_tokens = [normalize_cognition_term(token) for token in raw_tokens]
+    predicates = {index for index, token in enumerate(normalized_tokens)
+        if token in decision_terms}
+    if not predicates:
+        return None
+
+    negation_tokens = {"no", "nor", "not", "never", "neither", "cannot"}
+    cue_positions = {index for index, token in enumerate(raw_tokens)
+        if token in negation_tokens
+        or re.search(r"n['’]t$", token) is not None}
+    # "Not only/just/merely X" is additive emphasis, not a denial of X.
+    cue_positions = {index for index in cue_positions
+        if not (raw_tokens[index] == "not"
+            and index + 1 < len(raw_tokens)
+            and raw_tokens[index + 1] in {"only", "just", "merely"})}
+    uncertainty_tokens = {"certain", "clear", "confident", "known", "maybe",
+        "necessarily", "obvious", "perhaps", "possibly", "probably", "sure",
+        "uncertain", "unclear", "unknown", "unsure"}
+    for predicate_index in predicates:
+        nearby = range(max(0, predicate_index - 4),
+            min(len(raw_tokens), predicate_index + 5))
+        if any(normalized_tokens[index] in uncertainty_tokens
+                for index in nearby):
+            return None
+    if not cue_positions:
+        return False
+
+    boundaries = {"but", "however", "although", "though", "whereas", "yet"}
+    local_negative: set[int] = set()
+    scoped_cues: set[int] = set()
+    for predicate_index in predicates:
+        lower = max(0, predicate_index - 2)
+        for index in range(lower, predicate_index):
+            if raw_tokens[index] in boundaries or raw_tokens[index] in {",", ".", ";", "!", "?"}:
+                lower = index + 1
+        nearby = cue_positions & set(range(lower, predicate_index))
+        if len(nearby) > 1:
+            return None
+        if nearby:
+            cue_index = next(iter(nearby))
+            scoped_cues.add(cue_index)
+            local_negative.add(predicate_index)
+
+    if cue_positions - scoped_cues:
+        return None
+    if local_negative and len(local_negative) != len(predicates):
+        return None
+    return bool(local_negative)
+
+
 def cognition_query_terms(text: str) -> set[str]:
     """Return normalized topic terms while preserving explicit query negation."""
     terms: set[str] = set()

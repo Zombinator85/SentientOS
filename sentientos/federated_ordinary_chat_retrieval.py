@@ -13,6 +13,7 @@ from .resident_developmental_cognition import (
     SEMANTIC_HISTORY_MIN_COSINE_SIMILARITY,
     _HISTORY_DECISION_NEGATION_TERMS,
     _HISTORY_DECISION_PREDICATE_TERMS,
+    cognition_decision_polarity,
     _digest,
     _history_context_packet,
     _ordinary_chat_history_instruction,
@@ -97,8 +98,15 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
             _created_at_order_key(row["record_projection"]["created_at"]),
             row["source_id"], row["record_id"])))
         terms = cognition_query_terms(question)
+        query_polarity = cognition_decision_polarity(
+            question, _HISTORY_DECISION_PREDICATE_TERMS)
+        ranking_terms = terms
+        if (terms & _HISTORY_DECISION_PREDICATE_TERMS
+                and query_polarity is not True):
+            ranking_terms = terms - _HISTORY_DECISION_NEGATION_TERMS
         keys = [(row["source_id"], row["record_id"]) for row in candidates]
         weights: dict[Any, dict[str, int]] = {}
+        text_by_key: dict[Any, str] = {}
         correction_targets: dict[Any, set[tuple[str, str, str, str]]] = {}
         for key, row in zip(keys, candidates):
             projection = row.get("record_projection")
@@ -106,34 +114,33 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
                 projection, Mapping) else None
             if not isinstance(candidate, Mapping):
                 raise ValueError("federated_ordinary_chat_candidate_projection_invalid")
-            row_weights, _, targets = _ordinary_chat_history_search_document(
+            row_weights, text, targets = _ordinary_chat_history_search_document(
                 candidate=candidate, target_model_identity=target_model_identity)
             weights[key] = row_weights
+            text_by_key[key] = text
             if targets:
                 # Include source identity because local conversation IDs may
                 # repeat across independently admitted owners.
                 correction_targets[key] = {(key[0], *target) for target in targets}
         document_frequency = {term: sum(term in row_weights
-                for row_weights in weights.values()) for term in terms}
-        query_decision_polarity = bool(terms & _HISTORY_DECISION_PREDICATE_TERMS)
-        query_is_negative_decision = bool(terms & _HISTORY_DECISION_NEGATION_TERMS)
+                for row_weights in weights.values()) for term in ranking_terms}
         ranked = []
         for order, key in enumerate(keys):
             row_weights = weights[key]
-            shared = terms & row_weights.keys()
+            shared = ranking_terms & row_weights.keys()
             relevance_score = sum(row_weights[term] *
                 (math.log((max(1, len(weights)) + 1) /
                     (document_frequency[term] + 0.5)) + 1) ** 2
                 for term in sorted(shared))
             record_mentions_decision = bool(
-                row_weights.keys() & _HISTORY_DECISION_PREDICATE_TERMS)
+                row_weights.keys() & ranking_terms & _HISTORY_DECISION_PREDICATE_TERMS)
             if relevance_score or key in semantic_scores:
-                record_is_negative_decision = (
-                    record_mentions_decision and bool(
-                        row_weights.keys() & _HISTORY_DECISION_NEGATION_TERMS))
-                polarity_match = int(not query_decision_polarity or
-                    (not record_mentions_decision and not query_is_negative_decision)
-                    or query_is_negative_decision == record_is_negative_decision)
+                polarity_match = 1
+                if query_polarity is not None and record_mentions_decision:
+                    record_polarity = cognition_decision_polarity(
+                        text_by_key[key], _HISTORY_DECISION_PREDICATE_TERMS)
+                    if record_polarity is not None:
+                        polarity_match = int(query_polarity == record_polarity)
                 ranked.append((polarity_match, relevance_score,
                     semantic_scores.get(key, 0.0), order, key))
         ranked.sort(reverse=True)
