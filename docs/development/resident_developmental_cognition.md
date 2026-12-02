@@ -9092,9 +9092,10 @@ Observation schema v17 added
 `canonical_user_memory_semantic_selection_digest`. Controlled-run replay
 rehydrates older observation records into the current dataclass, so the new
 default field must be omitted when recomputing identities for schemas through
-v16. The replay path now applies that version boundary. A CPU-only replay of the
-two archived v8 source runs succeeds; each history-present condition still has
-0/3 correct probes, so these records do not supply support for the independent
-transfer plan. This verifies historical artifact reconstruction only; it does
-not establish transfer, learning, or model improvement. Raw cycle artifacts
+v16. The replay path now applies that boundary and recognizes schemas v17 and
+v18 as current observation identities. A CPU-only replay of the two archived
+v8 source runs succeeds; each history-present condition still has 0/3 correct
+probes, so these records do not supply support for the independent transfer
+plan. This verifies historical artifact reconstruction only; it does not
+establish transfer, learning, or model improvement. Raw cycle artifacts
 remain in the private WSL workspace.

@@ -68,6 +68,10 @@ LEGACY_RUN_SCHEMA = "sentientos.developmental_history_intervention_run:v1"
 PREVIOUS_RUN_SCHEMA = "sentientos.developmental_history_intervention_run:v2"
 RUN_SCHEMA = "sentientos.developmental_history_intervention_run:v3"
 COMPANION_DECISION_RUN_SCHEMAS = frozenset({PREVIOUS_RUN_SCHEMA, RUN_SCHEMA})
+_LATEST_COGNITION_OBSERVATION_SCHEMAS = frozenset({
+    "sentientos.resident_cognition_observation:v17",
+    "sentientos.resident_cognition_observation:v18",
+})
 RETRIEVAL_COMPARISON_ARTIFACT_SCHEMA = (
     "sentientos.developmental_history_retrieval_comparison_artifact:v1")
 RETRIEVAL_COMPARISON_ID_PREFIX = "devexp-retrieval-comparison-"
@@ -3863,7 +3867,8 @@ def summarize(protocol: DevelopmentalHistoryInterventionProtocol,
                         "sentientos.resident_cognition_observation:v10",
                         "sentientos.resident_cognition_observation:v11", "sentientos.resident_cognition_observation:v12",
                         "sentientos.resident_cognition_observation:v13", "sentientos.resident_cognition_observation:v14",
-                        "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16"}:
+                        "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16",
+                        *_LATEST_COGNITION_OBSERVATION_SCHEMAS}:
                 for field in ("resource_allocation_digest", "resource_attempt_id",
                         "resource_consumption_receipt_digests", "resource_linkage_digest"):
                     semantic_observation.pop(field, None)
@@ -3874,7 +3879,8 @@ def summarize(protocol: DevelopmentalHistoryInterventionProtocol,
                     "sentientos.resident_cognition_observation:v10",
                     "sentientos.resident_cognition_observation:v11", "sentientos.resident_cognition_observation:v12",
                         "sentientos.resident_cognition_observation:v13", "sentientos.resident_cognition_observation:v14",
-                        "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16"}:
+                        "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16",
+                        *_LATEST_COGNITION_OBSERVATION_SCHEMAS}:
                 # The v6 history-selection binding is absent from older
                 # canonical observation identities, even though dataclass
                 # recovery now supplies its default value.
@@ -3890,13 +3896,15 @@ def summarize(protocol: DevelopmentalHistoryInterventionProtocol,
                     "sentientos.resident_cognition_observation:v10",
                     "sentientos.resident_cognition_observation:v11", "sentientos.resident_cognition_observation:v12",
                         "sentientos.resident_cognition_observation:v13", "sentientos.resident_cognition_observation:v14",
-                        "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16"}:
+                        "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16",
+                        *_LATEST_COGNITION_OBSERVATION_SCHEMAS}:
                 semantic_observation.pop("companion_history_citation_ids", None)
             if schema_version not in {"sentientos.resident_cognition_observation:v9",
                     "sentientos.resident_cognition_observation:v10",
                     "sentientos.resident_cognition_observation:v11", "sentientos.resident_cognition_observation:v12",
                         "sentientos.resident_cognition_observation:v13", "sentientos.resident_cognition_observation:v14",
-                        "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16"}:
+                        "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16",
+                        *_LATEST_COGNITION_OBSERVATION_SCHEMAS}:
                 for field in ("canonical_user_memory_source_snapshot_digest",
                         "canonical_user_memory_selection_digest",
                         "canonical_user_memory_record_ids",
@@ -3904,14 +3912,17 @@ def summarize(protocol: DevelopmentalHistoryInterventionProtocol,
                         "companion_memory_citation_ids"):
                     semantic_observation.pop(field, None)
             if schema_version not in {"sentientos.resident_cognition_observation:v14",
-                    "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16"}:
+                    "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16",
+                    *_LATEST_COGNITION_OBSERVATION_SCHEMAS}:
                 # v14 added epistemic-state citations; older canonical
                 # identities must not acquire the dataclass's empty default.
                 semantic_observation.pop("companion_epistemic_state_citation_ids", None)
-            if schema_version not in {"sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16"}:
+            if schema_version not in {"sentientos.resident_cognition_observation:v15",
+                    "sentientos.resident_cognition_observation:v16",
+                    *_LATEST_COGNITION_OBSERVATION_SCHEMAS}:
                 semantic_observation.pop("companion_historical_conversation_citation_ids", None)
                 semantic_observation.pop("companion_historical_conversation_citation_digests", None)
-            if schema_version != "sentientos.resident_cognition_observation:v17":
+            if schema_version not in _LATEST_COGNITION_OBSERVATION_SCHEMAS:
                 # v17 adds semantic user-memory selection identity. Older
                 # observation digests predate this optional defaulted field.
                 semantic_observation.pop(
@@ -3932,7 +3943,8 @@ def summarize(protocol: DevelopmentalHistoryInterventionProtocol,
                         "sentientos.resident_cognition_observation:v10",
                         "sentientos.resident_cognition_observation:v11", "sentientos.resident_cognition_observation:v12",
                         "sentientos.resident_cognition_observation:v13", "sentientos.resident_cognition_observation:v14",
-                        "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16"}
+                        "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16",
+                        *_LATEST_COGNITION_OBSERVATION_SCHEMAS}
                     or observation_digest != calculated
                     or observation_id != "devcog-" + calculated[7:31]):
                 raise DevelopmentalHistoryInterventionError("observation_identity_mismatch")
@@ -3943,7 +3955,8 @@ def summarize(protocol: DevelopmentalHistoryInterventionProtocol,
                         "sentientos.resident_cognition_observation:v10",
                         "sentientos.resident_cognition_observation:v11", "sentientos.resident_cognition_observation:v12",
                         "sentientos.resident_cognition_observation:v13", "sentientos.resident_cognition_observation:v14",
-                        "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16"}:
+                        "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16",
+                        *_LATEST_COGNITION_OBSERVATION_SCHEMAS}:
                 selection = semantic_observation.get("developmental_history_selection")
                 expected_records = [{"record_id": record_id,
                     "record_digest": record_digest} for record_id, record_digest in zip(
