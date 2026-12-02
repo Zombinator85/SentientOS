@@ -9068,9 +9068,11 @@ error-correction and regression counts canceled. This remains descriptive
 evidence from the same small, fixed-family sample.
 The CPU-only [series analyzer](../../scripts/analyze_correct_subset_application_series.py)
 checks the sanitized summary digest and reconciles per-pair transition margins,
-task-level directions, arm totals, and response coverage. Its answer-free report
-digest is `sha256:375502713c6f0bc6bbc25e1c0c0753ede465156d089d78055fe42ea9f0499943`;
-it does not re-verify source receipts or establish a causal effect.
+task-level directions, arm totals, and response coverage. Its answer-free
+[report](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_transition_analysis_20261202.json)
+has digest `sha256:7165fc19f6cbba58e3c81db5c74b1d1ce80a22d1d2c217ca0319e7657d1b3138`;
+the analyzer can verify the saved report against a fresh reconstruction. It does
+not re-verify source receipts or establish a causal effect.
 
 Seed 768250622 and seed 768250633 were excluded before inference because
 held-out probes overlapped history. Seed 768250632 completed inference but was

@@ -183,8 +183,38 @@ def analyze(summary: Mapping[str, Any]) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--summary", required=True, type=Path)
+    parser.add_argument("--output", type=Path,
+        help="optional answer-free report path; existing files are never replaced")
+    parser.add_argument("--verify-existing", action="store_true",
+        help="verify an existing output exactly matches the reconstructed report")
     args = parser.parse_args()
+    if args.verify_existing and args.output is None:
+        parser.error("--verify-existing requires --output")
     report = analyze(_read_summary(args.summary))
+    if args.output is not None:
+        if args.verify_existing:
+            if args.output.is_symlink() or not args.output.is_file():
+                raise SystemExit("series_analysis_existing_output_not_regular")
+            try:
+                existing = json.loads(args.output.read_text(encoding="utf-8"),
+                    object_pairs_hook=_unique_object,
+                    parse_constant=lambda item: (_ for _ in ()).throw(
+                        ValueError("series_analysis_nonstandard_json:" + item)))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                raise SystemExit("series_analysis_existing_output_unreadable") from exc
+            if existing != report:
+                raise SystemExit("series_analysis_existing_output_mismatch")
+        else:
+            if args.output.is_symlink() or args.output.exists():
+                raise SystemExit("series_analysis_output_already_exists_or_is_symlink")
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                with args.output.open("x", encoding="utf-8", newline="\n") as handle:
+                    json.dump(report, handle, indent=2, sort_keys=True,
+                        ensure_ascii=False, allow_nan=False)
+                    handle.write("\n")
+            except FileExistsError as exc:
+                raise SystemExit("series_analysis_output_already_exists") from exc
     print(json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False,
         allow_nan=False))
     return 0
