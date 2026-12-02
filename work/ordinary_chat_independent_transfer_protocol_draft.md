@@ -1,0 +1,156 @@
+# Ordinary chat independent transfer and persistence study
+
+**Status:** design draft only. No Hermes inference has been run for this design.
+The model, task instances, plan digest, and exact prompt captures have not been
+bound yet, so this is not a frozen or executable preregistration.
+
+## Question
+
+Does the score-derived rule prompt treatment transfer better than raw scored
+examples, a matched incorrect-rule sham, and empty history across independently
+sampled task instances? Does that condition-specific evidence remain retrievable
+in a later ordinary-chat session after reconstructing the resident history owner?
+
+The later-session contrast tests durable retrieval of the same admitted evidence.
+It does not test model weight change or establish learning.
+
+## Design
+
+- Pin one model artifact, serving/runtime version, generation configuration,
+  ordinary-chat source revision, and resident-history source revision for the
+  entire cohort. Use one inference process and isolated sessions; do not mix
+  another model or generation setting into the cohort.
+- Use three independently seeded task instances within SentientOS's registered
+  `rootless_integer_affine_transfer_novel_range_v8` family. They share that
+  family's fixed `(2, 1)` mapping; their support records and task commitments
+  are independently sampled. This studies transfer across independently drawn
+  instances within one supported family, not generalization across mappings.
+  Keep support inputs,
+  immediate probes, later-session probes, and probes from other instances
+  disjoint. Publish only commitments to answer keys before scoring.
+- For each task instance, run four treatments in randomized, balanced order:
+  1. **Raw history:** retrieve the score-bound support examples without a
+     derived rule.
+  2. **Derived rule:** retrieve the same examples and enable the existing
+     score-derived candidate rule treatment.
+  3. **Sham rule:** retrieve the same examples and present a wrong affine rule
+     with the same template and character width as the derived rule. Present
+     both candidate and sham under the same neutral candidate label so the
+     prompt does not reveal which one was computed from the answer key.
+  4. **Empty history:** retrieve no task-family history or rule.
+- Collect one immediate transfer call per task and treatment. Then close the
+  conversations, reconstruct the resident history owner, and collect one
+  later-session call per task and treatment. The later call uses a new session,
+  the same admitted history, and a second disjoint probe set. It receives none
+  of the immediate session's prompts or answers through conversation context.
+- Use nine probes per call: three fixed, disjoint probes in each predeclared
+  near, middle, and far input range. This yields 24 calls and 216 probe outcomes
+  across the cohort.
+
+## Matching and custody
+
+- Bind each task instance, support record, probe set, treatment prompt, and
+  expected answer key to the frozen execution plan. Capture the prompt from the
+  resident ordinary-chat owner, not from a separately assembled text-only
+  substitute.
+- Verify that each arm receives the intended history record IDs and that the
+  empty arm receives none. The raw and derived-rule arms use the same verified
+  examples. The sham differs only in the candidate relation. Immediate and
+  later calls use identical treatment templates apart from task/probe values.
+- Verify the candidate and sham rule strings have equal character length and
+  the same formatting. Record all prompt digests and the selected-history
+  evidence signature before inference.
+- Randomize arm order within each session block from a committed seed; keep the
+  immediate block before the later-session block. Keep output text,
+  receipts, and answer keys bound to their trial IDs; the scorer must reject
+  missing, duplicated, reordered, or mismatched calls.
+- Freeze the model-bound plan and answer-key commitments before any model call.
+  Do not replace a failed or invalid trial; report it as missing or invalid under
+  the preregistered rule.
+
+## Outcomes
+
+For every arm, task, session, range, and probe, score these outcomes separately:
+
+- exact correct answer;
+- non-null incorrect answer;
+- explicit abstention (`null`);
+- invalid or unparseable structured output, which is unscorable rather than an
+  incorrect answer or abstention.
+
+Report counts and denominators for correctness, wrong answers, abstentions,
+coverage, and format validity. The primary contrast is derived-rule minus
+same-width sham exact-correct count, paired within task, session, and range.
+Also report derived-rule minus raw-history and derived-rule minus empty-history
+contrasts. Show every task-level value; do not pool away reversals across task
+instances or sessions.
+
+Describe a result as a replicated task-specific transfer signal only if the
+derived-rule arm exceeds the sham on exact correctness in at least two of the
+three independent tasks in both session blocks. Treat all other patterns as
+mixed or unreplicated. This descriptive criterion is not a statistical
+significance threshold and does not support a general-performance claim.
+Answerability and invalid-output rates remain separate outcomes even when the
+correctness criterion is met.
+
+## Execution boundary
+
+The model-bound plan, source hashes, frozen prompts, and scorer must be reviewed
+and saved before inference. This draft does not itself authorize inference.
+GPU availability is not the current blocker: source-bound support and a real
+owner preflight are still prerequisites, followed by the exact frozen-plan
+review already required by the runner.
+
+## Remaining work before preregistration
+
+1. **CPU scaffold only:** `work/build_ordinary_chat_independent_transfer_plan.py`
+   creates three seeded synthetic task instances, disjoint synthetic support
+   and probe sets, equal-width candidate/sham strings, randomized 24-call
+   order, and a separate digest-bound scoring key. The support rows are marked
+   as synthetic fixtures; they are not real score-bound history. Before this
+   can be frozen, replace them with independently authenticated resident
+   records from actual scored runs and bind their source score and writeback
+   receipts. A caller-supplied source-claim path now checks three distinct
+   records/runs, digest formats, disjoint correct rows, and reproduction of
+   the registered hypothesis. Direct JSON inputs remain unauthenticated claims;
+   use the collector below to validate against source cycles. Deterministic
+   fixture checks passed.
+   `work/collect_ordinary_chat_transfer_support_claims.py` now composes the
+   existing cycle archive, resident writeback, invocation-receipt, and score
+   validators to collect those rows from three completed cycles without model
+   inference. Its orchestration fixture passes. A local v8 source scan found
+   two completed acquisition cycles, each with zero score-bound correct
+   examples; neither is eligible support, and the required three independent
+   source records/runs/cycles are not available from that cohort. The scan
+   report and raw cycle directories remain in the private WSL workspace and
+   are not included in this construction branch. No qualifying source bundle
+   has been collected.
+2. **Done on CPU:** `work/score_ordinary_chat_independent_transfer.py`
+   separates correct, wrong, abstained, invalid-output, and missing outcomes;
+   validates the plan/scoring-key binding and planned order; and reports task,
+   session, treatment, and tier summaries. Paired contrasts are withheld when
+   either arm is missing or has invalid output. Synthetic fixture checks passed.
+3. **Synthetic capture validator only:** `work/bind_ordinary_chat_independent_transfer_preflight.py`
+   checks model and generation identity, matched prompt skeletons, equality to
+   the plan's expected support digest across history arms, empty-control
+   isolation, and record continuity across the later session. It does not
+   authenticate source scores or writeback receipts, create real owner captures,
+   or invoke a model.
+4. **CPU capture path implemented, source-cycle execution pending:**
+   `work/capture_ordinary_chat_independent_transfer_preflight.py` rebuilds
+   isolated resident owners and captures all planned prompts through the
+   ordinary-chat service, then stops before inference. It still needs three
+   completed cycles with qualifying score-bound support; the currently archived
+   v8 cycles fail that evidence requirement.
+   The available ordinary-chat v8 preflights do not substitute for those
+   sources: 35 inspected references all reuse one history record, so they
+   represent prompt variants over one support record rather than three
+   independent source records/runs/cycles.
+5. **Runner implemented, still unexecuted:**
+   `work/run_ordinary_chat_independent_transfer.py` requires exact reviewed
+   plan/preflight file hashes, validates all capture-source hashes, recaptures
+   the resident-owner prompts before starting the model server, and validates
+   each governed inference receipt against the frozen prompt and model identity.
+   Its import/CLI path and frozen-artifact validation are being checked on CPU.
+   The runner has not started Hermes; source-cycle execution and independent
+   review of a real model-bound plan remain prerequisites for any inference.
