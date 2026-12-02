@@ -1460,7 +1460,12 @@ def _validate_ordinary_chat_history_context(value: Mapping[str, Any] | None
     valid_retrieval_bases = {
         "query_ranked", "query_grouped", "recency_fill",
         "allowlisted_query_ranked", "allowlisted_query_grouped",
-        "allowlisted_recency_fill"}
+        "allowlisted_recency_fill", "task_family_ranked",
+        "task_family_contrast_reserved", "task_family_anchor_reserved",
+        "task_family_recency_fill", "allowlisted_task_family_ranked",
+        "allowlisted_task_family_contrast_reserved",
+        "allowlisted_task_family_anchor_reserved",
+        "allowlisted_task_family_recency_fill"}
     packet_refs: list[dict[str, str]] = []
     retrieval_bases: list[str | None] = []
     for packet in packets:

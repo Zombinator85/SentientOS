@@ -12929,7 +12929,12 @@ def _resident_chat_history_instruction(packets: Sequence[Mapping[str, Any]], *,
         and packet.get("retrieval_basis") in {
             "query_ranked", "query_grouped", "recency_fill",
             "allowlisted_query_ranked", "allowlisted_query_grouped",
-            "allowlisted_recency_fill"} for packet in packets)
+            "allowlisted_recency_fill", "task_family_ranked",
+            "task_family_contrast_reserved", "task_family_anchor_reserved",
+            "task_family_recency_fill", "allowlisted_task_family_ranked",
+            "allowlisted_task_family_contrast_reserved",
+            "allowlisted_task_family_anchor_reserved",
+            "allowlisted_task_family_recency_fill"} for packet in packets)
     has_scored_integer_examples = False
     for packet in packets:
         if not isinstance(packet, Mapping):
@@ -13012,8 +13017,14 @@ def _resident_chat_history_instruction(packets: Sequence[Mapping[str, Any]], *,
             " Per-record retrieval_basis=query_ranked means the record itself matched "
             "heuristic ranking; query_grouped means it was grouped with a ranked record. "
             "These labels do not prove relevance. recency_fill means spare-capacity "
-            "fallback, not query "
-            "support. Allowlisted variants apply those same labels within a restricted set.")
+            "fallback, not query support. task_family_ranked means it matched a "
+            "task-family selection rule; task_family_contrast_reserved and "
+            "task_family_anchor_reserved mean the owner kept it to preserve a "
+            "specific comparison or anchor pair. task_family_recency_fill means "
+            "it filled spare capacity beyond family-selected history. These labels "
+            "describe selection procedure, not relevance, correctness, or support. "
+            "Allowlisted variants apply the corresponding procedure within a "
+            "restricted set.")
     return guidance
 
 
@@ -15673,6 +15684,10 @@ class ResidentDevelopmentalCognitionOwner:
         history_query_ranked_record_ids: list[str] | None = None
         history_query_grouped_record_ids: list[str] = []
         history_recency_fill_record_ids: list[str] = []
+        task_family_ranked_record_ids: list[str] = []
+        task_family_contrast_reserved_record_ids: list[str] = []
+        task_family_anchor_reserved_record_ids: list[str] = []
+        task_family_recency_fill_record_ids: list[str] = []
         task_family_contrast_record_ids: list[str] = []
         task_family_contrast_capacity_omissions: list[dict[str, str]] = []
         unpaired_rejected_rule_record_ids: set[str] = set()
@@ -15686,6 +15701,10 @@ class ResidentDevelopmentalCognitionOwner:
             retrieval_metadata.pop("query_grouped_record_ids", None)
             retrieval_metadata.pop("recency_fill_record_ids", None)
             retrieval_metadata.pop("atomic_record_groups", None)
+            retrieval_metadata.pop("task_family_ranked_record_ids", None)
+            retrieval_metadata.pop("task_family_contrast_reserved_record_ids", None)
+            retrieval_metadata.pop("task_family_anchor_reserved_record_ids", None)
+            retrieval_metadata.pop("task_family_recency_fill_record_ids", None)
         if isinstance(family, str):
             # The completed-tick checkpoint bounds this search to
             # MAX_RECOVERED_TICKS. Search newest-first across that complete
@@ -15971,6 +15990,18 @@ class ResidentDevelopmentalCognitionOwner:
                         and record_id not in unpaired_rejected_rule_record_ids):
                     selected.append(record_id)
             selected_set = set(selected)
+            contrast_selected_set = set(task_family_contrast_record_ids) & selected_set
+            anchor_selected_set = set(source_anchor_record_ids) & selected_set
+            task_family_ranked_record_ids = [record_id for record_id in selected
+                if record_id in relevant_newest_first
+                and record_id not in contrast_selected_set
+                and record_id not in anchor_selected_set]
+            task_family_contrast_reserved_record_ids = [record_id
+                for record_id in task_family_contrast_record_ids
+                if record_id in selected_set]
+            task_family_anchor_reserved_record_ids = [record_id
+                for record_id in source_anchor_record_ids
+                if record_id in selected_set and record_id not in contrast_selected_set]
             if retrieval_metadata is not None:
                 task_family_ranking_trace = tuple({
                     "rank_position": rank_position,
@@ -16012,6 +16043,7 @@ class ResidentDevelopmentalCognitionOwner:
                             and record_id not in unpaired_rejected_rule_record_ids):
                         selected.append(record_id)
                         selected_set.add(record_id)
+                        task_family_recency_fill_record_ids.append(record_id)
             if probe_set:
                 # The prompt binder admits a complete suffix as capacity shrinks.
                 # Order the selected set from least to most relevant so that
@@ -16494,6 +16526,17 @@ class ResidentDevelopmentalCognitionOwner:
                         "diagnostic_owner_sort_terms_no_authority_or_truth"),
                     "task_family_ranking_trace": [dict(row)
                         for row in task_family_ranking_trace],
+                })
+            if retrieval_metadata is not None:
+                retrieval_metadata.update({
+                    "task_family_ranked_record_ids":
+                        task_family_ranked_record_ids,
+                    "task_family_contrast_reserved_record_ids":
+                        task_family_contrast_reserved_record_ids,
+                    "task_family_anchor_reserved_record_ids":
+                        task_family_anchor_reserved_record_ids,
+                    "task_family_recency_fill_record_ids":
+                        task_family_recency_fill_record_ids,
                 })
         if (task_family_outcome_corroboration
                 or task_family_unsettled_outcome_groups
@@ -17349,6 +17392,31 @@ class ResidentDevelopmentalCognitionOwner:
         selection_basis_available = ("query_ranked_record_ids" in selection_metadata
             and "query_grouped_record_ids" in selection_metadata
             and "recency_fill_record_ids" in selection_metadata)
+        task_family_basis_fields = (
+            "task_family_ranked_record_ids",
+            "task_family_contrast_reserved_record_ids",
+            "task_family_anchor_reserved_record_ids",
+            "task_family_recency_fill_record_ids")
+        task_family_basis_present = [field in selection_metadata
+            for field in task_family_basis_fields]
+        if any(task_family_basis_present) and not all(task_family_basis_present):
+            raise ResidentDevelopmentalCognitionError(
+                "ordinary_chat_task_family_selection_basis_incomplete")
+        task_family_basis_available = all(task_family_basis_present)
+        if selection_basis_available and task_family_basis_available:
+            raise ResidentDevelopmentalCognitionError(
+                "ordinary_chat_history_selection_basis_ambiguous")
+        task_family_basis_values = {
+            field: selection_metadata.get(field)
+            for field in task_family_basis_fields}
+        if (task_family_basis_available and any(
+                not isinstance(values, list)
+                or any(not isinstance(record_id, str) or not record_id
+                    for record_id in values)
+                or len(values) != len(set(values))
+                for values in task_family_basis_values.values())):
+            raise ResidentDevelopmentalCognitionError(
+                "ordinary_chat_task_family_selection_basis_shape_invalid")
         query_ranked_ids = set(selection_metadata.get(
             "query_ranked_record_ids", ()))
         query_grouped_ids = set(selection_metadata.get(
@@ -17364,6 +17432,24 @@ class ResidentDevelopmentalCognitionOwner:
                         != selected_ids)):
             raise ResidentDevelopmentalCognitionError(
                 "ordinary_chat_history_selection_basis_invalid")
+        task_family_ranked_ids = set(task_family_basis_values[
+            "task_family_ranked_record_ids"] or ())
+        task_family_contrast_ids = set(task_family_basis_values[
+            "task_family_contrast_reserved_record_ids"] or ())
+        task_family_anchor_ids = set(task_family_basis_values[
+            "task_family_anchor_reserved_record_ids"] or ())
+        task_family_recency_ids = set(task_family_basis_values[
+            "task_family_recency_fill_record_ids"] or ())
+        task_family_basis_sets = (task_family_ranked_ids,
+            task_family_contrast_ids, task_family_anchor_ids,
+            task_family_recency_ids)
+        if (task_family_basis_available and (
+                any(task_family_basis_sets[left] & task_family_basis_sets[right]
+                    for left in range(len(task_family_basis_sets))
+                    for right in range(left + 1, len(task_family_basis_sets)))
+                or set.union(set(), *task_family_basis_sets) != selected_ids)):
+            raise ResidentDevelopmentalCognitionError(
+                "ordinary_chat_task_family_selection_basis_invalid")
         atomic_groups = tuple(tuple(group) for group in
             selection_metadata.get("atomic_record_groups", ()))
         allowed_counts = []
@@ -17435,6 +17521,19 @@ class ResidentDevelopmentalCognitionOwner:
                 if record_allowlist is not None:
                     basis = "allowlisted_" + basis
                 packet["retrieval_basis"] = basis
+            elif task_family_basis_available:
+                record_id = str(record["record_id"])
+                basis = (
+                    "task_family_contrast_reserved"
+                    if record_id in task_family_contrast_ids else
+                    "task_family_anchor_reserved"
+                    if record_id in task_family_anchor_ids else
+                    "task_family_recency_fill"
+                    if record_id in task_family_recency_ids else
+                    "task_family_ranked")
+                if record_allowlist is not None:
+                    basis = "allowlisted_" + basis
+                packet["retrieval_basis"] = basis
             ranked_packets.append(packet)
         # _prior_projection ranks records for this question. Keep that order while
         # shrinking the optional payload until it fits the prompt's reserved budget.
@@ -17463,7 +17562,7 @@ class ResidentDevelopmentalCognitionOwner:
             if atomic_groups:
                 selection["atomic_record_groups"] = [list(group)
                     for group in atomic_groups]
-            if selection_basis_available:
+            if selection_basis_available or task_family_basis_available:
                 selection["selection_basis_posture"] = "complete_per_packet"
             omitted = all_refs[count:]
             if (not atomic_groups and len(all_refs) > 1

@@ -2016,12 +2016,14 @@ labeling packets. `selection_basis_posture=complete_per_packet` is bound by the
 selection digest, while the outer context digest binds the packet labels with
 the selection. The conversation boundary requires every packet to retain one
 label and checks that allowlisted labels match the selection policy. Specialized
-task-family retrieval paths that do not publish these
-selection sets remain unlabeled. Selection order, thresholds, and retrieval
-capacity are unchanged. The existing prompt-budget policy remains in place;
-labels use some of its available character budget and can therefore reduce the
-number of packets that fit. This metadata has not been evaluated for its effect
-on Hermes answers.
+task-family paths now label each selected record as family-ranked,
+contrast-reserved, anchor-reserved, or recency-fill; allowlisted calls mark the
+same basis within the restricted set. This closes the previous unlabeled path
+without changing selection policy, order, thresholds, or retrieval capacity.
+The existing prompt-budget policy remains in place; labels use some of its
+available character budget and can therefore reduce the number of packets that
+fit. These additional labels have not been evaluated for their effect on Hermes
+answers.
 
 Ordinary-chat budgeting now also preserves linked correction-feedback records
 as atomic groups. Query-ranked groups remain contiguous, and the builder skips
