@@ -42,7 +42,7 @@ MAX_ORDINARY_CHAT_PROMPT_CHARS = 9216
 MAX_ORDINARY_HISTORY_INTERVENTION_TRIALS = 65_536
 TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID = (
     "conversation_exchange_lexical_coverage_polarity_idf_recency_"
-    "answer_scoped_decision_polarity:v4")
+    "answer_scoped_decision_polarity_unpunctuated_question_guard:v5")
 TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = "conversation_turn_lexical_relevance:v1"
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window:v1")
@@ -150,6 +150,25 @@ def _transcript_recall_decision_polarity(text: str) -> bool | None:
     return cognition_decision_polarity(text, predicates)
 
 
+def _transcript_recall_is_question(text: str) -> bool:
+    """Recognize common question forms even when chat punctuation is absent."""
+    tokens = re.findall(r"[a-z]+", text.casefold())
+    if "?" in text:
+        return True
+    question_openers = {
+        "can", "could", "did", "do", "does", "had", "has", "have",
+        "how", "is", "was", "were", "what", "when", "where", "which",
+        "who", "whom", "whose", "why", "will", "would",
+    }
+    if tokens and tokens[0] in question_openers:
+        return True
+    question_auxiliaries = {
+        "can", "could", "did", "do", "does", "had", "has", "have",
+        "is", "should", "was", "were", "will", "would",
+    }
+    return any(token in question_auxiliaries for token in tokens[:3])
+
+
 def _transcript_recall_exchange_polarity(query_text: str,
         exchange: Sequence[Mapping[str, Any]]) -> bool | None:
     """Score the answer outcome without letting the question cancel it out."""
@@ -173,7 +192,7 @@ def _transcript_recall_exchange_polarity(query_text: str,
     user_texts = [turn.get("text") for turn in exchange
         if turn.get("role") == "user" and isinstance(turn.get("text"), str)]
     for text in reversed(user_texts):
-        if "?" not in text:
+        if not _transcript_recall_is_question(text):
             return _transcript_recall_decision_polarity(text)
     return None
 
