@@ -29,3 +29,22 @@ Repeat `--pair` for additional completed protocols in the same journal. Output
 creation is exclusive: choose a path that does not already exist. The series
 summary pools only the both-wrong same-answer and both-wrong different-answer
 counts; per-pair reports retain the full cross-tab.
+
+## Existing replication evidence
+
+The archived three-pair replication compared including prior incorrect
+examples with omitting them. Its verified reports show zero correct answers in
+both conditions across nine fresh probes. The included-example condition
+answered all nine; the omitted-example condition answered seven. Joining the
+verified per-probe correctness rows with the verified response relations gives
+one probe where both answers were wrong and equal, six where both were wrong
+and different, and two where the included-example condition was wrong while the
+omitted-example condition abstained. The verification record reports all nine
+probe bindings reconciled and receipt answer relations independently
+recomputed. See [`analysis_verification_v4.json`](../../artifacts/experiments/negative-guidance-prompt-preview-20261124/analysis_verification_v4.json),
+[`negative-guidance-replication-series_outcome_20261124_v1.json`](../../artifacts/experiments/negative-guidance-prompt-preview-20261124/negative-guidance-replication-series_outcome_20261124_v1.json),
+and [`response_dynamics_seed169_173_179_v1.json`](../../artifacts/experiments/negative-guidance-prompt-preview-20261124/response_dynamics_seed169_173_179_v1.json).
+
+This was the earlier example-inclusion intervention. It does not measure the
+new instruction that asks the model to check whether it repeats a rejected
+rule, and it establishes no improvement or causal effect.
