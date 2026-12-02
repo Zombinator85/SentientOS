@@ -42,7 +42,7 @@ MAX_ORDINARY_CHAT_PROMPT_CHARS = 9216
 MAX_ORDINARY_HISTORY_INTERVENTION_TRIALS = 65_536
 TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID = (
     "conversation_exchange_lexical_coverage_polarity_idf_recency_"
-    "decision_nouns_and_grant_verbs:v3")
+    "answer_scoped_decision_polarity:v4")
 TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = "conversation_turn_lexical_relevance:v1"
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window:v1")
@@ -150,6 +150,34 @@ def _transcript_recall_decision_polarity(text: str) -> bool | None:
     return cognition_decision_polarity(text, predicates)
 
 
+def _transcript_recall_exchange_polarity(query_text: str,
+        exchange: Sequence[Mapping[str, Any]]) -> bool | None:
+    """Score the answer outcome without letting the question cancel it out."""
+    assistant_texts = [turn.get("text") for turn in exchange
+        if turn.get("role") == "assistant" and isinstance(turn.get("text"), str)]
+    for text in reversed(assistant_texts):
+        polarity = _transcript_recall_decision_polarity(text)
+        if polarity is not None:
+            return polarity
+        assistant_terms = set(cognition_tokens(text))
+        if assistant_terms & _TRANSCRIPT_RECALL_DECISION_TERMS:
+            # The answer discussed the decision but left its outcome ambiguous.
+            return None
+    if assistant_texts and len(assistant_texts[-1].split()) <= 2:
+        answer = assistant_texts[-1].strip().casefold().strip(".!?,;:")
+        query_polarity = _transcript_recall_decision_polarity(query_text)
+        if query_polarity is not None and answer in {"yes", "yeah", "yep"}:
+            return query_polarity
+        if query_polarity is not None and answer in {"no", "nope"}:
+            return not query_polarity
+    user_texts = [turn.get("text") for turn in exchange
+        if turn.get("role") == "user" and isinstance(turn.get("text"), str)]
+    for text in reversed(user_texts):
+        if "?" not in text:
+            return _transcript_recall_decision_polarity(text)
+    return None
+
+
 def transcript_recall_terms(text: str) -> frozenset[str]:
     """Return content-word anchors for selecting relevant same-session turns."""
     if not isinstance(text, str):
@@ -173,6 +201,7 @@ def rank_transcript_exchange_terms(
         exchange_terms: Sequence[frozenset[str]],
         *, query_text: str | None = None,
         exchange_texts: Sequence[str] | None = None,
+        exchange_polarities: Sequence[bool | None] | None = None,
         ) -> list[tuple[int, int, float, int]]:
     """Rank by query coverage, decision polarity, rarity, and recency.
 
@@ -194,6 +223,11 @@ def rank_transcript_exchange_terms(
             ranking_query_terms = query_terms - _TRANSCRIPT_RECALL_NEGATION_TERMS
     if exchange_texts is not None and len(exchange_texts) != len(exchange_terms):
         raise ValueError("conversation_recall_exchange_texts_invalid")
+    if (exchange_polarities is not None
+            and (len(exchange_polarities) != len(exchange_terms)
+                or any(value is not None and type(value) is not bool
+                    for value in exchange_polarities))):
+        raise ValueError("conversation_recall_exchange_polarities_invalid")
     document_frequency = {term: sum(term in terms for terms in exchange_terms)
         for term in ranking_query_terms}
     term_weights = {term: math.log((len(exchange_terms) + 1)
@@ -209,8 +243,9 @@ def rank_transcript_exchange_terms(
         polarity_match = 1
         if (query_text is not None and exchange_texts is not None
                 and query_polarity is not None and exchange_mentions_decision):
-            exchange_polarity = _transcript_recall_decision_polarity(
-                exchange_texts[index])
+            exchange_polarity = (exchange_polarities[index]
+                if exchange_polarities is not None else
+                _transcript_recall_decision_polarity(exchange_texts[index]))
             if exchange_polarity is not None:
                 polarity_match = int(query_polarity == exchange_polarity)
         elif query_text is None:
@@ -1069,9 +1104,12 @@ class ConversationSessionStore:
                 for exchange in exchanges]
             exchange_texts = [" ".join(str(turn.get("text", ""))
                 for turn in exchange) for exchange in exchanges]
+            exchange_polarities = [_transcript_recall_exchange_polarity(
+                relevance_query, exchange) for exchange in exchanges]
             ranked_exchanges = rank_transcript_exchange_terms(
                 query_terms, exchange_terms, query_text=relevance_query,
-                exchange_texts=exchange_texts)
+                exchange_texts=exchange_texts,
+                exchange_polarities=exchange_polarities)
             if ranked_exchanges:
                 eligible_exchanges = [exchange_index for exchange_index, exchange in
                     enumerate(exchanges) if not any(

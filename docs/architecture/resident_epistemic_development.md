@@ -1079,6 +1079,9 @@ include common positive nouns such as “approval” and “permission”, so a 
 about either can distinguish affirmative from rejected history. When a decision
 verb is present, it controls the polarity (for example, “permission denied” is
 negative); “grant” is recognized as an affirmative verb even when the noun is
-also present. Any change to scoring or tie-breaking must introduce a new policy
-identifier so stored provenance does not silently describe a different
-selector.
+also present. For a paired exchange, polarity comes from the assistant's
+decision-bearing answer so the user's question does not cancel the answer's
+outcome; a bare yes/no answer is interpreted relative to the question. If the
+answer discusses a decision but stays ambiguous, the selector leaves polarity
+unresolved. Any change to scoring or tie-breaking must introduce a new policy
+identifier so stored provenance does not silently describe a different selector.
