@@ -26,6 +26,7 @@ class LoadNarrative(str, Enum):
 DEFAULT_POSTURE_HISTORY_WINDOW = 4
 MAX_POSTURE_HISTORY_WINDOW = 256
 MAX_POSTURE_HISTORY_SCAN = 4096
+MAX_POSTURE_TEXT_CHARS = 32
 
 
 def _normalize_posture(value: str | CognitivePosture | None) -> str | None:
@@ -33,7 +34,8 @@ def _normalize_posture(value: str | CognitivePosture | None) -> str | None:
         return None
     if isinstance(value, CognitivePosture):
         return value.value
-    if isinstance(value, str) and value.strip():
+    if (isinstance(value, str) and len(value) <= MAX_POSTURE_TEXT_CHARS
+            and value.strip()):
         normalized = value.strip().lower()
         if normalized in {posture.value for posture in CognitivePosture}:
             return normalized
@@ -48,6 +50,8 @@ def _integer_value(value: object) -> int:
     if isinstance(value, int):
         return value
     if isinstance(value, str):
+        if len(value) > 20:
+            return 0
         try:
             return int(value)
         except ValueError:
@@ -103,8 +107,10 @@ def update_posture_history(
 def derive_posture_transition(history: Sequence[str]) -> dict[str, object]:
     """Derive posture transition metadata from a bounded history window."""
 
-    normalized = []
-    for item in history:
+    normalized: deque[str] = deque(maxlen=MAX_POSTURE_HISTORY_WINDOW)
+    for index, item in enumerate(history):
+        if index >= MAX_POSTURE_HISTORY_SCAN:
+            return {"current_posture": None, "posture_duration": 0, "posture_transition": None}
         normalized_item = _normalize_posture(item)
         if normalized_item:
             normalized.append(normalized_item)
@@ -192,6 +198,7 @@ __all__ = [
     "DEFAULT_POSTURE_HISTORY_WINDOW",
     "MAX_POSTURE_HISTORY_WINDOW",
     "MAX_POSTURE_HISTORY_SCAN",
+    "MAX_POSTURE_TEXT_CHARS",
     "derive_cognitive_posture",
     "derive_load_narrative",
     "derive_posture_transition",

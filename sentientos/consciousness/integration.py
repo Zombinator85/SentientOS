@@ -125,7 +125,7 @@ def _resolve_pressure_snapshot(context: Mapping[str, object]) -> Optional[Dict[s
 
 def _resolve_posture_history_window(context: Mapping[str, object]) -> int | None:
     window = context.get("posture_history_window", DEFAULT_POSTURE_HISTORY_WINDOW)
-    if window is not None and not isinstance(window, int):
+    if window is not None and (isinstance(window, bool) or not isinstance(window, int)):
         raise TypeError("posture_history_window must be an int if provided")
     return window
 
