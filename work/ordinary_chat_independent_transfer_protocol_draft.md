@@ -23,7 +23,8 @@ It does not test model weight change or establish learning.
 - Bind every source support record to the digest of its archived model identity.
   The three source records must share one identity digest, and CPU preflight
   rejects them unless it matches the intended target model identity. This is a
-  provenance gate; it does not claim cross-model transfer.
+  provenance gate; the preflight report records both digests and their equality
+  without claiming runtime authentication or cross-model transfer.
 - Use three independently seeded task instances within SentientOS's registered
   `rootless_integer_affine_transfer_novel_range_v8` family. They share that
   family's fixed `(2, 1)` mapping; their support records and task commitments

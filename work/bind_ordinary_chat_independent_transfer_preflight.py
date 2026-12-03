@@ -13,6 +13,7 @@ from sentientos.cognition_retrieval import (
     derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
     derive_ordinary_chat_integer_affine_negative_control,
 )
+from sentientos.local_model_authority import digest_payload
 
 
 _HEX_DIGEST = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
@@ -105,6 +106,10 @@ def bind_preflight(plan: Mapping[str, Any],
             or type(context_limit) is not int or context_limit <= 0):
         raise ValueError("model-bound generation and context identity are required")
     model_identity_digest = _canonical_digest(dict(identity))
+    target_identity_digest = "sha256:" + digest_payload(dict(identity))
+    if (source_claims and source_model_identity_digests != {
+            target_identity_digest}):
+        raise ValueError("source and target model identities differ")
     generation_digest = _canonical_digest(dict(generation))
     capture_rows = []
     by_block: dict[tuple[str, str], dict[str, Mapping[str, Any]]] = {}
@@ -219,6 +224,10 @@ def bind_preflight(plan: Mapping[str, Any],
             "source_claims_bound_but_not_authenticated"),
         "plan_digest": _canonical_digest(dict(plan)),
         "model_identity_digest": model_identity_digest,
+        "source_model_identity_digest": (
+            next(iter(source_model_identity_digests)) if source_claims else None),
+        "target_model_identity_digest": target_identity_digest,
+        "source_target_model_identity_digest_match": source_claims,
         "generation_config_digest": generation_digest,
         "context_window_tokens": context_window,
         "prompt_char_limit": context_limit,
