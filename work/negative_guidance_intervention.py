@@ -34,6 +34,7 @@ class NegativeGuidanceArmExecution:
     receipt: Mapping[str, Any]
     observation: Mapping[str, Any]
     runtime_history_inventory: Mapping[str, Any]
+    source_example_relation_fit: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -660,6 +661,12 @@ def build_resident_negative_guidance_arm_executor(*, owner: Any,
                 "negative_guidance_executor_observation_invalid")
         verify_negative_guidance_arm_receipt(
             protocol=protocol, arm=arm, receipt=receipt)
+        source_fit = getattr(result,
+            "objective_source_example_relation_fit", None)
+        if (getattr(objective_task, "response_contract_version", 1) == 2
+                and source_fit is None):
+            raise NegativeGuidanceInterventionError(
+                "negative_guidance_source_example_relation_fit_missing")
         inventory_semantic = {"schema_version":
                 "sentientos.negative_guidance_runtime_history_inventory:v1",
             "protocol_digest": protocol["protocol_digest"],
@@ -671,7 +678,8 @@ def build_resident_negative_guidance_arm_executor(*, owner: Any,
             "history_inventory_digest": digest(inventory_semantic)}
         return NegativeGuidanceArmExecution(receipt=dict(receipt),
             observation=dict(observation),
-            runtime_history_inventory=runtime_inventory)
+            runtime_history_inventory=runtime_inventory,
+            source_example_relation_fit=source_fit)
     return execute
 
 
@@ -709,9 +717,108 @@ def _private_answer_key(*, task: Any, protocol: Mapping[str, Any]
         for index, probe in enumerate(probes)}
 
 
+def _verify_source_example_relation_fit(*, diagnostic: Mapping[str, Any],
+        receipt: Mapping[str, Any], protocol: Mapping[str, Any]
+        ) -> dict[str, Any]:
+    body = {key: value for key, value in diagnostic.items()
+        if key != "diagnostic_digest"}
+    request = receipt.get("request")
+    upstream = (request.get("upstream_evidence")
+        if isinstance(request, Mapping) else None)
+    projection = (upstream.get("task_family_history_prompt_projection")
+        if isinstance(upstream, Mapping) else None)
+    records = projection.get("records") if isinstance(projection, Mapping) else None
+    projection_semantic = ({key: value for key, value in projection.items()
+        if key != "projection_digest"}
+        if isinstance(projection, Mapping) else None)
+    positive_count = (sum(item["evaluator_correct_count"] for item in records)
+        if isinstance(records, list) and all(isinstance(item, Mapping)
+            and type(item.get("evaluator_correct_count")) is int
+            and item["evaluator_correct_count"] >= 0 for item in records)
+        else None)
+    projected_example_total = (sum(item["example_count"] for item in records)
+        if isinstance(records, list) and all(isinstance(item, Mapping)
+            and type(item.get("example_count")) is int
+            and item["example_count"] >= 0 for item in records) else None)
+    output = receipt.get("output_text")
+    try:
+        decoded = json.loads(output) if isinstance(output, str) else None
+    except json.JSONDecodeError:
+        decoded = None
+    relation = (decoded.get("inferred_relation")
+        if isinstance(decoded, Mapping) else None)
+    fit_count = diagnostic.get("reported_relation_fit_count")
+    relation_present = diagnostic.get("reported_relation_present")
+    if (set(diagnostic) != {"schema_version", "request_digest", "output_digest",
+            "history_projection_digest", "selected_record_count",
+            "score_verified_positive_example_count", "reported_relation_present",
+            "reported_relation_fit_count", "scoring_posture",
+            "raw_prompt_rows_retained",
+            "relation_values_retained", "authority", "learning_established",
+            "diagnostic_digest"}
+            or diagnostic.get("schema_version") !=
+                "sentientos.task_family_positive_example_relation_fit:v1"
+            or not isinstance(request, Mapping)
+            or diagnostic.get("request_digest") != request.get("request_digest")
+            or diagnostic.get("output_digest") != receipt.get("output_digest")
+            or not isinstance(projection, Mapping)
+            or not isinstance(records, list)
+            or projection.get("projection_digest") != digest(projection_semantic)
+            or projection.get("task_family_id") != protocol.get("task_family_id")
+            or projection.get("selected_record_count") != len(records or ())
+            or projected_example_total is None
+            or projection.get("task_relevant_example_count") != projected_example_total
+            or projection.get("governed_request_prompt_digest")
+                != request.get("prompt_digest")
+            or diagnostic.get("history_projection_digest") !=
+                projection.get("projection_digest")
+            or diagnostic.get("selected_record_count") != len(protocol[
+                "history_record_ids"])
+            or diagnostic.get("selected_record_count") != len(records or ())
+            or [item.get("record_id") for item in records
+                if isinstance(item, Mapping)] != protocol.get("history_record_ids")
+            or [item.get("record_digest") for item in records
+                if isinstance(item, Mapping)] != protocol.get("history_record_digests")
+            or any(not isinstance(item, Mapping)
+                or type(item.get("evaluator_correct_count")) is not int
+                or item["evaluator_correct_count"] < 0
+                or type(item.get("example_count")) is not int
+                or item["example_count"] < item["evaluator_correct_count"]
+                or item.get("prompt_packet_serialization_present") is not True
+                or not isinstance(item.get("prompt_packet_digest"), str)
+                or _DIGEST.fullmatch(item["prompt_packet_digest"]) is None
+                or not isinstance(item.get("examples_digest"), str)
+                or _DIGEST.fullmatch(item["examples_digest"]) is None
+                or not isinstance(item.get("score_bound_source_score_digests"), list)
+                or not item["score_bound_source_score_digests"]
+                or any(not isinstance(value, str) or _DIGEST.fullmatch(value) is None
+                    for value in item["score_bound_source_score_digests"])
+                for item in records)
+            or type(diagnostic.get(
+                "score_verified_positive_example_count")) is not int
+            or diagnostic["score_verified_positive_example_count"] != positive_count
+            or diagnostic.get("scoring_posture") !=
+                "owner_computed_while_verified_source_rows_were_live"
+            or type(relation_present) is not bool
+            or relation_present != (relation is not None)
+            or (relation_present and (type(fit_count) is not int
+                or not 0 <= fit_count <= positive_count))
+            or (not relation_present and fit_count is not None)
+            or diagnostic.get("raw_prompt_rows_retained") is not False
+            or diagnostic.get("relation_values_retained") is not False
+            or diagnostic.get("authority") is not False
+            or diagnostic.get("learning_established") is not False
+            or diagnostic.get("diagnostic_digest") != digest(body)):
+        raise NegativeGuidanceInterventionError(
+            "negative_guidance_source_example_relation_fit_invalid")
+    return dict(diagnostic)
+
+
 def score_negative_guidance_pair(*, protocol: Mapping[str, Any], task: Any,
         answer_key: Mapping[str, int],
-        receipts_by_arm: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+        receipts_by_arm: Mapping[str, Mapping[str, Any]],
+        source_example_relation_fit_by_arm: Mapping[str, Mapping[str, Any]] | None = None
+        ) -> dict[str, Any]:
     """Score both receipts against the private key without claiming learning."""
     validate_negative_guidance_protocol(protocol)
     if (set(answer_key) != set(protocol["probe_binding_digests"])
@@ -836,6 +943,14 @@ def score_negative_guidance_pair(*, protocol: Mapping[str, Any], task: Any,
             "prompt_digest": request.get("prompt_digest"),
             "output_digest": receipt.get("output_digest"),
         }
+    verified_fit = None
+    if source_example_relation_fit_by_arm is not None:
+        if set(source_example_relation_fit_by_arm) != set(ARMS):
+            raise NegativeGuidanceInterventionError(
+                "negative_guidance_source_example_relation_fit_arms_invalid")
+        verified_fit = {arm: _verify_source_example_relation_fit(
+            diagnostic=source_example_relation_fit_by_arm[arm],
+            receipt=receipts_by_arm[arm], protocol=protocol) for arm in ARMS}
     paired = [{"probe_binding_digest": probe,
         ARMS[0]: outcomes[ARMS[0]][index]["outcome"],
         ARMS[1]: outcomes[ARMS[1]][index]["outcome"]}
@@ -887,6 +1002,20 @@ def score_negative_guidance_pair(*, protocol: Mapping[str, Any], task: Any,
         "confidence_scored_counts": confidence_counts,
         **({"model_reported_rule_diagnostics": model_rule_diagnostics}
             if evidence_reporting else {}),
+        **({"source_example_relation_fit_diagnostics": {
+            arm: {"score_verified_positive_example_count": verified_fit[arm][
+                    "score_verified_positive_example_count"],
+                "reported_relation_present": verified_fit[arm][
+                    "reported_relation_present"],
+                "reported_relation_fit_count": verified_fit[arm][
+                    "reported_relation_fit_count"],
+                "scoring_posture": verified_fit[arm]["scoring_posture"],
+                "history_projection_digest": verified_fit[arm][
+                    "history_projection_digest"],
+                "diagnostic_digest": verified_fit[arm]["diagnostic_digest"],
+                "raw_prompt_rows_retained": False,
+                "relation_values_retained": False}
+            for arm in ARMS}} if verified_fit is not None else {}),
         "invocation_receipt_bindings": receipt_bindings,
         "owner_pair_preview_digest": protocol["owner_pair_preview_digest"],
         "paired_delivery_verified": True,
@@ -1039,6 +1168,8 @@ class NegativeGuidancePairJournal:
         receipt = result.get("receipt")
         observation = result.get("observation")
         inventory = result.get("runtime_history_inventory")
+        source_example_relation_fit = result.get(
+            "source_example_relation_fit")
         binding = verify_negative_guidance_arm_receipt(protocol=protocol,
             arm=arm, receipt=receipt) if isinstance(receipt, Mapping) else None
         observation_semantic = ({key: value for key, value in observation.items()
@@ -1075,11 +1206,21 @@ class NegativeGuidancePairJournal:
                 or result.get("authority") is not False):
             raise NegativeGuidanceInterventionError(
                 "negative_guidance_journal_result_invalid")
+        if source_example_relation_fit is not None:
+            if not isinstance(source_example_relation_fit, Mapping):
+                raise NegativeGuidanceInterventionError(
+                    "negative_guidance_journal_source_fit_invalid")
+            _verify_source_example_relation_fit(
+                diagnostic=source_example_relation_fit,
+                receipt=receipt, protocol=protocol)
         return {"status": "completed", "claim": claim,
             "receipt": dict(receipt),
             "receipt_binding": dict(binding),
             "observation": dict(observation),
-            "runtime_history_inventory": dict(inventory)}
+            "runtime_history_inventory": dict(inventory),
+            **({"source_example_relation_fit": dict(
+                source_example_relation_fit)}
+                if source_example_relation_fit is not None else {})}
 
     def claim_arm(self, *, protocol_digest: str, arm: str) -> dict[str, Any]:
         protocol = self.load_protocol(protocol_digest)
@@ -1105,7 +1246,8 @@ class NegativeGuidancePairJournal:
 
     def complete_arm(self, *, protocol_digest: str, arm: str,
             receipt: Mapping[str, Any], observation: Mapping[str, Any],
-            runtime_history_inventory: Mapping[str, Any]
+            runtime_history_inventory: Mapping[str, Any],
+            source_example_relation_fit: Mapping[str, Any] | None = None
             ) -> dict[str, Any]:
         protocol = self.load_protocol(protocol_digest)
         state = self.arm_state(protocol_digest=protocol_digest, arm=arm)
@@ -1116,7 +1258,10 @@ class NegativeGuidancePairJournal:
                     or state["receipt"] != dict(receipt)
                     or state["observation"] != dict(observation)
                     or state["runtime_history_inventory"]
-                        != dict(runtime_history_inventory)):
+                        != dict(runtime_history_inventory)
+                    or state.get("source_example_relation_fit") != (
+                        dict(source_example_relation_fit)
+                        if source_example_relation_fit is not None else None)):
                 raise NegativeGuidanceInterventionError(
                     "negative_guidance_journal_receipt_collision")
             return binding
@@ -1153,6 +1298,10 @@ class NegativeGuidancePairJournal:
                 protocol=protocol):
             raise NegativeGuidanceInterventionError(
                 "negative_guidance_runtime_history_inventory_invalid")
+        if source_example_relation_fit is not None:
+            _verify_source_example_relation_fit(
+                diagnostic=source_example_relation_fit,
+                receipt=receipt, protocol=protocol)
         claim_path = self._event_path(protocol_digest, arm, "claim")
         claim_value = self._store._read_json(claim_path)
         semantic = {"schema_version":
@@ -1162,6 +1311,9 @@ class NegativeGuidancePairJournal:
             "receipt_binding": binding, "receipt": dict(receipt),
             "observation": dict(observation),
             "runtime_history_inventory": dict(runtime_history_inventory),
+            **({"source_example_relation_fit": dict(
+                source_example_relation_fit)}
+                if source_example_relation_fit is not None else {}),
             "authority": False}
         self._publish(self._event_path(protocol_digest, arm, "result"), semantic)
         return binding
@@ -1205,6 +1357,23 @@ class NegativeGuidancePairJournal:
                 "negative_guidance_pair_history_inventory_mismatch")
         return receipts, bindings, inventories
 
+    def _completed_source_example_relation_fit(self,
+            protocol: Mapping[str, Any]
+            ) -> dict[str, Mapping[str, Any]] | None:
+        diagnostics: dict[str, Mapping[str, Any]] = {}
+        for arm in protocol["conditions"]:
+            state = self.arm_state(protocol_digest=protocol["protocol_digest"],
+                arm=arm)
+            diagnostic = state.get("source_example_relation_fit")
+            if diagnostic is not None:
+                diagnostics[arm] = diagnostic
+        if not diagnostics:
+            return None
+        if set(diagnostics) != set(ARMS):
+            raise NegativeGuidanceInterventionError(
+                "negative_guidance_source_example_relation_fit_pair_incomplete")
+        return diagnostics
+
     def persist_score(self, *, protocol_digest: str,
             score: Mapping[str, Any]) -> dict[str, Any]:
         protocol = self.load_protocol(protocol_digest)
@@ -1213,7 +1382,9 @@ class NegativeGuidancePairJournal:
             arm=arm)["observation"] for arm in protocol["conditions"]}
         task, answer_key = self._private_task_and_key(protocol)
         expected = score_negative_guidance_pair(protocol=protocol, task=task,
-            answer_key=answer_key, receipts_by_arm=receipts)
+            answer_key=answer_key, receipts_by_arm=receipts,
+            source_example_relation_fit_by_arm=(
+                self._completed_source_example_relation_fit(protocol)))
         if dict(score) != expected:
             raise NegativeGuidanceInterventionError(
                 "negative_guidance_pair_score_mismatch")
@@ -1243,7 +1414,9 @@ class NegativeGuidancePairJournal:
             arm=arm)["observation"] for arm in protocol["conditions"]}
         task, answer_key = self._private_task_and_key(protocol)
         reconstructed = score_negative_guidance_pair(protocol=protocol,
-            task=task, answer_key=answer_key, receipts_by_arm=receipts)
+            task=task, answer_key=answer_key, receipts_by_arm=receipts,
+            source_example_relation_fit_by_arm=(
+                self._completed_source_example_relation_fit(protocol)))
         if (semantic.get("schema_version") !=
                 "sentientos.negative_guidance_pair_score_record:v1"
                 or semantic.get("protocol_digest") != protocol_digest
@@ -1347,14 +1520,19 @@ def execute_negative_guidance_pair_once(*, protocol: Mapping[str, Any],
                     "protocol_digest"], arm=arm,
                 receipt=execution.receipt,
                 observation=execution.observation,
-                runtime_history_inventory=execution.runtime_history_inventory)
+                runtime_history_inventory=execution.runtime_history_inventory,
+                source_example_relation_fit=(
+                    execution.source_example_relation_fit))
         elif state["status"] != "completed":
             raise NegativeGuidanceInterventionError(
                 "negative_guidance_pair_claimed_without_receipt")
     receipts, _, _ = journal._completed_arms(persisted_protocol)
+    source_fit = journal._completed_source_example_relation_fit(
+        persisted_protocol)
     task, answer_key = journal._private_task_and_key(persisted_protocol)
     score = score_negative_guidance_pair(protocol=persisted_protocol,
-        task=task, answer_key=answer_key, receipts_by_arm=receipts)
+        task=task, answer_key=answer_key, receipts_by_arm=receipts,
+        source_example_relation_fit_by_arm=source_fit)
     persisted_score = journal.persist_score(protocol_digest=
         persisted_protocol["protocol_digest"], score=score)
     terminal = journal.persist_terminal(protocol_digest=

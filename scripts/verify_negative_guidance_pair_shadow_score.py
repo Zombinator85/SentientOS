@@ -23,6 +23,7 @@ from work.historical_examples_intervention import HistoricalExamplesPairJournal
 from work.negative_guidance_intervention import (
     ARMS,
     NegativeGuidancePairJournal,
+    _verify_source_example_relation_fit,
 )
 
 
@@ -171,6 +172,7 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
     brier_sums: dict[str, int] = {}
     brier_counts: dict[str, int] = {}
     model_rule_diagnostics: dict[str, dict[str, Any]] = {}
+    source_relation_fit_by_arm: dict[str, dict[str, Any]] = {}
     for arm in ARMS:
         state = pair_journal.arm_state(protocol_digest=protocol_digest, arm=arm)
         if state.get("status") != "completed" or not isinstance(
@@ -186,6 +188,14 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
         brier_counts[arm] = brier_count
         if relation_diagnostic is not None:
             model_rule_diagnostics[arm] = relation_diagnostic
+        source_fit = state.get("source_example_relation_fit")
+        if source_fit is not None:
+            verified_source_fit = _verify_source_example_relation_fit(
+                diagnostic=source_fit, receipt=state["receipt"],
+                protocol=protocol)
+            source_relation_fit_by_arm[arm] = verified_source_fit
+    if source_relation_fit_by_arm and set(source_relation_fit_by_arm) != set(ARMS):
+        raise ValueError("shadow_score_source_example_relation_fit_pair_incomplete")
     transitions = {"both_correct": 0, "present_only_correct": 0,
         "omitted_only_correct": 0, "neither_correct": 0}
     paired_rows = []
@@ -201,6 +211,8 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
             ARMS[1]: rows_by_arm[ARMS[1]][index]["outcome"]})
     evidence_reporting = getattr(task, "response_contract_version", 1) == 2
     shadow = {"schema_version": (
+            "sentientos.negative_guidance_shadow_score:v3"
+            if set(source_relation_fit_by_arm) == set(ARMS) else
             "sentientos.negative_guidance_shadow_score:v2"
             if evidence_reporting else
             "sentientos.negative_guidance_shadow_score:v1"),
@@ -215,6 +227,24 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
         "confidence_scored_counts": brier_counts,
         **({"model_reported_rule_diagnostics": model_rule_diagnostics}
             if evidence_reporting else {}),
+        **({"source_example_relation_fit_diagnostics": {
+            arm: {"score_verified_positive_example_count":
+                    source_relation_fit_by_arm[arm][
+                        "score_verified_positive_example_count"],
+                "reported_relation_present": source_relation_fit_by_arm[arm][
+                    "reported_relation_present"],
+                "reported_relation_fit_count": source_relation_fit_by_arm[arm][
+                    "reported_relation_fit_count"],
+                "scoring_posture": source_relation_fit_by_arm[arm][
+                    "scoring_posture"],
+                "history_projection_digest": source_relation_fit_by_arm[arm][
+                    "history_projection_digest"],
+                "diagnostic_digest": source_relation_fit_by_arm[arm][
+                    "diagnostic_digest"],
+                "raw_prompt_rows_retained": False,
+                "relation_values_retained": False}
+            for arm in ARMS}}
+            if set(source_relation_fit_by_arm) == set(ARMS) else {}),
         "paired_correctness_transition_counts": transitions,
         "paired_probe_outcomes": paired_rows,
         "discordant_probe_count": (transitions["present_only_correct"]
@@ -233,6 +263,8 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
     compare_fields = ("correct_counts", "answered_counts", "coverage_basis_points",
         "confidence_brier_squared_error_sums", "confidence_scored_counts",
         "model_reported_rule_diagnostics" if evidence_reporting else "",
+        "source_example_relation_fit_diagnostics"
+            if set(source_relation_fit_by_arm) == set(ARMS) else "",
         "paired_correctness_transition_counts", "paired_probe_outcomes",
         "discordant_probe_count", "omitted_minus_present_correct_count",
         "exact_two_sided_mcnemar_p_value_fraction")

@@ -10741,6 +10741,105 @@ def _task_family_history_prompt_projection(context: Mapping[str, Any], *,
     return {**semantic, "projection_digest": _digest(semantic)}
 
 
+def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
+        projection: Mapping[str, Any], prompt: str,
+        inferred_relation: Mapping[str, Any] | None,
+        request_digest: str, output_digest: str) -> dict[str, Any]:
+    """Score a reported relation against positive source rows while they are live."""
+    semantic_projection = {key: value for key, value in projection.items()
+        if key != "projection_digest"}
+    if (projection.get("projection_digest") != _digest(semantic_projection)
+            or projection.get("governed_request_prompt_digest")
+                != _digest({"prompt": prompt})
+            or projection.get("condition_id") != "history_present"
+            or projection.get("treatment") != "present"
+            or not isinstance(request_digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", request_digest) is None
+            or not isinstance(output_digest, str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}", output_digest) is None):
+        raise ResidentDevelopmentalCognitionError(
+            "task_family_positive_example_fit_binding_invalid")
+    raw_history = context.get("developmental_history")
+    projected_records = projection.get("records")
+    if not isinstance(raw_history, (list, tuple)):
+        raise ResidentDevelopmentalCognitionError(
+            "task_family_positive_example_fit_history_invalid")
+    history = [packet for packet in raw_history if isinstance(packet, Mapping)
+        and packet.get("task_relevant_experience")]
+    if (not isinstance(projected_records, list)
+            or len(history) != len(projected_records)):
+        raise ResidentDevelopmentalCognitionError(
+            "task_family_positive_example_fit_history_invalid")
+    positive_count = fit_count = 0
+    for packet, record in zip(history, projected_records, strict=True):
+        if not isinstance(packet, Mapping) or not isinstance(record, Mapping):
+            raise ResidentDevelopmentalCognitionError(
+                "task_family_positive_example_fit_history_invalid")
+        experiences = packet.get("task_relevant_experience", ())
+        if not isinstance(experiences, (list, tuple)):
+            raise ResidentDevelopmentalCognitionError(
+                "task_family_positive_example_fit_examples_invalid")
+        rows: list[Mapping[str, Any]] = []
+        for experience in experiences:
+            if not isinstance(experience, Mapping):
+                raise ResidentDevelopmentalCognitionError(
+                    "task_family_positive_example_fit_examples_invalid")
+            experience_rows = experience.get("examples", ())
+            if (not isinstance(experience_rows, (list, tuple))
+                    or any(not isinstance(row, Mapping) for row in experience_rows)):
+                raise ResidentDevelopmentalCognitionError(
+                    "task_family_positive_example_fit_examples_invalid")
+            rows.extend(experience_rows)
+        if (record.get("record_id") != packet.get("record_id")
+                or record.get("record_digest") != packet.get("record_digest")
+                or record.get("prompt_packet_digest") != _digest(dict(packet))
+                or record.get("prompt_packet_serialization_present") is not True
+                or json.dumps(dict(packet), sort_keys=True,
+                    separators=(",", ":")) not in prompt
+                or record.get("example_count") != len(rows)
+                or record.get("examples_digest") != _digest(rows)):
+            raise ResidentDevelopmentalCognitionError(
+                "task_family_positive_example_fit_record_binding_invalid")
+        row_positive_count = 0
+        for row in rows:
+            correct = row.get("evaluator_correct")
+            if correct is True:
+                probe, observed = row.get("probe_input"), row.get("observed_answer")
+                if type(probe) is not int or type(observed) is not int:
+                    raise ResidentDevelopmentalCognitionError(
+                        "task_family_positive_example_fit_row_invalid")
+                row_positive_count += 1
+                if inferred_relation is not None and observed == (
+                        inferred_relation["multiplier"] * probe
+                        + inferred_relation["offset"]):
+                    fit_count += 1
+            elif correct not in (False, None):
+                raise ResidentDevelopmentalCognitionError(
+                    "task_family_positive_example_fit_row_invalid")
+        if record.get("evaluator_correct_count") != row_positive_count:
+            raise ResidentDevelopmentalCognitionError(
+                "task_family_positive_example_fit_count_mismatch")
+        positive_count += row_positive_count
+    body = {
+        "schema_version": "sentientos.task_family_positive_example_relation_fit:v1",
+        "request_digest": request_digest,
+        "output_digest": output_digest,
+        "history_projection_digest": projection["projection_digest"],
+        "selected_record_count": len(history),
+        "score_verified_positive_example_count": positive_count,
+        "reported_relation_present": inferred_relation is not None,
+        "reported_relation_fit_count": (fit_count if inferred_relation is not None
+            else None),
+        "scoring_posture": (
+            "owner_computed_while_verified_source_rows_were_live"),
+        "raw_prompt_rows_retained": False,
+        "relation_values_retained": False,
+        "authority": False,
+        "learning_established": False,
+    }
+    return {**body, "diagnostic_digest": _digest(body)}
+
+
 EPISTEMIC_REVISION_PROBE_CONTEXT_SCHEMA = (
     "sentientos.epistemic_revision_probe_context:v1")
 EPISTEMIC_REVISION_PROBE_PACKET_VIEW_SCHEMA = (
@@ -12465,6 +12564,7 @@ class ResidentDevelopmentalCycleResult:
     canonical_explicit_user_retention_mutated: bool = False
     writeback_deferral_reason: str | None = None
     prompt_preview: Mapping[str, Any] | None = None
+    objective_source_example_relation_fit: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -18179,7 +18279,8 @@ class ResidentDevelopmentalCognitionOwner:
                   target_model_identity: Mapping[str, Any] | None = None,
                   target_model_identity_observed: bool = False,
                   persist_output_text_in_invocation_receipt: bool = True
-                  ) -> ResidentCognitionObservation:
+                  ) -> tuple[ResidentCognitionObservation,
+                      Mapping[str, Any] | None]:
         omit_accumulated_candidate_strategy = (
             protocol is not None
             and with_history
@@ -20011,6 +20112,41 @@ class ResidentDevelopmentalCognitionOwner:
             raise ResidentDevelopmentalCognitionError("cognition_epistemic_receipt_binding_mismatch")
         if protocol is not None and dict(receipt.generation_config).get("actual_generation_parameters", {}).get("temperature") != 0:
             raise ResidentDevelopmentalCognitionError("experiment_generation_configuration_drift")
+        objective_source_example_relation_fit = None
+        if (objective_plan is not None
+                and historical_examples_intervention_authorized
+                and historical_examples_prompt_ablation_target == "negative_guidance"
+                and objective_include_inferred_relation
+                and receipt.output_text is not None
+                and not receipt.output_truncated):
+            try:
+                relation_output = _strict_persisted_json_loads(receipt.output_text)
+            except (TypeError, ValueError, json.JSONDecodeError):
+                relation_output = None
+            inferred_relation = (relation_output.get("inferred_relation")
+                if isinstance(relation_output, Mapping)
+                and set(relation_output) == {"answers", "confidence_basis_points",
+                    "inferred_relation"} else None)
+            if inferred_relation is not None and (
+                    not isinstance(inferred_relation, Mapping)
+                    or set(inferred_relation) != {"multiplier", "offset"}
+                    or type(inferred_relation.get("multiplier")) is not int
+                    or type(inferred_relation.get("offset")) is not int
+                    or abs(inferred_relation["multiplier"]) > 1_000_000
+                    or abs(inferred_relation["offset"]) > 1_000_000):
+                raise ResidentDevelopmentalCognitionError(
+                    "task_family_positive_example_fit_relation_invalid")
+            history_projection = request_upstream.get(
+                "task_family_history_prompt_projection")
+            if not isinstance(history_projection, Mapping):
+                raise ResidentDevelopmentalCognitionError(
+                    "task_family_positive_example_fit_projection_missing")
+            objective_source_example_relation_fit = (
+                _task_family_positive_example_relation_fit(
+                    context=context, projection=history_projection, prompt=prompt,
+                    inferred_relation=inferred_relation,
+                    request_digest=str(request.request_digest),
+                    output_digest=receipt.output_digest))
         lesson_payload: Mapping[str, Any] | None = None
         source_output_text = receipt.output_text
         if interaction_question is not None:
@@ -20452,7 +20588,7 @@ class ResidentDevelopmentalCognitionOwner:
                 and source_output_text is not None):
             self._pending_cognition_candidates[observation.observation_id] = (
                 receipt, source_output_text, lesson_payload)
-        return observation
+        return observation, objective_source_example_relation_fit
 
     @contextmanager
     def _composition_lock(self) -> Iterator[None]:
@@ -20772,7 +20908,8 @@ class ResidentDevelopmentalCognitionOwner:
             historical_citation_context = _validated_historical_citation_context(
                 historical_citation_context, records=projection.records,
                 conversation_context=conversation_context)
-            observation = self._cognize(snapshot=snapshot, current=current, tick_id=tick_id,
+            observation, _ = self._cognize(
+                snapshot=snapshot, current=current, tick_id=tick_id,
                 epistemic_evaluation_time=(self._current_epistemic_evaluation_time()
                     if prior_epistemic_state is not None else None),
                 projection=projection, with_history=bool(projection.requested_record_ids),
@@ -23458,7 +23595,8 @@ class ResidentDevelopmentalCognitionOwner:
                                          and has_developmental_history)
         if should_cognize:
             if not should_run_history_comparison:
-                observations.append(self._cognize(snapshot=snapshot, current=current, tick_id=tick_id,
+                observation, _ = self._cognize(
+                    snapshot=snapshot, current=current, tick_id=tick_id,
                                     epistemic_evaluation_time=epistemic_evaluation_time,
                                     projection=prior, with_history=has_developmental_history,
                                     condition_id=("with-history" if has_developmental_history
@@ -23476,7 +23614,8 @@ class ResidentDevelopmentalCognitionOwner:
                                     target_model_identity=preflight_target_model_identity,
                                     target_model_identity_observed=(
                                         isinstance(family_id, str)
-                                        or companion_intervention_question is not None)))
+                                        or companion_intervention_question is not None))
+                observations.append(observation)
             else:
                 # Freeze the exact history that fits the real inference context
                 # before preregistering the comparison. Conditions rerun this
@@ -23763,7 +23902,7 @@ class ResidentDevelopmentalCognitionOwner:
                     capture: dict[str, Any] | None = (
                         {} if companion_intervention_question is not None else None)
                     try:
-                        observation = self._cognize(
+                        observation, objective_source_example_relation_fit = self._cognize(
                             snapshot=snapshot, current=current, tick_id=tick_id,
                             epistemic_evaluation_time=epistemic_evaluation_time,
                             projection=prior,
@@ -24008,7 +24147,9 @@ class ResidentDevelopmentalCognitionOwner:
                 snapshot.snapshot_id,
                 prior_record_ids=prior.requested_record_ids,
                 cognition_observation_ids=(observations[0].observation_id,),
-                canonical_explicit_user_retention_mutated=False)
+                canonical_explicit_user_retention_mutated=False,
+                objective_source_example_relation_fit=(
+                    objective_source_example_relation_fit))
 
         if objective_only:
             if measurement_id is None:
