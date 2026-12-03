@@ -772,6 +772,9 @@ This semantic contract is `sentientos.resource_strategy_recommendation:v3`;
 older v1/v2 recommendations remain historical data but are not admitted into
 later prompts as verified recommendations because they lack the typed selection
 rationale.
+Malformed or duplicate condition rows now produce an incomparable
+recommendation posture instead of raising during historical-context
+reconstruction; missing resource evidence remains unknown.
 Before task-family history reaches a later cognition prompt, the recommendation
 digest and full-suite requirement are checked and the recommendation is rebuilt
 from the retained three-condition score and ledger evidence. A mismatch removes

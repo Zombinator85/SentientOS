@@ -2676,12 +2676,22 @@ def _resource_condition_recommendation(condition_outcomes: Sequence[Mapping[str,
             or not 1 <= minimum_correct_count <= probe_count <= 16
             or not isinstance(task_digest, str)
             or re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", task_digest) is None
+            or not isinstance(condition_outcomes, (list, tuple))
             or len(condition_outcomes) != len(condition_ids)):
         return {"schema_version": "sentientos.resource_strategy_recommendation:v3",
             "evaluator": evaluator, "posture": "incomparable_missing_preregistered_inputs",
             "recommendation": None, "authority": False, "current_truth": False}
-    by_id = {str(item.get("condition_id")): item for item in condition_outcomes
-        if isinstance(item, Mapping)}
+    if any(not isinstance(item, Mapping) for item in condition_outcomes):
+        by_id: dict[str, Mapping[str, Any]] = {}
+    else:
+        condition_row_ids = [item.get("condition_id")
+            for item in condition_outcomes]
+        if (any(not isinstance(value, str) or not value
+                for value in condition_row_ids)
+                or len(set(condition_row_ids)) != len(condition_row_ids)):
+            condition_row_ids = []
+        by_id = (dict(zip(condition_row_ids, condition_outcomes))
+            if condition_row_ids else {})
     if set(by_id) != set(condition_ids):
         posture = "incomparable_missing_condition_evidence"
         candidates: list[dict[str, Any]] = []
