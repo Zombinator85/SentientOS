@@ -22285,6 +22285,65 @@ class ResidentDevelopmentalCognitionOwner:
             return "completed" if row in state["completed_ticks"] else "interrupted"
         return "new"
 
+    def _verify_persisted_relation_diagnostic_invocation(
+            self, tick: Mapping[str, Any]) -> None:
+        _validate_persisted_source_relation_diagnostics(tick)
+        diagnostics = [tick.get(field) for field in (
+            "objective_source_example_relation_fit",
+            "objective_source_example_answer_relation_consistency")
+            if tick.get(field) is not None]
+        if not diagnostics:
+            return
+        observation_id = tick.get("strategy_arm_observation_id")
+        observation_digest = tick.get("strategy_arm_observation_digest")
+        if (not isinstance(observation_id, str)
+                or not isinstance(observation_digest, str)):
+            raise ResidentDevelopmentalCognitionError(
+                "composition_tick_relation_diagnostic_observation_missing")
+        observations = self._recover_observation_ticks(include_records=True)
+        observation = (observations.get(observation_id)
+            if isinstance(observations, Mapping) else None)
+        if (not isinstance(observation, Mapping)
+                or observation.get("tick_id") != tick.get("tick_id")
+                or observation.get("observation_digest") != observation_digest
+                or observation.get("request_id") != tick.get("objective_request_id")
+                or observation.get("request_digest") != tick.get(
+                    "objective_request_digest")):
+            raise ResidentDevelopmentalCognitionError(
+                "composition_tick_relation_diagnostic_observation_mismatch")
+        receipt = self._verify_observation_invocation(observation)
+        request = receipt.get("request") if isinstance(receipt, Mapping) else None
+        upstream = (request.get("upstream_evidence")
+            if isinstance(request, Mapping) else None)
+        projection = (upstream.get("task_family_history_prompt_projection")
+            if isinstance(upstream, Mapping) else None)
+        if (not isinstance(request, Mapping)
+                or not isinstance(projection, Mapping)):
+            raise ResidentDevelopmentalCognitionError(
+                "composition_tick_relation_diagnostic_projection_missing")
+        projection_semantic = {key: value for key, value in projection.items()
+            if key != "projection_digest"}
+        prompt_digest = (request.get("prompt_digest")
+            if isinstance(request, Mapping) else None)
+        if (projection.get("projection_digest") != _digest(projection_semantic)
+                or projection.get("governed_request_prompt_digest") != prompt_digest
+                or not isinstance(prompt_digest, str)
+                or re.fullmatch(r"[0-9a-f]{64}", prompt_digest) is None):
+            raise ResidentDevelopmentalCognitionError(
+                "composition_tick_relation_diagnostic_projection_invalid")
+        for diagnostic in diagnostics:
+            if (diagnostic.get("request_digest") != request.get("request_digest")
+                    or diagnostic.get("request_digest") != observation.get(
+                        "request_digest")
+                    or diagnostic.get("output_digest") != receipt.get(
+                        "output_digest")
+                    or diagnostic.get("output_digest") != observation.get(
+                        "output_digest")
+                    or diagnostic.get("history_projection_digest") !=
+                        projection.get("projection_digest")):
+                raise ResidentDevelopmentalCognitionError(
+                    "composition_tick_relation_diagnostic_receipt_mismatch")
+
     def developmental_tick_status(self, *, tick_id: str) -> dict[str, Any]:
         """Inspect one validated tick checkpoint without replaying cognition.
 
@@ -22305,7 +22364,7 @@ class ResidentDevelopmentalCognitionOwner:
             raise ResidentDevelopmentalCognitionError(
                 "composition_tick_identity_conflict")
         if completed:
-            _validate_persisted_source_relation_diagnostics(completed[0])
+            self._verify_persisted_relation_diagnostic_invocation(completed[0])
             return {"status": "completed", "tick": dict(completed[0]),
                 "authority": False}
         if incomplete:
@@ -22386,7 +22445,7 @@ class ResidentDevelopmentalCognitionOwner:
             raise ResidentDevelopmentalCognitionError(
                 "composition_readonly_tick_identity_conflict")
         if completed:
-            _validate_persisted_source_relation_diagnostics(completed[0])
+            self._verify_persisted_relation_diagnostic_invocation(completed[0])
             return {"status": "completed", "tick": dict(completed[0]),
                 "authority": False}
         if incomplete:

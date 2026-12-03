@@ -9327,7 +9327,8 @@ support result was not backfilled; its diagnostic remains independently
 recomputed from the score-bound history and invocation receipts. Persistence
 does not activate the gate or change the response. Tick-status readers verify
 the diagnostic schemas, internal digests, request/output/history bindings,
-count invariants, and paired diagnostic identity before returning them.
+count invariants, and paired diagnostic identity against the saved observation
+and verified invocation receipt before returning them.
 
 ### Abstention rendering in retrieved integer history (2026-12-03)
 
