@@ -206,6 +206,7 @@ _QUERY_STOP_WORDS = frozenset((
 
 _ELLIPTICAL_FOLLOW_UP_CUES = frozenset((
     "again", "else", "next", "same", "there", "then"))
+COGNITION_SHORT_ANCHORS = frozenset(("ai", "ar", "ml", "os", "vr"))
 
 _NONVERB_ING_WORDS = frozenset((
     "anything", "ceiling", "evening", "everything", "morning", "nothing",
@@ -346,11 +347,15 @@ def cognition_tokens(text: str) -> tuple[str, ...]:
         if category[0] in {"L", "N"} or (category[0] == "M" and current):
             current.append(character)
             continue
-        if len(current) >= 3:
-            raw_tokens.append("".join(current))
+        if current:
+            token = "".join(current)
+            if len(token) >= 3 or token in COGNITION_SHORT_ANCHORS:
+                raw_tokens.append(token)
         current.clear()
-    if len(current) >= 3:
-        raw_tokens.append("".join(current))
+    if current:
+        token = "".join(current)
+        if len(token) >= 3 or token in COGNITION_SHORT_ANCHORS:
+            raw_tokens.append(token)
     return tuple(normalize_cognition_term(token) for token in raw_tokens)
 
 

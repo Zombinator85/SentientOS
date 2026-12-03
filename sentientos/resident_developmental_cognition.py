@@ -20485,7 +20485,8 @@ class ResidentDevelopmentalCognitionOwner:
                     "weighted_lexical_semantic_correction_alias_refinement:v3",
                     "weighted_lexical_semantic_correction_alias_refinement:v4",
                     "weighted_lexical_semantic_correction_alias_refinement:v5",
-                    "weighted_lexical_semantic_correction_alias_refinement:v6"})
+                    "weighted_lexical_semantic_correction_alias_refinement:v6",
+                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors:v7"})
             valid_semantic_posture = ("semantic_retrieval_posture"
                 not in canonical_memory_context or isinstance(semantic_posture, str)
                 and semantic_posture in {

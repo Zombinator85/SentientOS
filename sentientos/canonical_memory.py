@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 from typing import Any, Callable, Mapping, Sequence
-from .cognition_retrieval import cognition_tokens
+from .cognition_retrieval import COGNITION_SHORT_ANCHORS, cognition_tokens
 from .windows_handle_custody import (
     WindowsHandleCustodyError, read_explicit_file, read_regular_files,
 )
@@ -27,7 +27,7 @@ MAX_SEMANTIC_MEMORY_CANDIDATES = (MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES
     + MAX_SEMANTIC_MEMORY_SAMPLED_OLDER_CANDIDATES)
 MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS = 1000
 CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
-    "weighted_lexical_semantic_correction_alias_refinement:v6")
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors:v7")
 SEMANTIC_MEMORY_MIN_COSINE_SIMILARITY = 0.25
 SEMANTIC_MEMORY_MIN_LEXICAL_COVERAGE = 0.5
 _MEMORY_ID_PATTERN = re.compile(r"^memory-[0-9a-f]{24}$")
@@ -224,7 +224,8 @@ def _memory_retrieval_terms(text: str) -> set[str]:
     """Use content anchors so common chat phrasing cannot dominate memory matches."""
     terms: set[str] = set()
     for token in cognition_tokens(text):
-        if len(token) <= 2 or token in _MEMORY_RETRIEVAL_STOP_WORDS:
+        if ((len(token) <= 2 and token not in COGNITION_SHORT_ANCHORS)
+                or token in _MEMORY_RETRIEVAL_STOP_WORDS):
             continue
         terms.add(token)
     return terms
