@@ -46,6 +46,7 @@ ORIGIN_ORDER = {
     "sensor": 3,
     "peer": 4,
 }
+MAX_ATTENTION_EVENTS_PER_BATCH = 256
 
 
 @dataclass
@@ -94,6 +95,9 @@ class AttentionArbitrator:
         self._last_decision: Dict[str, Any] = {}
 
     def submit(self, event: PulseEvent) -> None:
+        """Add one event to the pending batch, rejecting unbounded growth."""
+        if len(self.history) >= MAX_ATTENTION_EVENTS_PER_BATCH:
+            raise ValueError("attention_event_batch_limit_exceeded")
         self.history.append(event)
 
     def choose_focus(self) -> Optional[PulseEvent]:
