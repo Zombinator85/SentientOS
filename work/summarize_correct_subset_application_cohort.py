@@ -334,6 +334,7 @@ def summarize(score_root: Path, readiness_path: Path) -> dict[str, Any]:
             for arm in total_brier) else None)
     projected_order_counts = Counter(arm_order_counts)
     projected_order_counts.update(planned_order_counts)
+    cohort_complete = len(scores) == target
     report = {
         "schema_version": "sentientos.correct_subset_application_interim_cohort_summary:v10",
         "readiness_report_digest": readiness.get("report_digest"),
@@ -341,12 +342,13 @@ def summarize(score_root: Path, readiness_path: Path) -> dict[str, Any]:
         "completed_receipt_bound_pair_count": len(scores),
         "additional_verified_ready_pair_count": expected_ready,
         "unrun_ready_pair_count": expected_ready,
-        "cohort_complete": len(scores) == target,
+        "cohort_complete": cohort_complete,
         "model_invoked_during_summarization": False,
         "source_pair_scores_are_inference_results": True,
         "authority": False,
         "learning_established": False,
-        "analysis_posture": "interim_descriptive_only_incomplete_cohort",
+        "analysis_posture": ("descriptive_complete_planned_cohort"
+            if cohort_complete else "interim_descriptive_only_incomplete_cohort"),
         "shared_source_context": shared_context,
         "shared_source_context_digest": digest(shared_context),
         "unique_task_instance_count": len(seen_tasks),
