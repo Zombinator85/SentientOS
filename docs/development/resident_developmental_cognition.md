@@ -9377,3 +9377,19 @@ Explicit `vs.`/`versus` wording and paired `before`/`after` wording now also
 activate comparison ranking. This covers temporal comparisons phrased without
 the words “change,” “compare,” “current,” or “past.” New projections report
 policy v9 so the expanded intent recognition is digest-visible.
+
+### Keep rejected-relation reminder experiment-only (2026-12-03)
+
+The regular task-family prompt still includes score-bound incorrect examples
+with an instruction to treat them as historical errors rather than mapping
+evidence. It no longer adds the separate sentence that explicitly asks the
+model to compare its output vector with the rejected relation. The direct-check
+pilot showed 35 repeated-rule answers with that sentence versus 24 without it
+across 60 probes per arm, with no correct answers in either arm. The separate
+six-pair follow-up had no repeated-rule control answers to prevent and produced
+8 correct answers without the check versus 5 with it; the result is descriptive
+and not a general effect estimate. The explicit check remains available only
+to the frozen vector-check ablation path. This change narrows the live prompt
+while retaining the source-bound negative evidence and the generic no-imitation
+guidance. Static compilation and whitespace checks passed; tests and model
+inference were not run.

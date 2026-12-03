@@ -90,6 +90,13 @@ time. Direct lookup phrasing such as “show my messages from March 4” also
 selects the recorded-date path. Static compilation and whitespace checks
 passed; tests and model inference were not run.
 
+Score-bound past errors remain available as historical context and are still
+explicitly marked as non-evidence. The extra instruction that repeats a
+rejected relation is now experiment-only: its direct-check cohorts have not
+shown a prevention benefit, and an early small cohort showed more repetitions
+with the check present. No model inference was run for this prompt-policy
+change.
+
 The cognitive posture snapshot builder, attention telemetry, sentience-kernel
 report, reflection generator, and simulation context now share one bounded
 normalizer for canonical posture values.
