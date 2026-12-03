@@ -177,6 +177,19 @@ Run the CPU roster and pair preflights over every required source receipt before
 freezing any held-out application pairs. Do not adapt or rerun the fixed-mapping
 pair runner for this study.
 
+The CPU-only
+[`prepare_variable_mapping_application_cohort.py`](../../work/prepare_variable_mapping_application_cohort.py)
+builder now freezes an answer-free cohort analysis plan after the complete
+18-pair source-backed preflight audit exists. It rechecks the private mapping
+roster, binds each pair's independently reconstructed preview and analysis plan,
+requires pair-local source records and disjoint probe sets, and fixes the
+per-pair outcome and coefficient-stratum reporting contract. Its cohort and
+pair plan digests are available for a later, separately implemented execution
+and scoring integration. That integration is not present yet. The builder has
+not been run: the source-task cohort has no completed receipts, so the held-out
+preflight audit is not yet available. It performs no model inference and does
+not authorize it.
+
 A source review of the prompt path found that the resident request context gets
 the public task descriptor. Source-task descriptors deliberately include two
 synthetic examples that reveal the mapping, so those calls can generate scored
