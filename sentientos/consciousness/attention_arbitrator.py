@@ -79,6 +79,8 @@ class PulseEvent:
     def to_pulse(self) -> Dict[str, Any]:
         """Return a pulse bus compatible payload with safe defaults."""
 
+        if not _attention_event_within_bounds(self):
+            raise ValueError("attention_event_payload_bound_exceeded")
         base = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "source_daemon": "attention_arbitrator",
