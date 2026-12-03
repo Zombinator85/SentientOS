@@ -339,8 +339,19 @@ def summarize(score_root: Path, readiness_path: Path, *,
     projected_order_counts = Counter(arm_order_counts)
     projected_order_counts.update(planned_order_counts)
     cohort_complete = len(scores) == target
+    aggregate_correct_delta = (
+        total_counts["application_instruction_present"]["correct"]
+        - total_counts["application_instruction_omitted"]["correct"])
+    largest_positive_pair_delta = max(
+        (value for value in pair_deltas if value > 0), default=None)
+    pair_deltas_ordered = sorted(pair_deltas)
+    middle = len(pair_deltas_ordered) // 2
+    median_pair_delta = (
+        pair_deltas_ordered[middle] if len(pair_deltas_ordered) % 2
+        else (pair_deltas_ordered[middle - 1] + pair_deltas_ordered[middle]) / 2
+        if pair_deltas_ordered else None)
     report = {
-        "schema_version": "sentientos.correct_subset_application_interim_cohort_summary:v10",
+        "schema_version": "sentientos.correct_subset_application_interim_cohort_summary:v11",
         "readiness_report_digest": readiness.get("report_digest"),
         "planned_valid_pair_target": target,
         "completed_receipt_bound_pair_count": len(scores),
@@ -376,12 +387,23 @@ def summarize(score_root: Path, readiness_path: Path, *,
         "omitted_to_present_outcome_transitions": transition_aggregate,
         "order_stratified_descriptive_results": order_stratified,
         "completed_pair_present_minus_omitted_correct_deltas": pair_deltas,
+        "mean_completed_pair_correct_delta_numerator": aggregate_correct_delta,
+        "mean_completed_pair_correct_delta_denominator": len(pair_deltas),
+        "median_completed_pair_correct_delta": median_pair_delta,
+        "largest_positive_completed_pair_delta": largest_positive_pair_delta,
+        "post_hoc_largest_positive_pair_sensitivity": {
+            "post_hoc_descriptive_only": True,
+            "removed_pair_count": 1 if largest_positive_pair_delta is not None else 0,
+            "aggregate_correct_delta_after_removal": (
+                aggregate_correct_delta - largest_positive_pair_delta
+                if largest_positive_pair_delta is not None else aggregate_correct_delta),
+            "inferential_claim": False,
+        },
         "positive_pair_delta_count": sum(value > 0 for value in pair_deltas),
         "zero_pair_delta_count": sum(value == 0 for value in pair_deltas),
         "negative_pair_delta_count": sum(value < 0 for value in pair_deltas),
         "aggregate_correct_count_difference_present_minus_omitted": (
-            total_counts["application_instruction_present"]["correct"]
-            - total_counts["application_instruction_omitted"]["correct"]),
+            aggregate_correct_delta),
         "pairs": score_rows,
     }
     return {**report, "summary_digest": digest(report)}
