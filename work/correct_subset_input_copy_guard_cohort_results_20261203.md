@@ -73,3 +73,13 @@ pattern, but it does not reveal the model's internal reasoning. The next
 mechanism question is whether cognition can safely compute from retained,
 verified positive examples when the relation's applicability to the current
 task is established, and abstain when that gate fails.
+
+## Follow-up completed — 3 December 2026
+
+The registered response-v2 positive-evidence rederivation cohort has now been
+run and scored. It did not improve the measured answer count: the check arm
+had 51 correct probes versus 62 without the check, with no abstentions in
+either arm. Relation reporting was correct in 11 of 18 treated pairs versus
+12 of 18 controls. See the separate
+[positive-evidence rederivation results](positive_evidence_relation_rederivation_cohort_results_20261203.md)
+for the full aggregate and interpretation limits.

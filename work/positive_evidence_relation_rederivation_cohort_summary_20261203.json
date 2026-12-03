@@ -1,0 +1,65 @@
+{
+  "schema_version": "sentientos.positive_evidence_relation_rederivation_cohort_summary:v1",
+  "cohort_commitment_digest": "sha256:37ae819c52977fe166dc4d423f61b763aaaa5ced11dcafa360ad58a301f2ac33",
+  "execution_check_commitment_digest": "sha256:31a2faed85d777d8da380255aabde1dd132cf57694abd7e7ebc312404c137367",
+  "pair_count": 18,
+  "probe_count_per_arm": 216,
+  "all_pairs_completed_once": true,
+  "all_score_reports_independently_replayed": true,
+  "model_unloaded_after_each_pair": true,
+  "outcomes_by_arm": {
+    "check_omitted": {
+      "correct": 62,
+      "repeated_rejected_prediction": 25,
+      "other_incorrect": 129,
+      "abstained": 0
+    },
+    "positive_evidence_check": {
+      "correct": 51,
+      "repeated_rejected_prediction": 25,
+      "other_incorrect": 140,
+      "abstained": 0
+    }
+  },
+  "treatment_minus_control_correct_count_distribution": {
+    "-11": 1,
+    "-1": 1,
+    "0": 15,
+    "1": 1
+  },
+  "declared_relation_by_arm": {
+    "check_omitted": {
+      "matches_evaluator": 12,
+      "different_from_evaluator": 6,
+      "missing": 0
+    },
+    "positive_evidence_check": {
+      "matches_evaluator": 11,
+      "different_from_evaluator": 7,
+      "missing": 0
+    }
+  },
+  "answer_matches_model_declared_relation_by_arm": {
+    "check_omitted": {
+      "answered_probes": 216,
+      "matching_declared_relation": 73,
+      "nonmatching_declared_relation": 143
+    },
+    "positive_evidence_check": {
+      "answered_probes": 216,
+      "matching_declared_relation": 64,
+      "nonmatching_declared_relation": 152
+    }
+  },
+  "declared_relation_correctness_transitions": {
+    "correct_to_correct": 10,
+    "correct_to_different": 2,
+    "different_to_correct": 1,
+    "different_to_different": 5
+  },
+  "inference_performed": true,
+  "learning_established": false,
+  "causal_or_population_claim": false,
+  "production_authority": false,
+  "private_inputs_retained_in_this_summary": false
+}
