@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
-from .cognition_retrieval import cognition_tokens
+from .cognition_retrieval import cognition_query_terms
 from .platform_fcntl import fcntl, require_flock
 from .private_file_custody import (
     PrivateFileCustodyError, list_bounded_json_names_at, open_private_directory,
@@ -86,23 +86,13 @@ MAX_EPISTEMIC_RECORD_BYTES = 1_048_576
 MAX_EPISTEMIC_RECORDS_PER_COLLECTION = 65_536
 MAX_EPISTEMIC_COLLECTION_BYTES = 67_108_864
 MAX_EPISTEMIC_COGNITIVE_PROJECTION_BYTES = 4_194_304
-_EPISTEMIC_QUERY_STOP_WORDS = frozenset((
-    "a", "an", "and", "are", "as", "at", "be", "by", "did", "do", "does",
-    "for", "from", "how", "in", "is", "it", "of", "on", "or", "the", "to",
-    "was", "what", "which", "who", "with",
-))
-
-
 def _epistemic_query_terms(text: str) -> set[str]:
-    terms: set[str] = set()
     # Underscores delimit machine-authored predicate names such as
     # ``reports_temperature``; use the shared Unicode-aware tokenizer so
-    # natural-language and machine-authored terms follow the same normalization.
-    for token in cognition_tokens(text):
-        if token in _EPISTEMIC_QUERY_STOP_WORDS:
-            continue
-        terms.add(token)
-    return terms
+    # natural-language, negation, and machine-authored terms share normalization.
+    # The shared negation marker remains lexical; query wording alone does not
+    # determine the polarity of a structured proposition.
+    return cognition_query_terms(text)
 
 
 def _question_relevant_proposition_ids(propositions: Mapping[str, Any], *,
