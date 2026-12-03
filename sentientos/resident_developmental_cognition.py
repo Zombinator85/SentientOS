@@ -11094,6 +11094,7 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
                 != digest_payload({"prompt": prompt})
             or projection.get("condition_id") != "history_present"
             or projection.get("treatment") != "present"
+            or type(projection.get("task_probe_input_count")) is not int
             or projection.get("task_probe_input_count") != len(task_probe_inputs)
             or projection.get("task_probe_input_digest") != probe_input_digest
             or not isinstance(request_digest, str)
@@ -11140,6 +11141,7 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
                 or record.get("prompt_packet_serialization_present") is not True
                 or json.dumps(dict(packet), sort_keys=True,
                     separators=(",", ":")) not in prompt
+                or type(record.get("example_count")) is not int
                 or record.get("example_count") != len(rows)
                 or record.get("examples_digest") != _digest(rows)):
             raise ResidentDevelopmentalCognitionError(
@@ -11161,7 +11163,8 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
             elif correct is not False and correct is not None:
                 raise ResidentDevelopmentalCognitionError(
                     "task_family_positive_example_fit_row_invalid")
-        if record.get("evaluator_correct_count") != row_positive_count:
+        if (type(record.get("evaluator_correct_count")) is not int
+                or record.get("evaluator_correct_count") != row_positive_count):
             raise ResidentDevelopmentalCognitionError(
                 "task_family_positive_example_fit_count_mismatch")
         positive_count += row_positive_count

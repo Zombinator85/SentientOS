@@ -909,7 +909,8 @@ class LocalOllamaScreenCaptioner:
                 connection.close()
         if (not isinstance(result, Mapping)
                 or set(result) != {"visible", "motion", "confidence"}
-                or result.get("visible") not in (True, False, None)
+                or (result.get("visible") is not None
+                    and type(result.get("visible")) is not bool)
                 or result.get("motion") not in {"idle", "wave", "nod", "uncertain"}
                 or result.get("confidence") not in {"high", "medium", "low"}
                 or (result.get("visible") is not True
