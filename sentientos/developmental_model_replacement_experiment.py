@@ -2589,6 +2589,69 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
     return acquisition, transfer
 
 
+def build_variable_mapping_application_roster(master_key: str, *,
+        roster_seed: int) -> dict[str, Any]:
+    """Create the evaluator-private, balanced 18-mapping application roster.
+
+    The returned mapping coefficients and answer keys are private material.
+    Callers must retain this object outside the repository and publish only a
+    commitment digest plus bounded, answer-free diagnostics.
+    """
+    if (not isinstance(master_key, str) or len(master_key) != 64
+            or any(character not in "0123456789abcdef" for character in master_key)
+            or type(roster_seed) is not int
+            or not 0 < roster_seed <= 2**32 - 1):
+        raise DevelopmentalModelReplacementError(
+            "variable_mapping_roster_seed_or_key_invalid")
+    key = bytes.fromhex(master_key)
+    seed_material = hmac.new(key,
+        ("sentientos.variable_mapping_application_roster:v1\0"
+            + str(roster_seed)).encode("ascii"), hashlib.sha256).digest()
+    rng = random.Random(int.from_bytes(seed_material, "big"))
+    offset_strata = ((-15, -6), (-5, 5), (6, 15))
+    mappings: list[dict[str, int]] = []
+    for sign in (-1, 1):
+        for stratum_index, (lower, upper) in enumerate(offset_strata):
+            magnitudes = [1, 2, 3]
+            rng.shuffle(magnitudes)
+            offsets = rng.sample(range(lower, upper + 1), 3)
+            mappings.extend({"multiplier": sign * magnitude,
+                "offset": offset, "offset_stratum": stratum_index}
+                for magnitude, offset in zip(magnitudes, offsets, strict=True))
+    rng.shuffle(mappings)
+    held_out_inputs = rng.sample(range(100, 10_001), 18 * 12)
+    pairs: list[dict[str, Any]] = []
+    for pair_index, mapping in enumerate(mappings, start=1):
+        support_inputs = tuple(rng.sample(range(1, 21), 4))
+        support_inputs_by_run = (support_inputs[:2], support_inputs[2:])
+        probe_start = (pair_index - 1) * 12
+        probe_inputs = tuple(held_out_inputs[probe_start:probe_start + 12])
+        multiplier, offset = mapping["multiplier"], mapping["offset"]
+        pairs.append({
+            "pair_id": f"variable-mapping-{pair_index:02d}",
+            "multiplier": multiplier,
+            "offset": offset,
+            "offset_stratum": mapping["offset_stratum"],
+            "support_inputs_by_run": [list(run_inputs)
+                for run_inputs in support_inputs_by_run],
+            "support_outputs_by_run": [[multiplier * value + offset
+                for value in run_inputs]
+                for run_inputs in support_inputs_by_run],
+            "probe_inputs": list(probe_inputs),
+            "expected_probe_outputs": [multiplier * value + offset
+                for value in probe_inputs],
+        })
+    roster = {
+        "schema_version": "sentientos.variable_mapping_application_roster:v1",
+        "roster_seed": roster_seed,
+        "pair_count": len(pairs),
+        "pair_count_by_slope_sign": {"negative": 9, "positive": 9},
+        "pair_count_by_offset_stratum": {"low": 6, "middle": 6, "high": 6},
+        "pairs": pairs,
+    }
+    return {**roster, "roster_digest": _digest(roster)}
+
+
 def variable_mapping_application_task_set(*, multiplier: int, offset: int,
         support_inputs_by_run: tuple[tuple[int, int], tuple[int, int]],
         probe_inputs: tuple[int, ...],

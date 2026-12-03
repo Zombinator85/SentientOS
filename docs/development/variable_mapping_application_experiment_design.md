@@ -88,14 +88,17 @@ score-verified example; otherwise exclude the pair before inference. Without thi
 the prompt could aggregate conflicting relations or falsely suggest that a
 single task family has one fixed rule.
 
-The task layer now has a CPU-side constructor for two independently committed
+The task layer now has a CPU-side builder for the evaluator-private 18-mapping
+and 216-probe roster, plus a constructor for two independently committed
 source tasks and one held-out task under the generic
-`integer_affine_prediction` family. It validates the registered coefficient
-frame, four distinct positive support inputs split across the two source
-tasks, twelve held-out inputs above the support range, disjointness, output
-bounds, and distinct task nonces. This constructor does not generate or freeze
-the cohort roster, create score receipts, or enforce history isolation. Those
-remain preflight and runner prerequisites.
+`integer_affine_prediction` family. The roster builder balances signed slopes,
+magnitudes, and offset strata, samples support inputs per pair, and samples
+held-out inputs without replacement across the cohort. The task constructor
+validates the coefficient frame, four distinct positive support inputs split
+across the two source tasks, twelve held-out inputs above the support range,
+disjointness, output bounds, and distinct task nonces. These utilities do not
+create score receipts or enforce pair-local history isolation. Those remain
+preflight and runner prerequisites.
 
 ## Admission and analysis
 
