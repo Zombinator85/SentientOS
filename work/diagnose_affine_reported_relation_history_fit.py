@@ -85,13 +85,16 @@ def _correct_history_examples(preview: dict, source: Path, task_family_id: str):
                     continue
                 record_correct += 1
                 if (type(example.get("probe_input")) is not int
-                        or type(example.get("observed_answer")) is not int
-                        or example.get("abstained") not in (None, False)):
+                        or type(example.get("observed_answer")) is not int):
                     raise ValueError("score_bound_correct_example_invalid")
                 if example.get("abstained") is None:
                     ineligible_rows += 1
+                    continue
+                if example.get("abstained") is not False:
+                    raise ValueError("score_bound_correct_example_invalid")
                 rows.append({"probe_input": example["probe_input"],
-                    "observed_answer": example["observed_answer"]})
+                    "observed_answer": example["observed_answer"],
+                    "evaluator_correct": True, "abstained": False})
             refs.append({"record_id": record_id,
                 "record_digest": record_digest,
                 "source_fact_id": experience.get("source_fact_id"),
@@ -136,7 +139,8 @@ def _arm_outputs(run: Path, preview: dict) -> dict[str, str]:
     return result
 
 
-def _rule_fit(output: str, examples: list[dict]):
+def _rule_fit(output: str, examples: list[dict],
+        correct_history_candidate: dict | None):
     decoded = _strict_model_replacement_json_loads(output)
     if not isinstance(decoded, dict):
         raise ValueError("reported_response_shape_invalid")
@@ -144,7 +148,8 @@ def _rule_fit(output: str, examples: list[dict]):
     if relation is None:
         return {"reported_relation_present": False,
             "correct_history_fit_count": None,
-            "correct_history_example_count": len(examples)}
+            "correct_history_example_count": len(examples),
+            "reported_relation_matches_correct_history_candidate": None}
     if (not isinstance(relation, dict)
             or set(relation) != {"multiplier", "offset"}
             or type(relation.get("multiplier")) is not int
@@ -155,7 +160,11 @@ def _rule_fit(output: str, examples: list[dict]):
         for example in examples)
     return {"reported_relation_present": True,
         "correct_history_fit_count": fit_count,
-        "correct_history_example_count": len(examples)}
+        "correct_history_example_count": len(examples),
+        "reported_relation_matches_correct_history_candidate": (
+            None if correct_history_candidate is None else
+            relation["multiplier"] == correct_history_candidate["multiplier"]
+            and relation["offset"] == correct_history_candidate["offset"])}
 
 
 def diagnose(preview_path: Path, source: Path, journal: Path,
@@ -171,11 +180,13 @@ def diagnose(preview_path: Path, source: Path, journal: Path,
     (examples, source_refs, total_scored_rows, ineligible_rows,
         candidate_available, record_summaries) = _correct_history_examples(
         preview, source, task_family_id)
+    correct_history_candidate = derive_correct_subset_hypothesis(
+        task_family_id, examples)
     outputs = _arm_outputs(run, preview)
-    by_arm = {arm: _rule_fit(outputs[arm], examples)
+    by_arm = {arm: _rule_fit(outputs[arm], examples, correct_history_candidate)
         for arm in (CONTROL, TREATMENT)}
     body = {
-        "schema_version": "sentientos.reported_affine_relation_history_fit:v3",
+        "schema_version": "sentientos.reported_affine_relation_history_fit:v4",
         "run_id": run.name,
         "analysis_plan_digest": plan["analysis_plan_digest"],
         "score_digest": score["score_digest"],
@@ -195,6 +206,8 @@ def diagnose(preview_path: Path, source: Path, journal: Path,
         "ordinary_chat_correct_subset_candidate_available_from_history": any(
             row["correct_subset_candidate_available"]
             for row in record_summaries),
+        "combined_correct_history_candidate_available": (
+            correct_history_candidate is not None),
         "selected_record_outcome_summaries": record_summaries,
         "by_arm": by_arm,
         "answer_values_retained": False,
