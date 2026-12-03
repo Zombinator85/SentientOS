@@ -211,7 +211,22 @@ COGNITION_SHORT_ANCHORS = frozenset(("ai", "ar", "ml", "os", "vr"))
 _NONVERB_ING_WORDS = frozenset((
     "anything", "ceiling", "evening", "everything", "morning", "nothing",
     "something"))
-_NONINFLECTING_S_FINAL_WORDS = frozenset(("series", "species"))
+_NONINFLECTING_S_FINAL_WORDS = frozenset((
+    "analysis", "crisis", "diagnosis", "hypothesis", "oasis",
+    "parenthesis", "prognosis", "series", "species", "synopsis",
+    "synthesis", "thesis"))
+_IRREGULAR_IS_PLURALS = {
+    "analyses": "analysis",
+    "crises": "crisis",
+    "diagnoses": "diagnosis",
+    "hypotheses": "hypothesis",
+    "oases": "oasis",
+    "parentheses": "parenthesis",
+    "prognoses": "prognosis",
+    "synopses": "synopsis",
+    "syntheses": "synthesis",
+    "theses": "thesis",
+}
 _ING_BASES_WITHOUT_FINAL_E = frozenset((
     "bang", "bring", "cling", "fang", "fling", "hang", "ring", "sing",
     "sling", "spring", "sting", "string", "swing", "wring"))
@@ -303,6 +318,8 @@ def normalize_cognition_term(token: str) -> str:
         return token
     if token in _IRREGULAR_DECISION_FORMS:
         return _IRREGULAR_DECISION_FORMS[token]
+    if token in _IRREGULAR_IS_PLURALS:
+        return _IRREGULAR_IS_PLURALS[token]
     if token in _IRREGULAR_VES_PLURALS:
         return _IRREGULAR_VES_PLURALS[token]
     if token in _SILENT_E_ING_FORMS:

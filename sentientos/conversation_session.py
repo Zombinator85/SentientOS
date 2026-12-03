@@ -44,9 +44,10 @@ MAX_ORDINARY_CHAT_PROMPT_CHARS = 9216
 MAX_ORDINARY_HISTORY_INTERVENTION_TRIALS = 65_536
 TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID = (
     "conversation_exchange_lexical_coverage_polarity_idf_recency_"
-    "answer_scoped_decision_polarity_question_form_guards_invariant_s_nouns:v9")
+    "answer_scoped_decision_polarity_question_form_guards_"
+    "invariant_s_and_is_nouns:v10")
 TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = (
-    "conversation_turn_lexical_relevance_invariant_s_nouns:v2")
+    "conversation_turn_lexical_relevance_invariant_s_and_is_nouns:v3")
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window:v1")
 ORDINARY_HISTORY_CONDITION_PERMUTATIONS = (
