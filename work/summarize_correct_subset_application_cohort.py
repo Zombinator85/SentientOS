@@ -20,6 +20,8 @@ from work.summarize_rootless_history_campaign_calibration import _read_json
 SCORE_PREFIX = "correct_subset_application_pair_score_seed_"
 SCORE_SCHEMA = "sentientos.correct_subset_application_pair_score:v1"
 OUTCOMES = ("correct", "incorrect", "abstained")
+_HEX_DIGEST = re.compile(r"[0-9a-f]{64}\Z")
+_SCOPED_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 PLANNED_VALID_TASK_SEEDS = frozenset({
     768250620, 768250621, 768250623, 768250624, 768250625, 768250626,
     768250627, 768250628, 768250629, 768250630, 768250631, 768250634,
@@ -200,7 +202,12 @@ def summarize(score_root: Path, readiness_path: Path) -> dict[str, Any]:
                     or arm["answered_confidence_brier_squared_error_sum"] < 0
                     or type(arm.get("brier_scored_answer_count")) is not int
                     or not 0 <= arm["brier_scored_answer_count"] <= arm[
-                        "answered_count"]):
+                        "answered_count"]
+                    or not isinstance(arm.get("receipt_digest"), str)
+                    or _HEX_DIGEST.fullmatch(arm["receipt_digest"]) is None
+                    or not isinstance(arm.get("objective_score_digest"), str)
+                    or _SCOPED_DIGEST.fullmatch(
+                        arm["objective_score_digest"]) is None):
                 raise ValueError("correct_subset_application_pair_counts_invalid")
         expected_delta = (arms["application_instruction_present"]["correct_count"]
             - arms["application_instruction_omitted"]["correct_count"])
