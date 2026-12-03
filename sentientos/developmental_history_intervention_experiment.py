@@ -3030,6 +3030,7 @@ class DevelopmentalExperimentStore:
                     or evaluation.get("selective_metrics_posture")
                         != "per_probe_abstention_scored_separately_from_correctness"
                     or not isinstance(probe_inputs, list) or not probe_inputs
+                    or any(type(probe) is not int for probe in probe_inputs)
                     or not isinstance(scores, list)
                     or len(scores) != len(CONDITION_ORDER)):
                 return False
@@ -3056,6 +3057,7 @@ class DevelopmentalExperimentStore:
                     return False
                 for probe, result in zip(probe_inputs, results):
                     if (not isinstance(result, Mapping)
+                            or type(result.get("probe_input")) is not int
                             or result.get("probe_input") != probe
                             or type(result.get("correct")) not in {bool, type(None)}
                             or type(result.get("abstained")) is not bool
@@ -3064,23 +3066,34 @@ class DevelopmentalExperimentStore:
                 correct_counts.append(payload["correct_count"])
                 answered_counts.append(payload["answered_count"])
                 abstained_counts.append(payload["abstained_count"])
-            return (
-                evaluation.get("condition_correct_counts") == correct_counts
-                and evaluation.get("condition_answered_counts") == answered_counts
-                and evaluation.get("condition_abstained_counts") == abstained_counts
+            vectors = (evaluation.get("condition_correct_counts"),
+                evaluation.get("condition_answered_counts"),
+                evaluation.get("condition_abstained_counts"))
+            return (all(isinstance(vector, list)
+                    and len(vector) == len(CONDITION_ORDER)
+                    and all(type(value) is int for value in vector)
+                    for vector in vectors)
+                and vectors[0] == correct_counts
+                and vectors[1] == answered_counts
+                and vectors[2] == abstained_counts
+                and type(evaluation.get("probe_count")) is int
                 and evaluation.get("probe_count") == len(probe_inputs)
+                and type(evaluation.get("history_correct_probe_delta")) is int
                 and evaluation.get("history_correct_probe_delta")
                     == correct_counts[0] - correct_counts[1])
         selectively_scored = selectively_scoreable()
         if (not isinstance(descriptor, Mapping)
                 or descriptor.get("family_posture") != "operator_declared_protocol_bound"
                 or not isinstance(probe_inputs, list) or not probe_inputs
+                or any(type(probe) is not int for probe in probe_inputs)
+                or type(descriptor.get("probe_count")) is not int
                 or descriptor.get("probe_count") != len(probe_inputs)
                 or not isinstance(descriptor.get("task_family_id"), str)
                 or not descriptor.get("task_family_id")
                 or not isinstance(evaluation, Mapping)
                 or (evaluation.get("assessment") != "preregistered_probe_suite_scored"
                     and not selectively_scored)
+                or type(evaluation.get("probe_count")) is not int
                 or evaluation.get("probe_count") != len(probe_inputs)
                 or not isinstance(scores, list) or len(scores) != len(CONDITION_ORDER)
                 or not isinstance(conditions, list) or len(conditions) != len(CONDITION_ORDER)):
@@ -3091,11 +3104,13 @@ class DevelopmentalExperimentStore:
                 or any(type(count) is not int or count < 0 for count in counts)
                 or type(probe_count) is not int or probe_count <= 0
                 or any(count > probe_count for count in counts)
+                or type(evaluation.get("history_correct_probe_delta")) is not int
                 or evaluation.get("history_correct_probe_delta") != counts[0] - counts[1]):
             raise DevelopmentalHistoryInterventionError("epistemic_task_family_score_binding_invalid")
         for condition_id, score, observed in zip(CONDITION_ORDER, scores, conditions):
             if (not isinstance(score, Mapping) or score.get("condition_id") != condition_id
                     or not isinstance(score.get("score"), Mapping)
+                    or type(score["score"].get("correct_count")) is not int
                     or score["score"].get("correct_count") != counts[CONDITION_ORDER.index(condition_id)]
                     or not isinstance(score["score"].get("score_digest"), str)
                     or not isinstance(observed, Mapping) or observed.get("condition_id") != condition_id):
@@ -3117,6 +3132,7 @@ class DevelopmentalExperimentStore:
             signature = []
             for expected_probe, outcome in zip(probe_inputs, outcomes):
                 if (not isinstance(outcome, Mapping)
+                        or type(outcome.get("probe_input")) is not int
                         or outcome.get("probe_input") != expected_probe
                         or type(outcome.get("correct")) not in {bool, type(None)}
                         or ("abstained" in outcome
