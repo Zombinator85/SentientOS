@@ -187,7 +187,13 @@ per-pair outcome and coefficient-stratum reporting contract. Its cohort and
 pair plan digests bind the separately implemented receipt scorer and cohort
 reducer. The builder has not been run: the source-task cohort has no completed
 receipts, so the held-out preflight audit is not yet available. It performs no
-model inference and does not authorize it. Pair execution remains unimplemented.
+model inference and does not authorize it. The dedicated pair launcher and
+resident runner wiring are implemented, including a CPU no-inference check,
+pair/cohort preregistration binding, receipt scoring, and retention of
+response-contract failures as unscorable slots. The path has not been run; it
+still requires completed source receipts, the roster-wide held-out preflight,
+and a frozen cohort plan. No Hermes inference was performed during this
+implementation.
 
 The answer-free cohort plan now binds each pair to its balanced slope-sign and
 offset strata without publishing coefficients. The CPU-only

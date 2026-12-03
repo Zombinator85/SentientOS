@@ -70,6 +70,12 @@ if __name__ == "__main__" and len(sys.argv) > 1:
         help="verify the configured rule-application pair on CPU before model access")
     parser.add_argument("--run-correct-subset-application-pair", action="store_true",
         help="execute the configured registered rule-application pair")
+    parser.add_argument("--check-variable-mapping-application-pair",
+        action="store_true",
+        help="verify the configured frozen variable-mapping pair without model access")
+    parser.add_argument("--run-variable-mapping-application-pair",
+        action="store_true",
+        help="execute the configured frozen variable-mapping application pair")
     parser.add_argument("--check-variable-mapping-source-task", action="store_true",
         help="verify the configured private source-task plan without model access")
     parser.add_argument("--run-variable-mapping-source-task", action="store_true",
@@ -1228,6 +1234,19 @@ def _load_correct_subset_application_execution_context() -> dict[str, Any] | Non
     return load_context(workspace, RUN_ID, PREREGISTRATION_DIGEST)
 
 
+def _load_variable_mapping_application_execution_context(
+        ) -> dict[str, Any] | None:
+    configured = os.environ.get(
+        "SENTIENTOS_HERMES_VARIABLE_MAPPING_APPLICATION_PAIR")
+    if configured is None:
+        return None
+    if configured != "1":
+        raise RootlessExperimentalError(
+            "invalid_variable_mapping_application_mode")
+    from scripts.run_variable_mapping_application_pair import load_context
+    return load_context(workspace, RUN_ID, PREREGISTRATION_DIGEST)
+
+
 def _load_variable_mapping_source_task_execution_context(
         ) -> dict[str, Any] | None:
     configured = {
@@ -1412,6 +1431,39 @@ def _check_correct_subset_application_pair_without_inference() -> dict[str, Any]
             "analysis_plan_digest"],
         "verified_prompt_count": 2,
         "owner_prompt_char_budget": context["prepared"][1].get(
+            "owner_prompt_char_budget"),
+        "source_revision": RUN_SOURCE_PROVENANCE["repository_revision"],
+        "worktree_content_status": RUN_SOURCE_PROVENANCE[
+            "worktree_content_status"],
+        "run_slot_already_allocated": RUN_ROOT.exists(),
+        "inference_performed": False}
+
+
+def _check_variable_mapping_application_pair_without_inference(
+        ) -> dict[str, Any]:
+    context = _load_variable_mapping_application_execution_context()
+    if context is None:
+        raise RootlessExperimentalError(
+            "variable_mapping_application_mode_required")
+    from sentientos.resident_developmental_cognition import (
+        validate_correct_subset_application_registration_binding,
+    )
+    prepared = context["prepared"]
+    validate_correct_subset_application_registration_binding(
+        prepared[1], prepared[0], context["verification"])
+    manifest = _resolve_pinned_model_manifest_path()
+    sha, size = stream_sha256(manifest)
+    _require_experiment_runtime_dependencies()
+    if RUN_SOURCE_PROVENANCE.get("worktree_content_status") != "complete":
+        raise RootlessExperimentalError(
+            "variable_mapping_application_source_provenance_incomplete")
+    evidence = _preflight_historical_pair_model_identity(context=context,
+        manifest_path=manifest, manifest_digest=sha, manifest_size=size)
+    return {"run_id": RUN_ID, "pair_id": context["pair_id"],
+        "pair_analysis_plan_digest": context["pair_analysis_plan_digest"],
+        "model_identity": evidence["status"],
+        "verified_prompt_count": 2,
+        "owner_prompt_char_budget": prepared[1].get(
             "owner_prompt_char_budget"),
         "source_revision": RUN_SOURCE_PROVENANCE["repository_revision"],
         "worktree_content_status": RUN_SOURCE_PROVENANCE[
@@ -7432,6 +7484,7 @@ def run() -> dict[str, Any]:
         strategy_inclusion_context, _load_vector_check_execution_context(),
         _load_correct_subset_rule_execution_context(),
         _load_correct_subset_application_execution_context(),
+        _load_variable_mapping_application_execution_context(),
         _load_variable_mapping_source_task_execution_context())
         if context is not None]
     if len(configured_pair_modes) > 1:
@@ -7664,6 +7717,21 @@ def run() -> dict[str, Any]:
                 "source_run_index": pair_execution_context["plan"][
                     "source_run_index"],
             }
+        variable_mapping_application_binding = None
+        if (pair_execution_context is not None
+                and pair_execution_context.get("mode") ==
+                    "variable_mapping_application"):
+            variable_mapping_application_binding = {
+                "cohort_plan_digest": pair_execution_context[
+                    "cohort_plan_digest"],
+                "pair_analysis_plan_digest": pair_execution_context[
+                    "pair_analysis_plan_digest"],
+                "base_analysis_plan_digest": pair_execution_context[
+                    "prepared"][0]["analysis_plan_digest"],
+                "pair_id": pair_execution_context["pair_id"],
+                "source_receipt_digest": pair_execution_context[
+                    "plan"]["source_receipt_digest"],
+            }
         preregistration = {
             "schema_version": "sentientos.rootless_hermes_cycle_preregistration:v1",
             "external_protocol_digest": PREREGISTRATION_DIGEST,
@@ -7683,6 +7751,8 @@ def run() -> dict[str, Any]:
             "source_provenance": RUN_SOURCE_PROVENANCE,
             "prior_developmental_history_seed": dict(HISTORY_SEED_EVIDENCE),
             "variable_mapping_source_cohort_binding": source_cohort_binding,
+            "variable_mapping_application_pair_binding":
+                variable_mapping_application_binding,
             "history_campaign_binding": ({
                 "campaign_id": campaign_plan["campaign_id"],
                 "campaign_plan_digest": campaign_plan["plan_digest"],
@@ -7825,7 +7895,8 @@ def run() -> dict[str, Any]:
                 ordinary_chat_correct_subset_affine_hypothesis_enabled=(
                     pair_execution_context is not None
                     and pair_execution_context.get("mode") in {
-                        "correct_subset_rule", "correct_subset_application"}),
+                        "correct_subset_rule", "correct_subset_application",
+                        "variable_mapping_application"}),
                 objective_history_order_trial_index=history_order_trial_index),
             writeback=writeback,
             admission_authority=RuntimeAdmissionAuthority(
@@ -7904,6 +7975,87 @@ def run() -> dict[str, Any]:
                 }
                 _write_private_json_exclusive(
                     RUN_ROOT / "correct-subset-application-run.json", result)
+                return result
+            if pair_execution_context.get("mode") == "variable_mapping_application":
+                from work.score_variable_mapping_application_pair import score
+                prepared = pair_execution_context["prepared"]
+                if not _resident_history_seed_rechecked(HISTORY_SEED_EVIDENCE):
+                    raise RootlessExperimentalError(
+                        "variable_mapping_application_seed_unverified")
+                snapshot = WorldStateBoardBuilder(clock=lambda: datetime(
+                    2026, 11, 23, tzinfo=timezone.utc)).build((),
+                        manifest_id="resident-variable-mapping-application-pair")
+                _set_run_stage("variable_mapping_application_execution")
+                observations = owner.run_frozen_correct_subset_application_pair(
+                    snapshot=snapshot, objective_task=prepared[2],
+                    preview=prepared[1], analysis=prepared[0],
+                    verification=pair_execution_context["verification"])
+                score_report = score(
+                    cohort_plan_path=pair_execution_context["cohort_plan_path"],
+                    pair_id=pair_execution_context["pair_id"],
+                    preview_path=Path(os.environ[
+                        "SENTIENTOS_HERMES_VARIABLE_MAPPING_APPLICATION_PREVIEW_PATH"]),
+                    verification_path=Path(os.environ[
+                        "SENTIENTOS_HERMES_VARIABLE_MAPPING_APPLICATION_VERIFICATION_PATH"]),
+                    analysis_path=Path(os.environ[
+                        "SENTIENTOS_HERMES_VARIABLE_MAPPING_APPLICATION_ANALYSIS_PATH"]),
+                    source_cycle=pair_execution_context["source_cycle"],
+                    journal_root=pair_execution_context["journal_root"],
+                    roster_path=pair_execution_context["roster_path"],
+                    roster_key_path=pair_execution_context["roster_key_path"],
+                    roster_seed=pair_execution_context["roster_seed"],
+                    run_root=RUN_ROOT)
+                for arm, observation_id in observations.items():
+                    observation = owner.verified_cognition_observation(
+                        observation_id)
+                    if observation["inference_receipt_digest"] != score_report[
+                            "by_arm"][arm]["receipt_digest"]:
+                        raise RootlessExperimentalError(
+                            "variable_mapping_application_observation_receipt_mismatch")
+                if (len(inference_resource_evidence) != 2
+                        or any(item.get("gate_status") != "passed" or not
+                            _source_provenance_preinference_matches(item,
+                                source_provenance_at_start)
+                            for item in inference_resource_evidence)):
+                    raise RootlessExperimentalError(
+                        "variable_mapping_application_resource_receipts_incomplete")
+                RUN_SOURCE_PROVENANCE_AT_END = _source_provenance()
+                if RUN_SOURCE_PROVENANCE_AT_END != source_provenance_at_start:
+                    raise RootlessExperimentalError(
+                        "variable_mapping_application_source_changed")
+                _set_run_stage("governed_model_release")
+                session.close()
+                release = _verify_model_released(MODEL_NAME)
+                if release["status"] != "target_model_not_resident":
+                    raise RootlessExperimentalError(
+                        "variable_mapping_application_model_release_unverified")
+                _set_run_stage("complete_result_persistence")
+                _write_private_json_exclusive(
+                    RUN_ROOT / "variable-mapping-application-score.json",
+                    score_report)
+                result = {
+                    "schema_version":
+                        "sentientos.variable_mapping_application_pair_run:v1",
+                    "status": score_report["pair_status"],
+                    "run_id": RUN_ID,
+                    "pair_id": pair_execution_context["pair_id"],
+                    "pair_analysis_plan_digest": pair_execution_context[
+                        "pair_analysis_plan_digest"],
+                    "score_digest": score_report["score_digest"],
+                    "score_path": str(RUN_ROOT /
+                        "variable-mapping-application-score.json"),
+                    "residency_verification": release,
+                    "observation_ids": observations,
+                    "preregistration_digest": RUN_PREREGISTRATION_DIGEST,
+                    "preload_resource_check": initial_resource_evidence,
+                    "invocation_resource_checks": inference_resource_evidence,
+                    "source_provenance_at_completion":
+                        RUN_SOURCE_PROVENANCE_AT_END,
+                    "learning_established": False,
+                    "authority": False,
+                }
+                _write_private_json_exclusive(
+                    RUN_ROOT / "variable-mapping-application-run.json", result)
                 return result
             if pair_execution_context.get("mode") == "correct_subset_rule":
                 from work.score_correct_subset_rule_pair import score_run
@@ -10334,6 +10486,10 @@ if __name__ == "__main__":
         raise SystemExit(0)
     if "--check-correct-subset-application-pair" in sys.argv[1:]:
         print(json.dumps(_check_correct_subset_application_pair_without_inference(),
+            sort_keys=True))
+        raise SystemExit(0)
+    if "--check-variable-mapping-application-pair" in sys.argv[1:]:
+        print(json.dumps(_check_variable_mapping_application_pair_without_inference(),
             sort_keys=True))
         raise SystemExit(0)
     if "--check-correct-subset-rule-pair" in sys.argv[1:]:
