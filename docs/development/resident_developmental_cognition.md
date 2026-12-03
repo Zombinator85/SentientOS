@@ -9228,3 +9228,13 @@ replayability. All-v1 summaries retain their prior schema and digest shape;
 summaries that contain v2 scores identify the score schema counts and expose
 the aggregate answer-free comparison. No prompts, frozen plans, or inference
 results were changed or rerun.
+
+### Canonical-memory historical "last time" queries (2026-12-03)
+
+Canonical-memory recall now recognizes the explicit phrase "last time" as a
+past reference in its bounded question patterns. Queries such as "What was my
+role last time?" can therefore use the historical path that retains verified
+superseded statements with their complete correction lineage. New selections
+report retrieval policy v11 so the behavior change is digest-visible. This
+extends query recognition only; it does not change current-memory retrieval,
+correction authority, or retained records.

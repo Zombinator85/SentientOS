@@ -28,7 +28,7 @@ MAX_SEMANTIC_MEMORY_CANDIDATES = (MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES
 MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS = 1000
 CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-    "invariant_s_and_is_nouns:v10")
+    "invariant_s_and_is_nouns:v11")
 SEMANTIC_MEMORY_MIN_COSINE_SIMILARITY = 0.25
 SEMANTIC_MEMORY_MIN_LEXICAL_COVERAGE = 0.5
 _MEMORY_ID_PATTERN = re.compile(r"^memory-[0-9a-f]{24}$")
@@ -459,7 +459,7 @@ def _is_historical_memory_recall_query(text: str) -> bool:
     """Keep explicitly corrected statements available for questions about the past."""
     normalized = " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
     past_context = (r"(?:before|prior to|previously|earlier|formerly|"
-        r"back then|at the time|in the past)")
+        r"back then|at the time|in the past|last time)")
     return any(re.search(pattern, normalized) is not None for pattern in (
         r"\bwhat (?:did|do) i (?:previously|used to|earlier|before)\b",
         r"\bwhat did i use to\b",
