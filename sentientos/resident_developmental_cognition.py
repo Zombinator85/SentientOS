@@ -37,8 +37,12 @@ from .governed_local_model_invocation import (
     resident_objective_task_answer_output_schema,
     validate_receipt,
 )
-from .canonical_memory import (MAX_CHAT_CANONICAL_MEMORIES, MAX_MEMORY_CORRECTION_TARGETS,
+from .canonical_memory import (CANONICAL_MEMORY_RETRIEVAL_POLICY_ID,
+    MAX_CHAT_CANONICAL_MEMORIES, MAX_MEMORY_CORRECTION_TARGETS,
     sentientos_memory_dir, valid_competing_correction_groups)
+from .temporal_query_cues import (
+    HISTORICAL_TIME_CUE_SOURCE, PRESENT_CONDITION_CUE,
+)
 from .cognition_retrieval import (
     COGNITION_DECISION_TERMS, COMPACT_CHAT_SELECTION,
     VALID_RETRIEVAL_BASES,
@@ -12821,14 +12825,10 @@ class CurrentWorldStateCognitiveProjection:
         return value
 
 
-_EXPLICIT_CURRENT_QUESTION_MARKER = re.compile(
-    r"\b(?:current|currently|now|today|still)\b|\bright\s+now\b|\bat\s+present\b",
-    re.IGNORECASE)
+_EXPLICIT_CURRENT_QUESTION_MARKER = PRESENT_CONDITION_CUE
 _HISTORICAL_QUESTION_MARKER = re.compile(
-    r"\b(?:what did|what was|previous(?:ly)?|prior|earlier|former(?:ly)?|"
-    r"last time|last week|last month|last year|last night|last weekend|"
-    r"yesterday|historical|history|in the past|from the past|"
-    r"at the time|back then|used to)\b",
+    r"\b(?:what did|what was)\b|"
+    rf"\b{HISTORICAL_TIME_CUE_SOURCE}\b",
     re.IGNORECASE)
 _IMPLICIT_CURRENT_CONDITION_QUESTION_MARKER = re.compile(
     r"^\s*(?:"
@@ -21323,7 +21323,12 @@ class ResidentDevelopmentalCognitionOwner:
                     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
                     "invariant_s_and_is_nouns:v9",
                     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-                    "invariant_s_and_is_nouns:v10"})
+                    "invariant_s_and_is_nouns:v10",
+                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+                    "invariant_s_and_is_nouns:v11",
+                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+                    "invariant_s_and_is_nouns:v12",
+                    CANONICAL_MEMORY_RETRIEVAL_POLICY_ID})
             valid_semantic_posture = ("semantic_retrieval_posture"
                 not in canonical_memory_context or isinstance(semantic_posture, str)
                 and semantic_posture in {

@@ -15,6 +15,7 @@ from typing import Any, Iterator, Mapping, Sequence
 from .local_model_authority import digest_payload
 from .canonical_memory import sentientos_memory_dir
 from .cognition_retrieval import cognition_query_terms
+from .temporal_query_cues import has_current_time_cue, has_historical_time_cue
 from .private_file_custody import (
     PrivateFileCustodyError, open_private_directory, read_private_file_at, publish_immutable_bytes,
 )
@@ -42,8 +43,11 @@ LEGACY_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
 QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
-    "then_claim_id_invariant_s_and_is_nouns:v10")
+    "then_claim_id_invariant_s_and_is_nouns:v11")
 PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns:v10")
+OLDER_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
     "then_claim_id_invariant_s_and_is_nouns:v9")
 MAX_PROJECTION_CLAIMS = 32
@@ -330,14 +334,8 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
     if not query_terms:
         return baseline, None
     query_text = relevance_query.casefold() if isinstance(relevance_query, str) else ""
-    current_intent = re.search(
-        r"\b(?:current|currently|now|latest|today)\b", query_text) is not None
-    historical_intent = re.search(
-        r"\b(?:prior|previous|previously|earlier|historical|history|past|former|formerly|"
-        r"before|back then|at the time|in the past|from the past|"
-        r"last time|last week|last month|last year|last night|last weekend|"
-        r"yesterday|used to)\b",
-        query_text) is not None
+    current_intent = has_current_time_cue(query_text)
+    historical_intent = has_historical_time_cue(query_text)
     comparison_intent = re.search(
         r"\b(?:compare|compared|comparison|difference|differ|changed|change|"
         r"evolved|evolution|transition|shifted|shift|vs|versus)\b|"
@@ -1739,5 +1737,6 @@ class LongitudinalSelfModelOwner:
 __all__ = ["CONFIG_SCHEMA", "FALSE_AUTHORITY", "CognitiveSelfModelProjection",
            "LongitudinalSelfModelError", "LongitudinalSelfModelOwner", "LongitudinalSelfModelRuntimeConfig",
            "QUESTION_RELEVANT_PROJECTION_POLICY",
-           "PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY", "SelfModelClaim",
+           "PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "OLDER_QUESTION_RELEVANT_PROJECTION_POLICY", "SelfModelClaim",
            "SelfModelReconciliation", "load_runtime_config"]
