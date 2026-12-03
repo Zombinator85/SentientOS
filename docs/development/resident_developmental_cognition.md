@@ -9070,9 +9070,18 @@ The CPU-only [series analyzer](../../scripts/analyze_correct_subset_application_
 checks the sanitized summary digest and reconciles per-pair transition margins,
 task-level directions, arm totals, and response coverage. Its answer-free
 [report](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_transition_analysis_20261202.json)
-has digest `sha256:7165fc19f6cbba58e3c81db5c74b1d1ce80a22d1d2c217ca0319e7657d1b3138`;
-the analyzer can verify the saved report against a fresh reconstruction. It does
-not re-verify source receipts or establish a causal effect.
+has digest `sha256:7165fc19f6cbba58e3c81db5c74b1d1ce80a22d1d2c217ca0319e7657d1b3138`.
+The separate CPU-only
+[receipt verifier](../../work/verify_correct_subset_application_receipt_cohort.py)
+replayed all 11 completed pairs from their frozen plans and stored governed
+receipts. Every saved score core reproduced and the interim summary rebuilt to
+the same digest. Across 67 probe pairs where both arms were incorrect, 28
+returned the same wrong answer and 39 returned different wrong answers. Same
+answer does not establish repetition of the rejected rule. The
+[sanitized verification report](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_receipt_replay_verification_20261202.json)
+binds the counts and source digests without retaining answers, prompts, outputs,
+or private paths. Seven ready pairs remain unrun, so the cohort is incomplete;
+the report establishes neither a causal effect nor learning.
 
 Seed 768250622 and seed 768250633 were excluded before inference because
 held-out probes overlapped history. Seed 768250632 completed inference but was
