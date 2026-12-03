@@ -49,6 +49,48 @@ merely echoing the policy fields. Adding a genuinely
 different mechanism still requires its own task schema, private oracle,
 scorer, restored-plan path, answer-exclusion handling, and independent
 verification before v14 can preregister that contrast.
+
+### V14 cross-mechanism transfer design
+
+The first cross-mechanism contrast should pair the existing affine integer
+prediction task with an integer modular-residue classification task. The second
+mechanism returns an integer class `input mod modulus`; it must have its own
+versioned task schema and task-family registry entry, with a bounded modulus
+with `2 <= modulus <= 32`, and unique nonnegative probe inputs bounded by the
+existing objective-task limit. The oracle uses the canonical residue in
+`0..modulus-1`. It may reuse the existing integer-suite response shape, but
+that shared output shape must not make the mechanisms share an oracle or
+mechanism identity. The mechanism registry must identify it as
+`integer_modular_residue_classification`, distinct from
+`affine_integer_prediction`.
+
+The intended cognitive contrast is transfer of a general evidence-use strategy
+from one task mechanism to another. The retained strategy must describe a
+method such as proposing a rule from examples and checking it against every
+example; it must not encode the affine coefficients, modular modulus, class
+answers, or either task's private oracle. The delayed task must provide its own
+examples and enough evidence to infer its rule. A strategy that merely names an
+affine formula is not eligible to support the cross-mechanism claim.
+
+V14 construction and verification must bind the new task schema, family IDs,
+descriptors, private task commitments, and mechanism IDs. The answer oracle
+must remain evaluator-private and be shared by score recomputation, per-probe
+outcome evaluation, and answer-example exclusion. Restored-plan verification
+must reconstruct both mechanisms from their versioned schemas rather than
+trusting serialized mechanism labels. It must recompute that acquisition and
+delayed task-family sets are disjoint, that their mechanism sets are disjoint,
+and that the delayed task's answer key is derived only from the modular
+schema. Historical affine protocols and their digests remain unchanged.
+
+The v14 result must remain descriptive. Different-mechanism task construction
+and successful scoring do not establish that a model learned the generic
+strategy, that retained state caused delayed performance, or that performance
+generalizes beyond the registered task families. The existing withheld-history
+competence gate, historical-probe inventory exclusion, condition isolation,
+independent verification, and false-by-default retention-contrast eligibility
+remain in force. A later live-model protocol must be separately preregistered;
+this design alone authorizes no inference.
+
 Within the existing affine mechanism, private expected answers now come from
 one schema-checked oracle helper shared by scoring, per-probe outcome
 evaluation, and strategy answer-example exclusion. This prevents those three
