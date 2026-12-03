@@ -220,17 +220,30 @@ _NONVERB_ING_WORDS = frozenset((
     "anything", "ceiling", "evening", "everything", "morning", "nothing",
     "something"))
 _NONINFLECTING_S_FINAL_WORDS = frozenset((
-    "analysis", "crisis", "diagnosis", "hypothesis", "oasis",
-    "parenthesis", "prognosis", "series", "species", "synopsis",
-    "synthesis", "thesis"))
+    "alias", "analysis", "athletics", "atlas", "bias", "bus", "canvas",
+    "circus", "crisis", "diagnosis", "economics", "focus", "gas",
+    "hypothesis", "lens", "linguistics", "mathematics", "news", "oasis",
+    "parenthesis", "physics", "politics", "prognosis", "series",
+    "species", "status", "synopsis", "synthesis", "thesis"))
 _IRREGULAR_IS_PLURALS = {
     "analyses": "analysis",
+    "aliases": "alias",
+    "atlases": "atlas",
+    "biases": "bias",
+    "buses": "bus",
+    "canvases": "canvas",
     "crises": "crisis",
+    "circuses": "circus",
     "diagnoses": "diagnosis",
+    "focuses": "focus",
+    "gases": "gas",
     "hypotheses": "hypothesis",
+    "lenses": "lens",
     "oases": "oasis",
     "parentheses": "parenthesis",
+    "premises": "premise",
     "prognoses": "prognosis",
+    "statuses": "status",
     "synopses": "synopsis",
     "syntheses": "synthesis",
     "theses": "thesis",
