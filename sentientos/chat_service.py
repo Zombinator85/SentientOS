@@ -61,6 +61,7 @@ from .conversation_session import (
     ConversationSessionStore, assemble_local_chat_context,
     compact_runtime_generation_attribution, rank_transcript_exchange_terms,
     transcript_recall_terms, transcript_recall_date_targets,
+    transcript_recall_has_explicit_date_scope, transcript_recall_has_date_range,
     _transcript_recall_exchange_polarity,
     TRANSCRIPT_RECALL_POLICY_ID,
     TRANSCRIPT_QUOTE_RECALL_POLICY_ID, PRIOR_USER_TURN_RECALL_POLICY_ID,
@@ -4560,6 +4561,10 @@ class PersistentConversationService:
         recent_session_recall = _is_recent_session_recall_request(message)
         date_targets = transcript_recall_date_targets(message)
         normalized_date_query = " ".join(message.casefold().split())
+        date_scope = (bool(date_targets)
+            and transcript_recall_has_explicit_date_scope(message))
+        date_range_requested = (bool(date_targets)
+            and transcript_recall_has_date_range(message))
         explicit_date_recall = bool(date_targets) and re.search(
             r"\b(?:what|which|who)\b.{0,100}\b(?:say|said|tell|told|"
             r"mention|mentioned|ask|asked|answer|answered|write|wrote|"
@@ -4568,8 +4573,13 @@ class PersistentConversationService:
             r"(?:message|question|answer|reply)\b",
             normalized_date_query) is not None
         recent_session_recall = recent_session_recall or explicit_date_recall
-        date_bound_session_recall = recent_session_recall and bool(date_targets)
-        if date_bound_session_recall:
+        date_bound_session_recall = (recent_session_recall and date_scope
+            and not date_range_requested)
+        date_mentioned_session_recall = (recent_session_recall
+            and bool(date_targets))
+        date_range_session_recall = (recent_session_recall
+            and date_range_requested)
+        if date_bound_session_recall or date_range_session_recall:
             # Date-bound transcript recall must reach the prompt that carries
             # exact turn timestamps, without unrelated memory or cognition context.
             should_route_to_cognition = False
@@ -4596,7 +4606,7 @@ class PersistentConversationService:
                     "what was your response", "what did you reply",
                     "what was the thing you said", "what was the thing you told me"))
             asks_for_assistant_reply = (asks_for_assistant_reply or
-                date_bound_session_recall and re.search(
+                date_mentioned_session_recall and re.search(
                     r"\bwhat (?:was|were) (?:said|answered|replied|written)\b|"
                     r"\bwho (?:was )?(?:said|answered|replied|written)\b|"
                     r"\bwhat did (?:you|we|the assistant|chatgpt) "
@@ -4609,7 +4619,10 @@ class PersistentConversationService:
             history_roles = ("user", "assistant") if (
                 asks_for_assistant_reply or asks_for_prior_assistant_question
             ) else ("user",)
-            if date_bound_session_recall:
+            if date_range_session_recall:
+                history_roles = ()
+                history_turn_limit = 1
+            elif date_bound_session_recall:
                 history_turn_limit = 16
                 history_relevance_query = message
             elif asks_for_assistant_reply:

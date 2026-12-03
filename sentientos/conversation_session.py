@@ -50,7 +50,7 @@ TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = (
     "conversation_turn_lexical_relevance_invariant_s_and_is_nouns_"
     "utterance_timestamp_bound_recorded_time:v6")
 TRANSCRIPT_DATE_RECALL_POLICY_ID = (
-    "transcript_recall_explicit_calendar_date_utterance_timestamp_bound:v2")
+    "transcript_recall_explicit_calendar_date_utterance_timestamp_bound:v3")
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window_utterance_timestamp_bound_"
     "recorded_time:v3")
@@ -292,6 +292,62 @@ def transcript_recall_date_targets(text: str
             add(match.group("year"), match.group("month"), match.group("day"))
     return tuple(sorted(targets, key=lambda item: (
         item[0] is None, item[0] or 0, item[1], item[2])))
+
+
+def transcript_recall_has_explicit_date_scope(text: str) -> bool:
+    """Require date wording to describe when a transcript turn was recorded."""
+    if not isinstance(text, str):
+        raise ValueError("conversation_recall_query_invalid")
+    date_patterns = (_TRANSCRIPT_ISO_DATE, _TRANSCRIPT_NUMERIC_DATE,
+        _TRANSCRIPT_MONTH_DATE, _TRANSCRIPT_DAY_MONTH)
+    matches = [match for pattern in date_patterns
+        for match in pattern.finditer(text)]
+    if not matches:
+        return False
+    if re.search(r"\b(?:between|from)\b[\s\S]{0,120}"
+            r"\b(?:and|to|through|until)\b", text, re.IGNORECASE):
+        return False
+    for match in matches:
+        prefix = text[max(0, match.start() - 32):match.start()]
+        if re.search(r"\b(?:on|at|during|dated|date|as of)\s+(?:the\s+)?$",
+                prefix, re.IGNORECASE):
+            suffix = text[match.end():match.end() + 24]
+            if not re.match(r"\s*(?:[-–—]|to\b|through\b|until\b)",
+                    suffix, re.IGNORECASE):
+                return True
+        if not text[:match.start()].strip() and re.match(
+                r"\s*[,;:]?\s*(?:what|which|who)\b",
+                text[match.end():], re.IGNORECASE):
+            return True
+    return False
+
+
+def transcript_recall_has_date_range(text: str) -> bool:
+    """Recognize explicit date intervals that the point-date selector cannot resolve."""
+    if not isinstance(text, str):
+        raise ValueError("conversation_recall_query_invalid")
+    date_patterns = (_TRANSCRIPT_ISO_DATE, _TRANSCRIPT_NUMERIC_DATE,
+        _TRANSCRIPT_MONTH_DATE, _TRANSCRIPT_DAY_MONTH)
+    matches = sorted((match for pattern in date_patterns
+        for match in pattern.finditer(text)), key=lambda match: match.start())
+    for index, match in enumerate(matches):
+        suffix = text[match.end():match.end() + 32]
+        if re.match(r"\s*(?:[-–—]\s*(?:\d|[a-z])|to\b|through\b|until\b)",
+                suffix, re.IGNORECASE):
+            return True
+        if index + 1 >= len(matches):
+            continue
+        between_dates = text[match.end():matches[index + 1].start()]
+        prefix = text[max(0, match.start() - 48):match.start()]
+        if (re.search(r"\bbetween\s+$", prefix, re.IGNORECASE)
+                and re.search(r"\b(?:and|to|through|until)\b", between_dates,
+                    re.IGNORECASE)):
+            return True
+        if (re.search(r"\bfrom\s+$", prefix, re.IGNORECASE)
+                and re.search(r"\b(?:to|through|until)\b", between_dates,
+                    re.IGNORECASE)):
+            return True
+    return False
 
 
 def _transcript_turn_matches_date_targets(turn: Mapping[str, Any],
@@ -2145,10 +2201,20 @@ def assemble_local_chat_context(*, history: ContextSnapshot, memory_snapshot: Ma
                 "An allowlisted game process is running, but the game is not foreground. The game screen and actions are not observed this turn.")
     if recent_session_recall:
         instruction_index = lines.index("[VERIFIED_RUNTIME_CONTEXT]")
-        date_targets = transcript_recall_date_targets(current_message)
+        date_targets = (transcript_recall_date_targets(current_message)
+            if history.retrieval_policy_id == TRANSCRIPT_DATE_RECALL_POLICY_ID
+            else ())
+        mentioned_dates = (transcript_recall_date_targets(current_message)
+            if recent_session_recall else ())
+        date_range = (transcript_recall_has_date_range(current_message)
+            if recent_session_recall else False)
         recall_instruction = (
+            "The request asks about a date range. The available transcript selector filters one calendar date at a time, and no range-filtered transcript turns were selected. State that the requested range is unavailable in the supplied transcript context; do not answer from unrelated turns, MEMORY_DATA, or guesses."
+            if date_range else
             "These turns are ordered oldest to newest. This is explicit calendar-date transcript recall. Match requested dates to the calendar date in each utterance_timestamp as recorded, preserving its timezone; do not convert timezones unless the user specified one. Numeric slash dates are interpreted month/day; use month names or ISO dates to avoid ambiguity. For user-message recall, use matching USER_DATA only. For assistant-message recall, use matching ASSISTANT_DATA; its immediately preceding USER_DATA may be used as context, but do not attribute that context to the requested date unless its own timestamp matches. If no matching turn is present, say that transcript evidence is unavailable; do not substitute recent turns, MEMORY_DATA, or current runtime facts. If the selected history is truncated or the requested year is omitted and multiple years match, qualify the answer's coverage or ambiguity."
             if date_targets else
+            "These turns are ordered oldest to newest. This recall mentions a calendar date, but the date was not used as an utterance-timestamp filter. Treat dates as message content only. For the requested user message, use matching USER_DATA text; for an assistant message, use matching ASSISTANT_DATA and its preceding USER_DATA only as context. If the selected history is truncated or does not establish the requested date or range, qualify the answer. Do not substitute the latest message or MEMORY_DATA."
+            if mentioned_dates else
             "These turns are ordered oldest to newest. For this recall, use only the first prior USER_DATA turn; include the immediately following ASSISTANT_DATA turn only if asked what the assistant answered or said in response to the first message. Do not substitute later turns or infer missing messages, and do not use MEMORY_DATA."
             if earliest_session_recall else
             "These turns are ordered oldest to newest. For user-message recall, use only the final prior USER_DATA turn. Answer the recalled fact directly; state only what the user said and add no inferred preferences. For questions about what the assistant just said or answered, use the immediately following ASSISTANT_DATA turn with its preceding USER_DATA turn. Do not substitute older turns or infer missing messages, and do not use MEMORY_DATA."

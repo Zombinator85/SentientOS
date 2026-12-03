@@ -9255,6 +9255,14 @@ ISO/numeric dates and month-name forms (slash dates use month/day); relative phr
 separate historical-cue ranking policy. Exact timezone conversion is left
 unresolved unless the user names a timezone. No model inference was run.
 
+Date wording that refers to message content (for example, asking what was said
+about a date) does not activate timestamp filtering. Explicit date ranges are
+also withheld from the point-date selector: until range filtering is supported,
+the prompt is told that no range-filtered turns were supplied and must not
+answer from unrelated transcript turns or memory. The selector policy version
+advances when this distinction changes its semantics. This boundary was
+statically checked; model inference and tests were not run.
+
 ### Positive-evidence vector-check cohort scoring (2026-12-03)
 
 The six-pair `positive_evidence_rederive_v1` cohort now has a reusable
