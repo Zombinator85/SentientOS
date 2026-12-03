@@ -84,3 +84,14 @@ separate path.
 
 First-boot readiness reports storage, retrieval, retention, and commissioned
 activation facts without creating fake sessions or starting autonomous chat.
+
+Deterministic transcript-recall decisions bind the selector used to choose
+their source. Prior assistant-question recall records its morphology, short
+anchor, negation, overlap, uniqueness, and recency policy; when lexical overlap
+is zero, it uses the latest verified assistant question, while a tied best
+overlap is ambiguous. Quoted-content recall binds the unique verified user turn
+containing the requested named-object quote. Prior-user-turn recall binds the
+newest digest-verified user turn in bounded session history. Recovery checks
+new selector IDs against the linkage and returns them in response context;
+legacy decisions without selector IDs remain readable only when linkage also
+has no selector ID. These deterministic paths do not invoke the model.

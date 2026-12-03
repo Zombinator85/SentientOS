@@ -142,7 +142,12 @@ _TRANSCRIPT_RECALL_DECISION_TERMS = (
     | _TRANSCRIPT_RECALL_DECISION_NOUN_TERMS)
 _TRANSCRIPT_RECALL_NEGATION_TERMS = frozenset(("no", "nor", "not"))
 TRANSCRIPT_RECALL_POLICY_ID = (
-    "unicode_morphological_short_anchor_negation_coverage_idf_recency:v1")
+    "transcript_recall_unicode_morphological_short_anchor_negation_"
+    "overlap_unique_top_latest_zero_overlap:v1")
+TRANSCRIPT_QUOTE_RECALL_POLICY_ID = (
+    "transcript_quote_exact_named_object_unique_verified_user_turn:v1")
+PRIOR_USER_TURN_RECALL_POLICY_ID = (
+    "transcript_recall_latest_digest_verified_user_turn:v1")
 
 
 def _transcript_recall_decision_polarity(text: str) -> bool | None:

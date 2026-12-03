@@ -61,6 +61,7 @@ from .conversation_session import (
     ConversationSessionStore, assemble_local_chat_context,
     compact_runtime_generation_attribution, rank_transcript_exchange_terms,
     transcript_recall_terms, TRANSCRIPT_RECALL_POLICY_ID,
+    TRANSCRIPT_QUOTE_RECALL_POLICY_ID, PRIOR_USER_TURN_RECALL_POLICY_ID,
     ordinary_chat_developmental_history_prompt_block_digest,
 )
 from .canonical_memory import (AdmittedRetentionWriter, CanonicalMemoryStore, CANDIDATE_TYPE,
@@ -401,6 +402,19 @@ def _prior_assistant_question_turn(history: Any, message: str) -> Mapping[str, A
     strongest_score = max(score for score, _ in ranked)
     strongest = [turn for score, turn in ranked if score == strongest_score]
     return strongest[0] if len(strongest) == 1 else None
+
+
+def _transcript_recall_policy_matches(
+        payload: object, linkage: Mapping[str, Any]) -> bool:
+    """Keep legacy recall rows valid while checking new selector-ID bindings."""
+    policy_id = (payload.get("retrieval_policy_id")
+        if isinstance(payload, Mapping) else None)
+    linked_policy_id = linkage.get("transcript_recall_policy_id")
+    if policy_id is None:
+        return linked_policy_id is None
+    return (isinstance(policy_id, str)
+        and re.fullmatch(r"[a-z0-9_.:-]{1,128}", policy_id) is not None
+        and linked_policy_id == policy_id)
 
 
 def _is_direct_recent_user_turn_recall_request(message: str) -> bool:
@@ -2643,6 +2657,7 @@ class PersistentConversationService:
         output_digest = quoted_text_digest
         decision_payload = {
             "schema": "sentientos.transcript_quote_recall_decision:v1",
+            "retrieval_policy_id": TRANSCRIPT_QUOTE_RECALL_POLICY_ID,
             "session_id": session_id,
             "source_user_turn_id": str(user_turn["turn_id"]),
             "source_user_text_digest": str(user_turn["text_digest"]),
@@ -2656,6 +2671,7 @@ class PersistentConversationService:
             text=quoted_value, linkage={
                 "source_user_turn_id": str(user_turn["turn_id"]),
                 "response_origin": "transcript_recall",
+                "transcript_recall_policy_id": TRANSCRIPT_QUOTE_RECALL_POLICY_ID,
                 "transcript_recall_kind": "quoted_content",
                 "recalled_user_turn_id": source_turn_id,
                 "recalled_user_text_digest": source_text_digest,
@@ -2705,6 +2721,7 @@ class PersistentConversationService:
                 "selected_turn_count": len(history.turns),
                 "selected_memory_count": len(memory.get("memories", [])),
                 "response_origin": "transcript_recall",
+                "transcript_recall_policy_id": TRANSCRIPT_QUOTE_RECALL_POLICY_ID,
                 "transcript_recall_kind": "quoted_content",
                 "policy_decision_digest": decision_digest,
                 "inference_timing": {
@@ -2729,6 +2746,7 @@ class PersistentConversationService:
         output_digest = digest_payload({"text": response_text})
         decision_payload = {
             "schema": "sentientos.prior_user_turn_recall_decision:v1",
+            "retrieval_policy_id": PRIOR_USER_TURN_RECALL_POLICY_ID,
             "session_id": session_id,
             "source_user_turn_id": str(user_turn["turn_id"]),
             "source_user_text_digest": str(user_turn["text_digest"]),
@@ -2741,6 +2759,7 @@ class PersistentConversationService:
             text=response_text, linkage={
                 "source_user_turn_id": str(user_turn["turn_id"]),
                 "response_origin": "transcript_recall",
+                "transcript_recall_policy_id": PRIOR_USER_TURN_RECALL_POLICY_ID,
                 "transcript_recall_kind": "prior_user_turn",
                 "recalled_user_turn_id": source_turn_id,
                 "recalled_user_text_digest": source_text_digest,
@@ -2789,6 +2808,7 @@ class PersistentConversationService:
                 "selected_turn_count": len(history.turns),
                 "selected_memory_count": len(memory.get("memories", [])),
                 "response_origin": "transcript_recall",
+                "transcript_recall_policy_id": PRIOR_USER_TURN_RECALL_POLICY_ID,
                 "recalled_user_turn_id": source_turn_id,
                 "policy_decision_digest": decision_digest,
                 "inference_timing": {
@@ -3829,6 +3849,7 @@ class PersistentConversationService:
                     and isinstance(decision_digest, str)
                     and decision_digest == digest_payload(dict(payload))
                     and linkage.get("transcript_recall_kind") == "prior_user_turn"
+                    and _transcript_recall_policy_matches(payload, linkage)
                     and linkage.get("recalled_user_text_digest") == source.get("text_digest")
                     and isinstance(lineage, Mapping)
                     and lineage.get("status") == "prior_user_transcript_recall_output"
@@ -3850,6 +3871,8 @@ class PersistentConversationService:
                         "selected_memory_count": linkage.get("selected_memory_count", 0),
                         "response_origin": "transcript_recall",
                         "recalled_user_turn_id": source_turn_id,
+                        **({"transcript_recall_policy_id": payload.get("retrieval_policy_id")}
+                            if isinstance(payload.get("retrieval_policy_id"), str) else {}),
                         "policy_decision_digest": decision_digest,
                         "inference_timing": {
                             "backend_metrics_status": "not_applicable",
@@ -3891,6 +3914,7 @@ class PersistentConversationService:
                     and isinstance(decision_digest, str)
                     and decision_digest == digest_payload(dict(payload))
                     and linkage.get("transcript_recall_kind") == "quoted_content"
+                    and _transcript_recall_policy_matches(payload, linkage)
                     and linkage.get("recalled_quote_digest") == digest_payload({"text": output_text})
                     and isinstance(lineage, Mapping)
                     and lineage.get("status") == "transcript_quote_recall_output"
@@ -3913,6 +3937,8 @@ class PersistentConversationService:
                         "response_origin": "transcript_recall",
                         "transcript_recall_kind": "quoted_content",
                         "recalled_user_turn_id": source_turn_id,
+                        **({"transcript_recall_policy_id": payload.get("retrieval_policy_id")}
+                            if isinstance(payload.get("retrieval_policy_id"), str) else {}),
                         "policy_decision_digest": decision_digest,
                         "inference_timing": {
                             "backend_metrics_status": "not_applicable",
