@@ -332,6 +332,14 @@ show that structured query matches outrank incidental sentence matches, term
 repetition does not swamp distinct scope matches, and propositions without
 prior state cannot consume relevance priority.
 
+The shared tokenizer in [`cognition_retrieval.py`](../../sentientos/cognition_retrieval.py)
+also feeds ordinary and federated history selection, transcript recall,
+canonical user-memory retrieval, epistemic-state projection, and longitudinal
+self-model selection. A change to token or morphology normalization can change
+which records survive a bounded selector. Such changes must update each
+affected selector's policy identifier and keep the historical identifiers
+readable; a source edit alone does not preserve retrieval provenance.
+
 The same current question now reaches longitudinal self-model projection, whose
 claim bound previously selected alphabetically by predicate alone. Matching
 claim predicates, values, and temporal/subject context can rank before that cap;
