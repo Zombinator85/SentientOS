@@ -60,15 +60,18 @@ point and distinguishes fixture evidence from production or hardware outcomes.
 
 ### Cognition retrieval morphology corrections (2026-12-03)
 
-The shared cognition tokenizer now preserves the invariant final-`s` nouns
-`species` and `series`, preventing them from being reduced to `specie` and
-`serie` during bounded retrieval. It also normalizes common `-is/-es` pairs,
-including `analysis/analyses`, `hypothesis/hypotheses`, and
-`diagnosis/diagnoses`, to the same retrieval term. Affected selector policy IDs
-were versioned, and readers retain prior IDs for historical records. This
-changes lexical candidate ranking only; it does not establish that a retrieved
-record is true or relevant. No model inference was part of this CPU-only source
-change.
+The shared cognition tokenizer preserves stop words before inflection
+reduction, keeps invariant final-`s` nouns such as `species` and `series`, and
+normalizes common irregular plurals across `-is/-es`, `-ie/-ies`, and `-f/-ves`
+forms. It prevents false anchors such as `this` becoming `thi` or `news`
+becoming `new`, and gives pairs such as `analysis/analyses`, `movie/movies`,
+and `scarf/scarves` shared retrieval terms. Affected canonical-memory,
+transcript, resident-history, longitudinal-self-model, and epistemic-context
+selector policies were versioned. Existing records keep their recorded
+policy IDs, and readers that validate historical contexts retain supported
+older IDs. This changes lexical candidate ranking only; it does not
+establish that a retrieved record is true or relevant. No model inference was
+part of this CPU-only source change.
 
 ### Temporal provenance in historical recall (2026-12-03)
 
