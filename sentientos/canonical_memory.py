@@ -28,7 +28,7 @@ MAX_SEMANTIC_MEMORY_CANDIDATES = (MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES
 MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS = 1000
 CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-    "invariant_s_and_is_nouns:v11")
+    "invariant_s_and_is_nouns:v12")
 SEMANTIC_MEMORY_MIN_COSINE_SIMILARITY = 0.25
 SEMANTIC_MEMORY_MIN_LEXICAL_COVERAGE = 0.5
 _MEMORY_ID_PATTERN = re.compile(r"^memory-[0-9a-f]{24}$")

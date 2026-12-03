@@ -42,6 +42,9 @@ LEGACY_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
 QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns:v10")
+PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
     "then_claim_id_invariant_s_and_is_nouns:v9")
 MAX_PROJECTION_CLAIMS = 32
 FALSE_AUTHORITY = {
@@ -1735,5 +1738,6 @@ class LongitudinalSelfModelOwner:
 
 __all__ = ["CONFIG_SCHEMA", "FALSE_AUTHORITY", "CognitiveSelfModelProjection",
            "LongitudinalSelfModelError", "LongitudinalSelfModelOwner", "LongitudinalSelfModelRuntimeConfig",
-           "QUESTION_RELEVANT_PROJECTION_POLICY", "SelfModelClaim",
+           "QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY", "SelfModelClaim",
            "SelfModelReconciliation", "load_runtime_config"]

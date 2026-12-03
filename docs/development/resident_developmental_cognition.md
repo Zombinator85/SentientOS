@@ -9209,6 +9209,17 @@ history-present/withheld/restored comparison. No new inference was run.
 The full epistemic prompt and consumed-content digests remain condition-specific
 because they include the history-conditioned prompt; parity is checked on the
 underlying projection and packet bindings instead.
+
+### Historical query time-cue alignment (2026-12-03)
+
+Corrected canonical-memory recall and self-model ranking now recognize explicit
+past-time phrases such as “last week” and “yesterday” when selecting a historical
+version. Their retrieval policies advance to canonical-memory v12 and
+question-relevant projection v10 so the new selection semantics are identifiable.
+Evidence-revision replay continues to accept already-recorded v9 projection
+policy artifacts; new projections use v10. This is deterministic retrieval
+behavior only. Static compilation and whitespace validation passed; the test
+suite and model inference were not run.
 All 92 observation fields are now explicitly classified as cross-condition
 invariants or condition-specific/derived fields. A future field addition must
 be classified before the comparison can accept it. The archived two-run

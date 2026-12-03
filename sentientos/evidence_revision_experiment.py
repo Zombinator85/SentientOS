@@ -18,8 +18,8 @@ from .self_model_lineage import (
 from .longitudinal_self_model import (
     CognitiveSelfModelProjection, FALSE_AUTHORITY, MAX_PROJECTION_CLAIMS,
     LEGACY_PROJECTION_SCHEMA, OLDER_PROJECTION_SCHEMA,
-    PREVIOUS_PROJECTION_SCHEMA, PROJECTION_POLICY, PROJECTION_SCHEMA,
-    QUESTION_RELEVANT_PROJECTION_POLICY,
+    PREVIOUS_PROJECTION_SCHEMA, PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PROJECTION_POLICY, PROJECTION_SCHEMA, QUESTION_RELEVANT_PROJECTION_POLICY,
 )
 from .self_model_intervention_experiment import SCORER_V3, build_answer_key, score_assessment
 
@@ -87,7 +87,10 @@ def _projection_key(projection: CognitiveSelfModelProjection) -> dict[str, Any]:
         raw["projection_policy"] == PROJECTION_POLICY
         and relevance_query_digest is None
     ) or (
-        raw["projection_policy"] == QUESTION_RELEVANT_PROJECTION_POLICY
+        raw["projection_policy"] in {
+            QUESTION_RELEVANT_PROJECTION_POLICY,
+            PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY,
+        }
         and _sha(relevance_query_digest)
     )
     if (raw["schema"] not in {PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA,
