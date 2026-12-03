@@ -8970,13 +8970,17 @@ and verify their support without restating the rejected relation. Treat that as
 a new hypothesis; the relation remains in the shared history, but the added
 instruction should not echo it. An opt-in `vector_check_positive_evidence`
 target now freezes that wording while the existing `vector_check` target and
-live default remain unchanged. The preview and scorer bind the instruction
-variant into their existing prompt and analysis digests. No new task plan,
-preview, or inference has been created yet. A future cohort should use fresh
-task commitments and probes, preserve the same history in both arms, and report
-correct, repeated-rejected, other-error, and abstention outcomes, including
-whether the control arm presented any repetition opportunity. These small
-cohorts do not justify changing the live prompt or claiming a general effect.
+live default remain unchanged. Three fresh pairs, each with 12 probes, passed
+CPU preflight and exact prompt reconstruction. They share one history set and a
+new task-commitment key; all 36 probes are unique and clear the history-overlap
+gate. One additional candidate was excluded before inference for history overlap.
+The [answer-free preflight cohort report](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_positive_evidence_preflight_cohort_20261202.json)
+binds the private prompt previews and analysis plans by digest. No model was
+invoked, so this is protocol readiness evidence only. A future scored cohort
+should report correct, repeated-rejected, other-error, and abstention outcomes,
+including whether the control arm presented any repetition opportunity. These
+small cohorts do not justify changing the live prompt or claiming a general
+effect.
 
 ### Correct-subset rule independent-key replication
 

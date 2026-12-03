@@ -8732,6 +8732,7 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
         unsettled_task_family_confidence_groups: set[tuple[str, str, str]] | frozenset[tuple[str, str, str]] = frozenset(),
         include_affine_rule_correct_subset_hypothesis: bool = False,
         include_correct_subset_application_instruction: bool = False,
+        rejected_affine_guess_check_instruction: str = REJECTED_AFFINE_GUESS_CHECK,
         evaluation_time: str | None = None,
         max_input_chars: int | None = None,
         ) -> tuple[dict[str, Any], dict[str, Any], str, tuple[str, ...], tuple[str, ...]]:
@@ -8744,6 +8745,11 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
     if type(include_correct_subset_application_instruction) is not bool:
         raise ResidentDevelopmentalCognitionError(
             "correct_subset_application_instruction_mode_invalid")
+    if rejected_affine_guess_check_instruction not in {
+            REJECTED_AFFINE_GUESS_CHECK,
+            REJECTED_AFFINE_POSITIVE_EVIDENCE_CHECK}:
+        raise ResidentDevelopmentalCognitionError(
+            "developmental_history_rejected_guess_check_instruction_invalid")
     atomic_groups = tuple(tuple(group) for group in atomic_history_record_groups)
     if (any(any(not isinstance(item, str) or not item for item in group)
             or len(group) != 2 or len(set(group)) != 2
@@ -9305,17 +9311,13 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                     if not isinstance(instruction, str):
                         raise ResidentDevelopmentalCognitionError(
                             "developmental_history_instruction_invalid")
-                    vector_check_instruction = (
-                        REJECTED_AFFINE_POSITIVE_EVIDENCE_CHECK
-                        if historical_examples_prompt_ablation_target
-                            == "vector_check_positive_evidence"
-                        else REJECTED_AFFINE_GUESS_CHECK)
                     candidate_context["instruction"] = instruction + (
                         " A prior_incorrect_examples.rejected_affine_guess is a "
                         "source-bound affine pattern fitted only to exact-scored "
                         "incorrect model outputs. The evaluator rejected those "
                         "outputs; this pattern is a failed guess, not a mapping or "
-                        "positive evidence." + vector_check_instruction)
+                        "positive evidence." +
+                        rejected_affine_guess_check_instruction)
                 has_correct_subset_affine_candidate = (
                     isinstance(active_task_family_id, str)
                     and any(isinstance(experience, Mapping)
@@ -18843,6 +18845,11 @@ class ResidentDevelopmentalCognitionOwner:
                     self.config.ordinary_chat_correct_subset_affine_hypothesis_enabled),
                 include_correct_subset_application_instruction=(
                     self.include_correct_subset_application_instruction),
+                rejected_affine_guess_check_instruction=(
+                    REJECTED_AFFINE_POSITIVE_EVIDENCE_CHECK
+                    if historical_examples_prompt_ablation_target
+                        == "vector_check_positive_evidence"
+                    else REJECTED_AFFINE_GUESS_CHECK),
                 omit_accumulated_candidate_strategy=(
                     omit_accumulated_candidate_strategy),
                 # Interactive chat and objective-transfer cognition both run
