@@ -56,7 +56,7 @@ resource-governance frontier, see the [current system orientation](docs/architec
 It is a compact cold-start companion to this README; it identifies its source
 point and distinguishes fixture evidence from production or hardware outcomes.
 
-## Current cognition evidence (2026-11-19)
+## Cognition evidence and development history
 
 ### Retrieval provenance update (2026-12-02)
 
