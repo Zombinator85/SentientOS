@@ -8959,6 +8959,12 @@ digest. Per-pair scores for seeds 768250560, 768250562, 768250563, 768250564,
 verification, and analysis plan. Hermes ran with 32 GPU layers and was
 released after each completed or incomplete inference run.
 
+The [answer-free public aggregate](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_v1_answer_free_cohort_aggregate_20261202.json)
+keeps the two cohorts separate and preserves attrition. It records SHA-256
+digests for the private source summaries; prompts, individual receipts, and
+answer-level records remain private. The aggregate was generated and reconciled
+on CPU with `work/publish_affine_vector_check_aggregate.py`.
+
 ### Correct-subset rule independent-key replication
 
 To follow up the earlier ten-pair pilot, I ran two fresh blocks with a new
