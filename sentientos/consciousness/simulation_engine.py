@@ -20,7 +20,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Mapping, Sequence, cast
 
-from sentientos.consciousness.cognitive_posture import derive_cognitive_posture, derive_load_narrative
+from sentientos.consciousness.cognitive_posture import (
+    MAX_POSTURE_HISTORY_WINDOW,
+    derive_cognitive_posture,
+    derive_load_narrative,
+    update_posture_history,
+)
 from sentientos.daemons.pulse_bus import apply_pulse_defaults
 from sentientos.glow.self_state import load as load_self_state, update as update_self_state
 from sentientos.integrity import covenant_autoalign
@@ -255,19 +260,22 @@ class SimulationEngine:
         focus_meta = self._mapping_or_empty(pulse_state.get("focus"))
         context: Dict[str, object] = dict(self._mapping_or_empty(pulse_state.get("context")))
         posture_value = cognitive_posture
+        bounded_posture_history = (update_posture_history(
+            posture_history, None, window=MAX_POSTURE_HISTORY_WINDOW)
+            if posture_history is not None else None)
         if pressure_snapshot:
             posture_value = derive_cognitive_posture(pressure_snapshot).value
             context = {**context, "pressure_snapshot": dict(pressure_snapshot)}
         if posture_value:
             context = {**context, "cognitive_posture": posture_value}
-        if posture_history is not None:
-            context = {**context, "posture_history": list(posture_history)}
+        if bounded_posture_history is not None:
+            context = {**context, "posture_history": bounded_posture_history}
         if posture_transition is not None:
             context = {**context, "posture_transition": posture_transition}
         if posture_duration is not None:
             context = {**context, "posture_duration": posture_duration}
         load_narrative_value = cognitive_load_narrative
-        if load_narrative_value is None and posture_history is not None:
+        if load_narrative_value is None and bounded_posture_history is not None:
             transition_data = None
             if posture_value is not None or posture_duration is not None or posture_transition is not None:
                 transition_data = {
@@ -275,7 +283,8 @@ class SimulationEngine:
                     "posture_duration": posture_duration,
                     "posture_transition": posture_transition,
                 }
-            load_narrative_value = derive_load_narrative(posture_history, transition_data).value
+            load_narrative_value = derive_load_narrative(
+                bounded_posture_history, transition_data).value
         if load_narrative_value:
             context = {**context, "cognitive_load_narrative": load_narrative_value}
         focus_target = self._resolve_focus_target(focus_meta) or "introspection"
