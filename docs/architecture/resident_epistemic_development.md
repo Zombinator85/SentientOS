@@ -29,7 +29,11 @@ snapshot and source-fact digests in the source proof. Missing or conflicted
 chain members fall through to the existing context-only World-State binding.
 Even a verified chain remains `contextualizes` with unknown dependency and
 freshness; it does not claim that the observation is true, independent, current,
-or caused by the predicted action.
+or caused by the predicted action. When the proposition already has a prior
+position, a bounded source-reported classification and count summary can
+accompany that position in the v10 context packet. The summary says its result
+was not independently recomputed; it does not change the position or create one
+when no prior position exists.
 
 The adapter `sentientos.world_state_epistemic_evidence_adapter:v1` binds snapshot
 ID/digest, fact ID, source ID/kind, observation time, rule ID, and proposition

@@ -48,18 +48,22 @@ COGNITIVE_PROJECTION_SCHEMA_V6 = "sentientos.epistemic_cognitive_projection:v6"
 COGNITIVE_PROJECTION_SCHEMA_V7 = "sentientos.epistemic_cognitive_projection:v7"
 COGNITIVE_PROJECTION_SCHEMA_V8 = "sentientos.epistemic_cognitive_projection:v8"
 COGNITIVE_PROJECTION_SCHEMA_V9 = "sentientos.epistemic_cognitive_projection:v9"
+COGNITIVE_PROJECTION_SCHEMA_V10 = "sentientos.epistemic_cognitive_projection:v10"
 COGNITIVE_PACKET_SCHEMA = "sentientos.epistemic_cognitive_packet:v1"
 COGNITIVE_PACKET_SCHEMA_V2 = "sentientos.epistemic_cognitive_packet:v2"
 COGNITIVE_PACKET_SCHEMA_V3 = "sentientos.epistemic_cognitive_packet:v3"
 COGNITIVE_PACKET_SCHEMA_V4 = "sentientos.epistemic_cognitive_packet:v4"
 COGNITIVE_PACKET_SCHEMA_V5 = "sentientos.epistemic_cognitive_packet:v5"
 COGNITIVE_PACKET_SCHEMA_V6 = "sentientos.epistemic_cognitive_packet:v6"
+COGNITIVE_PACKET_SCHEMA_V7 = "sentientos.epistemic_cognitive_packet:v7"
 MAX_COGNITIVE_PROJECTION_STATES = 128
 MAX_COGNITIVE_PROJECTION_OMISSIONS = 16_384
 MAX_COGNITIVE_PROJECTION_PRIORITIES = 512
 MAX_COGNITIVE_PROJECTION_CALIBRATIONS_PER_STATE = 16
 MAX_COGNITIVE_PROJECTION_UNVERIFIED_CONTEXT_BINDINGS_PER_STATE = 4
 EPISTEMIC_CONTEXT_MIN_COSINE_SIMILARITY = 0.25
+EMBODIED_LINEAGE_SOURCE_SCHEMA = "sentientos.embodied_prediction_lineage:v1"
+EMBODIED_LINEAGE_CONTEXT_POSTURE = "embodied_comparison_report_context_only"
 LEGACY_SEMANTIC_CONTEXT_SELECTION_POLICY = (
     "pinned_cpu_semantic_sample_then_token_overlap_recency_binding_id")
 SEMANTIC_CONTEXT_SELECTION_POLICY_V2 = (
@@ -465,12 +469,14 @@ def make_evidence_binding(**kwargs: Any) -> EvidenceBinding:
             and not raw.upstream_binding_ids):
         raise EpistemicStateError("evidence_dependency_missing_upstream")
     _authority(raw.authority)
-    context_only = (raw.source_class == "operator_input"
+    operator_context_only = (raw.source_class == "operator_input"
         and raw.source_schema == "sentientos.local_operator_feedback:v5"
         and raw.evidence_relation == "contextualizes"
         and raw.dependency_kind == "unknown_dependency"
         and raw.reliability_posture == "operator_assertion_unverified_context_only"
         and _has_false_authority(raw.authority))
+    embodied_lineage_context_only = _is_embodied_lineage_context(raw)
+    context_only = operator_context_only or embodied_lineage_context_only
     if raw.schema_version == BINDING_SCHEMA:
         if raw.unverified_context_text is not None:
             raise EpistemicStateError("evidence_binding_context_text_schema_mismatch")
@@ -484,6 +490,22 @@ def make_evidence_binding(**kwargs: Any) -> EvidenceBinding:
         raise EpistemicStateError("evidence_binding_schema_unsupported")
     bid, dg = _identity("evidence", raw.payload())
     return replace(raw, binding_id=bid, binding_digest=dg)
+
+
+def _is_embodied_lineage_context(binding: EvidenceBinding) -> bool:
+    return (binding.schema_version == BINDING_SCHEMA_V2
+        and binding.source_schema == EMBODIED_LINEAGE_SOURCE_SCHEMA
+        and re.fullmatch(r"embodied-prediction-lineage:[0-9a-f]{24}",
+            binding.source_artifact_id) is not None
+        and binding.evidence_relation == "contextualizes"
+        and binding.dependency_kind == "unknown_dependency"
+        and binding.dependency_group is None and not binding.upstream_binding_ids
+        and binding.freshness == "unknown"
+        and binding.reliability_posture == EMBODIED_LINEAGE_CONTEXT_POSTURE
+        and _has_false_authority(binding.authority)
+        and isinstance(binding.unverified_context_text, str)
+        and binding.unverified_context_text.strip() == binding.unverified_context_text
+        and bool(binding.unverified_context_text))
 
 
 def _binding_supports_position(binding: EvidenceBinding | Mapping[str, Any]) -> bool:
@@ -680,6 +702,26 @@ def make_cognitive_projection(states: Sequence[EpistemicState], *, source_tick: 
         schema = COGNITIVE_PROJECTION_SCHEMA_V4
     else:
         schema = COGNITIVE_PROJECTION_SCHEMA_V3
+    has_embodied_context = any(
+        isinstance(history, Mapping)
+        and any(isinstance(item, Mapping)
+            and item.get("source_schema") == EMBODIED_LINEAGE_SOURCE_SCHEMA
+            and item.get("reliability_posture") == EMBODIED_LINEAGE_CONTEXT_POSTURE
+            for item in (history.get("bindings")
+                if isinstance(history.get("bindings"), (list, tuple)) else ()))
+        for history in context_rows)
+    if has_embodied_context:
+        schema = COGNITIVE_PROJECTION_SCHEMA_V10
+        if calibration_histories is None:
+            calibration_rows = tuple({"events": (), "evidence_bindings": (),
+                "omitted_count": 0, "omitted_identity_digest": digest([])}
+                for _ in ordered)
+        if unverified_context_evidence is None:
+            context_rows = tuple({"bindings": (), "omitted_count": 0,
+                "omitted_identity_digest": digest([])} for _ in ordered)
+        if update_candidate_histories is None:
+            candidate_history_rows = tuple({"candidates": (), "omitted_count": 0,
+                "omitted_identity_digest": digest([])} for _ in ordered)
     semantic_payload = {**payload, "schema_version": schema,
         "current_tick": current_tick, "propositions": semantic_rows,
         "active_evidence_bindings": active_rows,
@@ -688,15 +730,18 @@ def make_cognitive_projection(states: Sequence[EpistemicState], *, source_tick: 
         semantic_payload["omission_manifest"] = dict(omission_manifest)
     if schema in {COGNITIVE_PROJECTION_SCHEMA_V5,
             COGNITIVE_PROJECTION_SCHEMA_V6, COGNITIVE_PROJECTION_SCHEMA_V7,
-            COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}:
+            COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9,
+            COGNITIVE_PROJECTION_SCHEMA_V10}:
         semantic_payload["calibration_histories"] = calibration_rows
     if schema in {COGNITIVE_PROJECTION_SCHEMA_V6,
-            COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}:
+            COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8,
+            COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}:
         semantic_payload["unverified_context_evidence"] = context_rows
     if schema in {COGNITIVE_PROJECTION_SCHEMA_V8,
-            COGNITIVE_PROJECTION_SCHEMA_V9}:
+            COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}:
         semantic_payload["proposition_relations"] = relation_rows
-    if schema == COGNITIVE_PROJECTION_SCHEMA_V9:
+    if schema in {COGNITIVE_PROJECTION_SCHEMA_V9,
+            COGNITIVE_PROJECTION_SCHEMA_V10}:
         semantic_payload["proposition_relations"] = relation_rows
         semantic_payload["update_candidate_histories"] = candidate_history_rows
     if len(canonical_bytes(semantic_payload)) > MAX_EPISTEMIC_COGNITIVE_PROJECTION_BYTES:
@@ -873,7 +918,8 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
     if schema not in {COGNITIVE_PROJECTION_SCHEMA_V2,
             COGNITIVE_PROJECTION_SCHEMA_V3, COGNITIVE_PROJECTION_SCHEMA_V4,
             COGNITIVE_PROJECTION_SCHEMA_V5, COGNITIVE_PROJECTION_SCHEMA_V6,
-            COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}:
+            COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8,
+            COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}:
         raise EpistemicStateError("epistemic_projection_schema_unsupported")
     omission_manifest = raw.get("omission_manifest")
     if schema == COGNITIVE_PROJECTION_SCHEMA_V2 and omission_manifest is not None:
@@ -895,7 +941,8 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
     assert isinstance(active_raw, (list, tuple))
     assert isinstance(removed_raw, (list, tuple))
     assert isinstance(events_raw, (list, tuple))
-    if schema == COGNITIVE_PROJECTION_SCHEMA_V9:
+    if schema in {COGNITIVE_PROJECTION_SCHEMA_V9,
+            COGNITIVE_PROJECTION_SCHEMA_V10}:
         if (not isinstance(update_candidate_histories_raw, (list, tuple))
                 or len(update_candidate_histories_raw) != len(states_raw)):
             raise EpistemicStateError(
@@ -914,14 +961,16 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
         raise EpistemicStateError("epistemic_semantic_projection_shape_invalid")
     if schema in {COGNITIVE_PROJECTION_SCHEMA_V5,
             COGNITIVE_PROJECTION_SCHEMA_V6,
-            COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}:
+            COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8,
+            COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}:
         if (not isinstance(calibration_histories_raw, (list, tuple))
                 or len(calibration_histories_raw) != len(states_raw)):
             raise EpistemicStateError("epistemic_semantic_calibration_projection_invalid")
     elif calibration_histories_raw not in ((), [], None):
         raise EpistemicStateError("epistemic_semantic_calibration_projection_invalid")
     if schema in {COGNITIVE_PROJECTION_SCHEMA_V6,
-            COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}:
+            COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8,
+            COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}:
         if (not isinstance(unverified_context_raw, (list, tuple))
                 or len(unverified_context_raw) != len(states_raw)):
             raise EpistemicStateError(
@@ -945,13 +994,15 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
             or (schema in {COGNITIVE_PROJECTION_SCHEMA_V5,
                     COGNITIVE_PROJECTION_SCHEMA_V6,
                     COGNITIVE_PROJECTION_SCHEMA_V7,
-                    COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}
+                    COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9,
+                    COGNITIVE_PROJECTION_SCHEMA_V10}
                 and omission_manifest is not None)):
         legacy_manifest = (schema == COGNITIVE_PROJECTION_SCHEMA_V3
             or (schema in {COGNITIVE_PROJECTION_SCHEMA_V5,
                     COGNITIVE_PROJECTION_SCHEMA_V6,
                     COGNITIVE_PROJECTION_SCHEMA_V7,
-                    COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}
+                    COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9,
+                    COGNITIVE_PROJECTION_SCHEMA_V10}
                 and isinstance(omission_manifest, Mapping)
                 and omission_manifest.get("schema_version") ==
                     "sentientos.epistemic_projection_omission_manifest:v1"))
@@ -1150,7 +1201,8 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
             raise EpistemicStateError("epistemic_semantic_evidence_posture_mismatch")
         PersistentEpistemicStateOwner.validate_update_timestamp(
             tick=event.tick, recorded_at=state.updated_at)
-        if schema == COGNITIVE_PROJECTION_SCHEMA_V9:
+        if schema in {COGNITIVE_PROJECTION_SCHEMA_V9,
+                COGNITIVE_PROJECTION_SCHEMA_V10}:
             history = update_candidate_histories_raw[i]
             if (not isinstance(history, Mapping)
                     or set(history) != {"candidates", "omitted_count",
@@ -1220,7 +1272,8 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                     "epistemic_semantic_update_candidate_order_invalid")
         if schema in {COGNITIVE_PROJECTION_SCHEMA_V5,
                 COGNITIVE_PROJECTION_SCHEMA_V6,
-                COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}:
+                COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8,
+                COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}:
             calibration_history = calibration_histories_raw[i]
             if (not isinstance(calibration_history, Mapping)
                     or set(calibration_history) != {
@@ -1313,7 +1366,8 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                 raise EpistemicStateError(
                     "epistemic_semantic_calibration_order_invalid")
         if schema in {COGNITIVE_PROJECTION_SCHEMA_V6,
-                COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}:
+                COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8,
+                COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}:
             context_history = unverified_context_raw[i]
             if (not isinstance(context_history, Mapping)
                     or set(context_history) not in ({"bindings", "omitted_count",
@@ -1414,13 +1468,21 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                 if (context_binding != expected_context_binding
                         or context_binding.proposition_id != state.proposition_id
                         or context_binding.binding_id in all_binding_rows
-                        or context_binding.source_class != "operator_input"
-                        or context_binding.source_schema
-                            != "sentientos.local_operator_feedback:v5"
+                        or not (
+                            (context_binding.source_class == "operator_input"
+                                and context_binding.source_schema
+                                    == "sentientos.local_operator_feedback:v5"
+                                and context_binding.reliability_posture
+                                    == "operator_assertion_unverified_context_only")
+                            or (schema == COGNITIVE_PROJECTION_SCHEMA_V10
+                                and _is_embodied_lineage_context(context_binding)))
                         or (schema == COGNITIVE_PROJECTION_SCHEMA_V6
                             and (context_binding.schema_version != BINDING_SCHEMA
                                 or context_binding.unverified_context_text is not None))
-                        or (schema in {COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}
+                        or (schema in {COGNITIVE_PROJECTION_SCHEMA_V7,
+                                COGNITIVE_PROJECTION_SCHEMA_V8,
+                                COGNITIVE_PROJECTION_SCHEMA_V9,
+                                COGNITIVE_PROJECTION_SCHEMA_V10}
                             and context_binding.schema_version not in {
                                 BINDING_SCHEMA, BINDING_SCHEMA_V2})
                         or (context_binding.schema_version == BINDING_SCHEMA_V2
@@ -1428,8 +1490,6 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                                 or not context_binding.unverified_context_text.strip()))
                         or context_binding.evidence_relation != "contextualizes"
                         or context_binding.dependency_kind != "unknown_dependency"
-                        or context_binding.reliability_posture
-                            != "operator_assertion_unverified_context_only"
                         or context_binding.withdrawn
                         or context_binding.superseded_by is not None
                         or not _has_false_authority(context_binding.authority)):
@@ -1444,7 +1504,7 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                 raise EpistemicStateError(
                     "epistemic_semantic_unverified_context_order_invalid")
     if schema in {COGNITIVE_PROJECTION_SCHEMA_V8,
-            COGNITIVE_PROJECTION_SCHEMA_V9}:
+            COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}:
         if (not isinstance(relation_rows_raw, (list, tuple))
                 or len(relation_rows_raw) > MAX_EPISTEMIC_RECORDS_PER_COLLECTION):
             raise EpistemicStateError("epistemic_semantic_relation_projection_invalid")
@@ -1522,7 +1582,7 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
             or (schema in {COGNITIVE_PROJECTION_SCHEMA_V5,
                     COGNITIVE_PROJECTION_SCHEMA_V6,
                     COGNITIVE_PROJECTION_SCHEMA_V7,
-                    COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}
+                    COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}
                 and omission_manifest is not None)):
         if not isinstance(omission_manifest, Mapping):
             raise EpistemicStateError("epistemic_projection_omission_manifest_invalid")
@@ -1545,21 +1605,22 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
         "authority": False, "policy": False, "goal": False})
     if schema in {COGNITIVE_PROJECTION_SCHEMA_V5,
             COGNITIVE_PROJECTION_SCHEMA_V6,
-            COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}:
+            COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}:
         payload["calibration_histories"] = calibration_histories_raw
     if schema in {COGNITIVE_PROJECTION_SCHEMA_V6,
-            COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}:
+            COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}:
         payload["unverified_context_evidence"] = unverified_context_raw
     if schema in {COGNITIVE_PROJECTION_SCHEMA_V8,
-            COGNITIVE_PROJECTION_SCHEMA_V9}:
+            COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}:
         payload["proposition_relations"] = relation_rows_raw
-    if schema == COGNITIVE_PROJECTION_SCHEMA_V9:
+    if schema in {COGNITIVE_PROJECTION_SCHEMA_V9,
+            COGNITIVE_PROJECTION_SCHEMA_V10}:
         payload["update_candidate_histories"] = update_candidate_histories_raw
     if (schema in {COGNITIVE_PROJECTION_SCHEMA_V3, COGNITIVE_PROJECTION_SCHEMA_V4}
             or (schema in {COGNITIVE_PROJECTION_SCHEMA_V5,
                     COGNITIVE_PROJECTION_SCHEMA_V6,
                     COGNITIVE_PROJECTION_SCHEMA_V7,
-                    COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}
+                    COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}
                 and omission_manifest is not None)):
         if not isinstance(omission_manifest, Mapping):
             raise EpistemicStateError("epistemic_projection_omission_manifest_invalid")
@@ -1578,19 +1639,20 @@ def semantic_packets_for_projection(projection: EpistemicCognitiveProjection) ->
         if projection.schema_version in {COGNITIVE_PROJECTION_SCHEMA_V5,
                 COGNITIVE_PROJECTION_SCHEMA_V6,
                 COGNITIVE_PROJECTION_SCHEMA_V7,
-                COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9} else tuple(
+                COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10} else tuple(
             {"events": (), "evidence_bindings": (), "omitted_count": 0,
                 "omitted_identity_digest": digest([])}
             for _ in projection.states))
     context_histories = (projection.unverified_context_evidence
         if projection.schema_version in {COGNITIVE_PROJECTION_SCHEMA_V6,
                 COGNITIVE_PROJECTION_SCHEMA_V7,
-                COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9} else tuple(
+                COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10} else tuple(
             {"bindings": (), "omitted_count": 0,
                 "omitted_identity_digest": digest([])}
             for _ in projection.states))
     candidate_histories = (projection.update_candidate_histories
-        if projection.schema_version == COGNITIVE_PROJECTION_SCHEMA_V9 else tuple(
+        if projection.schema_version in {COGNITIVE_PROJECTION_SCHEMA_V9,
+                COGNITIVE_PROJECTION_SCHEMA_V10} else tuple(
             {"candidates": (), "omitted_count": 0,
                 "omitted_identity_digest": digest([])}
             for _ in projection.states))
@@ -1610,6 +1672,8 @@ def semantic_packets_for_projection(projection: EpistemicCognitiveProjection) ->
             if projection.schema_version == COGNITIVE_PROJECTION_SCHEMA_V5 else
             COGNITIVE_PACKET_SCHEMA_V5
             if projection.schema_version == COGNITIVE_PROJECTION_SCHEMA_V8 else
+            COGNITIVE_PACKET_SCHEMA_V7
+            if projection.schema_version == COGNITIVE_PROJECTION_SCHEMA_V10 else
             COGNITIVE_PACKET_SCHEMA_V6
             if projection.schema_version == COGNITIVE_PROJECTION_SCHEMA_V9 else
             COGNITIVE_PACKET_SCHEMA)
@@ -1633,13 +1697,14 @@ def semantic_packets_for_projection(projection: EpistemicCognitiveProjection) ->
             "interpretation_posture": "canonical_prior_position_not_current_truth",
             "authority": False, "policy": False, "goal": False}
         if projection.schema_version in {COGNITIVE_PROJECTION_SCHEMA_V8,
-                COGNITIVE_PROJECTION_SCHEMA_V9}:
+                COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}:
             packet["proposition_relations"] = [dict(item) for item in
                 projection.proposition_relations if proposition["proposition_id"] in {
                     item["source_proposition_id"], item["target_proposition_id"]}]
             packet["relation_interpretation"] = (
                 "recorded_prior_link_not_truth_or_authority")
-        if projection.schema_version == COGNITIVE_PROJECTION_SCHEMA_V9:
+        if projection.schema_version in {COGNITIVE_PROJECTION_SCHEMA_V9,
+                COGNITIVE_PROJECTION_SCHEMA_V10}:
             packet.update({
                 "update_candidate_history": [dict(item)
                     for item in candidate_history["candidates"]],
@@ -1651,7 +1716,7 @@ def semantic_packets_for_projection(projection: EpistemicCognitiveProjection) ->
             })
         if projection.schema_version in {COGNITIVE_PROJECTION_SCHEMA_V5,
                 COGNITIVE_PROJECTION_SCHEMA_V6,
-                COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9}:
+                COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8, COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}:
             calibration_evidence = {
                 item["binding_id"]: _normalize_binding_record(item)
                 for item in (*bindings, *removed,
@@ -1673,7 +1738,7 @@ def semantic_packets_for_projection(projection: EpistemicCognitiveProjection) ->
                     "historical_outcome_comparisons_not_current_truth")})
         if (projection.schema_version in {COGNITIVE_PROJECTION_SCHEMA_V6,
                 COGNITIVE_PROJECTION_SCHEMA_V7, COGNITIVE_PROJECTION_SCHEMA_V8,
-                COGNITIVE_PROJECTION_SCHEMA_V9}
+                COGNITIVE_PROJECTION_SCHEMA_V9, COGNITIVE_PROJECTION_SCHEMA_V10}
                 and (context_history["bindings"]
                     or context_history["omitted_count"])):
             packet.update({
@@ -1684,7 +1749,9 @@ def semantic_packets_for_projection(projection: EpistemicCognitiveProjection) ->
                 "omitted_unverified_context_identity_digest": (
                     context_history["omitted_identity_digest"]),
                 "unverified_context_interpretation": (
-                    "operator_context_only_not_state_evidence_or_truth"),
+                    "context_only_not_state_evidence_or_truth"
+                    if projection.schema_version == COGNITIVE_PROJECTION_SCHEMA_V10
+                    else "operator_context_only_not_state_evidence_or_truth"),
             })
             if "selection_provenance" in context_history:
                 packet["unverified_context_selection_provenance"] = {
@@ -2844,12 +2911,14 @@ class PersistentEpistemicStateOwner:
             pending_context = [binding for binding in bindings
                 if binding.proposition_id == state.proposition_id
                 and binding.binding_id not in integrated_ids
-                and binding.source_class == "operator_input"
-                and binding.source_schema == "sentientos.local_operator_feedback:v5"
-                and binding.evidence_relation == "contextualizes"
-                and binding.dependency_kind == "unknown_dependency"
-                and binding.reliability_posture
-                    == "operator_assertion_unverified_context_only"
+                and ((binding.source_class == "operator_input"
+                        and binding.source_schema
+                            == "sentientos.local_operator_feedback:v5"
+                        and binding.evidence_relation == "contextualizes"
+                        and binding.dependency_kind == "unknown_dependency"
+                        and binding.reliability_posture
+                            == "operator_assertion_unverified_context_only")
+                    or _is_embodied_lineage_context(binding))
                 and not binding.withdrawn and binding.superseded_by is None]
             pending_context.sort(key=lambda item: (
                 _aware_instant(item.observation_time).astimezone(timezone.utc),
@@ -3265,7 +3334,8 @@ class PersistentEpistemicStateOwner:
 
 
 def embodied_prediction_binding(*, proposition_id: str, expectation: Any,
-        comparison: Any, attribution: Any, observation: Any) -> EvidenceBinding:
+        comparison: Any, attribution: Any, observation: Any,
+        context_summary: str | None = None) -> EvidenceBinding:
     """Bind an observation to its verified prediction lineage without promoting it.
 
     This adapter checks that the expectation, comparison, attribution, and
@@ -3354,6 +3424,12 @@ def embodied_prediction_binding(*, proposition_id: str, expectation: Any,
         "attribution_digest": attribution["attribution_digest"],
     }
     lineage_digest = digest(lineage)
+    binding_context: dict[str, Any] = {}
+    if context_summary is not None:
+        binding_context = {
+            "schema_version": BINDING_SCHEMA_V2,
+            "unverified_context_text": context_summary,
+        }
     return make_evidence_binding(
         proposition_id=proposition_id,
         source_artifact_id=f"embodied-prediction-lineage:{lineage_digest[7:31]}",
@@ -3366,7 +3442,9 @@ def embodied_prediction_binding(*, proposition_id: str, expectation: Any,
         dependency_group=None,
         upstream_binding_ids=(),
         freshness="unknown",
-        reliability_posture="observer_identity_unverified",
+        reliability_posture=(EMBODIED_LINEAGE_CONTEXT_POSTURE
+            if context_summary is not None else "observer_identity_unverified"),
+        **binding_context,
     )
 
 

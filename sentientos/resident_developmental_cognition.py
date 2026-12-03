@@ -999,11 +999,17 @@ RESOURCE_STRATEGY_OBSERVATION_INSTRUCTION = (
     "use them only as scoped historical observations."
 )
 UNVERIFIED_CONTEXT_EVIDENCE_INSTRUCTION = (
-    " Treat unverified_context_evidence_bindings and any v2 evidence binding with unverified_context_text as "
+    " Treat operator_input context bindings and any v2 operator binding with unverified_context_text as "
     "source-bound operator reports attached to the proposition but excluded from its state-update history. Do not count them as "
     "support, contradiction, independent evidence, or truth; do not cite them as evidence or revise stance from them. "
     "If the exact report text is separately supplied, preserve it as unresolved correction context and compare it "
     "with current evidence. Without that text, do not infer what the operator claimed."
+)
+EMBODIED_LINEAGE_CONTEXT_INSTRUCTION = (
+    " A validated embodied prediction lineage may include a source-reported comparison classification and counts. "
+    "The adapter verifies content lineage, not the calculation or observation truth. Treat these values only as a "
+    "recorded report: they do not establish observer independence, currentness, causation, support, contradiction, "
+    "or authority. You may describe what the record reports, but do not present it as independently verified."
 )
 HISTORY_DECISION_CONTRAST_INSTRUCTION = (
     " A history_decision_contrast is a digest-bound comparison of prior proposed "
@@ -11903,17 +11909,33 @@ def _bind_epistemic_context(*, context: Mapping[str, Any],
                 **({"target_proposition_id": probe_target_id}
                     if probe_has_multiple_propositions else {}),
                 "allowed_evidence_binding_ids": sorted(visible_binding_ids)}
-        has_unverified_context_text = any(
-            any(isinstance(row, Mapping) and row.get("unverified_context_text")
-                for collection in (packet.get("active_evidence_bindings", ()),
-                    packet.get("removed_evidence_history", ()),
-                    packet.get("unverified_context_evidence_bindings", ()))
-                if isinstance(collection, (list, tuple)) for row in collection)
-            for packet in consumed)
-        if (has_unverified_context_text
-                and isinstance(candidate.get("instruction"), str)
-                and "unverified_context_evidence_bindings" not in candidate["instruction"]):
-            candidate["instruction"] += UNVERIFIED_CONTEXT_EVIDENCE_INSTRUCTION
+        has_operator_context_text = any(
+            isinstance(row, Mapping)
+            and row.get("source_class") == "operator_input"
+            and row.get("unverified_context_text")
+            for packet in consumed
+            for collection in (packet.get("active_evidence_bindings", ()),
+                packet.get("removed_evidence_history", ()),
+                packet.get("unverified_context_evidence_bindings", ()))
+            if isinstance(collection, (list, tuple)) for row in collection)
+        has_embodied_lineage_context = any(
+            isinstance(row, Mapping)
+            and row.get("source_schema") == "sentientos.embodied_prediction_lineage:v1"
+            and row.get("reliability_posture")
+                == "embodied_comparison_report_context_only"
+            and isinstance(row.get("unverified_context_text"), str)
+            for packet in consumed
+            for collection in (packet.get("unverified_context_evidence_bindings", ()),)
+            if isinstance(collection, (list, tuple)) for row in collection)
+        if isinstance(candidate.get("instruction"), str):
+            if (has_operator_context_text
+                    and "unverified_context_evidence_bindings"
+                        not in candidate["instruction"]):
+                candidate["instruction"] += UNVERIFIED_CONTEXT_EVIDENCE_INSTRUCTION
+            if (has_embodied_lineage_context
+                    and "validated embodied prediction lineage"
+                        not in candidate["instruction"]):
+                candidate["instruction"] += EMBODIED_LINEAGE_CONTEXT_INSTRUCTION
         if any(packet.get("proposition_relations") for packet in consumed) or omitted_relations:
             relation_instruction = (
                 " Proposition relations are recorded prior links, not truth or authority; "

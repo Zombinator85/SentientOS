@@ -156,6 +156,26 @@ def _adapt_embodied_prediction_lineage(snapshot: WorldStateSnapshot,
         return None
     observation_fact = observation_facts[0]
 
+    counts = comparison_fact.payload.get("counts")
+    count_fields = {"satisfied", "contradicted", "missing", "indeterminate"}
+    if (not isinstance(counts, Mapping) or set(counts) != count_fields
+            or any(type(counts[key]) is not int or not 0 <= counts[key] <= 64
+                for key in count_fields)
+            or sum(counts.values()) > 64):
+        return None
+    classification = attribution_fact.payload.get("classification")
+    if not isinstance(classification, str) or len(classification) > 64:
+        return None
+    context_summary = (
+        "Embodied consequence attribution reports classification "
+        + classification + "; its comparison record reports counts: "
+        + ", ".join(
+            key + "=" + str(counts[key]) for key in (
+                "satisfied", "contradicted", "missing", "indeterminate"))
+        + ". The adapter did not independently recompute the classification"
+        + " or counts; this is context, not"
+        + " established truth, observer independence, or causation.")
+
     renderer_report = None
     renderer_report_id = observation_fact.payload.get("renderer_report_id")
     if renderer_report_id is not None:
@@ -220,7 +240,8 @@ def _adapt_embodied_prediction_lineage(snapshot: WorldStateSnapshot,
         binding = embodied_prediction_binding(
             proposition_id=rule.proposition_id, expectation=expectation,
             comparison=comparison_fact.payload,
-            attribution=attribution_fact.payload, observation=observation)
+            attribution=attribution_fact.payload, observation=observation,
+            context_summary=context_summary)
     except (EpistemicStateError, TypeError, ValueError):
         return None
 

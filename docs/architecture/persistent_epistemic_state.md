@@ -165,6 +165,12 @@ its relation, currentness, and observer independence unresolved; a valid chain
 is provenance, not proof that the observation is true or caused by the predicted
 action.
 
+Projection v10 can carry a bounded, source-reported classification and count
+summary from this embodied lineage as unverified context beside an existing
+prior position. The summary is explicitly marked as not independently
+recomputed. It is not support, contradiction, truth, or authority, and it does
+not create a position where no prior state exists.
+
 Evidence is not belief. Belief is not truth. Belief is not authority. Belief is not policy, goal, permission, effect admission, adoption, memory-retention authority, or World-State replacement. Model proposes; system records. Persistent epistemic state belongs to the longitudinal causal system, not the currently loaded cognitive worker.
 
 The strongest supported claim is structural and repository-bounded: persistent
