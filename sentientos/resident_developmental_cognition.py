@@ -789,10 +789,11 @@ REJECTED_AFFINE_POSITIVE_EVIDENCE_CHECK = (
     "insufficient."
 )
 CORRECT_SUBSET_RULE_APPLICATION_INSTRUCTION = (
-    " When a provisional kind task_correct_subset affine relation is present, "
-    "apply it to each new probe input and check the arithmetic independently "
-    "before returning one answer per probe under the required response contract. "
-    "If you cannot apply it confidently, abstain."
+    " Apply the provisional affine relation independently to each probe and "
+    "check the arithmetic before answering. Do not copy a probe input into the "
+    "answer unless the relation derived from evaluator-correct examples produces "
+    "that value. If you cannot derive and verify an answer from those examples "
+    "and the relation, abstain."
 )
 # This historical family ID was reused across independently randomized affine
 # mappings. Preserve its records for audit, but never project them as one
