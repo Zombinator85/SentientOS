@@ -117,6 +117,9 @@ read-only to downstream modules unless explicitly opened for bounded updates.
   not evaluate outcomes or run independent agents; confidence remains unknown
   until a calibrated evidence source exists. Its in-memory history is
   bounded to the most recent 32 rehearsals and is not a durable learning record.
+  Focus, hypothesis, mood, and identity fields are length-bounded, and the
+  simulation reads at most 1 MiB of Pulse state and carries only allowlisted
+  posture metadata forward; the private log never stores the full Pulse context.
 
 ## Cycle Outline
 
