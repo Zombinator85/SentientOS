@@ -140,7 +140,8 @@ class SimulationEngine:
     def _load_pulse_metadata(self) -> Dict[str, object]:
         default_state: Mapping[str, object] = {"focus": {}, "context": {}}
         try:
-            raw_state = self._pulse_state_path.read_bytes()
+            with self._pulse_state_path.open("rb") as stream:
+                raw_state = stream.read(MAX_PULSE_STATE_BYTES + 1)
             if len(raw_state) > MAX_PULSE_STATE_BYTES:
                 raise ValueError("Pulse system metadata exceeds size limit")
             state_raw = json.loads(raw_state)
