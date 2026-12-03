@@ -273,7 +273,15 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verify-existing", action="store_true")
     args = parser.parse_args()
-    _require_output_outside(args.output, [args.source_cycle, args.journal_root])
+    evidence_roots = [args.source_cycle, args.journal_root,
+        args.shared_task_commitment_key_file.parent,
+        *(path.parent for path in args.preview),
+        *(path.parent for path in args.analysis_plan),
+        *(path.parent for path in args.excluded_before_inference),
+        *(path.parent for path in args.exclusion_log),
+        *(path.parent for row in args.cohort_probe_reuse_candidate
+            for path in row)]
+    _require_output_outside(args.output, evidence_roots)
     report = verify_cohort(previews=args.preview, plans=args.analysis_plan,
         source=args.source_cycle, journal=args.journal_root,
         task_commitment_key=args.shared_task_commitment_key_file,
