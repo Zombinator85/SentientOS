@@ -22,6 +22,7 @@ from sentientos.consciousness.cognitive_posture import (
     LoadNarrative,
     derive_cognitive_posture,
     derive_load_narrative,
+    normalize_cognitive_posture,
 )
 from sentientos.glow.self_state import (
     DEFAULT_SELF_STATE,
@@ -169,12 +170,8 @@ def generate_reflection(
         if isinstance(attention_context, Mapping) else None
     ) or focus
 
-    posture_value = None
-    if isinstance(cognitive_posture, CognitivePosture):
-        posture_value = cognitive_posture.value
-    elif isinstance(cognitive_posture, str) and cognitive_posture.strip():
-        posture_value = cognitive_posture.strip().lower()
-    elif pressure_snapshot:
+    posture_value = normalize_cognitive_posture(cognitive_posture)
+    if posture_value is None and pressure_snapshot:
         posture_value = derive_cognitive_posture(pressure_snapshot).value
 
     posture_note = None

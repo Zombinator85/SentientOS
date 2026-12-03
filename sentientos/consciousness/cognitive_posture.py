@@ -23,6 +23,7 @@ class LoadNarrative(str, Enum):
     RECOVERING = "RECOVERING"
 
 
+_COGNITIVE_POSTURE_VALUES = frozenset(posture.value for posture in CognitivePosture)
 DEFAULT_POSTURE_HISTORY_WINDOW = 4
 MAX_POSTURE_HISTORY_WINDOW = 256
 MAX_POSTURE_HISTORY_SCAN = 4096
@@ -30,15 +31,15 @@ MAX_POSTURE_TEXT_CHARS = 32
 MAX_POSTURE_TRANSITION_CHARS = 64
 
 
-def _normalize_posture(value: str | CognitivePosture | None) -> str | None:
+def normalize_cognitive_posture(value: str | CognitivePosture | None) -> str | None:
     if value is None:
         return None
     if isinstance(value, CognitivePosture):
         return value.value
-    if (isinstance(value, str) and len(value) <= MAX_POSTURE_TEXT_CHARS
+    if (type(value) is str and len(value) <= MAX_POSTURE_TEXT_CHARS
             and value.strip()):
         normalized = value.strip().lower()
-        if normalized in {posture.value for posture in CognitivePosture}:
+        if normalized in _COGNITIVE_POSTURE_VALUES:
             return normalized
     return None
 
@@ -77,14 +78,14 @@ def update_posture_history(
         return []
     bounded_window = min(window, MAX_POSTURE_HISTORY_WINDOW)
     normalized_history: deque[str] = deque(maxlen=bounded_window)
-    latest = _normalize_posture(posture)
+    latest = normalize_cognitive_posture(posture)
     if isinstance(history, Sequence):
         scanned = 0
         for item in reversed(history):
             scanned += 1
             if scanned > MAX_POSTURE_HISTORY_SCAN:
                 return []
-            normalized = _normalize_posture(item)
+            normalized = normalize_cognitive_posture(item)
             if normalized:
                 normalized_history.append(normalized)
                 if len(normalized_history) == bounded_window:
@@ -97,7 +98,7 @@ def update_posture_history(
         for index, item in enumerate(history):
             if index >= MAX_POSTURE_HISTORY_SCAN:
                 return []
-            normalized = _normalize_posture(item)
+            normalized = normalize_cognitive_posture(item)
             if normalized:
                 normalized_history.append(normalized)
     if latest:
@@ -117,7 +118,7 @@ def derive_posture_transition(history: Sequence[str]) -> dict[str, object]:
     for index, item in enumerate(history):
         if index >= MAX_POSTURE_HISTORY_SCAN:
             return {"current_posture": None, "posture_duration": 0, "posture_transition": None}
-        normalized_item = _normalize_posture(item)
+        normalized_item = normalize_cognitive_posture(item)
         if normalized_item:
             normalized.append(normalized_item)
     if not normalized:
@@ -155,7 +156,7 @@ def derive_load_narrative(
     transition_data = transitions
     if transition_data is None:
         transition_data = derive_posture_transition(history)
-    current_posture = _normalize_posture(transition_data.get("current_posture"))
+    current_posture = normalize_cognitive_posture(transition_data.get("current_posture"))
     duration = _integer_value(transition_data.get("posture_duration"))
     transition = transition_data.get("posture_transition")
     if current_posture is None:
@@ -170,8 +171,8 @@ def derive_load_narrative(
         prior = None
         if type(transition) is str and len(transition) <= MAX_POSTURE_TRANSITION_CHARS:
             source, separator, destination = transition.partition("→")
-            if separator and _normalize_posture(destination) == current_posture:
-                prior = _normalize_posture(source)
+            if separator and normalize_cognitive_posture(destination) == current_posture:
+                prior = normalize_cognitive_posture(source)
         if (prior in {CognitivePosture.TENSE.value, CognitivePosture.OVERLOADED.value}
                 and 1 <= duration <= 2):
             return LoadNarrative.RECOVERING
@@ -206,6 +207,7 @@ __all__ = [
     "MAX_POSTURE_HISTORY_SCAN",
     "MAX_POSTURE_TEXT_CHARS",
     "MAX_POSTURE_TRANSITION_CHARS",
+    "normalize_cognitive_posture",
     "derive_cognitive_posture",
     "derive_load_narrative",
     "derive_posture_transition",

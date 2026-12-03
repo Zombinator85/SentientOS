@@ -23,8 +23,8 @@ from sentientos.daemons import pulse_bus
 from sentientos.glow.self_state import load as load_self_state
 from sentientos.integrity import covenant_autoalign
 from sentientos.consciousness.cognitive_posture import (
-    CognitivePosture,
     derive_cognitive_posture,
+    normalize_cognitive_posture,
 )
 
 logger = logging.getLogger(__name__)
@@ -371,11 +371,10 @@ class AttentionArbitratorDaemon:
             overload = pressure_snapshot.get("overload") is True
             cognitive_posture = derive_cognitive_posture(pressure_snapshot).value
         if isinstance(context, Mapping):
-            posture_value = context.get("cognitive_posture")
-            if isinstance(posture_value, str) and len(posture_value) <= 32:
-                normalized_posture = posture_value.strip().lower()
-                if normalized_posture in {posture.value for posture in CognitivePosture}:
-                    cognitive_posture = normalized_posture
+            posture_value = normalize_cognitive_posture(
+                context.get("cognitive_posture"))
+            if posture_value is not None:
+                cognitive_posture = posture_value
         logger.debug(
             "Attention arbitrator scaffold cycle executed",
             extra={

@@ -11,6 +11,7 @@ from sentientos.consciousness.cognitive_posture import (
     derive_cognitive_posture,
     derive_load_narrative,
     derive_posture_transition,
+    normalize_cognitive_posture,
     update_posture_history,
 )
 from sentientos.introspection.spine import EventType, emit_introspection_event
@@ -92,18 +93,6 @@ def validate_cognitive_snapshot_version(
             )
 
     return normalized_version
-
-
-def _normalize_posture(value: str | CognitivePosture | None) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, CognitivePosture):
-        return value.value
-    if isinstance(value, str) and value.strip():
-        normalized = value.strip().lower()
-        if normalized in {posture.value for posture in CognitivePosture}:
-            return normalized
-    return None
 
 
 def _coerce_int(value: object, *, default: int | None = 0) -> int | None:
@@ -240,7 +229,7 @@ def build_cognitive_state_snapshot(
     """Build a deterministic, read-only cognitive state snapshot."""
 
     sanitized_pressure = _normalize_pressure_snapshot(pressure_snapshot)
-    posture_value = _normalize_posture(cognitive_posture)
+    posture_value = normalize_cognitive_posture(cognitive_posture)
     if posture_value is None and sanitized_pressure is not None:
         posture_value = derive_cognitive_posture(sanitized_pressure).value
 
