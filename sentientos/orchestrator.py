@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
 import stat
-from typing import Any, Mapping
+import threading
+import time
+from typing import Any, Iterator, Mapping
 
 from sentientos.anchor_witness import maybe_publish_anchor_witness
 from sentientos.auto_remediation import maybe_auto_run_pack
@@ -110,6 +114,125 @@ class GoalPlanningResult:
     work_plan_path: str | None
     work_plan_evidence_path: str | None
     work_plan_evidence_digest: str | None
+
+
+ORCHESTRATOR_TICK_LOCK_TIMEOUT_SECONDS = 300.0
+_ORCHESTRATOR_THREAD_LOCKS: dict[str, threading.Lock] = {}
+_ORCHESTRATOR_THREAD_LOCKS_GUARD = threading.Lock()
+
+
+class OrchestratorTickLockError(RuntimeError):
+    """A repository tick could not obtain exclusive execution custody."""
+
+
+@contextmanager
+def _orchestrator_tick_lock(repo_root: Path) -> Iterator[None]:
+    """Serialize daemon and one-shot ticks for the same repository."""
+    root = repo_root.resolve()
+    if not root.is_dir():
+        raise OrchestratorTickLockError("orchestrator_tick_repository_invalid")
+    lock_key = os.path.normcase(str(root))
+    with _ORCHESTRATOR_THREAD_LOCKS_GUARD:
+        thread_lock = _ORCHESTRATOR_THREAD_LOCKS.setdefault(
+            lock_key, threading.Lock())
+    deadline = time.monotonic() + ORCHESTRATOR_TICK_LOCK_TIMEOUT_SECONDS
+    if not thread_lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
+        raise OrchestratorTickLockError("orchestrator_tick_thread_lock_timeout")
+
+    descriptor: int | None = None
+    process_lock_kind: str | None = None
+    try:
+        lock_path = root / ".sentientos-orchestrator.lock"
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_CLOEXEC", 0)
+        if os.name == "posix":
+            flags |= os.O_NOFOLLOW
+        elif os.name == "nt":
+            flags |= getattr(os, "O_BINARY", 0)
+            try:
+                metadata = lock_path.lstat()
+            except FileNotFoundError:
+                metadata = None
+            except OSError as exc:
+                raise OrchestratorTickLockError(
+                    "orchestrator_tick_lock_unavailable") from exc
+            if (metadata is not None and (stat.S_ISLNK(metadata.st_mode)
+                    or bool(getattr(metadata, "st_file_attributes", 0) & 0x400))):
+                raise OrchestratorTickLockError(
+                    "orchestrator_tick_lock_redirected")
+        else:
+            raise OrchestratorTickLockError(
+                "orchestrator_tick_lock_platform_unsupported")
+
+        try:
+            descriptor = os.open(lock_path, flags, 0o600)
+            metadata = os.fstat(descriptor)
+            if (not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1
+                    or (os.name == "nt" and bool(
+                        getattr(metadata, "st_file_attributes", 0) & 0x400))):
+                raise OrchestratorTickLockError(
+                    "orchestrator_tick_lock_object_invalid")
+            if os.name == "posix":
+                import fcntl
+
+                while True:
+                    try:
+                        fcntl.flock(descriptor,
+                            fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        process_lock_kind = "fcntl"
+                        break
+                    except BlockingIOError:
+                        if time.monotonic() >= deadline:
+                            raise OrchestratorTickLockError(
+                                "orchestrator_tick_process_lock_timeout")
+                        time.sleep(0.05)
+            else:
+                import msvcrt
+
+                if metadata.st_size == 0:
+                    os.lseek(descriptor, 0, os.SEEK_SET)
+                    if os.write(descriptor, b"\0") != 1:
+                        raise OrchestratorTickLockError(
+                            "orchestrator_tick_lock_initialization_failed")
+                    os.fsync(descriptor)
+                while True:
+                    os.lseek(descriptor, 0, os.SEEK_SET)
+                    try:
+                        msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+                        process_lock_kind = "msvcrt"
+                        break
+                    except OSError as exc:
+                        if exc.errno not in {
+                                errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
+                            raise OrchestratorTickLockError(
+                                "orchestrator_tick_process_lock_failed") from exc
+                        if time.monotonic() >= deadline:
+                            raise OrchestratorTickLockError(
+                                "orchestrator_tick_process_lock_timeout") from exc
+                        time.sleep(0.05)
+        except OrchestratorTickLockError:
+            raise
+        except OSError as exc:
+            raise OrchestratorTickLockError(
+                "orchestrator_tick_lock_unavailable") from exc
+
+        yield
+    finally:
+        try:
+            if descriptor is not None:
+                if process_lock_kind == "fcntl":
+                    import fcntl
+                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+                elif process_lock_kind == "msvcrt":
+                    import msvcrt
+                    os.lseek(descriptor, 0, os.SEEK_SET)
+                    msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+        finally:
+            if descriptor is not None:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+            thread_lock.release()
 
 
 def plan_goals(
@@ -250,6 +373,17 @@ def _goal_tagged_epistemic_priority_selection(
 
 
 def tick(repo_root: Path, *, config: OrchestratorConfig | None = None,
+        daemon_active: bool = False,
+        prior_epistemic_projection: EpistemicCognitiveProjection | None = None,
+        target_model_identity_observer: object | None = None) -> TickResult:
+    with _orchestrator_tick_lock(repo_root):
+        return _tick_under_lock(repo_root, config=config,
+            daemon_active=daemon_active,
+            prior_epistemic_projection=prior_epistemic_projection,
+            target_model_identity_observer=target_model_identity_observer)
+
+
+def _tick_under_lock(repo_root: Path, *, config: OrchestratorConfig | None = None,
         daemon_active: bool = False,
         prior_epistemic_projection: EpistemicCognitiveProjection | None = None,
         target_model_identity_observer: object | None = None) -> TickResult:

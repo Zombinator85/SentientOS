@@ -57,6 +57,12 @@ reevaluates its completion checks only when the run's goal-graph digest still
 matches the loaded graph. Reapplying an already-recorded run is idempotent; an
 unverifiable run or malformed state stops planning rather than being skipped.
 
+The orchestrator daemon and one-shot tick command share a per-repository
+process lock held across the complete tick. This prevents concurrent tick
+invocations from duplicating planning/execution or interleaving goal-state
+read/modify/write transitions. The lock has a bounded acquisition wait and
+fails closed if its file custody or platform lock is unavailable.
+
 Persisted graphs must reference existing goal IDs for every dependency. The
 allocator then treats every dependency as unresolved until its ID is selected in
 the current plan or appears in the verified-completion evidence set. Even for a

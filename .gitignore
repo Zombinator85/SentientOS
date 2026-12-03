@@ -51,3 +51,4 @@ docs/_build/
 
 # Generated state from unprivileged CI and test runs
 .ci-runtime/
+.sentientos-orchestrator.lock
