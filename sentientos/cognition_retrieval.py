@@ -62,10 +62,10 @@ def render_ordinary_chat_integer_examples(task_family_id: str,
         observed_answer = row.get("observed_answer")
         evaluator_correct = row.get("evaluator_correct")
         abstained = row.get("abstained")
-        if (type(probe_input) is not int or type(evaluator_correct) is not bool
-                or type(abstained) is not bool
+        if (type(probe_input) is not int or type(abstained) is not bool
                 or (abstained and (observed_answer is not None
-                    or evaluator_correct is not False))
+                    or evaluator_correct is not None))
+                or (not abstained and type(evaluator_correct) is not bool)
                 or (not abstained and type(observed_answer) is not int)):
             return None
         answer = "no answer" if abstained else str(observed_answer)
