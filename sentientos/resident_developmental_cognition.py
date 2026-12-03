@@ -1879,6 +1879,17 @@ def _self_model_projection_payload(value: Mapping[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def _self_model_matched_input_payload(
+        value: CognitiveSelfModelProjection | None) -> dict[str, Any] | None:
+    """Preserve matched-input digests from before the v5 field was added."""
+    if value is None:
+        return None
+    payload = asdict(value)
+    if value.schema != PROJECTION_SCHEMA:
+        payload.pop("omitted_claims", None)
+    return payload
+
+
 def _verified_condition_order_evidence_posture(payload: Mapping[str, Any],
         execution_order: object, claimed_posture: object) -> str | None:
     if (not isinstance(execution_order, list)
@@ -21016,7 +21027,7 @@ class ResidentDevelopmentalCognitionOwner:
                 "snapshot_digest": snapshot.digest,
                 "current_projection_digest": current.projection_digest,
                 "prior_self_model_digest": _digest(
-                    asdict(prior_self_model) if prior_self_model is not None else None),
+                    _self_model_matched_input_payload(prior_self_model)),
                 "prior_epistemic_state_digest": _digest(
                     asdict(prior_epistemic_state)
                     if prior_epistemic_state is not None else None),
@@ -21811,8 +21822,7 @@ class ResidentDevelopmentalCognitionOwner:
                 or matched_control_inputs[0].get("current_projection_digest")
                     != conditions[0].get("current_projection_digest")
                 or matched_control_inputs[0].get("prior_self_model_digest")
-                    != _digest(asdict(prior_self_model)
-                        if prior_self_model is not None else None)
+                    != _digest(_self_model_matched_input_payload(prior_self_model))
                 or matched_control_inputs[0].get("prior_epistemic_state_digest")
                     != _digest(asdict(prior_epistemic_state)
                         if prior_epistemic_state is not None else None)):
@@ -24333,8 +24343,8 @@ class ResidentDevelopmentalCognitionOwner:
                             or len(json.dumps(current.semantic_payload(), sort_keys=True,
                                 separators=(",", ":"), ensure_ascii=False)) > 12_000)
                         else current.semantic_payload()),
-                    "prior_self_model": asdict(prior_self_model)
-                        if prior_self_model is not None else None,
+                    "prior_self_model": (_self_model_projection_payload(asdict(prior_self_model))
+                        if prior_self_model is not None else None),
                     "prior_epistemic_state": None,
                     "developmental_history": [],
                     "developmental_history_posture": "historical_interpretation_not_current_truth",
