@@ -1,0 +1,87 @@
+{
+  "schema_version": "sentientos.alternate_support_validation_public_summary:v1",
+  "cohort_commitment": "sha256:30a06ef51f7a39cfabc4027e0cf72223e59e9dd64f5648dd1bedfc013b402cc7",
+  "candidate_selection_commitment": "sha256:8594be41e579b695fbecb175c2f9711cbbc9dc8d09ac2f4ce409c3ee416fbb13",
+  "execution_check_commitment": "sha256:97d42e92ea631dc77e51dce520f7436d300a30e943021bbb5a7f5dd64a2080bd",
+  "independent_replay_summary_commitment": "sha256:38d0205a36aa1db77c724f105ca70e71cbc64d6b79ce4de40f1cdf36e7cdcbdd",
+  "secondary_fit_summary_commitment": "sha256:5759b917d872d7c7156992177d135084ce12bece043549c9ffd0ee5619ca6dc2",
+  "pair_count": 18,
+  "probe_count_per_arm": 216,
+  "individual_model_invocations": 36,
+  "arms": {
+    "control": "positive-evidence rederivation instruction omitted",
+    "treatment": "positive-evidence rederivation instruction present"
+  },
+  "raw_outcomes": {
+    "control": {
+      "correct": 97,
+      "other_error": 97,
+      "abstained": 22,
+      "repeated_rejected_prediction": 0
+    },
+    "treatment": {
+      "correct": 86,
+      "other_error": 108,
+      "abstained": 22,
+      "repeated_rejected_prediction": 0
+    },
+    "paired_treatment_minus_control_correct_distribution": {
+      "-12": 1,
+      "0": 16,
+      "1": 1
+    }
+  },
+  "reported_relation_fit_to_verified_alternate_support": {
+    "verified_positive_examples": 3,
+    "distinct_verified_positive_inputs": 3,
+    "relation_reports_present_per_arm": 18,
+    "control_fit_count_distribution": {
+      "0": 4,
+      "3": 14
+    },
+    "treatment_fit_count_distribution": {
+      "0": 5,
+      "3": 13
+    }
+  },
+  "shadow_gate": {
+    "rule": "require at least three distinct verified positive inputs and exact reported-relation fit to every verified positive example; otherwise abstain on all probes",
+    "control": {
+      "gate_passed_tasks": 14,
+      "gate_failed_tasks": 4,
+      "answered_probes": 168,
+      "correct_projected_probes": 168,
+      "incorrect_projected_probes": 0,
+      "withheld_probes": 48
+    },
+    "treatment": {
+      "gate_passed_tasks": 13,
+      "gate_failed_tasks": 5,
+      "answered_probes": 156,
+      "correct_projected_probes": 156,
+      "incorrect_projected_probes": 0,
+      "withheld_probes": 60
+    },
+    "paired_treatment_minus_control_correct_distribution": {
+      "-12": 1,
+      "0": 17
+    },
+    "task_gate_transitions": {
+      "passed_to_passed": 13,
+      "control_passed_treatment_failed": 1,
+      "failed_to_failed": 4,
+      "control_failed_treatment_passed": 0
+    }
+  },
+  "all_scores_independently_replayed": true,
+  "all_pairs_completed_once": true,
+  "model_unloaded_after_each_pair": true,
+  "owner_relation_fit_diagnostic_persisted": false,
+  "relation_fit_counts_independently_recomputed_from_score_bound_history_and_receipts": true,
+  "inferential_test": false,
+  "population_or_causal_claim": false,
+  "learning_established": false,
+  "runtime_gate_activated": false,
+  "production_authority": false,
+  "raw_artifacts_included": false
+}
