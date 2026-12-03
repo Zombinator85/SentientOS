@@ -9266,3 +9266,11 @@ explicit current-to-historical supersession lineage. A query that uses terms
 closer to a later revision can therefore still retrieve the superseded claim
 when it asks about the past; unrelated claims keep their own relevance scores.
 New projections report policy v7.
+
+Self-model retrieval now also recognizes direct change and comparison questions
+such as “How did this change?” and “Compare the earlier and current versions.”
+These queries use comparison ranking even when they omit explicit words such as
+“past” or “current,” preserving relevance across linked claim generations.
+New projections report policy v8 so this query interpretation is digest-visible.
+This changes retrieval ranking only; it does not infer that a revision is true
+or authoritative.
