@@ -50,6 +50,32 @@
       "cohort": "independent_key_six_pair_v1",
       "control_pairs_with_rejected_rule_repetition": 0,
       "interpretation": "No control repeated the rejected rule, so prevention was not assessed in this cohort.",
+      "paired_outcome_transitions_check_omitted_to_check_present": {
+        "abstained": {
+          "abstained": 23,
+          "correct": 0,
+          "other_error": 0,
+          "repeated_rejected_error": 0
+        },
+        "correct": {
+          "abstained": 0,
+          "correct": 2,
+          "other_error": 6,
+          "repeated_rejected_error": 0
+        },
+        "other_error": {
+          "abstained": 0,
+          "correct": 3,
+          "other_error": 38,
+          "repeated_rejected_error": 0
+        },
+        "repeated_rejected_error": {
+          "abstained": 0,
+          "correct": 0,
+          "other_error": 0,
+          "repeated_rejected_error": 0
+        }
+      },
       "probes_per_arm": 72,
       "scored_pairs": 6,
       "source_summary_sha256": "56718d78537c149a250bddaa2cbf6dcee53444bed8c596681dfa423ec95d202c"

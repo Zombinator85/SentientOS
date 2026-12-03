@@ -8960,10 +8960,11 @@ verification, and analysis plan. Hermes ran with 32 GPU layers and was
 released after each completed or incomplete inference run.
 
 The [answer-free public aggregate](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_v1_answer_free_cohort_aggregate_20261202.json)
-keeps the two cohorts separate and preserves attrition. It records SHA-256
-digests for the private source summaries; prompts, individual receipts, and
-answer-level records remain private. The aggregate was generated and reconciled
-on CPU with `work/publish_affine_vector_check_aggregate.py`.
+keeps the two cohorts separate, preserves attrition, and includes the six-pair
+control-to-treatment outcome transitions. It records SHA-256 digests for the
+private source summaries; prompts, individual receipts, and answer-level
+records remain private. The aggregate was generated and reconciled on CPU with
+`work/publish_affine_vector_check_aggregate.py`.
 
 ### Correct-subset rule independent-key replication
 

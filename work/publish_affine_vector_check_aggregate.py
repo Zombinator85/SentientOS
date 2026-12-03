@@ -70,6 +70,16 @@ def main() -> None:
     if six.get("control_rejected_rule_opportunity_pair_count") != sum(
             int(row.get("control_repeated_rejected_error_count", 0)) > 0 for row in six_scores):
         raise ValueError("six-pair rejected-rule opportunity count does not reconcile")
+    transitions = six.get("paired_outcome_transition_counts")
+    if set(transitions or {}) != set(OUTCOMES) or any(
+            set(transitions[before]) != set(OUTCOMES) for before in OUTCOMES):
+        raise ValueError("six-pair outcome transition table is incomplete")
+    if any(sum(transitions[before].values()) != six_arms["check_omitted"][before]
+           for before in OUTCOMES):
+        raise ValueError("six-pair transition rows do not reconcile to control outcomes")
+    if any(sum(transitions[before][after] for before in OUTCOMES) != six_arms["check_present"][after]
+           for after in OUTCOMES):
+        raise ValueError("six-pair transition columns do not reconcile to check-present outcomes")
 
     report = {
         "schema_version": "sentientos.affine_vector_check_answer_free_cohort_aggregate:v1",
@@ -96,6 +106,7 @@ def main() -> None:
                     six_arms["check_present"]["correct"] - six_arms["check_omitted"]["correct"]),
                 "control_pairs_with_rejected_rule_repetition": int(
                     six.get("control_rejected_rule_opportunity_pair_count", 0)),
+                "paired_outcome_transitions_check_omitted_to_check_present": transitions,
                 "attrition": attrition_counts,
                 "interpretation": "No control repeated the rejected rule, so prevention was not assessed in this cohort.",
             },
