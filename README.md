@@ -168,6 +168,14 @@ estimate false inclusion or qualify retrieval quality; the floor remains
 unchanged. See the [threshold distribution](artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_similarity_floor_distribution_20261201.json)
 and [retrieval experiment record](docs/development/semantic_developmental_history_retrieval_experiment.md).
 
+The next rejected-rule prompt hypothesis, `positive_evidence_rederive_v1`, is
+now frozen across six fresh matched pairs with 72 unique probes. CPU preflight
+reconstructed the exact prompt pairs and confirmed the shared history set; no
+model was loaded or invoked, so its answer effect remains unknown. A CPU-only
+answer-free cohort reducer is ready to validate and summarize the six
+receipt-bound scores once the pairs can run. GPU inference remains paused for
+the operator.
+
 ### Latest owner-composition checkpoint
 
 At branch checkpoint `4d6c1c2687357ddc70c3681c79573064764c9501`, a deterministic regression exercises the actual `RuntimeMaintenanceSurfaces` goal-planning path under matched history-present, history-withheld, and history-restored conditions. With the same goal graph and proposition, planning selects the goal with no admitted history, defers it when the contested epistemic update is present, and reproduces that deferral after reconstructing the persistent epistemic owner and verifying its mutation receipts. The test asserts plan-only behavior and no authority or execution. The full `tests/test_resident_developmental_cognition.py` module passed locally at this checkpoint; hosted Required / Quality Gate, build, self-check, source validation, invariants, docs, and lint checks also passed. One earlier Required / Quality Gate attempt on the same SHA failed before a later successful run.
