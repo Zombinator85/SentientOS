@@ -13014,7 +13014,11 @@ _IMPLICIT_CURRENT_CONDITION_QUESTION_MARKER = re.compile(
     re.IGNORECASE)
 _PRESENT_TENSE_COMPARISON_QUESTION_MARKER = re.compile(
     r"\b(?:how|what|where|which)\s+(?:is|are|do|does|has|have)\s+"
-    r"(?:the|my|your|our|its|this|that)\b", re.IGNORECASE)
+    r"(?:the|my|your|our|its|this|that)\b|"
+    r"\b(?:how|what|where|which)['’]s\s+"
+    r"(?:the|my|your|our|its|this|that)\b|"
+    r"\bwhat(?:['’]s|\s+(?:is|has))\s+"
+    r"(?:different|changed|shifted|evolved)\b", re.IGNORECASE)
 
 
 def _asks_about_present_condition(question: str) -> bool:

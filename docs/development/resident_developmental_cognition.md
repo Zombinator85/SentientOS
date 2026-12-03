@@ -9380,7 +9380,9 @@ historical memory to current truth or authority.
 The fresh-current-evidence gate also treats present-tense comparative questions
 such as "How is my role different from before?" as mixed current-and-historical
 requests. A historical question such as "What is my role from last year?"
-remains historical-only unless it explicitly asks about the present.
+remains historical-only unless it explicitly asks about the present. Common
+contractions such as "How's my role different from before?" and "What's changed
+since last year?" follow the same rule.
 
 ### Negative decision questions stay polarity-neutral (2026-12-03)
 
