@@ -123,7 +123,9 @@ read-only to downstream modules unless explicitly opened for bounded updates.
   normalization, and invalid explicit posture metadata falls back to the
   pressure-derived state when available, including when the supplied pressure
   mapping is empty and therefore derives a stable posture. The sentience-kernel
-  report uses the same normalization.
+  report uses the same normalization. Load narratives are reconstructed from
+  available posture samples; a supplied transition summary is a fallback only
+  when no samples are available.
 - **Simulation Engine** (`sentientos/consciousness/simulation_engine.py`): Produces
   deterministic, template-based rehearsal messages for a supplied hypothesis.
   A supplied cognitive posture or load narrative may add a short allowlisted

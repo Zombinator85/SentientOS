@@ -143,6 +143,11 @@ def derive_load_narrative(
 ) -> LoadNarrative:
     """Derive a deterministic, non-causal load narrative from posture history.
 
+    A supplied transition summary is used only when posture history is absent.
+    When samples are available, the current posture, duration, and transition
+    are reconstructed from those samples so stale summaries cannot override
+    the recorded sequence.
+
     Mapping rules (cycle-count-based only):
     - OVERLOADED: current posture is ``overloaded`` (any duration).
     - SUSTAINED_TENSION: current posture is ``tense`` with duration >= 3 cycles.
@@ -153,9 +158,14 @@ def derive_load_narrative(
     """
 
     history = posture_history or []
-    transition_data = transitions
-    if transition_data is None:
+    if history:
         transition_data = derive_posture_transition(history)
+        if transition_data.get("current_posture") is None:
+            return LoadNarrative.STABLE_OPERATION
+    else:
+        transition_data = transitions
+        if transition_data is None:
+            transition_data = derive_posture_transition(history)
     current_posture = normalize_cognitive_posture(transition_data.get("current_posture"))
     duration = _integer_value(transition_data.get("posture_duration"))
     transition = transition_data.get("posture_transition")
