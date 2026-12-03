@@ -88,9 +88,9 @@ score-verified example; otherwise exclude the pair before inference. Without thi
 the prompt could aggregate conflicting relations or falsely suggest that a
 single task family has one fixed rule.
 
-The task layer now has a CPU-side builder for the evaluator-private 18-mapping
-and 216-probe roster, plus a constructor for two independently committed
-source tasks and one held-out task under the generic
+The task layer now has a CPU-side builder and deterministic replay verifier for
+the evaluator-private 18-mapping and 216-probe roster, plus a constructor for
+two independently committed source tasks and one held-out task under the generic
 `integer_affine_prediction` family. The roster builder balances signed slopes,
 magnitudes, and offset strata, samples support inputs per pair, and samples
 held-out inputs without replacement across the cohort. It derives three

@@ -2658,6 +2658,30 @@ def build_variable_mapping_application_roster(master_key: str, *,
     return {**roster, "roster_digest": _digest(roster)}
 
 
+def verify_variable_mapping_application_roster(master_key: str, *,
+        roster_seed: int, roster: object) -> dict[str, Any]:
+    """Replay and exactly compare a private variable-mapping roster."""
+    expected = build_variable_mapping_application_roster(master_key,
+        roster_seed=roster_seed)
+    if not isinstance(roster, Mapping) or dict(roster) != expected:
+        raise DevelopmentalModelReplacementError(
+            "variable_mapping_roster_reconstruction_mismatch")
+    return {
+        "schema_version": "sentientos.variable_mapping_roster_verification:v1",
+        "roster_digest": expected["roster_digest"],
+        "pair_count": expected["pair_count"],
+        "pair_count_by_slope_sign": dict(
+            expected["pair_count_by_slope_sign"]),
+        "pair_count_by_offset_stratum": dict(
+            expected["pair_count_by_offset_stratum"]),
+        "mapping_roster_reconstructed": True,
+        "probe_roster_reconstructed": True,
+        "task_nonces_reconstructed": True,
+        "inference_performed": False,
+        "authority": False,
+    }
+
+
 def variable_mapping_application_task_set(*, multiplier: int, offset: int,
         support_inputs_by_run: tuple[tuple[int, int], tuple[int, int]],
         probe_inputs: tuple[int, ...],
