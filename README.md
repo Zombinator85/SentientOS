@@ -84,9 +84,10 @@ changes affect evidence selection and attribution only; their effect on model
 answers is unmeasured. Explicit calendar-date recall now selects transcript
 turns from the recorded date and declines to substitute recent turns when no
 matching transcript is available. A date mentioned as message content is not
-treated as a timestamp filter, and date-range requests are not answered from
-unfiltered turns because the current selector resolves one calendar date at a
-time. Direct lookup phrasing such as “show my messages from March 4” also
+treated as a timestamp filter. Explicit two-endpoint ranges now select turns
+inclusively by each recorded timestamp date; yearless ranges support calendar
+year wrap, while malformed or ambiguous ranges fail closed without unrelated
+history. Direct lookup phrasing such as “show my messages from March 4” also
 selects the recorded-date path. Static compilation and whitespace checks
 passed; tests and model inference were not run.
 
