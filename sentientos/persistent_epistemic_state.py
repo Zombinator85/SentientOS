@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
-from .cognition_retrieval import normalize_cognition_term
+from .cognition_retrieval import cognition_tokens
 from .platform_fcntl import fcntl, require_flock
 from .private_file_custody import (
     PrivateFileCustodyError, list_bounded_json_names_at, open_private_directory,
@@ -96,11 +96,12 @@ _EPISTEMIC_QUERY_STOP_WORDS = frozenset((
 def _epistemic_query_terms(text: str) -> set[str]:
     terms: set[str] = set()
     # Underscores delimit machine-authored predicate names such as
-    # ``reports_temperature``; treat their components as natural-language terms.
-    for token in re.findall(r"[A-Za-z0-9]{3,}", text.casefold()):
+    # ``reports_temperature``; use the shared Unicode-aware tokenizer so
+    # natural-language and machine-authored terms follow the same normalization.
+    for token in cognition_tokens(text):
         if token in _EPISTEMIC_QUERY_STOP_WORDS:
             continue
-        terms.add(normalize_cognition_term(token))
+        terms.add(token)
     return terms
 
 

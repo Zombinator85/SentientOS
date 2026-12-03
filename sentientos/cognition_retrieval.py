@@ -243,6 +243,55 @@ _IRREGULAR_DECISION_FORMS = {
     "withheld": "withhold",
     "withholding": "withhold",
 }
+_SILENT_E_ING_FORMS = {
+    "baking": "bake",
+    "becoming": "become",
+    "biting": "bite",
+    "caring": "care",
+    "coming": "come",
+    "daring": "dare",
+    "diving": "dive",
+    "driving": "drive",
+    "fading": "fade",
+    "faking": "fake",
+    "filing": "file",
+    "giving": "give",
+    "hating": "hate",
+    "having": "have",
+    "hiding": "hide",
+    "hoping": "hope",
+    "liking": "like",
+    "living": "live",
+    "loving": "love",
+    "making": "make",
+    "moving": "move",
+    "naming": "name",
+    "placing": "place",
+    "pricing": "price",
+    "racing": "race",
+    "riding": "ride",
+    "saving": "save",
+    "sharing": "share",
+    "smiling": "smile",
+    "staring": "stare",
+    "taking": "take",
+    "tracing": "trace",
+    "tuning": "tune",
+    "typing": "type",
+    "using": "use",
+    "valuing": "value",
+    "waking": "wake",
+    "waving": "wave",
+    "wearing": "wear",
+    "wiring": "wire",
+    "writing": "write",
+}
+_IE_ING_FORMS = {
+    "dying": "die",
+    "lying": "lie",
+    "tying": "tie",
+    "vying": "vie",
+}
 
 
 def normalize_cognition_term(token: str) -> str:
@@ -252,6 +301,10 @@ def normalize_cognition_term(token: str) -> str:
         return _IRREGULAR_DECISION_FORMS[token]
     if token in _IRREGULAR_VES_PLURALS:
         return _IRREGULAR_VES_PLURALS[token]
+    if token in _SILENT_E_ING_FORMS:
+        return _SILENT_E_ING_FORMS[token]
+    if token in _IE_ING_FORMS:
+        return _IE_ING_FORMS[token]
     if token in _NONVERB_ING_WORDS:
         return token
     if len(token) > 5 and token.endswith("ying"):
@@ -280,10 +333,25 @@ def normalize_cognition_term(token: str) -> str:
 
 
 def cognition_tokens(text: str) -> tuple[str, ...]:
-    """Return NFC-normalized Unicode word terms for retrieval selectors."""
+    """Return NFC-normalized Unicode word terms for retrieval selectors.
+
+    Unicode combining marks stay attached to the preceding letter or digit;
+    underscores and punctuation continue to delimit machine-authored terms.
+    """
     normalized_text = unicodedata.normalize("NFC", text.casefold())
-    return tuple(normalize_cognition_term(token)
-        for token in re.findall(r"[^\W_]{3,}", normalized_text))
+    raw_tokens: list[str] = []
+    current: list[str] = []
+    for character in normalized_text:
+        category = unicodedata.category(character)
+        if category[0] in {"L", "N"} or (category[0] == "M" and current):
+            current.append(character)
+            continue
+        if len(current) >= 3:
+            raw_tokens.append("".join(current))
+        current.clear()
+    if len(current) >= 3:
+        raw_tokens.append("".join(current))
+    return tuple(normalize_cognition_term(token) for token in raw_tokens)
 
 
 def cognition_negation_terms(text: str) -> frozenset[str]:
