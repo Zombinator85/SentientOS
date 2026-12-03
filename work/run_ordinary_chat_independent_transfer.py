@@ -258,6 +258,15 @@ def _generation_settings(value: Mapping[str, Any]) -> tuple[GenerationConfig, in
     return generation, seed
 
 
+def _validate_pinned_model_identity(identity: Mapping[str, Any]) -> None:
+    """Fail before creating a run or starting Ollama if the reviewed identity
+    cannot match this runner's pinned Hermes artifact.
+    """
+    if (not isinstance(identity, Mapping)
+            or identity.get("model_content_sha256") != MODEL_MANIFEST_SHA256):
+        raise ValueError("reviewed model content digest does not match pinned Hermes manifest")
+
+
 def run_frozen_cohort(plan_path: Path, preflight_path: Path,
         cycle_paths: Sequence[Path], install: Path, models: Path, run_root: Path, *,
         expected_plan_sha256: str, expected_preflight_sha256: str,
@@ -278,6 +287,7 @@ def run_frozen_cohort(plan_path: Path, preflight_path: Path,
     context_window = preflight["capture_binding"]["context_window_tokens"]
     prompt_char_limit = preflight["capture_binding"]["prompt_char_limit"]
     generation, seed = _generation_settings(generation_values)
+    _validate_pinned_model_identity(identity)
     run_root = _prepare_private_run_root(run_root, repository_root, cycle_paths)
     _save_private_artifact(run_root / "plan.json", dict(plan))
     _save_private_artifact(run_root / "owner-preflight.json", dict(preflight))
