@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import stat
@@ -52,6 +53,7 @@ _HEX = re.compile(r"[0-9a-f]{64}")
 _GENERATION_FIELDS = {
     "max_new_tokens", "temperature", "top_p", "top_k", "repetition_penalty", "seed",
 }
+MAX_REVIEWED_ARTIFACT_BYTES = 16 * 1024 * 1024
 
 
 class TransferVerifiedChat(VerifiedChat):
@@ -72,6 +74,78 @@ class TransferVerifiedChat(VerifiedChat):
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("independent_transfer_duplicate_json_key")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("independent_transfer_nonstandard_json_constant:" + value)
+
+
+def _finite_json_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("independent_transfer_nonfinite_json_number")
+    return number
+
+
+def _read_reviewed_artifact(path: Path) -> tuple[dict[str, Any], bytes]:
+    """Read one bounded, stable, unambiguous plan or preflight JSON object."""
+    try:
+        path_metadata = path.lstat()
+    except OSError as exc:
+        raise ValueError("independent_transfer_reviewed_artifact_unavailable") from exc
+    if (not stat.S_ISREG(path_metadata.st_mode)
+            or path_metadata.st_nlink != 1
+            or path_metadata.st_size > MAX_REVIEWED_ARTIFACT_BYTES):
+        raise ValueError("independent_transfer_reviewed_artifact_not_bounded_regular")
+    no_follow = getattr(os, "O_NOFOLLOW", None)
+    if no_follow is None:
+        raise ValueError("independent_transfer_reviewed_artifact_no_follow_unavailable")
+    descriptor = os.open(path,
+        os.O_RDONLY | no_follow | getattr(os, "O_NONBLOCK", 0))
+    try:
+        before = os.fstat(descriptor)
+        if (not stat.S_ISREG(before.st_mode)
+                or before.st_nlink != 1
+                or before.st_size > MAX_REVIEWED_ARTIFACT_BYTES):
+            raise ValueError("independent_transfer_reviewed_artifact_not_bounded_regular")
+        chunks: list[bytes] = []
+        remaining = MAX_REVIEWED_ARTIFACT_BYTES + 1
+        while remaining:
+            chunk = os.read(descriptor, min(remaining, 1024 * 1024))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        raw = b"".join(chunks)
+        after = os.fstat(descriptor)
+        if (len(raw) != before.st_size
+                or len(raw) > MAX_REVIEWED_ARTIFACT_BYTES
+                or after.st_dev != before.st_dev
+                or after.st_ino != before.st_ino
+                or after.st_size != before.st_size
+                or after.st_mtime_ns != before.st_mtime_ns):
+            raise ValueError("independent_transfer_reviewed_artifact_changed_during_read")
+    finally:
+        os.close(descriptor)
+    try:
+        value = json.loads(raw.decode("utf-8"),
+            object_pairs_hook=_unique_json_object,
+            parse_constant=_reject_json_constant,
+            parse_float=_finite_json_float)
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("independent_transfer_reviewed_artifact_invalid_json") from exc
+    if not isinstance(value, dict):
+        raise ValueError("independent_transfer_reviewed_artifact_object_required")
+    return value, raw
 
 
 def _paths_overlap(left: Path, right: Path) -> bool:
@@ -188,12 +262,12 @@ def run_frozen_cohort(plan_path: Path, preflight_path: Path,
         cycle_paths: Sequence[Path], install: Path, models: Path, run_root: Path, *,
         expected_plan_sha256: str, expected_preflight_sha256: str,
         gpu_layers: int) -> dict[str, Any]:
+    if os.name != "posix" or not hasattr(os, "getuid"):
+        raise ValueError("independent_transfer_private_run_requires_posix")
     if type(gpu_layers) is not int or not 1 <= gpu_layers <= 128:
         raise ValueError("Hermes execution requires 1 through 128 requested GPU layers")
-    plan_bytes = plan_path.read_bytes()
-    preflight_bytes = preflight_path.read_bytes()
-    plan = json.loads(plan_bytes)
-    preflight = json.loads(preflight_bytes)
+    plan, plan_bytes = _read_reviewed_artifact(plan_path)
+    preflight, preflight_bytes = _read_reviewed_artifact(preflight_path)
     repository_root = REPOSITORY_ROOT
     frozen = validate_frozen_artifacts(plan, preflight, plan_bytes, preflight_bytes,
         expected_plan_sha256=expected_plan_sha256,

@@ -165,7 +165,10 @@ review already required by the runner.
    Before writing any artifacts, it now requires a new POSIX run directory with
    owner-only `0700` mode, outside the repository and all three source cycles;
    runner-created JSON artifacts are exclusively created with owner-only
-   `0600` mode.
+   `0600` mode. It reads the reviewed plan and preflight through bounded,
+   no-follow file descriptors, rejects duplicate keys and nonfinite JSON
+   numbers, and verifies the file remained stable during the read before
+   comparing the reviewed hashes.
    This protects captured prompts and raw outputs and prevents the run from
    mutating source-cycle evidence. Its import/CLI path and frozen-artifact
    validation are being checked on CPU. The runner has not started Hermes;
