@@ -95,6 +95,7 @@ ROOTLESS_INTEGER_AFFINE_NOVEL_TRANSFER_TASK_FAMILY = (
     "rootless_integer_affine_transfer_novel_range_v8")
 ROOTLESS_INTEGER_AFFINE_SOURCE_NEAR_TRANSFER_TASK_FAMILY = (
     "rootless_integer_affine_transfer_source_near_v9")
+VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY = "integer_affine_prediction"
 FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS = MappingProxyType({
     ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY: (2, 1),
     ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY: (2, 1),
@@ -2586,6 +2587,78 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
         **({} if commitment_nonces is None else {
             "commitment_nonce": commitment_nonces[1]}))
     return acquisition, transfer
+
+
+def variable_mapping_application_task_set(*, multiplier: int, offset: int,
+        support_inputs_by_run: tuple[tuple[int, int], tuple[int, int]],
+        probe_inputs: tuple[int, ...],
+        commitment_nonces: tuple[str, str, str] | None = None,
+        response_contract_version: int = 1
+        ) -> tuple[ObjectivePredictionTask, ObjectivePredictionTask,
+            ObjectivePredictionTask]:
+    """Build two source tasks and one held-out task for a pair-local mapping.
+
+    The generic family name intentionally does not encode the coefficients.
+    Callers must isolate this task's history to the two score-bound source
+    records for this pair. The first two tasks each provide two positive
+    support inputs; the final task requires history and uses the held-out
+    probes. Mapping and answer-key values remain in the private task plans.
+    """
+    if (type(multiplier) is not int or multiplier not in {-3, -2, -1, 1, 2, 3}
+            or type(offset) is not int or not -15 <= offset <= 15):
+        raise DevelopmentalModelReplacementError(
+            "variable_mapping_task_coefficients_invalid")
+    if (type(support_inputs_by_run) is not tuple
+            or len(support_inputs_by_run) != 2
+            or any(type(run_inputs) is not tuple or len(run_inputs) != 2
+                or any(type(value) is not int or not 1 <= value <= 20
+                    for value in run_inputs)
+                or len(set(run_inputs)) != 2
+                for run_inputs in support_inputs_by_run)
+            or len(set(support_inputs_by_run[0] + support_inputs_by_run[1])) != 4):
+        raise DevelopmentalModelReplacementError(
+            "variable_mapping_support_inputs_invalid")
+    if (type(probe_inputs) is not tuple or len(probe_inputs) != 12
+            or any(type(value) is not int or not 100 <= value <= 10_000
+                for value in probe_inputs)
+            or len(set(probe_inputs)) != len(probe_inputs)
+            or set(probe_inputs).intersection(
+                support_inputs_by_run[0] + support_inputs_by_run[1])):
+        raise DevelopmentalModelReplacementError(
+            "variable_mapping_probe_inputs_invalid")
+    if any(abs(multiplier * value + offset) > 1_000_000
+            for value in (*support_inputs_by_run[0],
+                *support_inputs_by_run[1], *probe_inputs)):
+        raise DevelopmentalModelReplacementError(
+            "variable_mapping_expected_output_out_of_bounds")
+    if (type(response_contract_version) is not int
+            or response_contract_version not in {1, 2}):
+        raise DevelopmentalModelReplacementError(
+            "variable_mapping_response_contract_invalid")
+    if (commitment_nonces is not None and (
+            type(commitment_nonces) is not tuple or len(commitment_nonces) != 3
+            or any(not isinstance(nonce, str) or len(nonce) != 64
+                or any(character not in "0123456789abcdef" for character in nonce)
+                for nonce in commitment_nonces)
+            or len(set(commitment_nonces)) != 3)):
+        raise DevelopmentalModelReplacementError(
+            "variable_mapping_task_commitment_nonces_invalid")
+
+    def task(inputs: tuple[int, ...], *, requires_history: bool,
+            nonce_index: int) -> ObjectivePredictionTask:
+        nonce_kwargs = ({} if commitment_nonces is None else {
+            "commitment_nonce": commitment_nonces[nonce_index]})
+        return ObjectivePredictionTask(multiplier=multiplier, offset=offset,
+            probe_input=inputs[0], additional_probe_inputs=inputs[1:],
+            task_family_id=VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
+            requires_task_family_history=requires_history,
+            family_contract_version=5,
+            response_contract_version=response_contract_version,
+            **nonce_kwargs)
+
+    return (task(support_inputs_by_run[0], requires_history=False, nonce_index=0),
+        task(support_inputs_by_run[1], requires_history=False, nonce_index=1),
+        task(probe_inputs, requires_history=True, nonce_index=2))
 
 
 def _objective_plan(task: ObjectivePredictionTask, protocol: ModelReplacementProtocol) -> dict[str, Any]:

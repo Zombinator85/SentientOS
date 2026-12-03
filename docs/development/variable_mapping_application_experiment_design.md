@@ -88,6 +88,15 @@ score-verified example; otherwise exclude the pair before inference. Without thi
 the prompt could aggregate conflicting relations or falsely suggest that a
 single task family has one fixed rule.
 
+The task layer now has a CPU-side constructor for two independently committed
+source tasks and one held-out task under the generic
+`integer_affine_prediction` family. It validates the registered coefficient
+frame, four distinct positive support inputs split across the two source
+tasks, twelve held-out inputs above the support range, disjointness, output
+bounds, and distinct task nonces. This constructor does not generate or freeze
+the cohort roster, create score receipts, or enforce history isolation. Those
+remain preflight and runner prerequisites.
+
 ## Admission and analysis
 
 Before any inference, the CPU preflight should:
