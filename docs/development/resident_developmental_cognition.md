@@ -8968,10 +8968,15 @@ ablation would retain identical history and probes in both arms, but have the
 extra instruction ask the model to derive answers from evaluator-correct examples
 and verify their support without restating the rejected relation. Treat that as
 a new hypothesis; the relation remains in the shared history, but the added
-instruction should not echo it. Report correct, repeated-rejected, other-error,
-and abstention outcomes, including whether the control arm presented any
-repetition opportunity. These small cohorts do not justify changing the live
-prompt or claiming a general effect.
+instruction should not echo it. An opt-in `vector_check_positive_evidence`
+target now freezes that wording while the existing `vector_check` target and
+live default remain unchanged. The preview and scorer bind the instruction
+variant into their existing prompt and analysis digests. No new task plan,
+preview, or inference has been created yet. A future cohort should use fresh
+task commitments and probes, preserve the same history in both arms, and report
+correct, repeated-rejected, other-error, and abstention outcomes, including
+whether the control arm presented any repetition opportunity. These small
+cohorts do not justify changing the live prompt or claiming a general effect.
 
 ### Correct-subset rule independent-key replication
 

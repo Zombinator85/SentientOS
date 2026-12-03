@@ -755,6 +755,13 @@ REJECTED_AFFINE_GUESS_CHECK = (
     "examples and current task, then recompute or abstain where unsupported. "
     "An isolated coincident value can still be correct."
 )
+REJECTED_AFFINE_POSITIVE_EVIDENCE_CHECK = (
+    " Before submitting the answer vector, independently derive the supported "
+    "relation from evaluator-correct examples and verify every proposed answer "
+    "against those examples and the current task. Do not treat patterns found "
+    "only in prior errors as evidence; recompute or abstain when support is "
+    "insufficient."
+)
 CORRECT_SUBSET_RULE_APPLICATION_INSTRUCTION = (
     " When a provisional kind task_correct_subset affine relation is present, "
     "apply it to each new probe input and check the arithmetic independently "
@@ -8402,13 +8409,22 @@ def _historical_examples_prompt_ablation(prompt: str
     return variant_prompt, metadata
 
 
-def _affine_vector_check_prompt_ablation(prompt: str) -> tuple[str, dict[str, Any]]:
+def _affine_vector_check_prompt_ablation(prompt: str, *,
+        check_instruction: str = REJECTED_AFFINE_GUESS_CHECK,
+        instruction_variant: str = "direct_rejected_relation_v1") -> tuple[str, dict[str, Any]]:
     """Omit only the instruction while retaining its score-bound historical evidence."""
+    expected_instructions = {
+        "direct_rejected_relation_v1": REJECTED_AFFINE_GUESS_CHECK,
+        "positive_evidence_rederive_v1": REJECTED_AFFINE_POSITIVE_EVIDENCE_CHECK,
+    }
+    if expected_instructions.get(instruction_variant) != check_instruction:
+        raise ResidentDevelopmentalCognitionError(
+            "vector_check_instruction_variant_binding_invalid")
     context = _strict_persisted_json_loads(prompt)
     instruction = context["instruction"]
     history = context["developmental_history"]
-    if (not isinstance(instruction, str) or instruction.count(REJECTED_AFFINE_GUESS_CHECK) != 1
-            or prompt.count(REJECTED_AFFINE_GUESS_CHECK) != 1):
+    if (not isinstance(instruction, str) or instruction.count(check_instruction) != 1
+            or prompt.count(check_instruction) != 1):
         raise ResidentDevelopmentalCognitionError("vector_check_instruction_not_unique")
     rejections = []
     strategy_count = 0
@@ -8421,15 +8437,17 @@ def _affine_vector_check_prompt_ablation(prompt: str) -> tuple[str, dict[str, An
                     "record_digest": packet["record_digest"], "rejected_affine_guess": rejection})
     if not rejections:
         raise ResidentDevelopmentalCognitionError("vector_check_rejected_history_absent")
-    control = prompt.replace(REJECTED_AFFINE_GUESS_CHECK, "", 1)
-    context["instruction"] = instruction.replace(REJECTED_AFFINE_GUESS_CHECK, "", 1)
+    control = prompt.replace(check_instruction, "", 1)
+    context["instruction"] = instruction.replace(check_instruction, "", 1)
     if _strict_persisted_json_loads(control) != context:
         raise ResidentDevelopmentalCognitionError("vector_check_control_changed_context")
     ids = [packet["record_id"] for packet in history]
     digests = [packet["record_digest"] for packet in history]
-    return control, {
+    evidence = {
         "schema_version": "sentientos.affine_vector_check_prompt_ablation:v1",
-        "intervention": "remove_only_rejected_affine_guess_vector_check",
+        "intervention": ("remove_only_rejected_affine_guess_vector_check"
+            if instruction_variant == "direct_rejected_relation_v1" else
+            "remove_only_positive_evidence_rederivation_check"),
         "changed_context_fields": ["instruction"],
         "baseline_prompt_digest": _digest({"prompt": prompt}),
         "ablated_prompt_digest": _digest({"prompt": control}),
@@ -8440,6 +8458,9 @@ def _affine_vector_check_prompt_ablation(prompt: str) -> tuple[str, dict[str, An
         "rejected_guess_record_ids": list(dict.fromkeys(row["record_id"] for row in rejections)),
         "retained_per_record_strategy_count": strategy_count,
     }
+    if instruction_variant != "direct_rejected_relation_v1":
+        evidence["check_instruction_variant"] = instruction_variant
+    return control, evidence
 
 
 def _correct_subset_application_instruction_ablation(
@@ -9284,12 +9305,17 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                     if not isinstance(instruction, str):
                         raise ResidentDevelopmentalCognitionError(
                             "developmental_history_instruction_invalid")
+                    vector_check_instruction = (
+                        REJECTED_AFFINE_POSITIVE_EVIDENCE_CHECK
+                        if historical_examples_prompt_ablation_target
+                            == "vector_check_positive_evidence"
+                        else REJECTED_AFFINE_GUESS_CHECK)
                     candidate_context["instruction"] = instruction + (
                         " A prior_incorrect_examples.rejected_affine_guess is a "
                         "source-bound affine pattern fitted only to exact-scored "
                         "incorrect model outputs. The evaluator rejected those "
                         "outputs; this pattern is a failed guess, not a mapping or "
-                        "positive evidence." + REJECTED_AFFINE_GUESS_CHECK)
+                        "positive evidence." + vector_check_instruction)
                 has_correct_subset_affine_candidate = (
                     isinstance(active_task_family_id, str)
                     and any(isinstance(experience, Mapping)
@@ -19181,8 +19207,17 @@ class ResidentDevelopmentalCognitionOwner:
                 prompt, ablation_evidence = (
                     _historical_negative_guidance_prompt_ablation(baseline_prompt))
                 context = _strict_persisted_json_loads(prompt)
-            elif historical_examples_prompt_ablation_target == "vector_check":
-                prompt, ablation_evidence = _affine_vector_check_prompt_ablation(baseline_prompt)
+            elif historical_examples_prompt_ablation_target in {
+                    "vector_check", "vector_check_positive_evidence"}:
+                positive_evidence_check = (
+                    historical_examples_prompt_ablation_target
+                        == "vector_check_positive_evidence")
+                prompt, ablation_evidence = _affine_vector_check_prompt_ablation(
+                    baseline_prompt,
+                    check_instruction=(REJECTED_AFFINE_POSITIVE_EVIDENCE_CHECK
+                        if positive_evidence_check else REJECTED_AFFINE_GUESS_CHECK),
+                    instruction_variant=("positive_evidence_rederive_v1"
+                        if positive_evidence_check else "direct_rejected_relation_v1"))
                 context = _strict_persisted_json_loads(prompt)
             elif historical_examples_prompt_ablation_target == "correct_subset_rule":
                 prompt, ablation_evidence = (
@@ -19206,7 +19241,8 @@ class ResidentDevelopmentalCognitionOwner:
             projection_semantic = {key: value for key, value in
                 family_projection.items() if key != "projection_digest"}
             if historical_examples_prompt_ablation_target in {
-                    "negative_guidance", "vector_check", "correct_subset_rule",
+                    "negative_guidance", "vector_check",
+                    "vector_check_positive_evidence", "correct_subset_rule",
                     "correct_subset_application_instruction"}:
                 objective_descriptor = objective_plan.get("task_descriptor", {})
                 task_specification = objective_plan.get("task", {})
@@ -19235,6 +19271,7 @@ class ResidentDevelopmentalCognitionOwner:
                                 or (historical_examples_intervention_authorized
                                     and historical_examples_prompt_ablation_target in {
                                         "negative_guidance", "vector_check",
+                                        "vector_check_positive_evidence",
                                         "correct_subset_rule",
                                         "correct_subset_application_instruction"})
                                 or (protocol is not None and protocol.schema_version ==
@@ -19250,6 +19287,7 @@ class ResidentDevelopmentalCognitionOwner:
                 projection_semantic[{
                     "negative_guidance": "historical_negative_guidance_ablation",
                     "vector_check": "affine_vector_check_ablation",
+                    "vector_check_positive_evidence": "affine_vector_check_ablation",
                     "correct_subset_rule": "correct_subset_affine_rule_ablation",
                     "correct_subset_application_instruction":
                         "correct_subset_application_instruction_ablation",
@@ -19267,7 +19305,8 @@ class ResidentDevelopmentalCognitionOwner:
                 "projection_digest": _digest(projection_semantic),
             }
             if historical_examples_prompt_ablation_target in {
-                    "negative_guidance", "vector_check", "correct_subset_rule",
+                    "negative_guidance", "vector_check",
+                    "vector_check_positive_evidence", "correct_subset_rule",
                     "correct_subset_application_instruction"}:
                 negative_guidance = _task_family_negative_example_prompt_guidance(
                     upstream_evidence["task_family_history_prompt_projection"])
@@ -19394,7 +19433,8 @@ class ResidentDevelopmentalCognitionOwner:
                     "objective_strategy_arm_request_digest_mismatch",
                     diagnostic=diagnostic)
         if (historical_examples_prompt_ablation_target in {
-                    "vector_check", "correct_subset_rule",
+                    "vector_check", "vector_check_positive_evidence",
+                    "correct_subset_rule",
                     "correct_subset_application_instruction"}
                 and historical_examples_intervention_authorized
                 and request.request_digest != expected_strategy_request_digest):
@@ -22097,7 +22137,8 @@ class ResidentDevelopmentalCognitionOwner:
                         or len(set(history_record_allowlist)) !=
                             len(history_record_allowlist)))
                 or ablation_target not in {"raw_examples", "negative_guidance",
-                    "vector_check", "correct_subset_rule",
+                    "vector_check", "vector_check_positive_evidence",
+                    "correct_subset_rule",
                     "correct_subset_application_instruction"}):
             raise ResidentDevelopmentalCognitionError(
                 "objective_historical_examples_prompt_preview_task_invalid")
@@ -22110,6 +22151,13 @@ class ResidentDevelopmentalCognitionOwner:
                 "sentientos.objective_negative_guidance_prompt_pair_preview:v1"),
             "vector_check": ("vector_check_present", "vector_check_omitted",
                 _affine_vector_check_prompt_ablation, "affine_vector_check_ablation",
+                "sentientos.objective_affine_vector_check_pair_preview:v1"),
+            "vector_check_positive_evidence": (
+                "vector_check_present", "vector_check_omitted",
+                lambda prompt: _affine_vector_check_prompt_ablation(prompt,
+                    check_instruction=REJECTED_AFFINE_POSITIVE_EVIDENCE_CHECK,
+                    instruction_variant="positive_evidence_rederive_v1"),
+                "affine_vector_check_ablation",
                 "sentientos.objective_affine_vector_check_pair_preview:v1"),
             "correct_subset_rule": (
                 "correct_subset_rule_present", "correct_subset_rule_omitted",
@@ -22168,6 +22216,7 @@ class ResidentDevelopmentalCognitionOwner:
             "raw_examples": "historical_examples_prompt_ablation",
             "negative_guidance": "historical_negative_guidance_ablation",
             "vector_check": "affine_vector_check_ablation",
+            "vector_check_positive_evidence": "affine_vector_check_ablation",
             "correct_subset_rule": "correct_subset_affine_rule_ablation",
             "correct_subset_application_instruction":
                 "correct_subset_application_instruction_ablation",
@@ -22332,6 +22381,17 @@ class ResidentDevelopmentalCognitionOwner:
             analysis: Mapping[str, Any]) -> dict[str, str]:
         """Run two frozen single-condition ticks through the experimental session."""
         plan_digest = analysis.get("analysis_plan_digest")
+        check_ablation = preview.get("affine_vector_check_ablation")
+        check_intervention = (check_ablation.get("intervention")
+            if isinstance(check_ablation, Mapping) else None)
+        ablation_target = {
+            "remove_only_rejected_affine_guess_vector_check": "vector_check",
+            "remove_only_positive_evidence_rederivation_check":
+                "vector_check_positive_evidence",
+        }.get(check_intervention)
+        if ablation_target is None:
+            raise ResidentDevelopmentalCognitionError(
+                "vector_check_instruction_variant_invalid")
         session = getattr(self.invoker, "session_binding", {})
         order = preview.get("arm_order")
         preview_schema = preview.get("schema_version")
@@ -22375,7 +22435,7 @@ class ResidentDevelopmentalCognitionOwner:
         try:
             live = self.preview_objective_historical_examples_pair(snapshot=snapshot,
                 tick_id=f"historical-examples-cpu-preflight-{preview['task_generation_seed']}",
-                objective_task=objective_task, ablation_target="vector_check",
+                objective_task=objective_task, ablation_target=ablation_target,
                 history_record_allowlist=tuple(preview[
                     "affine_vector_check_ablation"]["selected_record_ids"]))
             for field in ("task_digest", "task_family_id", "snapshot_digest",
@@ -22408,7 +22468,7 @@ class ResidentDevelopmentalCognitionOwner:
                     objective_request_digest=request["request_digest"],
                     accumulated_strategy_inclusion="included",
                     omit_historical_examples_prompt=omit,
-                    historical_examples_prompt_ablation_target="vector_check",
+                    historical_examples_prompt_ablation_target=ablation_target,
                     historical_examples_intervention_authorized=True,
                     historical_examples_intervention_arm=(
                         "examples_omitted" if omit else "examples_included"),
@@ -23125,9 +23185,11 @@ class ResidentDevelopmentalCognitionOwner:
                 or type(omit_historical_examples_prompt) is not bool
                 or historical_examples_prompt_ablation_target not in {
                     "raw_examples", "negative_guidance", "vector_check",
+                    "vector_check_positive_evidence",
                     "correct_subset_rule", "correct_subset_application_instruction"}
                 or (historical_examples_prompt_ablation_target in {
-                        "vector_check", "correct_subset_rule",
+                        "vector_check", "vector_check_positive_evidence",
+                        "correct_subset_rule",
                         "correct_subset_application_instruction"}
                     and not (objective_strategy_prompt_preview or historical_examples_intervention_authorized))
                 or type(historical_examples_intervention_authorized) is not bool

@@ -356,6 +356,7 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                         for character in task_commitment_key_file_sha256[7:]))):
         raise ValueError("historical_examples_task_commitment_key_binding_invalid")
     if (ablation_target not in {"raw_examples", "negative_guidance", "vector_check",
+            "vector_check_positive_evidence",
             "correct_subset_rule", "correct_subset_application_instruction"}
             or prompt_preview_only != (ablation_target != "raw_examples")):
         raise ValueError("historical_examples_preflight_ablation_mode_invalid")
@@ -407,7 +408,7 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         owner_prompt_char_budget = (
             min(source_max_input_chars, V2_DEFAULT_OWNER_PROMPT_CHAR_BUDGET)
             if (transfer_response_contract_version == 2
-                or ablation_target in {"vector_check",
+                or ablation_target in {"vector_check", "vector_check_positive_evidence",
                     "correct_subset_application_instruction"}) else
             source_max_input_chars)
     if (type(owner_prompt_char_budget) is not int
@@ -526,6 +527,7 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             ablation = preview.get({"raw_examples": "historical_examples_prompt_ablation",
                 "negative_guidance": "historical_negative_guidance_ablation",
                 "vector_check": "affine_vector_check_ablation",
+                "vector_check_positive_evidence": "affine_vector_check_ablation",
                 "correct_subset_rule": "correct_subset_affine_rule_ablation",
                 "correct_subset_application_instruction":
                     "correct_subset_application_instruction_ablation"}[ablation_target])
@@ -552,6 +554,7 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
     if prompt_preview_only:
         ablation = preview.get({
             "vector_check": "affine_vector_check_ablation",
+            "vector_check_positive_evidence": "affine_vector_check_ablation",
             "negative_guidance": "historical_negative_guidance_ablation",
             "correct_subset_rule": "correct_subset_affine_rule_ablation",
             "correct_subset_application_instruction":
@@ -577,7 +580,7 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         if set(answer_key) != set(preview.get("probe_binding_digests", ())):
             raise ValueError("negative_guidance_answer_key_binding_mismatch")
         identity_digest = "sha256:" + digest_payload(dict(identity))
-        if ablation_target == "vector_check":
+        if ablation_target in {"vector_check", "vector_check_positive_evidence"}:
             if (identity_digest != preview["target_model_identity_digest"]
                     or preview["changed_context_fields"] != ["instruction"]):
                 raise ValueError("vector_check_owner_binding_mismatch")
@@ -905,6 +908,9 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
     if isinstance(saved, Mapping) and saved.get("schema_version") in {
             "sentientos.resident_vector_check_prompt_preview:v1",
             "sentientos.resident_vector_check_prompt_preview:v2"}:
+        saved_ablation = saved.get("affine_vector_check_ablation")
+        saved_intervention = (saved_ablation.get("intervention")
+            if isinstance(saved_ablation, Mapping) else None)
         journal = HistoricalExamplesPairJournal(store=DevelopmentalExperimentStore(journal_root))
         task = journal.load_private_task_plan(task_digest=saved["task_digest"],
             task_plan_digest=saved["private_task_plan_digest"])
@@ -925,7 +931,10 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
             transfer_response_contract_version=response_contract_version,
             task_commitment_nonces=task_commitment_nonces, task_commitment_key_file_sha256=task_commitment_key_file_sha256,
             allow_recomputed_campaign_source_pin_mismatch=allow_recomputed_campaign_source_pin_mismatch,
-            arm_order_seed=saved["arm_order_seed"], ablation_target="vector_check", prompt_preview_only=True,
+            arm_order_seed=saved["arm_order_seed"],
+            ablation_target=("vector_check_positive_evidence"
+                if saved_intervention == "remove_only_positive_evidence_rederivation_check"
+                else "vector_check"), prompt_preview_only=True,
             history_prompt_identity_policy=history_prompt_identity_policy,
             authority_map_observed_at=authority_map_observed_at)
         if rebuilt != saved:
@@ -1210,6 +1219,7 @@ def main() -> int:
     parser.add_argument("--verification-output", type=Path)
     parser.add_argument("--ablation-target",
         choices=("raw_examples", "negative_guidance", "vector_check",
+            "vector_check_positive_evidence",
             "correct_subset_rule", "correct_subset_application_instruction"),
         default="raw_examples")
     parser.add_argument("--prompt-preview-only", action="store_true")

@@ -121,6 +121,11 @@ def prepare(preview_path: Path, source: Path, journal: Path,
             "rejected_rule_opportunity_failure_interpretation": (
                 "prevention_of_rejected_rule_repetition_not_assessed"),
         }
+    instruction_variant = ablation.get("check_instruction_variant")
+    if instruction_variant is not None:
+        if instruction_variant != "positive_evidence_rederive_v1":
+            raise ValueError("vector check instruction variant is not recognized")
+        plan["check_instruction_variant"] = instruction_variant
     return {**plan, "analysis_plan_digest": digest(plan)}, preview, task, expected, rejected_answers
 
 
@@ -249,6 +254,8 @@ def score_run(prepared, run: Path, *, simulation: bool = False) -> dict:
         "treatment_minus_control_correct_count": arm_labels[TREATMENT].count("correct") - arm_labels[CONTROL].count("correct"),
         "control_to_treatment_outcome_counts": paired_outcomes(arm_labels[CONTROL], arm_labels[TREATMENT]),
         "learning_established": False}
+    if "check_instruction_variant" in plan:
+        report["check_instruction_variant"] = plan["check_instruction_variant"]
     if plan.get("schema_version") == "sentientos.affine_vector_check_analysis_plan:v2":
         gates = plan.get("interpretability_gates")
         if (not isinstance(gates, dict)
