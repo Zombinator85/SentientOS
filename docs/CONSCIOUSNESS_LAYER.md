@@ -91,6 +91,9 @@ read-only to downstream modules unless explicitly opened for bounded updates.
   non-finite or nonnumeric timestamps are rejected. Submitted events, exposed
   pending history, and returned selections are defensive copies, so callers
   cannot mutate the arbitrator's retained state through shared objects.
+  Caller-supplied cognitive posture metadata is normalized by the shared
+  bounded posture validator; unknown values do not replace pressure-derived
+  posture telemetry.
 - **Sentience Kernel** (`sentientos/consciousness/sentience_kernel.py`):
   Implements bounded goal-selection logic using validated inputs from the Pulse
   Bus and self-model. If the emitter returns a record, the kernel requires a
@@ -112,7 +115,10 @@ read-only to downstream modules unless explicitly opened for bounded updates.
   reflection state and records introspection outputs for downstream
   persistence. Context labels are bounded before composition; the log writer
   also bounds focus, mood, and cycle metadata and revalidates text itself, so
-  direct persistence calls cannot bypass reflection constraints.
+  direct persistence calls cannot bypass reflection constraints. Snapshot,
+  attention, and reflection surfaces share the same bounded canonical posture
+  normalization, and invalid explicit posture metadata falls back to the
+  pressure-derived state when available.
 - **Simulation Engine** (`sentientos/consciousness/simulation_engine.py`): Produces
   deterministic, template-based rehearsal messages for a supplied hypothesis.
   A supplied cognitive posture or load narrative may add a short allowlisted

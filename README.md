@@ -67,6 +67,15 @@ and readers retain the prior IDs for historical records. This changes lexical
 candidate ranking only; it does not establish that a retrieved record is true
 or relevant. No model inference was part of this CPU-only source change.
 
+The cognitive posture snapshot builder, attention telemetry, and reflection
+generator now share one bounded normalizer for canonical posture values.
+Invalid explicit overrides no longer suppress a valid pressure-derived posture.
+Recovery narratives also require a bounded transition whose destination agrees
+with the current posture. These changes improve internal state consistency;
+they do not establish behavioral learning or model performance. Python syntax
+compilation and `git diff --check` passed; tests and model inference were not
+run for this checkpoint.
+
 ### Retrieval provenance update (2026-12-02)
 
 The construction branch now uses shared Unicode-aware cognition query terms
