@@ -9276,3 +9276,8 @@ These queries use comparison ranking even when they omit explicit words such as
 New projections report policy v8 so this query interpretation is digest-visible.
 This changes retrieval ranking only; it does not infer that a revision is true
 or authoritative.
+
+Explicit `vs.`/`versus` wording and paired `before`/`after` wording now also
+activate comparison ranking. This covers temporal comparisons phrased without
+the words “change,” “compare,” “current,” or “past.” New projections report
+policy v9 so the expanded intent recognition is digest-visible.

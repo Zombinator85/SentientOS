@@ -36,7 +36,7 @@ PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
 QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
-    "then_claim_id_invariant_s_and_is_nouns:v8")
+    "then_claim_id_invariant_s_and_is_nouns:v9")
 MAX_PROJECTION_CLAIMS = 32
 FALSE_AUTHORITY = {
     "decision_authority": False, "admission_authority": False,
@@ -316,7 +316,9 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
         query_text) is not None
     comparison_intent = re.search(
         r"\b(?:compare|compared|comparison|difference|differ|changed|change|"
-        r"evolved|evolution|transition|shifted|shift)\b", query_text) is not None
+        r"evolved|evolution|transition|shifted|shift|vs|versus)\b|"
+        r"\bbefore\b[\s\S]{0,80}\bafter\b|"
+        r"\bafter\b[\s\S]{0,80}\bbefore\b", query_text) is not None
     temporal_intent = ("comparison" if comparison_intent
             or current_intent and historical_intent else
         "current" if current_intent else
