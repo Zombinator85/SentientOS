@@ -245,7 +245,7 @@ def generate_reflection(
                 sentences.append(f"Cognitive posture overloaded; {posture_note} across {domain_summary}.{load_suffix}")
             else:
                 sentences.append(
-                    f"Cognitive posture overloaded; operating under sustained load across {domain_summary}.{load_suffix}"
+                    f"Cognitive posture overloaded; overload posture reported across {domain_summary}.{load_suffix}"
                 )
         elif posture_value == "tense":
             if posture_note:
