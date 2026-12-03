@@ -49,6 +49,8 @@ TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID = (
 TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = (
     "conversation_turn_lexical_relevance_invariant_s_and_is_nouns_"
     "utterance_timestamp_bound_recorded_time:v6")
+TRANSCRIPT_DATE_RECALL_POLICY_ID = (
+    "transcript_recall_explicit_calendar_date_utterance_timestamp_bound:v1")
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window_utterance_timestamp_bound_"
     "recorded_time:v3")
@@ -145,6 +147,29 @@ _TRANSCRIPT_RECALL_DECISION_TERMS = (
     _TRANSCRIPT_RECALL_DECISION_VERB_TERMS
     | _TRANSCRIPT_RECALL_DECISION_NOUN_TERMS)
 _TRANSCRIPT_RECALL_NEGATION_TERMS = frozenset(("no", "nor", "not"))
+_TRANSCRIPT_MONTHS = {
+    name: index for index, names in enumerate((
+        (), ("january", "jan"), ("february", "feb"), ("march", "mar"),
+        ("april", "apr"), ("may",), ("june", "jun"), ("july", "jul"),
+        ("august", "aug"), ("september", "sep", "sept"),
+        ("october", "oct"), ("november", "nov"), ("december", "dec")), 1)
+    for name in names
+}
+_TRANSCRIPT_ISO_DATE = re.compile(
+    r"(?<!\d)(?P<year>\d{4})[-/](?P<month>\d{1,2})[-/](?P<day>\d{1,2})(?!\d)")
+_TRANSCRIPT_NUMERIC_DATE = re.compile(
+    r"(?<![\d/])(?P<month>\d{1,2})/(?P<day>\d{1,2})"
+    r"(?:/(?P<year>\d{4}))?(?![\d/])")
+_TRANSCRIPT_MONTH_DATE = re.compile(
+    r"\b(?P<month>january|jan|february|feb|march|mar|april|apr|may|"
+    r"june|jun|july|jul|august|aug|september|sept|sep|october|oct|"
+    r"november|nov|december|dec)\.?\s+(?P<day>\d{1,2})"
+    r"(?:st|nd|rd|th)?(?:,?\s+(?P<year>\d{4}))?\b", re.IGNORECASE)
+_TRANSCRIPT_DAY_MONTH = re.compile(
+    r"\b(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+(?P<month>january|jan|"
+    r"february|feb|march|mar|april|apr|may|june|jun|july|jul|august|"
+    r"aug|september|sept|sep|october|oct|november|nov|december|dec)"
+    r"\.?(?:,?\s+(?P<year>\d{4}))?\b", re.IGNORECASE)
 TRANSCRIPT_RECALL_POLICY_ID = (
     "transcript_recall_unicode_morphological_short_anchor_negation_"
     "overlap_unique_top_latest_zero_overlap:v2")
@@ -234,6 +259,53 @@ def transcript_recall_terms(text: str) -> frozenset[str]:
             continue
         terms.add(token)
     return frozenset(terms)
+
+
+def transcript_recall_date_targets(text: str
+        ) -> tuple[tuple[int | None, int, int], ...]:
+    """Extract explicit calendar dates without guessing relative dates or timezone."""
+    if not isinstance(text, str):
+        raise ValueError("conversation_recall_query_invalid")
+    targets: set[tuple[int | None, int, int]] = set()
+
+    def add(year_text: str | None, month_text: str | int,
+            day_text: str | int) -> None:
+        try:
+            year = int(year_text) if year_text is not None else None
+            if isinstance(month_text, str):
+                month = (int(month_text) if month_text.isdigit()
+                    else _TRANSCRIPT_MONTHS[month_text.casefold()])
+            else:
+                month = month_text
+            day = int(day_text)
+            datetime(year if year is not None else 2000, month, day)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return
+        targets.add((year, month, day))
+
+    for match in _TRANSCRIPT_ISO_DATE.finditer(text):
+        add(match.group("year"), match.group("month"), match.group("day"))
+    for match in _TRANSCRIPT_NUMERIC_DATE.finditer(text):
+        add(match.group("year"), match.group("month"), match.group("day"))
+    for pattern in (_TRANSCRIPT_MONTH_DATE, _TRANSCRIPT_DAY_MONTH):
+        for match in pattern.finditer(text):
+            add(match.group("year"), match.group("month"), match.group("day"))
+    return tuple(sorted(targets, key=lambda item: (
+        item[0] is None, item[0] or 0, item[1], item[2])))
+
+
+def _transcript_turn_matches_date_targets(turn: Mapping[str, Any],
+        targets: Sequence[tuple[int | None, int, int]]) -> bool:
+    timestamp = turn.get("timestamp")
+    if not isinstance(timestamp, str):
+        return False
+    try:
+        local_date = datetime.fromisoformat(timestamp.replace("Z", "+00:00")).date()
+    except (OverflowError, OSError, ValueError):
+        return False
+    return any((year is None or local_date.year == year)
+        and local_date.month == month and local_date.day == day
+        for year, month, day in targets)
 
 
 def rank_transcript_exchange_terms(
@@ -1090,7 +1162,8 @@ class ConversationSessionStore:
                     oldest_first: bool = False,
                     relevance_query: str | None = None,
                     prefer_recent_relevant: bool = False,
-                    relevance_exchange_groups: bool = False) -> ContextSnapshot:
+                    relevance_exchange_groups: bool = False,
+                    date_bound_recall: bool = False) -> ContextSnapshot:
         session = self.load(session_id)
         if include_roles is not None and any(role not in {"user", "assistant"}
                                              for role in include_roles):
@@ -1105,6 +1178,14 @@ class ConversationSessionStore:
             raise ValueError("conversation_context_relevance_order_invalid")
         if type(relevance_exchange_groups) is not bool:
             raise ValueError("conversation_context_relevance_groups_invalid")
+        if type(date_bound_recall) is not bool:
+            raise ValueError("conversation_context_date_recall_invalid")
+        date_targets = (transcript_recall_date_targets(relevance_query)
+            if date_bound_recall and relevance_query is not None else ())
+        if date_bound_recall and not date_targets:
+            raise ValueError("conversation_context_date_recall_invalid")
+        if (date_bound_recall and relevance_exchange_groups):
+            raise ValueError("conversation_context_date_recall_invalid")
         if (relevance_exchange_groups and (relevance_query is None
                 or include_roles is not None or max_turns is None
                 or oldest_first or prefer_recent_relevant)):
@@ -1118,8 +1199,24 @@ class ConversationSessionStore:
                 _digest(dict(turn.get("linkage", {}))),
                 _digest({"utterance_timestamp": turn["timestamp"]}))
             for turn in candidates]})
+        if date_bound_recall:
+            matching_turns = [turn for turn in candidates
+                if _transcript_turn_matches_date_targets(turn, date_targets)]
+            candidate_by_id = {turn.get("turn_id"): turn for turn in session["turns"]}
+            contextual_user_ids = {
+                turn.get("linkage", {}).get("source_user_turn_id")
+                for turn in matching_turns if turn.get("role") == "assistant"
+                and isinstance(turn.get("linkage"), Mapping)
+            }
+            matching_ids = {turn.get("turn_id") for turn in matching_turns}
+            matching_ids.update(turn_id for turn_id in contextual_user_ids
+                if isinstance(candidate_by_id.get(turn_id), Mapping)
+                and candidate_by_id[turn_id].get("role") == "user")
+            candidates = [turn for turn in candidates
+                if turn.get("turn_id") in matching_ids]
+        date_candidate_count = len(candidates)
         query_terms = (transcript_recall_terms(relevance_query)
-                       if relevance_query is not None else frozenset())
+            if relevance_query is not None and not date_bound_recall else frozenset())
         priority_groups: list[tuple[Mapping[str, Any], ...]] | None = None
         if relevance_exchange_groups:
             # Rank complete source-linked exchanges across the stored session
@@ -1229,6 +1326,8 @@ class ConversationSessionStore:
                                 for item in relevant_matches[:relevance_limit]}
                 candidates = [turn for turn in candidates
                               if turn["turn_id"] in selected_ids]
+        date_turn_limit_truncated = (date_bound_recall
+            and max_turns is not None and date_candidate_count > max_turns)
         if max_turns is not None and priority_groups is None:
             candidates = candidates[:max_turns] if oldest_first else candidates[-max_turns:]
         selected: list[Mapping[str, Any]] = []
@@ -1254,8 +1353,10 @@ class ConversationSessionStore:
                 selected.append(turn); used += cost
             if not oldest_first:
                 selected.reverse()
-        truncated = len(selected) != len(candidates)
+        truncated = date_turn_limit_truncated or len(selected) != len(candidates)
         retrieval_policy_id = (
+            TRANSCRIPT_DATE_RECALL_POLICY_ID
+            if date_bound_recall else
             TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID
             if relevance_exchange_groups else
             TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID
@@ -1263,14 +1364,17 @@ class ConversationSessionStore:
             TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID)
         relevance_query_digest = (_digest({"query": relevance_query})
             if relevance_query is not None else None)
-        selection_config_digest = _digest({
+        selection_config = {
             "exclude_turn_id": exclude_turn_id,
             "include_roles": list(include_roles) if include_roles is not None else None,
             "max_turns": max_turns,
             "oldest_first": oldest_first,
             "prefer_recent_relevant": prefer_recent_relevant,
             "relevance_exchange_groups": relevance_exchange_groups,
-        })
+        }
+        if date_bound_recall:
+            selection_config["date_bound_recall"] = True
+        selection_config_digest = _digest(selection_config)
         identity = {"session_id": session_id,
                     "turns": [(t["turn_id"], t["role"], t["text_digest"],
                         _digest({"utterance_timestamp": t["timestamp"]}))
@@ -2041,7 +2145,10 @@ def assemble_local_chat_context(*, history: ContextSnapshot, memory_snapshot: Ma
                 "An allowlisted game process is running, but the game is not foreground. The game screen and actions are not observed this turn.")
     if recent_session_recall:
         instruction_index = lines.index("[VERIFIED_RUNTIME_CONTEXT]")
+        date_targets = transcript_recall_date_targets(current_message)
         recall_instruction = (
+            "These turns are ordered oldest to newest. This is explicit calendar-date transcript recall. Match requested dates to the calendar date in each utterance_timestamp as recorded, preserving its timezone; do not convert timezones unless the user specified one. Numeric slash dates are interpreted month/day; use month names or ISO dates to avoid ambiguity. For user-message recall, use matching USER_DATA only. For assistant-message recall, use matching ASSISTANT_DATA; its immediately preceding USER_DATA may be used as context, but do not attribute that context to the requested date unless its own timestamp matches. If no matching turn is present, say that transcript evidence is unavailable; do not substitute recent turns, MEMORY_DATA, or current runtime facts. If the selected history is truncated or the requested year is omitted and multiple years match, qualify the answer's coverage or ambiguity."
+            if date_targets else
             "These turns are ordered oldest to newest. For this recall, use only the first prior USER_DATA turn; include the immediately following ASSISTANT_DATA turn only if asked what the assistant answered or said in response to the first message. Do not substitute later turns or infer missing messages, and do not use MEMORY_DATA."
             if earliest_session_recall else
             "These turns are ordered oldest to newest. For user-message recall, use only the final prior USER_DATA turn. Answer the recalled fact directly; state only what the user said and add no inferred preferences. For questions about what the assistant just said or answered, use the immediately following ASSISTANT_DATA turn with its preceding USER_DATA turn. Do not substitute older turns or infer missing messages, and do not use MEMORY_DATA."

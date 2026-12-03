@@ -9245,6 +9245,16 @@ this provenance change. The timestamp dates when the utterance was recorded;
 it does not authenticate an external clock or establish when a described event
 or preference applied. No model inference was run.
 
+Explicit calendar-date transcript recalls now select turns by the date in their
+recorded timestamp instead of relying on message-text overlap or recency. The
+bounded recall includes up to 16 matching turns, reports truncation, and can
+include the linked user message as context for a matching assistant reply
+without assigning that context the assistant's date. Requests without a
+matching turn receive no substitute recent history. Date parsing supports
+ISO/numeric dates and month-name forms (slash dates use month/day); relative phrases remain governed by the
+separate historical-cue ranking policy. Exact timezone conversion is left
+unresolved unless the user names a timezone. No model inference was run.
+
 ### Positive-evidence vector-check cohort scoring (2026-12-03)
 
 The six-pair `positive_evidence_rederive_v1` cohort now has a reusable

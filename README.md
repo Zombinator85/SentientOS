@@ -81,8 +81,10 @@ by the utterance. Canonical-memory and self-model retrieval recognize explicit
 relative-past cues such as “two weeks ago” and “last Tuesday.” Their policy
 versions advance while historical readers retain earlier policy IDs. These
 changes affect evidence selection and attribution only; their effect on model
-answers is unmeasured. Static compilation and whitespace checks passed; tests
-and model inference were not run.
+answers is unmeasured. Explicit calendar-date recall now selects transcript
+turns from the recorded date and declines to substitute recent turns when no
+matching transcript is available. Static compilation and whitespace checks
+passed; tests and model inference were not run.
 
 The cognitive posture snapshot builder, attention telemetry, sentience-kernel
 report, reflection generator, and simulation context now share one bounded

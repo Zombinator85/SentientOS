@@ -60,7 +60,8 @@ from .conversation_session import (
     ConversationChatLockTimeout,
     ConversationSessionStore, assemble_local_chat_context,
     compact_runtime_generation_attribution, rank_transcript_exchange_terms,
-    transcript_recall_terms, _transcript_recall_exchange_polarity,
+    transcript_recall_terms, transcript_recall_date_targets,
+    _transcript_recall_exchange_polarity,
     TRANSCRIPT_RECALL_POLICY_ID,
     TRANSCRIPT_QUOTE_RECALL_POLICY_ID, PRIOR_USER_TURN_RECALL_POLICY_ID,
     ordinary_chat_developmental_history_prompt_block_digest,
@@ -4557,6 +4558,13 @@ class PersistentConversationService:
             # to fit the complete trusted prompt under the gaming input ceiling.
             history_budget = min(history_budget, 3000)
         recent_session_recall = _is_recent_session_recall_request(message)
+        date_bound_session_recall = (recent_session_recall
+            and bool(transcript_recall_date_targets(message)))
+        if date_bound_session_recall:
+            # Date-bound transcript recall must reach the prompt that carries
+            # exact turn timestamps, without unrelated memory or cognition context.
+            should_route_to_cognition = False
+            epistemic_fallback = False
         earliest_session_recall = (
             recent_session_recall and _is_earliest_session_recall_request(message)
         )
@@ -4583,7 +4591,10 @@ class PersistentConversationService:
             history_roles = ("user", "assistant") if (
                 asks_for_assistant_reply or asks_for_prior_assistant_question
             ) else ("user",)
-            if asks_for_assistant_reply:
+            if date_bound_session_recall:
+                history_turn_limit = 16
+                history_relevance_query = message
+            elif asks_for_assistant_reply:
                 history_turn_limit = 2
             elif asks_for_prior_assistant_question:
                 # Keep a small recent window so generic prior-question recalls
@@ -4640,7 +4651,8 @@ class PersistentConversationService:
             max_turns=history_turn_limit, oldest_first=earliest_session_recall,
             relevance_query=history_relevance_query,
             prefer_recent_relevant=prefer_recent_relevant,
-            relevance_exchange_groups=history_relevance_exchange_groups)
+            relevance_exchange_groups=history_relevance_exchange_groups,
+            date_bound_recall=date_bound_session_recall)
         if should_route_to_cognition:
             try:
                 return self._complete_resident_cognition_response(
@@ -4979,7 +4991,8 @@ class PersistentConversationService:
                         max_turns=history_turn_limit, oldest_first=earliest_session_recall,
                         relevance_query=history_relevance_query,
                         prefer_recent_relevant=prefer_recent_relevant,
-                        relevance_exchange_groups=history_relevance_exchange_groups)
+                        relevance_exchange_groups=history_relevance_exchange_groups,
+                        date_bound_recall=date_bound_session_recall)
                 else:
                     raise ChatInputBudgetError("chat_input_exceeds_gaming_budget")
                 runtime_context = self._verified_runtime_context(
