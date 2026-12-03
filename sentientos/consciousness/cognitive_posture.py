@@ -166,6 +166,8 @@ def derive_load_narrative(
         transition_data = transitions
         if transition_data is None:
             transition_data = derive_posture_transition(history)
+        elif not isinstance(transition_data, Mapping):
+            return LoadNarrative.STABLE_OPERATION
     current_posture = normalize_cognitive_posture(transition_data.get("current_posture"))
     duration = _integer_value(transition_data.get("posture_duration"))
     transition = transition_data.get("posture_transition")
