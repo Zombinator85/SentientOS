@@ -31,7 +31,8 @@ structured response contract.
   before inference.
 - Require both owner-reconstructed prompts to use response-v2 and differ
   only by the positive-evidence check sentence. Use the source-bound maximum
-  input budget. Freeze 18 admitted pairs and execution checks before model
+  owner budget strictly below the source model's registered input cap. Freeze
+  18 admitted pairs and execution checks before model
   inference; do not retry or replace attempted tasks.
 - Primary endpoint: correct answers per twelve probes and the paired
   treatment-minus-control difference.
