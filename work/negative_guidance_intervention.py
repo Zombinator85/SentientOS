@@ -749,15 +749,36 @@ def _verify_source_example_relation_fit(*, diagnostic: Mapping[str, Any],
         if isinstance(decoded, Mapping) else None)
     fit_count = diagnostic.get("reported_relation_fit_count")
     relation_present = diagnostic.get("reported_relation_present")
-    if (set(diagnostic) != {"schema_version", "request_digest", "output_digest",
+    legacy_fields = {"schema_version", "request_digest", "output_digest",
             "history_projection_digest", "selected_record_count",
             "score_verified_positive_example_count", "reported_relation_present",
             "reported_relation_fit_count", "scoring_posture",
             "raw_prompt_rows_retained",
             "relation_values_retained", "authority", "learning_established",
             "diagnostic_digest"}
-            or diagnostic.get("schema_version") !=
-                "sentientos.task_family_positive_example_relation_fit:v1"
+    range_fields = {"task_probe_input_count", "task_probe_input_digest",
+        "verified_positive_input_range_digest", "probe_below_support_range_count",
+        "probe_within_support_range_count", "probe_above_support_range_count"}
+    diagnostic_schema = diagnostic.get("schema_version")
+    is_range_v2 = diagnostic_schema == (
+        "sentientos.task_family_positive_example_relation_fit:v2")
+    expected_fields = legacy_fields | (range_fields if is_range_v2 else set())
+    range_counts = [diagnostic.get(key) for key in (
+        "probe_below_support_range_count", "probe_within_support_range_count",
+        "probe_above_support_range_count")]
+    if not is_range_v2:
+        range_counts_valid = True
+    elif positive_count == 0:
+        range_counts_valid = all(value is None for value in range_counts)
+    else:
+        range_counts_valid = (
+            all(type(value) is int and value >= 0 for value in range_counts)
+            and type(diagnostic.get("task_probe_input_count")) is int
+            and sum(range_counts) == diagnostic.get("task_probe_input_count"))
+    if (set(diagnostic) != expected_fields
+            or diagnostic_schema not in {
+                "sentientos.task_family_positive_example_relation_fit:v1",
+                "sentientos.task_family_positive_example_relation_fit:v2"}
             or not isinstance(request, Mapping)
             or diagnostic.get("request_digest") != request.get("request_digest")
             or diagnostic.get("output_digest") != receipt.get("output_digest")
@@ -804,6 +825,25 @@ def _verify_source_example_relation_fit(*, diagnostic: Mapping[str, Any],
             or (relation_present and (type(fit_count) is not int
                 or not 0 <= fit_count <= positive_count))
             or (not relation_present and fit_count is not None)
+            or (is_range_v2 and (
+                type(diagnostic.get("task_probe_input_count")) is not int
+                or diagnostic["task_probe_input_count"] <= 0
+                or diagnostic.get("task_probe_input_count") != projection.get(
+                    "task_probe_input_count")
+                or diagnostic.get("task_probe_input_digest") != projection.get(
+                    "task_probe_input_digest")
+                or not isinstance(diagnostic.get(
+                    "task_probe_input_digest"), str)
+                or _DIGEST.fullmatch(diagnostic["task_probe_input_digest"]) is None
+                or not range_counts_valid))
+            or (is_range_v2 and positive_count == 0 and (
+                diagnostic.get("verified_positive_input_range_digest") is not None
+                or any(value is not None for value in range_counts)))
+            or (is_range_v2 and positive_count > 0 and (
+                not isinstance(diagnostic.get("verified_positive_input_range_digest"), str)
+                or _DIGEST.fullmatch(diagnostic[
+                    "verified_positive_input_range_digest"]) is None
+                or any(type(value) is not int or value < 0 for value in range_counts)))
             or diagnostic.get("raw_prompt_rows_retained") is not False
             or diagnostic.get("relation_values_retained") is not False
             or diagnostic.get("authority") is not False
@@ -978,7 +1018,12 @@ def score_negative_guidance_pair(*, protocol: Mapping[str, Any], task: Any,
     else:
         probability = {"numerator": 1, "denominator": 1}
     semantic = {
-        "schema_version": ("sentientos.negative_guidance_intervention_score:v2"
+        "schema_version": ("sentientos.negative_guidance_intervention_score:v3"
+            if verified_fit is not None and all(
+                fit.get("schema_version") ==
+                    "sentientos.task_family_positive_example_relation_fit:v2"
+                for fit in verified_fit.values()) else
+            "sentientos.negative_guidance_intervention_score:v2"
             if evidence_reporting else
             "sentientos.negative_guidance_intervention_score:v1"),
         "protocol_digest": protocol["protocol_digest"],
@@ -1013,6 +1058,15 @@ def score_negative_guidance_pair(*, protocol: Mapping[str, Any], task: Any,
                 "history_projection_digest": verified_fit[arm][
                     "history_projection_digest"],
                 "diagnostic_digest": verified_fit[arm]["diagnostic_digest"],
+                **({key: verified_fit[arm][key] for key in (
+                    "task_probe_input_count", "task_probe_input_digest",
+                    "verified_positive_input_range_digest",
+                    "probe_below_support_range_count",
+                    "probe_within_support_range_count",
+                    "probe_above_support_range_count")}
+                    if verified_fit[arm].get("schema_version") ==
+                        "sentientos.task_family_positive_example_relation_fit:v2"
+                    else {}),
                 "raw_prompt_rows_retained": False,
                 "relation_values_retained": False}
             for arm in ARMS}} if verified_fit is not None else {}),

@@ -8677,6 +8677,15 @@ and [response-dynamics report](../../artifacts/experiments/negative-guidance-rul
 preserve aggregate outcomes and digests; raw outputs and private task material
 remain in private experiment custody.
 
+The positive-example relation-fit diagnostic now also binds the current probe
+set and summarizes how many probes fall below, within, or above the minimum to
+maximum input range of evaluator-correct historical examples. It computes this
+while verified source rows are in memory; persisted scores retain only the
+probe-set digest, a digest of the support bounds, and aggregate counts. With no
+verified positive examples, the support-range fields are null. Being inside the
+observed range does not establish that a rule generalizes or that the model
+applied it correctly.
+
 The result sharpens the next development question: the model can return a
 self-consistent relation that conflicts with the task oracle, even when the
 prompt tells it to fit only evaluator-correct examples and check each row.

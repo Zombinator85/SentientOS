@@ -10744,8 +10744,14 @@ def _task_family_history_prompt_projection(context: Mapping[str, Any], *,
 def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
         projection: Mapping[str, Any], prompt: str,
         inferred_relation: Mapping[str, Any] | None,
-        request_digest: str, output_digest: str) -> dict[str, Any]:
+        request_digest: str, output_digest: str,
+        task_probe_inputs: Sequence[int]) -> dict[str, Any]:
     """Score a reported relation against positive source rows while they are live."""
+    if (not isinstance(task_probe_inputs, (list, tuple)) or not task_probe_inputs
+            or any(type(value) is not int for value in task_probe_inputs)):
+        raise ResidentDevelopmentalCognitionError(
+            "task_family_positive_example_fit_probe_inputs_invalid")
+    probe_input_digest = _digest({"probe_inputs": list(task_probe_inputs)})
     semantic_projection = {key: value for key, value in projection.items()
         if key != "projection_digest"}
     if (projection.get("projection_digest") != _digest(semantic_projection)
@@ -10753,6 +10759,8 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
                 != _digest({"prompt": prompt})
             or projection.get("condition_id") != "history_present"
             or projection.get("treatment") != "present"
+            or projection.get("task_probe_input_count") != len(task_probe_inputs)
+            or projection.get("task_probe_input_digest") != probe_input_digest
             or not isinstance(request_digest, str)
             or re.fullmatch(r"[0-9a-f]{64}", request_digest) is None
             or not isinstance(output_digest, str)
@@ -10771,6 +10779,7 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
         raise ResidentDevelopmentalCognitionError(
             "task_family_positive_example_fit_history_invalid")
     positive_count = fit_count = 0
+    positive_inputs: list[int] = []
     for packet, record in zip(history, projected_records, strict=True):
         if not isinstance(packet, Mapping) or not isinstance(record, Mapping):
             raise ResidentDevelopmentalCognitionError(
@@ -10809,6 +10818,7 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
                     raise ResidentDevelopmentalCognitionError(
                         "task_family_positive_example_fit_row_invalid")
                 row_positive_count += 1
+                positive_inputs.append(probe)
                 if inferred_relation is not None and observed == (
                         inferred_relation["multiplier"] * probe
                         + inferred_relation["offset"]):
@@ -10820,13 +10830,32 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
             raise ResidentDevelopmentalCognitionError(
                 "task_family_positive_example_fit_count_mismatch")
         positive_count += row_positive_count
+    if positive_inputs:
+        support_min, support_max = min(positive_inputs), max(positive_inputs)
+        below_support_range_count = sum(
+            value < support_min for value in task_probe_inputs)
+        within_support_range_count = sum(
+            support_min <= value <= support_max for value in task_probe_inputs)
+        above_support_range_count = sum(
+            value > support_max for value in task_probe_inputs)
+        support_range_digest = _digest({"minimum": support_min,
+            "maximum": support_max})
+    else:
+        below_support_range_count = within_support_range_count = None
+        above_support_range_count = support_range_digest = None
     body = {
-        "schema_version": "sentientos.task_family_positive_example_relation_fit:v1",
+        "schema_version": "sentientos.task_family_positive_example_relation_fit:v2",
         "request_digest": request_digest,
         "output_digest": output_digest,
         "history_projection_digest": projection["projection_digest"],
         "selected_record_count": len(history),
         "score_verified_positive_example_count": positive_count,
+        "task_probe_input_count": len(task_probe_inputs),
+        "task_probe_input_digest": probe_input_digest,
+        "verified_positive_input_range_digest": support_range_digest,
+        "probe_below_support_range_count": below_support_range_count,
+        "probe_within_support_range_count": within_support_range_count,
+        "probe_above_support_range_count": above_support_range_count,
         "reported_relation_present": inferred_relation is not None,
         "reported_relation_fit_count": (fit_count if inferred_relation is not None
             else None),
@@ -20141,12 +20170,21 @@ class ResidentDevelopmentalCognitionOwner:
             if not isinstance(history_projection, Mapping):
                 raise ResidentDevelopmentalCognitionError(
                     "task_family_positive_example_fit_projection_missing")
+            objective_task_specification = objective_plan.get("task")
+            objective_probe_inputs = (
+                objective_task_specification.get("probe_inputs")
+                if isinstance(objective_task_specification, Mapping) else None)
+            if not isinstance(objective_probe_inputs, (list, tuple)):
+                single_probe = (objective_task_specification.get("probe_input")
+                    if isinstance(objective_task_specification, Mapping) else None)
+                objective_probe_inputs = [single_probe]
             objective_source_example_relation_fit = (
                 _task_family_positive_example_relation_fit(
                     context=context, projection=history_projection, prompt=prompt,
                     inferred_relation=inferred_relation,
                     request_digest=str(request.request_digest),
-                    output_digest=receipt.output_digest))
+                    output_digest=receipt.output_digest,
+                    task_probe_inputs=objective_probe_inputs))
         lesson_payload: Mapping[str, Any] | None = None
         source_output_text = receipt.output_text
         if interaction_question is not None:

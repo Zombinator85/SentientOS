@@ -211,6 +211,11 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
             ARMS[1]: rows_by_arm[ARMS[1]][index]["outcome"]})
     evidence_reporting = getattr(task, "response_contract_version", 1) == 2
     shadow = {"schema_version": (
+            "sentientos.negative_guidance_shadow_score:v4"
+            if set(source_relation_fit_by_arm) == set(ARMS)
+                and all(fit.get("schema_version") ==
+                    "sentientos.task_family_positive_example_relation_fit:v2"
+                    for fit in source_relation_fit_by_arm.values()) else
             "sentientos.negative_guidance_shadow_score:v3"
             if set(source_relation_fit_by_arm) == set(ARMS) else
             "sentientos.negative_guidance_shadow_score:v2"
@@ -241,6 +246,15 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
                     "history_projection_digest"],
                 "diagnostic_digest": source_relation_fit_by_arm[arm][
                     "diagnostic_digest"],
+                **({key: source_relation_fit_by_arm[arm][key] for key in (
+                    "task_probe_input_count", "task_probe_input_digest",
+                    "verified_positive_input_range_digest",
+                    "probe_below_support_range_count",
+                    "probe_within_support_range_count",
+                    "probe_above_support_range_count")}
+                    if source_relation_fit_by_arm[arm].get("schema_version") ==
+                        "sentientos.task_family_positive_example_relation_fit:v2"
+                    else {}),
                 "raw_prompt_rows_retained": False,
                 "relation_values_retained": False}
             for arm in ARMS}}
