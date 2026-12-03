@@ -68,3 +68,19 @@ It grants no answer authority and changes no production behavior.
 
 The sanitized machine-readable aggregate is
 [`positive_evidence_relation_rederivation_cohort_summary_20261203.json`](positive_evidence_relation_rederivation_cohort_summary_20261203.json).
+
+## Post-hoc relation reapplication
+
+A separate offline counterfactual applied each recorded model-declared
+relation to the same task inputs. This would yield 144 correct probes in the
+control arm and 132 in the check arm, compared with 62 and 51 in the returned
+answer lists. The projected answers were never sent to Hermes or used as an
+observed intervention. See the
+[post-hoc counterfactual report](positive_evidence_declared_relation_reapplication_counterfactual_20261203.md)
+for the full counts and limits.
+
+The post-hoc evidence-gated projection analysis and its strict limits are
+reported separately in
+[the gate counterfactual](positive_evidence_gated_relation_projection_counterfactual_20261203.md).
+A fresh validation protocol with the threshold fixed before inference is
+[preregistered here](positive_evidence_gated_relation_projection_validation_plan_20261203.md).

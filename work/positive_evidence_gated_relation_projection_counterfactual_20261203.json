@@ -1,0 +1,33 @@
+{
+  "schema_version": "sentientos.positive_evidence_gated_projection_counterfactual:v1",
+  "source_cohort": "positive_evidence_relation_rederivation_20261203",
+  "pair_count": 18,
+  "probe_count_per_arm": 216,
+  "analysis_kind": "post_hoc_offline_counterfactual",
+  "support_gate": {
+    "minimum_distinct_score_verified_positive_inputs": 3,
+    "candidate_relation_must_fit_all_positive_examples": true,
+    "current_task_evaluator_used_for_gate": false
+  },
+  "control_arm": {
+    "gate_passed_tasks": 12,
+    "gate_failed_tasks": 6,
+    "projected_answers": 144,
+    "projected_correct": 144,
+    "projected_incorrect": 0,
+    "withheld_probes": 72
+  },
+  "positive_evidence_check_arm": {
+    "gate_passed_tasks": 11,
+    "gate_failed_tasks": 7,
+    "projected_answers": 132,
+    "projected_correct": 132,
+    "projected_incorrect": 0,
+    "withheld_probes": 84
+  },
+  "shared_positive_support_examples_reused_across_task_pairs": true,
+  "threshold_selected_post_hoc": true,
+  "runtime_validator_implemented": false,
+  "fresh_validation_required": true,
+  "production_authority": false
+}
