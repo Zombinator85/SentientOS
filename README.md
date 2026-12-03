@@ -140,19 +140,24 @@ chat turn, while answerability and incorrect answers are scored alongside
 accuracy. These comparisons need distinct task and support examples and must
 keep the rule candidate, sham, raw history, and no-history conditions matched.
 
-### Rejected-rule feedback and retrieval follow-ups (2026-12-01)
+### Rejected-rule feedback and retrieval follow-ups (2026-12-02)
 
-Across five post-result exploratory pairs, the rejected-rule reminder condition
-scored 1/60 correct, answered 49 probes, and abstained on 11; the matched
-check-omitted condition scored 18/60 and answered all 60. The reminder arm's
-answered-only Brier score was 0.96989388 versus 0.70000000 without it, but
-abstentions are excluded and the arms score different answer subsets. Only one
-of the five controls repeated the rejected rule; the reminder repeated it too.
-These results show task-specific response sensitivity and a possible answerability
-cost, not a causal effect, learning, or generalization. See the [five-pair
-comparison](artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_five_pair_descriptive_counterbalance_20261201.json),
-[answered-confidence summary](artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_five_pair_answered_confidence_summary_20261201.json),
-and [detailed cognition record](docs/development/resident_developmental_cognition.md).
+The first frozen rejected-rule comparison abstained on all 12 probes in both
+arms, so it did not test whether the check prevents a repeated error while
+preserving answerability. Later exploratory comparisons were mixed. In one
+five-pair pilot, the check-present arm scored 1/60 correct, answered 49 probes,
+and abstained on 11; the check-omitted arm scored 18/60 and answered all 60.
+In a separate six-pair cohort, both arms answered 49/72, with 5 correct under
+the check and 8 without it; no control answer repeated the target rule, so
+that cohort had no opportunity to measure prevention. A later response-v2
+pair repeated the rejected prediction on all 12 probes in both arms. In a
+separate rule-reporting/consistency pair, the check-present arm followed its
+reported rule on all answers, but that reported rule was wrong and its correct
+count was 10 lower than control. These task-specific results do not establish
+a reliable benefit, learning, or generalization; the consistency result shows
+that following a reported rule does not establish that the rule is correct.
+See the [detailed cognition record](docs/development/resident_developmental_cognition.md)
+for cohorts, scoring boundaries, and source artifacts.
 
 A CPU-only semantic-history audit scored 4,260 candidate similarities across
 60 frozen queries and 71 archived records. At the unchanged 0.25 floor, at
