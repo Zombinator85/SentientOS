@@ -116,7 +116,8 @@ def _derive_mood(
     warnings_present = bool(pulse_snapshot.get("warnings"))
     if warnings_present:
         return "uncertain"
-    if (pressure_snapshot and derive_cognitive_posture(pressure_snapshot)
+    if (pressure_snapshot is not None
+            and derive_cognitive_posture(pressure_snapshot)
             is not CognitivePosture.STABLE):
         return "uncertain"
     if isinstance(events, list) and events:
@@ -171,7 +172,7 @@ def generate_reflection(
     ) or focus
 
     posture_value = normalize_cognitive_posture(cognitive_posture)
-    if posture_value is None and pressure_snapshot:
+    if posture_value is None and pressure_snapshot is not None:
         posture_value = derive_cognitive_posture(pressure_snapshot).value
 
     posture_note = None
@@ -217,7 +218,7 @@ def generate_reflection(
         f"System {cycle_descriptor} {event_note}; noticed {focus}.",
         f"Internal interpretation steady; mood {mood}.",
     ]
-    if pressure_snapshot:
+    if pressure_snapshot is not None:
         raw_domains = pressure_snapshot.get("pressure_by_subsystem")
         domains = raw_domains[:MAX_REFLECTION_DOMAINS] if type(raw_domains) is list else []
         domain_names = []

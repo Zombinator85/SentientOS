@@ -72,10 +72,11 @@ report, reflection generator, and simulation context now share one bounded
 normalizer for canonical posture values.
 Invalid explicit overrides no longer suppress a valid pressure-derived posture.
 Recovery narratives also require a bounded transition whose destination agrees
-with the current posture. These changes improve internal state consistency;
-they do not establish behavioral learning or model performance. Python syntax
-compilation and `git diff --check` passed; tests and model inference were not
-run for this checkpoint.
+with the current posture. Reflection and simulation treat an explicitly supplied
+empty pressure snapshot as stable. These changes improve internal state
+consistency; they do not establish behavioral learning or model performance.
+Python syntax compilation and `git diff --check` passed; tests and model
+inference were not run for this checkpoint.
 
 ### Retrieval provenance update (2026-12-02)
 

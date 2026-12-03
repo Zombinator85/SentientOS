@@ -121,8 +121,9 @@ read-only to downstream modules unless explicitly opened for bounded updates.
   direct persistence calls cannot bypass reflection constraints. Snapshot,
   attention, and reflection surfaces share the same bounded canonical posture
   normalization, and invalid explicit posture metadata falls back to the
-  pressure-derived state when available. The sentience-kernel report uses the
-  same normalization.
+  pressure-derived state when available, including when the supplied pressure
+  mapping is empty and therefore derives a stable posture. The sentience-kernel
+  report uses the same normalization.
 - **Simulation Engine** (`sentientos/consciousness/simulation_engine.py`): Produces
   deterministic, template-based rehearsal messages for a supplied hypothesis.
   A supplied cognitive posture or load narrative may add a short allowlisted
