@@ -29,7 +29,9 @@ PLANNED_VALID_TASK_SEEDS = frozenset({
 })
 
 
-def summarize(score_root: Path, readiness_path: Path) -> dict[str, Any]:
+def summarize(score_root: Path, readiness_path: Path, *,
+        protocol_root: Path | None = None,
+        artifact_root: Path | None = None) -> dict[str, Any]:
     readiness = _read_json(readiness_path)
     target = readiness.get("planned_valid_pair_target")
     expected_completed = readiness.get("completed_receipt_bound_pair_count")
@@ -58,7 +60,8 @@ def summarize(score_root: Path, readiness_path: Path) -> dict[str, Any]:
         raise ValueError("correct_subset_application_ready_pair_set_invalid")
     planned_order_counts: Counter[str] = Counter()
     planned_task_digests: list[str] = []
-    protocol_dir = Path(__file__).resolve().parent
+    protocol_dir = protocol_root or Path(__file__).resolve().parent
+    artifact_dir = artifact_root or score_root
     for ready in ready_rows:
         seed = ready["task_generation_seed"]
         candidates = []
@@ -109,19 +112,15 @@ def summarize(score_root: Path, readiness_path: Path) -> dict[str, Any]:
         protocol_stem = (
             f"correct_subset_application_{{kind}}_seed_{seed}_20261202"
             f"{version_suffix}.json")
-        preview = _read_json(Path(__file__).resolve().parent.parent
-            / "artifacts" / "experiments" / score_root.name
-            / protocol_stem.format(kind="prompt_preview"))
+        preview_path = artifact_dir / protocol_stem.format(kind="prompt_preview")
+        preview = _read_json(preview_path)
         analysis_path = (Path(__file__).resolve().parent
             / protocol_stem.format(kind="analysis_plan"))
         if not analysis_path.is_file():
             analysis_path = score_root / protocol_stem.format(
                 kind="analysis_plan")
         analysis = _read_json(analysis_path)
-        preview_path = (Path(__file__).resolve().parent.parent
-            / "artifacts" / "experiments" / score_root.name
-            / protocol_stem.format(kind="prompt_preview"))
-        verification_path = score_root / protocol_stem.format(
+        verification_path = artifact_dir / protocol_stem.format(
             kind="prompt_preview_verification")
         reconstructed_plan = prepare_plan(preview_path, verification_path)
         report = _read_json(path)
@@ -392,10 +391,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--score-root", type=Path, required=True)
     parser.add_argument("--readiness", type=Path, required=True)
+    parser.add_argument("--protocol-root", type=Path,
+        help="directory containing the frozen per-seed analysis plans")
+    parser.add_argument("--artifact-root", type=Path,
+        help="directory containing the frozen per-seed previews and verifications")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verify-existing", action="store_true")
     args = parser.parse_args()
-    report = summarize(args.score_root, args.readiness)
+    report = summarize(args.score_root, args.readiness,
+        protocol_root=args.protocol_root, artifact_root=args.artifact_root)
     print(_persist_or_verify(report, args.output,
         verify_existing=args.verify_existing))
 
