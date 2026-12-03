@@ -12829,6 +12829,19 @@ class ResidentDevelopmentalCycleResult:
     objective_source_example_relation_fit: Mapping[str, Any] | None = None
 
 
+class FrozenVectorCheckPairResult(dict[str, str]):
+    """Observation IDs plus source-bound, non-authoritative fit diagnostics."""
+
+    source_example_relation_fit_by_arm: dict[str, dict[str, Any]]
+
+    def __init__(self, observations: Mapping[str, str], *,
+            source_example_relation_fit_by_arm: Mapping[str, Mapping[str, Any]]) -> None:
+        super().__init__(observations)
+        self.source_example_relation_fit_by_arm = {
+            arm: dict(diagnostic)
+            for arm, diagnostic in source_example_relation_fit_by_arm.items()}
+
+
 @dataclass(frozen=True)
 class ResidentCompanionInteractionResult:
     """One request-scoped cognition decision returned without developmental writeback."""
@@ -22824,7 +22837,7 @@ class ResidentDevelopmentalCognitionOwner:
 
     def run_frozen_vector_check_pair(self, *, snapshot: WorldStateSnapshot,
             objective_task: Any, preview: Mapping[str, Any],
-            analysis: Mapping[str, Any]) -> dict[str, str]:
+            analysis: Mapping[str, Any]) -> FrozenVectorCheckPairResult:
         """Run two frozen single-condition ticks through the experimental session."""
         plan_digest = analysis.get("analysis_plan_digest")
         check_ablation = preview.get("affine_vector_check_ablation")
@@ -22901,6 +22914,7 @@ class ResidentDevelopmentalCognitionOwner:
                         "vector_check_live_protocol_mismatch")
 
             observations = {}
+            source_example_relation_fit_by_arm = {}
             for arm in order:
                 binding = preview["owner_protocol_bindings"][arm]
                 request_id = f"vector-check:{plan_digest[7:]}:{arm}"
@@ -22931,7 +22945,12 @@ class ResidentDevelopmentalCognitionOwner:
                     raise ResidentDevelopmentalCognitionError(
                         "vector_check_arm_incomplete")
                 observations[arm] = result.cognition_observation_ids[0]
-            return observations
+                diagnostic = result.objective_source_example_relation_fit
+                if isinstance(diagnostic, Mapping):
+                    source_example_relation_fit_by_arm[arm] = dict(diagnostic)
+            return FrozenVectorCheckPairResult(observations,
+                source_example_relation_fit_by_arm=(
+                    source_example_relation_fit_by_arm))
         finally:
             self.max_inference_input_chars = original_prompt_budget
 

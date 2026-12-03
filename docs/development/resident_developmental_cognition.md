@@ -7790,7 +7790,10 @@ model identity and selected history before either call, then verifies each
 request against its session-specific preview immediately before invocation.
 The runner keeps its resource checks, one-shot allocation and model release
 path. Its private run directory contains `vector-check-score.json` and,
-on verified completion, `vector-check-run.json`. The independent CPU scorer
+on verified completion, `vector-check-run.json`. Run records at schema v2 also
+retain any owner-computed positive-example relation-fit diagnostics by prompt
+arm; these contain source and receipt digests plus counts, with no raw prompt
+rows or relation values, and carry no authority. The independent CPU scorer
 can reconstruct the score from the preregistration and both receipts:
 
 ```sh

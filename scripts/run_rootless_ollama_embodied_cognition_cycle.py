@@ -7511,8 +7511,11 @@ def run() -> dict[str, Any]:
                     2026, 11, 23, tzinfo=timezone.utc)).build((),
                         manifest_id="resident-historical-examples-cpu-preflight")
                 _set_run_stage("vector_check_execution")
-                observations = owner.run_frozen_vector_check_pair(snapshot=snapshot,
+                pair_result = owner.run_frozen_vector_check_pair(snapshot=snapshot,
                     objective_task=prepared[2], preview=prepared[1], analysis=prepared[0])
+                observations = dict(pair_result)
+                source_example_relation_fit_by_arm = (
+                    pair_result.source_example_relation_fit_by_arm)
                 score = score_run(prepared, RUN_ROOT)
                 for arm, observation_id in observations.items():
                     observation = owner.verified_cognition_observation(observation_id)
@@ -7533,7 +7536,7 @@ def run() -> dict[str, Any]:
                     raise RootlessExperimentalError("vector_check_model_release_unverified")
                 _set_run_stage("complete_result_persistence")
                 _write_private_json_exclusive(RUN_ROOT / "vector-check-score.json", score)
-                result = {"schema_version": "sentientos.affine_vector_check_run:v1",
+                result = {"schema_version": "sentientos.affine_vector_check_run:v2",
                     "status": "completed", "run_id": RUN_ID, "score_digest": score["score_digest"],
                     "treatment_minus_control_correct_count": score["treatment_minus_control_correct_count"],
                     "score_path": str(RUN_ROOT / "vector-check-score.json"), "residency_verification": release,
@@ -7542,6 +7545,17 @@ def run() -> dict[str, Any]:
                     "invocation_resource_checks": inference_resource_evidence,
                     "source_provenance_at_completion": RUN_SOURCE_PROVENANCE_AT_END,
                     "learning_established": False}
+                if source_example_relation_fit_by_arm:
+                    if (set(source_example_relation_fit_by_arm) != set(observations)
+                            or any(diagnostic.get("authority") is not False
+                                or diagnostic.get("learning_established") is not False
+                                or diagnostic.get("raw_prompt_rows_retained") is not False
+                                or diagnostic.get("relation_values_retained") is not False
+                                for diagnostic in source_example_relation_fit_by_arm.values())):
+                        raise RootlessExperimentalError(
+                            "vector_check_source_relation_fit_diagnostics_invalid")
+                    result["source_example_relation_fit_diagnostics_by_arm"] = (
+                        source_example_relation_fit_by_arm)
                 _write_private_json_exclusive(RUN_ROOT / "vector-check-run.json", result)
                 return result
             if pair_execution_context.get("mode") == "negative_guidance":
