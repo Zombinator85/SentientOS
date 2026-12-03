@@ -100,8 +100,14 @@ digests and mechanism identities, recomputed from registered task schemas. Its
 verifier checks these fields against the protocol, and the consolidation
 receipt verifier accepts both v1 and v2 projections. This binds the source
 protocol roster but does not identify which individual task caused a lesson or
-establish mechanism transfer. The modular task and paired protocol are now
-implemented in code, but have not yet been instantiated and verified as a
+establish mechanism transfer. The current observation binds fact IDs to fact
+digests, while the strategy projection binds the whole acquisition task roster;
+neither binds an evidence dependency to the task that produced it. A future
+task-attribution schema therefore needs a verified link from each selected
+evidence dependency through its source record to the acquisition task digest.
+Until that link exists, the strategy can be described as protocol-roster-bound,
+not as learned from a particular task. The modular task and paired protocol are
+now implemented in code, but have not yet been instantiated and verified as a
 complete artifact set. The v14 cross-mechanism retention gate remains false.
 
 V14 construction and verification bind the new task schema, family IDs,
