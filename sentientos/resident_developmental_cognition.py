@@ -11931,15 +11931,19 @@ def _bind_epistemic_context(*, context: Mapping[str, Any],
             for packet in consumed
             for collection in (packet.get("unverified_context_evidence_bindings", ()),)
             if isinstance(collection, (list, tuple)) for row in collection)
-        if isinstance(candidate.get("instruction"), str):
+        if has_operator_context_text or has_embodied_lineage_context:
+            context_instruction = candidate.get("instruction")
+            if not isinstance(context_instruction, str):
+                context_instruction = ""
             if (has_operator_context_text
                     and "unverified_context_evidence_bindings"
-                        not in candidate["instruction"]):
-                candidate["instruction"] += UNVERIFIED_CONTEXT_EVIDENCE_INSTRUCTION
+                        not in context_instruction):
+                context_instruction += UNVERIFIED_CONTEXT_EVIDENCE_INSTRUCTION
             if (has_embodied_lineage_context
                     and "validated embodied prediction lineage"
-                        not in candidate["instruction"]):
-                candidate["instruction"] += EMBODIED_LINEAGE_CONTEXT_INSTRUCTION
+                        not in context_instruction):
+                context_instruction += EMBODIED_LINEAGE_CONTEXT_INSTRUCTION
+            candidate["instruction"] = context_instruction
         if any(packet.get("proposition_relations") for packet in consumed) or omitted_relations:
             relation_instruction = (
                 " Proposition relations are recorded prior links, not truth or authority; "
