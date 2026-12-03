@@ -8910,15 +8910,10 @@ This small descriptive pilot does not show that the check prevents repetition;
 it raises the possibility that explicitly naming the rejected rule can prime
 it. The result does not establish a general effect.
 
-The [five-pair summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_v1_five_pair_descriptive_summary_20261202.json)
-binds the aggregate to the saved score and plan digests. The [first score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_score_seed_768250554_rebuilt_20261202.json),
-[second score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_score_seed_768250555_20261202.json),
-[third score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_score_seed_768250556_20261202.json),
-[fourth score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_score_seed_768250557_20261202.json),
-and [fifth score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_score_seed_768250558_20261202.json)
-retain the per-pair receipts. Each pair's allowlist, prompt preview,
-verification, and analysis plan is stored alongside its score. Hermes ran with
-32 GPU layers and was released after each pair.
+Per-pair score receipts, allowlists, prompt previews, verifications, and
+analysis plans remain in the private artifact store. The answer-free public
+aggregate below binds its totals to the private five-pair summary by SHA-256.
+Hermes ran with 32 GPU layers and was released after each pair.
 
 ### Rejected-rule vector-check follow-up cohort
 
@@ -8947,17 +8942,12 @@ correct. This cohort therefore shows task sensitivity but cannot estimate the
 rejected-rule prevention effect.
 
 Seeds 768250559 and 768250561 reached inference but were unscorable because an
-answer vector was malformed; their [output-free failure summaries](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_unscorable_seed_768250559_20261202.json)
-and [second failure summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_unscorable_seed_768250561_20261202.json)
-retain that attrition without answer text. Seed 768250565 was excluded before
-inference because its probes overlapped retained history, recorded in the
-[preflight exclusion](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_preflight_exclusion_seed_768250565_20261202.json).
-The [six-pair descriptive summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_v1_followup_six_pair_descriptive_summary_20261202.json)
-binds counts to score, plan, and preview digests and records the separate key
-digest. Per-pair scores for seeds 768250560, 768250562, 768250563, 768250564,
-768250566, and 768250567 are stored with each pair's allowlist, preview,
-verification, and analysis plan. Hermes ran with 32 GPU layers and was
-released after each completed or incomplete inference run.
+answer vector was malformed. Seed 768250565 was excluded before inference
+because its probes overlapped retained history. The private source summaries
+preserve these attrition records without answer text; per-pair scores, plans,
+previews, and allowlists remain in the private artifact store. Hermes ran with
+32 GPU layers and was released after each completed or incomplete inference
+run.
 
 The [answer-free public aggregate](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_v1_answer_free_cohort_aggregate_20261202.json)
 keeps the two cohorts separate, preserves attrition, and includes the six-pair
