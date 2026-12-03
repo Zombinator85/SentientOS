@@ -114,7 +114,16 @@ truth, or authority. A deterministic matched A/B/A integration fixture verifies
 that citations appear with the state, disappear when withheld, and return when
 restored, while keeping answer text fixed.
 
-Embodied prediction and maintenance post-adoption comparisons can be adapted only through explicit evidence adapters. Matching observations support and mismatches contradict; renderer/model self-report cannot masquerade as independent corroboration. Calibration custody resolves the exact forecast state, requires that it belongs to the same proposition and predates resolution, and requires proposition-owned source bindings. A foreign proposition's state or binding cannot be smuggled into calibration merely because it exists in custody.
+Embodied prediction and maintenance post-adoption comparisons can be adapted
+only through explicit evidence adapters. The current embodied lineage adapter
+records a validated prediction chain as context; it does not turn a match into
+support or a mismatch into contradiction. Any directional relation requires an
+adapter that establishes its source and observer conditions. Renderer/model
+self-report cannot masquerade as independent corroboration. Calibration custody
+resolves the exact forecast state, requires that it belongs to the same
+proposition and predates resolution, and requires proposition-owned source
+bindings. A foreign proposition's state or binding cannot be smuggled into
+calibration merely because it exists in custody.
 
 Calibration records enter a meaning-bearing cognitive projection only after
 their exact calibration ID and digest are linked to a `calibration_outcome`
@@ -158,4 +167,12 @@ action.
 
 Evidence is not belief. Belief is not truth. Belief is not authority. Belief is not policy, goal, permission, effect admission, adoption, memory-retention authority, or World-State replacement. Model proposes; system records. Persistent epistemic state belongs to the longitudinal causal system, not the currently loaded cognitive worker.
 
-The strongest supported claim is structural and repository-bounded: persistent positions are model-independent, reconstructable, attributable, provenance-preserving, separately admitted for mutation, and explicitly composed into later cognition without authority. This does not establish objective truth, Bayesian optimality, beneficial learning, or real model-replacement performance. The next frontier is composed observation-adapter admission, governed candidate construction, runtime cadence, production ingestion, and repeated longitudinal measurement—not automatic writeback or additional confidence arithmetic.
+The strongest supported claim is structural and repository-bounded: persistent
+positions are model-independent, reconstructable, attributable,
+provenance-preserving, separately admitted for mutation, and explicitly
+composed into later cognition without authority. This does not establish
+objective truth, Bayesian optimality, beneficial learning, or real
+model-replacement performance. The next frontier is qualifying production
+observation adapters, operating them with real evidence, and repeated
+longitudinal measurement—not more repository-only composition or confidence
+arithmetic.
