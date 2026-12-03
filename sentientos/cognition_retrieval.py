@@ -262,6 +262,20 @@ _IRREGULAR_VES_PLURALS = {
     "wives": "wife",
     "wolves": "wolf",
 }
+_IRREGULAR_IE_PLURALS = {
+    "brownies": "brownie",
+    "cookies": "cookie",
+    "foodies": "foodie",
+    "freebies": "freebie",
+    "genies": "genie",
+    "groupies": "groupie",
+    "movies": "movie",
+    "newbies": "newbie",
+    "oldies": "oldie",
+    "rookies": "rookie",
+    "selfies": "selfie",
+    "zombies": "zombie",
+}
 _IRREGULAR_DECISION_FORMS = {
     "agreed": "agree",
     "agreeing": "agree",
@@ -349,6 +363,8 @@ def normalize_cognition_term(token: str) -> str:
         return _IRREGULAR_IS_PLURALS[token]
     if token in _IRREGULAR_VES_PLURALS:
         return _IRREGULAR_VES_PLURALS[token]
+    if token in _IRREGULAR_IE_PLURALS:
+        return _IRREGULAR_IE_PLURALS[token]
     if token in _SILENT_E_ING_FORMS:
         return _SILENT_E_ING_FORMS[token]
     if token in _IE_ING_FORMS:

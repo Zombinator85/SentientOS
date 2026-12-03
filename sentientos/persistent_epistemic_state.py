@@ -68,17 +68,21 @@ SEMANTIC_CONTEXT_SELECTION_POLICY_V2 = (
 SEMANTIC_CONTEXT_SELECTION_POLICY = (
     "pinned_cpu_semantic_sample_unicode_morphology_short_anchor_overlap_then_"
     "cosine_desc_floor_0_25_then_recency_then_binding_id_invariant_s_and_is_nouns_"
-    "stopword_preserving_irregular_s_anchor_exceptions:v7")
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions:v8")
 _PREVIOUS_SEMANTIC_CONTEXT_SELECTION_POLICY = (
     "pinned_cpu_semantic_sample_unicode_morphology_short_anchor_overlap_then_"
-    "cosine_desc_floor_0_25_then_recency_then_binding_id_invariant_s_and_is_nouns:v6")
+    "cosine_desc_floor_0_25_then_recency_then_binding_id_invariant_s_and_is_nouns_"
+    "stopword_preserving_irregular_s_anchor_exceptions:v7")
 _OLDER_SEMANTIC_CONTEXT_SELECTION_POLICY = (
     "pinned_cpu_semantic_sample_unicode_morphology_short_anchor_overlap_then_"
-    "cosine_desc_floor_0_25_then_recency_then_binding_id_invariant_s_and_is_nouns:v5")
+    "cosine_desc_floor_0_25_then_recency_then_binding_id_invariant_s_and_is_nouns:v6")
 _OLDEST_SEMANTIC_CONTEXT_SELECTION_POLICY = (
     "pinned_cpu_semantic_sample_unicode_morphology_short_anchor_overlap_then_"
-    "cosine_desc_floor_0_25_then_recency_then_binding_id_invariant_s_nouns:v4")
+    "cosine_desc_floor_0_25_then_recency_then_binding_id_invariant_s_and_is_nouns:v5")
 _OLDESTEST_SEMANTIC_CONTEXT_SELECTION_POLICY = (
+    "pinned_cpu_semantic_sample_unicode_morphology_short_anchor_overlap_then_"
+    "cosine_desc_floor_0_25_then_recency_then_binding_id_invariant_s_nouns:v4")
+_OLDESTESTEST_SEMANTIC_CONTEXT_SELECTION_POLICY = (
     "pinned_cpu_semantic_sample_unicode_morphology_short_anchor_overlap_then_"
     "cosine_desc_floor_0_25_then_recency_then_binding_id:v3")
 LEGACY_LEXICAL_CONTEXT_SELECTION_POLICY = (
@@ -86,17 +90,21 @@ LEGACY_LEXICAL_CONTEXT_SELECTION_POLICY = (
 LEXICAL_CONTEXT_SELECTION_POLICY = (
     "unicode_morphology_short_anchor_query_token_overlap_then_recency_"
     "then_binding_id_invariant_s_and_is_nouns_stopword_preserving_"
-    "irregular_s_anchor_exceptions:v6")
+    "irregular_s_anchor_exceptions_ie_plural_exceptions:v7")
 _PREVIOUS_LEXICAL_CONTEXT_SELECTION_POLICY = (
     "unicode_morphology_short_anchor_query_token_overlap_then_recency_"
-    "then_binding_id_invariant_s_and_is_nouns:v5")
+    "then_binding_id_invariant_s_and_is_nouns_stopword_preserving_"
+    "irregular_s_anchor_exceptions:v6")
 _OLDER_LEXICAL_CONTEXT_SELECTION_POLICY = (
     "unicode_morphology_short_anchor_query_token_overlap_then_recency_"
-    "then_binding_id_invariant_s_and_is_nouns:v4")
+    "then_binding_id_invariant_s_and_is_nouns:v5")
 _OLDEST_LEXICAL_CONTEXT_SELECTION_POLICY = (
     "unicode_morphology_short_anchor_query_token_overlap_then_recency_"
-    "then_binding_id_invariant_s_nouns:v3")
+    "then_binding_id_invariant_s_and_is_nouns:v4")
 _OLDESTEST_LEXICAL_CONTEXT_SELECTION_POLICY = (
+    "unicode_morphology_short_anchor_query_token_overlap_then_recency_"
+    "then_binding_id_invariant_s_nouns:v3")
+_OLDESTESTEST_LEXICAL_CONTEXT_SELECTION_POLICY = (
     "unicode_morphology_short_anchor_query_token_overlap_then_recency_"
     "then_binding_id:v2")
 MAX_COGNITIVE_PROJECTION_UPDATE_CANDIDATES_PER_STATE = 2
@@ -1332,6 +1340,7 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                     _OLDER_SEMANTIC_CONTEXT_SELECTION_POLICY,
                     _OLDEST_SEMANTIC_CONTEXT_SELECTION_POLICY,
                     _OLDESTEST_SEMANTIC_CONTEXT_SELECTION_POLICY,
+                    _OLDESTESTEST_SEMANTIC_CONTEXT_SELECTION_POLICY,
                     SEMANTIC_CONTEXT_SELECTION_POLICY}
                 expected_provenance_keys = ({"schema_version", "selection_policy",
                     "query_digest", "selected_binding_ids", "embedder_identity_digest",
@@ -1349,6 +1358,7 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                             _OLDER_LEXICAL_CONTEXT_SELECTION_POLICY,
                             _OLDEST_LEXICAL_CONTEXT_SELECTION_POLICY,
                             _OLDESTEST_LEXICAL_CONTEXT_SELECTION_POLICY,
+                            _OLDESTESTEST_LEXICAL_CONTEXT_SELECTION_POLICY,
                             LEXICAL_CONTEXT_SELECTION_POLICY,
                             "recency_then_binding_id", *semantic_policies}
                         or (selection_provenance.get("query_digest") is not None
@@ -1376,6 +1386,7 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                                 _OLDER_LEXICAL_CONTEXT_SELECTION_POLICY,
                                 _OLDEST_LEXICAL_CONTEXT_SELECTION_POLICY,
                                 _OLDESTEST_LEXICAL_CONTEXT_SELECTION_POLICY,
+                                _OLDESTESTEST_LEXICAL_CONTEXT_SELECTION_POLICY,
                                 LEXICAL_CONTEXT_SELECTION_POLICY}
                             and selection_provenance.get("query_digest") is None)):
                     raise EpistemicStateError(
