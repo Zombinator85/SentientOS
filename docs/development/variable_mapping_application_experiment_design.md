@@ -105,9 +105,11 @@ checks all four receipt-scored support pairs and their distinct run bindings,
 requires both source runs and the target to share the bound model identity,
 requires the resident candidate relation to match the held-out task, and
 reconstructs the matched instruction pair. It emits only digests and
-answer-free gate results. Source-receipt creation and a roster-wide cohort
-preflight/runner remain prerequisites; no model inference has been performed
-for this design.
+answer-free gate results. A roster-wide CPU admission reducer now replays all
+18 pair verifications, enforces complete roster coverage and balanced arm
+order, and binds the cohort to common model and generation settings. Score
+receipt creation and then this complete preflight remain prerequisites; no
+model inference has been performed for this design.
 
 ## Admission and analysis
 

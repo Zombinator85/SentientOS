@@ -347,6 +347,7 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         ] | None = None,
         expected_support_source_task_digests: tuple[str, str] | None = None,
         variable_mapping_roster_digest: str | None = None,
+        variable_mapping_pair_id: str | None = None,
         allow_recomputed_campaign_source_pin_mismatch: bool = False,
         arm_order_seed: str | None = None,
         transfer_response_contract_version: int = 1,
@@ -377,7 +378,12 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                 or len(variable_mapping_roster_digest) != 71
                 or not variable_mapping_roster_digest.startswith("sha256:")
                 or any(character not in "0123456789abcdef"
-                    for character in variable_mapping_roster_digest[7:])))
+                    for character in variable_mapping_roster_digest[7:])
+                or not isinstance(variable_mapping_pair_id, str)
+                or not variable_mapping_pair_id.startswith(
+                    "variable-mapping-")
+                or len(variable_mapping_pair_id) != len("variable-mapping-00")
+                or not variable_mapping_pair_id[-2:].isdigit()))
             or (task_commitment_nonces is None) !=
             (task_commitment_key_file_sha256 is None)
             or (task_commitment_nonces is not None and (
@@ -557,6 +563,8 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             "task_commitment_key_file_sha256": task_commitment_key_file_sha256,
             **({"variable_mapping_roster_digest":
                 variable_mapping_roster_digest}
+                if variable_mapping_task else {}),
+            **({"variable_mapping_pair_id": variable_mapping_pair_id}
                 if variable_mapping_task else {}),
             **({"variable_mapping_support_task_digest_set": _digest({
                 "task_digests": sorted(
@@ -981,6 +989,7 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
         ] | None = None,
         expected_support_source_task_digests: tuple[str, str] | None = None,
         variable_mapping_roster_digest: str | None = None,
+        variable_mapping_pair_id: str | None = None,
         transfer_response_contract_version: int | None = None,
         history_prompt_identity_policy: str | None = None,
         authority_map_observed_at: str | None = None,
@@ -1117,6 +1126,7 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
             expected_support_source_task_digests=(
                 expected_support_source_task_digests),
             variable_mapping_roster_digest=variable_mapping_roster_digest,
+            variable_mapping_pair_id=variable_mapping_pair_id,
             allow_recomputed_campaign_source_pin_mismatch=
                 allow_recomputed_campaign_source_pin_mismatch,
             arm_order_seed=saved["arm_order_seed"],
@@ -1413,6 +1423,7 @@ def build_variable_mapping_application_preflight(*, cycle_root: Path,
         expected_correct_support_examples_by_run=expected_support,
         expected_support_source_task_digests=support_task_digests,
         variable_mapping_roster_digest=roster_digest,
+        variable_mapping_pair_id=pair_id,
         allow_recomputed_campaign_source_pin_mismatch=
             allow_recomputed_campaign_source_pin_mismatch,
         arm_order_seed=arm_order_seed,
@@ -1453,6 +1464,7 @@ def verify_variable_mapping_application_preflight(*, cycle_root: Path,
         expected_correct_support_examples_by_run=expected_support,
         expected_support_source_task_digests=support_task_digests,
         variable_mapping_roster_digest=roster_digest,
+        variable_mapping_pair_id=pair_id,
         transfer_response_contract_version=response_contract_version,
         allow_recomputed_campaign_source_pin_mismatch=
             allow_recomputed_campaign_source_pin_mismatch)
