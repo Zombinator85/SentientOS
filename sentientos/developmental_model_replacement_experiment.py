@@ -2666,6 +2666,54 @@ def verify_variable_mapping_application_roster(master_key: str, *,
     if not isinstance(roster, Mapping) or dict(roster) != expected:
         raise DevelopmentalModelReplacementError(
             "variable_mapping_roster_reconstruction_mismatch")
+    pairs = expected["pairs"]
+    mapping_pairs = {(item["multiplier"], item["offset"]) for item in pairs}
+    slopes = [item["multiplier"] for item in pairs]
+    probes = [value for item in pairs for value in item["probe_inputs"]]
+    task_nonces = [value for item in pairs
+        for value in item["task_commitment_nonces"]]
+    if (len(pairs) != 18 or len(mapping_pairs) != 18
+            or slopes.count(-3) != 3 or slopes.count(-2) != 3
+            or slopes.count(-1) != 3 or slopes.count(1) != 3
+            or slopes.count(2) != 3 or slopes.count(3) != 3
+            or [sum(item["offset_stratum"] == index for item in pairs)
+                for index in range(3)] != [6, 6, 6]
+            or len(probes) != 216 or len(set(probes)) != 216
+            or len(task_nonces) != 54 or len(set(task_nonces)) != 54
+            or any(not isinstance(value, str) or len(value) != 64
+                or any(character not in "0123456789abcdef" for character in value)
+                for value in task_nonces)):
+        raise DevelopmentalModelReplacementError(
+            "variable_mapping_roster_allocation_invalid")
+    for item in pairs:
+        support_by_run = item["support_inputs_by_run"]
+        support = [value for run_inputs in support_by_run
+            for value in run_inputs]
+        expected_support = [[item["multiplier"] * value + item["offset"]
+            for value in run_inputs] for run_inputs in support_by_run]
+        expected_probes = [item["multiplier"] * value + item["offset"]
+            for value in item["probe_inputs"]]
+        if (len(support_by_run) != 2
+                or any(len(run_inputs) != 2 for run_inputs in support_by_run)
+                or len(support) != 4 or len(set(support)) != 4
+                or any(type(value) is not int or not 1 <= value <= 20
+                    for value in support)
+                or len(item["probe_inputs"]) != 12
+                or any(type(value) is not int or not 100 <= value <= 10_000
+                    for value in item["probe_inputs"])
+                or not ((-15 <= item["offset"] <= -6
+                        and item["offset_stratum"] == 0)
+                    or (-5 <= item["offset"] <= 5
+                        and item["offset_stratum"] == 1)
+                    or (6 <= item["offset"] <= 15
+                        and item["offset_stratum"] == 2))
+                or set(support).intersection(item["probe_inputs"])
+                or item["support_outputs_by_run"] != expected_support
+                or item["expected_probe_outputs"] != expected_probes
+                or len(item["task_commitment_nonces"]) != 3
+                or len(set(item["task_commitment_nonces"])) != 3):
+            raise DevelopmentalModelReplacementError(
+                "variable_mapping_roster_pair_invalid")
     return {
         "schema_version": "sentientos.variable_mapping_roster_verification:v1",
         "roster_digest": expected["roster_digest"],
