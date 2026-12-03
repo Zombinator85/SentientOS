@@ -35,7 +35,7 @@ CONFIG_SCHEMA = "sentientos.longitudinal_self_model_runtime_config:v1"
 PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
 QUESTION_RELEVANT_PROJECTION_POLICY = (
-    "question_relevance_then_predicate_then_claim_id_invariant_s_and_is_nouns:v3")
+    "question_relevance_then_predicate_then_claim_id_invariant_s_and_is_nouns:v4")
 MAX_PROJECTION_CLAIMS = 32
 FALSE_AUTHORITY = {
     "decision_authority": False, "admission_authority": False,

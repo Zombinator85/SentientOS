@@ -45,9 +45,9 @@ MAX_ORDINARY_HISTORY_INTERVENTION_TRIALS = 65_536
 TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID = (
     "conversation_exchange_lexical_coverage_polarity_idf_recency_"
     "answer_scoped_decision_polarity_question_form_guards_"
-    "invariant_s_and_is_nouns:v10")
+    "invariant_s_and_is_nouns:v11")
 TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = (
-    "conversation_turn_lexical_relevance_invariant_s_and_is_nouns:v3")
+    "conversation_turn_lexical_relevance_invariant_s_and_is_nouns:v4")
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window:v1")
 ORDINARY_HISTORY_CONDITION_PERMUTATIONS = (
@@ -145,7 +145,7 @@ _TRANSCRIPT_RECALL_DECISION_TERMS = (
 _TRANSCRIPT_RECALL_NEGATION_TERMS = frozenset(("no", "nor", "not"))
 TRANSCRIPT_RECALL_POLICY_ID = (
     "transcript_recall_unicode_morphological_short_anchor_negation_"
-    "overlap_unique_top_latest_zero_overlap:v1")
+    "overlap_unique_top_latest_zero_overlap:v2")
 TRANSCRIPT_QUOTE_RECALL_POLICY_ID = (
     "transcript_quote_exact_named_object_unique_verified_user_turn:v1")
 PRIOR_USER_TURN_RECALL_POLICY_ID = (

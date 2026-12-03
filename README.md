@@ -93,6 +93,9 @@ linkage and returns the ID as response context; legacy decisions remain
 recoverable when neither record contains a selector ID. The selector rules and
 compatibility behavior are documented in
 [`persistent governed conversations`](docs/architecture/persistent_governed_conversations.md).
+Decision retrieval also normalizes forms such as “agreed,” “agreements,” and
+plural decision nouns to their shared terms; affected selector IDs advance
+while prior IDs remain readable.
 
 The same CPU-only checkpoint hardens durable goal state: corrupted or redirected
 files fail closed, writes replace each file atomically, and a verified completed

@@ -242,6 +242,10 @@ _IRREGULAR_VES_PLURALS = {
     "wolves": "wolf",
 }
 _IRREGULAR_DECISION_FORMS = {
+    "agreed": "agree",
+    "agreeing": "agree",
+    "agreement": "agree",
+    "agreements": "agree",
     "declined": "decline",
     "declining": "decline",
     "denial": "deny",
@@ -350,7 +354,7 @@ def normalize_cognition_term(token: str) -> str:
         token = token[:-2]
     elif len(token) > 3 and token.endswith("s") and not token.endswith("ss"):
         token = token[:-1]
-    return token
+    return _IRREGULAR_DECISION_FORMS.get(token, token)
 
 
 def cognition_tokens(text: str) -> tuple[str, ...]:
