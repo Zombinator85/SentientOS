@@ -47,6 +47,7 @@ def _validate_cached_preference(preference: PreferenceInference) -> None:
             or len(preference.key) > 128
             or not isinstance(preference.value, str) or not preference.value.strip()
             or len(preference.value) > MAX_PROPOSAL_OBSERVATION_CHARS
+            or not isinstance(preference.scope, str)
             or preference.scope != "install"
             or not isinstance(preference.inferred_at, str)
             or not isinstance(preference.source, str) or not preference.source.strip()
@@ -58,6 +59,17 @@ def _validate_cached_preference(preference: PreferenceInference) -> None:
         raise CognitiveViolation("Preference cache timestamp is invalid") from exc
     if timestamp.tzinfo is None:
         raise CognitiveViolation("Preference cache timestamp is invalid")
+
+
+def _cached_preference_payload(preference: PreferenceInference) -> dict[str, str]:
+    """Project only fields accepted by the strict preference-cache reader."""
+    return {
+        "key": preference.key,
+        "value": preference.value,
+        "scope": preference.scope,
+        "inferred_at": preference.inferred_at,
+        "source": preference.source,
+    }
 
 
 @dataclass(frozen=True)
@@ -115,13 +127,13 @@ class CognitiveCache:
         return self._path
 
     def write_preferences(self, preferences: Iterable[PreferenceInference]) -> None:
-        entries: list[PreferenceInference] = []
+        payload: list[dict[str, str]] = []
         seen_keys: set[str] = set()
         # The final pretty-printed JSON contains "[]\n" plus, for each
         # nested object, its two-space indentation and the list separators.
         encoded_size = len(b"[]\n")
         for preference in preferences:
-            if len(entries) >= MAX_CACHED_PREFERENCES:
+            if len(payload) >= MAX_CACHED_PREFERENCES:
                 raise CognitiveViolation("Preference cache entry limit exceeded")
             if not isinstance(preference, PreferenceInference):
                 raise CognitiveViolation("Preference cache entry is invalid")
@@ -129,14 +141,14 @@ class CognitiveCache:
             if preference.key in seen_keys:
                 raise CognitiveViolation("Preference cache contains duplicate entries")
             seen_keys.add(preference.key)
-            serialized = json.dumps(preference.__dict__, ensure_ascii=False,
+            row = _cached_preference_payload(preference)
+            serialized = json.dumps(row, ensure_ascii=False,
                 indent=2, allow_nan=False)
             encoded_size += 2 + len(serialized.encode("utf-8"))
             encoded_size += 2 * (serialized.count("\n") + 1)
             if encoded_size > MAX_COGNITIVE_CACHE_BYTES:
                 raise CognitiveViolation("Preference cache size limit exceeded")
-            entries.append(preference)
-        payload = [pref.__dict__ for pref in entries]
+            payload.append(row)
         encoded = (json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
         if len(encoded) > MAX_COGNITIVE_CACHE_BYTES:
             raise CognitiveViolation("Preference cache size limit exceeded")
