@@ -125,7 +125,8 @@ read-only to downstream modules unless explicitly opened for bounded updates.
   mapping is empty and therefore derives a stable posture. The sentience-kernel
   report uses the same normalization. Load narratives are reconstructed from
   available posture samples; a supplied transition summary or explicit
-  narrative label is a fallback only when no samples are available.
+  narrative label is a fallback only when no samples are available. Reflection
+  timing phrases also use transition and duration derived from those samples.
 - **Simulation Engine** (`sentientos/consciousness/simulation_engine.py`): Produces
   deterministic, template-based rehearsal messages for a supplied hypothesis.
   A supplied cognitive posture or load narrative may add a short allowlisted

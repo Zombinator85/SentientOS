@@ -22,6 +22,7 @@ from sentientos.consciousness.cognitive_posture import (
     LoadNarrative,
     derive_cognitive_posture,
     derive_load_narrative,
+    derive_posture_transition,
     normalize_cognitive_posture,
 )
 from sentientos.glow.self_state import (
@@ -175,12 +176,21 @@ def generate_reflection(
     if posture_value is None and pressure_snapshot is not None:
         posture_value = derive_cognitive_posture(pressure_snapshot).value
 
+    effective_posture_transition = posture_transition
+    effective_posture_duration = posture_duration
+    if posture_history:
+        sample_summary = derive_posture_transition(posture_history)
+        effective_posture_transition = sample_summary.get("posture_transition")
+        effective_posture_duration = sample_summary.get("posture_duration")
+
     posture_note = None
-    if posture_value == "tense" and posture_duration is not None and posture_duration >= 3:
+    if (posture_value == "tense" and type(effective_posture_duration) is int
+            and effective_posture_duration >= 3):
         posture_note = "system has been under sustained tension"
-    elif posture_value == "overloaded" and posture_transition:
+    elif posture_value == "overloaded" and effective_posture_transition:
         posture_note = "recent overload detected"
-    elif posture_value == "stable" and posture_transition and posture_transition.endswith("→STABLE"):
+    elif (posture_value == "stable" and isinstance(effective_posture_transition, str)
+            and effective_posture_transition.endswith("→STABLE")):
         posture_note = "posture stabilized"
 
     load_narrative = None
@@ -202,7 +212,7 @@ def generate_reflection(
 
     load_phrase = load_narrative.replace("_", " ").lower() if load_narrative else None
     load_transition_note = None
-    if load_narrative and posture_transition:
+    if load_narrative and effective_posture_transition:
         if load_narrative == LoadNarrative.RECOVERING.value:
             load_transition_note = "transitioned to recovering"
         elif load_narrative == LoadNarrative.OVERLOADED.value:
