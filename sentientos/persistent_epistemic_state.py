@@ -497,6 +497,8 @@ def _is_embodied_lineage_context(binding: EvidenceBinding) -> bool:
         and binding.source_schema == EMBODIED_LINEAGE_SOURCE_SCHEMA
         and re.fullmatch(r"embodied-prediction-lineage:[0-9a-f]{24}",
             binding.source_artifact_id) is not None
+        and binding.source_artifact_id == (
+            "embodied-prediction-lineage:" + binding.source_digest[7:31])
         and binding.evidence_relation == "contextualizes"
         and binding.dependency_kind == "unknown_dependency"
         and binding.dependency_group is None and not binding.upstream_binding_ids
