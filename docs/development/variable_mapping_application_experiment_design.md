@@ -27,6 +27,16 @@ intercepts. Use distinct mappings across valid pairs. Keep support inputs
 disjoint from held-out probes, and include held-out inputs beyond the support
 range so the comparison measures application beyond example lookup.
 
+Before freezing, define the finite mapping-sampling frame and the allocation
+across its coefficient strata. Balance positive- and negative-slope mappings
+as evenly as the registered generator permits, and predeclare the intercept
+strata and their counts. Generate and digest the complete mapping roster before
+creating any model requests. Do not replace a mapping after seeing either
+arm's output; any pre-inference rejection must retain its reason and the
+replacement mapping must come from the already frozen roster. If the task
+generator cannot realize the declared balance, revise the draft and its
+rationale before freezing rather than relaxing the allocation during a run.
+
 The two arms receive identical history, candidate relation, probes, model
 identity, generation settings, budget, and response contract. The treatment
 adds only the existing instruction to apply the candidate relation to each
@@ -64,6 +74,15 @@ difference. Also report incorrect answers, abstentions, response-contract
 failures, and the full paired outcome-transition table. Report task-level
 directions and coefficient-stratum summaries alongside totals. Do not infer a
 general effect from a pooled gain concentrated in a few mappings.
+
+The task pair is the unit for describing between-mapping variation; its 12
+probes are repeated outcomes within that task, not 12 independent mappings.
+Report the per-pair differences and their distribution alongside the pooled
+counts. Do not use answered-only accuracy as the primary result, since an
+instruction can change which probes receive answers. If both arms mostly
+abstain, or if the control rarely answers, report that answerability limit
+directly and treat the comparison as uninformative about rule application;
+retain every valid pair in the summary rather than filtering on its outcomes.
 
 ## Limits and sequencing
 
