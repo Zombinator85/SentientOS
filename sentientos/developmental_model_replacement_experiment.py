@@ -22,6 +22,12 @@ from typing import Any, Mapping, Protocol, Sequence, cast
 
 from .local_model_authority import digest_payload
 from .persistent_epistemic_state import validate_cognitive_projection
+from .self_model_lineage import (
+    LINEAGE_ORDERING_RULE, build_lineage_manifest,
+)
+from .longitudinal_self_model import (
+    LEGACY_PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA,
+)
 from .developmental_model_replacement_conditions import (
     CONDITION_ORDER, COUNTERBALANCED_CONDITION_ORDERS)
 from .windows_handle_custody import (
@@ -137,10 +143,33 @@ def _prior_cognition_bindings(payload: Mapping[str, Any]) -> dict[str, Any]:
             raise DevelopmentalModelReplacementError("prior_self_model_binding_invalid")
         semantic = {key: value for key, value in self_model.items()
             if key not in {"projection_id", "projection_digest"}}
+        projection_schema = self_model.get("schema")
+        if projection_schema in {LEGACY_PROJECTION_SCHEMA,
+                PREVIOUS_PROJECTION_SCHEMA}:
+            for key in ("lineage_ordering_rule", "lineage_groups",
+                    "lineage_groups_digest"):
+                semantic.pop(key, None)
+        elif projection_schema != PROJECTION_SCHEMA:
+            raise DevelopmentalModelReplacementError(
+                "prior_self_model_projection_schema_invalid")
         claims = self_model.get("selected_claims")
         claim_ids, claim_digests = self_model.get("selected_claim_ids"), self_model.get("selected_claim_digests")
         authority = self_model.get("authority")
         calculated = _digest(semantic)
+        if projection_schema == PROJECTION_SCHEMA:
+            try:
+                expected_lineage_groups = build_lineage_manifest(claims)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise DevelopmentalModelReplacementError(
+                    "prior_self_model_lineage_invalid") from exc
+            raw_lineage_groups = self_model.get("lineage_groups")
+            if (not isinstance(raw_lineage_groups, (list, tuple))
+                    or self_model.get("lineage_ordering_rule") != LINEAGE_ORDERING_RULE
+                    or tuple(raw_lineage_groups) != expected_lineage_groups
+                    or self_model.get("lineage_groups_digest")
+                        != _digest(list(expected_lineage_groups))):
+                raise DevelopmentalModelReplacementError(
+                    "prior_self_model_lineage_binding_invalid")
         if (self_model.get("projection_digest") != calculated
                 or self_model.get("projection_id") != "cognitive-self-model-" + calculated[7:31]
                 or not isinstance(self_model.get("source_tick"), str)
