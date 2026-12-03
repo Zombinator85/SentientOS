@@ -13018,7 +13018,11 @@ _PRESENT_TENSE_COMPARISON_QUESTION_MARKER = re.compile(
     r"\b(?:how|what|where|which)['’]s\s+"
     r"(?:the|my|your|our|its|this|that)\b|"
     r"\bwhat(?:['’]s|\s+(?:is|has))\s+"
-    r"(?:different|changed|shifted|evolved)\b", re.IGNORECASE)
+    r"(?:different|changed|shifted|evolved)\b|"
+    r"\bwhat\s+(?:has\s+)?(?:changed|shifted|evolved)\s+"
+    r"(?:since|compared\s+(?:to|with)|from\s+(?:before|earlier|prior|"
+    r"previously|last\s+(?:time|week|month|year|night|weekend)))\b",
+    re.IGNORECASE)
 
 
 def _asks_about_present_condition(question: str) -> bool:

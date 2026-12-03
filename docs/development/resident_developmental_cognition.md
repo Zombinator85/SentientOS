@@ -9382,7 +9382,9 @@ such as "How is my role different from before?" as mixed current-and-historical
 requests. A historical question such as "What is my role from last year?"
 remains historical-only unless it explicitly asks about the present. Common
 contractions such as "How's my role different from before?" and "What's changed
-since last year?" follow the same rule.
+since last year?" follow the same rule. The same applies to "What changed since
+last year?" and "What has changed from before?" Comparisons explicitly between
+two past dates do not activate the fresh-current-evidence gate.
 
 ### Negative decision questions stay polarity-neutral (2026-12-03)
 
