@@ -70,6 +70,20 @@ changes lexical candidate ranking only; it does not establish that a retrieved
 record is true or relevant. No model inference was part of this CPU-only source
 change.
 
+### Temporal provenance in historical recall (2026-12-03)
+
+Conversation history now supplies each turn's validated timestamp as an
+`utterance_timestamp`; candidate and selected snapshot digests bind the
+timestamp, and history budgeting includes the field. The resident prompt treats
+it as the session's recorded time, preserves its timezone, and does not treat it
+as an independently authenticated clock or as the time of an event described
+by the utterance. Canonical-memory and self-model retrieval recognize explicit
+relative-past cues such as “two weeks ago” and “last Tuesday.” Their policy
+versions advance while historical readers retain earlier policy IDs. These
+changes affect evidence selection and attribution only; their effect on model
+answers is unmeasured. Static compilation and whitespace checks passed; tests
+and model inference were not run.
+
 The cognitive posture snapshot builder, attention telemetry, sentience-kernel
 report, reflection generator, and simulation context now share one bounded
 normalizer for canonical posture values.
