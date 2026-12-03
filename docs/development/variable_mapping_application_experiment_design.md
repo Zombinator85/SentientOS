@@ -111,6 +111,15 @@ order, and binds the cohort to common model and generation settings. Score
 receipt creation and then this complete preflight remain prerequisites; no
 model inference has been performed for this design.
 
+The current rootless Hermes runner has no variable-mapping source-acquisition
+mode; its registered application-pair path is bound to the completed
+fixed-mapping cohort. A separate receipt-bound source-task execution path is
+therefore still required. It must load one task from the private roster without
+placing coefficients or answer keys in command arguments or public logs, bind
+the exact task descriptor and model identity, retain the raw inference receipt
+under private cycle custody, and emit only an answer-free score receipt for
+preflight. Do not adapt or rerun the fixed-mapping pair runner for this study.
+
 A source review of the prompt path found that the resident request context gets
 the public task descriptor. Source-task descriptors deliberately include two
 synthetic examples that reveal the mapping, so those calls can generate scored
