@@ -550,8 +550,13 @@ SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID = (
     "query_decision_outcome_polarity_then_overlap_with_identity_bound_correction_groups_"
     "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
     "recency_fill_invariant_s_and_is_nouns_stopword_preserving_irregular_s_anchor_"
-    "exceptions_ie_plural_exceptions:v22:semantic_model_unavailable_lexical_fallback:v1")
+    "exceptions_ie_plural_exceptions_ves_plural_exceptions:v23:"
+    "semantic_model_unavailable_lexical_fallback:v1")
 _LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS = frozenset({
+    "query_decision_outcome_polarity_then_overlap_with_identity_bound_correction_groups_"
+    "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
+    "recency_fill_invariant_s_and_is_nouns_stopword_preserving_irregular_s_anchor_"
+    "exceptions_ie_plural_exceptions:v22:semantic_model_unavailable_lexical_fallback:v1",
     "query_decision_outcome_polarity_then_overlap_with_identity_bound_correction_groups_"
     "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
     "recency_fill_invariant_s_and_is_nouns_stopword_preserving_irregular_s_anchor_"
@@ -590,8 +595,12 @@ ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID = (
     "ordinary_chat_query_decision_outcome_polarity_then_lexical_overlap_with_"
     "identity_bound_correction_groups_and_embodied_reports_then_recency_fill_"
     "invariant_s_and_is_nouns_stopword_preserving_irregular_s_anchor_"
-    "exceptions_ie_plural_exceptions:v12")
+    "exceptions_ie_plural_exceptions_ves_plural_exceptions:v13")
 _LEGACY_ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "ordinary_chat_query_decision_outcome_polarity_then_lexical_overlap_with_"
+    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill_"
+    "invariant_s_and_is_nouns_stopword_preserving_irregular_s_anchor_"
+    "exceptions_ie_plural_exceptions:v12",
     "ordinary_chat_query_decision_outcome_polarity_then_lexical_overlap_with_"
     "identity_bound_correction_groups_and_embodied_reports_then_recency_fill_"
     "invariant_s_and_is_nouns_stopword_preserving_irregular_s_anchor_exceptions:v11",
@@ -21568,6 +21577,9 @@ class ResidentDevelopmentalCognitionOwner:
                     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
                     "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
                     "irregular_s_anchor_exceptions:v17",
+                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+                    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+                    "irregular_s_anchor_exceptions_stopword_preserving_ie_plural_exceptions:v19",
                     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
                     "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
                     "irregular_s_anchor_exceptions_stopword_preserving:v18",

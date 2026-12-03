@@ -253,12 +253,18 @@ _ING_BASES_WITHOUT_FINAL_E = frozenset((
     "sling", "spring", "sting", "string", "swing", "wring"))
 _IRREGULAR_VES_PLURALS = {
     "calves": "calf",
+    "dwarves": "dwarf",
+    "elves": "elf",
     "halves": "half",
+    "hooves": "hoof",
     "knives": "knife",
     "loaves": "loaf",
+    "scarves": "scarf",
     "selves": "self",
+    "sheaves": "sheaf",
     "shelves": "shelf",
     "thieves": "thief",
+    "wharves": "wharf",
     "wives": "wife",
     "wolves": "wolf",
 }
