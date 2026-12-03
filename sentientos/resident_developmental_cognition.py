@@ -1050,6 +1050,42 @@ class ResidentDevelopmentalCognitionError(ValueError):
         self.diagnostic = dict(diagnostic) if isinstance(diagnostic, Mapping) else None
 
 
+def validate_correct_subset_application_registration_binding(
+        preview: Mapping[str, Any], analysis: Mapping[str, Any],
+        verification: Mapping[str, Any]) -> None:
+    """Validate frozen owner inputs against the saved preflight receipt."""
+    order = preview.get("arm_order")
+    plan_digest = analysis.get("analysis_plan_digest")
+    if (preview.get("schema_version") !=
+            "sentientos.resident_correct_subset_application_prompt_preview:v1"
+            or verification.get("schema_version") !=
+                "sentientos.correct_subset_application_prompt_preview_verification:v1"
+            or verification.get("owner_prompt_pair_reconstructed") is not True
+            or verification.get("held_out_probe_overlap_verified") is not True
+            or verification.get("model_invoked") is not False
+            or verification.get("pair_preview_digest") !=
+                preview.get("pair_preview_digest")
+            or not isinstance(verification.get("preflight_report_digest"), str)
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}",
+                verification["preflight_report_digest"])
+            or analysis.get("schema_version") !=
+                "sentientos.correct_subset_application_analysis_plan:v1"
+            or analysis.get("preflight_report_digest") !=
+                verification.get("preflight_report_digest")
+            or analysis.get("owner_pair_preview_digest") !=
+                preview.get("pair_preview_digest")
+            or not isinstance(plan_digest, str)
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", plan_digest)
+            or plan_digest != _digest({key: value for key, value in
+                analysis.items() if key != "analysis_plan_digest"})
+            or order != analysis.get("arm_order")
+            or not isinstance(order, list)
+            or sorted(order) != ["application_instruction_omitted",
+                "application_instruction_present"]):
+        raise ResidentDevelopmentalCognitionError(
+            "correct_subset_application_registration_binding_invalid")
+
+
 def _validate_epistemic_revision_probe_reason_code_vocabulary(
         vocabulary: tuple[str, ...] | None, *, probe: bool) -> None:
     if (vocabulary is not None
@@ -22899,9 +22935,12 @@ class ResidentDevelopmentalCognitionOwner:
 
     def run_frozen_correct_subset_application_pair(self, *,
             snapshot: WorldStateSnapshot, objective_task: Any,
-            preview: Mapping[str, Any], analysis: Mapping[str, Any]
+            preview: Mapping[str, Any], analysis: Mapping[str, Any],
+            verification: Mapping[str, Any]
             ) -> dict[str, str]:
         """Run the frozen operational-instruction/control pair once each."""
+        validate_correct_subset_application_registration_binding(
+            preview, analysis, verification)
         plan_digest = analysis.get("analysis_plan_digest")
         session = getattr(self.invoker, "session_binding", {})
         order = preview.get("arm_order")
@@ -22919,7 +22958,6 @@ class ResidentDevelopmentalCognitionOwner:
                 or not re.fullmatch(r"sha256:[0-9a-f]{64}", plan_digest)
                 or plan_digest != _digest({key: value for key, value in
                     analysis.items() if key != "analysis_plan_digest"})
-                or analysis.get("preflight_report_digest") != _digest(dict(preview))
                 or analysis.get("owner_pair_preview_digest")
                     != preview.get("pair_preview_digest")
                 or order != analysis.get("arm_order")

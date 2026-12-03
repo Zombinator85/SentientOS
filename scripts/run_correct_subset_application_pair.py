@@ -38,6 +38,7 @@ def load_context(workspace: Path, run_id: str, external_digest: str) -> dict:
     prepared = prepare(preview_path, verification_path, source, journal,
         analysis_path)
     analysis, preview = prepared[0], prepared[1]
+    verification = _read_json(verification_path)
     if (analysis["analysis_plan_digest"].removeprefix("sha256:")
             != external_digest
             or run_id != "rootless-cognition-cycle-"
@@ -58,6 +59,7 @@ def load_context(workspace: Path, run_id: str, external_digest: str) -> dict:
     return {
         "mode": "correct_subset_application",
         "prepared": prepared,
+        "verification": verification,
         "objective_task": prepared[2],
         "prior_history_root": source / "resident-cognition/history",
         "plan": {

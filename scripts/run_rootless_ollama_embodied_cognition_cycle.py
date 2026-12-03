@@ -1189,6 +1189,7 @@ def _check_correct_subset_rule_pair_without_inference() -> dict[str, Any]:
     evidence = _preflight_historical_pair_model_identity(context=context,
         manifest_path=manifest, manifest_digest=sha, manifest_size=size)
     return {"run_id": RUN_ID, "model_identity": evidence["status"],
+        "owner_registration_binding": "verified",
         "analysis_plan_digest": context["prepared"][0][
             "analysis_plan_digest"],
         "verified_prompt_count": 2,
@@ -1218,6 +1219,12 @@ def _check_correct_subset_application_pair_without_inference() -> dict[str, Any]
     if context is None:
         raise RootlessExperimentalError(
             "correct_subset_application_mode_required")
+    from sentientos.resident_developmental_cognition import (
+        validate_correct_subset_application_registration_binding,
+    )
+    prepared = context["prepared"]
+    validate_correct_subset_application_registration_binding(
+        prepared[1], prepared[0], context["verification"])
     manifest = _resolve_pinned_model_manifest_path()
     sha, size = stream_sha256(manifest)
     _require_experiment_runtime_dependencies()
@@ -7382,7 +7389,8 @@ def run() -> dict[str, Any]:
                 _set_run_stage("correct_subset_application_execution")
                 observations = owner.run_frozen_correct_subset_application_pair(
                     snapshot=snapshot, objective_task=prepared[2],
-                    preview=prepared[1], analysis=prepared[0])
+                    preview=prepared[1], analysis=prepared[0],
+                    verification=pair_execution_context["verification"])
                 score = score_run(prepared, RUN_ROOT)
                 for arm, observation_id in observations.items():
                     observation = owner.verified_cognition_observation(
