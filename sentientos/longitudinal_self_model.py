@@ -18,7 +18,9 @@ from .cognition_retrieval import cognition_query_terms
 from .private_file_custody import (
     PrivateFileCustodyError, open_private_directory, read_private_file_at, publish_immutable_bytes,
 )
-from .self_model_lineage import explicit_lineage_components
+from .self_model_lineage import (
+    LINEAGE_ORDERING_RULE, build_lineage_manifest, explicit_lineage_components,
+)
 from .platform_fcntl import fcntl, require_flock
 from .world_state_board import WorldStateFact, WorldStateSnapshot, validate_snapshot
 from .windows_handle_custody import (
@@ -33,7 +35,8 @@ from .windows_peer_replay_custody import (
 SCHEMA = "sentientos.longitudinal_self_model:v1"
 RECONCILIATION_SCHEMA = "sentientos.longitudinal_self_model_reconciliation:v1"
 CONFIG_SCHEMA = "sentientos.longitudinal_self_model_runtime_config:v1"
-PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v3"
+PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v4"
+PREVIOUS_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v3"
 LEGACY_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
 QUESTION_RELEVANT_PROJECTION_POLICY = (
@@ -199,6 +202,9 @@ class CognitiveSelfModelProjection:
     relevance_query_digest: str | None = None
     omitted_conflict_groups: tuple[Mapping[str, Any], ...] = ()
     omitted_lineage_groups: tuple[Mapping[str, Any], ...] = ()
+    lineage_ordering_rule: str | None = None
+    lineage_groups: tuple[Mapping[str, Any], ...] = ()
+    lineage_groups_digest: str | None = None
 
     def semantic_payload(self) -> dict[str, Any]:
         value = asdict(self)
@@ -210,6 +216,10 @@ class CognitiveSelfModelProjection:
             value.pop("omitted_conflict_groups")
         if not value.get("omitted_lineage_groups"):
             value.pop("omitted_lineage_groups")
+        if value.get("schema") != PROJECTION_SCHEMA:
+            value.pop("lineage_ordering_rule")
+            value.pop("lineage_groups")
+            value.pop("lineage_groups_digest")
         return value
 
 
@@ -1553,6 +1563,7 @@ class LongitudinalSelfModelOwner:
                     or claim.claim_id in lineage_claim_ids):
                 bounded["claim_key"] = claim.claim_key
             selected.append(bounded); digests.append(str(bounded["semantic_digest"]))
+        lineage_groups = build_lineage_manifest(selected)
         raw = CognitiveSelfModelProjection(
             PROJECTION_SCHEMA, "", "", source.reconciliation_id, source.reconciliation_digest,
             source.generation, source.tick_id, tuple(selected), tuple(c.claim_id for c in claims),
@@ -1563,7 +1574,10 @@ class LongitudinalSelfModelOwner:
                 else PROJECTION_POLICY), dict(FALSE_AUTHORITY),
             relevance_query_digest=relevance_query_digest,
             omitted_conflict_groups=omitted_conflict_groups,
-            omitted_lineage_groups=omitted_lineage_groups)
+            omitted_lineage_groups=omitted_lineage_groups,
+            lineage_ordering_rule=LINEAGE_ORDERING_RULE,
+            lineage_groups=lineage_groups,
+            lineage_groups_digest=_digest(list(lineage_groups)))
         digest = _digest(raw.semantic_payload())
         return replace(raw, projection_id="cognitive-self-model-" + digest[7:31], projection_digest=digest)
 

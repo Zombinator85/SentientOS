@@ -3,6 +3,12 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
 
+from .local_model_authority import digest_payload
+
+
+LINEAGE_ORDERING_RULE = (
+    "explicit_supersedes_topological;ties_by_claim_id;groups_by_ordered_claim_ids:v1")
+
 
 class SelfModelLineageError(ValueError):
     """A malformed, inconsistent, or cyclic explicit revision relation."""
@@ -109,4 +115,45 @@ def explicit_lineage_components(
     return tuple(groups)
 
 
-__all__ = ["SelfModelLineageError", "explicit_lineage_components"]
+def build_lineage_manifest(
+        claims: Sequence[Mapping[str, Any]]) -> tuple[dict[str, Any], ...]:
+    """Describe every claim, including isolated and externally linked claims.
+
+    Linked components use the canonical topological order from
+    :func:`explicit_lineage_components`; ties are ordered by claim ID. Claims
+    with no in-scope linked endpoint are represented as singleton entries so
+    the inventory is complete. Their original opaque references remain on the
+    claim records themselves.
+    """
+    components = explicit_lineage_components(claims)
+    by_id = {str(claim["claim_id"]): claim for claim in claims}
+    linked_ids = {claim_id for component in components for claim_id in component}
+    groups: list[dict[str, Any]] = []
+    for component in components:
+        groups.append(_manifest_group(component, by_id, "linked_component"))
+    for claim_id in sorted(set(by_id) - linked_ids):
+        claim = by_id[claim_id]
+        has_opaque_references = bool(claim.get("supersedes") or claim.get("superseded_by"))
+        component_type = ("opaque_external_link_claim" if has_opaque_references
+            else "isolated_claim")
+        groups.append(_manifest_group((claim_id,), by_id, component_type))
+    groups.sort(key=lambda group: tuple(group["claim_ids"]))
+    return tuple(groups)
+
+
+def _manifest_group(component: Sequence[str], by_id: Mapping[str, Mapping[str, Any]],
+        component_type: str) -> dict[str, Any]:
+    claim_ids = list(component)
+    claim_digests = [by_id[claim_id].get("semantic_digest") for claim_id in claim_ids]
+    if any(not isinstance(value, str) or len(value) != 71
+            or not value.startswith("sha256:")
+            or any(character not in "0123456789abcdef" for character in value[7:])
+            for value in claim_digests):
+        raise SelfModelLineageError("self_model_lineage_semantic_digest_invalid")
+    semantic = {"component_type": component_type, "claim_ids": claim_ids,
+        "claim_digests": claim_digests, "ordering_rule": LINEAGE_ORDERING_RULE}
+    return {**semantic, "group_digest": "sha256:" + digest_payload(semantic)}
+
+
+__all__ = ["LINEAGE_ORDERING_RULE", "SelfModelLineageError",
+    "build_lineage_manifest", "explicit_lineage_components"]

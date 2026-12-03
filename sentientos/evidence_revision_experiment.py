@@ -11,10 +11,13 @@ from dataclasses import asdict
 from typing import Any, Mapping, cast
 
 from .local_model_authority import digest_payload
-from .self_model_lineage import explicit_lineage_components
+from .self_model_lineage import (
+    LINEAGE_ORDERING_RULE, build_lineage_manifest, explicit_lineage_components,
+)
 from .longitudinal_self_model import (
     CognitiveSelfModelProjection, FALSE_AUTHORITY, MAX_PROJECTION_CLAIMS,
-    LEGACY_PROJECTION_SCHEMA, PROJECTION_POLICY, PROJECTION_SCHEMA,
+    LEGACY_PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA, PROJECTION_POLICY,
+    PROJECTION_SCHEMA,
     QUESTION_RELEVANT_PROJECTION_POLICY,
 )
 from .self_model_intervention_experiment import SCORER_V3, build_answer_key, score_assessment
@@ -58,6 +61,10 @@ def _projection_key(projection: CognitiveSelfModelProjection) -> dict[str, Any]:
         semantic.pop("omitted_conflict_groups")
     if not semantic.get("omitted_lineage_groups"):
         semantic.pop("omitted_lineage_groups")
+    if semantic.get("schema") != PROJECTION_SCHEMA:
+        semantic.pop("lineage_ordering_rule", None)
+        semantic.pop("lineage_groups", None)
+        semantic.pop("lineage_groups_digest", None)
     digest = _digest(semantic)
     relevance_query_digest = raw.get("relevance_query_digest")
     policy_valid = (
@@ -67,7 +74,8 @@ def _projection_key(projection: CognitiveSelfModelProjection) -> dict[str, Any]:
         raw["projection_policy"] == QUESTION_RELEVANT_PROJECTION_POLICY
         and _sha(relevance_query_digest)
     )
-    if (raw["schema"] not in {PROJECTION_SCHEMA, LEGACY_PROJECTION_SCHEMA} or not policy_valid
+    if (raw["schema"] not in {PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA,
+            LEGACY_PROJECTION_SCHEMA} or not policy_valid
             or raw["projection_digest"] != digest
             or raw["projection_id"] != "cognitive-self-model-" + digest[7:31]
             or raw["authority"] != FALSE_AUTHORITY or raw["read_only"] is not True
@@ -80,7 +88,7 @@ def _projection_key(projection: CognitiveSelfModelProjection) -> dict[str, Any]:
             or ids != raw["selected_claim_ids"]
             or [claim.get("semantic_digest") for claim in claims] != raw["selected_claim_digests"]):
         raise ValueError("invalid_evidence_claim_inventory")
-    if raw["schema"] == PROJECTION_SCHEMA:
+    if raw["schema"] in {PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA}:
         try:
             if any(not isinstance(claim.get(field), list)
                     for claim in claims
@@ -117,6 +125,14 @@ def _projection_key(projection: CognitiveSelfModelProjection) -> dict[str, Any]:
                     or group_digest != _digest(semantic_group)):
                 raise ValueError("invalid_evidence_lineage_omissions")
             seen_omitted_ids.update(group_ids)
+    if raw["schema"] == PROJECTION_SCHEMA:
+        groups = raw.get("lineage_groups")
+        expected_groups = build_lineage_manifest(claims)
+        if (raw.get("lineage_ordering_rule") != LINEAGE_ORDERING_RULE
+                or not isinstance(groups, (list, tuple))
+                or tuple(groups) != expected_groups
+                or raw.get("lineage_groups_digest") != _digest(list(expected_groups))):
+            raise ValueError("invalid_evidence_lineage_inventory")
     for claim in claims:
         sources = claim.get("source_evidence_ids")
         digests = claim.get("source_evidence_digests")

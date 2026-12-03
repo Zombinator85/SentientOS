@@ -93,7 +93,9 @@ from .windows_peer_replay_custody import (
 from .platform_fcntl import fcntl, require_flock
 from .longitudinal_self_model import (
     CognitiveSelfModelProjection, FALSE_AUTHORITY, PROJECTION_SCHEMA)
-from .self_model_lineage import explicit_lineage_components
+from .self_model_lineage import (
+    LINEAGE_ORDERING_RULE, build_lineage_manifest, explicit_lineage_components,
+)
 from .persistent_epistemic_state import (EpistemicCognitiveProjection,
     MeaningBearingEpistemicCognitiveProjection, semantic_packets_for_projection,
     validate_cognitive_projection)
@@ -9010,6 +9012,17 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                         for field in ("supersedes", "superseded_by"))):
                 raise ValueError("projection_v3_lineage_fields_missing")
             lineage_group_ids = explicit_lineage_components(claims)
+            current_projection = raw_self_model.get("schema") == PROJECTION_SCHEMA
+            if current_projection:
+                raw_lineage_groups = raw_self_model.get("lineage_groups")
+                expected_lineage_groups = build_lineage_manifest(claims)
+                if (not isinstance(raw_lineage_groups, (list, tuple))
+                        or raw_self_model.get("lineage_ordering_rule")
+                            != LINEAGE_ORDERING_RULE
+                        or tuple(raw_lineage_groups) != expected_lineage_groups
+                        or raw_self_model.get("lineage_groups_digest")
+                            != _digest(list(expected_lineage_groups))):
+                    raise ValueError("projection_v4_lineage_manifest_invalid")
         except ValueError as exc:
             raise ResidentDevelopmentalCognitionError(
                 "invalid_self_model_lineage_link") from exc
@@ -9069,13 +9082,17 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                         "reason": "inference_input_budget"}
                     budget_omitted_lineage_groups.append({**identities,
                         "group_digest": _digest(identities)})
-            available_lineage_groups = []
-            for group_ids in lineage_group_ids:
-                identities = {"claim_ids": list(group_ids),
-                    "claim_digests": [str(claim_digest_by_id[member_id])
-                        for member_id in group_ids]}
-                available_lineage_groups.append({**identities,
-                    "group_digest": _digest(identities)})
+            if current_projection:
+                available_lineage_groups = [dict(group) for group in
+                    raw_self_model["lineage_groups"]]
+            else:
+                available_lineage_groups = []
+                for group_ids in lineage_group_ids:
+                    identities = {"claim_ids": list(group_ids),
+                        "claim_digests": [str(claim_digest_by_id[member_id])
+                            for member_id in group_ids]}
+                    available_lineage_groups.append({**identities,
+                        "group_digest": _digest(identities)})
             omitted_conflict_groups = [
                 *[dict(group) for group in owner_omitted_conflict_groups],
                 *budget_omitted_conflict_groups]
@@ -9087,7 +9104,9 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
             variant["selected_claim_ids"] = selected_ids
             variant["selected_claim_digests"] = selected_digests
             selection = {"schema_version": (
-                    "sentientos.self_model_prompt_selection:v3"
+                    "sentientos.self_model_prompt_selection:v4"
+                    if current_projection
+                    else "sentientos.self_model_prompt_selection:v3"
                     if lineage_group_ids or omitted_lineage_groups
                     else "sentientos.self_model_prompt_selection:v2"
                     if omitted_conflict_groups
@@ -9103,11 +9122,20 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                 "omitted_claims": omitted_claims,
                 "omitted_claims_digest": _digest(omitted_claims),
                 "omission_reason": "inference_input_budget" if omitted_claims else None}
-            if omitted_conflict_groups or lineage_group_ids or omitted_lineage_groups:
+            if (current_projection or omitted_conflict_groups or lineage_group_ids
+                    or omitted_lineage_groups):
                 selection["omitted_conflict_groups"] = omitted_conflict_groups
                 selection["omitted_conflict_groups_digest"] = _digest(
                     omitted_conflict_groups)
-            if lineage_group_ids or omitted_lineage_groups:
+            if current_projection:
+                selection["lineage_ordering_rule"] = LINEAGE_ORDERING_RULE
+                selection["lineage_groups"] = available_lineage_groups
+                selection["lineage_groups_digest"] = _digest(
+                    available_lineage_groups)
+                selection["omitted_lineage_groups"] = omitted_lineage_groups
+                selection["omitted_lineage_groups_digest"] = _digest(
+                    omitted_lineage_groups)
+            elif lineage_group_ids or omitted_lineage_groups:
                 selection["lineage_groups"] = available_lineage_groups
                 selection["lineage_groups_digest"] = _digest(
                     available_lineage_groups)
@@ -12025,6 +12053,36 @@ def _valid_self_model_lineage_inventory_group(value: Any) -> bool:
     return group_digest == _digest(semantic)
 
 
+def _valid_self_model_lineage_manifest_group(value: Any) -> bool:
+    if not isinstance(value, Mapping) or set(value) != {
+            "component_type", "claim_ids", "claim_digests", "ordering_rule",
+            "group_digest"}:
+        return False
+    component_type = value.get("component_type")
+    claim_ids = value.get("claim_ids")
+    claim_digests = value.get("claim_digests")
+    if (component_type not in {"linked_component", "isolated_claim",
+                "opaque_external_link_claim"}
+            or not isinstance(claim_ids, (list, tuple))
+            or (component_type == "linked_component" and len(claim_ids) < 2)
+            or (component_type != "linked_component" and len(claim_ids) != 1)
+            or len(claim_ids) > 32
+            or any(not isinstance(item, str) or not item for item in claim_ids)
+            or len(set(claim_ids)) != len(claim_ids)
+            or not isinstance(claim_digests, (list, tuple))
+            or len(claim_digests) != len(claim_ids)
+            or any(not isinstance(item, str) or len(item) != 71
+                or not item.startswith("sha256:")
+                or any(character not in "0123456789abcdef" for character in item[7:])
+                for item in claim_digests)
+            or value.get("ordering_rule") != LINEAGE_ORDERING_RULE
+            or not isinstance(value.get("group_digest"), str)):
+        return False
+    semantic = {key: value[key] for key in (
+        "component_type", "claim_ids", "claim_digests", "ordering_rule")}
+    return value["group_digest"] == _digest(semantic)
+
+
 def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
     selection = value.get("prior_self_model_prompt_selection")
     if selection is None:
@@ -12040,17 +12098,22 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
             or selection.get("schema_version") not in {
                 "sentientos.self_model_prompt_selection:v1",
                 "sentientos.self_model_prompt_selection:v2",
-                "sentientos.self_model_prompt_selection:v3"}):
+                "sentientos.self_model_prompt_selection:v3",
+                "sentientos.self_model_prompt_selection:v4"}):
         raise ResidentDevelopmentalCognitionError("self_model_prompt_selection_invalid")
     is_v2 = selection["schema_version"] in {
         "sentientos.self_model_prompt_selection:v2",
         "sentientos.self_model_prompt_selection:v3"}
     is_v3 = selection["schema_version"] == "sentientos.self_model_prompt_selection:v3"
-    if is_v2:
+    is_v4 = selection["schema_version"] == "sentientos.self_model_prompt_selection:v4"
+    has_lineage_manifest = is_v3 or is_v4
+    if is_v2 or is_v4:
         expected |= {"omitted_conflict_groups", "omitted_conflict_groups_digest"}
-    if is_v3:
+    if has_lineage_manifest:
         expected |= {"lineage_groups", "lineage_groups_digest",
             "omitted_lineage_groups", "omitted_lineage_groups_digest"}
+    if is_v4:
+        expected.add("lineage_ordering_rule")
     if set(selection) != expected:
         raise ResidentDevelopmentalCognitionError("self_model_prompt_selection_invalid")
     semantic = dict(selection)
@@ -12070,10 +12133,11 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
         return (isinstance(item, str) and len(item) == 71
             and item.startswith("sha256:")
             and all(character in "0123456789abcdef" for character in item[7:]))
-    if is_v3:
+    if has_lineage_manifest:
         if (not isinstance(lineage_groups, (list, tuple))
                 or len(lineage_groups) > 32
-                or any(not _valid_self_model_lineage_inventory_group(group)
+                or any(not ( _valid_self_model_lineage_manifest_group(group)
+                    if is_v4 else _valid_self_model_lineage_inventory_group(group))
                     for group in lineage_groups)
                 or not isinstance(available_ids, (list, tuple))
                 or not isinstance(available_digests, (list, tuple))
@@ -12083,7 +12147,9 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
                 or any(not _valid_self_model_lineage_group(group)
                     for group in omitted_lineages)
                 or selection.get("lineage_groups_digest") != _digest(
-                    list(lineage_groups))):
+                    list(lineage_groups))
+                or (is_v4 and selection.get("lineage_ordering_rule")
+                    != LINEAGE_ORDERING_RULE)):
             raise ResidentDevelopmentalCognitionError(
                 "self_model_lineage_inventory_invalid")
         inventory_ids = [claim_id for group in lineage_groups
@@ -12112,6 +12178,11 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
                     raise ResidentDevelopmentalCognitionError(
                         "self_model_lineage_selection_split")
             else:
+                if is_v4 and group.get("component_type") != "linked_component":
+                    if omitted_members != set(group_ids):
+                        raise ResidentDevelopmentalCognitionError(
+                            "self_model_lineage_singleton_omission_invalid")
+                    continue
                 receipt = budget_omission_by_ids.get(tuple(group_ids))
                 if (omitted_members != set(group_ids) or receipt is None
                         or list(receipt.get("claim_digests", ())) != group_digests):
@@ -12172,7 +12243,7 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
                 or (group["reason"] == "projection_claim_limit"
                     and set(group["claim_ids"]) & set(available_ids))
                 for group in omitted_conflicts)
-            or (is_v2 and selection.get("omitted_conflict_groups_digest")
+            or ((is_v2 or is_v4) and selection.get("omitted_conflict_groups_digest")
                 != _digest(list(omitted_conflicts)))
             or not isinstance(omitted_lineages, (list, tuple))
             or len(omitted_lineages) > 256
@@ -12191,7 +12262,7 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
                 or (group["reason"] == "projection_claim_limit"
                     and set(group["claim_ids"]) & set(available_ids))
                 for group in omitted_lineages)
-            or (is_v3 and selection.get("omitted_lineage_groups_digest")
+            or (has_lineage_manifest and selection.get("omitted_lineage_groups_digest")
                 != _digest(list(omitted_lineages)))
             or selection.get("omission_reason") != (
                 "inference_input_budget" if omitted else None)
