@@ -215,7 +215,7 @@ def _normalize_pressure_snapshot(snapshot: Mapping[str, object] | None) -> dict[
         "phase_counts": dict(sorted(phase_counts.items(), key=lambda item: item[0])),
         "refusal_count": int(refusal_count or 0),
         "deferred_count": int(deferred_count or 0),
-        "overload": bool(overload_domains),
+        "overload": snapshot.get("overload") is True or bool(overload_domains),
         "overload_domains": overload_domains,
         "oldest_unresolved_age": oldest_unresolved_age,
     }
