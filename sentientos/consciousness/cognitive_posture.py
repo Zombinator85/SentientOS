@@ -72,6 +72,7 @@ def update_posture_history(
         return []
     bounded_window = min(window, MAX_POSTURE_HISTORY_WINDOW)
     normalized_history: deque[str] = deque(maxlen=bounded_window)
+    latest = _normalize_posture(posture)
     if isinstance(history, Sequence):
         scanned = 0
         for item in reversed(history):
@@ -83,6 +84,10 @@ def update_posture_history(
                 normalized_history.append(normalized)
                 if len(normalized_history) == bounded_window:
                     break
+        chronological = list(reversed(normalized_history))
+        if latest:
+            chronological.append(latest)
+        return chronological[-bounded_window:]
     elif history is not None:
         for index, item in enumerate(history):
             if index >= MAX_POSTURE_HISTORY_SCAN:
@@ -90,11 +95,8 @@ def update_posture_history(
             normalized = _normalize_posture(item)
             if normalized:
                 normalized_history.append(normalized)
-    latest = _normalize_posture(posture)
     if latest:
         normalized_history.append(latest)
-    if isinstance(history, Sequence):
-        return list(reversed(normalized_history))
     return list(normalized_history)
 
 
