@@ -172,7 +172,8 @@ def verify_cohort(*, previews: list[Path], plans: list[Path],
         candidate_task_digest = preview.get("task_digest")
         if (preview.get("schema_version") !=
                 "sentientos.resident_vector_check_prompt_preview:v2"
-                or preview.get("model_loaded") not in (None, False)
+                or (preview.get("model_loaded") is not None
+                    and preview.get("model_loaded") is not False)
                 or preview.get("model_invoked") is not False
                 or preview.get("inference_performed") is not False
                 or preview.get("runtime_condition_created") is not False
