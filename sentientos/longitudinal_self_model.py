@@ -32,7 +32,8 @@ from .windows_peer_replay_custody import (
 SCHEMA = "sentientos.longitudinal_self_model:v1"
 RECONCILIATION_SCHEMA = "sentientos.longitudinal_self_model_reconciliation:v1"
 CONFIG_SCHEMA = "sentientos.longitudinal_self_model_runtime_config:v1"
-PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
+PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v3"
+LEGACY_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
 QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
@@ -196,6 +197,7 @@ class CognitiveSelfModelProjection:
     interpretation: bool = False
     relevance_query_digest: str | None = None
     omitted_conflict_groups: tuple[Mapping[str, Any], ...] = ()
+    omitted_lineage_groups: tuple[Mapping[str, Any], ...] = ()
 
     def semantic_payload(self) -> dict[str, Any]:
         value = asdict(self)
@@ -205,6 +207,8 @@ class CognitiveSelfModelProjection:
             value.pop("relevance_query_digest")
         if not value.get("omitted_conflict_groups"):
             value.pop("omitted_conflict_groups")
+        if not value.get("omitted_lineage_groups"):
+            value.pop("omitted_lineage_groups")
         return value
 
 
@@ -398,10 +402,84 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
     return ranked, _digest(relevance_query)
 
 
+def _self_model_lineage_groups(
+        claims: Sequence[SelfModelClaim]) -> tuple[tuple[SelfModelClaim, ...], ...]:
+    """Return deterministically ordered components of validated explicit links."""
+    by_id = {claim.claim_id: claim for claim in claims}
+    neighbors: dict[str, set[str]] = {claim_id: set() for claim_id in by_id}
+    successors: dict[str, set[str]] = {claim_id: set() for claim_id in by_id}
+    for claim in claims:
+        if (len(set(claim.supersedes)) != len(claim.supersedes)
+                or len(set(claim.superseded_by)) != len(claim.superseded_by)
+                or claim.claim_id in claim.supersedes
+                or claim.claim_id in claim.superseded_by):
+            raise LongitudinalSelfModelError(
+                "self_model_supersession_link_invalid")
+        for predecessor_id in claim.supersedes:
+            predecessor = by_id.get(predecessor_id)
+            if predecessor is None:
+                continue
+            if (predecessor.claim_key != claim.claim_key
+                    or claim.claim_id not in predecessor.superseded_by):
+                raise LongitudinalSelfModelError(
+                    "self_model_supersession_link_invalid")
+            neighbors[claim.claim_id].add(predecessor_id)
+            neighbors[predecessor_id].add(claim.claim_id)
+            successors[predecessor_id].add(claim.claim_id)
+        for successor_id in claim.superseded_by:
+            successor = by_id.get(successor_id)
+            if successor is None:
+                continue
+            if (successor.claim_key != claim.claim_key
+                    or claim.claim_id not in successor.supersedes):
+                raise LongitudinalSelfModelError(
+                    "self_model_supersession_link_invalid")
+            neighbors[claim.claim_id].add(successor_id)
+            neighbors[successor_id].add(claim.claim_id)
+            successors[claim.claim_id].add(successor_id)
+
+    groups: list[tuple[SelfModelClaim, ...]] = []
+    unvisited = set(by_id)
+    while unvisited:
+        first = min(unvisited)
+        unvisited.remove(first)
+        component = {first}
+        pending = [first]
+        while pending:
+            current = pending.pop()
+            for neighbor in neighbors[current] & unvisited:
+                unvisited.remove(neighbor)
+                component.add(neighbor)
+                pending.append(neighbor)
+        if len(component) < 2:
+            continue
+        indegree = {claim_id: 0 for claim_id in component}
+        for claim_id in component:
+            for successor_id in successors[claim_id] & component:
+                indegree[successor_id] += 1
+        ordered_ids: list[str] = []
+        ready = sorted(claim_id for claim_id, degree in indegree.items()
+            if degree == 0)
+        while ready:
+            current = ready.pop(0)
+            ordered_ids.append(current)
+            for successor_id in sorted(successors[current] & component):
+                indegree[successor_id] -= 1
+                if indegree[successor_id] == 0:
+                    ready.append(successor_id)
+                    ready.sort()
+        if len(ordered_ids) != len(component):
+            raise LongitudinalSelfModelError(
+                "self_model_supersession_cycle")
+        groups.append(tuple(by_id[claim_id] for claim_id in ordered_ids))
+    return tuple(groups)
+
+
 def _select_self_model_projection_claims(
         ranked_claims: Sequence[SelfModelClaim], *, max_claims: int
-        ) -> tuple[tuple[SelfModelClaim, ...], tuple[Mapping[str, Any], ...]]:
-    """Select ranked claims without splitting an explicit contradiction group."""
+        ) -> tuple[tuple[SelfModelClaim, ...], tuple[Mapping[str, Any], ...],
+            tuple[Mapping[str, Any], ...]]:
+    """Select ranked claims without splitting conflict or supersession groups."""
     claims_by_key: dict[str, list[SelfModelClaim]] = {}
     for claim in ranked_claims:
         claims_by_key.setdefault(claim.claim_key, []).append(claim)
@@ -412,33 +490,67 @@ def _select_self_model_projection_claims(
             or claim.contradiction_state == "contradicted"
             for claim in members)
     }
-    group_by_claim_id = {claim.claim_id: members
-        for members in conflict_groups.values() for claim in members}
+    lineage_groups = _self_model_lineage_groups(ranked_claims)
+    # A claim can participate in both a contradiction and a revision chain.
+    # Merge overlapping memberships for selection while keeping typed receipts.
+    atomic_groups: list[set[str]] = [
+        {claim.claim_id for claim in members}
+        for members in (*conflict_groups.values(), *lineage_groups)]
+    merged_groups: list[set[str]] = []
+    while atomic_groups:
+        current = atomic_groups.pop(0)
+        changed = True
+        while changed:
+            changed = False
+            remaining = []
+            for candidate in atomic_groups:
+                if current & candidate:
+                    current.update(candidate)
+                    changed = True
+                else:
+                    remaining.append(candidate)
+            atomic_groups = remaining
+        merged_groups.append(current)
+    group_by_claim_id = {claim_id: group
+        for group in merged_groups for claim_id in group}
     selected: list[SelfModelClaim] = []
-    omitted_groups: list[Mapping[str, Any]] = []
-    processed_groups: set[str] = set()
+    omitted_conflict_groups: list[Mapping[str, Any]] = []
+    omitted_lineage_groups: list[Mapping[str, Any]] = []
+    processed_groups: set[frozenset[str]] = set()
     for claim in ranked_claims:
         group = group_by_claim_id.get(claim.claim_id)
         if group is None:
             if len(selected) < max_claims:
                 selected.append(claim)
             continue
-        if claim.claim_key in processed_groups:
+        group_key = frozenset(group)
+        if group_key in processed_groups:
             continue
-        processed_groups.add(claim.claim_key)
+        processed_groups.add(group_key)
         ordered_group = tuple(member for member in ranked_claims
-            if member.claim_id in {item.claim_id for item in group})
+            if member.claim_id in group)
         if len(selected) + len(ordered_group) <= max_claims:
             selected.extend(ordered_group)
             continue
-        identities = {
-            "claim_key": claim.claim_key,
-            "claim_ids": [member.claim_id for member in ordered_group],
-            "claim_digests": [_digest(asdict(member)) for member in ordered_group],
-            "reason": "projection_claim_limit",
-        }
-        omitted_groups.append({**identities, "group_digest": _digest(identities)})
-    return tuple(selected), tuple(omitted_groups)
+        ordered_ids = {member.claim_id for member in ordered_group}
+        for claim_key, members in conflict_groups.items():
+            member_ids = [member.claim_id for member in members]
+            if set(member_ids).issubset(ordered_ids):
+                identities = {"claim_key": claim_key, "claim_ids": member_ids,
+                    "claim_digests": [_digest(asdict(member)) for member in members],
+                    "reason": "projection_claim_limit"}
+                omitted_conflict_groups.append({**identities,
+                    "group_digest": _digest(identities)})
+        for members in lineage_groups:
+            member_ids = [member.claim_id for member in members]
+            if set(member_ids).issubset(ordered_ids):
+                identities = {"claim_ids": member_ids,
+                    "claim_digests": [_digest(asdict(member)) for member in members],
+                    "reason": "projection_claim_limit"}
+                omitted_lineage_groups.append({**identities,
+                    "group_digest": _digest(identities)})
+    return (tuple(selected), tuple(omitted_conflict_groups),
+        tuple(omitted_lineage_groups))
 
 
 @dataclass(frozen=True)
@@ -1453,7 +1565,7 @@ class LongitudinalSelfModelOwner:
         ranked_claims, relevance_query_digest = _rank_self_model_projection_claims(
             eligible_claims, relevance_query=relevance_query,
             max_claims=max_claims)
-        claims, omitted_conflict_groups = _select_self_model_projection_claims(
+        claims, omitted_conflict_groups, omitted_lineage_groups = _select_self_model_projection_claims(
             ranked_claims, max_claims=max_claims)
         claims_by_key: dict[str, list[SelfModelClaim]] = {}
         for claim in eligible_claims:
@@ -1462,12 +1574,17 @@ class LongitudinalSelfModelOwner:
             if len(members) > 1 and any(member.status == "contradicted"
                 or member.contradiction_state == "contradicted"
                 for member in members)}
+        lineage_claim_ids = {claim.claim_id
+            for group in _self_model_lineage_groups(eligible_claims)
+            for claim in group}
         selected: list[Mapping[str, Any]] = []
         digests: list[str] = []
         for claim in claims:
             bounded = {
                 "claim_id": claim.claim_id,
                 "semantic_digest": _digest(asdict(claim)),
+                "supersedes": list(claim.supersedes),
+                "superseded_by": list(claim.superseded_by),
                 "predicate": claim.predicate, "value": _bounded(claim.value),
                 "temporal_scope": claim.temporal_scope,
                 "claim_category": claim.claim_category,
@@ -1489,7 +1606,8 @@ class LongitudinalSelfModelOwner:
                 "cognitive_model_identity": claim.cognitive_model_identity,
                 "developmental_history_boundary": claim.developmental_history_boundary,
             }
-            if claim.claim_key in contradicted_claim_keys:
+            if (claim.claim_key in contradicted_claim_keys
+                    or claim.claim_id in lineage_claim_ids):
                 bounded["claim_key"] = claim.claim_key
             selected.append(bounded); digests.append(str(bounded["semantic_digest"]))
         raw = CognitiveSelfModelProjection(
@@ -1501,7 +1619,8 @@ class LongitudinalSelfModelOwner:
             (QUESTION_RELEVANT_PROJECTION_POLICY if relevance_query_digest is not None
                 else PROJECTION_POLICY), dict(FALSE_AUTHORITY),
             relevance_query_digest=relevance_query_digest,
-            omitted_conflict_groups=omitted_conflict_groups)
+            omitted_conflict_groups=omitted_conflict_groups,
+            omitted_lineage_groups=omitted_lineage_groups)
         digest = _digest(raw.semantic_payload())
         return replace(raw, projection_id="cognitive-self-model-" + digest[7:31], projection_digest=digest)
 

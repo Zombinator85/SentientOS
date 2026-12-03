@@ -1015,6 +1015,7 @@ EPISTEMIC_REVISION_PROBE_INSTRUCTION = (
 SELF_MODEL_QUALIFIER_INSTRUCTION = (
     " Treat every prior self-model claim's category, lifecycle stage, temporal scope, status, freshness, "
     "source observation-time metadata, current_truth, interpretation, and authority map as binding qualifiers. "
+    "supersedes and superseded_by are explicit revision links, not proof of truth or currentness. "
     "Retained historical or unknown evidence stays historical or unknown; reconstruction does not refresh it."
 )
 MAX_FACTS = 16
@@ -8963,6 +8964,70 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
             for key, members in conflict_members_by_key.items() if len(members) > 1}
         conflict_group_ids = tuple(tuple(str(member["claim_id"]) for member in members)
             for members in conflict_groups.values())
+        claims_by_id = {str(claim["claim_id"]): claim for claim in claims}
+        lineage_neighbors: dict[str, set[str]] = {
+            claim_id: set() for claim_id in claims_by_id}
+        lineage_successors: dict[str, set[str]] = {
+            claim_id: set() for claim_id in claims_by_id}
+        for claim_id, claim in claims_by_id.items():
+            for field, reciprocal in (("supersedes", "superseded_by"),
+                    ("superseded_by", "supersedes")):
+                related_ids = claim.get(field, ())
+                if (not isinstance(related_ids, (list, tuple))
+                        or any(not isinstance(related_id, str) or not related_id
+                            for related_id in related_ids)
+                        or claim_id in related_ids
+                        or len(set(related_ids)) != len(related_ids)):
+                    raise ResidentDevelopmentalCognitionError(
+                        "invalid_self_model_lineage_link")
+                for related_id in related_ids:
+                    related = claims_by_id.get(related_id)
+                    if related is None:
+                        continue
+                    if (claim.get("claim_key") != related.get("claim_key")
+                            or related_id not in related.get(reciprocal, ())):
+                        raise ResidentDevelopmentalCognitionError(
+                            "invalid_self_model_lineage_link")
+                    lineage_neighbors[claim_id].add(related_id)
+                    lineage_neighbors[related_id].add(claim_id)
+                    if field == "supersedes":
+                        lineage_successors[related_id].add(claim_id)
+                    else:
+                        lineage_successors[claim_id].add(related_id)
+        lineage_group_ids: list[tuple[str, ...]] = []
+        unvisited_lineage = set(claims_by_id)
+        while unvisited_lineage:
+            first_lineage_id = min(unvisited_lineage)
+            unvisited_lineage.remove(first_lineage_id)
+            component = {first_lineage_id}
+            pending_lineage = [first_lineage_id]
+            while pending_lineage:
+                current_lineage_id = pending_lineage.pop()
+                for related_id in lineage_neighbors[current_lineage_id] & unvisited_lineage:
+                    unvisited_lineage.remove(related_id)
+                    component.add(related_id)
+                    pending_lineage.append(related_id)
+            if len(component) > 1:
+                indegree = {claim_id: 0 for claim_id in component}
+                for claim_id in component:
+                    for successor_id in lineage_successors[claim_id] & component:
+                        indegree[successor_id] += 1
+                ready = sorted(claim_id for claim_id, degree in indegree.items()
+                    if degree == 0)
+                ordered_component: list[str] = []
+                while ready:
+                    current = ready.pop(0)
+                    ordered_component.append(current)
+                    for successor_id in sorted(
+                            lineage_successors[current] & component):
+                        indegree[successor_id] -= 1
+                        if indegree[successor_id] == 0:
+                            ready.append(successor_id)
+                            ready.sort()
+                if len(ordered_component) != len(component):
+                    raise ResidentDevelopmentalCognitionError(
+                        "invalid_self_model_lineage_cycle")
+                lineage_group_ids.append(tuple(ordered_component))
         owner_omitted_conflict_groups = raw_self_model.get(
             "omitted_conflict_groups", ())
         if (not isinstance(owner_omitted_conflict_groups, (list, tuple))
@@ -8971,6 +9036,15 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                     for group in owner_omitted_conflict_groups)):
             raise ResidentDevelopmentalCognitionError(
                 "invalid_self_model_conflict_omission")
+        owner_omitted_lineage_groups = raw_self_model.get(
+            "omitted_lineage_groups", ())
+        if (not isinstance(owner_omitted_lineage_groups, (list, tuple))
+                or any(not _valid_self_model_lineage_group(group)
+                    or group.get("reason") != "projection_claim_limit"
+                    or set(group["claim_ids"]) & set(claim_ids)
+                    for group in owner_omitted_lineage_groups)):
+            raise ResidentDevelopmentalCognitionError(
+                "invalid_self_model_lineage_omission")
         # The owner already ranks claims for the current question. Preserve that
         # order while reducing the projection only when the assembled prompt
         # cannot fit the configured inference input bound. Complete conflict
@@ -8982,32 +9056,55 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
             selected_id_set = set(selected_ids)
             if any(selected_id_set.intersection(group_ids)
                     and not set(group_ids).issubset(selected_id_set)
-                    for group_ids in conflict_group_ids):
+                    for group_ids in (*conflict_group_ids, *lineage_group_ids)):
                 continue
             omitted_claims = [{"claim_id": str(cid), "claim_digest": str(digest)}
                 for cid, digest in zip(claim_ids[count:], claim_digests[count:])]
             omitted_id_set = {item["claim_id"] for item in omitted_claims}
+            claim_digest_by_id = dict(zip(claim_ids, claim_digests))
             budget_omitted_conflict_groups = []
             for claim_key, members in conflict_groups.items():
                 member_ids = [str(member["claim_id"]) for member in members]
                 if set(member_ids).issubset(omitted_id_set):
-                    member_digests = [str(digest) for member_id, digest in
-                        zip(claim_ids, claim_digests) if member_id in set(member_ids)]
+                    member_digests = [str(claim_digest_by_id[member_id])
+                        for member_id in member_ids]
                     identities = {"claim_key": claim_key,
                         "claim_ids": member_ids,
                         "claim_digests": member_digests,
                         "reason": "inference_input_budget"}
                     budget_omitted_conflict_groups.append({**identities,
                         "group_digest": _digest(identities)})
+            budget_omitted_lineage_groups = []
+            for group_ids in lineage_group_ids:
+                if set(group_ids).issubset(omitted_id_set):
+                    member_digests = [str(claim_digest_by_id[member_id])
+                        for member_id in group_ids]
+                    identities = {"claim_ids": list(group_ids),
+                        "claim_digests": member_digests,
+                        "reason": "inference_input_budget"}
+                    budget_omitted_lineage_groups.append({**identities,
+                        "group_digest": _digest(identities)})
+            available_lineage_groups = []
+            for group_ids in lineage_group_ids:
+                identities = {"claim_ids": list(group_ids),
+                    "claim_digests": [str(claim_digest_by_id[member_id])
+                        for member_id in group_ids]}
+                available_lineage_groups.append({**identities,
+                    "group_digest": _digest(identities)})
             omitted_conflict_groups = [
                 *[dict(group) for group in owner_omitted_conflict_groups],
                 *budget_omitted_conflict_groups]
+            omitted_lineage_groups = [
+                *[dict(group) for group in owner_omitted_lineage_groups],
+                *budget_omitted_lineage_groups]
             variant = dict(raw_self_model)
             variant["selected_claims"] = list(claims[:count])
             variant["selected_claim_ids"] = selected_ids
             variant["selected_claim_digests"] = selected_digests
             selection = {"schema_version": (
-                    "sentientos.self_model_prompt_selection:v2"
+                    "sentientos.self_model_prompt_selection:v3"
+                    if lineage_group_ids or omitted_lineage_groups
+                    else "sentientos.self_model_prompt_selection:v2"
                     if omitted_conflict_groups
                     else "sentientos.self_model_prompt_selection:v1"),
                 "policy": ("question_relevance_ranked_prefix:v1"
@@ -9021,10 +9118,17 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                 "omitted_claims": omitted_claims,
                 "omitted_claims_digest": _digest(omitted_claims),
                 "omission_reason": "inference_input_budget" if omitted_claims else None}
-            if omitted_conflict_groups:
+            if omitted_conflict_groups or lineage_group_ids or omitted_lineage_groups:
                 selection["omitted_conflict_groups"] = omitted_conflict_groups
                 selection["omitted_conflict_groups_digest"] = _digest(
                     omitted_conflict_groups)
+            if lineage_group_ids or omitted_lineage_groups:
+                selection["lineage_groups"] = available_lineage_groups
+                selection["lineage_groups_digest"] = _digest(
+                    available_lineage_groups)
+                selection["omitted_lineage_groups"] = omitted_lineage_groups
+                selection["omitted_lineage_groups_digest"] = _digest(
+                    omitted_lineage_groups)
             selection["selection_digest"] = _digest(selection)
             candidate_self_model = variant if count else None
             self_model_variants.append((candidate_self_model, selection))
@@ -9442,6 +9546,15 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                             "claims as absent, resolved, or evidence that no disagreement "
                             "exists; preserve the unresolved status and do not invent either "
                             "side's content.")
+                    omitted_lineages = self_model_selection.get(
+                        "omitted_lineage_groups", ())
+                    if omitted_lineages:
+                        candidate["instruction"] = str(candidate.get("instruction", "")) + (
+                            " prior_self_model_prompt_selection.omitted_lineage_groups "
+                            "identifies complete explicit supersession chains omitted by the "
+                            "projection or inference bound. Do not treat omitted predecessors "
+                            "or successors as nonexistent, and do not infer their content, "
+                            "truth, or currentness.")
                 if self_model_selection is not None:
                     candidate["prior_self_model_prompt_selection"] = self_model_selection
                 if "companion_question" in context:
@@ -11810,6 +11923,58 @@ def _valid_self_model_conflict_group(value: Any) -> bool:
     return group_digest == _digest(semantic)
 
 
+def _valid_self_model_lineage_group(value: Any) -> bool:
+    if not isinstance(value, Mapping) or set(value) != {
+            "claim_ids", "claim_digests", "reason", "group_digest"}:
+        return False
+    claim_ids = value.get("claim_ids")
+    claim_digests = value.get("claim_digests")
+    reason = value.get("reason")
+    group_digest = value.get("group_digest")
+    if (not isinstance(claim_ids, (list, tuple)) or not 2 <= len(claim_ids) <= 256
+            or any(not isinstance(item, str) or not item for item in claim_ids)
+            or len(set(claim_ids)) != len(claim_ids)
+            or not isinstance(claim_digests, (list, tuple))
+            or len(claim_digests) != len(claim_ids)
+            or any(not isinstance(item, str) or len(item) != 71
+                or not item.startswith("sha256:")
+                or any(character not in "0123456789abcdef" for character in item[7:])
+                for item in claim_digests)
+            or reason not in {"projection_claim_limit", "inference_input_budget"}
+            or not isinstance(group_digest, str) or len(group_digest) != 71
+            or not group_digest.startswith("sha256:")
+            or any(character not in "0123456789abcdef" for character in group_digest[7:])):
+        return False
+    semantic = {"claim_ids": list(claim_ids),
+        "claim_digests": list(claim_digests), "reason": reason}
+    return group_digest == _digest(semantic)
+
+
+def _valid_self_model_lineage_inventory_group(value: Any) -> bool:
+    if not isinstance(value, Mapping) or set(value) != {
+            "claim_ids", "claim_digests", "group_digest"}:
+        return False
+    claim_ids = value.get("claim_ids")
+    claim_digests = value.get("claim_digests")
+    group_digest = value.get("group_digest")
+    if (not isinstance(claim_ids, (list, tuple)) or not 2 <= len(claim_ids) <= 32
+            or any(not isinstance(item, str) or not item for item in claim_ids)
+            or len(set(claim_ids)) != len(claim_ids)
+            or not isinstance(claim_digests, (list, tuple))
+            or len(claim_digests) != len(claim_ids)
+            or any(not isinstance(item, str) or len(item) != 71
+                or not item.startswith("sha256:")
+                or any(character not in "0123456789abcdef" for character in item[7:])
+                for item in claim_digests)
+            or not isinstance(group_digest, str) or len(group_digest) != 71
+            or not group_digest.startswith("sha256:")
+            or any(character not in "0123456789abcdef" for character in group_digest[7:])):
+        return False
+    semantic = {"claim_ids": list(claim_ids),
+        "claim_digests": list(claim_digests)}
+    return group_digest == _digest(semantic)
+
+
 def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
     selection = value.get("prior_self_model_prompt_selection")
     if selection is None:
@@ -11824,11 +11989,18 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
     if (not isinstance(selection, Mapping)
             or selection.get("schema_version") not in {
                 "sentientos.self_model_prompt_selection:v1",
-                "sentientos.self_model_prompt_selection:v2"}):
+                "sentientos.self_model_prompt_selection:v2",
+                "sentientos.self_model_prompt_selection:v3"}):
         raise ResidentDevelopmentalCognitionError("self_model_prompt_selection_invalid")
-    is_v2 = selection["schema_version"] == "sentientos.self_model_prompt_selection:v2"
+    is_v2 = selection["schema_version"] in {
+        "sentientos.self_model_prompt_selection:v2",
+        "sentientos.self_model_prompt_selection:v3"}
+    is_v3 = selection["schema_version"] == "sentientos.self_model_prompt_selection:v3"
     if is_v2:
         expected |= {"omitted_conflict_groups", "omitted_conflict_groups_digest"}
+    if is_v3:
+        expected |= {"lineage_groups", "lineage_groups_digest",
+            "omitted_lineage_groups", "omitted_lineage_groups_digest"}
     if set(selection) != expected:
         raise ResidentDevelopmentalCognitionError("self_model_prompt_selection_invalid")
     semantic = dict(selection)
@@ -11837,6 +12009,8 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
     selected_digests = selection.get("selected_claim_digests")
     omitted = selection.get("omitted_claims")
     omitted_conflicts = selection.get("omitted_conflict_groups", ())
+    omitted_lineages = selection.get("omitted_lineage_groups", ())
+    lineage_groups = selection.get("lineage_groups", ())
     available_ids = value.get("self_model_claim_ids")
     available_digests = value.get("self_model_claim_digests")
     omitted_digest_by_id = ({item.get("claim_id"): item.get("claim_digest")
@@ -11846,6 +12020,53 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
         return (isinstance(item, str) and len(item) == 71
             and item.startswith("sha256:")
             and all(character in "0123456789abcdef" for character in item[7:]))
+    if is_v3:
+        if (not isinstance(lineage_groups, (list, tuple))
+                or len(lineage_groups) > 32
+                or any(not _valid_self_model_lineage_inventory_group(group)
+                    for group in lineage_groups)
+                or not isinstance(available_ids, (list, tuple))
+                or not isinstance(available_digests, (list, tuple))
+                or not isinstance(selected_ids, (list, tuple))
+                or not isinstance(omitted, (list, tuple))
+                or not isinstance(omitted_lineages, (list, tuple))
+                or any(not _valid_self_model_lineage_group(group)
+                    for group in omitted_lineages)
+                or selection.get("lineage_groups_digest") != _digest(
+                    list(lineage_groups))):
+            raise ResidentDevelopmentalCognitionError(
+                "self_model_lineage_inventory_invalid")
+        inventory_ids = [claim_id for group in lineage_groups
+            for claim_id in group["claim_ids"]]
+        if len(set(inventory_ids)) != len(inventory_ids):
+            raise ResidentDevelopmentalCognitionError(
+                "self_model_lineage_inventory_overlap")
+        available_digest_by_id = dict(zip(available_ids, available_digests))
+        selected_id_set = set(selected_ids)
+        omitted_id_set = ({item.get("claim_id") for item in omitted
+            if isinstance(item, Mapping)} if isinstance(omitted, (list, tuple)) else set())
+        budget_omission_by_ids = {tuple(group.get("claim_ids", ())): group
+            for group in omitted_lineages if isinstance(group, Mapping)
+            and group.get("reason") == "inference_input_budget"}
+        for group in lineage_groups:
+            group_ids = list(group["claim_ids"])
+            group_digests = list(group["claim_digests"])
+            if any(available_digest_by_id.get(claim_id) != digest
+                    for claim_id, digest in zip(group_ids, group_digests)):
+                raise ResidentDevelopmentalCognitionError(
+                    "self_model_lineage_inventory_binding_mismatch")
+            selected_members = set(group_ids) & selected_id_set
+            omitted_members = set(group_ids) & omitted_id_set
+            if selected_members:
+                if selected_members != set(group_ids) or omitted_members:
+                    raise ResidentDevelopmentalCognitionError(
+                        "self_model_lineage_selection_split")
+            else:
+                receipt = budget_omission_by_ids.get(tuple(group_ids))
+                if (omitted_members != set(group_ids) or receipt is None
+                        or list(receipt.get("claim_digests", ())) != group_digests):
+                    raise ResidentDevelopmentalCognitionError(
+                        "self_model_lineage_omission_missing")
     if (selection.get("policy") not in {
                 "question_relevance_ranked_prefix:v1", "owner_ordered_prefix:v1"}
             or not isinstance(selection.get("source_projection_id"), str)
@@ -11903,6 +12124,25 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
                 for group in omitted_conflicts)
             or (is_v2 and selection.get("omitted_conflict_groups_digest")
                 != _digest(list(omitted_conflicts)))
+            or not isinstance(omitted_lineages, (list, tuple))
+            or len(omitted_lineages) > 256
+            or any(not _valid_self_model_lineage_group(item)
+                for item in omitted_lineages)
+            or len({claim_id for group in omitted_lineages
+                for claim_id in group["claim_ids"]}) != sum(
+                    len(group["claim_ids"]) for group in omitted_lineages)
+            or any((group["reason"] == "inference_input_budget"
+                    and not set(group["claim_ids"]).issubset(
+                        {item["claim_id"] for item in omitted}))
+                or (group["reason"] == "inference_input_budget"
+                    and any(omitted_digest_by_id.get(claim_id) != claim_digest
+                        for claim_id, claim_digest in zip(
+                            group["claim_ids"], group["claim_digests"])))
+                or (group["reason"] == "projection_claim_limit"
+                    and set(group["claim_ids"]) & set(available_ids))
+                for group in omitted_lineages)
+            or (is_v3 and selection.get("omitted_lineage_groups_digest")
+                != _digest(list(omitted_lineages)))
             or selection.get("omission_reason") != (
                 "inference_input_budget" if omitted else None)
             or claimed_digest != _digest(semantic)):
@@ -18603,6 +18843,12 @@ class ResidentDevelopmentalCognitionOwner:
             "developmental_history": [],
             "developmental_history_posture": "historical_interpretation_not_current_truth",
         }
+        if prior_self_model is not None:
+            instruction = context.get("instruction")
+            if (not isinstance(instruction, str)
+                    or SELF_MODEL_QUALIFIER_INSTRUCTION.strip() not in instruction):
+                context["instruction"] = str(instruction or "") + (
+                    SELF_MODEL_QUALIFIER_INSTRUCTION)
         if _has_history_intervention_run_fact(current):
             context["instruction"] += (
                 HISTORY_INTERVENTION_MEASUREMENT_INSTRUCTION)

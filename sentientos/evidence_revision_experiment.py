@@ -13,7 +13,8 @@ from typing import Any, Mapping, cast
 from .local_model_authority import digest_payload
 from .longitudinal_self_model import (
     CognitiveSelfModelProjection, FALSE_AUTHORITY, MAX_PROJECTION_CLAIMS,
-    PROJECTION_POLICY, PROJECTION_SCHEMA, QUESTION_RELEVANT_PROJECTION_POLICY,
+    LEGACY_PROJECTION_SCHEMA, PROJECTION_POLICY, PROJECTION_SCHEMA,
+    QUESTION_RELEVANT_PROJECTION_POLICY,
 )
 from .self_model_intervention_experiment import SCORER_V3, build_answer_key, score_assessment
 
@@ -54,6 +55,8 @@ def _projection_key(projection: CognitiveSelfModelProjection) -> dict[str, Any]:
         semantic.pop("relevance_query_digest")
     if not semantic.get("omitted_conflict_groups"):
         semantic.pop("omitted_conflict_groups")
+    if not semantic.get("omitted_lineage_groups"):
+        semantic.pop("omitted_lineage_groups")
     digest = _digest(semantic)
     relevance_query_digest = raw.get("relevance_query_digest")
     policy_valid = (
@@ -63,7 +66,7 @@ def _projection_key(projection: CognitiveSelfModelProjection) -> dict[str, Any]:
         raw["projection_policy"] == QUESTION_RELEVANT_PROJECTION_POLICY
         and _sha(relevance_query_digest)
     )
-    if (raw["schema"] != PROJECTION_SCHEMA or not policy_valid
+    if (raw["schema"] not in {PROJECTION_SCHEMA, LEGACY_PROJECTION_SCHEMA} or not policy_valid
             or raw["projection_digest"] != digest
             or raw["projection_id"] != "cognitive-self-model-" + digest[7:31]
             or raw["authority"] != FALSE_AUTHORITY or raw["read_only"] is not True
@@ -76,6 +79,70 @@ def _projection_key(projection: CognitiveSelfModelProjection) -> dict[str, Any]:
             or ids != raw["selected_claim_ids"]
             or [claim.get("semantic_digest") for claim in claims] != raw["selected_claim_digests"]):
         raise ValueError("invalid_evidence_claim_inventory")
+    if raw["schema"] == PROJECTION_SCHEMA:
+        claims_by_id = {claim["claim_id"]: claim for claim in claims}
+        successors: dict[str, set[str]] = {claim_id: set() for claim_id in claims_by_id}
+        for claim_id, claim in claims_by_id.items():
+            for field, reciprocal in (("supersedes", "superseded_by"),
+                    ("superseded_by", "supersedes")):
+                related_ids = claim.get(field)
+                if (not isinstance(related_ids, list)
+                        or any(not _identity(related_id) for related_id in related_ids)
+                        or len(set(related_ids)) != len(related_ids)):
+                    raise ValueError("invalid_evidence_supersession_links")
+                for related_id in related_ids:
+                    related = claims_by_id.get(related_id)
+                    if related is None:
+                        continue
+                    if (not _identity(claim.get("claim_key"))
+                            or related.get("claim_key") != claim.get("claim_key")
+                            or related_id not in related.get(reciprocal, ())):
+                        raise ValueError("invalid_evidence_supersession_links")
+                    if field == "supersedes":
+                        successors[related_id].add(claim_id)
+                    else:
+                        successors[claim_id].add(related_id)
+        remaining = {claim_id: sum(len(successors[prior_id] & {claim_id})
+            for prior_id in successors) for claim_id in successors}
+        ready = [claim_id for claim_id, degree in remaining.items() if degree == 0]
+        visited = 0
+        while ready:
+            current = ready.pop()
+            visited += 1
+            for successor_id in successors[current]:
+                remaining[successor_id] -= 1
+                if remaining[successor_id] == 0:
+                    ready.append(successor_id)
+        if visited != len(remaining):
+            raise ValueError("invalid_evidence_supersession_cycle")
+        omitted_lineage_groups = raw.get("omitted_lineage_groups", ())
+        if (not isinstance(omitted_lineage_groups, (list, tuple))
+                or len(omitted_lineage_groups) > 256):
+            raise ValueError("invalid_evidence_lineage_omissions")
+        seen_omitted_ids: set[str] = set()
+        for group in omitted_lineage_groups:
+            if (not isinstance(group, Mapping)
+                    or set(group) != {"claim_ids", "claim_digests", "reason", "group_digest"}):
+                raise ValueError("invalid_evidence_lineage_omissions")
+            group_ids = group.get("claim_ids")
+            group_digests = group.get("claim_digests")
+            reason = group.get("reason")
+            group_digest = group.get("group_digest")
+            semantic_group = {"claim_ids": group_ids, "claim_digests": group_digests,
+                "reason": reason}
+            if (not isinstance(group_ids, (list, tuple)) or not 2 <= len(group_ids) <= 256
+                    or any(not _identity(item) for item in group_ids)
+                    or len(set(group_ids)) != len(group_ids)
+                    or seen_omitted_ids.intersection(group_ids)
+                    or set(group_ids) & set(ids)
+                    or not isinstance(group_digests, (list, tuple))
+                    or len(group_digests) != len(group_ids)
+                    or any(not _sha(item) for item in group_digests)
+                    or reason != "projection_claim_limit"
+                    or not _sha(group_digest)
+                    or group_digest != _digest(semantic_group)):
+                raise ValueError("invalid_evidence_lineage_omissions")
+            seen_omitted_ids.update(group_ids)
     for claim in claims:
         sources = claim.get("source_evidence_ids")
         digests = claim.get("source_evidence_digests")
@@ -112,7 +179,8 @@ def make_protocol(*, projections: Mapping[str, CognitiveSelfModelProjection],
         raise ValueError("evidence_restoration_mismatch")
     original_projection = original["projection"]
     revised_projection = revised["projection"]
-    if (original_projection["projection_policy"] != revised_projection["projection_policy"]
+    if (original_projection["schema"] != revised_projection["schema"]
+            or original_projection["projection_policy"] != revised_projection["projection_policy"]
             or original_projection.get("relevance_query_digest") !=
                 revised_projection.get("relevance_query_digest")):
         raise ValueError("projection_relevance_context_mismatch")
