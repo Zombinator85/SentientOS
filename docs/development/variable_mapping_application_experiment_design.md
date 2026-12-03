@@ -161,12 +161,14 @@ the replacement cohort. No source calls have completed, so there are no
 score-verified source records and the held-out pair-admission gate remains
 closed. The roster, commitment key, slot plans, and failure details stay in
 private custody. Preparation and its no-inference checks do not authorize
-source execution or held-out inference. The same WSL no-inference check passed
-from a clean ext4 checkout pinned to source revision
-`cf360db276cb8f6b974b18452b3b69fdfe05e277`; it confirmed that the run slot is
-unallocated and inference was not performed. This avoids the long Git source
-fingerprint scan observed when running the check from the Windows-mounted
-checkout.
+source execution or held-out inference. The WSL no-inference check was repeated
+from a clean ext4 checkout pinned to the current construction revision
+`b5286b890c061ec1431c884bdafc92517178bbd3`. Its answer-free private report has
+SHA-256
+`5d909152e32a25ad99a82c932252ba13792f97c31445f270d1f29a8efeb83e73` and
+confirms that the run slot is unallocated and inference was not performed.
+Running from ext4 avoids the long Git source-fingerprint scan observed on the
+Windows-mounted checkout.
 
 The wrapper only covers one source-task slot. Before using it, prepare all
 source slots from a new private roster and freeze a cohort manifest that binds
