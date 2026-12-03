@@ -146,12 +146,32 @@ def _prior_cognition_bindings(payload: Mapping[str, Any]) -> dict[str, Any]:
         semantic = {key: value for key, value in self_model.items()
             if key not in {"projection_id", "projection_digest"}}
         projection_schema = self_model.get("schema")
+        if projection_schema not in {LEGACY_PROJECTION_SCHEMA,
+                OLDER_PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA,
+                PROJECTION_SCHEMA}:
+            raise DevelopmentalModelReplacementError(
+                "prior_self_model_projection_schema_invalid")
         if projection_schema in {LEGACY_PROJECTION_SCHEMA,
                 OLDER_PROJECTION_SCHEMA}:
+            raw_lineage_groups = self_model.get("lineage_groups", ())
+            if (self_model.get("lineage_ordering_rule") is not None
+                    or raw_lineage_groups not in ((), [])
+                    or self_model.get("lineage_groups_digest") is not None):
+                raise DevelopmentalModelReplacementError(
+                    "prior_self_model_projection_schema_invalid")
             for key in ("lineage_ordering_rule", "lineage_groups",
                     "lineage_groups_digest"):
                 semantic.pop(key, None)
+        if projection_schema == LEGACY_PROJECTION_SCHEMA:
+            raw_lineage_omissions = self_model.get("omitted_lineage_groups", ())
+            if raw_lineage_omissions not in ((), []):
+                raise DevelopmentalModelReplacementError(
+                    "prior_self_model_projection_schema_invalid")
         if projection_schema != PROJECTION_SCHEMA:
+            raw_claim_omissions = self_model.get("omitted_claims", ())
+            if raw_claim_omissions not in ((), []):
+                raise DevelopmentalModelReplacementError(
+                    "prior_self_model_projection_schema_invalid")
             semantic.pop("omitted_claims", None)
         if semantic.get("relevance_query_digest") is None:
             semantic.pop("relevance_query_digest", None)
@@ -161,11 +181,6 @@ def _prior_cognition_bindings(payload: Mapping[str, Any]) -> dict[str, Any]:
             semantic.pop("omitted_lineage_groups", None)
         if (projection_schema == LEGACY_PROJECTION_SCHEMA
                 and self_model.get("omitted_lineage_groups")):
-            raise DevelopmentalModelReplacementError(
-                "prior_self_model_projection_schema_invalid")
-        if projection_schema not in {LEGACY_PROJECTION_SCHEMA,
-                OLDER_PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA,
-                PROJECTION_SCHEMA}:
             raise DevelopmentalModelReplacementError(
                 "prior_self_model_projection_schema_invalid")
         claims = self_model.get("selected_claims")
