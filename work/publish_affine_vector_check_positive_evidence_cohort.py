@@ -155,6 +155,7 @@ def aggregate(cohort: dict, cohort_sha: str, score_sources: list[tuple[dict, str
         pair_rows.append({
             "analysis_plan_digest": plan_digest,
             "score_digest": row["score"]["score_digest"],
+            "score_file_sha256": row["score_file_sha256"],
             "run_id": row["score"]["run_id"],
             "check_omitted": dict(control),
             "check_present": dict(treatment),
@@ -213,7 +214,9 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verify-existing", action="store_true")
     args = parser.parse_args()
-    _require_output_outside(args.output, [args.cohort_report, *args.score])
+    private_score_roots = {path.parent for path in args.score}
+    _require_output_outside(args.output,
+        [args.cohort_report, *private_score_roots])
     cohort, cohort_sha = read_json(args.cohort_report)
     scores = [read_json(path) for path in args.score]
     report = aggregate(cohort, cohort_sha, scores)
