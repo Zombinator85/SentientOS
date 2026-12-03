@@ -20,10 +20,13 @@ from typing import Dict, Mapping, Sequence, Tuple
 from sentientos.consciousness.cognitive_posture import (
     CognitivePosture,
     LoadNarrative,
+    MAX_POSTURE_HISTORY_WINDOW,
+    MAX_POSTURE_TRANSITION_CHARS,
     derive_cognitive_posture,
     derive_load_narrative,
     derive_posture_transition,
     normalize_cognitive_posture,
+    update_posture_history,
 )
 from sentientos.glow.self_state import (
     DEFAULT_SELF_STATE,
@@ -176,46 +179,67 @@ def generate_reflection(
     if posture_value is None and pressure_snapshot is not None:
         posture_value = derive_cognitive_posture(pressure_snapshot).value
 
+    normalized_posture_history = (update_posture_history(
+        posture_history, None, window=MAX_POSTURE_HISTORY_WINDOW)
+        if posture_history is not None else [])
     effective_posture_transition = posture_transition
     effective_posture_duration = posture_duration
-    if posture_history:
-        sample_summary = derive_posture_transition(posture_history)
+    sample_summary = None
+    if normalized_posture_history:
+        sample_summary = derive_posture_transition(normalized_posture_history)
         effective_posture_transition = sample_summary.get("posture_transition")
         effective_posture_duration = sample_summary.get("posture_duration")
+    transition_source = None
+    transition_destination = None
+    if (isinstance(effective_posture_transition, str)
+            and len(effective_posture_transition) <= MAX_POSTURE_TRANSITION_CHARS):
+        raw_source, separator, raw_destination = effective_posture_transition.partition("→")
+        if separator:
+            transition_source = normalize_cognitive_posture(raw_source)
+            transition_destination = normalize_cognitive_posture(raw_destination)
 
     posture_note = None
     if (posture_value == "tense" and type(effective_posture_duration) is int
             and effective_posture_duration >= 3):
         posture_note = "system has been under sustained tension"
-    elif posture_value == "overloaded" and effective_posture_transition:
+    elif (posture_value == "overloaded"
+            and transition_destination == CognitivePosture.OVERLOADED.value):
         posture_note = "recent overload detected"
-    elif (posture_value == "stable" and isinstance(effective_posture_transition, str)
-            and effective_posture_transition.endswith("→STABLE")):
+    elif (posture_value == "stable"
+            and transition_destination == CognitivePosture.STABLE.value
+            and transition_source in {CognitivePosture.TENSE.value,
+                CognitivePosture.OVERLOADED.value}):
         posture_note = "posture stabilized"
 
     load_narrative = None
-    if posture_history:
-        transition_data = None
-        if posture_value is not None or posture_duration is not None or posture_transition is not None:
-            transition_data = {
-                "current_posture": posture_value,
-                "posture_duration": posture_duration,
-                "posture_transition": posture_transition,
-            }
-        load_narrative = derive_load_narrative(posture_history, transition_data).value
+    if normalized_posture_history:
+        load_narrative = derive_load_narrative(
+            normalized_posture_history, sample_summary).value
     elif isinstance(cognitive_load_narrative, LoadNarrative):
         load_narrative = cognitive_load_narrative.value
     elif isinstance(cognitive_load_narrative, str) and cognitive_load_narrative.strip():
         normalized = cognitive_load_narrative.strip().upper()
         if normalized in {narrative.value for narrative in LoadNarrative}:
             load_narrative = normalized
+    elif (posture_value is not None or effective_posture_duration is not None
+            or effective_posture_transition is not None):
+        load_narrative = derive_load_narrative([], {
+            "current_posture": posture_value,
+            "posture_duration": effective_posture_duration,
+            "posture_transition": effective_posture_transition,
+        }).value
 
     load_phrase = load_narrative.replace("_", " ").lower() if load_narrative else None
     load_transition_note = None
-    if load_narrative and effective_posture_transition:
-        if load_narrative == LoadNarrative.RECOVERING.value:
+    if load_narrative and transition_destination:
+        if (load_narrative == LoadNarrative.RECOVERING.value
+                and transition_destination == CognitivePosture.STABLE.value
+                and transition_source in {CognitivePosture.TENSE.value,
+                    CognitivePosture.OVERLOADED.value}):
             load_transition_note = "transitioned to recovering"
-        elif load_narrative == LoadNarrative.OVERLOADED.value:
+        elif (load_narrative == LoadNarrative.OVERLOADED.value
+                and transition_destination == CognitivePosture.OVERLOADED.value
+                and transition_source != transition_destination):
             load_transition_note = "transitioned to overloaded"
     load_suffix = ""
     if load_phrase:
