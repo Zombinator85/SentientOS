@@ -9325,7 +9325,9 @@ experiment-only computation runs. The records contain counts and source
 digests, not relation values or raw prompt rows. The historical alternate-
 support result was not backfilled; its diagnostic remains independently
 recomputed from the score-bound history and invocation receipts. Persistence
-does not activate the gate or change the response.
+does not activate the gate or change the response. Tick-status readers verify
+the diagnostic schemas, internal digests, request/output/history bindings,
+count invariants, and paired diagnostic identity before returning them.
 
 ### Abstention rendering in retrieved integer history (2026-12-03)
 

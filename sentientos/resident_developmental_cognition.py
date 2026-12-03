@@ -11214,6 +11214,150 @@ def _task_family_answer_relation_consistency(*, output: Mapping[str, Any],
     return {**body, "diagnostic_digest": _digest(body)}
 
 
+def _validate_persisted_source_relation_diagnostics(
+        tick: Mapping[str, Any]) -> None:
+    """Recheck source and invocation bindings before exposing saved diagnostics."""
+    expected_fields = {
+        "objective_source_example_relation_fit": {
+            "schema_version": "sentientos.task_family_positive_example_relation_fit:v3",
+            "fields": {
+                "schema_version", "request_digest", "output_digest",
+                "history_projection_digest", "selected_record_count",
+                "score_verified_positive_example_count",
+                "verified_positive_distinct_input_count", "task_probe_input_count",
+                "task_probe_input_digest", "verified_positive_input_range_digest",
+                "probe_below_support_range_count", "probe_within_support_range_count",
+                "probe_above_support_range_count", "reported_relation_present",
+                "reported_relation_fit_count", "scoring_posture",
+                "raw_prompt_rows_retained", "relation_values_retained", "authority",
+                "learning_established", "diagnostic_digest",
+            },
+        },
+        "objective_source_example_answer_relation_consistency": {
+            "schema_version": "sentientos.task_family_answer_relation_consistency:v1",
+            "fields": {
+                "schema_version", "request_digest", "output_digest",
+                "history_projection_digest", "task_probe_input_count",
+                "task_probe_input_digest", "reported_relation_present",
+                "answered_count", "abstained_count",
+                "answers_consistent_with_reported_relation_count",
+                "scoring_posture", "raw_answers_retained",
+                "relation_values_retained", "authority", "learning_established",
+                "diagnostic_digest",
+            },
+        },
+    }
+    found: list[Mapping[str, Any]] = []
+    for field, contract in expected_fields.items():
+        diagnostic = tick.get(field)
+        if diagnostic is None:
+            continue
+        if (not isinstance(diagnostic, Mapping)
+                or set(diagnostic) != contract["fields"]
+                or diagnostic.get("schema_version") != contract["schema_version"]):
+            raise ResidentDevelopmentalCognitionError(
+                "composition_tick_relation_diagnostic_shape_invalid")
+        semantic = {key: value for key, value in diagnostic.items()
+            if key != "diagnostic_digest"}
+        if (diagnostic.get("diagnostic_digest") != _digest(semantic)
+                or diagnostic.get("request_digest") != tick.get(
+                    "objective_request_digest")
+                or not isinstance(diagnostic.get("request_digest"), str)
+                or re.fullmatch(r"[0-9a-f]{64}",
+                    diagnostic["request_digest"]) is None
+                or not isinstance(diagnostic.get("output_digest"), str)
+                or re.fullmatch(r"[0-9a-f]{64}",
+                    diagnostic["output_digest"]) is None
+                or not isinstance(diagnostic.get("history_projection_digest"), str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                    diagnostic["history_projection_digest"]) is None
+                or diagnostic.get("authority") is not False
+                or diagnostic.get("learning_established") is not False
+                or diagnostic.get("relation_values_retained") is not False):
+            raise ResidentDevelopmentalCognitionError(
+                "composition_tick_relation_diagnostic_binding_invalid")
+        task_count = diagnostic.get("task_probe_input_count")
+        task_digest = diagnostic.get("task_probe_input_digest")
+        if (type(task_count) is not int or task_count < 1
+                or not isinstance(task_digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", task_digest) is None):
+            raise ResidentDevelopmentalCognitionError(
+                "composition_tick_relation_diagnostic_probe_binding_invalid")
+        if diagnostic["schema_version"] == (
+                "sentientos.task_family_positive_example_relation_fit:v3"):
+            positive_count = diagnostic.get("score_verified_positive_example_count")
+            distinct_count = diagnostic.get("verified_positive_distinct_input_count")
+            relation_present = diagnostic.get("reported_relation_present")
+            fit_count = diagnostic.get("reported_relation_fit_count")
+            support_range_digest = diagnostic.get(
+                "verified_positive_input_range_digest")
+            range_counts = [diagnostic.get(name) for name in (
+                "probe_below_support_range_count",
+                "probe_within_support_range_count",
+                "probe_above_support_range_count")]
+            if (type(diagnostic.get("selected_record_count")) is not int
+                    or diagnostic["selected_record_count"] < 0
+                    or type(positive_count) is not int or positive_count < 0
+                    or type(distinct_count) is not int
+                    or not 0 <= distinct_count <= positive_count
+                    or type(relation_present) is not bool
+                    or diagnostic.get("raw_prompt_rows_retained") is not False
+                    or diagnostic.get("scoring_posture") !=
+                        "owner_computed_while_verified_source_rows_were_live"):
+                raise ResidentDevelopmentalCognitionError(
+                    "composition_tick_relation_fit_diagnostic_invalid")
+            if relation_present:
+                if type(fit_count) is not int or not 0 <= fit_count <= positive_count:
+                    raise ResidentDevelopmentalCognitionError(
+                        "composition_tick_relation_fit_count_invalid")
+            elif fit_count is not None:
+                raise ResidentDevelopmentalCognitionError(
+                    "composition_tick_relation_fit_count_invalid")
+            if positive_count:
+                if (not isinstance(support_range_digest, str)
+                        or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                            support_range_digest) is None
+                        or any(type(value) is not int or value < 0
+                            for value in range_counts)
+                        or sum(range_counts) != task_count):
+                    raise ResidentDevelopmentalCognitionError(
+                        "composition_tick_relation_fit_range_invalid")
+            elif (support_range_digest is not None
+                    or any(value is not None for value in range_counts)):
+                raise ResidentDevelopmentalCognitionError(
+                    "composition_tick_relation_fit_range_invalid")
+        else:
+            answered = diagnostic.get("answered_count")
+            abstained = diagnostic.get("abstained_count")
+            relation_present = diagnostic.get("reported_relation_present")
+            consistent = diagnostic.get(
+                "answers_consistent_with_reported_relation_count")
+            if (type(answered) is not int or not 0 <= answered <= task_count
+                    or type(abstained) is not int
+                    or answered + abstained != task_count
+                    or type(relation_present) is not bool
+                    or diagnostic.get("raw_answers_retained") is not False
+                    or diagnostic.get("scoring_posture") !=
+                        "owner_computed_from_receipt_bound_output"):
+                raise ResidentDevelopmentalCognitionError(
+                    "composition_tick_answer_relation_diagnostic_invalid")
+            if relation_present:
+                if type(consistent) is not int or not 0 <= consistent <= answered:
+                    raise ResidentDevelopmentalCognitionError(
+                        "composition_tick_answer_relation_count_invalid")
+            elif consistent is not None:
+                raise ResidentDevelopmentalCognitionError(
+                    "composition_tick_answer_relation_count_invalid")
+        found.append(diagnostic)
+    if len(found) == 2 and any(
+            found[0].get(field) != found[1].get(field)
+            for field in ("request_digest", "output_digest",
+                "history_projection_digest", "task_probe_input_count",
+                "task_probe_input_digest")):
+        raise ResidentDevelopmentalCognitionError(
+            "composition_tick_relation_diagnostic_pair_mismatch")
+
+
 EPISTEMIC_REVISION_PROBE_CONTEXT_SCHEMA = (
     "sentientos.epistemic_revision_probe_context:v1")
 EPISTEMIC_REVISION_PROBE_PACKET_VIEW_SCHEMA = (
@@ -22161,6 +22305,7 @@ class ResidentDevelopmentalCognitionOwner:
             raise ResidentDevelopmentalCognitionError(
                 "composition_tick_identity_conflict")
         if completed:
+            _validate_persisted_source_relation_diagnostics(completed[0])
             return {"status": "completed", "tick": dict(completed[0]),
                 "authority": False}
         if incomplete:
@@ -22241,6 +22386,7 @@ class ResidentDevelopmentalCognitionOwner:
             raise ResidentDevelopmentalCognitionError(
                 "composition_readonly_tick_identity_conflict")
         if completed:
+            _validate_persisted_source_relation_diagnostics(completed[0])
             return {"status": "completed", "tick": dict(completed[0]),
                 "authority": False}
         if incomplete:
