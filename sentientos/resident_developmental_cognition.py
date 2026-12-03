@@ -12825,7 +12825,10 @@ _EXPLICIT_CURRENT_QUESTION_MARKER = re.compile(
     r"\b(?:current|currently|now|today|still)\b|\bright\s+now\b|\bat\s+present\b",
     re.IGNORECASE)
 _HISTORICAL_QUESTION_MARKER = re.compile(
-    r"\b(?:what did|what was|previous(?:ly)?|last time|last week|yesterday|historical|at the time)\b",
+    r"\b(?:what did|what was|previous(?:ly)?|prior|earlier|former(?:ly)?|"
+    r"last time|last week|last month|last year|last night|last weekend|"
+    r"yesterday|historical|history|in the past|from the past|"
+    r"at the time|back then|used to)\b",
     re.IGNORECASE)
 _IMPLICIT_CURRENT_CONDITION_QUESTION_MARKER = re.compile(
     r"^\s*(?:"
@@ -12839,10 +12842,15 @@ _IMPLICIT_CURRENT_CONDITION_QUESTION_MARKER = re.compile(
 
 
 def _asks_about_present_condition(question: str) -> bool:
+    explicit_current = (_EXPLICIT_CURRENT_QUESTION_MARKER.search(question)
+        is not None)
     if _HISTORICAL_QUESTION_MARKER.search(question) is not None:
-        return False
-    return (_EXPLICIT_CURRENT_QUESTION_MARKER.search(question) is not None
-        or _IMPLICIT_CURRENT_CONDITION_QUESTION_MARKER.search(question) is not None)
+        # A mixed query that explicitly asks about the current state still
+        # needs fresh evidence. Historical-only wording must not inherit the
+        # present posture merely because it uses a present-tense template.
+        return explicit_current
+    return (explicit_current or
+        _IMPLICIT_CURRENT_CONDITION_QUESTION_MARKER.search(question) is not None)
 
 
 def _cited_historical_self_model_note(

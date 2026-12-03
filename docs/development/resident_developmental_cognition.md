@@ -9271,6 +9271,16 @@ report retrieval policy v11 so the behavior change is digest-visible. This
 extends query recognition only; it does not change current-memory retrieval,
 correction authority, or retained records.
 
+The fresh-current-evidence gate now distinguishes historical-only questions
+from mixed questions that explicitly ask for the current state. Queries such
+as "What is my role from last year?" no longer inherit a current-evidence
+requirement from their present-tense wording; explicit cues such as "now" or
+"currently" still require fresh cited evidence even when the question also
+mentions a historical period. The historical cue list now includes prior,
+earlier, formerly, "in the past," "used to," "back then," and common
+last-period phrases. This changes response normalization only; it does not promote
+historical memory to current truth or authority.
+
 ### Negative decision questions stay polarity-neutral (2026-12-03)
 
 The shared decision-polarity retriever no longer treats inverted negative
