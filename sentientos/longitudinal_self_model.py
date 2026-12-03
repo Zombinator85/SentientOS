@@ -18,6 +18,7 @@ from .cognition_retrieval import cognition_query_terms
 from .private_file_custody import (
     PrivateFileCustodyError, open_private_directory, read_private_file_at, publish_immutable_bytes,
 )
+from .self_model_lineage import explicit_lineage_components
 from .platform_fcntl import fcntl, require_flock
 from .world_state_board import WorldStateFact, WorldStateSnapshot, validate_snapshot
 from .windows_handle_custody import (
@@ -406,73 +407,15 @@ def _self_model_lineage_groups(
         claims: Sequence[SelfModelClaim]) -> tuple[tuple[SelfModelClaim, ...], ...]:
     """Return deterministically ordered components of validated explicit links."""
     by_id = {claim.claim_id: claim for claim in claims}
-    neighbors: dict[str, set[str]] = {claim_id: set() for claim_id in by_id}
-    successors: dict[str, set[str]] = {claim_id: set() for claim_id in by_id}
-    for claim in claims:
-        if (len(set(claim.supersedes)) != len(claim.supersedes)
-                or len(set(claim.superseded_by)) != len(claim.superseded_by)
-                or claim.claim_id in claim.supersedes
-                or claim.claim_id in claim.superseded_by):
-            raise LongitudinalSelfModelError(
-                "self_model_supersession_link_invalid")
-        for predecessor_id in claim.supersedes:
-            predecessor = by_id.get(predecessor_id)
-            if predecessor is None:
-                continue
-            if (predecessor.claim_key != claim.claim_key
-                    or claim.claim_id not in predecessor.superseded_by):
-                raise LongitudinalSelfModelError(
-                    "self_model_supersession_link_invalid")
-            neighbors[claim.claim_id].add(predecessor_id)
-            neighbors[predecessor_id].add(claim.claim_id)
-            successors[predecessor_id].add(claim.claim_id)
-        for successor_id in claim.superseded_by:
-            successor = by_id.get(successor_id)
-            if successor is None:
-                continue
-            if (successor.claim_key != claim.claim_key
-                    or claim.claim_id not in successor.supersedes):
-                raise LongitudinalSelfModelError(
-                    "self_model_supersession_link_invalid")
-            neighbors[claim.claim_id].add(successor_id)
-            neighbors[successor_id].add(claim.claim_id)
-            successors[claim.claim_id].add(successor_id)
-
-    groups: list[tuple[SelfModelClaim, ...]] = []
-    unvisited = set(by_id)
-    while unvisited:
-        first = min(unvisited)
-        unvisited.remove(first)
-        component = {first}
-        pending = [first]
-        while pending:
-            current = pending.pop()
-            for neighbor in neighbors[current] & unvisited:
-                unvisited.remove(neighbor)
-                component.add(neighbor)
-                pending.append(neighbor)
-        if len(component) < 2:
-            continue
-        indegree = {claim_id: 0 for claim_id in component}
-        for claim_id in component:
-            for successor_id in successors[claim_id] & component:
-                indegree[successor_id] += 1
-        ordered_ids: list[str] = []
-        ready = sorted(claim_id for claim_id, degree in indegree.items()
-            if degree == 0)
-        while ready:
-            current = ready.pop(0)
-            ordered_ids.append(current)
-            for successor_id in sorted(successors[current] & component):
-                indegree[successor_id] -= 1
-                if indegree[successor_id] == 0:
-                    ready.append(successor_id)
-                    ready.sort()
-        if len(ordered_ids) != len(component):
-            raise LongitudinalSelfModelError(
-                "self_model_supersession_cycle")
-        groups.append(tuple(by_id[claim_id] for claim_id in ordered_ids))
-    return tuple(groups)
+    try:
+        components = explicit_lineage_components(tuple({
+            "claim_id": claim.claim_id, "claim_key": claim.claim_key,
+            "supersedes": claim.supersedes, "superseded_by": claim.superseded_by,
+        } for claim in claims))
+    except ValueError as exc:
+        raise LongitudinalSelfModelError(str(exc)) from exc
+    return tuple(tuple(by_id[claim_id] for claim_id in component)
+        for component in components)
 
 
 def _select_self_model_projection_claims(

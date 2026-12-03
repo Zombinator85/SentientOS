@@ -91,7 +91,9 @@ from .windows_peer_replay_custody import (
     WindowsReplayCustodyError, publish_immutable_replay_bytes,
 )
 from .platform_fcntl import fcntl, require_flock
-from .longitudinal_self_model import CognitiveSelfModelProjection, FALSE_AUTHORITY
+from .longitudinal_self_model import (
+    CognitiveSelfModelProjection, FALSE_AUTHORITY, PROJECTION_SCHEMA)
+from .self_model_lineage import explicit_lineage_components
 from .persistent_epistemic_state import (EpistemicCognitiveProjection,
     MeaningBearingEpistemicCognitiveProjection, semantic_packets_for_projection,
     validate_cognitive_projection)
@@ -8964,70 +8966,16 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
             for key, members in conflict_members_by_key.items() if len(members) > 1}
         conflict_group_ids = tuple(tuple(str(member["claim_id"]) for member in members)
             for members in conflict_groups.values())
-        claims_by_id = {str(claim["claim_id"]): claim for claim in claims}
-        lineage_neighbors: dict[str, set[str]] = {
-            claim_id: set() for claim_id in claims_by_id}
-        lineage_successors: dict[str, set[str]] = {
-            claim_id: set() for claim_id in claims_by_id}
-        for claim_id, claim in claims_by_id.items():
-            for field, reciprocal in (("supersedes", "superseded_by"),
-                    ("superseded_by", "supersedes")):
-                related_ids = claim.get(field, ())
-                if (not isinstance(related_ids, (list, tuple))
-                        or any(not isinstance(related_id, str) or not related_id
-                            for related_id in related_ids)
-                        or claim_id in related_ids
-                        or len(set(related_ids)) != len(related_ids)):
-                    raise ResidentDevelopmentalCognitionError(
-                        "invalid_self_model_lineage_link")
-                for related_id in related_ids:
-                    related = claims_by_id.get(related_id)
-                    if related is None:
-                        continue
-                    if (claim.get("claim_key") != related.get("claim_key")
-                            or related_id not in related.get(reciprocal, ())):
-                        raise ResidentDevelopmentalCognitionError(
-                            "invalid_self_model_lineage_link")
-                    lineage_neighbors[claim_id].add(related_id)
-                    lineage_neighbors[related_id].add(claim_id)
-                    if field == "supersedes":
-                        lineage_successors[related_id].add(claim_id)
-                    else:
-                        lineage_successors[claim_id].add(related_id)
-        lineage_group_ids: list[tuple[str, ...]] = []
-        unvisited_lineage = set(claims_by_id)
-        while unvisited_lineage:
-            first_lineage_id = min(unvisited_lineage)
-            unvisited_lineage.remove(first_lineage_id)
-            component = {first_lineage_id}
-            pending_lineage = [first_lineage_id]
-            while pending_lineage:
-                current_lineage_id = pending_lineage.pop()
-                for related_id in lineage_neighbors[current_lineage_id] & unvisited_lineage:
-                    unvisited_lineage.remove(related_id)
-                    component.add(related_id)
-                    pending_lineage.append(related_id)
-            if len(component) > 1:
-                indegree = {claim_id: 0 for claim_id in component}
-                for claim_id in component:
-                    for successor_id in lineage_successors[claim_id] & component:
-                        indegree[successor_id] += 1
-                ready = sorted(claim_id for claim_id, degree in indegree.items()
-                    if degree == 0)
-                ordered_component: list[str] = []
-                while ready:
-                    current = ready.pop(0)
-                    ordered_component.append(current)
-                    for successor_id in sorted(
-                            lineage_successors[current] & component):
-                        indegree[successor_id] -= 1
-                        if indegree[successor_id] == 0:
-                            ready.append(successor_id)
-                            ready.sort()
-                if len(ordered_component) != len(component):
-                    raise ResidentDevelopmentalCognitionError(
-                        "invalid_self_model_lineage_cycle")
-                lineage_group_ids.append(tuple(ordered_component))
+        try:
+            if (raw_self_model.get("schema") == PROJECTION_SCHEMA
+                    and any(not isinstance(claim.get(field), (list, tuple))
+                        for claim in claims
+                        for field in ("supersedes", "superseded_by"))):
+                raise ValueError("projection_v3_lineage_fields_missing")
+            lineage_group_ids = explicit_lineage_components(claims)
+        except ValueError as exc:
+            raise ResidentDevelopmentalCognitionError(
+                "invalid_self_model_lineage_link") from exc
         owner_omitted_conflict_groups = raw_self_model.get(
             "omitted_conflict_groups", ())
         if (not isinstance(owner_omitted_conflict_groups, (list, tuple))

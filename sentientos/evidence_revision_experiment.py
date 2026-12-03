@@ -11,6 +11,7 @@ from dataclasses import asdict
 from typing import Any, Mapping, cast
 
 from .local_model_authority import digest_payload
+from .self_model_lineage import explicit_lineage_components
 from .longitudinal_self_model import (
     CognitiveSelfModelProjection, FALSE_AUTHORITY, MAX_PROJECTION_CLAIMS,
     LEGACY_PROJECTION_SCHEMA, PROJECTION_POLICY, PROJECTION_SCHEMA,
@@ -80,41 +81,14 @@ def _projection_key(projection: CognitiveSelfModelProjection) -> dict[str, Any]:
             or [claim.get("semantic_digest") for claim in claims] != raw["selected_claim_digests"]):
         raise ValueError("invalid_evidence_claim_inventory")
     if raw["schema"] == PROJECTION_SCHEMA:
-        claims_by_id = {claim["claim_id"]: claim for claim in claims}
-        successors: dict[str, set[str]] = {claim_id: set() for claim_id in claims_by_id}
-        for claim_id, claim in claims_by_id.items():
-            for field, reciprocal in (("supersedes", "superseded_by"),
-                    ("superseded_by", "supersedes")):
-                related_ids = claim.get(field)
-                if (not isinstance(related_ids, list)
-                        or any(not _identity(related_id) for related_id in related_ids)
-                        or len(set(related_ids)) != len(related_ids)):
-                    raise ValueError("invalid_evidence_supersession_links")
-                for related_id in related_ids:
-                    related = claims_by_id.get(related_id)
-                    if related is None:
-                        continue
-                    if (not _identity(claim.get("claim_key"))
-                            or related.get("claim_key") != claim.get("claim_key")
-                            or related_id not in related.get(reciprocal, ())):
-                        raise ValueError("invalid_evidence_supersession_links")
-                    if field == "supersedes":
-                        successors[related_id].add(claim_id)
-                    else:
-                        successors[claim_id].add(related_id)
-        remaining = {claim_id: sum(len(successors[prior_id] & {claim_id})
-            for prior_id in successors) for claim_id in successors}
-        ready = [claim_id for claim_id, degree in remaining.items() if degree == 0]
-        visited = 0
-        while ready:
-            current = ready.pop()
-            visited += 1
-            for successor_id in successors[current]:
-                remaining[successor_id] -= 1
-                if remaining[successor_id] == 0:
-                    ready.append(successor_id)
-        if visited != len(remaining):
-            raise ValueError("invalid_evidence_supersession_cycle")
+        try:
+            if any(not isinstance(claim.get(field), list)
+                    for claim in claims
+                    for field in ("supersedes", "superseded_by")):
+                raise ValueError("projection_v3_lineage_fields_missing")
+            explicit_lineage_components(claims)
+        except ValueError as exc:
+            raise ValueError("invalid_evidence_supersession_links") from exc
         omitted_lineage_groups = raw.get("omitted_lineage_groups", ())
         if (not isinstance(omitted_lineage_groups, (list, tuple))
                 or len(omitted_lineage_groups) > 256):
