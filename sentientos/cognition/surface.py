@@ -6,7 +6,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import json
 import math
+import os
 from pathlib import Path
+import tempfile
 from typing import Any, Iterable, Literal, Mapping, Sequence
 import uuid
 
@@ -16,6 +18,46 @@ MAX_COGNITIVE_REQUESTS_PER_CYCLE = 16
 MAX_PROPOSAL_TEXT_CHARS = 2000
 MAX_PROPOSAL_OBSERVATIONS = 32
 MAX_PROPOSAL_OBSERVATION_CHARS = 500
+MAX_COGNITIVE_CACHE_BYTES = 1_048_576
+MAX_CACHED_PREFERENCES = 4096
+
+
+def _strict_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise CognitiveViolation("Preference cache contains duplicate keys")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(value: str) -> None:
+    raise CognitiveViolation(f"Preference cache contains invalid number: {value}")
+
+
+def _strict_json_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise CognitiveViolation("Preference cache contains non-finite number")
+    return number
+
+
+def _validate_cached_preference(preference: PreferenceInference) -> None:
+    if (not isinstance(preference.key, str) or not preference.key.strip()
+            or len(preference.key) > 128
+            or not isinstance(preference.value, str) or not preference.value.strip()
+            or len(preference.value) > MAX_PROPOSAL_OBSERVATION_CHARS
+            or preference.scope != "install"
+            or not isinstance(preference.inferred_at, str)
+            or not isinstance(preference.source, str) or not preference.source.strip()
+            or len(preference.source) > MAX_PROPOSAL_TEXT_CHARS):
+        raise CognitiveViolation("Preference cache entry is invalid")
+    try:
+        timestamp = datetime.fromisoformat(preference.inferred_at.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise CognitiveViolation("Preference cache timestamp is invalid") from exc
+    if timestamp.tzinfo is None:
+        raise CognitiveViolation("Preference cache timestamp is invalid")
 
 
 @dataclass(frozen=True)
@@ -73,24 +115,72 @@ class CognitiveCache:
         return self._path
 
     def write_preferences(self, preferences: Iterable[PreferenceInference]) -> None:
-        payload = [pref.__dict__ for pref in preferences]
+        entries = list(preferences)
+        if len(entries) > MAX_CACHED_PREFERENCES:
+            raise CognitiveViolation("Preference cache entry limit exceeded")
+        seen_keys: set[str] = set()
+        for preference in entries:
+            if not isinstance(preference, PreferenceInference):
+                raise CognitiveViolation("Preference cache entry is invalid")
+            _validate_cached_preference(preference)
+            if preference.key in seen_keys:
+                raise CognitiveViolation("Preference cache contains duplicate entries")
+            seen_keys.add(preference.key)
+        payload = [pref.__dict__ for pref in entries]
+        encoded = (json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+        if len(encoded) > MAX_COGNITIVE_CACHE_BYTES:
+            raise CognitiveViolation("Preference cache size limit exceeded")
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        temporary_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                    mode="wb", dir=self._path.parent,
+                    prefix=f".{self._path.name}.", suffix=".tmp", delete=False) as stream:
+                temporary_path = Path(stream.name)
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary_path, self._path)
+            temporary_path = None
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
 
     def load_preferences(self) -> list[PreferenceInference]:
         if not self._path.exists():
             return []
-        raw = json.loads(self._path.read_text(encoding="utf-8"))
-        return [
-            PreferenceInference(
-                key=item["key"],
-                value=item["value"],
-                scope=item["scope"],
-                inferred_at=item["inferred_at"],
+        if self._path.is_symlink():
+            raise CognitiveViolation("Preference cache custody or size is invalid")
+        try:
+            with self._path.open("rb") as stream:
+                encoded = stream.read(MAX_COGNITIVE_CACHE_BYTES + 1)
+            if len(encoded) > MAX_COGNITIVE_CACHE_BYTES:
+                raise CognitiveViolation("Preference cache custody or size is invalid")
+            raw = json.loads(encoded.decode("utf-8"), object_pairs_hook=_strict_object,
+                parse_constant=_reject_json_constant, parse_float=_strict_json_float)
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise CognitiveViolation("Preference cache could not be parsed") from exc
+        if not isinstance(raw, list) or len(raw) > MAX_CACHED_PREFERENCES:
+            raise CognitiveViolation("Preference cache shape is invalid")
+        preferences: list[PreferenceInference] = []
+        seen_keys: set[str] = set()
+        for item in raw:
+            if (not isinstance(item, dict)
+                    or not {"key", "value", "scope", "inferred_at"}.issubset(item)
+                    or not set(item).issubset({
+                        "key", "value", "scope", "inferred_at", "source"})):
+                raise CognitiveViolation("Preference cache entry is invalid")
+            preference = PreferenceInference(
+                key=item.get("key"), value=item.get("value"),
+                scope=item.get("scope"), inferred_at=item.get("inferred_at"),
                 source=item.get("source", "cache"),
             )
-            for item in raw
-        ]
+            _validate_cached_preference(preference)
+            if preference.key in seen_keys:
+                raise CognitiveViolation("Preference cache contains duplicate entries")
+            seen_keys.add(preference.key)
+            preferences.append(preference)
+        return preferences
 
     def purge(self) -> None:
         if self._path.exists():
