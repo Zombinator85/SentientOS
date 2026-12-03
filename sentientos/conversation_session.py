@@ -53,7 +53,7 @@ TRANSCRIPT_DATE_RECALL_POLICY_ID = (
     "transcript_recall_explicit_calendar_date_utterance_timestamp_bound:v3")
 TRANSCRIPT_DATE_RANGE_RECALL_POLICY_ID = (
     "transcript_recall_inclusive_calendar_date_range_"
-    "utterance_timestamp_bound:v1")
+    "utterance_timestamp_bound:v2")
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window_utterance_timestamp_bound_"
     "recorded_time:v3")
@@ -326,7 +326,7 @@ def transcript_recall_has_explicit_date_scope(text: str) -> bool:
 
 
 def transcript_recall_has_date_range(text: str) -> bool:
-    """Recognize explicit date intervals that the point-date selector cannot resolve."""
+    """Recognize explicit calendar-date intervals, including compact endpoints."""
     if not isinstance(text, str):
         raise ValueError("conversation_recall_query_invalid")
     date_patterns = (_TRANSCRIPT_ISO_DATE, _TRANSCRIPT_NUMERIC_DATE,
@@ -338,10 +338,15 @@ def transcript_recall_has_date_range(text: str) -> bool:
         if re.match(r"\s*(?:[-–—]\s*(?:\d|[a-z])|to\b|through\b|until\b)",
                 suffix, re.IGNORECASE):
             return True
+        prefix = text[max(0, match.start() - 48):match.start()]
+        if (index + 1 >= len(matches)
+                and re.search(r"\bbetween\s+$", prefix, re.IGNORECASE)
+                and re.match(r"\s+and\s+\d{1,2}\b", suffix,
+                    re.IGNORECASE)):
+            return True
         if index + 1 >= len(matches):
             continue
         between_dates = text[match.end():matches[index + 1].start()]
-        prefix = text[max(0, match.start() - 48):match.start()]
         if (re.search(r"\bbetween\s+$", prefix, re.IGNORECASE)
                 and re.search(r"\b(?:and|to|through|until)\b", between_dates,
                     re.IGNORECASE)):
@@ -356,7 +361,7 @@ def transcript_recall_has_date_range(text: str) -> bool:
 def transcript_recall_date_range(text: str
         ) -> tuple[tuple[int | None, int, int],
                    tuple[int | None, int, int]] | None:
-    """Return two ordered explicit date endpoints for a supported date range."""
+    """Parse supported full or compact date-range endpoints in calendar order."""
     if not isinstance(text, str):
         raise ValueError("conversation_recall_query_invalid")
     date_patterns = (_TRANSCRIPT_ISO_DATE, _TRANSCRIPT_NUMERIC_DATE,
@@ -369,21 +374,7 @@ def transcript_recall_date_range(text: str
         if not unique or (match.start(), match.end()) != (
                 unique[-1].start(), unique[-1].end()):
             unique.append(match)
-    if len(unique) != 2:
-        return None
-    first, second = unique
-    between = text[first.end():second.start()]
-    prefix = text[max(0, first.start() - 48):first.start()]
-    interval_form = (
-        (re.search(r"\bbetween\s+$", prefix, re.IGNORECASE) is not None
-            and re.search(r"\b(?:and|to|through|until)\b", between,
-                re.IGNORECASE) is not None)
-        or (re.search(r"\bfrom\s+$", prefix, re.IGNORECASE) is not None
-            and re.search(r"\b(?:to|through|until)\b", between,
-                re.IGNORECASE) is not None)
-        or re.search(r"\s*(?:[-–—]|to\b|through\b|until\b)",
-            between, re.IGNORECASE) is not None)
-    if not interval_form or not transcript_recall_has_date_range(text):
+    if not transcript_recall_has_date_range(text):
         return None
 
     def endpoint(match: re.Match[str]) -> tuple[int | None, int, int] | None:
@@ -400,10 +391,67 @@ def transcript_recall_date_range(text: str
             return None
         return year, month, day
 
-    start, end = endpoint(first), endpoint(second)
-    if start is None or end is None or (start[0] is None) != (end[0] is None):
+    if len(unique) == 2:
+        first, second = unique
+        between = text[first.end():second.start()]
+        prefix = text[max(0, first.start() - 48):first.start()]
+        interval_form = (
+            (re.search(r"\bbetween\s+$", prefix, re.IGNORECASE) is not None
+                and re.search(r"\b(?:and|to|through|until)\b", between,
+                    re.IGNORECASE) is not None)
+            or (re.search(r"\bfrom\s+$", prefix, re.IGNORECASE) is not None
+                and re.search(r"\b(?:to|through|until)\b", between,
+                    re.IGNORECASE) is not None)
+            or re.search(r"\s*(?:[-–—]|to\b|through\b|until\b)",
+                between, re.IGNORECASE) is not None)
+        if not interval_form:
+            return None
+        start, end = endpoint(first), endpoint(second)
+    elif len(unique) == 1:
+        first = unique[0]
+        start = endpoint(first)
+        tail = text[first.end():first.end() + 48]
+        compact_end = re.match(
+            r"\s*(?P<connector>[-–—]|to\b|through\b|until\b|and\b)\s*"
+            r"(?P<day>\d{1,2})(?:st|nd|rd|th)?"
+            r"(?:,?\s+(?P<year>\d{4}))?\b", tail, re.IGNORECASE)
+        if start is None or compact_end is None:
+            return None
+        prefix = text[max(0, first.start() - 48):first.start()]
+        if (compact_end.group("connector").casefold() == "and"
+                and re.search(r"\bbetween\s+$", prefix,
+                    re.IGNORECASE) is None):
+            return None
+        end_day = int(compact_end.group("day"))
+        if end_day < start[2]:
+            return None
+        end_year_text = compact_end.group("year")
+        end = (int(end_year_text) if end_year_text is not None else start[0],
+            start[1], end_day)
+        try:
+            datetime(end[0] if end[0] is not None else 2000, end[1], end[2])
+        except (OverflowError, ValueError):
+            return None
+    else:
         return None
-    if start[0] is not None:
+
+    if start is None or end is None:
+        return None
+    # A year written on only one endpoint carries across the interval. If the
+    # calendar order wraps, infer the adjacent year at the other endpoint.
+    start_day = (start[1], start[2])
+    end_day = (end[1], end[2])
+    if start[0] is None and end[0] is not None:
+        implied_start_year = end[0] if start_day <= end_day else end[0] - 1
+        if implied_start_year < 1:
+            return None
+        start = (implied_start_year, start[1], start[2])
+    elif start[0] is not None and end[0] is None:
+        implied_end_year = start[0] if start_day <= end_day else start[0] + 1
+        if implied_end_year > 9999:
+            return None
+        end = (implied_end_year, end[1], end[2])
+    if start[0] is not None and end[0] is not None:
         if (start[0], start[1], start[2]) > (end[0], end[1], end[2]):
             return None
     return start, end
@@ -2313,7 +2361,7 @@ def assemble_local_chat_context(*, history: ContextSnapshot, memory_snapshot: Ma
         date_range = (transcript_recall_has_date_range(current_message)
             if recent_session_recall else False)
         recall_instruction = (
-            "These turns were selected by an inclusive calendar-date range over each utterance_timestamp as recorded, preserving its timezone. A range without years matches that month/day interval in any year; a year-wrapping range includes dates on either side of the year boundary. Use only turns whose own timestamps fall within the requested range. For assistant-message recall, a preceding USER_DATA turn may appear as context but is not itself evidence that it falls in range. If no matching turn is present, or history is truncated, say that transcript evidence is unavailable or incomplete; do not substitute unrelated turns, MEMORY_DATA, or guesses."
+            "These turns were selected by an inclusive calendar-date range over each utterance_timestamp as recorded, preserving its timezone. A shortened end date inherits the starting month. If only one endpoint names a year, use that year for the interval and roll across the year boundary when calendar order requires it; if neither endpoint names a year, match that month/day interval in any year. Use only turns whose own timestamps fall within the requested range. For assistant-message recall, a preceding USER_DATA turn may appear as context but is not itself evidence that it falls in range. If no matching turn is present, or history is truncated, say that transcript evidence is unavailable or incomplete; do not substitute unrelated turns, MEMORY_DATA, or guesses."
             if (date_range and history.retrieval_policy_id
                     == TRANSCRIPT_DATE_RANGE_RECALL_POLICY_ID) else
             "The requested date range is ambiguous or could not be filtered to recorded transcript timestamps. State that the range is unavailable in the supplied transcript context; do not answer from unrelated turns, MEMORY_DATA, or guesses."

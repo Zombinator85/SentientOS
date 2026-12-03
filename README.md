@@ -86,8 +86,10 @@ turns from the recorded date and declines to substitute recent turns when no
 matching transcript is available. A date mentioned as message content is not
 treated as a timestamp filter. Explicit two-endpoint ranges now select turns
 inclusively by each recorded timestamp date; yearless ranges support calendar
-year wrap, while malformed or ambiguous ranges fail closed without unrelated
-history. Direct lookup phrasing such as “show my messages from March 4” also
+year wrap, compact month-name endpoints inherit their month, and a year on one
+endpoint supplies the interval year with calendar-order rollover. Malformed or
+ambiguous ranges fail closed without unrelated history. Direct lookup phrasing
+such as “show my messages from March 4” also
 selects the recorded-date path. Static compilation and whitespace checks
 passed; tests and model inference were not run.
 

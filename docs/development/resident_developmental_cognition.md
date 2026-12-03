@@ -9258,9 +9258,11 @@ unresolved unless the user names a timezone. No model inference was run.
 Date wording that refers to message content (for example, asking what was said
 about a date) does not activate timestamp filtering. Explicit two-endpoint date
 ranges now use an inclusive selector over each turn's recorded timestamp date,
-preserving the timestamp's timezone. Ranges with years require both endpoints
-to name ordered years; yearless ranges match month/day across years and support
-the December-to-January wrap. Unsupported or ambiguous endpoints leave history
+preserving the timestamp's timezone. Compact month-name endpoints such as
+“January 4–6” inherit the starting month. If only one endpoint names a year, it
+supplies the interval year with adjacent-year rollover when calendar order
+requires it; yearless ranges match month/day across years, including the
+December-to-January wrap. Unsupported or ambiguous endpoints leave history
 empty and tell the model not to substitute unrelated turns or memory. The
 distinct retrieval policy and selection digest bind range-based results. This
 change was statically checked; model inference and tests were not run.
