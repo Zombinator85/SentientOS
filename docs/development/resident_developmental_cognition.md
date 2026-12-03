@@ -8686,10 +8686,19 @@ verified positive examples, the support-range fields are null. Being inside the
 observed range does not establish that a rule generalizes or that the model
 applied it correctly.
 
-Once CPU shadow-score v4 files exist, `work/audit_supported_relation_range_scores.py`
-can aggregate their paired range counts after checking score digests, task-probe
-bindings, and cross-arm support consistency. It reads score files only and does
-not open private task plans or source history.
+The paired scorer also conditionally projects a reported relation across the
+current probes when it matches every verified positive example and those
+examples include at least three distinct inputs. This gate avoids treating
+repeated observations of one input as a determined affine rule. The score keeps
+only aggregate comparisons between projected answers, model answers, and the
+private evaluator key. This is an offline counterfactual; it does not change the
+model's response or establish that the model learned the relation.
+
+Once CPU shadow-score v4 or v5 files exist, `work/audit_supported_relation_range_scores.py`
+can aggregate paired range counts and, for v5, the evidence-qualified
+counterfactual projections. It checks score digests, task-probe bindings, and
+cross-arm support consistency. It reads score files only and does not open
+private task plans or source history.
 
 The result sharpens the next development question: the model can return a
 self-consistent relation that conflicts with the task oracle, even when the

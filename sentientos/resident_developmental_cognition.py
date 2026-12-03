@@ -10844,12 +10844,13 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
         below_support_range_count = within_support_range_count = None
         above_support_range_count = support_range_digest = None
     body = {
-        "schema_version": "sentientos.task_family_positive_example_relation_fit:v2",
+        "schema_version": "sentientos.task_family_positive_example_relation_fit:v3",
         "request_digest": request_digest,
         "output_digest": output_digest,
         "history_projection_digest": projection["projection_digest"],
         "selected_record_count": len(history),
         "score_verified_positive_example_count": positive_count,
+        "verified_positive_distinct_input_count": len(set(positive_inputs)),
         "task_probe_input_count": len(task_probe_inputs),
         "task_probe_input_digest": probe_input_digest,
         "verified_positive_input_range_digest": support_range_digest,

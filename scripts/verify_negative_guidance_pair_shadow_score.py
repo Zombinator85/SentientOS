@@ -157,6 +157,97 @@ def _mcnemar_fraction(present_only: int, omitted_only: int) -> dict[str, int]:
         "denominator": denominator // divisor}
 
 
+def _supported_relation_projection_diagnostics(*, probes: list[int],
+        probe_binding_digests: list[str], answer_key: Mapping[str, int],
+        answer_vectors: Mapping[str, list[Any]],
+        source_relation_fit_by_arm: Mapping[str, Mapping[str, Any]],
+        reported_relations: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """Independently score only relations fitting distinct positive support."""
+    diagnostics: dict[str, dict[str, Any]] = {}
+    for arm in ARMS:
+        fit = source_relation_fit_by_arm.get(arm)
+        relation = reported_relations.get(arm)
+        verified_count = (fit.get("score_verified_positive_example_count")
+            if isinstance(fit, Mapping) else None)
+        fit_count = (fit.get("reported_relation_fit_count")
+            if isinstance(fit, Mapping) else None)
+        distinct_count = (fit.get("verified_positive_distinct_input_count")
+            if isinstance(fit, Mapping) else None)
+        if not isinstance(fit, Mapping):
+            status = "source_fit_diagnostic_unavailable"
+        elif fit.get("schema_version") != (
+                "sentientos.task_family_positive_example_relation_fit:v3"):
+            status = "distinct_positive_support_count_unavailable"
+        elif relation is None:
+            status = "relation_not_reported"
+        elif type(verified_count) is not int or verified_count < 3:
+            status = "insufficient_verified_positive_examples"
+        elif type(distinct_count) is not int or distinct_count < 3:
+            status = "insufficient_distinct_positive_inputs"
+        elif type(fit_count) is not int or fit_count != verified_count:
+            status = "reported_relation_did_not_fit_all_verified_positive_examples"
+        else:
+            status = None
+        common = {
+            "projection_performed": False,
+            "source_fit_verified_positive_example_count": verified_count,
+            "source_fit_distinct_positive_input_count": distinct_count,
+            "reported_relation_fit_count": fit_count,
+            "source_fit_diagnostic_digest": (fit.get("diagnostic_digest")
+                if isinstance(fit, Mapping) else None),
+            "projected_correct_count": None,
+            "projected_answer_count": None,
+            "model_answer_value_changed_count": None,
+            "model_abstention_replaced_count": None,
+            "model_incorrect_to_projected_correct_count": None,
+            "model_correct_to_projected_incorrect_count": None,
+            "projected_answers_equal_to_probe_input_count": None,
+            "raw_answers_or_relation_values_retained": False,
+        }
+        if status is not None:
+            diagnostics[arm] = {"projection_status": status, **common}
+            continue
+        multiplier, offset = relation.get("multiplier"), relation.get("offset")
+        actual = answer_vectors.get(arm)
+        if (type(multiplier) is not int or type(offset) is not int
+                or abs(multiplier) > 1_000_000 or abs(offset) > 1_000_000
+                or len(probes) != len(probe_binding_digests)
+                or not isinstance(actual, list) or len(actual) != len(probes)):
+            raise ValueError(
+                "shadow_score_supported_relation_projection_binding_invalid:" + arm)
+        projected = [multiplier * probe + offset for probe in probes]
+        diagnostics[arm] = {
+            "projection_status": "projected_from_relation_fitting_verified_positive_examples",
+            **{**common, "projection_performed": True},
+            "projection_basis": (
+                "reported_relation_fits_all_positive_examples_and_at_least_"
+                "three_distinct_positive_inputs"),
+            "answer_key_used_only_for_offline_scoring": True,
+            "projected_correct_count": sum(prediction == answer_key[binding]
+                for prediction, binding in zip(projected,
+                    probe_binding_digests, strict=True)),
+            "projected_answer_count": len(projected),
+            "model_answer_value_changed_count": sum(
+                type(answer) is int and answer != prediction
+                for answer, prediction in zip(actual, projected, strict=True)),
+            "model_abstention_replaced_count": sum(answer is None for answer in actual),
+            "model_incorrect_to_projected_correct_count": sum(
+                type(answer) is int and answer != answer_key[binding]
+                    and prediction == answer_key[binding]
+                for answer, prediction, binding in zip(actual, projected,
+                    probe_binding_digests, strict=True)),
+            "model_correct_to_projected_incorrect_count": sum(
+                type(answer) is int and answer == answer_key[binding]
+                    and prediction != answer_key[binding]
+                for answer, prediction, binding in zip(actual, projected,
+                    probe_binding_digests, strict=True)),
+            "projected_answers_equal_to_probe_input_count": sum(
+                prediction == probe for probe, prediction in zip(
+                    probes, projected, strict=True)),
+        }
+    return diagnostics
+
+
 def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
     store = DevelopmentalExperimentStore(journal_root)
     pair_journal = NegativeGuidancePairJournal(store=store)
@@ -173,6 +264,8 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
     brier_counts: dict[str, int] = {}
     model_rule_diagnostics: dict[str, dict[str, Any]] = {}
     source_relation_fit_by_arm: dict[str, dict[str, Any]] = {}
+    answer_vectors: dict[str, list[Any]] = {}
+    reported_relations: dict[str, Any] = {}
     for arm in ARMS:
         state = pair_journal.arm_state(protocol_digest=protocol_digest, arm=arm)
         if state.get("status") != "completed" or not isinstance(
@@ -188,6 +281,9 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
         brier_counts[arm] = brier_count
         if relation_diagnostic is not None:
             model_rule_diagnostics[arm] = relation_diagnostic
+        decoded = json.loads(state["receipt"]["output_text"])
+        answer_vectors[arm] = decoded["answers"]
+        reported_relations[arm] = decoded.get("inferred_relation")
         source_fit = state.get("source_example_relation_fit")
         if source_fit is not None:
             verified_source_fit = _verify_source_example_relation_fit(
@@ -210,7 +306,24 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
             ARMS[0]: rows_by_arm[ARMS[0]][index]["outcome"],
             ARMS[1]: rows_by_arm[ARMS[1]][index]["outcome"]})
     evidence_reporting = getattr(task, "response_contract_version", 1) == 2
+    supported_relation_projection = None
+    if (set(source_relation_fit_by_arm) == set(ARMS)
+            and evidence_reporting
+            and all(fit.get("schema_version") ==
+                "sentientos.task_family_positive_example_relation_fit:v3"
+                for fit in source_relation_fit_by_arm.values())):
+        supported_relation_projection = _supported_relation_projection_diagnostics(
+            probes=probes,
+            probe_binding_digests=protocol["probe_binding_digests"],
+            answer_key=answer_key, answer_vectors=answer_vectors,
+            source_relation_fit_by_arm=source_relation_fit_by_arm,
+            reported_relations=reported_relations)
     shadow = {"schema_version": (
+            "sentientos.negative_guidance_shadow_score:v5"
+            if set(source_relation_fit_by_arm) == set(ARMS)
+                and all(fit.get("schema_version") ==
+                    "sentientos.task_family_positive_example_relation_fit:v3"
+                    for fit in source_relation_fit_by_arm.values()) else
             "sentientos.negative_guidance_shadow_score:v4"
             if set(source_relation_fit_by_arm) == set(ARMS)
                 and all(fit.get("schema_version") ==
@@ -251,14 +364,18 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
                     "verified_positive_input_range_digest",
                     "probe_below_support_range_count",
                     "probe_within_support_range_count",
-                    "probe_above_support_range_count")}
+                    "probe_above_support_range_count",
+                    "verified_positive_distinct_input_count")}
                     if source_relation_fit_by_arm[arm].get("schema_version") ==
-                        "sentientos.task_family_positive_example_relation_fit:v2"
+                        "sentientos.task_family_positive_example_relation_fit:v3"
                     else {}),
                 "raw_prompt_rows_retained": False,
                 "relation_values_retained": False}
             for arm in ARMS}}
             if set(source_relation_fit_by_arm) == set(ARMS) else {}),
+        **({"supported_relation_projection_diagnostics":
+            supported_relation_projection}
+            if supported_relation_projection is not None else {}),
         "paired_correctness_transition_counts": transitions,
         "paired_probe_outcomes": paired_rows,
         "discordant_probe_count": (transitions["present_only_correct"]
@@ -279,6 +396,8 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
         "model_reported_rule_diagnostics" if evidence_reporting else "",
         "source_example_relation_fit_diagnostics"
             if set(source_relation_fit_by_arm) == set(ARMS) else "",
+        "supported_relation_projection_diagnostics"
+            if supported_relation_projection is not None else "",
         "paired_correctness_transition_counts", "paired_probe_outcomes",
         "discordant_probe_count", "omitted_minus_present_correct_count",
         "exact_two_sided_mcnemar_p_value_fraction")

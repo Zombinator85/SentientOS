@@ -31,8 +31,11 @@ def _read_score(path: Path) -> dict[str, Any]:
     value = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
         raise ValueError("shadow_score_object_required")
-    if value.get("schema_version") != "sentientos.negative_guidance_shadow_score:v4":
-        raise ValueError("support_range_shadow_score_v4_required")
+    score_schema = value.get("schema_version")
+    if score_schema not in {
+            "sentientos.negative_guidance_shadow_score:v4",
+            "sentientos.negative_guidance_shadow_score:v5"}:
+        raise ValueError("support_range_shadow_score_v4_or_v5_required")
     semantic = {key: item for key, item in value.items()
         if key not in {"shadow_score_digest", "owner_score_digest",
             "owner_score_recomputed_match", "owner_score_mismatch_fields",
@@ -45,7 +48,11 @@ def _read_score(path: Path) -> dict[str, Any]:
             or value.get("learning_established") is not False):
         raise ValueError("shadow_score_digest_or_posture_invalid")
     protocol_digest = value.get("protocol_digest")
-    if not isinstance(protocol_digest, str) or not protocol_digest.startswith("sha256:"):
+    if (not isinstance(protocol_digest, str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}", protocol_digest) is None
+            or not isinstance(value.get("owner_score_digest"), str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                value["owner_score_digest"]) is None):
         raise ValueError("shadow_score_protocol_digest_invalid")
     probe_count = value.get("probe_count")
     diagnostics = value.get("source_example_relation_fit_diagnostics")
@@ -54,6 +61,11 @@ def _read_score(path: Path) -> dict[str, Any]:
             or set(diagnostics) != set(ARMS)):
         raise ValueError("support_range_diagnostic_shape_invalid")
     normalized = {}
+    projection_diagnostics = value.get("supported_relation_projection_diagnostics")
+    if score_schema == "sentientos.negative_guidance_shadow_score:v5" and (
+            not isinstance(projection_diagnostics, Mapping)
+            or set(projection_diagnostics) != set(ARMS)):
+        raise ValueError("supported_relation_projection_shape_invalid")
     for arm in ARMS:
         diagnostic = diagnostics[arm]
         if not isinstance(diagnostic, Mapping):
@@ -84,6 +96,66 @@ def _read_score(path: Path) -> dict[str, Any]:
             "verified_positive_input_range_digest": support_digest,
             **dict(zip(RANGE_KEYS, counts, strict=True)),
         }
+        distinct_inputs = diagnostic.get("verified_positive_distinct_input_count")
+        if score_schema == "sentientos.negative_guidance_shadow_score:v5" and (
+                type(distinct_inputs) is not int
+                or not 0 <= distinct_inputs <= positive_count):
+            raise ValueError("distinct_positive_input_count_invalid")
+        if score_schema == "sentientos.negative_guidance_shadow_score:v5":
+            projection = projection_diagnostics[arm]
+            if (not isinstance(projection, Mapping)
+                    or not isinstance(projection.get("projection_status"), str)
+                    or type(projection.get("projection_performed")) is not bool
+                    or projection.get("raw_answers_or_relation_values_retained") is not False
+                    or projection.get("source_fit_diagnostic_digest") !=
+                        diagnostic.get("diagnostic_digest")
+                    or projection.get("source_fit_verified_positive_example_count")
+                        != positive_count
+                    or projection.get("source_fit_distinct_positive_input_count")
+                        != distinct_inputs
+                    or projection.get("reported_relation_fit_count")
+                        != diagnostic.get("reported_relation_fit_count")):
+                raise ValueError("supported_relation_projection_binding_invalid")
+            positive_inputs = projection.get(
+                "source_fit_distinct_positive_input_count")
+            positive_examples = projection.get(
+                "source_fit_verified_positive_example_count")
+            relation_fit = projection.get("reported_relation_fit_count")
+            eligible = (type(positive_examples) is int and positive_examples >= 3
+                and type(positive_inputs) is int and positive_inputs >= 3
+                and type(relation_fit) is int and relation_fit == positive_examples)
+            performed = projection["projection_performed"]
+            if performed != eligible:
+                raise ValueError("supported_relation_projection_gate_invalid")
+            if performed:
+                if (projection.get("projection_status") !=
+                        "projected_from_relation_fitting_verified_positive_examples"
+                        or projection.get("projection_basis") != (
+                            "reported_relation_fits_all_positive_examples_and_at_least_"
+                            "three_distinct_positive_inputs")):
+                    raise ValueError("supported_relation_projection_status_invalid")
+                for key in ("projected_correct_count", "projected_answer_count",
+                        "model_answer_value_changed_count",
+                        "model_abstention_replaced_count",
+                        "model_incorrect_to_projected_correct_count",
+                        "model_correct_to_projected_incorrect_count",
+                        "projected_answers_equal_to_probe_input_count"):
+                    count = projection.get(key)
+                    if type(count) is not int or not 0 <= count <= probe_count:
+                        raise ValueError("supported_relation_projection_count_invalid")
+                if (projection.get("projected_answer_count") != probe_count
+                        or projection.get("answer_key_used_only_for_offline_scoring")
+                            is not True):
+                    raise ValueError("supported_relation_projection_scope_invalid")
+            elif any(projection.get(key) is not None for key in (
+                    "projected_correct_count", "projected_answer_count",
+                    "model_answer_value_changed_count",
+                    "model_abstention_replaced_count",
+                    "model_incorrect_to_projected_correct_count",
+                    "model_correct_to_projected_incorrect_count",
+                    "projected_answers_equal_to_probe_input_count")):
+                raise ValueError("unperformed_relation_projection_has_counts")
+            normalized[arm]["supported_relation_projection"] = dict(projection)
     if (normalized[ARMS[0]]["task_probe_input_digest"] !=
             normalized[ARMS[1]]["task_probe_input_digest"]
             or normalized[ARMS[0]]["score_verified_positive_example_count"] !=
@@ -116,8 +188,22 @@ def build_audit(*, score_paths: list[Path]) -> dict[str, Any]:
             **{key: sum(pair["diagnostics"][arm][key] or 0
                 for pair in pairs) for key in RANGE_KEYS},
         }
+        projection_pairs = [pair["diagnostics"][arm][
+            "supported_relation_projection"] for pair in pairs
+            if "supported_relation_projection" in pair["diagnostics"][arm]]
+        aggregate[arm]["projection_score_pair_count"] = len(projection_pairs)
+        aggregate[arm]["projection_performed_pair_count"] = sum(
+            projection["projection_performed"] for projection in projection_pairs)
+        for key in ("projected_correct_count", "projected_answer_count",
+                "model_answer_value_changed_count",
+                "model_abstention_replaced_count",
+                "model_incorrect_to_projected_correct_count",
+                "model_correct_to_projected_incorrect_count",
+                "projected_answers_equal_to_probe_input_count"):
+            aggregate[arm][key] = sum(projection.get(key) or 0
+                for projection in projection_pairs)
     semantic = {
-        "schema_version": "sentientos.supported_relation_range_score_audit:v1",
+        "schema_version": "sentientos.supported_relation_range_score_audit:v2",
         "scope": "Aggregates pair-level CPU shadow scores after digest and arm-binding checks.",
         "source_score_files": [{key: pair[key] for key in (
             "protocol_digest", "score_digest", "source_score_file_sha256")}
