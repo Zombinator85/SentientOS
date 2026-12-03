@@ -9092,6 +9092,8 @@ candidate relation to each probe and check the arithmetic. Every completed
 pair passed CPU reconstruction of the one-field prompt change and the
 held-out/history overlap audit. Hermes ran sequentially, and the runner
 released the model after each pair.
+The frozen procedure is documented in
+[`correct_subset_application_instruction_experiment_plan_20261202.md`](../../work/correct_subset_application_instruction_experiment_plan_20261202.md).
 
 Eleven valid task pairs produced 132 probes per arm. The current-prompt arm
 scored 17 correct, 70 incorrect, and 45 abstained. The application-instruction
@@ -9275,25 +9277,3 @@ New projections report policy v8 so this query interpretation is digest-visible.
 This changes retrieval ranking only; it does not infer that a revision is true
 or authoritative.
 
-### Correct-subset application instruction cohort pause (2026-12-03)
-
-The frozen application-instruction contrast completed 11 of its planned 18
-valid task pairs before GPU use was paused at the operator's request. Both arms
-used the same two retained records, task probes, model settings, and response
-contract; the treatment added only an instruction to apply the provisional
-relation independently to each probe and check the arithmetic. The experiment
-plan is available at
-[`correct_subset_application_instruction_experiment_plan_20261202.md`](../../work/correct_subset_application_instruction_experiment_plan_20261202.md).
-
-Across 132 probes per arm, the instruction-omitted arm had 17 correct, 70
-incorrect, and 45 abstained answers. The instruction-present arm had 27
-correct, 71 incorrect, and 34 abstained answers. The paired task-level correct
-count difference was positive in two tasks, negative in two, and zero in seven.
-This is a descriptive result for the fixed task mapping; it does not establish
-reliable improvement, arbitrary-rule transfer, or learning. The answer-free
-aggregate was rebuilt from the existing score reports, readiness record, and
-frozen per-pair plans, then matched the stored v11 summary. The summary digest
-is `sha256:4977b33db0e03937a1ee7f78e20e13284f665da10c67cc52df8a4f165da2f51b`.
-This verifies aggregate consistency; raw receipt replay and new inference were
-not performed. Prompts, task plans, per-pair receipts, and raw run artifacts
-remain in the private local artifact store.
