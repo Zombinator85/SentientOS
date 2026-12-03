@@ -162,6 +162,12 @@ review already required by the runner.
    plan/preflight file hashes, validates all capture-source hashes, recaptures
    the resident-owner prompts before starting the model server, and validates
    each governed inference receipt against the frozen prompt and model identity.
-   Its import/CLI path and frozen-artifact validation are being checked on CPU.
-   The runner has not started Hermes; source-cycle execution and independent
-   review of a real model-bound plan remain prerequisites for any inference.
+   Before writing any artifacts, it now requires a new POSIX run directory with
+   owner-only `0700` mode, outside the repository and all three source cycles;
+   runner-created JSON artifacts are exclusively created with owner-only
+   `0600` mode.
+   This protects captured prompts and raw outputs and prevents the run from
+   mutating source-cycle evidence. Its import/CLI path and frozen-artifact
+   validation are being checked on CPU. The runner has not started Hermes;
+   qualifying source-cycle evidence and independent review of a real
+   model-bound plan remain prerequisites for any inference.

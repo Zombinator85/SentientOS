@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -40,7 +41,7 @@ from work.capture_ordinary_chat_independent_transfer_preflight import (
     CAPTURE_SOURCE_FILES, _question, build_trial_owner, capture_preflight,
 )
 from work.run_sibling_chat_recall import (
-    BASE, MODEL_MANIFESTS, VerifiedChat, get_api, model_server, read, save,
+    BASE, MODEL_MANIFESTS, VerifiedChat, get_api, model_server, read,
 )
 
 
@@ -71,6 +72,64 @@ class TransferVerifiedChat(VerifiedChat):
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _paths_overlap(left: Path, right: Path) -> bool:
+    return left == right or left in right.parents or right in left.parents
+
+
+def _prepare_private_run_root(run_root: Path, repository_root: Path,
+        cycle_paths: Sequence[Path]) -> Path:
+    """Reserve owner-only output custody outside code and source evidence."""
+    if os.name != "posix" or not hasattr(os, "getuid"):
+        raise ValueError("independent_transfer_private_run_requires_posix")
+    requested = Path(os.path.abspath(run_root))
+    if (not requested.name or requested.name in {".", ".."}
+            or requested.exists() or requested.is_symlink()):
+        raise ValueError("independent_transfer_run_destination_must_be_new")
+    try:
+        parent = requested.parent.resolve(strict=True)
+    except OSError as exc:
+        raise ValueError("independent_transfer_run_parent_unavailable") from exc
+    if (requested.parent != parent or not parent.is_dir()):
+        raise ValueError("independent_transfer_run_parent_redirected_or_invalid")
+    destination = parent / requested.name
+    protected_roots = [repository_root.resolve(strict=True)]
+    for cycle_path in cycle_paths:
+        if cycle_path.is_symlink() or not cycle_path.is_dir():
+            raise ValueError("independent_transfer_source_cycle_invalid")
+        protected_roots.append(cycle_path.resolve(strict=True))
+    if any(_paths_overlap(destination, protected)
+            for protected in protected_roots):
+        raise ValueError("independent_transfer_run_destination_overlaps_source")
+
+    destination.mkdir(mode=0o700, exist_ok=False)
+    try:
+        destination.chmod(0o700)
+        metadata = destination.lstat()
+    except OSError as exc:
+        raise ValueError("independent_transfer_private_run_root_unavailable") from exc
+    if (not stat.S_ISDIR(metadata.st_mode)
+            or metadata.st_uid != os.getuid()
+            or stat.S_IMODE(metadata.st_mode) != 0o700):
+        raise ValueError("independent_transfer_private_run_root_invalid")
+    return destination
+
+
+def _save_private_artifact(path: Path, data: Mapping[str, Any]) -> None:
+    """Exclusively write JSON beneath the owner-only run directory."""
+    descriptor = os.open(path,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+        0o600)
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as out:
+            descriptor = -1
+            json.dump(data, out, indent=2, sort_keys=True, allow_nan=False)
+            out.write("\n")
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
 
 
 def _source_hashes(repository_root: Path) -> dict[str, str]:
@@ -145,12 +204,10 @@ def run_frozen_cohort(plan_path: Path, preflight_path: Path,
     context_window = preflight["capture_binding"]["context_window_tokens"]
     prompt_char_limit = preflight["capture_binding"]["prompt_char_limit"]
     generation, seed = _generation_settings(generation_values)
-    if run_root.exists() or run_root.is_symlink():
-        raise ValueError("run destination must not exist")
-    run_root.mkdir(parents=True, exist_ok=False)
-    save(run_root / "plan.json", dict(plan))
-    save(run_root / "owner-preflight.json", dict(preflight))
-    save(run_root / "frozen-input-binding.json", frozen)
+    run_root = _prepare_private_run_root(run_root, repository_root, cycle_paths)
+    _save_private_artifact(run_root / "plan.json", dict(plan))
+    _save_private_artifact(run_root / "owner-preflight.json", dict(preflight))
+    _save_private_artifact(run_root / "frozen-input-binding.json", frozen)
 
     # Rebuild every source owner and recapture all prompts before any model server starts.
     capture_root = run_root / "source-revalidation"
@@ -163,7 +220,7 @@ def run_frozen_cohort(plan_path: Path, preflight_path: Path,
             or fresh.get("source_claim_bundle_digest")
                 != preflight.get("source_claim_bundle_digest")):
         raise ValueError("fresh resident-owner preflight differs from the reviewed capture")
-    save(run_root / "pre-inference-revalidation.json", {
+    _save_private_artifact(run_root / "pre-inference-revalidation.json", {
         "schema": "sentientos.ordinary_chat_independent_transfer_revalidation:v1",
         "status": "matched_reviewed_preflight_no_inference",
         "fresh_capture_binding_digest": _canonical_digest(fresh["capture_binding"]),
@@ -231,7 +288,7 @@ def run_frozen_cohort(plan_path: Path, preflight_path: Path,
                     "exception_type": type(error).__name__, "exception": str(error),
                     "receipt_id": getattr(receipt, "receipt_id", None),
                     "receipt_digest": getattr(receipt, "receipt_digest", None)})
-                save(trial_root / "failure.json", failures[-1])
+                _save_private_artifact(trial_root / "failure.json", failures[-1])
                 break
 
             receipt = inference.receipt
@@ -239,7 +296,7 @@ def run_frozen_cohort(plan_path: Path, preflight_path: Path,
                 failures.append({**trial, "trial_index": index,
                     "exception_type": "MissingGovernedReceipt",
                     "exception": "invocation returned without a governed output receipt"})
-                save(trial_root / "failure.json", failures[-1])
+                _save_private_artifact(trial_root / "failure.json", failures[-1])
                 break
             receipt_path = run_root / "inference-custody" / "receipts" / (receipt.receipt_id + ".json")
             disk = read(receipt_path)
@@ -256,7 +313,7 @@ def run_frozen_cohort(plan_path: Path, preflight_path: Path,
                     "exception_type": "GovernedReceiptBindingError",
                     "exception": ",".join(reasons) or "receipt, prompt, model, or owner-state binding failed",
                     "receipt_id": receipt.receipt_id, "receipt_digest": receipt.receipt_digest})
-                save(trial_root / "failure.json", failures[-1])
+                _save_private_artifact(trial_root / "failure.json", failures[-1])
                 break
             placement = get_api("ps")["models"]
             if (len(placement) != 1 or placement[0].get("digest") != MODEL_MANIFEST_SHA256
@@ -271,7 +328,7 @@ def run_frozen_cohort(plan_path: Path, preflight_path: Path,
                 "active_model_identity": actual_identity,
                 "session_id": session_id,
             }
-            save(trial_root / "result.json", trial_row)
+            _save_private_artifact(trial_root / "result.json", trial_row)
             trials.append(trial_row)
             validated_receipts.append({"receipt_id": receipt.receipt_id,
                 "receipt_digest": receipt.receipt_digest})
@@ -292,7 +349,7 @@ def run_frozen_cohort(plan_path: Path, preflight_path: Path,
             "execution_evidence_posture": "governed_receipts_individually_validated",
             "learning_established": False,
         }
-        save(run_root / "run.json", run)
+        _save_private_artifact(run_root / "run.json", run)
     return run
 
 
