@@ -25,6 +25,7 @@ from sentientos.consciousness.cognitive_posture import (
     derive_cognitive_posture,
     derive_load_narrative,
     derive_posture_transition,
+    normalize_cognitive_posture,
     update_posture_history,
 )
 from sentientos.glow.self_state import load as load_self_state, update as update_self_state
@@ -40,7 +41,6 @@ MAX_SIMULATION_FOCUS_CHARS = 128
 MAX_SIMULATION_HYPOTHESIS_CHARS = 256
 MAX_SIMULATION_MOOD_CHARS = 64
 MAX_PULSE_STATE_BYTES = 1_048_576
-_ALLOWED_COGNITIVE_POSTURES = {"stable", "tense", "overloaded"}
 _ALLOWED_LOAD_NARRATIVES = {
     "STABLE_OPERATION", "ACCUMULATING_TENSION", "SUSTAINED_TENSION",
     "OVERLOADED", "RECOVERING",
@@ -118,8 +118,8 @@ class SimulationEngine:
         """Keep only bounded, allowlisted cognition metadata in the private log."""
 
         bounded: Dict[str, object] = {}
-        posture = context.get("cognitive_posture")
-        if isinstance(posture, str) and posture in _ALLOWED_COGNITIVE_POSTURES:
+        posture = normalize_cognitive_posture(context.get("cognitive_posture"))
+        if posture is not None:
             bounded["cognitive_posture"] = posture
         narrative = context.get("cognitive_load_narrative")
         if isinstance(narrative, str) and narrative in _ALLOWED_LOAD_NARRATIVES:
@@ -186,8 +186,8 @@ class SimulationEngine:
 
     @staticmethod
     def _context_cue(context: Mapping[str, object]) -> str:
-        posture = context.get("cognitive_posture")
-        if isinstance(posture, str) and posture in _ALLOWED_COGNITIVE_POSTURES:
+        posture = normalize_cognitive_posture(context.get("cognitive_posture"))
+        if posture is not None:
             return (f" The supplied cognitive posture is {posture}; treat it as context,"
                 " not as a finding about cause or outcome.")
         narrative = context.get("cognitive_load_narrative")
@@ -312,11 +312,11 @@ class SimulationEngine:
         pulse_state = self._load_pulse_metadata()
         focus_meta = self._mapping_or_empty(pulse_state.get("focus"))
         context: Dict[str, object] = dict(self._mapping_or_empty(pulse_state.get("context")))
-        posture_value = cognitive_posture
+        posture_value = normalize_cognitive_posture(cognitive_posture)
         bounded_posture_history = (update_posture_history(
             posture_history, None, window=MAX_POSTURE_HISTORY_WINDOW)
             if posture_history is not None else None)
-        if pressure_snapshot:
+        if pressure_snapshot is not None:
             posture_value = derive_cognitive_posture(pressure_snapshot).value
         if posture_value:
             context = {**context, "cognitive_posture": posture_value}

@@ -122,7 +122,9 @@ read-only to downstream modules unless explicitly opened for bounded updates.
 - **Simulation Engine** (`sentientos/consciousness/simulation_engine.py`): Produces
   deterministic, template-based rehearsal messages for a supplied hypothesis.
   A supplied cognitive posture or load narrative may add a short allowlisted
-  context cue; the cue is not treated as a cause or outcome. The engine does
+  context cue; posture metadata uses the shared bounded canonical normalizer,
+  and an explicitly supplied pressure snapshot derives posture even when empty.
+  The cue is not treated as a cause or outcome. The engine does
   not evaluate outcomes or run independent agents; confidence remains unknown
   until a calibrated evidence source exists. Its in-memory history is
   bounded to the most recent 32 rehearsals and is not a durable learning record.
