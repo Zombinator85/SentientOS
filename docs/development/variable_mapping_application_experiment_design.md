@@ -1,17 +1,20 @@
 # Variable-mapping rule-application follow-up
 
 **Status:** design draft only. This is not a frozen protocol, execution
-authorization, or evidence of a model effect. The current 18-pair
-fixed-mapping application cohort remains separate and paused.
+authorization, or evidence of a model effect. A fresh 18-pair fixed-mapping
+cohort has completed; the original 11-pair cohort remains incomplete and
+separate.
 
 ## Motivation and question
 
-The fixed-mapping application cohort produced heterogeneous task-level
-differences: the 11-pair interim report showed a net gain concentrated in two
-tasks, while the task generator used one registered affine mapping throughout.
-That cohort tests whether an application instruction can affect answers in
-that setup. It does not establish that the effect carries across different
-rules, or that the model learns arbitrary mappings.
+The fresh 18-pair fixed-mapping cohort scored 26 versus 29 correct answers
+over 216 probes per arm. The instruction produced 44 additional answers,
+including 41 additional errors; fourteen task pairs tied, two favored each
+arm, and no control error became correct. The original 11-pair cohort remains
+incomplete and is not pooled with this result. Together, these results do not
+show reliable error correction. The generator used one registered mapping
+throughout, so the completed cohort also does not establish behavior across
+different rules or arbitrary mapping learning.
 
 The proposed follow-up asks whether the same application instruction changes
 correctness when each task instance uses a different, evaluator-committed
@@ -48,6 +51,20 @@ coefficients. It does not isolate autonomous retrieval of the correct record:
 the CPU owner preflight must bind the intended score-verified support record
 before inference. A later retrieval study would need to vary the available
 history and evaluate selection separately.
+
+## Contract and implementation prerequisite
+
+Do not reuse the existing rootless fixed-mapping family contracts unchanged.
+They bind registered family IDs to one mapping, and the v6 history-family
+contract permits only source families with the same registered mapping. A
+variable-mapping study therefore needs pair-local task and evidence identity:
+each pair must expose only the support record for its own mapping, while the
+mapping roster and answer key remain evaluator-private. The family identity
+must not encode the coefficients. The preflight must verify that the pair's
+receipt-scored support and held-out task share that pair's mapping, with no
+history or probe material crossing into another pair. Without this isolation,
+the prompt could aggregate conflicting relations or falsely suggest that a
+single task family has one fixed rule.
 
 ## Admission and analysis
 
@@ -89,6 +106,9 @@ retain every valid pair in the summary rather than filtering on its outcomes.
 Even a consistently positive result would support application across the
 sampled variable-coefficient affine tasks only. It would not establish
 arbitrary rule induction, durable learning, broad transfer, or improvement.
-The design should be reviewed and frozen only after the current fixed-mapping
-18-pair cohort is completed or explicitly closed by the operator. Until then,
-no pair from this draft should be run.
+Before freezing, implement and reconstruct the pair-local variable-mapping
+contract on CPU. Verify the complete mapping roster, per-pair support record,
+three-or-more distinct positive inputs, support/probe separation, prompt
+contrast, model configuration, and output bindings. Then preregister the
+cohort and keep it separate from both fixed-mapping cohorts. Until those gates
+pass and a new plan is frozen, no pair from this draft should be run.
