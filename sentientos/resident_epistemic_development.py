@@ -28,6 +28,7 @@ from .persistent_epistemic_state import (
     _identity, _normalize_state_record, evidence_posture,
     FALSE_AUTHORITY, STANCES, UPDATE_REASONS,
     make_epistemic_update_candidate, make_evidence_binding,
+    embodied_prediction_binding,
     calibration_review_correlation_id, BINDING_SCHEMA_V2,
 )
 from .resident_epistemic_calibration_authority import (
@@ -62,6 +63,178 @@ SELECTOR_FIELDS = frozenset({"source_kind", "source_id", "subject_kind", "subjec
 
 class EpistemicDevelopmentError(ValueError):
     """Configuration, provenance, bound, or custody failed closed."""
+
+
+def _adapt_embodied_prediction_lineage(snapshot: WorldStateSnapshot,
+        fact: WorldStateFact, rule: EpistemicDevelopmentRule
+        ) -> tuple[Any, EvidenceBinding] | None:
+    """Bind a composed embodied prediction chain when every source row resolves.
+
+    Incomplete or conflicted chains fall through to the generic contextual
+    adapter, which cannot turn them into directional evidence.
+    """
+    if (fact.source.kind != "embodiment"
+            or fact.subject.subject_kind not in {
+                "embodied_prediction_comparison", "embodied_consequence_attribution"}
+            or not isinstance(fact.payload, Mapping)):
+        return None
+    expectation_id = fact.payload.get("expectation_id")
+    if not isinstance(expectation_id, str) or not expectation_id:
+        return None
+
+    def matches(subject_kind: str, subject_id: str | None = None,
+            source_id: str | None = None) -> list[WorldStateFact]:
+        return [candidate for candidate in snapshot.facts
+            if candidate.source.kind == "embodiment"
+            and candidate.subject.subject_kind == subject_kind
+            and (subject_id is None or candidate.subject.subject_id == subject_id)
+            and (source_id is None or candidate.source.source_id == source_id)]
+
+    expectation_facts = [candidate for candidate in matches(
+        "embodied_action_expectation", expectation_id)
+        if isinstance(candidate.payload, Mapping)
+        and candidate.payload.get("expectation_id") == expectation_id]
+    if len(expectation_facts) != 1:
+        return None
+    expectation_fact = expectation_facts[0]
+    payload_expectation = expectation_fact.payload
+    expectation_digest = payload_expectation.get("expectation_digest")
+    if (expectation_fact.source.source_id != expectation_id
+            or expectation_fact.source.schema_version
+                != payload_expectation.get("schema_version")
+            or not isinstance(expectation_digest, str)):
+        return None
+    handoff_id = payload_expectation.get("handoff_id")
+    if not isinstance(handoff_id, str):
+        return None
+    handoff_facts = matches("avatar_renderer_handoff", handoff_id, handoff_id)
+    if len(handoff_facts) != 1:
+        return None
+    handoff_fact = handoff_facts[0]
+    if (not isinstance(handoff_fact.payload, Mapping)
+            or handoff_fact.payload.get("handoff_digest")
+                != payload_expectation.get("handoff_digest")
+            or handoff_fact.source.schema_version
+                != handoff_fact.payload.get("schema_version")):
+        return None
+
+    comparison_facts = [candidate for candidate in matches(
+        "embodied_prediction_comparison", expectation_id)
+        if isinstance(candidate.payload, Mapping)
+        and candidate.payload.get("expectation_id") == expectation_id]
+    attribution_facts = [candidate for candidate in matches(
+        "embodied_consequence_attribution", expectation_id)
+        if isinstance(candidate.payload, Mapping)
+        and candidate.payload.get("expectation_id") == expectation_id]
+    if len(comparison_facts) != 1 or len(attribution_facts) != 1:
+        return None
+    comparison_fact, attribution_fact = comparison_facts[0], attribution_facts[0]
+    if (comparison_fact.source.source_id
+            != comparison_fact.payload.get("comparison_id")
+            or comparison_fact.source.schema_version
+                != comparison_fact.payload.get("schema_version")
+            or attribution_fact.source.source_id
+                != attribution_fact.payload.get("attribution_id")
+            or attribution_fact.source.schema_version
+                != attribution_fact.payload.get("schema_version")):
+        return None
+    if (fact.fact_id not in {comparison_fact.fact_id, attribution_fact.fact_id}
+            or fact.payload != (comparison_fact.payload
+                if fact.fact_id == comparison_fact.fact_id else attribution_fact.payload)):
+        return None
+    observation_id = comparison_fact.payload.get("observation_id")
+    if not isinstance(observation_id, str):
+        return None
+    observation_facts = [candidate for candidate in matches(
+        "avatar_independently_observed_state", expectation_id)
+        if candidate.source.source_id == observation_id
+        and isinstance(candidate.payload, Mapping)
+        and candidate.payload.get("observation_id") == observation_id]
+    if len(observation_facts) != 1:
+        return None
+    observation_fact = observation_facts[0]
+
+    renderer_report = None
+    renderer_report_id = observation_fact.payload.get("renderer_report_id")
+    if renderer_report_id is not None:
+        report_facts = [candidate for candidate in matches(
+            "avatar_renderer_report", expectation_id)
+            if candidate.source.source_id == renderer_report_id
+            and isinstance(candidate.payload, Mapping)]
+        if len(report_facts) != 1:
+            return None
+        report_fact = report_facts[0]
+        if (report_fact.source.schema_version
+                != report_fact.payload.get("schema_version")):
+            return None
+        chain_facts = [expectation_fact, handoff_fact, report_fact,
+            observation_fact, comparison_fact, attribution_fact]
+        try:
+            from .embodied_consequence import AvatarRendererReport
+            renderer_report = AvatarRendererReport(**dict(report_fact.payload))
+        except (TypeError, ValueError):
+            return None
+    else:
+        chain_facts = [expectation_fact, handoff_fact, observation_fact,
+            comparison_fact, attribution_fact]
+
+    conflict_sources = {conflict.subject_id for conflict in snapshot.conflicts
+        if conflict.conflict_type in {
+            "source_digest_mismatch", "source_observation_time_mismatch"}}
+    if any(candidate.source.finding != "ok"
+            or candidate.source.source_id in conflict_sources
+            for candidate in chain_facts):
+        return None
+    try:
+        from .embodied_consequence import (
+            EmbodiedActionExpectation, IndependentConsequenceObservation,
+            verify_renderer_handoff, verify_renderer_report,
+        )
+        expectation = EmbodiedActionExpectation(**dict(expectation_fact.payload))
+        observation = IndependentConsequenceObservation(**dict(observation_fact.payload))
+        handoff = dict(handoff_fact.payload)
+        verify_renderer_handoff(handoff)
+        if (handoff.get("handoff_id") != expectation.handoff_id
+                or handoff.get("handoff_digest") != expectation.handoff_digest
+                or handoff.get("correlation_id") != expectation.correlation_id
+                or handoff.get("body_manifest_digest")
+                    != expectation.body_manifest_digest):
+            return None
+        if renderer_report is not None:
+            verify_renderer_report(renderer_report)
+            if (renderer_report.report_id != observation.renderer_report_id
+                    or renderer_report.report_digest
+                        != observation.renderer_report_digest
+                    or renderer_report.handoff_id != handoff.get("handoff_id")
+                    or renderer_report.handoff_digest
+                        != handoff.get("handoff_digest")
+                    or renderer_report.correlation_id
+                        != expectation.correlation_id
+                    or renderer_report.artifact_digest
+                        != handoff.get("artifact_sha256")
+                    or renderer_report.manifest_digest
+                        != expectation.body_manifest_digest):
+                return None
+        binding = embodied_prediction_binding(
+            proposition_id=rule.proposition_id, expectation=expectation,
+            comparison=comparison_fact.payload,
+            attribution=attribution_fact.payload, observation=observation)
+    except (EpistemicStateError, TypeError, ValueError):
+        return None
+
+    provenance = json.dumps({
+        "snapshot_id": snapshot.snapshot_id,
+        "snapshot_digest": snapshot.digest,
+        "chain_fact_ids": sorted(candidate.fact_id for candidate in chain_facts),
+        "chain_source_digests": sorted(candidate.source.digest for candidate in chain_facts),
+    }, sort_keys=True, separators=(",", ":"))
+    proof = make_epistemic_evidence_source_proof(
+        source_artifact_id=binding.source_artifact_id,
+        source_digest=binding.source_digest, source_schema=binding.source_schema,
+        source_class=binding.source_class, recorded_at=binding.observation_time,
+        adapter_id="sentientos.embodied_prediction_lineage_evidence_adapter:v1",
+        provenance_id=provenance)
+    return proof, binding
 
 
 def _strict_epistemic_development_json_loads(value: str) -> Any:
@@ -885,6 +1058,9 @@ class ResidentEpistemicDevelopmentRuntime:
     @staticmethod
     def _adapt(snapshot: WorldStateSnapshot, fact: WorldStateFact,
                rule: EpistemicDevelopmentRule) -> tuple[Any, EvidenceBinding]:
+        embodied_lineage = _adapt_embodied_prediction_lineage(snapshot, fact, rule)
+        if embodied_lineage is not None:
+            return embodied_lineage
         observed = fact.observed_at
         historical_resource_fact = fact.source.kind == "resource_governor"
         resource_invocation_lineage = (historical_resource_fact and fact.subject.subject_kind in {

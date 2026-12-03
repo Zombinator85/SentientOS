@@ -20,6 +20,17 @@ candidate, requests a different state-stage admission, and attempts one CAS
 advancement per proposition. The result is `next_tick_only`; same-tick cognition
 cannot recapture it. Disabled cognition does not prevent this non-model cycle.
 
+When a configured selector matches an embodied prediction comparison or
+consequence attribution, the adapter resolves its expectation, renderer
+handoff, optional renderer report, independent observation, comparison, and
+attribution from the same validated snapshot. It verifies the complete content
+lineage before binding a composite, content-addressed source and records the
+snapshot and source-fact digests in the source proof. Missing or conflicted
+chain members fall through to the existing context-only World-State binding.
+Even a verified chain remains `contextualizes` with unknown dependency and
+freshness; it does not claim that the observation is true, independent, current,
+or caused by the predicted action.
+
 The adapter `sentientos.world_state_epistemic_evidence_adapter:v1` binds snapshot
 ID/digest, fact ID, source ID/kind, observation time, rule ID, and proposition
 ID/digest. Relations are configured, never inferred from prose. Unknown dependency
