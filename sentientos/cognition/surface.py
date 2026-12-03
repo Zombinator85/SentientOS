@@ -383,6 +383,8 @@ class CognitiveSurface:
 
     def handoff_to_operator(self, proposal: CognitiveProposal, *, notes: str = "") -> IntentBundleDraft:
         self._ensure_proposal_safe(proposal)
+        if not isinstance(notes, str) or len(notes) > MAX_PROPOSAL_TEXT_CHARS:
+            raise CognitiveViolation("Operator handoff notes are invalid")
         summary = f"Proposal {proposal.proposal_id}: {proposal.proposed_action}"
         return IntentBundleDraft(proposal_id=proposal.proposal_id, summary=summary, notes=notes)
 
