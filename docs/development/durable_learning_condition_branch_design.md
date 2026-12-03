@@ -565,6 +565,15 @@ experiment.
    projection from reloaded writeback evidence. This proves lineage and
    artifact integrity, not answer-example exclusion or causal use; those and
    probe eligibility remain false.
+   Protocol v14 strategy projections add an exhaustive fact-to-acquisition-task
+   map with a prompt/response role for every receipt-bound source fact. The map
+   is derived from the verified consolidation snapshot, checked for exactly
+   one user and one assistant fact per acquired task, and included in the
+   projection digest. Persisted-receipt verification rebuilds the snapshot
+   from verified acquisition outcomes and compares the regenerated projection
+   fields and digest, so a projection's own attribution claim is not its
+   verifier.
+   Older protocol and projection schemas retain their original shape.
 5. Protocol v9 was an opt-in preregistration schema and retains its original
    digest contract. The public constructor now defaults to v13, which carries
    the withheld-acquisition competence gate, historical-probe inventory, and

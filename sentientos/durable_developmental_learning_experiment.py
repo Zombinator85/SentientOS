@@ -9270,10 +9270,70 @@ def build_durable_learning_consolidation_snapshot(*, protocol: Mapping[str, Any]
     return snapshot
 
 
+def _durable_learning_snapshot_fact_task_bindings(*, snapshot: Any,
+        protocol: Mapping[str, Any], condition: str
+        ) -> list[dict[str, str]]:
+    """Bind every acquisition fact to its receipt-checked task and turn role."""
+    facts = getattr(snapshot, "facts", None)
+    tasks = protocol.get("acquisition_task_digests")
+    if (condition not in _CONDITIONS or not isinstance(facts, tuple)
+            or not isinstance(tasks, list) or not tasks
+            or len(facts) != 2 * len(tasks)):
+        raise ValueError("durable_learning_snapshot_task_binding_input_invalid")
+    task_set = set(tasks)
+    rows: list[dict[str, str]] = []
+    roles_by_task: dict[str, set[str]] = {}
+    for fact in facts:
+        payload = getattr(fact, "payload", None)
+        source = getattr(fact, "source", None)
+        subject = getattr(fact, "subject", None)
+        task_digest = payload.get("task_digest") if isinstance(payload, Mapping) else None
+        role = payload.get("role") if isinstance(payload, Mapping) else None
+        fact_id = getattr(fact, "fact_id", None)
+        expected_kind = ("developmental_experiment_input" if role == "user"
+            else "local_model_output" if role == "assistant" else None)
+        expected_strength = ("receipt_bound_prompt" if role == "user"
+            else "receipt_bound_model_output" if role == "assistant" else None)
+        if (not isinstance(fact_id, str) or not fact_id
+                or not isinstance(task_digest, str) or task_digest not in task_set
+                or role not in {"user", "assistant"}
+                or payload.get("protocol_id") != protocol.get("protocol_id")
+                or payload.get("condition") != condition
+                or payload.get("phase") != "acquisition"
+                or not isinstance(payload.get("invocation_receipt_id"), str)
+                or not payload.get("invocation_receipt_id")
+                or not isinstance(payload.get("invocation_receipt_digest"), str)
+                or not payload.get("invocation_receipt_digest")
+                or getattr(source, "kind", None) != expected_kind
+                or getattr(fact, "evidence_strength", None) != expected_strength
+                or getattr(subject, "subject_id", None) !=
+                    f"durable-learning-task:{task_digest}"
+                or getattr(subject, "subject_kind", None) !=
+                    "durable_learning_acquisition_turn"
+                or getattr(source, "source_id", None) != (
+                    f"durable-learning:{protocol['protocol_id']}:"
+                    f"{condition}:{task_digest}:"
+                    f"{'prompt' if role == 'user' else 'response'}")):
+            raise ValueError("durable_learning_snapshot_task_binding_invalid")
+        seen_roles = roles_by_task.setdefault(task_digest, set())
+        if role in seen_roles:
+            raise ValueError("durable_learning_snapshot_task_role_duplicate")
+        seen_roles.add(role)
+        rows.append({"fact_id": fact_id, "task_digest": task_digest,
+            "role": role})
+    if (set(roles_by_task) != task_set
+            or any(roles != {"user", "assistant"}
+                for roles in roles_by_task.values())
+            or len({row["fact_id"] for row in rows}) != len(rows)):
+        raise ValueError("durable_learning_snapshot_task_roster_invalid")
+    return rows
+
+
 def build_durable_learning_strategy_projection(*, protocol: Mapping[str, Any],
         condition: str, branch: DurableLearningConditionBranch,
         tick_id: str, snapshot_id: str, snapshot_digest: str,
         source_fact_ids: Sequence[str],
+        source_fact_task_bindings: Sequence[Mapping[str, str]] | None = None,
         writeback_record_ref: Mapping[str, Any] | None,
         writeback_receipt_ref: Mapping[str, Any] | None
         ) -> dict[str, Any] | None:
@@ -9430,8 +9490,31 @@ def build_durable_learning_strategy_projection(*, protocol: Mapping[str, Any],
             or _durable_learning_preregistered_answer_overlaps_strategy(
                 answer_patterns, strategy_text)):
         return None
-    semantic = {"schema_version":
-            "sentientos.durable_learning_strategy_projection:v2",
+    projection_schema = "sentientos.durable_learning_strategy_projection:v2"
+    task_binding_rows = None
+    if protocol.get("schema_version") == _PROTOCOL_SCHEMA_V14:
+        if (not isinstance(source_fact_task_bindings, Sequence)
+                or isinstance(source_fact_task_bindings, (str, bytes))):
+            raise ValueError("durable_learning_projection_task_bindings_missing")
+        task_binding_rows = [dict(row) for row in source_fact_task_bindings
+            if isinstance(row, Mapping)]
+        if (len(task_binding_rows) != len(source_fact_task_bindings)
+                or [row.get("fact_id") for row in task_binding_rows]
+                    != list(source_fact_ids)
+                or any(set(row) != {"fact_id", "task_digest", "role"}
+                    or row.get("role") not in {"user", "assistant"}
+                    or row.get("task_digest") not in
+                        set(protocol.get("acquisition_task_digests", ()))
+                    for row in task_binding_rows)):
+            raise ValueError("durable_learning_projection_task_bindings_invalid")
+        roles: dict[str, set[str]] = {}
+        for row in task_binding_rows:
+            roles.setdefault(row["task_digest"], set()).add(row["role"])
+        if (set(roles) != set(protocol.get("acquisition_task_digests", ()))
+                or any(value != {"user", "assistant"} for value in roles.values())):
+            raise ValueError("durable_learning_projection_task_roster_invalid")
+        projection_schema = "sentientos.durable_learning_strategy_projection:v3"
+    semantic = {"schema_version": projection_schema,
         "policy_digest": digest_payload(_STRATEGY_PROJECTION_POLICY),
         "protocol_id": protocol["protocol_id"],
         "protocol_digest": protocol["protocol_digest"],
@@ -9459,6 +9542,8 @@ def build_durable_learning_strategy_projection(*, protocol: Mapping[str, Any],
         "probe_use_eligible": False,
         "adoption_performed": False,
         "authority": False}
+    if task_binding_rows is not None:
+        semantic["source_fact_task_bindings"] = task_binding_rows
     encoded = json.dumps(semantic, sort_keys=True, ensure_ascii=False,
         separators=(",", ":"), allow_nan=False).encode("utf-8")
     if len(encoded) > 8192:
@@ -9530,13 +9615,20 @@ def verify_durable_learning_strategy_projection(protocol: Mapping[str, Any], *,
     if schema_version == "sentientos.durable_learning_strategy_projection:v2":
         fields |= {"source_acquisition_task_bindings",
             "source_acquisition_mechanism_ids"}
+    if schema_version == "sentientos.durable_learning_strategy_projection:v3":
+        fields |= {"source_acquisition_task_bindings",
+            "source_acquisition_mechanism_ids", "source_fact_task_bindings"}
     if (not isinstance(projection, Mapping) or set(projection) != fields
             or condition not in _CONDITIONS
             or not isinstance(branch_id, str)
             or _CONDITION_BRANCH_ID.fullmatch(branch_id) is None
             or schema_version not in {
                 "sentientos.durable_learning_strategy_projection:v1",
-                "sentientos.durable_learning_strategy_projection:v2"}
+                "sentientos.durable_learning_strategy_projection:v2",
+                "sentientos.durable_learning_strategy_projection:v3"}
+            or ((protocol.get("schema_version") == _PROTOCOL_SCHEMA_V14)
+                != (schema_version ==
+                    "sentientos.durable_learning_strategy_projection:v3"))
             or projection.get("policy_digest") !=
                 digest_payload(_STRATEGY_PROJECTION_POLICY)
             or projection.get("protocol_id") != protocol.get("protocol_id")
@@ -9547,7 +9639,9 @@ def verify_durable_learning_strategy_projection(protocol: Mapping[str, Any], *,
             or branch.branch_id != branch_id
             or verification.get("condition_branch_ids", {}).get(condition) != branch_id):
         raise ValueError("durable_learning_strategy_projection_binding_invalid")
-    if schema_version == "sentientos.durable_learning_strategy_projection:v2":
+    if schema_version in {
+            "sentientos.durable_learning_strategy_projection:v2",
+            "sentientos.durable_learning_strategy_projection:v3"}:
         source_task_bindings = _durable_learning_strategy_source_task_bindings(
             protocol)
         source_mechanism_ids = sorted({row["mechanism_id"]
@@ -9558,6 +9652,30 @@ def verify_durable_learning_strategy_projection(protocol: Mapping[str, Any], *,
                     != source_mechanism_ids):
             raise ValueError(
                 "durable_learning_strategy_projection_task_lineage_invalid")
+    if schema_version == "sentientos.durable_learning_strategy_projection:v3":
+        bindings = projection.get("source_fact_task_bindings")
+        source_ids = projection.get("source_fact_ids")
+        allowed_tasks = set(protocol.get("acquisition_task_digests", ()))
+        if (protocol.get("schema_version") != _PROTOCOL_SCHEMA_V14
+                or not isinstance(source_ids, list)
+                or not isinstance(bindings, list)
+                or len(bindings) != len(source_ids)
+                or [row.get("fact_id") for row in bindings
+                    if isinstance(row, Mapping)] != source_ids
+                or any(not isinstance(row, Mapping)
+                    or set(row) != {"fact_id", "task_digest", "role"}
+                    or row.get("task_digest") not in allowed_tasks
+                    or row.get("role") not in {"user", "assistant"}
+                    for row in bindings)):
+            raise ValueError(
+                "durable_learning_strategy_projection_fact_task_lineage_invalid")
+        roles: dict[str, set[str]] = {}
+        for row in bindings:
+            roles.setdefault(row["task_digest"], set()).add(row["role"])
+        if (set(roles) != allowed_tasks
+                or any(value != {"user", "assistant"} for value in roles.values())):
+            raise ValueError(
+                "durable_learning_strategy_projection_fact_task_roster_invalid")
     record_ref = projection.get("source_writeback_ref")
     receipt_ref = projection.get("source_writeback_receipt_ref")
     observation_ref = projection.get("source_observation_ref")
@@ -9716,12 +9834,14 @@ def verify_durable_learning_strategy_projection(protocol: Mapping[str, Any], *,
         "protocol_policy_preregistered": verification.get(
             "strategy_projection_policy_preregistered") is True,
         "source_references_reloaded": True,
-        "source_acquisition_task_bindings_recomputed": (
-            schema_version ==
-                "sentientos.durable_learning_strategy_projection:v2"),
+        "source_acquisition_task_bindings_recomputed": schema_version in {
+            "sentientos.durable_learning_strategy_projection:v2",
+            "sentientos.durable_learning_strategy_projection:v3"},
         "source_acquisition_mechanism_ids": (
-            source_mechanism_ids if schema_version ==
-                "sentientos.durable_learning_strategy_projection:v2" else None),
+            source_mechanism_ids if schema_version in {
+                "sentientos.durable_learning_strategy_projection:v2",
+                "sentientos.durable_learning_strategy_projection:v3"}
+                else None),
         "cross_mechanism_transfer_verified": False,
         "answer_example_exclusion_verified": False,
         "probe_use_eligible": False, "authority": False}
@@ -17114,6 +17234,12 @@ class DurableDevelopmentalLearningRunner:
                 tick_id=tick_id, snapshot_id=snapshot.snapshot_id,
                 snapshot_digest=snapshot.digest,
                 source_fact_ids=source_fact_ids,
+                source_fact_task_bindings=(
+                    _durable_learning_snapshot_fact_task_bindings(
+                        snapshot=snapshot, protocol=protocol,
+                        condition=condition)
+                    if protocol.get("schema_version") == _PROTOCOL_SCHEMA_V14
+                    else None),
                 writeback_record_ref=writeback_ref,
                 writeback_receipt_ref=writeback_receipt_ref)
             if strategy_projection is not None:
@@ -17245,12 +17371,28 @@ class DurableDevelopmentalLearningRunner:
         if receipt.get("schema_version") in {
                 "sentientos.durable_learning_consolidation_receipt:v2",
                 "sentientos.durable_learning_consolidation_receipt:v3"}:
+            task_bindings = None
+            if protocol.get("schema_version") == _PROTOCOL_SCHEMA_V14:
+                acquisition = self._store.load_outcomes(
+                    protocol, phase="acquisition")
+                snapshot_bundle = self.build_branch_consolidation_snapshots(
+                    protocol=protocol, acquisition_outcomes=acquisition,
+                    require_baseline=False)
+                source_snapshot = snapshot_bundle["snapshots"][branch_condition]
+                if (source_snapshot.snapshot_id != intent.get("snapshot_id")
+                        or source_snapshot.digest != intent.get("snapshot_digest")):
+                    raise ValueError(
+                        "durable_learning_projection_snapshot_rebuild_mismatch")
+                task_bindings = _durable_learning_snapshot_fact_task_bindings(
+                    snapshot=source_snapshot, protocol=protocol,
+                    condition=branch_condition)
             expected_projection = build_durable_learning_strategy_projection(
                 protocol=protocol, condition=str(intent.get("condition", "")),
                 branch=branch, tick_id=str(intent.get("tick_id", "")),
                 snapshot_id=str(intent.get("snapshot_id", "")),
                 snapshot_digest=str(intent.get("snapshot_digest", "")),
                 source_fact_ids=intent.get("source_fact_ids", ()),
+                source_fact_task_bindings=task_bindings,
                 writeback_record_ref=receipt.get("writeback_record_ref"),
                 writeback_receipt_ref=receipt.get("writeback_receipt_ref"))
             if (expected_projection != receipt.get("strategy_projection")

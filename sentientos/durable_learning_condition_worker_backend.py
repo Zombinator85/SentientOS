@@ -1743,6 +1743,7 @@ class DurableLearningConditionWorkerBackend:
         try:
             from .durable_developmental_learning_experiment import (
                 build_durable_learning_strategy_projection,
+                _durable_learning_snapshot_fact_task_bindings,
                 verify_durable_learning_strategy_projection,
             )
             snapshot, snapshot_evidence = self._build_consolidation_snapshot()
@@ -1766,6 +1767,13 @@ class DurableLearningConditionWorkerBackend:
                 snapshot_id=completion["snapshot_id"],
                 snapshot_digest=completion["snapshot_digest"],
                 source_fact_ids=completion["source_fact_ids"],
+                source_fact_task_bindings=(
+                    _durable_learning_snapshot_fact_task_bindings(
+                        snapshot=snapshot, protocol=self._protocol,
+                        condition=self._condition)
+                    if self._protocol.get("schema_version") ==
+                        "sentientos.durable_developmental_learning_protocol:v14"
+                    else None),
                 writeback_record_ref=completion["new_writeback_ref"],
                 writeback_receipt_ref=completion[
                     "new_writeback_receipt_ref"])
