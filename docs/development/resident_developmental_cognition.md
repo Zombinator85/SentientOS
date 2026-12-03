@@ -9224,10 +9224,12 @@ six preflighted analysis-plan digests exactly once, validates each score
 digest, outcome vector, and paired transition table, then emits cohort totals
 and per-pair answerability/rejected-rule opportunity gates. It recomputes those
 gates from control outcomes and rejects score summaries whose gate labels or
-counts disagree. It rejects mixed or incomplete cohorts and writes no prompts,
-outputs, answer values, or receipts. The reducer is CPU-only and performs no
-inference; it prepares the scoring/reporting path without creating score data
-or changing the live prompt.
+counts disagree. It also requires valid per-arm receipt, request, and
+objective-score digests, and rejects pairs that reuse a receipt or request
+digest across any cohort arm. It rejects mixed or incomplete cohorts and writes
+no prompts, outputs, answer values, or receipts. The reducer is CPU-only and
+performs no inference; it prepares the scoring/reporting path without creating
+score data or changing the live prompt.
 The aggregate opportunity count is computed from those validated pair-level
 flags, keeping it aligned with the reported per-pair rows.
 The positive-evidence score schema v3 now carries its task digest, task seed,

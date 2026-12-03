@@ -34,6 +34,15 @@ def read_json(path: Path) -> tuple[dict, str]:
 
 
 def _counts(arm: dict, probe_count: int) -> dict[str, int]:
+    if (not isinstance(arm, dict)
+            or not isinstance(arm.get("receipt_digest"), str)
+            or re.fullmatch(r"[0-9a-f]{64}", arm["receipt_digest"]) is None
+            or not isinstance(arm.get("request_digest"), str)
+            or re.fullmatch(r"[0-9a-f]{64}", arm["request_digest"]) is None
+            or not isinstance(arm.get("objective_score_digest"), str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                arm["objective_score_digest"]) is None):
+        raise ValueError("cohort score arm lacks valid invocation bindings")
     raw = arm.get("outcome_counts")
     if not isinstance(raw, dict) or set(raw) != set(OUTCOMES):
         raise ValueError("cohort score outcome counts are incomplete")
@@ -109,6 +118,8 @@ def aggregate(cohort: dict, cohort_sha: str, score_sources: list[tuple[dict, str
         raise ValueError("exactly six private pair scores are required")
     scores_by_plan = {}
     score_file_hashes = []
+    seen_receipt_digests: set[str] = set()
+    seen_request_digests: set[str] = set()
     for score, score_file_sha in score_sources:
         claimed_digest = score.get("score_digest")
         semantic = {key: value for key, value in score.items() if key != "score_digest"}
@@ -148,6 +159,16 @@ def aggregate(cohort: dict, cohort_sha: str, score_sources: list[tuple[dict, str
             "vector_check_omitted": _counts(score["by_arm"]["vector_check_omitted"], 12),
             "vector_check_present": _counts(score["by_arm"]["vector_check_present"], 12),
         }
+        receipt_digests = {score["by_arm"][arm]["receipt_digest"]
+            for arm in ("vector_check_omitted", "vector_check_present")}
+        request_digests = {score["by_arm"][arm]["request_digest"]
+            for arm in ("vector_check_omitted", "vector_check_present")}
+        if (len(receipt_digests) != 2 or len(request_digests) != 2
+                or receipt_digests & seen_receipt_digests
+                or request_digests & seen_request_digests):
+            raise ValueError("cohort pair scores reuse invocation bindings")
+        seen_receipt_digests.update(receipt_digests)
+        seen_request_digests.update(request_digests)
         transitions = score.get("control_to_treatment_outcome_counts")
         if (not isinstance(transitions, dict) or set(transitions) != set(OUTCOMES)
                 or any(not isinstance(transitions.get(before), dict)
