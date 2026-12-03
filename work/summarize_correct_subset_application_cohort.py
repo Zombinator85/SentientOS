@@ -18,7 +18,10 @@ from work.summarize_rootless_history_campaign_calibration import _read_json
 
 
 SCORE_PREFIX = "correct_subset_application_pair_score_seed_"
-SCORE_SCHEMA = "sentientos.correct_subset_application_pair_score:v1"
+SCORE_SCHEMAS = {
+    "sentientos.correct_subset_application_pair_score:v1",
+    "sentientos.correct_subset_application_pair_score:v2",
+}
 OUTCOMES = ("correct", "incorrect", "abstained")
 _HEX_DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 _SCOPED_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -99,6 +102,8 @@ def summarize(score_root: Path, readiness_path: Path, *,
     seen_tasks: set[str] = set()
     shared_context: dict[str, Any] | None = None
     arm_order_counts: Counter[str] = Counter()
+    score_schema_counts: Counter[str] = Counter()
+    wrong_answer_comparison = Counter()
     for path in paths:
         match = re.fullmatch(
             r"correct_subset_application_pair_score_seed_(\d+)_20261202"
@@ -163,8 +168,9 @@ def summarize(score_root: Path, readiness_path: Path, *,
             shared_context = context
         elif shared_context != context:
             raise ValueError("correct_subset_application_cross_pair_context_mismatch")
+        score_schema = report.get("schema_version")
         if (seed in seen_seeds
-                or report.get("schema_version") != SCORE_SCHEMA
+                or score_schema not in SCORE_SCHEMAS
                 or report.get("analysis_is_descriptive_single_pair") is not True
                 or report.get("authority") is not False
                 or report.get("learning_established") is not False
@@ -234,6 +240,26 @@ def summarize(score_root: Path, readiness_path: Path, *,
                 != arms["application_instruction_present"]["outcome_counts"][after]
                 for after in OUTCOMES):
             raise ValueError("correct_subset_application_pair_transition_margins_invalid")
+        score_schema_counts[score_schema] += 1
+        if score_schema == "sentientos.correct_subset_application_pair_score:v2":
+            comparison = report.get("incorrect_to_incorrect_answer_comparison")
+            if (not isinstance(comparison, dict)
+                    or set(comparison) != {"paired_incorrect_count",
+                        "same_wrong_answer_count", "changed_wrong_answer_count",
+                        "answer_values_retained"}
+                    or comparison.get("answer_values_retained") is not False
+                    or any(type(comparison.get(key)) is not int
+                        or comparison[key] < 0 for key in (
+                            "paired_incorrect_count", "same_wrong_answer_count",
+                            "changed_wrong_answer_count"))
+                    or comparison["paired_incorrect_count"] != transitions[
+                        "incorrect"]["incorrect"]
+                    or comparison["same_wrong_answer_count"]
+                        + comparison["changed_wrong_answer_count"]
+                            != comparison["paired_incorrect_count"]):
+                raise ValueError(
+                    "correct_subset_application_wrong_answer_comparison_invalid")
+            wrong_answer_comparison.update(comparison)
         seen_seeds.add(seed)
         seen_runs.add(report["run_id"])
         seen_plans.add(report["analysis_plan_digest"])
@@ -351,7 +377,11 @@ def summarize(score_root: Path, readiness_path: Path, *,
         else (pair_deltas_ordered[middle - 1] + pair_deltas_ordered[middle]) / 2
         if pair_deltas_ordered else None)
     report = {
-        "schema_version": "sentientos.correct_subset_application_interim_cohort_summary:v11",
+        "schema_version": (
+            "sentientos.correct_subset_application_interim_cohort_summary:v12"
+            if score_schema_counts.get(
+                "sentientos.correct_subset_application_pair_score:v2", 0)
+            else "sentientos.correct_subset_application_interim_cohort_summary:v11"),
         "readiness_report_digest": readiness.get("report_digest"),
         "planned_valid_pair_target": target,
         "completed_receipt_bound_pair_count": len(scores),
@@ -406,6 +436,20 @@ def summarize(score_root: Path, readiness_path: Path, *,
             aggregate_correct_delta),
         "pairs": score_rows,
     }
+    if score_schema_counts.get("sentientos.correct_subset_application_pair_score:v2", 0):
+        report["pair_score_schema_counts"] = dict(sorted(score_schema_counts.items()))
+        report["incorrect_to_incorrect_answer_comparison"] = {
+            "scored_pair_count": score_schema_counts[
+                "sentientos.correct_subset_application_pair_score:v2"],
+            "paired_incorrect_count": wrong_answer_comparison[
+                "paired_incorrect_count"],
+            "same_wrong_answer_count": wrong_answer_comparison[
+                "same_wrong_answer_count"],
+            "changed_wrong_answer_count": wrong_answer_comparison[
+                "changed_wrong_answer_count"],
+            "answer_values_retained": False,
+            "same_answer_proves_rejected_rule_repetition": False,
+        }
     return {**report, "summary_digest": digest(report)}
 
 

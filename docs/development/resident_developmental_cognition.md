@@ -9216,3 +9216,15 @@ recognized that row shape. Answered rows still require integer outputs and
 boolean evaluator outcomes. This is a retrieval-presentation correction only;
 it does not change evidence selection, scoring, or model prompts beyond making
 the existing scored history view available when a run includes abstentions.
+
+### Application-pair score schema compatibility (2026-12-03)
+
+The CPU-only cohort summarizer and receipt replay verifier now accept both the
+legacy v1 and current v2 application-pair score records. The v2 path validates
+and aggregates the answer-free same-wrong-answer and changed-wrong-answer
+counts against the paired incorrect-to-incorrect transition total. Receipt
+replay compares that v2 field to its recomputation while preserving v1
+replayability. All-v1 summaries retain their prior schema and digest shape;
+summaries that contain v2 scores identify the score schema counts and expose
+the aggregate answer-free comparison. No prompts, frozen plans, or inference
+results were changed or rerun.

@@ -60,8 +60,10 @@ def verify_cohort(*, score_root: Path, cycle_root: Path, journal_root: Path,
             raise ValueError("receipt_replay_score_filename_invalid")
         seed, version_suffix = match.group(1), match.group(2) or ""
         saved = _read_json(score_path)
-        if (saved.get("schema_version") !=
-                "sentientos.correct_subset_application_pair_score:v1"
+        saved_schema = saved.get("schema_version")
+        if (saved_schema not in {
+                    "sentientos.correct_subset_application_pair_score:v1",
+                    "sentientos.correct_subset_application_pair_score:v2"}
                 or saved.get("score_digest") != digest({
                     key: value for key, value in saved.items()
                     if key != "score_digest"})
@@ -88,9 +90,11 @@ def verify_cohort(*, score_root: Path, cycle_root: Path, journal_root: Path,
 
         saved_core = {key: value for key, value in saved.items()
             if key not in {"schema_version", "score_digest"}}
+        excluded_replay_fields = {"schema_version", "score_digest"}
+        if saved_schema == "sentientos.correct_subset_application_pair_score:v1":
+            excluded_replay_fields.add("incorrect_to_incorrect_answer_comparison")
         replayed_core = {key: value for key, value in replayed.items()
-            if key not in {"schema_version", "score_digest",
-                "incorrect_to_incorrect_answer_comparison"}}
+            if key not in excluded_replay_fields}
         if saved_core != replayed_core:
             raise ValueError("receipt_replay_saved_score_mismatch")
 
