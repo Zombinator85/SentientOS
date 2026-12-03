@@ -121,10 +121,22 @@ class CognitiveSurface:
         scope: PreferenceScope,
         source: str,
     ) -> list[PreferenceInference]:
+        if (isinstance(observations, str)
+                or not isinstance(observations, Sequence)
+                or len(observations) > MAX_PROPOSAL_OBSERVATIONS
+                or any(not isinstance(obs, str) or not obs.strip()
+                    or len(obs) > MAX_PROPOSAL_OBSERVATION_CHARS
+                    for obs in observations)):
+            raise CognitiveViolation("Preference observations are invalid")
+        if (not isinstance(scope, str)
+                or scope not in {"session", "install", "revoked-on-restart"}):
+            raise CognitiveViolation("Preference scope is invalid")
+        if not isinstance(source, str) or not source.strip() or len(source) > MAX_PROPOSAL_TEXT_CHARS:
+            raise CognitiveViolation("Preference source is invalid")
         inferred: list[PreferenceInference] = []
         timestamp = datetime.now(timezone.utc).isoformat()
         for obs in observations:
-            key = f"preference::{len(self._preferences) + len(inferred) + 1}"
+            key = f"preference::{uuid.uuid4()}"
             inferred.append(
                 PreferenceInference(
                     key=key,
