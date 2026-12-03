@@ -2660,7 +2660,13 @@ def _strategy_cognitive_context(value: Mapping[str, Any] | None, *,
                                 protocol: Mapping[str, Any]) -> dict[str, Any] | None:
     if value is None:
         return None
-    from .longitudinal_self_model import CognitiveSelfModelProjection
+    from .longitudinal_self_model import (
+        CognitiveSelfModelProjection, LEGACY_PROJECTION_SCHEMA,
+        PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA,
+    )
+    from .self_model_lineage import (
+        LINEAGE_ORDERING_RULE, build_lineage_manifest,
+    )
     from .persistent_epistemic_state import EpistemicCognitiveProjection
     from .resident_developmental_cognition import CurrentWorldStateCognitiveProjection
     from .world_state_board import WorldStateSnapshot, validate_snapshot
@@ -2697,8 +2703,23 @@ def _strategy_cognitive_context(value: Mapping[str, Any] | None, *,
         "current_world_state_projection": asdict(current)}
     if self_model is not None:
         self_digest = digest(self_model.semantic_payload())
+        if self_model.schema == PROJECTION_SCHEMA:
+            try:
+                expected_lineage_groups = build_lineage_manifest(
+                    self_model.selected_claims)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_lineage_invalid") from exc
+            if (self_model.lineage_ordering_rule != LINEAGE_ORDERING_RULE
+                    or self_model.lineage_groups != expected_lineage_groups
+                    or self_model.lineage_groups_digest
+                        != digest(list(expected_lineage_groups))):
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_lineage_binding_invalid")
         if (self_model.projection_digest != self_digest
                 or self_model.projection_id != "cognitive-self-model-" + self_digest[7:31]
+                or self_model.schema not in {LEGACY_PROJECTION_SCHEMA,
+                    PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}
                 or self_model.source_tick == tick_id
                 or len(self_model.selected_claim_ids) != len(self_model.selected_claim_digests)
                 or self_model.selected_claim_ids != tuple(str(claim.get("claim_id", "")) for claim in self_model.selected_claims)
