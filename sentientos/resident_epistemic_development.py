@@ -149,7 +149,9 @@ def _adapt_embodied_prediction_lineage(snapshot: WorldStateSnapshot,
         "avatar_independently_observed_state", expectation_id)
         if candidate.source.source_id == observation_id
         and isinstance(candidate.payload, Mapping)
-        and candidate.payload.get("observation_id") == observation_id]
+        and candidate.payload.get("observation_id") == observation_id
+        and candidate.source.schema_version
+            == candidate.payload.get("schema_version")]
     if len(observation_facts) != 1:
         return None
     observation_fact = observation_facts[0]
