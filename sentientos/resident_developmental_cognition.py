@@ -92,8 +92,8 @@ from .windows_peer_replay_custody import (
 )
 from .platform_fcntl import fcntl, require_flock
 from .longitudinal_self_model import (
-    CognitiveSelfModelProjection, FALSE_AUTHORITY, PREVIOUS_PROJECTION_SCHEMA,
-    PROJECTION_SCHEMA)
+    CognitiveSelfModelProjection, FALSE_AUTHORITY, LEGACY_PROJECTION_SCHEMA,
+    OLDER_PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA)
 from .self_model_lineage import (
     LINEAGE_ORDERING_RULE, build_lineage_manifest, explicit_lineage_components,
     valid_projection_claim_omission,
@@ -1879,15 +1879,49 @@ def _self_model_projection_payload(value: Mapping[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def _self_model_matched_input_payloads(
+        value: CognitiveSelfModelProjection | None) -> tuple[dict[str, Any] | None, ...]:
+    """Return canonical and historical dataclass shapes for matched-input recovery."""
+    if value is None:
+        return (None,)
+    raw = asdict(value)
+    payload = dict(raw)
+    schema = value.schema
+    if schema == "sentientos.cognitive_self_model_projection:v1":
+        for field in ("omitted_conflict_groups", "omitted_lineage_groups",
+                "lineage_ordering_rule", "lineage_groups", "lineage_groups_digest",
+                "omitted_claims"):
+            payload.pop(field, None)
+        relevance_omitted = dict(payload)
+        relevance_omitted.pop("relevance_query_digest", None)
+        variants = [payload, relevance_omitted]
+    else:
+        if schema == LEGACY_PROJECTION_SCHEMA:
+            payload.pop("omitted_lineage_groups", None)
+        if schema not in {PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
+            for field in ("lineage_ordering_rule", "lineage_groups",
+                    "lineage_groups_digest"):
+                payload.pop(field, None)
+        if schema != PROJECTION_SCHEMA:
+            payload.pop("omitted_claims", None)
+        variants = [payload]
+    variants.append(raw)
+    unique: list[dict[str, Any] | None] = []
+    for candidate in variants:
+        if candidate not in unique:
+            unique.append(candidate)
+    return tuple(unique)
+
+
 def _self_model_matched_input_payload(
         value: CognitiveSelfModelProjection | None) -> dict[str, Any] | None:
-    """Preserve matched-input digests from before the v5 field was added."""
-    if value is None:
-        return None
-    payload = asdict(value)
-    if value.schema != PROJECTION_SCHEMA:
-        payload.pop("omitted_claims", None)
-    return payload
+    return _self_model_matched_input_payloads(value)[0]
+
+
+def _self_model_matched_input_digests(
+        value: CognitiveSelfModelProjection | None) -> frozenset[str]:
+    return frozenset(_digest(payload)
+        for payload in _self_model_matched_input_payloads(value))
 
 
 def _verified_condition_order_evidence_posture(payload: Mapping[str, Any],
@@ -21822,7 +21856,7 @@ class ResidentDevelopmentalCognitionOwner:
                 or matched_control_inputs[0].get("current_projection_digest")
                     != conditions[0].get("current_projection_digest")
                 or matched_control_inputs[0].get("prior_self_model_digest")
-                    != _digest(_self_model_matched_input_payload(prior_self_model))
+                    not in _self_model_matched_input_digests(prior_self_model)
                 or matched_control_inputs[0].get("prior_epistemic_state_digest")
                     != _digest(asdict(prior_epistemic_state)
                         if prior_epistemic_state is not None else None)):
