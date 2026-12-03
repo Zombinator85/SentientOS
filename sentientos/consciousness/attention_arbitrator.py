@@ -47,6 +47,10 @@ ORIGIN_ORDER = {
     "peer": 4,
 }
 MAX_ATTENTION_EVENTS_PER_BATCH = 256
+MAX_ATTENTION_VALUE_DEPTH = 8
+MAX_ATTENTION_VALUE_NODES = 512
+MAX_ATTENTION_CONTAINER_ITEMS = 128
+MAX_ATTENTION_TEXT_CHARS = 2048
 
 
 @dataclass
@@ -82,8 +86,101 @@ class PulseEvent:
             "payload": self.payload,
             "priority": "info",
         }
-        enriched = pulse_bus.apply_pulse_defaults({**base, **self.__dict__})
+        enriched = pulse_bus.apply_pulse_defaults({
+            **base,
+            "payload": self.payload,
+            "priority": self.priority,
+            "interruptible": self.interruptible,
+            "origin": self.origin,
+            "timestamp": self.timestamp,
+            "context": self.context,
+            "focus": self.focus,
+            "internal_priority": self.internal_priority,
+            "event_origin": self.event_origin,
+        })
         return enriched
+
+
+def _attention_value_within_bounds(value: object) -> bool:
+    """Bound JSON-like payload shape before it is copied or arbitrated."""
+    pending: list[tuple[object, int]] = [(value, 0)]
+    visited = 0
+    text_chars = 0
+    while pending:
+        current, depth = pending.pop()
+        visited += 1
+        if visited > MAX_ATTENTION_VALUE_NODES or depth > MAX_ATTENTION_VALUE_DEPTH:
+            return False
+        if current is None or type(current) is bool:
+            continue
+        if type(current) is str:
+            if len(current) > MAX_ATTENTION_TEXT_CHARS:
+                return False
+            text_chars += len(current)
+            if text_chars > MAX_ATTENTION_TEXT_CHARS:
+                return False
+            continue
+        if type(current) is int:
+            if current.bit_length() > 256:
+                return False
+            continue
+        if type(current) is float:
+            if not math.isfinite(current):
+                return False
+            continue
+        if type(current) is dict:
+            if len(current) > MAX_ATTENTION_CONTAINER_ITEMS:
+                return False
+            for key, item in current.items():
+                if type(key) is not str:
+                    return False
+                pending.append((key, depth + 1))
+                pending.append((item, depth + 1))
+            continue
+        if type(current) in (list, tuple):
+            if len(current) > MAX_ATTENTION_CONTAINER_ITEMS:
+                return False
+            pending.extend((item, depth + 1) for item in current)
+            continue
+        return False
+    return True
+
+
+def _attention_event_within_bounds(event: object) -> bool:
+    if not isinstance(event, PulseEvent):
+        return False
+    if (not _attention_value_within_bounds(event.payload)
+            or not _attention_value_within_bounds(event.context)):
+        return False
+    bounded_text_fields = (
+        (event.priority, 32), (event.origin, 128),
+        (event.event_origin, 32), (event.focus, 512),
+    )
+    if any(value is not None and (not isinstance(value, str) or len(value) > limit)
+            for value, limit in bounded_text_fields):
+        return False
+    if type(event.interruptible) is not bool:
+        return False
+    if isinstance(event.internal_priority, str):
+        if len(event.internal_priority) > 32:
+            return False
+    elif (event.internal_priority is not None
+            and type(event.internal_priority) not in (int, float, bool)):
+        return False
+    if type(event.internal_priority) is int and event.internal_priority.bit_length() > 256:
+        return False
+    if type(event.internal_priority) is float and not math.isfinite(event.internal_priority):
+        return False
+    if event.timestamp is not None:
+        if type(event.timestamp) not in (int, float):
+            # Small malformed timestamps are left for normal validation.
+            if type(event.timestamp) is not bool:
+                return False
+        elif type(event.timestamp) is int and event.timestamp.bit_length() > 256:
+            return False
+        elif type(event.timestamp) is float and not math.isfinite(event.timestamp):
+            return False
+    return True
 
 
 class AttentionArbitrator:
@@ -98,6 +195,8 @@ class AttentionArbitrator:
         """Add one event to the pending batch, rejecting unbounded growth."""
         if len(self.history) >= MAX_ATTENTION_EVENTS_PER_BATCH:
             raise ValueError("attention_event_batch_limit_exceeded")
+        if not _attention_event_within_bounds(event):
+            raise ValueError("attention_event_payload_bound_exceeded")
         self.history.append(event)
 
     def choose_focus(self) -> Optional[PulseEvent]:
@@ -162,6 +261,12 @@ class AttentionArbitrator:
         return (priority_score, internal_score, origin_score, focus_bias, context_depth, timestamp_bias)
 
     def _validate_event(self, event: PulseEvent) -> bool:
+        if not _attention_event_within_bounds(event):
+            logger.warning("Pulse event exceeded attention bounds")
+            return False
+        if not isinstance(event.payload, dict):
+            logger.warning("Rejected pulse with invalid payload", extra={"payload_type": type(event.payload)})
+            return False
         try:
             pulse_bus.apply_pulse_defaults(event.to_pulse())
         except Exception:  # pragma: no cover - defensive guardrail
