@@ -3338,11 +3338,27 @@ def embodied_prediction_binding(*, proposition_id: str, expectation: Any,
             or ("correlation_id" in attribution
                 and attribution.get("correlation_id") != observation.correlation_id)):
         raise EpistemicStateError("embodied_prediction_attribution_lineage_invalid")
+    lineage = {
+        "schema_version": "sentientos.embodied_prediction_lineage:v1",
+        "expectation_id": expectation.expectation_id,
+        "expectation_digest": expectation.expectation_digest,
+        "handoff_id": expectation.handoff_id,
+        "handoff_digest": expectation.handoff_digest,
+        "renderer_report_id": observation.renderer_report_id,
+        "renderer_report_digest": observation.renderer_report_digest,
+        "observation_id": observation.observation_id,
+        "observation_digest": observation.observation_digest,
+        "comparison_id": comparison_id,
+        "comparison_digest": comparison_digest,
+        "attribution_id": attribution["attribution_id"],
+        "attribution_digest": attribution["attribution_digest"],
+    }
+    lineage_digest = digest(lineage)
     return make_evidence_binding(
         proposition_id=proposition_id,
-        source_artifact_id=observation.observation_id,
-        source_digest=observation.observation_digest,
-        source_schema=observation.schema_version,
+        source_artifact_id=f"embodied-prediction-lineage:{lineage_digest[7:31]}",
+        source_digest=lineage_digest,
+        source_schema="sentientos.embodied_prediction_lineage:v1",
         source_class=observation.observation_source_class,
         observation_time=observation.observed_at,
         evidence_relation="contextualizes",

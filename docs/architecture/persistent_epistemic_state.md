@@ -146,11 +146,15 @@ Runtime construction is inert unless `SENTIENTOS_EPISTEMIC_STATE_CONFIG` names a
 `legacy confidence heuristic != canonical epistemic update`.
 
 The embodied prediction adapter verifies the content identities and cross-links
-among the expectation, comparison, attribution, and independent observation
-before it can create a contextual evidence binding. The binding still records
-only the observation as its source and leaves its relation, currentness, and
-observer independence unresolved; a valid chain is provenance, not proof that
-the observation is true or caused by the predicted action.
+among the expectation, handoff, renderer report when present, comparison,
+attribution, and independent observation before it can create a contextual
+evidence binding. Its source is a virtual, content-addressed lineage artifact:
+the binding digest commits to each component ID and digest, so changing a
+comparison or attribution changes the binding even when the observation stays
+the same. The observation remains the underlying event, and the binding leaves
+its relation, currentness, and observer independence unresolved; a valid chain
+is provenance, not proof that the observation is true or caused by the predicted
+action.
 
 Evidence is not belief. Belief is not truth. Belief is not authority. Belief is not policy, goal, permission, effect admission, adoption, memory-retention authority, or World-State replacement. Model proposes; system records. Persistent epistemic state belongs to the longitudinal causal system, not the currently loaded cognitive worker.
 
