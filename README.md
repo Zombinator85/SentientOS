@@ -67,9 +67,9 @@ and readers retain the prior IDs for historical records. This changes lexical
 candidate ranking only; it does not establish that a retrieved record is true
 or relevant. No model inference was part of this CPU-only source change.
 
-The cognitive posture snapshot builder, attention telemetry, reflection
-generator, and simulation context now share one bounded normalizer for canonical
-posture values.
+The cognitive posture snapshot builder, attention telemetry, sentience-kernel
+report, reflection generator, and simulation context now share one bounded
+normalizer for canonical posture values.
 Invalid explicit overrides no longer suppress a valid pressure-derived posture.
 Recovery narratives also require a bounded transition whose destination agrees
 with the current posture. These changes improve internal state consistency;

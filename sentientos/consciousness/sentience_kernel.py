@@ -18,6 +18,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional
 
+from sentientos.consciousness.cognitive_posture import (
+    derive_cognitive_posture,
+    normalize_cognitive_posture,
+)
 from sentientos.daemons import pulse_bus
 from sentientos.glow.self_state import load as load_self_state, update as update_self_state
 from sentientos.integrity import covenant_autoalign
@@ -199,8 +203,11 @@ class GoalSelectionKernel:
             "goal": None,
             "emitted": False,
         }
-        if cognitive_posture is not None:
-            report["cognitive_posture"] = cognitive_posture
+        posture_value = normalize_cognitive_posture(cognitive_posture)
+        if pressure_snapshot is not None:
+            posture_value = derive_cognitive_posture(pressure_snapshot).value
+        if posture_value is not None:
+            report["cognitive_posture"] = posture_value
 
         if not should_generate:
             self._update_self_model(
@@ -212,7 +219,7 @@ class GoalSelectionKernel:
             return report
 
         goal = self._build_goal(glow_state, trigger)
-        if pressure_snapshot:
+        if pressure_snapshot is not None:
             goal_context = _mapping_or_empty(goal.get("context"))
             goal_context.update({
                 "pressure_total": pressure_snapshot.get("total_active_pressure", 0),

@@ -110,7 +110,10 @@ read-only to downstream modules unless explicitly opened for bounded updates.
   evidence of spare capacity. A validated overload can trigger one reflection
   for each distinct pressure snapshot, including during active focus; the
   recent-failure guard remains authoritative, and an unchanged snapshot is
-  deduplicated using its deterministic hash.
+  deduplicated using its deterministic hash. The report normalizes posture
+  metadata through the shared cognition helper and derives it from an explicitly
+  supplied pressure snapshot; posture remains descriptive and does not alter
+  goal generation.
 - **Inner Narrator** (`sentientos/consciousness/inner_narrator.py`): Summarizes
   reflection state and records introspection outputs for downstream
   persistence. Context labels are bounded before composition; the log writer
@@ -118,7 +121,8 @@ read-only to downstream modules unless explicitly opened for bounded updates.
   direct persistence calls cannot bypass reflection constraints. Snapshot,
   attention, and reflection surfaces share the same bounded canonical posture
   normalization, and invalid explicit posture metadata falls back to the
-  pressure-derived state when available.
+  pressure-derived state when available. The sentience-kernel report uses the
+  same normalization.
 - **Simulation Engine** (`sentientos/consciousness/simulation_engine.py`): Produces
   deterministic, template-based rehearsal messages for a supplied hypothesis.
   A supplied cognitive posture or load narrative may add a short allowlisted
