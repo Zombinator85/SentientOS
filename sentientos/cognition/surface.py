@@ -235,6 +235,8 @@ class CognitiveSurface:
         scope: PreferenceScope,
         source: str,
     ) -> list[PreferenceInference]:
+        if not self.enabled:
+            raise CognitiveViolation("Cognition is disabled")
         if (isinstance(observations, str)
                 or not isinstance(observations, Sequence)
                 or len(observations) > MAX_PROPOSAL_OBSERVATIONS
