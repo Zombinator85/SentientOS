@@ -50,7 +50,7 @@ TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = (
     "conversation_turn_lexical_relevance_invariant_s_and_is_nouns_"
     "utterance_timestamp_bound_recorded_time:v6")
 TRANSCRIPT_DATE_RECALL_POLICY_ID = (
-    "transcript_recall_explicit_calendar_date_utterance_timestamp_bound:v1")
+    "transcript_recall_explicit_calendar_date_utterance_timestamp_bound:v2")
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window_utterance_timestamp_bound_"
     "recorded_time:v3")

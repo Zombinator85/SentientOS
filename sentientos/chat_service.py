@@ -4558,8 +4558,17 @@ class PersistentConversationService:
             # to fit the complete trusted prompt under the gaming input ceiling.
             history_budget = min(history_budget, 3000)
         recent_session_recall = _is_recent_session_recall_request(message)
-        date_bound_session_recall = (recent_session_recall
-            and bool(transcript_recall_date_targets(message)))
+        date_targets = transcript_recall_date_targets(message)
+        normalized_date_query = " ".join(message.casefold().split())
+        explicit_date_recall = bool(date_targets) and re.search(
+            r"\b(?:what|which|who)\b.{0,100}\b(?:say|said|tell|told|"
+            r"mention|mentioned|ask|asked|answer|answered|write|wrote|"
+            r"message|messages|reply|replied|send|sent)\b|"
+            r"\b(?:what|which)\s+(?:was|were)\s+(?:my|your|the)\s+"
+            r"(?:message|question|answer|reply)\b",
+            normalized_date_query) is not None
+        recent_session_recall = recent_session_recall or explicit_date_recall
+        date_bound_session_recall = recent_session_recall and bool(date_targets)
         if date_bound_session_recall:
             # Date-bound transcript recall must reach the prompt that carries
             # exact turn timestamps, without unrelated memory or cognition context.
@@ -4586,6 +4595,15 @@ class PersistentConversationService:
                     "what did you tell me", "what was your answer",
                     "what was your response", "what did you reply",
                     "what was the thing you said", "what was the thing you told me"))
+            asks_for_assistant_reply = (asks_for_assistant_reply or
+                date_bound_session_recall and re.search(
+                    r"\bwhat (?:was|were) (?:said|answered|replied|written)\b|"
+                    r"\bwho (?:was )?(?:said|answered|replied|written)\b|"
+                    r"\bwhat did (?:you|we|the assistant|chatgpt) "
+                    r"(?:say|tell|ask|answer|reply|write)\b|"
+                    r"\b(?:what|which)\b.{0,80}\b(?:you|we|assistant|chatgpt)\b"
+                    r".{0,40}\b(?:say|tell|ask|answer|reply|write)\b",
+                    normalized_date_query) is not None)
             asks_for_prior_assistant_question = (
                 _is_prior_assistant_question_recall(message))
             history_roles = ("user", "assistant") if (
