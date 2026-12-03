@@ -28,20 +28,35 @@ at least two distinct source runs. Each of two anchor runs must contribute at
 least one input not found in the other run, matching the resident candidate
 fitter's independent-input requirement. Add 12 held-out probes for the same
 mapping. Vary the affine coefficients across task instances, including
-positive and negative slopes and a preregistered range of intercepts. Use
-distinct mappings across valid pairs. Keep support inputs disjoint from
-held-out probes, and include held-out inputs beyond the support range so the
-comparison measures application beyond example lookup.
+positive and negative slopes, using this finite sampling frame:
 
-Before freezing, define the finite mapping-sampling frame and the allocation
-across its coefficient strata. Balance positive- and negative-slope mappings
-as evenly as the registered generator permits, and predeclare the intercept
-strata and their counts. Generate and digest the complete mapping roster before
+- multiplier `m ∈ {-3, -2, -1, 1, 2, 3}`;
+- offset `b ∈ [-15, 15]`, divided into low `[-15, -6]`, middle `[-5, 5]`,
+  and high `[6, 15]` strata;
+- 18 task pairs, allocated as three pairs in each slope-sign × offset-stratum
+  cell. Within each cell, use each slope magnitude (`|m| = 1, 2, 3`) exactly
+  once and sample three distinct offsets without replacement. This gives nine
+  positive- and nine negative-slope mappings, six mappings per offset stratum,
+  and 18 distinct mappings. Sample cell assignments and offsets from a
+  preregistered roster seed; do not hand-select mappings after viewing outputs.
+
+Use four distinct positive support inputs from `[1, 20]`, split two per source
+run, and 12 distinct held-out inputs from `[100, 10,000]`. Every held-out input
+is therefore above the support range. Sample held-out inputs without
+replacement across the complete cohort so no probe input occurs in two task
+pairs. The largest absolute oracle output under this frame is 30,015, within
+the task and response integer bounds. Support inputs may recur across task
+pairs because their histories and mapping identities are pair-local; they may
+not overlap any held-out input.
+
+Before freezing, create the private roster from a new task-commitment key and
+the preregistered roster seed, then publish only its digest and the sampling
+algorithm. Generate and digest the complete mapping and probe rosters before
 creating any model requests. Do not replace a mapping after seeing either
-arm's output; any pre-inference rejection must retain its reason and the
-replacement mapping must come from the already frozen roster. If the task
-generator cannot realize the declared balance, revise the draft and its
-rationale before freezing rather than relaxing the allocation during a run.
+arm's output; any pre-inference rejection must retain its reason, and any
+replacement must be drawn from the already frozen roster. If the generator
+cannot realize the declared allocation, revise the draft and rationale before
+freezing rather than relaxing the balance during a run.
 
 The two arms receive identical history, candidate relation, probes, model
 identity, generation settings, budget, and response contract. The treatment
