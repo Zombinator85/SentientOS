@@ -9418,6 +9418,11 @@ activate comparison ranking. This covers temporal comparisons phrased without
 the words “change,” “compare,” “current,” or “past.” New projections report
 policy v9 so the expanded intent recognition is digest-visible.
 
+The comparison query matcher now recognizes adjective and plural forms such as
+“different,” “differently,” and “differences” as well. New self-model projections
+report policy v13; projection validation retains read compatibility with the
+previous v9–v12 query-policy IDs. This changes retrieval ranking only.
+
 ### Keep rejected-relation reminder experiment-only (2026-12-03)
 
 The regular task-family prompt still includes score-bound incorrect examples

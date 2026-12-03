@@ -43,14 +43,17 @@ LEGACY_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
 QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
-    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues:v12")
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues:v13")
 PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
-    "then_claim_id_invariant_s_and_is_nouns:v11")
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues:v12")
 OLDER_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
-    "then_claim_id_invariant_s_and_is_nouns:v10")
+    "then_claim_id_invariant_s_and_is_nouns:v11")
 OLDEST_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns:v10")
+OLDESTEST_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
     "then_claim_id_invariant_s_and_is_nouns:v9")
 MAX_PROJECTION_CLAIMS = 32
@@ -340,8 +343,9 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
     current_intent = has_current_time_cue(query_text)
     historical_intent = has_historical_time_cue(query_text)
     comparison_intent = re.search(
-        r"\b(?:compare|compared|comparison|difference|differ|changed|change|"
-        r"evolved|evolution|transition|shifted|shift|vs|versus)\b|"
+        r"\b(?:compare|compared|comparison|difference|differences|differ|"
+        r"differs|different|differently|changed|change|evolved|evolution|"
+        r"transition|shifted|shift|vs|versus)\b|"
         r"\bbefore\b[\s\S]{0,80}\bafter\b|"
         r"\bafter\b[\s\S]{0,80}\bbefore\b", query_text) is not None
     temporal_intent = ("comparison" if comparison_intent
@@ -1742,5 +1746,6 @@ __all__ = ["CONFIG_SCHEMA", "FALSE_AUTHORITY", "CognitiveSelfModelProjection",
            "QUESTION_RELEVANT_PROJECTION_POLICY",
            "PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY",
            "OLDER_QUESTION_RELEVANT_PROJECTION_POLICY",
-           "OLDEST_QUESTION_RELEVANT_PROJECTION_POLICY", "SelfModelClaim",
+           "OLDEST_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "OLDESTEST_QUESTION_RELEVANT_PROJECTION_POLICY", "SelfModelClaim",
            "SelfModelReconciliation", "load_runtime_config"]
