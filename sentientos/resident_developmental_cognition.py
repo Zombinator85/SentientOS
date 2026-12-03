@@ -11154,7 +11154,7 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
                         inferred_relation["multiplier"] * probe
                         + inferred_relation["offset"]):
                     fit_count += 1
-            elif correct not in (False, None):
+            elif correct is not False and correct is not None:
                 raise ResidentDevelopmentalCognitionError(
                     "task_family_positive_example_fit_row_invalid")
         if record.get("evaluator_correct_count") != row_positive_count:
