@@ -190,6 +190,10 @@ not been run: the source-task cohort has no completed receipts, so the held-out
 preflight audit is not yet available. It performs no model inference and does
 not authorize it.
 
+The answer-free cohort plan now binds each pair to its balanced slope-sign and
+offset strata without publishing coefficients. The CPU-only+[`summarize_variable_mapping_application_cohort.py`](../../work/summarize_variable_mapping_application_cohort.py)
+reducer validates the cohort and pair-plan digests, all 18 pair-score bindings,+the 216-probe arm totals, paired outcome-transition margins, and the frozen+stratum allocation before reporting per-pair deltas and bounded stratum+summaries. It expects the future+`sentientos.variable_mapping_application_pair_score:v1` receipt-bound score+shape; pair execution and pair scoring remain to be implemented. It has not been+run because there are no held-out scores.
+
 A source review of the prompt path found that the resident request context gets
 the public task descriptor. Source-task descriptors deliberately include two
 synthetic examples that reveal the mapping, so those calls can generate scored

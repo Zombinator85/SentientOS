@@ -130,6 +130,7 @@ def _build_plan(*, audit_path: Path, report_paths: list[Path],
             or {row.get("pair_id") for row in audit_trials} != expected_pair_ids):
         raise ValueError("variable_mapping_analysis_pair_roster_coverage_invalid")
 
+    roster_by_id = {row["pair_id"]: row for row in roster_pairs}
     trial_by_id = {row["pair_id"]: row for row in audit_trials}
     seen_task_digests: set[str] = set()
     seen_plan_digests: set[str] = set()
@@ -219,6 +220,16 @@ def _build_plan(*, audit_path: Path, report_paths: list[Path],
             raise ValueError("variable_mapping_analysis_arm_order_invalid")
         arm_order_counts[arms[0]] += 1
 
+        mapping = roster_by_id[pair_id]
+        multiplier = mapping.get("multiplier")
+        offset_stratum = mapping.get("offset_stratum")
+        if (type(multiplier) is not int or multiplier == 0
+                or type(offset_stratum) is not int
+                or offset_stratum not in {0, 1, 2}):
+            raise ValueError("variable_mapping_analysis_roster_stratum_invalid")
+        slope_sign_stratum = "negative" if multiplier < 0 else "positive"
+        offset_stratum_name = ("low", "middle", "high")[offset_stratum]
+
         shared = audit["shared_configuration"]
         for field in ("source_model_identity_digest", "generation_config_digest",
                 "task_family_id", "owner_prompt_char_budget", "source_max_input_chars"):
@@ -250,6 +261,8 @@ def _build_plan(*, audit_path: Path, report_paths: list[Path],
             "history_record_set_digest": ablation[
                 "selected_record_set_digest"],
             "history_record_count": len(selected_ids),
+            "slope_sign_stratum": slope_sign_stratum,
+            "offset_stratum": offset_stratum_name,
             "application_arm_order": list(arms),
             "preview_file_sha256": preview_file_sha256,
             "verification_file_sha256": verification_file_sha256,
@@ -292,6 +305,10 @@ def _build_plan(*, audit_path: Path, report_paths: list[Path],
             "answerability_by_arm_and_pair",
             "response_contract_failures_without_replacement",
         ],
+        "stratum_allocations": {
+            "slope_sign": {"negative": 9, "positive": 9},
+            "offset": {"low": 6, "middle": 6, "high": 6},
+        },
         "inferential_significance_test": False,
         "post_inference_replacement": False,
         "answer_values_prompts_coefficients_and_record_ids_included": False,
@@ -315,6 +332,8 @@ def _build_plan(*, audit_path: Path, report_paths: list[Path],
             "task_digest": row["task_digest"],
             "probe_binding_set_digest": row["probe_binding_set_digest"],
             "history_record_set_digest": row["history_record_set_digest"],
+            "slope_sign_stratum": row["slope_sign_stratum"],
+            "offset_stratum": row["offset_stratum"],
             "task_generation_seed": row["task_generation_seed"],
             "arm_order": row["application_arm_order"],
             "inference_performed": False,
