@@ -1023,6 +1023,13 @@ SELF_MODEL_QUALIFIER_INSTRUCTION = (
     "supersedes and superseded_by are explicit revision links, not proof of truth or currentness. "
     "Retained historical or unknown evidence stays historical or unknown; reconstruction does not refresh it."
 )
+SELF_MODEL_LINEAGE_MANIFEST_INSTRUCTION = (
+    " The self-model lineage manifest is a structural index of selected claims, not additional evidence. "
+    "Its ordering records explicit supersession links and claim-ID tie-breaking; it does not imply recency, "
+    "priority, truth, or currentness. An isolated claim has no selected linked endpoint. An "
+    "opaque_external_link_claim preserves a reference whose endpoint is outside the selected evidence; "
+    "do not infer that endpoint's content or treat its absence as resolution."
+)
 MAX_FACTS = 16
 MAX_HISTORY = 16
 MAX_HISTORY_PROBE_INPUTS = 65_536
@@ -18989,6 +18996,8 @@ class ResidentDevelopmentalCognitionOwner:
                     or SELF_MODEL_QUALIFIER_INSTRUCTION.strip() not in instruction):
                 context["instruction"] = str(instruction or "") + (
                     SELF_MODEL_QUALIFIER_INSTRUCTION)
+            if prior_self_model.schema == PROJECTION_SCHEMA:
+                context["instruction"] += SELF_MODEL_LINEAGE_MANIFEST_INSTRUCTION
         if _has_history_intervention_run_fact(current):
             context["instruction"] += (
                 HISTORY_INTERVENTION_MEASUREMENT_INSTRUCTION)
