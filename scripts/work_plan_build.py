@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 
 from sentientos.goal_planner import ExecutorState, GoalPlanner
-from sentientos.goal_graph import goal_graph_hash, load_goal_graph
+from sentientos.goal_graph import (GOAL_GRAPH_PATH, GoalPersistenceError,
+    goal_graph_hash, load_goal_graph)
 from sentientos.integrity_quarantine import load_state as load_quarantine_state
 from sentientos.risk_budget import compute_risk_budget
 from sentientos.strategic_posture import resolve_posture
@@ -20,7 +21,11 @@ def main() -> int:
     args = parser.parse_args()
 
     root = Path(args.repo_root).resolve()
-    graph = load_goal_graph(root)
+    try:
+        graph = load_goal_graph(root)
+    except GoalPersistenceError as exc:
+        print(f"goal_graph_invalid path={root / GOAL_GRAPH_PATH} reason={exc}")
+        return 1
     graph_hash = goal_graph_hash(graph)
     quarantine = load_quarantine_state(root)
     throughput = derive_throughput_policy(integrity_pressure_level=0, quarantine=quarantine)

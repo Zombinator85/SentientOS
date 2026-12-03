@@ -39,10 +39,13 @@ Callers should surface `GoalPersistenceError` with the affected path and preserv
 both files for inspection or explicit repair. They should not convert it into an
 empty graph or state map.
 
-The operator-facing `goal_progress` command identifies whether graph or state
-loading failed and prints the corresponding repository path and stable reason
-code before returning a nonzero status. `goal_state_show` does the same for the
-state file. Library callers such as orchestration, forge indexing, and strategic
+Operator-facing goal commands identify graph or state loading failures, print
+the corresponding repository path and stable reason code, and return nonzero.
+This includes `goal_progress`, `goal_state_show`, `goal_validate`,
+`goal_allocate`, `goal_check`, `goal_list`, `strategic_simulate`, and
+`work_plan_build`. Allocation loads the graph before computing other inputs, so
+invalid durable planning state is reported before the command performs further
+work. Library callers such as orchestration, forge indexing, and strategic
 adaptation allow the persistence error to propagate to their owning boundary;
 they must not continue planning from a synthesized empty state.
 

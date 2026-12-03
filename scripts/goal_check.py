@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 
 from sentientos.goal_completion import CompletionContext, eval_check
-from sentientos.goal_graph import load_goal_graph
+from sentientos.goal_graph import (GOAL_GRAPH_PATH, GoalPersistenceError,
+    load_goal_graph)
 
 
 def main() -> int:
@@ -16,7 +17,11 @@ def main() -> int:
     args = parser.parse_args()
 
     root = Path(args.repo_root).resolve()
-    graph = load_goal_graph(root)
+    try:
+        graph = load_goal_graph(root)
+    except GoalPersistenceError as exc:
+        print(f"goal_graph_invalid path={root / GOAL_GRAPH_PATH} reason={exc}")
+        return 1
     goal = next((g for g in graph.goals if g.goal_id == args.goal_id), None)
     if goal is None:
         print(json.dumps({"error": "goal_not_found", "goal_id": args.goal_id}, sort_keys=True))
