@@ -249,7 +249,9 @@ def build_cognitive_state_snapshot(
         posture_value,
         window=posture_history_window,
     )
-    transition_data = derive_posture_transition(history)
+    transition_history = history if history else (
+        [posture_value] if posture_value is not None else [])
+    transition_data = derive_posture_transition(transition_history)
 
     posture_duration = _coerce_int(transition_data.get("posture_duration"), default=0) or 0
     posture_transition = transition_data.get("posture_transition")
