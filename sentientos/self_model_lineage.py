@@ -155,5 +155,25 @@ def _manifest_group(component: Sequence[str], by_id: Mapping[str, Mapping[str, A
     return {**semantic, "group_digest": "sha256:" + digest_payload(semantic)}
 
 
+def valid_projection_claim_omission(value: Any) -> bool:
+    """Validate one digest-bound singleton omitted by the projection cap."""
+    if not isinstance(value, Mapping) or set(value) != {
+            "claim_id", "claim_digest", "reason", "omission_digest"}:
+        return False
+    claim_id = value.get("claim_id")
+    claim_digest = value.get("claim_digest")
+    reason = value.get("reason")
+    if (not isinstance(claim_id, str) or not claim_id or len(claim_id) > 256
+            or not isinstance(claim_digest, str) or len(claim_digest) != 71
+            or not claim_digest.startswith("sha256:")
+            or any(character not in "0123456789abcdef" for character in claim_digest[7:])
+            or reason != "projection_claim_limit"):
+        return False
+    semantic = {"claim_id": claim_id, "claim_digest": claim_digest,
+        "reason": reason}
+    return value.get("omission_digest") == "sha256:" + digest_payload(semantic)
+
+
 __all__ = ["LINEAGE_ORDERING_RULE", "SelfModelLineageError",
-    "build_lineage_manifest", "explicit_lineage_components"]
+    "build_lineage_manifest", "explicit_lineage_components",
+    "valid_projection_claim_omission"]

@@ -24,9 +24,11 @@ from .local_model_authority import digest_payload
 from .persistent_epistemic_state import validate_cognitive_projection
 from .self_model_lineage import (
     LINEAGE_ORDERING_RULE, build_lineage_manifest,
+    valid_projection_claim_omission,
 )
 from .longitudinal_self_model import (
-    LEGACY_PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA,
+    LEGACY_PROJECTION_SCHEMA, OLDER_PROJECTION_SCHEMA,
+    PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA,
 )
 from .developmental_model_replacement_conditions import (
     CONDITION_ORDER, COUNTERBALANCED_CONDITION_ORDERS)
@@ -145,18 +147,22 @@ def _prior_cognition_bindings(payload: Mapping[str, Any]) -> dict[str, Any]:
             if key not in {"projection_id", "projection_digest"}}
         projection_schema = self_model.get("schema")
         if projection_schema in {LEGACY_PROJECTION_SCHEMA,
-                PREVIOUS_PROJECTION_SCHEMA}:
+                OLDER_PROJECTION_SCHEMA}:
             for key in ("lineage_ordering_rule", "lineage_groups",
                     "lineage_groups_digest"):
                 semantic.pop(key, None)
-        elif projection_schema != PROJECTION_SCHEMA:
+        if projection_schema != PROJECTION_SCHEMA:
+            semantic.pop("omitted_claims", None)
+        if projection_schema not in {LEGACY_PROJECTION_SCHEMA,
+                OLDER_PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA,
+                PROJECTION_SCHEMA}:
             raise DevelopmentalModelReplacementError(
                 "prior_self_model_projection_schema_invalid")
         claims = self_model.get("selected_claims")
         claim_ids, claim_digests = self_model.get("selected_claim_ids"), self_model.get("selected_claim_digests")
         authority = self_model.get("authority")
         calculated = _digest(semantic)
-        if projection_schema == PROJECTION_SCHEMA:
+        if projection_schema in {PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
             try:
                 expected_lineage_groups = build_lineage_manifest(claims)
             except (KeyError, TypeError, ValueError) as exc:
@@ -170,6 +176,39 @@ def _prior_cognition_bindings(payload: Mapping[str, Any]) -> dict[str, Any]:
                         != _digest(list(expected_lineage_groups))):
                 raise DevelopmentalModelReplacementError(
                     "prior_self_model_lineage_binding_invalid")
+        if projection_schema == PROJECTION_SCHEMA:
+            omitted_claims = self_model.get("omitted_claims")
+            if (not isinstance(omitted_claims, (list, tuple))
+                    or len(omitted_claims) > 256
+                    or any(not valid_projection_claim_omission(item)
+                        for item in omitted_claims)
+                    or not isinstance(claim_ids, (list, tuple))
+                    or len({item["claim_id"] for item in omitted_claims})
+                        != len(omitted_claims)
+                    or {item["claim_id"] for item in omitted_claims}
+                        & set(claim_ids)):
+                raise DevelopmentalModelReplacementError(
+                    "prior_self_model_claim_omissions_invalid")
+            grouped_omissions: set[str] = set()
+            for field in ("omitted_conflict_groups", "omitted_lineage_groups"):
+                groups = self_model.get(field, ())
+                if (not isinstance(groups, (list, tuple))
+                        or any(not isinstance(group, Mapping)
+                            or not isinstance(group.get("claim_ids"), (list, tuple))
+                            or any(not isinstance(item, str) or not item
+                                for item in group.get("claim_ids", ()))
+                            for group in groups)):
+                    raise DevelopmentalModelReplacementError(
+                        "prior_self_model_group_omissions_invalid")
+                for group in groups:
+                    group_ids = set(group["claim_ids"])
+                    if grouped_omissions & group_ids:
+                        raise DevelopmentalModelReplacementError(
+                            "prior_self_model_group_omissions_overlap")
+                    grouped_omissions.update(group_ids)
+            if grouped_omissions & {item["claim_id"] for item in omitted_claims}:
+                raise DevelopmentalModelReplacementError(
+                    "prior_self_model_claim_omission_overlap")
         if (self_model.get("projection_digest") != calculated
                 or self_model.get("projection_id") != "cognitive-self-model-" + calculated[7:31]
                 or not isinstance(self_model.get("source_tick"), str)

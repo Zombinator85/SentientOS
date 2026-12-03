@@ -13,11 +13,12 @@ from typing import Any, Mapping, cast
 from .local_model_authority import digest_payload
 from .self_model_lineage import (
     LINEAGE_ORDERING_RULE, build_lineage_manifest, explicit_lineage_components,
+    valid_projection_claim_omission,
 )
 from .longitudinal_self_model import (
     CognitiveSelfModelProjection, FALSE_AUTHORITY, MAX_PROJECTION_CLAIMS,
-    LEGACY_PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA, PROJECTION_POLICY,
-    PROJECTION_SCHEMA,
+    LEGACY_PROJECTION_SCHEMA, OLDER_PROJECTION_SCHEMA,
+    PREVIOUS_PROJECTION_SCHEMA, PROJECTION_POLICY, PROJECTION_SCHEMA,
     QUESTION_RELEVANT_PROJECTION_POLICY,
 )
 from .self_model_intervention_experiment import SCORER_V3, build_answer_key, score_assessment
@@ -52,6 +53,12 @@ def _sha(value: Any) -> bool:
 
 def _projection_key(projection: CognitiveSelfModelProjection) -> dict[str, Any]:
     raw = _copy(asdict(projection))
+    if raw.get("schema") not in {PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA}:
+        for key in ("lineage_ordering_rule", "lineage_groups",
+                "lineage_groups_digest"):
+            raw.pop(key, None)
+    if raw.get("schema") != PROJECTION_SCHEMA:
+        raw.pop("omitted_claims", None)
     semantic = dict(raw)
     semantic.pop("projection_id")
     semantic.pop("projection_digest")
@@ -61,10 +68,6 @@ def _projection_key(projection: CognitiveSelfModelProjection) -> dict[str, Any]:
         semantic.pop("omitted_conflict_groups")
     if not semantic.get("omitted_lineage_groups"):
         semantic.pop("omitted_lineage_groups")
-    if semantic.get("schema") != PROJECTION_SCHEMA:
-        semantic.pop("lineage_ordering_rule", None)
-        semantic.pop("lineage_groups", None)
-        semantic.pop("lineage_groups_digest", None)
     digest = _digest(semantic)
     relevance_query_digest = raw.get("relevance_query_digest")
     policy_valid = (
@@ -75,7 +78,7 @@ def _projection_key(projection: CognitiveSelfModelProjection) -> dict[str, Any]:
         and _sha(relevance_query_digest)
     )
     if (raw["schema"] not in {PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA,
-            LEGACY_PROJECTION_SCHEMA} or not policy_valid
+            OLDER_PROJECTION_SCHEMA, LEGACY_PROJECTION_SCHEMA} or not policy_valid
             or raw["projection_digest"] != digest
             or raw["projection_id"] != "cognitive-self-model-" + digest[7:31]
             or raw["authority"] != FALSE_AUTHORITY or raw["read_only"] is not True
@@ -125,7 +128,7 @@ def _projection_key(projection: CognitiveSelfModelProjection) -> dict[str, Any]:
                     or group_digest != _digest(semantic_group)):
                 raise ValueError("invalid_evidence_lineage_omissions")
             seen_omitted_ids.update(group_ids)
-    if raw["schema"] == PROJECTION_SCHEMA:
+    if raw["schema"] in {PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA}:
         groups = raw.get("lineage_groups")
         expected_groups = build_lineage_manifest(claims)
         if (raw.get("lineage_ordering_rule") != LINEAGE_ORDERING_RULE
@@ -133,6 +136,29 @@ def _projection_key(projection: CognitiveSelfModelProjection) -> dict[str, Any]:
                 or tuple(groups) != expected_groups
                 or raw.get("lineage_groups_digest") != _digest(list(expected_groups))):
             raise ValueError("invalid_evidence_lineage_inventory")
+    if raw["schema"] == PROJECTION_SCHEMA:
+        omitted_claims = raw.get("omitted_claims")
+        if not isinstance(omitted_claims, (list, tuple)) or len(omitted_claims) > 256:
+            raise ValueError("invalid_evidence_projection_claim_omissions")
+        seen_omitted_claims: set[str] = set()
+        conflict_groups = raw.get("omitted_conflict_groups", ())
+        if (not isinstance(conflict_groups, (list, tuple))
+                or any(not isinstance(group, Mapping)
+                    or not isinstance(group.get("claim_ids"), (list, tuple))
+                    or any(not _identity(claim_id)
+                        for claim_id in group.get("claim_ids", ()))
+                    for group in conflict_groups)):
+            raise ValueError("invalid_evidence_projection_claim_omissions")
+        conflict_ids = {claim_id for group in conflict_groups
+            for claim_id in group.get("claim_ids", ())}
+        for omitted_claim in omitted_claims:
+            claim_id = (omitted_claim.get("claim_id")
+                if isinstance(omitted_claim, Mapping) else None)
+            if (not valid_projection_claim_omission(omitted_claim)
+                    or claim_id in ids or claim_id in seen_omitted_ids
+                    or claim_id in conflict_ids or claim_id in seen_omitted_claims):
+                raise ValueError("invalid_evidence_projection_claim_omissions")
+            seen_omitted_claims.add(claim_id)
     for claim in claims:
         sources = claim.get("source_evidence_ids")
         digests = claim.get("source_evidence_digests")

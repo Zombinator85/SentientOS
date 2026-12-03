@@ -92,9 +92,11 @@ from .windows_peer_replay_custody import (
 )
 from .platform_fcntl import fcntl, require_flock
 from .longitudinal_self_model import (
-    CognitiveSelfModelProjection, FALSE_AUTHORITY, PROJECTION_SCHEMA)
+    CognitiveSelfModelProjection, FALSE_AUTHORITY, PREVIOUS_PROJECTION_SCHEMA,
+    PROJECTION_SCHEMA)
 from .self_model_lineage import (
     LINEAGE_ORDERING_RULE, build_lineage_manifest, explicit_lineage_components,
+    valid_projection_claim_omission,
 )
 from .persistent_epistemic_state import (EpistemicCognitiveProjection,
     MeaningBearingEpistemicCognitiveProjection, semantic_packets_for_projection,
@@ -1033,6 +1035,12 @@ SELF_MODEL_LINEAGE_MANIFEST_INSTRUCTION = (
     "opaque_external_link_claim preserves a reference whose endpoint is outside the selected evidence; "
     "do not infer that endpoint's content or treat its absence as resolution."
 )
+SELF_MODEL_PROJECTION_OMISSION_INSTRUCTION = (
+    " prior_self_model.omitted_claims and "
+    "prior_self_model_prompt_selection.omitted_projection_claims are bounded ID-and-digest receipts "
+    "for individual claims excluded by the projection cap. They contain no omitted claim content; do not "
+    "infer that content or treat these receipts as evidence for a position."
+)
 MAX_FACTS = 16
 MAX_HISTORY = 16
 MAX_HISTORY_PROBE_INPUTS = 65_536
@@ -1857,6 +1865,18 @@ def _developmental_history_retrieval_policy_id(*, projection: Any,
 
 def _digest(value: Any) -> str:
     return "sha256:" + str(digest_payload(value))
+
+
+def _self_model_projection_payload(value: Mapping[str, Any]) -> dict[str, Any]:
+    """Serialize the schema's fields without adding newer defaults to old data."""
+    payload = dict(value)
+    if payload.get("schema") not in {PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
+        for key in ("lineage_ordering_rule", "lineage_groups",
+                "lineage_groups_digest"):
+            payload.pop(key, None)
+    if payload.get("schema") != PROJECTION_SCHEMA:
+        payload.pop("omitted_claims", None)
+    return payload
 
 
 def _verified_condition_order_evidence_posture(payload: Mapping[str, Any],
@@ -9016,14 +9036,16 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
         conflict_group_ids = tuple(tuple(str(member["claim_id"]) for member in members)
             for members in conflict_groups.values())
         try:
-            if (raw_self_model.get("schema") == PROJECTION_SCHEMA
+            lineage_projection = raw_self_model.get("schema") in {
+                PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}
+            current_projection = raw_self_model.get("schema") == PROJECTION_SCHEMA
+            if (lineage_projection
                     and any(not isinstance(claim.get(field), (list, tuple))
                         for claim in claims
                         for field in ("supersedes", "superseded_by"))):
                 raise ValueError("projection_v3_lineage_fields_missing")
             lineage_group_ids = explicit_lineage_components(claims)
-            current_projection = raw_self_model.get("schema") == PROJECTION_SCHEMA
-            if current_projection:
+            if lineage_projection:
                 raw_lineage_groups = raw_self_model.get("lineage_groups")
                 expected_lineage_groups = build_lineage_manifest(claims)
                 if (not isinstance(raw_lineage_groups, (list, tuple))
@@ -9053,6 +9075,31 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                     for group in owner_omitted_lineage_groups)):
             raise ResidentDevelopmentalCognitionError(
                 "invalid_self_model_lineage_omission")
+        owner_omitted_claims = raw_self_model.get("omitted_claims", ())
+        if (current_projection and (
+                not isinstance(owner_omitted_claims, (list, tuple))
+                or len(owner_omitted_claims) > 256
+                or any(not valid_projection_claim_omission(item)
+                    for item in owner_omitted_claims)
+                or len({item["claim_id"] for item in owner_omitted_claims})
+                    != len(owner_omitted_claims)
+                or {item["claim_id"] for item in owner_omitted_claims}
+                    & set(claim_ids))):
+            raise ResidentDevelopmentalCognitionError(
+                "invalid_self_model_projection_claim_omission")
+        if (not current_projection and owner_omitted_claims):
+            raise ResidentDevelopmentalCognitionError(
+                "legacy_projection_claim_omission_unbound")
+        if current_projection:
+            singleton_omitted_ids = {item["claim_id"]
+                for item in owner_omitted_claims}
+            grouped_omitted_ids = {claim_id
+                for group in (*owner_omitted_conflict_groups,
+                    *owner_omitted_lineage_groups)
+                for claim_id in group["claim_ids"]}
+            if singleton_omitted_ids & grouped_omitted_ids:
+                raise ResidentDevelopmentalCognitionError(
+                    "overlapping_self_model_projection_omissions")
         # The owner already ranks claims for the current question. Preserve that
         # order while reducing the projection only when the assembled prompt
         # cannot fit the configured inference input bound. Complete conflict
@@ -9092,7 +9139,7 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                         "reason": "inference_input_budget"}
                     budget_omitted_lineage_groups.append({**identities,
                         "group_digest": _digest(identities)})
-            if current_projection:
+            if lineage_projection:
                 available_lineage_groups = [dict(group) for group in
                     raw_self_model["lineage_groups"]]
             else:
@@ -9109,13 +9156,15 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
             omitted_lineage_groups = [
                 *[dict(group) for group in owner_omitted_lineage_groups],
                 *budget_omitted_lineage_groups]
-            variant = dict(raw_self_model)
+            variant = _self_model_projection_payload(raw_self_model)
             variant["selected_claims"] = list(claims[:count])
             variant["selected_claim_ids"] = selected_ids
             variant["selected_claim_digests"] = selected_digests
             selection = {"schema_version": (
-                    "sentientos.self_model_prompt_selection:v4"
+                    "sentientos.self_model_prompt_selection:v5"
                     if current_projection
+                    else "sentientos.self_model_prompt_selection:v4"
+                    if lineage_projection
                     else "sentientos.self_model_prompt_selection:v3"
                     if lineage_group_ids or omitted_lineage_groups
                     else "sentientos.self_model_prompt_selection:v2"
@@ -9132,12 +9181,12 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                 "omitted_claims": omitted_claims,
                 "omitted_claims_digest": _digest(omitted_claims),
                 "omission_reason": "inference_input_budget" if omitted_claims else None}
-            if (current_projection or omitted_conflict_groups or lineage_group_ids
+            if (lineage_projection or omitted_conflict_groups or lineage_group_ids
                     or omitted_lineage_groups):
                 selection["omitted_conflict_groups"] = omitted_conflict_groups
                 selection["omitted_conflict_groups_digest"] = _digest(
                     omitted_conflict_groups)
-            if current_projection:
+            if lineage_projection:
                 selection["lineage_ordering_rule"] = LINEAGE_ORDERING_RULE
                 selection["lineage_groups"] = available_lineage_groups
                 selection["lineage_groups_digest"] = _digest(
@@ -9152,6 +9201,11 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                 selection["omitted_lineage_groups"] = omitted_lineage_groups
                 selection["omitted_lineage_groups_digest"] = _digest(
                     omitted_lineage_groups)
+            if current_projection:
+                selection["omitted_projection_claims"] = [
+                    dict(item) for item in owner_omitted_claims]
+                selection["omitted_projection_claims_digest"] = _digest(
+                    list(owner_omitted_claims))
             selection["selection_digest"] = _digest(selection)
             candidate_self_model = variant if count else None
             self_model_variants.append((candidate_self_model, selection))
@@ -9578,6 +9632,9 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                             "projection or inference bound. Do not treat omitted predecessors "
                             "or successors as nonexistent, and do not infer their content, "
                             "truth, or currentness.")
+                    if self_model_selection.get("omitted_projection_claims"):
+                        candidate["instruction"] = str(candidate.get("instruction", "")) + (
+                            SELF_MODEL_PROJECTION_OMISSION_INSTRUCTION)
                 if self_model_selection is not None:
                     candidate["prior_self_model_prompt_selection"] = self_model_selection
                 if "companion_question" in context:
@@ -12109,21 +12166,26 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
                 "sentientos.self_model_prompt_selection:v1",
                 "sentientos.self_model_prompt_selection:v2",
                 "sentientos.self_model_prompt_selection:v3",
-                "sentientos.self_model_prompt_selection:v4"}):
+                "sentientos.self_model_prompt_selection:v4",
+                "sentientos.self_model_prompt_selection:v5"}):
         raise ResidentDevelopmentalCognitionError("self_model_prompt_selection_invalid")
     is_v2 = selection["schema_version"] in {
         "sentientos.self_model_prompt_selection:v2",
         "sentientos.self_model_prompt_selection:v3"}
     is_v3 = selection["schema_version"] == "sentientos.self_model_prompt_selection:v3"
     is_v4 = selection["schema_version"] == "sentientos.self_model_prompt_selection:v4"
-    has_lineage_manifest = is_v3 or is_v4
-    if is_v2 or is_v4:
+    is_v5 = selection["schema_version"] == "sentientos.self_model_prompt_selection:v5"
+    has_lineage_manifest = is_v3 or is_v4 or is_v5
+    has_conflict_groups = is_v2 or is_v4 or is_v5
+    if has_conflict_groups:
         expected |= {"omitted_conflict_groups", "omitted_conflict_groups_digest"}
     if has_lineage_manifest:
         expected |= {"lineage_groups", "lineage_groups_digest",
             "omitted_lineage_groups", "omitted_lineage_groups_digest"}
-    if is_v4:
+    if is_v4 or is_v5:
         expected.add("lineage_ordering_rule")
+    if is_v5:
+        expected |= {"omitted_projection_claims", "omitted_projection_claims_digest"}
     if set(selection) != expected:
         raise ResidentDevelopmentalCognitionError("self_model_prompt_selection_invalid")
     semantic = dict(selection)
@@ -12143,11 +12205,42 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
         return (isinstance(item, str) and len(item) == 71
             and item.startswith("sha256:")
             and all(character in "0123456789abcdef" for character in item[7:]))
+    if is_v5:
+        projection_omissions = selection.get("omitted_projection_claims")
+        prompt_omitted_ids = ({item.get("claim_id") for item in omitted
+            if isinstance(item, Mapping) and isinstance(item.get("claim_id"), str)}
+            if isinstance(omitted, (list, tuple)) else set())
+        available_id_set = ({item for item in available_ids
+            if isinstance(item, str)}
+            if isinstance(available_ids, (list, tuple)) else set())
+        conflict_omission_items = (omitted_conflicts
+            if isinstance(omitted_conflicts, (list, tuple)) else ())
+        lineage_omission_items = (omitted_lineages
+            if isinstance(omitted_lineages, (list, tuple)) else ())
+        grouped_omission_ids = {claim_id
+            for group in (*conflict_omission_items, *lineage_omission_items)
+            if isinstance(group, Mapping)
+            and isinstance(group.get("claim_ids"), (list, tuple))
+            for claim_id in group.get("claim_ids", ())
+            if isinstance(claim_id, str)}
+        if (not isinstance(projection_omissions, (list, tuple))
+                or len(projection_omissions) > 256
+                or any(not valid_projection_claim_omission(item)
+                    for item in projection_omissions)
+                or len({item["claim_id"] for item in projection_omissions})
+                    != len(projection_omissions)
+                or {item["claim_id"] for item in projection_omissions}
+                    & (available_id_set | prompt_omitted_ids | grouped_omission_ids)
+                or selection.get("omitted_projection_claims_digest")
+                    != _digest(list(projection_omissions))):
+            raise ResidentDevelopmentalCognitionError(
+                "self_model_projection_claim_omissions_invalid")
     if has_lineage_manifest:
         if (not isinstance(lineage_groups, (list, tuple))
                 or len(lineage_groups) > 32
-                or any(not ( _valid_self_model_lineage_manifest_group(group)
-                    if is_v4 else _valid_self_model_lineage_inventory_group(group))
+                or any(not (_valid_self_model_lineage_manifest_group(group)
+                    if is_v4 or is_v5 else
+                    _valid_self_model_lineage_inventory_group(group))
                     for group in lineage_groups)
                 or not isinstance(available_ids, (list, tuple))
                 or not isinstance(available_digests, (list, tuple))
@@ -12158,7 +12251,7 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
                     for group in omitted_lineages)
                 or selection.get("lineage_groups_digest") != _digest(
                     list(lineage_groups))
-                or (is_v4 and selection.get("lineage_ordering_rule")
+                or ((is_v4 or is_v5) and selection.get("lineage_ordering_rule")
                     != LINEAGE_ORDERING_RULE)):
             raise ResidentDevelopmentalCognitionError(
                 "self_model_lineage_inventory_invalid")
@@ -12188,7 +12281,8 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
                     raise ResidentDevelopmentalCognitionError(
                         "self_model_lineage_selection_split")
             else:
-                if is_v4 and group.get("component_type") != "linked_component":
+                if ((is_v4 or is_v5)
+                        and group.get("component_type") != "linked_component"):
                     if omitted_members != set(group_ids):
                         raise ResidentDevelopmentalCognitionError(
                             "self_model_lineage_singleton_omission_invalid")
@@ -12253,7 +12347,7 @@ def _validate_self_model_prompt_selection(value: Mapping[str, Any]) -> None:
                 or (group["reason"] == "projection_claim_limit"
                     and set(group["claim_ids"]) & set(available_ids))
                 for group in omitted_conflicts)
-            or ((is_v2 or is_v4) and selection.get("omitted_conflict_groups_digest")
+            or (has_conflict_groups and selection.get("omitted_conflict_groups_digest")
                 != _digest(list(omitted_conflicts)))
             or not isinstance(omitted_lineages, (list, tuple))
             or len(omitted_lineages) > 256
@@ -18988,7 +19082,8 @@ class ResidentDevelopmentalCognitionOwner:
                       or len(json.dumps(current.semantic_payload(), sort_keys=True,
                           separators=(",", ":"), ensure_ascii=False)) > 12_000)
                 else current.semantic_payload()),
-            "prior_self_model": asdict(prior_self_model) if prior_self_model is not None else None,
+            "prior_self_model": (_self_model_projection_payload(asdict(prior_self_model))
+                if prior_self_model is not None else None),
             "prior_epistemic_state": None,
             "developmental_history": [],
             "developmental_history_posture": "historical_interpretation_not_current_truth",
@@ -18999,8 +19094,10 @@ class ResidentDevelopmentalCognitionOwner:
                     or SELF_MODEL_QUALIFIER_INSTRUCTION.strip() not in instruction):
                 context["instruction"] = str(instruction or "") + (
                     SELF_MODEL_QUALIFIER_INSTRUCTION)
-            if prior_self_model.schema == PROJECTION_SCHEMA:
+            if prior_self_model.schema in {PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
                 context["instruction"] += SELF_MODEL_LINEAGE_MANIFEST_INSTRUCTION
+            if prior_self_model.schema == PROJECTION_SCHEMA:
+                context["instruction"] += SELF_MODEL_PROJECTION_OMISSION_INSTRUCTION
         if _has_history_intervention_run_fact(current):
             context["instruction"] += (
                 HISTORY_INTERVENTION_MEASUREMENT_INSTRUCTION)

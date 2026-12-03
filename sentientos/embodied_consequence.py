@@ -2662,10 +2662,11 @@ def _strategy_cognitive_context(value: Mapping[str, Any] | None, *,
         return None
     from .longitudinal_self_model import (
         CognitiveSelfModelProjection, LEGACY_PROJECTION_SCHEMA,
-        PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA,
+        OLDER_PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA,
     )
     from .self_model_lineage import (
         LINEAGE_ORDERING_RULE, build_lineage_manifest,
+        valid_projection_claim_omission,
     )
     from .persistent_epistemic_state import EpistemicCognitiveProjection
     from .resident_developmental_cognition import CurrentWorldStateCognitiveProjection
@@ -2703,7 +2704,7 @@ def _strategy_cognitive_context(value: Mapping[str, Any] | None, *,
         "current_world_state_projection": asdict(current)}
     if self_model is not None:
         self_digest = digest(self_model.semantic_payload())
-        if self_model.schema == PROJECTION_SCHEMA:
+        if self_model.schema in {PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
             try:
                 expected_lineage_groups = build_lineage_manifest(
                     self_model.selected_claims)
@@ -2716,10 +2717,43 @@ def _strategy_cognitive_context(value: Mapping[str, Any] | None, *,
                         != digest(list(expected_lineage_groups))):
                 raise EmbodiedConsequenceError(
                     "strategy_prior_self_model_lineage_binding_invalid")
+        if self_model.schema == PROJECTION_SCHEMA:
+            omitted_claims = self_model.omitted_claims
+            if (not isinstance(omitted_claims, (list, tuple))
+                    or len(omitted_claims) > 256
+                    or any(not valid_projection_claim_omission(item)
+                        for item in omitted_claims)
+                    or len({item["claim_id"] for item in omitted_claims})
+                        != len(omitted_claims)
+                    or {item["claim_id"] for item in omitted_claims}
+                        & set(self_model.selected_claim_ids)):
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_claim_omissions_invalid")
+            grouped_omissions: set[str] = set()
+            for groups in (self_model.omitted_conflict_groups,
+                    self_model.omitted_lineage_groups):
+                if (not isinstance(groups, (list, tuple))
+                        or any(not isinstance(group, Mapping)
+                            or not isinstance(group.get("claim_ids"), (list, tuple))
+                            or any(not isinstance(item, str) or not item
+                                for item in group.get("claim_ids", ()))
+                            for group in groups)):
+                    raise EmbodiedConsequenceError(
+                        "strategy_prior_self_model_group_omissions_invalid")
+                for group in groups:
+                    group_ids = set(group["claim_ids"])
+                    if grouped_omissions & group_ids:
+                        raise EmbodiedConsequenceError(
+                            "strategy_prior_self_model_group_omissions_overlap")
+                    grouped_omissions.update(group_ids)
+            if grouped_omissions & {item["claim_id"] for item in omitted_claims}:
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_claim_omission_overlap")
         if (self_model.projection_digest != self_digest
                 or self_model.projection_id != "cognitive-self-model-" + self_digest[7:31]
                 or self_model.schema not in {LEGACY_PROJECTION_SCHEMA,
-                    PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}
+                    OLDER_PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA,
+                    PROJECTION_SCHEMA}
                 or self_model.source_tick == tick_id
                 or len(self_model.selected_claim_ids) != len(self_model.selected_claim_digests)
                 or self_model.selected_claim_ids != tuple(str(claim.get("claim_id", "")) for claim in self_model.selected_claims)
@@ -2729,7 +2763,14 @@ def _strategy_cognitive_context(value: Mapping[str, Any] | None, *,
                 or self_model.read_only is not True or self_model.derived_evidence is not True
                 or self_model.interpretation is not False):
             raise EmbodiedConsequenceError("strategy_prior_self_model_binding_invalid")
-        current_payload["prior_self_model"] = asdict(self_model)
+        self_model_payload = asdict(self_model)
+        if self_model.schema not in {PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
+            for field in ("lineage_ordering_rule", "lineage_groups",
+                    "lineage_groups_digest"):
+                self_model_payload.pop(field, None)
+        if self_model.schema != PROJECTION_SCHEMA:
+            self_model_payload.pop("omitted_claims", None)
+        current_payload["prior_self_model"] = self_model_payload
     else:
         current_payload["prior_self_model"] = None
     if epistemic is not None:

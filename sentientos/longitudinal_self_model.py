@@ -35,8 +35,9 @@ from .windows_peer_replay_custody import (
 SCHEMA = "sentientos.longitudinal_self_model:v1"
 RECONCILIATION_SCHEMA = "sentientos.longitudinal_self_model_reconciliation:v1"
 CONFIG_SCHEMA = "sentientos.longitudinal_self_model_runtime_config:v1"
-PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v4"
-PREVIOUS_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v3"
+PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v5"
+PREVIOUS_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v4"
+OLDER_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v3"
 LEGACY_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
 QUESTION_RELEVANT_PROJECTION_POLICY = (
@@ -202,6 +203,7 @@ class CognitiveSelfModelProjection:
     relevance_query_digest: str | None = None
     omitted_conflict_groups: tuple[Mapping[str, Any], ...] = ()
     omitted_lineage_groups: tuple[Mapping[str, Any], ...] = ()
+    omitted_claims: tuple[Mapping[str, Any], ...] = ()
     lineage_ordering_rule: str | None = None
     lineage_groups: tuple[Mapping[str, Any], ...] = ()
     lineage_groups_digest: str | None = None
@@ -216,10 +218,12 @@ class CognitiveSelfModelProjection:
             value.pop("omitted_conflict_groups")
         if not value.get("omitted_lineage_groups"):
             value.pop("omitted_lineage_groups")
-        if value.get("schema") != PROJECTION_SCHEMA:
+        if value.get("schema") not in {PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA}:
             value.pop("lineage_ordering_rule")
             value.pop("lineage_groups")
             value.pop("lineage_groups_digest")
+        if value.get("schema") != PROJECTION_SCHEMA:
+            value.pop("omitted_claims")
         return value
 
 
@@ -431,7 +435,7 @@ def _self_model_lineage_groups(
 def _select_self_model_projection_claims(
         ranked_claims: Sequence[SelfModelClaim], *, max_claims: int
         ) -> tuple[tuple[SelfModelClaim, ...], tuple[Mapping[str, Any], ...],
-            tuple[Mapping[str, Any], ...]]:
+            tuple[Mapping[str, Any], ...], tuple[Mapping[str, Any], ...]]:
     """Select ranked claims without splitting conflict or supersession groups."""
     claims_by_key: dict[str, list[SelfModelClaim]] = {}
     for claim in ranked_claims:
@@ -469,12 +473,19 @@ def _select_self_model_projection_claims(
     selected: list[SelfModelClaim] = []
     omitted_conflict_groups: list[Mapping[str, Any]] = []
     omitted_lineage_groups: list[Mapping[str, Any]] = []
+    omitted_claims: list[Mapping[str, Any]] = []
     processed_groups: set[frozenset[str]] = set()
     for claim in ranked_claims:
         group = group_by_claim_id.get(claim.claim_id)
         if group is None:
             if len(selected) < max_claims:
                 selected.append(claim)
+            else:
+                identities = {"claim_id": claim.claim_id,
+                    "claim_digest": _digest(asdict(claim)),
+                    "reason": "projection_claim_limit"}
+                omitted_claims.append({**identities,
+                    "omission_digest": _digest(identities)})
             continue
         group_key = frozenset(group)
         if group_key in processed_groups:
@@ -503,7 +514,7 @@ def _select_self_model_projection_claims(
                 omitted_lineage_groups.append({**identities,
                     "group_digest": _digest(identities)})
     return (tuple(selected), tuple(omitted_conflict_groups),
-        tuple(omitted_lineage_groups))
+        tuple(omitted_lineage_groups), tuple(omitted_claims))
 
 
 @dataclass(frozen=True)
@@ -1518,7 +1529,7 @@ class LongitudinalSelfModelOwner:
         ranked_claims, relevance_query_digest = _rank_self_model_projection_claims(
             eligible_claims, relevance_query=relevance_query,
             max_claims=max_claims)
-        claims, omitted_conflict_groups, omitted_lineage_groups = _select_self_model_projection_claims(
+        claims, omitted_conflict_groups, omitted_lineage_groups, omitted_claims = _select_self_model_projection_claims(
             ranked_claims, max_claims=max_claims)
         claims_by_key: dict[str, list[SelfModelClaim]] = {}
         for claim in eligible_claims:
@@ -1575,6 +1586,7 @@ class LongitudinalSelfModelOwner:
             relevance_query_digest=relevance_query_digest,
             omitted_conflict_groups=omitted_conflict_groups,
             omitted_lineage_groups=omitted_lineage_groups,
+            omitted_claims=omitted_claims,
             lineage_ordering_rule=LINEAGE_ORDERING_RULE,
             lineage_groups=lineage_groups,
             lineage_groups_digest=_digest(list(lineage_groups)))
