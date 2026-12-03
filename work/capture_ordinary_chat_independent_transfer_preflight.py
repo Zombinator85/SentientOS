@@ -17,6 +17,7 @@ from work.build_ordinary_chat_independent_transfer_plan import (
     ARMS, SESSIONS, TASK_FAMILY_ID, TIERS, OUTPUT_CONSTRAINT, _canonical_digest,
 )
 from work.collect_ordinary_chat_transfer_support_claims import collect_source_claims
+from sentientos.local_model_authority import digest_payload
 from work.preflight_ordinary_chat_retention import (
     _CapturedRequest, _owner, _service_request, _source_kinds_from_history,
 )
@@ -123,6 +124,10 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
         raise ValueError("caller-supplied model settings and prompt limit are required")
 
     claims = collect_source_claims(cycle_paths, scratch_root)
+    target_identity_digest = "sha256:" + digest_payload(dict(model_identity))
+    if any(claim.get("source_active_model_identity_digest")
+            != target_identity_digest for claim in claims):
+        raise ValueError("source and target model identities differ")
     tasks = {row["task_id"]: row for row in plan["tasks"]}
     if len(tasks) != 3:
         raise ValueError("transfer preflight requires exactly three task instances")
@@ -134,7 +139,8 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
                     "record_id", "record_digest", "receipt_digest", "source_run_id",
                     "source_run_digest", "source_score_digest", "task_family_id",
                     "source_cycle_id", "source_cycle_preregistration_digest",
-                    "source_cycle_terminal_digest", "source_history_manifest_digest"))
+                    "source_cycle_terminal_digest", "source_history_manifest_digest",
+                    "source_active_model_identity_digest"))
                 or task.get("support_examples") != claim.get("examples")):
             raise ValueError("frozen task support differs from authenticated source cycle")
 

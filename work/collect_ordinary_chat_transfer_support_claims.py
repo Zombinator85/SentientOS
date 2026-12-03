@@ -71,6 +71,13 @@ def collect_source_claims(cycle_paths: Sequence[Path], scratch_root: Path
         record, writeback_receipt = source_pairs[0]
         claim = added_experience(owner, record, writeback_receipt, reg)
         experience, = _ordinary_chat_integer_experiences(record.candidate)
+        source_identity_digest = experience.get(
+            "source_active_model_identity_digest")
+        if (not isinstance(source_identity_digest, str)
+                or source_identity_digest != "sha256:" + digest_payload(
+                    dict(experience.get("source_active_model_identity") or {}))):
+            raise ValueError(f"source cycle {index} has no verified model identity digest")
+        claim["source_active_model_identity_digest"] = source_identity_digest
         if experience.get("source_fact_id") is not None:
             claim["source_fact_id"] = experience["source_fact_id"]
         terminal_digest = hashlib.sha256(

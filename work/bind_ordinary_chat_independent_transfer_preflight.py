@@ -47,9 +47,11 @@ def bind_preflight(plan: Mapping[str, Any],
         "source_claims_supplied_not_authenticated")
     bound_record_ids: set[str] = set()
     bound_run_ids: set[str] = set()
+    source_model_identity_digests: set[str] = set()
     digest_fields = ("record_digest", "receipt_digest", "source_run_digest",
         "source_score_digest", "source_cycle_preregistration_digest",
-        "source_cycle_terminal_digest", "source_history_manifest_digest")
+        "source_cycle_terminal_digest", "source_history_manifest_digest",
+        "source_active_model_identity_digest")
     for task_id, task in tasks.items():
         binding = task.get("support_record_binding")
         if source_claims:
@@ -69,6 +71,8 @@ def bind_preflight(plan: Mapping[str, Any],
                 raise ValueError("source record claims are absent or duplicated")
             bound_record_ids.add(binding["record_id"])
             bound_run_ids.add(binding["source_run_id"])
+            source_model_identity_digests.add(
+                binding["source_active_model_identity_digest"])
         elif binding is not None:
             raise ValueError("synthetic fixture unexpectedly carries source record claims")
         examples = task.get("support_examples")
@@ -88,6 +92,8 @@ def bind_preflight(plan: Mapping[str, Any],
                     != _score_bound_evidence_digest(binding, task.get("task_family_id"),
                         task.get("support_examples"))):
             raise ValueError("plan hypotheses do not reproduce from its support rows")
+    if source_claims and len(source_model_identity_digests) != 1:
+        raise ValueError("source claims do not share one model identity")
     first = captures[0]
     identity = first.get("active_model_identity")
     generation = first.get("generation_config")

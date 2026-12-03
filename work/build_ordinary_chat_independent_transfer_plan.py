@@ -66,6 +66,7 @@ def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dic
     run_ids: set[str] = set()
     cycle_ids: set[str] = set()
     used_inputs: set[int] = set()
+    source_model_identity_digests: set[str] = set()
     required_digests = (
         "record_digest", "receipt_digest", "source_run_digest", "source_score_digest",
         "source_cycle_preregistration_digest", "source_cycle_terminal_digest",
@@ -76,12 +77,16 @@ def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dic
         record_id = support.get("record_id")
         run_id = support.get("source_run_id")
         cycle_id = support.get("source_cycle_id")
+        source_model_identity_digest = support.get(
+            "source_active_model_identity_digest")
         examples = support.get("examples")
         if (not isinstance(record_id, str) or not record_id or record_id in record_ids
                 or not isinstance(run_id, str) or not run_id or run_id in run_ids
                 or not isinstance(cycle_id, str) or not cycle_id
                 or cycle_id in cycle_ids
                 or support.get("task_family_id") != TASK_FAMILY_ID
+                or not isinstance(source_model_identity_digest, str)
+                or _HEX_DIGEST.fullmatch(source_model_identity_digest) is None
                 or any(not isinstance(support.get(name), str)
                     or _HEX_DIGEST.fullmatch(support[name]) is None
                     for name in required_digests)
@@ -122,18 +127,22 @@ def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dic
         record_ids.add(record_id)
         run_ids.add(run_id)
         cycle_ids.add(cycle_id)
+        source_model_identity_digests.add(source_model_identity_digest)
         normalized.append({
             **{name: support[name] for name in (
                 "record_id", "record_digest", "receipt_digest", "source_run_id",
                 "source_run_digest", "source_score_digest", "task_family_id",
                 "source_cycle_id", "source_cycle_preregistration_digest",
-                "source_cycle_terminal_digest", "source_history_manifest_digest")},
+                "source_cycle_terminal_digest", "source_history_manifest_digest",
+                "source_active_model_identity_digest")},
             **({"source_fact_id": support["source_fact_id"]}
                 if support.get("source_fact_id") is not None else {}),
             "examples": [dict(row) for row in examples],
             "candidate_hypothesis": candidate,
             "sham_hypothesis": sham,
         })
+    if len(source_model_identity_digests) != 1:
+        raise ValueError("source records must share one model identity")
     return normalized
 
 
@@ -181,7 +190,8 @@ def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None
                 "record_id", "record_digest", "receipt_digest", "source_run_id",
                 "source_run_digest", "source_score_digest", "task_family_id",
                 "source_cycle_id", "source_cycle_preregistration_digest",
-                "source_cycle_terminal_digest", "source_history_manifest_digest")}
+                "source_cycle_terminal_digest", "source_history_manifest_digest",
+                "source_active_model_identity_digest")}
             if "source_fact_id" in source:
                 source_binding["source_fact_id"] = source["source_fact_id"]
         derived = _fixed_rule(candidate["multiplier"], candidate["offset"])
