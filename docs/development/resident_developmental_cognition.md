@@ -9260,3 +9260,9 @@ comparison intent. Current and historical claim generations receive equal
 temporal relevance, and explicit supersession lineages retain the current-query
 lexical equalization. New projections report policy v6 for this comparison
 ranking behavior.
+
+Historical query ranking now also equalizes lexical relevance within an
+explicit current-to-historical supersession lineage. A query that uses terms
+closer to a later revision can therefore still retrieve the superseded claim
+when it asks about the past; unrelated claims keep their own relevance scores.
+New projections report policy v7.

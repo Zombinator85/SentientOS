@@ -35,8 +35,8 @@ CONFIG_SCHEMA = "sentientos.longitudinal_self_model_runtime_config:v1"
 PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
 QUESTION_RELEVANT_PROJECTION_POLICY = (
-    "question_relevance_then_temporal_comparison_then_predicate_then_claim_id_"
-    "invariant_s_and_is_nouns:v6")
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns:v7")
 MAX_PROJECTION_CLAIMS = 32
 FALSE_AUTHORITY = {
     "decision_authority": False, "admission_authority": False,
@@ -344,12 +344,11 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
         lexical_score = sum(term_weights.values())
         lexical_scores[claim.claim_id] = lexical_score
         scored.append((lexical_score, temporal_relevance, claim))
-    if temporal_intent in {"current", "comparison"}:
-        # A current-state query should not select a superseded revision over
-        # its exact current successor just because the old value contains more
-        # query words. Equalize lexical relevance within each explicit
-        # supersession lineage that contains a current revision; unrelated
-        # historical claims keep their own score.
+    if temporal_intent in {"current", "historical", "comparison"}:
+        # Wording can match either side of an explicit revision. Equalize
+        # lexical relevance inside a lineage, then let current/historical
+        # intent choose the appropriate generation. Unrelated claims keep
+        # their own lexical score.
         by_id = {claim.claim_id: claim for claim in claims}
         supersession_neighbors: dict[str, set[str]] = {
             claim.claim_id: set() for claim in claims}
@@ -371,7 +370,16 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
                     unvisited.remove(neighbor)
                     lineage.add(neighbor)
                     pending.append(neighbor)
-            if any(by_id[claim_id].status == "current" for claim_id in lineage):
+            has_current = any(by_id[claim_id].status == "current"
+                for claim_id in lineage)
+            has_historical = any(by_id[claim_id].status in {
+                    "historical", "withdrawn"}
+                or by_id[claim_id].freshness in {
+                    "superseded", "stale", "expired"}
+                for claim_id in lineage)
+            if (temporal_intent in {"current", "comparison"} and has_current
+                    or temporal_intent == "historical"
+                        and has_current and has_historical):
                 shared_score = max(lexical_scores[claim_id] for claim_id in lineage)
                 for claim_id in lineage:
                     lexical_scores[claim_id] = shared_score
