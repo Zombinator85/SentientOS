@@ -30,6 +30,11 @@ logger = logging.getLogger(__name__)
 DEFAULT_LOG_PATH = Path(os.getenv("SENTIENTOS_SIMULATION_LOG", "/daemon/logs/simulation.jsonl"))
 DEFAULT_PULSE_STATE = Path("/pulse/system.json")
 MAX_SIMULATION_HISTORY = 32
+_ALLOWED_COGNITIVE_POSTURES = {"stable", "tense", "overloaded"}
+_ALLOWED_LOAD_NARRATIVES = {
+    "STABLE_OPERATION", "ACCUMULATING_TENSION", "SUSTAINED_TENSION",
+    "OVERLOADED", "RECOVERING",
+}
 
 
 @dataclass(frozen=True)
@@ -110,19 +115,32 @@ class SimulationEngine:
         return None
 
     def _build_agent_message(
-        self, *, agent: str, hypothesis: str, focus: Mapping[str, object], mood: str, round_id: int
+        self, *, agent: str, hypothesis: str, focus: Mapping[str, object],
+        context_cue: str, mood: str, round_id: int
     ) -> SimulationMessage:
         topic = str(focus.get("topic") or focus.get("focus") or focus.get("target") or "unfocused")
         stance_templates = [
-            "anchors to the current focus on {topic} while stress-testing the hypothesis: {hypothesis}.",
-            "checks covenant boundaries and declines external actions while considering: {hypothesis}.",
-            "summarizes signals in mood '{mood}' to refine: {hypothesis}.",
+            "anchors to the current focus on {topic} while rehearsing: {hypothesis}.{context_cue}",
+            "checks covenant boundaries and declines external actions while considering: {hypothesis}.{context_cue}",
+            "summarizes signals in mood '{mood}' while rehearsing: {hypothesis}.{context_cue}",
         ]
         template_index = int(self._deterministic_score(agent, hypothesis, topic, mood) * len(stance_templates)) % len(
             stance_templates
         )
         content = stance_templates[template_index].format(topic=topic, hypothesis=hypothesis, mood=mood)
         return SimulationMessage(agent=agent, role="agent", content=content, round=round_id)
+
+    @staticmethod
+    def _context_cue(context: Mapping[str, object]) -> str:
+        posture = context.get("cognitive_posture")
+        if isinstance(posture, str) and posture in _ALLOWED_COGNITIVE_POSTURES:
+            return (f" The supplied cognitive posture is {posture}; treat it as context,"
+                " not as a finding about cause or outcome.")
+        narrative = context.get("cognitive_load_narrative")
+        if isinstance(narrative, str) and narrative in _ALLOWED_LOAD_NARRATIVES:
+            return (f" The supplied load narrative is {narrative}; treat it as context,"
+                " not as a finding about cause or outcome.")
+        return ""
 
     def _guard_transcript(self, transcript: Sequence[SimulationMessage]) -> None:
         forbidden = (
@@ -180,12 +198,15 @@ class SimulationEngine:
         mood: str = "stable",
     ) -> SimulationResult:
         focus_data = focus or {}
+        context_data = self._mapping_or_empty(context)
+        context_cue = self._context_cue(context_data)
         agents = ("Template A", "Template B", "Template C")
         transcript = [
             self._build_agent_message(
                 agent=agent,
                 hypothesis=hypothesis,
                 focus=focus_data,
+                context_cue=context_cue,
                 mood=mood,
                 round_id=round_id,
             )
