@@ -9423,6 +9423,15 @@ The comparison query matcher now recognizes adjective and plural forms such as
 report policy v13; projection validation retains read compatibility with the
 previous v9–v12 query-policy IDs. This changes retrieval ranking only.
 
+Canonical-memory recall now treats explicit comparison wording such as
+“different,” “compare,” and “changed” as a request that may need verified
+superseded correction lineages. This lets a question like “How is my setup
+different from before?” retrieve the earlier statement together with its
+correction, subject to the existing lineage and budget checks. New selections
+report canonical-memory policy v15; recorded v14 selections remain accepted.
+This changes deterministic retrieval eligibility only. No model or GPU work was
+run.
+
 ### Keep rejected-relation reminder experiment-only (2026-12-03)
 
 The regular task-family prompt still includes score-bound incorrect examples
