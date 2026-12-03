@@ -51,6 +51,9 @@ TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = (
     "utterance_timestamp_bound_recorded_time:v6")
 TRANSCRIPT_DATE_RECALL_POLICY_ID = (
     "transcript_recall_explicit_calendar_date_utterance_timestamp_bound:v3")
+TRANSCRIPT_DATE_RANGE_RECALL_POLICY_ID = (
+    "transcript_recall_inclusive_calendar_date_range_"
+    "utterance_timestamp_bound:v1")
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window_utterance_timestamp_bound_"
     "recorded_time:v3")
@@ -348,6 +351,83 @@ def transcript_recall_has_date_range(text: str) -> bool:
                     re.IGNORECASE)):
             return True
     return False
+
+
+def transcript_recall_date_range(text: str
+        ) -> tuple[tuple[int | None, int, int],
+                   tuple[int | None, int, int]] | None:
+    """Return two ordered explicit date endpoints for a supported date range."""
+    if not isinstance(text, str):
+        raise ValueError("conversation_recall_query_invalid")
+    date_patterns = (_TRANSCRIPT_ISO_DATE, _TRANSCRIPT_NUMERIC_DATE,
+        _TRANSCRIPT_MONTH_DATE, _TRANSCRIPT_DAY_MONTH)
+    matches = sorted((match for pattern in date_patterns
+        for match in pattern.finditer(text)), key=lambda match: match.start())
+    # Different date grammars can match the same text; collapse exact spans.
+    unique: list[re.Match[str]] = []
+    for match in matches:
+        if not unique or (match.start(), match.end()) != (
+                unique[-1].start(), unique[-1].end()):
+            unique.append(match)
+    if len(unique) != 2:
+        return None
+    first, second = unique
+    between = text[first.end():second.start()]
+    prefix = text[max(0, first.start() - 48):first.start()]
+    interval_form = (
+        (re.search(r"\bbetween\s+$", prefix, re.IGNORECASE) is not None
+            and re.search(r"\b(?:and|to|through|until)\b", between,
+                re.IGNORECASE) is not None)
+        or (re.search(r"\bfrom\s+$", prefix, re.IGNORECASE) is not None
+            and re.search(r"\b(?:to|through|until)\b", between,
+                re.IGNORECASE) is not None)
+        or re.search(r"\s*(?:[-–—]|to\b|through\b|until\b)",
+            between, re.IGNORECASE) is not None)
+    if not interval_form or not transcript_recall_has_date_range(text):
+        return None
+
+    def endpoint(match: re.Match[str]) -> tuple[int | None, int, int] | None:
+        year_text = match.groupdict().get("year")
+        month_text = match.groupdict()["month"]
+        day_text = match.groupdict()["day"]
+        try:
+            year = int(year_text) if year_text is not None else None
+            month = (int(month_text) if month_text.isdigit()
+                else _TRANSCRIPT_MONTHS[month_text.casefold()])
+            day = int(day_text)
+            datetime(year if year is not None else 2000, month, day)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return None
+        return year, month, day
+
+    start, end = endpoint(first), endpoint(second)
+    if start is None or end is None or (start[0] is None) != (end[0] is None):
+        return None
+    if start[0] is not None:
+        if (start[0], start[1], start[2]) > (end[0], end[1], end[2]):
+            return None
+    return start, end
+
+
+def _transcript_turn_matches_date_range(turn: Mapping[str, Any],
+        bounds: tuple[tuple[int | None, int, int],
+                      tuple[int | None, int, int]]) -> bool:
+    timestamp = turn.get("timestamp")
+    if not isinstance(timestamp, str):
+        return False
+    try:
+        local_date = datetime.fromisoformat(timestamp.replace("Z", "+00:00")).date()
+    except (OverflowError, OSError, ValueError):
+        return False
+    start, end = bounds
+    if start[0] is not None:
+        current = (local_date.year, local_date.month, local_date.day)
+        return ((start[0], start[1], start[2]) <= current
+            <= (end[0], end[1], end[2]))
+    current = (local_date.month, local_date.day)
+    first, last = (start[1], start[2]), (end[1], end[2])
+    return first <= current <= last if first <= last else (
+        current >= first or current <= last)
 
 
 def _transcript_turn_matches_date_targets(turn: Mapping[str, Any],
@@ -1219,7 +1299,8 @@ class ConversationSessionStore:
                     relevance_query: str | None = None,
                     prefer_recent_relevant: bool = False,
                     relevance_exchange_groups: bool = False,
-                    date_bound_recall: bool = False) -> ContextSnapshot:
+                    date_bound_recall: bool = False,
+                    date_range_recall: bool = False) -> ContextSnapshot:
         session = self.load(session_id)
         if include_roles is not None and any(role not in {"user", "assistant"}
                                              for role in include_roles):
@@ -1236,11 +1317,20 @@ class ConversationSessionStore:
             raise ValueError("conversation_context_relevance_groups_invalid")
         if type(date_bound_recall) is not bool:
             raise ValueError("conversation_context_date_recall_invalid")
+        if type(date_range_recall) is not bool:
+            raise ValueError("conversation_context_date_recall_invalid")
+        if date_bound_recall and date_range_recall:
+            raise ValueError("conversation_context_date_recall_invalid")
         date_targets = (transcript_recall_date_targets(relevance_query)
             if date_bound_recall and relevance_query is not None else ())
+        date_range = (transcript_recall_date_range(relevance_query)
+            if date_range_recall and relevance_query is not None else None)
         if date_bound_recall and not date_targets:
             raise ValueError("conversation_context_date_recall_invalid")
-        if (date_bound_recall and relevance_exchange_groups):
+        if date_range_recall and date_range is None:
+            raise ValueError("conversation_context_date_recall_invalid")
+        if ((date_bound_recall or date_range_recall)
+                and relevance_exchange_groups):
             raise ValueError("conversation_context_date_recall_invalid")
         if (relevance_exchange_groups and (relevance_query is None
                 or include_roles is not None or max_turns is None
@@ -1258,6 +1348,12 @@ class ConversationSessionStore:
         if date_bound_recall:
             matching_turns = [turn for turn in candidates
                 if _transcript_turn_matches_date_targets(turn, date_targets)]
+        elif date_range_recall:
+            matching_turns = [turn for turn in candidates
+                if _transcript_turn_matches_date_range(turn, date_range)]
+        else:
+            matching_turns = []
+        if date_bound_recall or date_range_recall:
             candidate_by_id = {turn.get("turn_id"): turn for turn in session["turns"]}
             contextual_user_ids = {
                 turn.get("linkage", {}).get("source_user_turn_id")
@@ -1272,7 +1368,9 @@ class ConversationSessionStore:
                 if turn.get("turn_id") in matching_ids]
         date_candidate_count = len(candidates)
         query_terms = (transcript_recall_terms(relevance_query)
-            if relevance_query is not None and not date_bound_recall else frozenset())
+            if relevance_query is not None
+                and not (date_bound_recall or date_range_recall)
+            else frozenset())
         priority_groups: list[tuple[Mapping[str, Any], ...]] | None = None
         if relevance_exchange_groups:
             # Rank complete source-linked exchanges across the stored session
@@ -1382,7 +1480,7 @@ class ConversationSessionStore:
                                 for item in relevant_matches[:relevance_limit]}
                 candidates = [turn for turn in candidates
                               if turn["turn_id"] in selected_ids]
-        date_turn_limit_truncated = (date_bound_recall
+        date_turn_limit_truncated = ((date_bound_recall or date_range_recall)
             and max_turns is not None and date_candidate_count > max_turns)
         if max_turns is not None and priority_groups is None:
             candidates = candidates[:max_turns] if oldest_first else candidates[-max_turns:]
@@ -1411,6 +1509,8 @@ class ConversationSessionStore:
                 selected.reverse()
         truncated = date_turn_limit_truncated or len(selected) != len(candidates)
         retrieval_policy_id = (
+            TRANSCRIPT_DATE_RANGE_RECALL_POLICY_ID
+            if date_range_recall else
             TRANSCRIPT_DATE_RECALL_POLICY_ID
             if date_bound_recall else
             TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID
@@ -1430,6 +1530,8 @@ class ConversationSessionStore:
         }
         if date_bound_recall:
             selection_config["date_bound_recall"] = True
+        if date_range_recall:
+            selection_config["date_range_recall"] = True
         selection_config_digest = _digest(selection_config)
         identity = {"session_id": session_id,
                     "turns": [(t["turn_id"], t["role"], t["text_digest"],
@@ -2202,14 +2304,19 @@ def assemble_local_chat_context(*, history: ContextSnapshot, memory_snapshot: Ma
     if recent_session_recall:
         instruction_index = lines.index("[VERIFIED_RUNTIME_CONTEXT]")
         date_targets = (transcript_recall_date_targets(current_message)
-            if history.retrieval_policy_id == TRANSCRIPT_DATE_RECALL_POLICY_ID
+            if history.retrieval_policy_id in {
+                TRANSCRIPT_DATE_RECALL_POLICY_ID,
+                TRANSCRIPT_DATE_RANGE_RECALL_POLICY_ID}
             else ())
         mentioned_dates = (transcript_recall_date_targets(current_message)
             if recent_session_recall else ())
         date_range = (transcript_recall_has_date_range(current_message)
             if recent_session_recall else False)
         recall_instruction = (
-            "The request asks about a date range. The available transcript selector filters one calendar date at a time, and no range-filtered transcript turns were selected. State that the requested range is unavailable in the supplied transcript context; do not answer from unrelated turns, MEMORY_DATA, or guesses."
+            "These turns were selected by an inclusive calendar-date range over each utterance_timestamp as recorded, preserving its timezone. A range without years matches that month/day interval in any year; a year-wrapping range includes dates on either side of the year boundary. Use only turns whose own timestamps fall within the requested range. For assistant-message recall, a preceding USER_DATA turn may appear as context but is not itself evidence that it falls in range. If no matching turn is present, or history is truncated, say that transcript evidence is unavailable or incomplete; do not substitute unrelated turns, MEMORY_DATA, or guesses."
+            if (date_range and history.retrieval_policy_id
+                    == TRANSCRIPT_DATE_RANGE_RECALL_POLICY_ID) else
+            "The requested date range is ambiguous or could not be filtered to recorded transcript timestamps. State that the range is unavailable in the supplied transcript context; do not answer from unrelated turns, MEMORY_DATA, or guesses."
             if date_range else
             "These turns are ordered oldest to newest. This is explicit calendar-date transcript recall. Match requested dates to the calendar date in each utterance_timestamp as recorded, preserving its timezone; do not convert timezones unless the user specified one. Numeric slash dates are interpreted month/day; use month names or ISO dates to avoid ambiguity. For user-message recall, use matching USER_DATA only. For assistant-message recall, use matching ASSISTANT_DATA; its immediately preceding USER_DATA may be used as context, but do not attribute that context to the requested date unless its own timestamp matches. If no matching turn is present, say that transcript evidence is unavailable; do not substitute recent turns, MEMORY_DATA, or current runtime facts. If the selected history is truncated or the requested year is omitted and multiple years match, qualify the answer's coverage or ambiguity."
             if date_targets else

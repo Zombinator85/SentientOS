@@ -9256,12 +9256,14 @@ separate historical-cue ranking policy. Exact timezone conversion is left
 unresolved unless the user names a timezone. No model inference was run.
 
 Date wording that refers to message content (for example, asking what was said
-about a date) does not activate timestamp filtering. Explicit date ranges are
-also withheld from the point-date selector: until range filtering is supported,
-the prompt is told that no range-filtered turns were supplied and must not
-answer from unrelated transcript turns or memory. The selector policy version
-advances when this distinction changes its semantics. This boundary was
-statically checked; model inference and tests were not run.
+about a date) does not activate timestamp filtering. Explicit two-endpoint date
+ranges now use an inclusive selector over each turn's recorded timestamp date,
+preserving the timestamp's timezone. Ranges with years require both endpoints
+to name ordered years; yearless ranges match month/day across years and support
+the December-to-January wrap. Unsupported or ambiguous endpoints leave history
+empty and tell the model not to substitute unrelated turns or memory. The
+distinct retrieval policy and selection digest bind range-based results. This
+change was statically checked; model inference and tests were not run.
 
 Explicit calendar-date recall also recognizes direct message-listing and
 lookup forms, including requests to show or find messages “from” a date. User

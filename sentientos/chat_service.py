@@ -62,8 +62,10 @@ from .conversation_session import (
     compact_runtime_generation_attribution, rank_transcript_exchange_terms,
     transcript_recall_terms, transcript_recall_date_targets,
     transcript_recall_has_explicit_date_scope, transcript_recall_has_date_range,
+    transcript_recall_date_range,
     _transcript_recall_exchange_polarity,
     TRANSCRIPT_RECALL_POLICY_ID,
+    TRANSCRIPT_DATE_RECALL_POLICY_ID, TRANSCRIPT_DATE_RANGE_RECALL_POLICY_ID,
     TRANSCRIPT_QUOTE_RECALL_POLICY_ID, PRIOR_USER_TURN_RECALL_POLICY_ID,
     ordinary_chat_developmental_history_prompt_block_digest,
 )
@@ -4584,6 +4586,8 @@ class PersistentConversationService:
             and bool(date_targets))
         date_range_session_recall = (recent_session_recall
             and date_range_requested)
+        date_range_filter_supported = (
+            transcript_recall_date_range(message) is not None)
         if date_bound_session_recall or date_range_session_recall:
             # Date-bound transcript recall must reach the prompt that carries
             # exact turn timestamps, without unrelated memory or cognition context.
@@ -4627,8 +4631,12 @@ class PersistentConversationService:
                 asks_for_assistant_reply or asks_for_prior_assistant_question
             ) else ("user",)
             if date_range_session_recall:
-                history_roles = ()
-                history_turn_limit = 1
+                if date_range_filter_supported:
+                    history_turn_limit = 16
+                    history_relevance_query = message
+                else:
+                    history_roles = ()
+                    history_turn_limit = 1
             elif date_bound_session_recall:
                 history_turn_limit = 16
                 history_relevance_query = message
@@ -4690,7 +4698,9 @@ class PersistentConversationService:
             relevance_query=history_relevance_query,
             prefer_recent_relevant=prefer_recent_relevant,
             relevance_exchange_groups=history_relevance_exchange_groups,
-            date_bound_recall=date_bound_session_recall)
+            date_bound_recall=date_bound_session_recall,
+            date_range_recall=(date_range_session_recall
+                and date_range_filter_supported))
         if should_route_to_cognition:
             try:
                 return self._complete_resident_cognition_response(
@@ -5030,7 +5040,9 @@ class PersistentConversationService:
                         relevance_query=history_relevance_query,
                         prefer_recent_relevant=prefer_recent_relevant,
                         relevance_exchange_groups=history_relevance_exchange_groups,
-                        date_bound_recall=date_bound_session_recall)
+                        date_bound_recall=date_bound_session_recall,
+                        date_range_recall=(date_range_session_recall
+                            and date_range_filter_supported))
                 else:
                     raise ChatInputBudgetError("chat_input_exceeds_gaming_budget")
                 runtime_context = self._verified_runtime_context(
