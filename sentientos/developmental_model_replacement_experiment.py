@@ -153,6 +153,16 @@ def _prior_cognition_bindings(payload: Mapping[str, Any]) -> dict[str, Any]:
                 semantic.pop(key, None)
         if projection_schema != PROJECTION_SCHEMA:
             semantic.pop("omitted_claims", None)
+        if semantic.get("relevance_query_digest") is None:
+            semantic.pop("relevance_query_digest", None)
+        if not semantic.get("omitted_conflict_groups"):
+            semantic.pop("omitted_conflict_groups", None)
+        if not semantic.get("omitted_lineage_groups"):
+            semantic.pop("omitted_lineage_groups", None)
+        if (projection_schema == LEGACY_PROJECTION_SCHEMA
+                and self_model.get("omitted_lineage_groups")):
+            raise DevelopmentalModelReplacementError(
+                "prior_self_model_projection_schema_invalid")
         if projection_schema not in {LEGACY_PROJECTION_SCHEMA,
                 OLDER_PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA,
                 PROJECTION_SCHEMA}:

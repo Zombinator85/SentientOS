@@ -1870,11 +1870,17 @@ def _digest(value: Any) -> str:
 def _self_model_projection_payload(value: Mapping[str, Any]) -> dict[str, Any]:
     """Serialize the schema's fields without adding newer defaults to old data."""
     payload = dict(value)
-    if payload.get("schema") not in {PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
+    schema = payload.get("schema")
+    if schema == "sentientos.cognitive_self_model_projection:v1":
+        for key in ("omitted_conflict_groups", "omitted_lineage_groups"):
+            payload.pop(key, None)
+    elif schema == LEGACY_PROJECTION_SCHEMA:
+        payload.pop("omitted_lineage_groups", None)
+    if schema not in {PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
         for key in ("lineage_ordering_rule", "lineage_groups",
                 "lineage_groups_digest"):
             payload.pop(key, None)
-    if payload.get("schema") != PROJECTION_SCHEMA:
+    if schema != PROJECTION_SCHEMA:
         payload.pop("omitted_claims", None)
     return payload
 
