@@ -11912,6 +11912,10 @@ def _bind_epistemic_context(*, context: Mapping[str, Any],
         has_operator_context_text = any(
             isinstance(row, Mapping)
             and row.get("source_class") == "operator_input"
+            and row.get("source_schema")
+                == "sentientos.local_operator_feedback:v5"
+            and row.get("reliability_posture")
+                == "operator_assertion_unverified_context_only"
             and row.get("unverified_context_text")
             for packet in consumed
             for collection in (packet.get("active_evidence_bindings", ()),
