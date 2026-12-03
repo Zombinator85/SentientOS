@@ -318,6 +318,12 @@ before the prompt packet binder applies its separate byte budget. The behavior
 remains deterministic lexical matching; it does not infer semantic equivalence
 or establish truth.
 
+Query ranking now removes explicitly prioritized propositions before applying
+the remaining query-result limit. This prevents an explicit priority that also
+matches the question from consuming a duplicate query slot and allowing cited
+context to displace a distinct question match. The priority order remains
+explicit positions, distinct query matches, then cited positions.
+
 Focused counterfactuals in
 `tests/test_persistent_epistemic_state.py::test_question_relevance_prefers_structured_terms_over_incidental_statement_match`
 and `tests/test_persistent_epistemic_state.py::test_question_relevance_counts_each_query_term_once_per_proposition`

@@ -105,7 +105,8 @@ def _epistemic_query_terms(text: str) -> set[str]:
 
 def _question_relevant_proposition_ids(propositions: Mapping[str, Any], *,
         query: str | None, limit: int,
-        candidate_rationales_by_proposition: Mapping[str, Sequence[str]] | None = None
+        candidate_rationales_by_proposition: Mapping[str, Sequence[str]] | None = None,
+        excluded_proposition_ids: set[str] | frozenset[str] = frozenset()
         ) -> tuple[str, ...]:
     """Rank propositions by overlap with the question and retained rationales.
 
@@ -124,7 +125,8 @@ def _question_relevant_proposition_ids(propositions: Mapping[str, Any], *,
         ("context_scope", 2), ("statement", 1),
     )
     for proposition_id, proposition in propositions.items():
-        if not isinstance(proposition, EpistemicProposition):
+        if (proposition_id in excluded_proposition_ids
+                or not isinstance(proposition, EpistemicProposition)):
             continue
         term_weights: dict[str, int] = {}
         for field, weight in weighted_fields:
@@ -161,7 +163,8 @@ def _projection_priority_ids(propositions: Mapping[str, Any], *,
     remaining_slots = max(0, limit - len(active_explicit))
     active_query = _question_relevant_proposition_ids(eligible_propositions,
         query=query, limit=remaining_slots,
-        candidate_rationales_by_proposition=candidate_rationales_by_proposition)
+        candidate_rationales_by_proposition=candidate_rationales_by_proposition,
+        excluded_proposition_ids=set(active_explicit))
     preceding = active_explicit + tuple(item for item in active_query
         if item not in active_explicit)
     remaining_slots = max(0, limit - len(preceding))
@@ -2523,7 +2526,8 @@ class PersistentEpistemicStateOwner:
             query=relevance_query,
             candidate_rationales_by_proposition=candidate_rationales_by_proposition,
             limit=max(0, min(max_states, MAX_COGNITIVE_PROJECTION_PRIORITIES)
-                - len(active_explicit_priorities)))
+                - len(active_explicit_priorities)),
+            excluded_proposition_ids=set(active_explicit_priorities))
         active_query_priorities = tuple(item for item in active_query_candidates
             if item in active_priorities and item not in active_explicit_priorities)
         active_citation_priorities = tuple(item for item in state_priorities
