@@ -141,6 +141,8 @@ _TRANSCRIPT_RECALL_DECISION_TERMS = (
     _TRANSCRIPT_RECALL_DECISION_VERB_TERMS
     | _TRANSCRIPT_RECALL_DECISION_NOUN_TERMS)
 _TRANSCRIPT_RECALL_NEGATION_TERMS = frozenset(("no", "nor", "not"))
+TRANSCRIPT_RECALL_POLICY_ID = (
+    "unicode_morphological_short_anchor_negation_coverage_idf_recency:v1")
 
 
 def _transcript_recall_decision_polarity(text: str) -> bool | None:

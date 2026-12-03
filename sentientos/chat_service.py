@@ -60,7 +60,8 @@ from .conversation_session import (
     ConversationChatLockTimeout,
     ConversationSessionStore, assemble_local_chat_context,
     compact_runtime_generation_attribution, rank_transcript_exchange_terms,
-    transcript_recall_terms, ordinary_chat_developmental_history_prompt_block_digest,
+    transcript_recall_terms, TRANSCRIPT_RECALL_POLICY_ID,
+    ordinary_chat_developmental_history_prompt_block_digest,
 )
 from .canonical_memory import (AdmittedRetentionWriter, CanonicalMemoryStore, CANDIDATE_TYPE,
     ExplicitRetentionAdmissionGate, MAX_CHAT_CANONICAL_MEMORIES,
@@ -2549,6 +2550,7 @@ class PersistentConversationService:
         output_digest = digest_payload({"text": response_text})
         decision_payload = {
             "schema": "sentientos.transcript_recall_decision:v1",
+            "retrieval_policy_id": TRANSCRIPT_RECALL_POLICY_ID,
             "session_id": session_id,
             "source_user_turn_id": str(user_turn["turn_id"]),
             "source_user_text_digest": str(user_turn["text_digest"]),
@@ -2562,6 +2564,7 @@ class PersistentConversationService:
         recall_linkage: dict[str, Any] = {
                 "source_user_turn_id": str(user_turn["turn_id"]),
                 "response_origin": "transcript_recall",
+                "transcript_recall_policy_id": TRANSCRIPT_RECALL_POLICY_ID,
                 "source_assistant_turn_id": source_turn_id,
                 "source_assistant_text_digest": source_text_digest,
                 "policy_decision": {"payload": decision_payload, "digest": decision_digest},
@@ -2612,6 +2615,7 @@ class PersistentConversationService:
                 "selected_turn_count": len(history.turns),
                 "selected_memory_count": len(memory.get("memories", [])),
                 "response_origin": "transcript_recall",
+                "transcript_recall_policy_id": TRANSCRIPT_RECALL_POLICY_ID,
                 "policy_decision_digest": decision_digest,
                 "inference_timing": {
                     "backend_metrics_status": "not_applicable",
@@ -3935,6 +3939,14 @@ class PersistentConversationService:
                 _is_prior_assistant_question_recall(recall_request_text)
                 if prior_question_recall else
                 _is_direct_recent_assistant_reply_request(recall_request_text))
+            recall_policy_id = (payload.get("retrieval_policy_id")
+                if isinstance(payload, Mapping) else None)
+            linked_recall_policy_id = linkage.get("transcript_recall_policy_id")
+            recall_policy_valid = (
+                recall_policy_id is None and linked_recall_policy_id is None
+                or isinstance(recall_policy_id, str)
+                and re.fullmatch(r"[a-z0-9_.:-]{1,128}", recall_policy_id) is not None
+                and linked_recall_policy_id == recall_policy_id)
             valid_record = (
                 isinstance(payload, Mapping)
                 and payload.get("schema") == "sentientos.transcript_recall_decision:v1"
@@ -3943,6 +3955,7 @@ class PersistentConversationService:
                 and payload.get("source_user_text_digest") == user_turn.get("text_digest")
                 and isinstance(user_turn, Mapping)
                 and recall_request_valid
+                and recall_policy_valid
                 and (not prior_question_recall or
                     payload.get("transcript_recall_kind") == "prior_assistant_question")
                 and user_turn.get("retention_state", "not_requested") == "not_requested"
@@ -3972,6 +3985,8 @@ class PersistentConversationService:
                     "selected_turn_count": linkage.get("selected_turn_count", 0),
                     "selected_memory_count": linkage.get("selected_memory_count", 0),
                     "response_origin": "transcript_recall",
+                    **({"transcript_recall_policy_id": recall_policy_id}
+                        if isinstance(recall_policy_id, str) else {}),
                     "policy_decision_digest": decision_digest,
                     "inference_timing": {
                         "backend_metrics_status": "not_applicable",
