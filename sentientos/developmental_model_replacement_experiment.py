@@ -2818,6 +2818,10 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
         return False
 
     if (not held_out.requires_task_family_history
+            or public_target.get("requires_task_family_history") is not True
+            or public_target.get("task_family_id")
+                != VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY
+            or public_target.get("probe_inputs") != list(probe_inputs)
             or contains_private_target_field(public_target)
             or "Parameters are hidden." not in public_target.get("question", "")):
         raise DevelopmentalModelReplacementError(
