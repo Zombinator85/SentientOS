@@ -9086,6 +9086,11 @@ attrition. The [first frozen preview](../../artifacts/experiments/rootless-histo
 and [score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_pair_score_seed_768250620_20261202_run_v1.json)
 retain the initial pair's prompt and outcome digests.
 
+A follow-up design draft varies the affine mapping across task pairs while
+keeping the paired prompt contrast fixed. It is explicitly unfrozen and should
+not be run until this fixed-mapping cohort is completed or explicitly closed;
+see the [variable-mapping design](variable_mapping_application_experiment_design.md).
+
 ### Historical observation digest compatibility (2026-12-02)
 
 Observation schema v17 added
