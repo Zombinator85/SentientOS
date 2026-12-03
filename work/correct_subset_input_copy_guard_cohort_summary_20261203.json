@@ -1,0 +1,71 @@
+{
+  "all_twelve_answers_equal_probe_inputs_pair_count_by_arm": {
+    "application_instruction_omitted": 0,
+    "application_instruction_present": 0
+  },
+  "analysis_is_descriptive": true,
+  "answer_equal_probe_input_count_by_arm": {
+    "application_instruction_omitted": 1,
+    "application_instruction_present": 1
+  },
+  "answered_only_accuracy_by_arm": {
+    "application_instruction_omitted": 0.30994152046783624,
+    "application_instruction_present": 0.31088082901554404
+  },
+  "authority": false,
+  "brier_squared_error_mean_by_arm": {
+    "application_instruction_omitted": 0.6900444451461989,
+    "application_instruction_present": 0.689119170984456
+  },
+  "candidate_pair_count": 18,
+  "cohort_digest": "sha256:61a2a3544a699237c6a35a4f5ab0b77a6f7ed6670cecac8f6eaa27d4b2744708",
+  "completed_score_pair_count": 17,
+  "learning_established": false,
+  "omitted_to_present_outcome_transitions": {
+    "abstained": {
+      "abstained": 11,
+      "correct": 9,
+      "incorrect": 13
+    },
+    "correct": {
+      "abstained": 0,
+      "correct": 48,
+      "incorrect": 5
+    },
+    "incorrect": {
+      "abstained": 0,
+      "correct": 3,
+      "incorrect": 115
+    }
+  },
+  "outcome_counts_by_arm": {
+    "application_instruction_omitted": {
+      "abstained": 33,
+      "correct": 53,
+      "incorrect": 118
+    },
+    "application_instruction_present": {
+      "abstained": 11,
+      "correct": 60,
+      "incorrect": 133
+    }
+  },
+  "paired_correct_count_difference_present_minus_omitted": {
+    "maximum": 9,
+    "minimum": -5,
+    "negative_pair_count": 1,
+    "positive_pair_count": 3,
+    "sum": 7,
+    "tied_pair_count": 13
+  },
+  "posthoc_input_copy_diagnostic_values_retained": false,
+  "probe_count_per_pair": 12,
+  "schema_version": "sentientos.correct_subset_input_copy_guard_cohort_summary:v1",
+  "score_receipts_independently_replayed": true,
+  "unrun_pair_count": 0,
+  "unscorable_attempted_pair_count": 1,
+  "wrong_answer_equal_to_probe_input_count_by_arm": {
+    "application_instruction_omitted": 1,
+    "application_instruction_present": 1
+  }
+}
