@@ -9224,7 +9224,8 @@ question-relevant projection v11. Relative-past cues now also include quantified
 intervals such as “two weeks ago” and named weekdays such as “last Tuesday.”
 The affected retrieval policies advance to canonical-memory v14 and
 question-relevant projection v12. Evidence-revision replay continues to accept
-recorded v9 through v11 projection policy artifacts; new projections use v12.
+recorded v9 through v11 projection policy artifacts through explicit legacy
+policy IDs; new projections use v12.
 Companion memory-context validation accepts canonical-memory policies v11
 through v14. This is
 deterministic retrieval behavior only. Ordinary-chat instructions now also state
