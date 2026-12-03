@@ -9394,6 +9394,9 @@ can retrieve the same verified historical correction lineage as an otherwise
 equivalent first-person singular question. The retrieval policy advances to
 v21 to make the selector change visible in new records. This is a query-routing
 change; it does not turn historical statements into current facts.
+The corresponding prior-message filter also excludes saved group questions
+such as “What did we call it?” from serving as evidence for the fact they ask
+about; new selections report v22 for that record-filter change.
 
 The fresh-current-evidence gate also treats present-tense comparative questions
 such as "How is my role different from before?" as mixed current-and-historical
