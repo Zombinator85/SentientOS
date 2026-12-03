@@ -201,7 +201,9 @@ the 216-probe arm totals, paired outcome-transition margins, and the frozen
 stratum allocation before reporting per-pair deltas and bounded stratum
 summaries. Neither tool performs inference. They have not been run because
 there are no held-out scores; launching and receipt-scoring the held-out pairs
-remain ahead.
+remain ahead. A receipt-bound response-contract failure becomes an explicit
+unscorable pair summary with no replacement; the cohort summary retains its
+slot and marks the completed analysis incomplete.
 
 A source review of the prompt path found that the resident request context gets
 the public task descriptor. Source-task descriptors deliberately include two

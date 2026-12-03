@@ -87,7 +87,8 @@ def _reported_rule_summary(output_text: str, expected_answers: list[int],
     }
 
 
-def score_run(prepared: tuple[dict[str, Any], ...], run_root: Path) -> dict[str, Any]:
+def score_run(prepared: tuple[dict[str, Any], ...], run_root: Path, *,
+        allow_unscorable_response: bool = False) -> dict[str, Any]:
     plan, preview, task, probes, expected = prepared
     registration = _read_json(run_root / "preregistration.json")
     registration_digest = registration.get("preregistration_digest")
@@ -110,6 +111,7 @@ def score_run(prepared: tuple[dict[str, Any], ...], run_root: Path) -> dict[str,
     outcome_rows: dict[str, list[str]] = {}
     answer_rows: dict[str, list[int | None]] = {}
     observed_at: dict[str, datetime] = {}
+    response_failures: dict[str, str] = {}
     receipt_dir = run_root / "inference-custody/receipts"
     ablation = preview["correct_subset_application_instruction_ablation"]
     for path in sorted(receipt_dir.glob("*.json")):
@@ -135,7 +137,9 @@ def score_run(prepared: tuple[dict[str, Any], ...], run_root: Path) -> dict[str,
         if (receipt.get("receipt_id") != path.stem
                 or receipt.get("status") != "admitted_completed"
                 or receipt.get("fallback_occurred") is not False
-                or receipt.get("output_truncated") is not False
+                or (receipt.get("output_truncated") is not False
+                    and not (allow_unscorable_response
+                        and receipt.get("output_truncated") is True))
                 or receipt.get("effects", {}).get("local_model_inference") is not True
                 or receipt.get("purpose") !=
                     "resident_developmental_history_intervention_experiment"
@@ -160,8 +164,20 @@ def score_run(prepared: tuple[dict[str, Any], ...], run_root: Path) -> dict[str,
         objective_plan = {"task": task.specification(),
             "task_descriptor": task.public_descriptor(),
             "plan_digest": upstream["objective_task_plan_digest"]}
-        score = _objective_score(objective_plan, receipt["output_text"],
-            receipt["output_digest"])
+        score = _objective_score(objective_plan, receipt.get("output_text"),
+            receipt.get("output_digest"),
+            output_truncated=receipt.get("output_truncated") is True)
+        observed_at[arm] = datetime.fromisoformat(receipt["observed_at"])
+        if score.get("status") in {
+                "invalid_answer", "output_unavailable", "output_truncated"}:
+            if not allow_unscorable_response:
+                raise ValueError("correct_subset_application_response_contract_failure:" + arm)
+            response_failures[arm] = score["status"]
+            summaries[arm] = {
+                "receipt_digest": receipt["receipt_digest"],
+                "objective_score_digest": score["score_digest"],
+            }
+            continue
         labels = []
         for row, probe, answer in zip(score["probe_results"], probes, expected,
                 strict=True):
@@ -191,12 +207,31 @@ def score_run(prepared: tuple[dict[str, Any], ...], run_root: Path) -> dict[str,
         outcome_rows[arm] = labels
         answer_rows[arm] = [row["observed_answer"]
             for row in score["probe_results"]]
-        observed_at[arm] = datetime.fromisoformat(receipt["observed_at"])
     if (set(summaries) != {PRESENT, OMITTED}
             or any(stamp.utcoffset() is None for stamp in observed_at.values())
             or observed_at[preview["arm_order"][0]] >= observed_at[
                 preview["arm_order"][1]]):
         raise ValueError("correct_subset_application_receipt_pair_incomplete_or_out_of_order")
+    if response_failures:
+        semantic = {
+            "schema_version": "sentientos.correct_subset_application_pair_unscorable:v1",
+            "run_id": run_root.name,
+            "analysis_plan_digest": plan["analysis_plan_digest"],
+            "preflight_report_digest": plan["preflight_report_digest"],
+            "owner_pair_preview_digest": preview["pair_preview_digest"],
+            "probe_count": len(probes),
+            "response_contract_failure_status_by_arm": {
+                arm: response_failures.get(arm) for arm in (PRESENT, OMITTED)},
+            "by_arm": {arm: {
+                "receipt_digest": summaries[arm]["receipt_digest"],
+                "objective_score_digest": summaries[arm]["objective_score_digest"],
+                "response_contract_failure_count": int(arm in response_failures),
+            } for arm in (PRESENT, OMITTED)},
+            "analysis_is_descriptive_single_pair": True,
+            "learning_established": False,
+            "authority": False,
+        }
+        return {**semantic, "score_digest": digest(semantic)}
     transitions = Counter(zip(outcome_rows[OMITTED], outcome_rows[PRESENT],
         strict=True))
     same_wrong_answer_count = changed_wrong_answer_count = 0

@@ -126,6 +126,7 @@ def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
 
     scores: dict[str, dict[str, Any]] = {}
     receipt_digests: set[str] = set()
+    run_ids: set[str] = set()
     for path in score_paths:
         report = _read(path)
         pair_id = report.get("pair_id")
@@ -140,11 +141,17 @@ def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
                     pair_plan["pair_analysis_plan_digest"]
                 or report.get("task_digest") != row["task_digest"]
                 or report.get("task_generation_seed") != row["task_generation_seed"]
+                or report.get("analysis_plan_digest")
+                    != row["base_analysis_plan_digest"]
+                or report.get("run_id") != "rootless-cognition-cycle-"
+                    + row["base_analysis_plan_digest"][7:27]
                 or report.get("arm_order") != row["application_arm_order"]
                 or report.get("preflight_report_digest") !=
                     row["preflight_report_digest"]
                 or report.get("pair_preview_digest") != row["pair_preview_digest"]
                 or report.get("probe_count") != PROBE_COUNT
+                or report.get("pair_status") not in {
+                    "scored", "unscorable_response_contract_failure"}
                 or report.get("inference_performed") is not True
                 or report.get("authority") is not False
                 or report.get("learning_established") is not False
@@ -152,49 +159,75 @@ def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
                     for key, value in report.items() if key != "score_digest"})
                 or pair_id in scores):
             raise ValueError("variable_mapping_cohort_pair_score_binding_invalid")
+        if report["run_id"] in run_ids:
+            raise ValueError("variable_mapping_cohort_run_reused")
+        run_ids.add(report["run_id"])
         arms = report.get("by_arm")
         if not isinstance(arms, dict) or set(arms) != set(ARMS):
             raise ValueError("variable_mapping_cohort_pair_arms_invalid")
+        failure_counts: dict[str, int] = {}
         for arm in ARMS:
             summary = arms[arm]
-            counts = summary.get("outcome_counts") if isinstance(summary, dict) else None
-            if (not isinstance(counts, dict) or set(counts) != set(OUTCOMES)
-                    or any(type(counts[outcome]) is not int or counts[outcome] < 0
-                        for outcome in OUTCOMES)
-                    or sum(counts.values()) != PROBE_COUNT
-                    or type(summary.get("correct_count")) is not int
-                    or summary["correct_count"] != counts["correct"]
-                    or type(summary.get("answered_count")) is not int
-                    or summary["answered_count"] != counts["correct"] + counts["incorrect"]
-                    or type(summary.get("response_contract_failure_count")) is not int
-                    or not 0 <= summary["response_contract_failure_count"]
-                        <= PROBE_COUNT
+            if not isinstance(summary, dict):
+                raise ValueError("variable_mapping_cohort_pair_counts_invalid")
+            failure_count = summary.get("response_contract_failure_count")
+            if (type(failure_count) is not int
+                    or not 0 <= failure_count <= 1
                     or not isinstance(summary.get("receipt_digest"), str)
                     or _HEX.fullmatch(summary["receipt_digest"]) is None
                     or not isinstance(summary.get("objective_score_digest"), str)
                     or _SCOPED.fullmatch(summary["objective_score_digest"]) is None):
                 raise ValueError("variable_mapping_cohort_pair_counts_invalid")
+            failure_counts[arm] = failure_count
             if summary["receipt_digest"] in receipt_digests:
                 raise ValueError("variable_mapping_cohort_receipt_reused")
             receipt_digests.add(summary["receipt_digest"])
-        expected_delta = (arms["application_instruction_present"]["correct_count"]
-            - arms["application_instruction_omitted"]["correct_count"])
-        if report.get("application_instruction_present_minus_omitted_correct_count") != expected_delta:
-            raise ValueError("variable_mapping_cohort_pair_delta_invalid")
-        transitions = report.get("omitted_to_present_outcome_transitions")
-        if (not isinstance(transitions, dict) or set(transitions) != set(OUTCOMES)
-                or any(not isinstance(transitions[before], dict)
-                    or set(transitions[before]) != set(OUTCOMES)
-                    or any(type(transitions[before][after]) is not int
-                        or transitions[before][after] < 0 for after in OUTCOMES)
-                    for before in OUTCOMES)
-                or any(sum(transitions[before].values()) != arms[
-                    "application_instruction_omitted"]["outcome_counts"][before]
-                    for before in OUTCOMES)
-                or any(sum(transitions[before][after] for before in OUTCOMES)
-                    != arms["application_instruction_present"]["outcome_counts"][after]
-                    for after in OUTCOMES)):
-            raise ValueError("variable_mapping_cohort_pair_transitions_invalid")
+        if report["pair_status"] == "unscorable_response_contract_failure":
+            statuses = report.get("response_contract_failure_status_by_arm")
+            if (not isinstance(statuses, dict) or set(statuses) != set(ARMS)
+                    or not any(failure_counts.values())
+                    or any((statuses[arm] is None) != (failure_counts[arm] == 0)
+                        or ("outcome_counts" in arms[arm])
+                        or (statuses[arm] is not None and statuses[arm] not in {
+                            "invalid_answer", "output_unavailable", "output_truncated"})
+                        for arm in ARMS)
+                    or "application_instruction_present_minus_omitted_correct_count"
+                        in report
+                    or "omitted_to_present_outcome_transitions" in report):
+                raise ValueError("variable_mapping_cohort_pair_failure_status_invalid")
+        else:
+            if any(failure_counts.values()):
+                raise ValueError("variable_mapping_cohort_scored_pair_has_failure")
+            for arm in ARMS:
+                summary = arms[arm]
+                counts = summary.get("outcome_counts")
+                if (not isinstance(counts, dict) or set(counts) != set(OUTCOMES)
+                        or any(type(counts[outcome]) is not int or counts[outcome] < 0
+                            for outcome in OUTCOMES)
+                        or sum(counts.values()) != PROBE_COUNT
+                        or type(summary.get("correct_count")) is not int
+                        or summary["correct_count"] != counts["correct"]
+                        or type(summary.get("answered_count")) is not int
+                        or summary["answered_count"] != counts["correct"] + counts["incorrect"]):
+                    raise ValueError("variable_mapping_cohort_pair_counts_invalid")
+            expected_delta = (arms["application_instruction_present"]["correct_count"]
+                - arms["application_instruction_omitted"]["correct_count"])
+            if report.get("application_instruction_present_minus_omitted_correct_count") != expected_delta:
+                raise ValueError("variable_mapping_cohort_pair_delta_invalid")
+            transitions = report.get("omitted_to_present_outcome_transitions")
+            if (not isinstance(transitions, dict) or set(transitions) != set(OUTCOMES)
+                    or any(not isinstance(transitions[before], dict)
+                        or set(transitions[before]) != set(OUTCOMES)
+                        or any(type(transitions[before][after]) is not int
+                            or transitions[before][after] < 0 for after in OUTCOMES)
+                        for before in OUTCOMES)
+                    or any(sum(transitions[before].values()) != arms[
+                        "application_instruction_omitted"]["outcome_counts"][before]
+                        for before in OUTCOMES)
+                    or any(sum(transitions[before][after] for before in OUTCOMES)
+                        != arms["application_instruction_present"]["outcome_counts"][after]
+                        for after in OUTCOMES)):
+                raise ValueError("variable_mapping_cohort_pair_transitions_invalid")
         if (report.get("slope_sign_stratum") != row["slope_sign_stratum"]
                 or report.get("offset_stratum") != row["offset_stratum"]):
             raise ValueError("variable_mapping_cohort_pair_stratum_invalid")
@@ -209,38 +242,63 @@ def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
     output_pairs = []
     for row in sorted(rows, key=lambda item: item["pair_id"]):
         report = scores[row["pair_id"]]
-        delta = report["application_instruction_present_minus_omitted_correct_count"]
-        pair_deltas.append(delta)
+        scored = report["pair_status"] == "scored"
+        delta = (report["application_instruction_present_minus_omitted_correct_count"]
+            if scored else None)
+        if scored:
+            pair_deltas.append(delta)
         for dimension, stratum in (("slope_sign", row["slope_sign_stratum"]),
                 ("offset", row["offset_stratum"])):
             bucket = strata.setdefault(dimension + ":" + stratum, {
                 "pair_count": 0, "pair_deltas": [],
-                "by_arm": {arm: Counter() for arm in ARMS}})
+                "scored_pair_count": 0, "unscorable_pair_count": 0,
+                "by_arm": {arm: Counter() for arm in ARMS},
+                "answered_count_by_arm": Counter(),
+                "response_contract_failures": Counter()})
             bucket["pair_count"] += 1
-            bucket["pair_deltas"].append(delta)
+            if scored:
+                bucket["scored_pair_count"] += 1
+                bucket["pair_deltas"].append(delta)
+                for arm in ARMS:
+                    bucket["by_arm"][arm].update(
+                        report["by_arm"][arm]["outcome_counts"])
+                    bucket["answered_count_by_arm"][arm] += report[
+                        "by_arm"][arm]["answered_count"]
+            else:
+                bucket["unscorable_pair_count"] += 1
             for arm in ARMS:
-                bucket["by_arm"][arm].update(report["by_arm"][arm]["outcome_counts"])
-        for arm in ARMS:
-            totals[arm].update(report["by_arm"][arm]["outcome_counts"])
-        for before in OUTCOMES:
-            for after in OUTCOMES:
-                transitions_total[before, after] += report[
-                    "omitted_to_present_outcome_transitions"][before][after]
+                bucket["response_contract_failures"][arm] += report[
+                    "by_arm"][arm]["response_contract_failure_count"]
+        if scored:
+            for arm in ARMS:
+                totals[arm].update(report["by_arm"][arm]["outcome_counts"])
+            for before in OUTCOMES:
+                for after in OUTCOMES:
+                    transitions_total[before, after] += report[
+                        "omitted_to_present_outcome_transitions"][before][after]
         output_pairs.append({
             "pair_id": row["pair_id"],
             "task_generation_seed": row["task_generation_seed"],
             "task_digest": row["task_digest"],
+            "run_id": report["run_id"],
             "slope_sign_stratum": row["slope_sign_stratum"],
             "offset_stratum": row["offset_stratum"],
             "arm_order": row["application_arm_order"],
             "pair_score_digest": report["score_digest"],
+            "pair_status": report["pair_status"],
             "present_minus_omitted_correct_count": delta,
+            "answered_count_by_arm": ({arm: report["by_arm"][arm][
+                "answered_count"] for arm in ARMS} if scored else None),
+            "response_contract_failure_status_by_arm": report.get(
+                "response_contract_failure_status_by_arm"),
         })
     stratum_report = {}
     for name, bucket in sorted(strata.items()):
         deltas = bucket["pair_deltas"]
         stratum_report[name] = {
             "pair_count": bucket["pair_count"],
+            "scored_pair_count": bucket["scored_pair_count"],
+            "unscorable_pair_count": bucket["unscorable_pair_count"],
             "mean_correct_count_difference_numerator": sum(deltas),
             "mean_correct_count_difference_denominator": len(deltas),
             "positive_pair_delta_count": sum(value > 0 for value in deltas),
@@ -248,28 +306,41 @@ def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
             "negative_pair_delta_count": sum(value < 0 for value in deltas),
             "by_arm": {arm: {outcome: bucket["by_arm"][arm][outcome]
                 for outcome in OUTCOMES} for arm in ARMS},
+            "answered_count_by_arm": {arm: bucket[
+                "answered_count_by_arm"][arm] for arm in ARMS},
+            "response_contract_failure_count_by_arm": dict(
+                sorted(bucket["response_contract_failures"].items())),
         }
+    scored_pair_count = len(pair_deltas)
+    unscorable_pair_count = PAIR_COUNT - scored_pair_count
     report = {
         "schema_version": "sentientos.variable_mapping_application_cohort_summary:v1",
         "cohort_plan_digest": cohort_digest,
         "pair_count": PAIR_COUNT,
         "probe_count_per_pair": PROBE_COUNT,
         "total_probe_slots_per_arm": PAIR_COUNT * PROBE_COUNT,
-        "cohort_complete": True,
+        "cohort_complete": unscorable_pair_count == 0,
+        "scored_pair_count": scored_pair_count,
+        "unscorable_pair_count": unscorable_pair_count,
+        "scored_probe_slots_per_arm": scored_pair_count * PROBE_COUNT,
         "model_invoked_during_summarization": False,
         "by_arm": {arm: {outcome: totals[arm][outcome] for outcome in OUTCOMES}
             for arm in ARMS},
+        "answered_count_by_arm": {arm: totals[arm]["correct"]
+            + totals[arm]["incorrect"] for arm in ARMS},
         "aggregate_correct_count_difference_present_minus_omitted": (
             totals["application_instruction_present"]["correct"]
-            - totals["application_instruction_omitted"]["correct"]),
+            - totals["application_instruction_omitted"]["correct"]
+            if scored_pair_count else None),
         "mean_pair_correct_count_difference_numerator": sum(pair_deltas),
-        "mean_pair_correct_count_difference_denominator": PAIR_COUNT,
+        "mean_pair_correct_count_difference_denominator": scored_pair_count,
         "positive_pair_delta_count": sum(value > 0 for value in pair_deltas),
         "zero_pair_delta_count": sum(value == 0 for value in pair_deltas),
         "negative_pair_delta_count": sum(value < 0 for value in pair_deltas),
         "omitted_to_present_outcome_transitions": {before: {
             after: transitions_total[before, after] for after in OUTCOMES}
             for before in OUTCOMES},
+        "transition_table_scored_pair_count": scored_pair_count,
         "stratum_summaries": stratum_report,
         "response_contract_failure_count_by_arm": {arm: sum(
             scores[row["pair_id"]]["by_arm"][arm][

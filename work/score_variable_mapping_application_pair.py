@@ -128,13 +128,27 @@ def score(*, cohort_plan_path: Path, pair_id: str, preview_path: Path,
             or task.public_descriptor().get("probe_inputs") != expected_probes):
         raise ValueError("variable_mapping_pair_task_oracle_binding_invalid")
 
-    base_score = score_run(prepared, run_root.resolve(strict=True))
+    base_score = score_run(prepared, run_root.resolve(strict=True),
+        allow_unscorable_response=True)
     report = {key: value for key, value in base_score.items()
         if key != "score_digest"}
-    for arm in report["by_arm"].values():
-        arm["response_contract_failure_count"] = 0
+    unscorable = base_score.get("schema_version") == (
+        "sentientos.correct_subset_application_pair_unscorable:v1")
+    if not unscorable:
+        for arm in report["by_arm"].values():
+            arm["response_contract_failure_count"] = 0
+    else:
+        report["by_arm"] = {arm: {
+            "receipt_digest": report["by_arm"][arm]["receipt_digest"],
+            "objective_score_digest": report["by_arm"][arm]["objective_score_digest"],
+            "response_contract_failure_count": report["by_arm"][arm][
+                "response_contract_failure_count"],
+        } for arm in ("application_instruction_omitted",
+            "application_instruction_present")}
     report.update({
         "schema_version": "sentientos.variable_mapping_application_pair_score:v1",
+        "pair_status": ("unscorable_response_contract_failure" if unscorable
+            else "scored"),
         "cohort_plan_digest": cohort_digest,
         "pair_analysis_plan_digest": expected_pair_plan[
             "pair_analysis_plan_digest"],
@@ -151,6 +165,9 @@ def score(*, cohort_plan_path: Path, pair_id: str, preview_path: Path,
         "learning_established": False,
         "authority": False,
     })
+    if unscorable:
+        report["response_contract_failure_status_by_arm"] = base_score[
+            "response_contract_failure_status_by_arm"]
     return {**report, "score_digest": digest(report)}
 
 
