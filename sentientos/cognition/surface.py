@@ -147,10 +147,10 @@ class CognitiveCache:
                 temporary_path.unlink(missing_ok=True)
 
     def load_preferences(self) -> list[PreferenceInference]:
-        if not self._path.exists():
-            return []
         if self._path.is_symlink():
             raise CognitiveViolation("Preference cache custody or size is invalid")
+        if not self._path.exists():
+            return []
         try:
             with self._path.open("rb") as stream:
                 encoded = stream.read(MAX_COGNITIVE_CACHE_BYTES + 1)
@@ -183,7 +183,7 @@ class CognitiveCache:
         return preferences
 
     def purge(self) -> None:
-        if self._path.exists():
+        if self._path.exists() or self._path.is_symlink():
             self._path.unlink()
 
 
@@ -264,9 +264,22 @@ class CognitiveSurface:
         self._preferences = list(loaded)
         return loaded
 
+    def _cached_preferences_for_purge(self) -> list[PreferenceInference]:
+        if self._cache is None:
+            return []
+        try:
+            return self._cache.load_preferences()
+        except CognitiveViolation:
+            # A full purge must still work when corrupt cache content cannot be
+            # parsed well enough to recover its identifiers.
+            return []
+
     def revoke_preferences(self) -> None:
+        keys = {pref.key for pref in self._preferences}
+        keys.update(pref.key for pref in self._cached_preferences_for_purge())
         if self._cache is not None:
             self._cache.purge()
+        self._forgotten_preferences.update(keys)
         self._preferences = []
         self._preference_usage = []
 
@@ -291,7 +304,9 @@ class CognitiveSurface:
         return removed
 
     def forget_all_preferences(self, *, forgotten_by: str, reason: str) -> list[str]:
-        keys = [pref.key for pref in self._preferences]
+        keys = list(dict.fromkeys(
+            [pref.key for pref in self._preferences]
+            + [pref.key for pref in self._cached_preferences_for_purge()]))
         if self._cache is not None:
             self._cache.purge()
         self._forgotten_preferences.update(keys)
