@@ -22,7 +22,7 @@ OUTCOMES = ("correct", "repeated_rejected_error", "other_error", "abstained")
 EXPECTED_SCHEMA = "sentientos.affine_vector_check_preflight_cohort:v2"
 EXPECTED_VARIANT = "positive_evidence_rederive_v1"
 EXPECTED_INTERVENTION = "remove_only_positive_evidence_rederivation_check"
-EXPECTED_SCORE_SCHEMA = "sentientos.affine_vector_check_pair_score:v2"
+EXPECTED_SCORE_SCHEMA = "sentientos.affine_vector_check_pair_score:v3"
 
 
 def read_json(path: Path) -> tuple[dict, str]:
@@ -62,23 +62,48 @@ def aggregate(cohort: dict, cohort_sha: str, score_sources: list[tuple[dict, str
             or cohort.get("instruction_variant") != EXPECTED_VARIANT
             or cohort.get("intervention") != EXPECTED_INTERVENTION
             or cohort.get("pair_count") != 6
+            or cohort.get("total_unique_probe_count") != 72
             or cohort.get("inference_performed") is not False
             or not isinstance(trials, list) or len(trials) != 6
-            or cohort.get("all_pairs_have_fresh_nonoverlapping_probes") is not True):
+            or cohort.get("all_pairs_have_fresh_nonoverlapping_probes") is not True
+            or cohort.get("exact_prompt_pair_reconstruction_performed") is not True
+            or cohort.get("model_output_dependent_selection") is not False
+            or cohort.get("authority") is not False
+            or cohort.get("learning_established") is not False):
         raise ValueError("positive-evidence preflight cohort is not the frozen six-pair cohort")
     cohort_semantic = {key: value for key, value in cohort.items() if key != "cohort_digest"}
     if cohort.get("cohort_digest") != digest(cohort_semantic):
         raise ValueError("positive-evidence preflight cohort digest is invalid")
     trial_by_plan = {}
+    trial_seeds = set()
+    trial_task_digests = set()
+    trial_preview_digests = set()
+    trial_probe_set_digests = set()
     for trial in trials:
         if (not isinstance(trial, dict)
                 or not isinstance(trial.get("analysis_plan_digest"), str)
                 or re.fullmatch(r"sha256:[0-9a-f]{64}", trial["analysis_plan_digest"]) is None
                 or trial["analysis_plan_digest"] in trial_by_plan
                 or type(trial.get("probe_count")) is not int
-                or trial["probe_count"] != 12):
+                or trial["probe_count"] != 12
+                or type(trial.get("task_generation_seed")) is not int
+                or trial["task_generation_seed"] in trial_seeds
+                or any(not isinstance(trial.get(key), str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}", trial[key]) is None
+                    for key in ("task_digest", "pair_preview_digest",
+                        "analysis_plan_digest", "probe_binding_set_digest"))
+                or any(not isinstance(trial.get(key), str)
+                    or re.fullmatch(r"[0-9a-f]{64}", trial[key]) is None
+                    for key in ("preview_file_sha256", "analysis_plan_file_sha256"))
+                or trial["task_digest"] in trial_task_digests
+                or trial["pair_preview_digest"] in trial_preview_digests
+                or trial["probe_binding_set_digest"] in trial_probe_set_digests):
             raise ValueError("positive-evidence cohort trial ledger is invalid")
         trial_by_plan[trial["analysis_plan_digest"]] = trial
+        trial_seeds.add(trial["task_generation_seed"])
+        trial_task_digests.add(trial["task_digest"])
+        trial_preview_digests.add(trial["pair_preview_digest"])
+        trial_probe_set_digests.add(trial["probe_binding_set_digest"])
 
     if len(score_sources) != 6:
         raise ValueError("exactly six private pair scores are required")
@@ -94,19 +119,31 @@ def aggregate(cohort: dict, cohort_sha: str, score_sources: list[tuple[dict, str
                 or not isinstance(claimed_digest, str)
                 or claimed_digest != digest(semantic)
                 or not isinstance(score.get("analysis_plan_digest"), str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                    score["analysis_plan_digest"]) is None
                 or score["analysis_plan_digest"] not in trial_by_plan
                 or score["analysis_plan_digest"] in scores_by_plan
-                or score.get("probe_count") != 12
+                or type(score.get("probe_count")) is not int
                 or not isinstance(score.get("run_id"), str)
-                or not re.fullmatch(r"rootless-cognition-cycle-[0-9a-f]{20}", score["run_id"])
+                or score["run_id"] != "rootless-cognition-cycle-" +
+                    score["analysis_plan_digest"][7:27]
+                or type(score.get("task_generation_seed")) is not int
+                or not isinstance(score.get("preregistration_digest"), str)
+                or re.fullmatch(r"[0-9a-f]{64}",
+                    score["preregistration_digest"]) is None
                 or not isinstance(score.get("by_arm"), dict)
                 or set(score["by_arm"]) != {"vector_check_omitted", "vector_check_present"}):
             raise ValueError("pair score does not bind one valid frozen cohort trial")
         trial = trial_by_plan[score["analysis_plan_digest"]]
-        if (trial.get("task_digest") is None
-                or not isinstance(trial.get("pair_preview_digest"), str)
-                or score.get("preregistration_digest") is None):
-            raise ValueError("frozen cohort trial provenance is incomplete")
+        if (score.get("task_digest") != trial["task_digest"]
+                or score.get("task_generation_seed") !=
+                    trial["task_generation_seed"]
+                or score.get("pair_preview_digest") !=
+                    trial["pair_preview_digest"]
+                or score.get("probe_binding_set_digest") !=
+                    trial["probe_binding_set_digest"]
+                or score["probe_count"] != trial["probe_count"]):
+            raise ValueError("pair score does not match its frozen trial bindings")
         arms = {
             "vector_check_omitted": _counts(score["by_arm"]["vector_check_omitted"], 12),
             "vector_check_present": _counts(score["by_arm"]["vector_check_present"], 12),

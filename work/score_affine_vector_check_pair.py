@@ -243,7 +243,15 @@ def score_run(prepared, run: Path, *, simulation: bool = False) -> dict:
             or times[plan["arm_order"][0]] >= times[plan["arm_order"][1]]):
         raise ValueError("receipt pair incomplete or outside frozen order")
     score_plan_v2 = plan.get("schema_version") == "sentientos.affine_vector_check_analysis_plan:v2"
+    positive_evidence_score = (
+        plan.get("check_instruction_variant") == "positive_evidence_rederive_v1")
+    if positive_evidence_score and not score_plan_v2:
+        raise ValueError("positive_evidence_pair_score_requires_plan_v2")
     report = {"schema_version": (
+        "sentientos.affine_vector_check_simulation_score:v3"
+            if simulation and positive_evidence_score else
+        "sentientos.affine_vector_check_pair_score:v3"
+            if positive_evidence_score else
         "sentientos.affine_vector_check_simulation_score:v2" if simulation and score_plan_v2 else
         "sentientos.affine_vector_check_pair_score:v2" if score_plan_v2 else
         "sentientos.affine_vector_check_simulation_score:v1" if simulation else
@@ -254,6 +262,14 @@ def score_run(prepared, run: Path, *, simulation: bool = False) -> dict:
         "treatment_minus_control_correct_count": arm_labels[TREATMENT].count("correct") - arm_labels[CONTROL].count("correct"),
         "control_to_treatment_outcome_counts": paired_outcomes(arm_labels[CONTROL], arm_labels[TREATMENT]),
         "learning_established": False}
+    if positive_evidence_score:
+        report.update({
+            "task_digest": preview["task_digest"],
+            "task_generation_seed": preview["task_generation_seed"],
+            "pair_preview_digest": preview["pair_preview_digest"],
+            "probe_binding_set_digest": digest(sorted(
+                preview["probe_binding_digests"])),
+        })
     if "check_instruction_variant" in plan:
         report["check_instruction_variant"] = plan["check_instruction_variant"]
     if plan.get("schema_version") == "sentientos.affine_vector_check_analysis_plan:v2":

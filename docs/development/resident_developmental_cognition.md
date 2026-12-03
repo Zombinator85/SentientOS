@@ -9189,7 +9189,7 @@ read-only replay passes this parity check; no new inference was performed.
 The six-pair `positive_evidence_rederive_v1` cohort now has a reusable
 answer-free reducer at
 [`publish_affine_vector_check_positive_evidence_cohort.py`](../../work/publish_affine_vector_check_positive_evidence_cohort.py).
-After each frozen pair has a receipt-bound v2 score, the reducer requires all
+After each frozen pair has a receipt-bound v3 score, the reducer requires all
 six preflighted analysis-plan digests exactly once, validates each score
 digest, outcome vector, and paired transition table, then emits cohort totals
 and per-pair answerability/rejected-rule opportunity gates. It recomputes those
@@ -9200,3 +9200,8 @@ inference; it prepares the scoring/reporting path without creating score data
 or changing the live prompt.
 The aggregate opportunity count is computed from those validated pair-level
 flags, keeping it aligned with the reported per-pair rows.
+The positive-evidence score schema v3 now carries its task digest, task seed,
+pair-preview digest, and probe-binding-set digest. The reducer cross-checks
+those against the preflight trial and requires the run ID to derive from that
+trial's frozen analysis-plan digest, preventing a score from being reassigned
+to another pair in the cohort.
