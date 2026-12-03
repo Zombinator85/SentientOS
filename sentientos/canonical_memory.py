@@ -7,7 +7,8 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, Callable, Mapping, Sequence
 from .cognition_retrieval import COGNITION_SHORT_ANCHORS, cognition_tokens
-from .temporal_query_cues import HISTORICAL_TIME_CUE_SOURCE
+from .temporal_query_cues import (HISTORICAL_TIME_CUE_SOURCE,
+    has_comparison_intent)
 from .windows_handle_custody import (
     WindowsHandleCustodyError, read_explicit_file, read_regular_files,
 )
@@ -29,7 +30,7 @@ MAX_SEMANTIC_MEMORY_CANDIDATES = (MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES
 MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS = 1000
 CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent:v15")
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent:v16")
 SEMANTIC_MEMORY_MIN_COSINE_SIMILARITY = 0.25
 SEMANTIC_MEMORY_MIN_LEXICAL_COVERAGE = 0.5
 _MEMORY_ID_PATTERN = re.compile(r"^memory-[0-9a-f]{24}$")
@@ -460,13 +461,7 @@ def _is_historical_memory_recall_query(text: str) -> bool:
     """Keep explicitly corrected statements available for questions about the past."""
     normalized = " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
     past_context = HISTORICAL_TIME_CUE_SOURCE
-    explicit_comparison = re.search(
-        r"\b(?:compare|compared|comparison|difference|differences|differ|"
-        r"differs|different|differently|changed|change|evolved|evolution|"
-        r"transition|shifted|shift|vs|versus)\b|"
-        r"\bbefore\b[\s\S]{0,80}\bafter\b|"
-        r"\bafter\b[\s\S]{0,80}\bbefore\b", normalized) is not None
-    return explicit_comparison or any(
+    return has_comparison_intent(normalized) or any(
         re.search(pattern, normalized) is not None for pattern in (
         r"\bwhat (?:did|do) i (?:previously|used to|earlier|before)\b",
         r"\bwhat did i use to\b",

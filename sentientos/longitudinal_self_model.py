@@ -15,7 +15,8 @@ from typing import Any, Iterator, Mapping, Sequence
 from .local_model_authority import digest_payload
 from .canonical_memory import sentientos_memory_dir
 from .cognition_retrieval import cognition_query_terms
-from .temporal_query_cues import has_current_time_cue, has_historical_time_cue
+from .temporal_query_cues import (has_comparison_intent, has_current_time_cue,
+    has_historical_time_cue)
 from .private_file_custody import (
     PrivateFileCustodyError, open_private_directory, read_private_file_at, publish_immutable_bytes,
 )
@@ -43,17 +44,20 @@ LEGACY_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
 QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
-    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues:v13")
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_comparison_cue:v14")
 PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
-    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues:v12")
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues:v13")
 OLDER_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
-    "then_claim_id_invariant_s_and_is_nouns:v11")
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues:v12")
 OLDEST_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
-    "then_claim_id_invariant_s_and_is_nouns:v10")
+    "then_claim_id_invariant_s_and_is_nouns:v11")
 OLDESTEST_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns:v10")
+OLDESTESTEST_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
     "then_claim_id_invariant_s_and_is_nouns:v9")
 MAX_PROJECTION_CLAIMS = 32
@@ -342,12 +346,7 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
     query_text = relevance_query.casefold() if isinstance(relevance_query, str) else ""
     current_intent = has_current_time_cue(query_text)
     historical_intent = has_historical_time_cue(query_text)
-    comparison_intent = re.search(
-        r"\b(?:compare|compared|comparison|difference|differences|differ|"
-        r"differs|different|differently|changed|change|evolved|evolution|"
-        r"transition|shifted|shift|vs|versus)\b|"
-        r"\bbefore\b[\s\S]{0,80}\bafter\b|"
-        r"\bafter\b[\s\S]{0,80}\bbefore\b", query_text) is not None
+    comparison_intent = has_comparison_intent(query_text)
     temporal_intent = ("comparison" if comparison_intent
             or current_intent and historical_intent else
         "current" if current_intent else
@@ -1747,5 +1746,6 @@ __all__ = ["CONFIG_SCHEMA", "FALSE_AUTHORITY", "CognitiveSelfModelProjection",
            "PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY",
            "OLDER_QUESTION_RELEVANT_PROJECTION_POLICY",
            "OLDEST_QUESTION_RELEVANT_PROJECTION_POLICY",
-           "OLDESTEST_QUESTION_RELEVANT_PROJECTION_POLICY", "SelfModelClaim",
+           "OLDESTEST_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "OLDESTESTEST_QUESTION_RELEVANT_PROJECTION_POLICY", "SelfModelClaim",
            "SelfModelReconciliation", "load_runtime_config"]

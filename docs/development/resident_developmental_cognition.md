@@ -9432,6 +9432,14 @@ report canonical-memory policy v15; recorded v14 selections remain accepted.
 This changes deterministic retrieval eligibility only. No model or GPU work was
 run.
 
+Comparison-intent wording now comes from one shared cue for canonical-memory
+and longitudinal self-model retrieval. The cue also recognizes “contrast,”
+“contrasting,” and related forms, so those queries can surface linked historical
+claims in both paths. The canonical-memory policy advances to v16 and retains
+v14-v15 receipt compatibility; the self-model projection advances to v14 and
+retains its v9-v13 readers. This changes retrieval intent only; it does not
+establish that a revision is true or authoritative.
+
 ### Keep rejected-relation reminder experiment-only (2026-12-03)
 
 The regular task-family prompt still includes score-bound incorrect examples

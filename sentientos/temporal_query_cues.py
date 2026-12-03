@@ -27,6 +27,14 @@ CURRENT_TIME_CUE_SOURCE = (
     rf"(?:{_PRESENT_CONDITION_CUE_ALTERNATIVES}|latest)")
 CURRENT_TIME_CUE = re.compile(rf"\b{CURRENT_TIME_CUE_SOURCE}\b", re.IGNORECASE)
 
+COMPARISON_INTENT = re.compile(
+    r"\b(?:compare|compared|comparison|comparisons|contrast|contrasted|"
+    r"contrasting|contrasts|difference|differences|differ|differs|different|"
+    r"differently|changed|change|evolved|evolution|transition|shifted|shift|"
+    r"vs|versus)\b|"
+    r"\bbefore\b[\s\S]{0,80}\bafter\b|"
+    r"\bafter\b[\s\S]{0,80}\bbefore\b", re.IGNORECASE)
+
 
 def has_historical_time_cue(text: str) -> bool:
     return HISTORICAL_TIME_CUE.search(text) is not None
@@ -34,3 +42,8 @@ def has_historical_time_cue(text: str) -> bool:
 
 def has_current_time_cue(text: str) -> bool:
     return CURRENT_TIME_CUE.search(text) is not None
+
+
+def has_comparison_intent(text: str) -> bool:
+    """Recognize explicit comparison wording shared by memory retrieval paths."""
+    return COMPARISON_INTENT.search(text) is not None
