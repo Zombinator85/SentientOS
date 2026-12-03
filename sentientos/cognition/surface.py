@@ -5,12 +5,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import json
+import math
 from pathlib import Path
 from typing import Any, Iterable, Literal, Mapping, Sequence
 import uuid
 
 
 PreferenceScope = Literal["session", "install", "revoked-on-restart"]
+MAX_COGNITIVE_REQUESTS_PER_CYCLE = 16
+MAX_PROPOSAL_TEXT_CHARS = 2000
+MAX_PROPOSAL_OBSERVATIONS = 32
+MAX_PROPOSAL_OBSERVATION_CHARS = 500
 
 
 @dataclass(frozen=True)
@@ -205,12 +210,14 @@ class CognitiveSurface:
     ) -> CognitiveProposal:
         if not self.enabled:
             raise CognitiveViolation("Cognition is disabled")
+        if isinstance(observations, str) or not isinstance(observations, Sequence):
+            raise CognitiveViolation("Proposal observations are invalid")
         proposal = CognitiveProposal(
             proposal_id=str(uuid.uuid4()),
             proposed_action=proposed_action,
             confidence=confidence,
             rationale=rationale,
-            observations=observations,
+            observations=tuple(observations),
             authority_impact=authority_impact,
             expires_at=expires_at or self._default_expiration_at(),
         )
@@ -221,18 +228,30 @@ class CognitiveSurface:
         if not self.enabled:
             return []
         requests = state.get("cognitive_requests", [])
+        if not isinstance(requests, (list, tuple)):
+            return []
         proposals: list[CognitiveProposal] = []
-        for req in requests:
+        for req in requests[:MAX_COGNITIVE_REQUESTS_PER_CYCLE]:
             if not isinstance(req, Mapping):
                 continue
-            proposal = self.build_proposal(
-                proposed_action=str(req.get("proposed_action", "")),
-                confidence=float(req.get("confidence", 0.5)),
-                rationale=str(req.get("rationale", "")),
-                observations=[str(item) for item in req.get("observations", [])],
-                authority_impact=str(req.get("authority_impact", "none")),
-                expires_at=req.get("expires_at"),
-            )
+            observations = req.get("observations", [])
+            if (not isinstance(observations, (list, tuple))
+                    or any(not isinstance(item, str) for item in observations)):
+                continue
+            confidence = req.get("confidence", 0.5)
+            if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+                continue
+            try:
+                proposal = self.build_proposal(
+                    proposed_action=req.get("proposed_action", ""),
+                    confidence=confidence,
+                    rationale=req.get("rationale", ""),
+                    observations=observations,
+                    authority_impact=req.get("authority_impact", "none"),
+                    expires_at=req.get("expires_at"),
+                )
+            except CognitiveViolation:
+                continue
             proposals.append(proposal)
         return proposals
 
@@ -245,6 +264,39 @@ class CognitiveSurface:
         return expires.isoformat()
 
     def _ensure_proposal_safe(self, proposal: CognitiveProposal) -> None:
+        if (not isinstance(proposal.proposed_action, str)
+                or not proposal.proposed_action.strip()
+                or not isinstance(proposal.rationale, str)
+                or not proposal.rationale.strip()
+                or not isinstance(proposal.observations, (list, tuple))
+                or any(not isinstance(item, str) or not item.strip()
+                    for item in proposal.observations)
+                or not isinstance(proposal.authority_impact, str)
+                or not proposal.authority_impact.strip()
+                or len(proposal.proposed_action) > MAX_PROPOSAL_TEXT_CHARS
+                or len(proposal.rationale) > MAX_PROPOSAL_TEXT_CHARS
+                or len(proposal.observations) > MAX_PROPOSAL_OBSERVATIONS
+                or any(len(item) > MAX_PROPOSAL_OBSERVATION_CHARS
+                    for item in proposal.observations)):
+            raise CognitiveViolation("Proposal fields are invalid")
+        try:
+            confidence = float(proposal.confidence)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise CognitiveViolation("Proposal confidence is invalid") from exc
+        if (isinstance(proposal.confidence, bool)
+                or not isinstance(proposal.confidence, (int, float))
+                or not math.isfinite(confidence)
+                or not 0.0 <= confidence <= 1.0):
+            raise CognitiveViolation("Proposal confidence is invalid")
+        try:
+            created_at = datetime.fromisoformat(proposal.created_at.replace("Z", "+00:00"))
+            expires_at = datetime.fromisoformat(proposal.expires_at.replace("Z", "+00:00"))
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise CognitiveViolation("Proposal expiration is invalid") from exc
+        if (created_at.tzinfo is None or expires_at.tzinfo is None
+                or expires_at <= created_at):
+            raise CognitiveViolation("Proposal expiration is invalid")
+
         lowered = proposal.proposed_action.lower()
         forbidden_tokens = (
             "execute_task",
