@@ -256,6 +256,7 @@ class CognitiveSurface:
         return proposals
 
     def handoff_to_operator(self, proposal: CognitiveProposal, *, notes: str = "") -> IntentBundleDraft:
+        self._ensure_proposal_safe(proposal)
         summary = f"Proposal {proposal.proposal_id}: {proposal.proposed_action}"
         return IntentBundleDraft(proposal_id=proposal.proposal_id, summary=summary, notes=notes)
 
@@ -294,7 +295,8 @@ class CognitiveSurface:
         except (AttributeError, TypeError, ValueError) as exc:
             raise CognitiveViolation("Proposal expiration is invalid") from exc
         if (created_at.tzinfo is None or expires_at.tzinfo is None
-                or expires_at <= created_at):
+                or expires_at <= created_at
+                or expires_at <= datetime.now(timezone.utc)):
             raise CognitiveViolation("Proposal expiration is invalid")
 
         lowered = proposal.proposed_action.lower()
