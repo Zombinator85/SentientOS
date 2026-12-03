@@ -99,8 +99,15 @@ includes them in the private roster digest. The task constructor validates the
 coefficient frame, four distinct positive support inputs split across the two
 source tasks, twelve held-out inputs above the support range, disjointness,
 output bounds, and distinct task nonces. These utilities do not create score
-receipts or enforce pair-local history isolation. Those remain preflight and
-runner prerequisites.
+receipts. The CPU pair-preflight API now consumes one private roster row and
+the two-record allowlist, reconstructs the two expected source-task digests,
+checks all four receipt-scored support pairs and their distinct run bindings,
+requires both source runs and the target to share the bound model identity,
+requires the resident candidate relation to match the held-out task, and
+reconstructs the matched instruction pair. It emits only digests and
+answer-free gate results. Source-receipt creation and a roster-wide cohort
+preflight/runner remain prerequisites; no model inference has been performed
+for this design.
 
 ## Admission and analysis
 
@@ -142,9 +149,10 @@ retain every valid pair in the summary rather than filtering on its outcomes.
 Even a consistently positive result would support application across the
 sampled variable-coefficient affine tasks only. It would not establish
 arbitrary rule induction, durable learning, broad transfer, or improvement.
-Before freezing, implement and reconstruct the pair-local variable-mapping
-contract on CPU. Verify the complete mapping roster, per-pair support record,
-three-or-more distinct positive inputs, support/probe separation, prompt
-contrast, model configuration, and output bindings. Then preregister the
-cohort and keep it separate from both fixed-mapping cohorts. Until those gates
-pass and a new plan is frozen, no pair from this draft should be run.
+Before freezing, use the CPU roster verifier and pair preflight across the
+complete cohort. Source-run receipts must first exist for every pair; the
+roster-wide preflight must then establish all 18 distinct mappings, pair-local
+support and task bindings, unique probes, prompt contrast, model configuration,
+and output bindings. Then preregister the cohort and keep it separate from both
+fixed-mapping cohorts. Until those gates pass and a new plan is frozen, no pair
+from this draft should be run.

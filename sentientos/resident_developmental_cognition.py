@@ -22645,7 +22645,13 @@ class ResidentDevelopmentalCognitionOwner:
             snapshot: WorldStateSnapshot, tick_id: str,
             objective_task: Any,
             ablation_target: str = "raw_examples",
-            history_record_allowlist: tuple[str, ...] | None = None
+            history_record_allowlist: tuple[str, ...] | None = None,
+            require_candidate_relation_matches_task: bool = False,
+            expected_correct_support_examples_by_run: tuple[
+                tuple[tuple[int, int], tuple[int, int]],
+                tuple[tuple[int, int], tuple[int, int]]
+            ] | None = None,
+            expected_support_source_task_digests: tuple[str, str] | None = None
             ) -> dict[str, Any]:
         """Build both owner requests and verify the selected history or instruction ablation."""
         if (not self.config.enabled or not self.config.comparison_enabled
@@ -22664,6 +22670,30 @@ class ResidentDevelopmentalCognitionOwner:
                 or specification.get("requires_task_family_history") is not True
                 or descriptor.get("task_family_id") != specification.get(
                     "task_family_id")
+                or type(require_candidate_relation_matches_task) is not bool
+                or (require_candidate_relation_matches_task and (
+                    ablation_target != "correct_subset_application_instruction"
+                    or specification.get("task_family_id") !=
+                        "integer_affine_prediction"))
+                or (expected_correct_support_examples_by_run is not None and (
+                    type(expected_correct_support_examples_by_run) is not tuple
+                    or len(expected_correct_support_examples_by_run) != 2
+                    or any(type(run_examples) is not tuple
+                        or len(run_examples) != 2
+                        or any(type(pair) is not tuple or len(pair) != 2
+                            or any(type(value) is not int for value in pair)
+                            for pair in run_examples)
+                        for run_examples in
+                            expected_correct_support_examples_by_run)
+                    or (not require_candidate_relation_matches_task)))
+                or (expected_support_source_task_digests is not None and (
+                    type(expected_support_source_task_digests) is not tuple
+                    or len(expected_support_source_task_digests) != 2
+                    or any(not isinstance(value, str)
+                        or re.fullmatch(r"sha256:[0-9a-f]{64}", value) is None
+                        for value in expected_support_source_task_digests)
+                    or len(set(expected_support_source_task_digests)) != 2
+                    or expected_correct_support_examples_by_run is None))
                 or not isinstance(descriptor.get("probe_inputs"), (list, tuple))
                 or not descriptor["probe_inputs"]
                 or any(type(value) is not int for value in descriptor["probe_inputs"])
@@ -22749,6 +22779,102 @@ class ResidentDevelopmentalCognitionOwner:
                     != omitted_context.get("task_family_accumulated_candidate_strategy")):
             raise ResidentDevelopmentalCognitionError(
                 "objective_historical_examples_prompt_preview_not_minimal")
+        if require_candidate_relation_matches_task:
+            multiplier = getattr(objective_task, "multiplier", None)
+            offset = getattr(objective_task, "offset", None)
+            relation_offset = (f"+ {offset}" if type(offset) is int and offset >= 0
+                else f"- {abs(offset)}" if type(offset) is int else None)
+            expected_relation = (f"output = {multiplier} * input {relation_offset}"
+                if type(multiplier) is int and relation_offset is not None else None)
+            candidate = included_context.get(
+                "task_family_accumulated_candidate_strategy")
+            if (not isinstance(candidate, Mapping)
+                    or candidate.get("relation") != expected_relation):
+                raise ResidentDevelopmentalCognitionError(
+                    "objective_historical_examples_candidate_relation_mismatch")
+        if expected_correct_support_examples_by_run is not None:
+            multiplier = getattr(objective_task, "multiplier", None)
+            offset = getattr(objective_task, "offset", None)
+            included_protocol = included.get("protocol")
+            current_model_digest = (included_protocol.get(
+                "active_model_identity_digest")
+                if isinstance(included_protocol, Mapping) else None)
+            if (type(multiplier) is not int or type(offset) is not int
+                    or not isinstance(current_model_digest, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                        current_model_digest) is None
+                    or any(not 1 <= probe_input <= 20
+                        or answer != multiplier * probe_input + offset
+                        for run_examples in
+                            expected_correct_support_examples_by_run
+                        for probe_input, answer in run_examples)
+                    or expected_support_source_task_digests is None):
+                raise ResidentDevelopmentalCognitionError(
+                    "objective_historical_examples_support_roster_invalid")
+            history_packets = included_context.get("developmental_history")
+            actual_by_run: dict[str, set[tuple[int, int]]] = {}
+            run_bindings: dict[str, tuple[str, str, str]] = {}
+            if not isinstance(history_packets, list) or len(history_packets) != 2:
+                raise ResidentDevelopmentalCognitionError(
+                    "objective_historical_examples_support_packet_count_invalid")
+            for packet in history_packets:
+                experiences = (packet.get("task_relevant_experience")
+                    if isinstance(packet, Mapping) else None)
+                if not isinstance(experiences, list) or len(experiences) != 1:
+                    raise ResidentDevelopmentalCognitionError(
+                        "objective_historical_examples_support_experience_count_invalid")
+                experience = experiences[0]
+                examples = (experience.get("examples")
+                    if isinstance(experience, Mapping) else None)
+                run_digest = (experience.get("source_run_digest")
+                    if isinstance(experience, Mapping) else None)
+                binding = (tuple(experience.get(field) for field in (
+                    "source_run_id", "source_task_digest", "source_score_digest"))
+                    if isinstance(experience, Mapping) else ())
+                if (not isinstance(experience, Mapping)
+                        or experience.get("task_family_id") !=
+                            "integer_affine_prediction"
+                        or experience.get(
+                            "target_active_model_identity_digest")
+                            != current_model_digest
+                        or experience.get(
+                            "source_active_model_identity_digest")
+                            != current_model_digest
+                        or experience.get("model_identity_relation") !=
+                            "same_active_model_identity"
+                        or not isinstance(run_digest, str)
+                        or not isinstance(examples, list) or len(examples) != 2
+                        or len(binding) != 3
+                        or any(not isinstance(value, str) or not value
+                            for value in binding)):
+                    raise ResidentDevelopmentalCognitionError(
+                        "objective_historical_examples_support_provenance_invalid")
+                if (run_digest in run_bindings
+                        and run_bindings[run_digest] != binding):
+                    raise ResidentDevelopmentalCognitionError(
+                        "objective_historical_examples_support_run_binding_conflict")
+                run_bindings[run_digest] = binding
+                observed_pairs: set[tuple[int, int]] = set()
+                for example in examples:
+                    if (not isinstance(example, Mapping)
+                            or example.get("evaluator_correct") is not True
+                            or example.get("abstained") not in (None, False)
+                            or type(example.get("probe_input")) is not int
+                            or type(example.get("observed_answer")) is not int):
+                        raise ResidentDevelopmentalCognitionError(
+                            "objective_historical_examples_support_example_invalid")
+                    observed_pairs.add((example["probe_input"],
+                        example["observed_answer"]))
+                actual_by_run[run_digest] = observed_pairs
+            expected_runs = {frozenset(run_examples)
+                for run_examples in expected_correct_support_examples_by_run}
+            if (len(actual_by_run) != 2 or len(set(run_bindings.values())) != 2
+                    or set(frozenset(pairs)
+                        for pairs in actual_by_run.values()) != expected_runs
+                    or {binding[1] for binding in run_bindings.values()}
+                        != set(expected_support_source_task_digests)):
+                raise ResidentDevelopmentalCognitionError(
+                    "objective_historical_examples_support_pairs_mismatch")
         omitted_request = omitted.get("request")
         omitted_upstream = (omitted_request.get("upstream_evidence")
             if isinstance(omitted_request, Mapping) else None)
@@ -22909,6 +23035,10 @@ class ResidentDevelopmentalCognitionOwner:
                 if identity_bindings_by_arm is not None else {}),
             "exact_owner_prompts_reconstructed": True,
             "prompt_pair_owner_composition_verified": True,
+            **({"candidate_relation_matches_task": True}
+                if require_candidate_relation_matches_task else {}),
+            **({"score_bound_support_examples_match_roster": True}
+                if expected_correct_support_examples_by_run is not None else {}),
             "runtime_condition_created": False,
             "inference_performed": False,
             "learning_established": False,
