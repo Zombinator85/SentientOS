@@ -242,6 +242,8 @@ class CognitiveSurface:
                     or len(obs) > MAX_PROPOSAL_OBSERVATION_CHARS
                     for obs in observations)):
             raise CognitiveViolation("Preference observations are invalid")
+        if len(self._preferences) + len(observations) > MAX_CACHED_PREFERENCES:
+            raise CognitiveViolation("Cognitive preference capacity exceeded")
         if (not isinstance(scope, str)
                 or scope not in {"session", "install", "revoked-on-restart"}):
             raise CognitiveViolation("Preference scope is invalid")
@@ -292,6 +294,8 @@ class CognitiveSurface:
         by_key = {preference.key: preference for preference in self._preferences
             if preference.key not in self._forgotten_preferences}
         by_key.update({preference.key: preference for preference in active_loaded})
+        if len(by_key) > MAX_CACHED_PREFERENCES:
+            raise CognitiveViolation("Cognitive preference capacity exceeded")
         self._preferences = list(by_key.values())
         return active_loaded
 
@@ -316,6 +320,7 @@ class CognitiveSurface:
 
     def forget_preferences(self, keys: Sequence[str], *, forgotten_by: str, reason: str) -> list[str]:
         if (isinstance(keys, str) or not isinstance(keys, Sequence)
+                or len(keys) > MAX_CACHED_PREFERENCES
                 or any(not isinstance(key, str) or not key for key in keys)):
             raise CognitiveViolation("Preference forget keys are invalid")
         requested = list(dict.fromkeys(keys))
@@ -364,7 +369,12 @@ class CognitiveSurface:
     ) -> CognitiveProposal:
         if not self.enabled:
             raise CognitiveViolation("Cognition is disabled")
-        if isinstance(observations, str) or not isinstance(observations, Sequence):
+        if (isinstance(observations, str)
+                or not isinstance(observations, Sequence)
+                or len(observations) > MAX_PROPOSAL_OBSERVATIONS
+                or any(not isinstance(item, str) or not item.strip()
+                    or len(item) > MAX_PROPOSAL_OBSERVATION_CHARS
+                    for item in observations)):
             raise CognitiveViolation("Proposal observations are invalid")
         proposal = CognitiveProposal(
             proposal_id=str(uuid.uuid4()),
@@ -390,6 +400,7 @@ class CognitiveSurface:
                 continue
             observations = req.get("observations", [])
             if (not isinstance(observations, (list, tuple))
+                    or len(observations) > MAX_PROPOSAL_OBSERVATIONS
                     or any(not isinstance(item, str) for item in observations)):
                 continue
             confidence = req.get("confidence", 0.5)
