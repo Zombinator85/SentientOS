@@ -3694,7 +3694,9 @@ def summarize_objective_cohort(store: DevelopmentalExperimentStore,
         for probe_index, (probe_input, outcome) in enumerate(zip(
                 probe_inputs, probe_outcomes["probe_outcomes"])):
             if (not isinstance(outcome, Mapping)
+                    or type(outcome.get("probe_index")) is not int
                     or outcome.get("probe_index") != probe_index
+                    or type(outcome.get("probe_input")) is not int
                     or outcome.get("probe_input") != probe_input
                     or not isinstance(outcome.get("correctness_by_condition"), Mapping)
                     or not isinstance(outcome.get("abstention_by_condition"), Mapping)):
