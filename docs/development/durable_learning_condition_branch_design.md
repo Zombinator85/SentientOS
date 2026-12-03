@@ -84,32 +84,31 @@ and preregistered answers. A blinded answer-exclusion audit gates its use in the
 strategy probe. This path is experimental evidence only; its projection
 verifier reports `probe_use_eligible=false` and grants no production use.
 
-V14 should extend that existing strategy-projection path rather than create a
-parallel store. Before cross-mechanism use, the projection must bind the exact
-source acquisition task digests and scoring-mechanism IDs, and verification
-must independently rederive those bindings from the protocol and selected
-evidence. The modular target must select the projection through the existing
-condition-specific prompt and exclusion gate while omitting affine answer
-examples and oracle parameters. If the method is model-reported, custody proves
-only what the model reported, not its internal reasoning. The independent
-delayed-task score measures whether the projected method predicts performance;
-it does not prove the model used it. The affine formula candidate path remains
-ineligible for this contrast.
+V14 extends that existing strategy-projection path rather than creating a
+parallel store. The projection now binds the exact source acquisition task
+digests and scoring-mechanism IDs, and verification rederives those bindings
+from the protocol. V14 fact-to-task attribution is described below. The
+remaining experiment gate is to instantiate and verify the complete artifact
+set, including condition-specific strategy delivery and answer exclusion for
+the modular target, while omitting affine answer examples and oracle
+parameters. If the method is model-reported, custody proves only what the model
+reported, not its internal reasoning. The independent delayed-task score
+measures whether the projected method predicts performance; it does not prove
+the model used it. The affine formula candidate path remains ineligible for
+this contrast.
 
 Strategy-projection schema v2 records the protocol's acquisition task
-digests and mechanism identities, recomputed from registered task schemas. Its
-verifier checks these fields against the protocol, and the consolidation
-receipt verifier accepts both v1 and v2 projections. This binds the source
-protocol roster but does not identify which individual task caused a lesson or
-establish mechanism transfer. The current observation binds fact IDs to fact
-digests, while the strategy projection binds the whole acquisition task roster;
-neither binds an evidence dependency to the task that produced it. A future
-task-attribution schema therefore needs a verified link from each selected
-evidence dependency through its source record to the acquisition task digest.
-Until that link exists, the strategy can be described as protocol-roster-bound,
-not as learned from a particular task. The modular task and paired protocol are
-now implemented in code, but have not yet been instantiated and verified as a
-complete artifact set. The v14 cross-mechanism retention gate remains false.
+digests and mechanism identities, recomputed from registered task schemas.
+Schema v3 adds v14 fact-to-task attribution: every selected source fact is bound
+to an acquisition task digest and turn role, and each declared evidence
+dependency is checked against those bindings. Projection construction obtains
+the bindings from a receipt-checked consolidation snapshot; persisted-receipt
+verification rebuilds that snapshot and independently reconstructs the
+projection. This closes the task-attribution gap in the durable artifact
+chain, but does not show that a model used the lesson or establish
+cross-mechanism transfer. The modular task and paired protocol are implemented,
+but a complete v14 artifact set has not yet been instantiated and verified.
+The v14 cross-mechanism retention gate remains false.
 
 V14 construction and verification bind the new task schema, family IDs,
 descriptors, private task commitments, and mechanism IDs. The answer oracle is
@@ -122,11 +121,11 @@ derived only from the modular schema. Historical affine protocols and their
 digests remain unchanged. Static compilation has succeeded; a protocol
 instantiation, artifact round trip, and live-model comparison still need to be
 performed before making a transfer claim.
-The strategy projection's source-task/mechanism bindings and allowlisted
-selection must be immutable, reconstructable, condition-specific, and bound
-into the target prompt and invocation receipt; withheld conditions must prove
-that no strategy text or source examples entered the prompt. Without this
-lineage extension, the modular task schema alone is only a second evaluator
+The remaining v14 consumption audit must show that the verified projection
+selection is condition-specific, bound into the target prompt and invocation
+receipt, and absent from withheld-condition prompts; it must also confirm that
+affine source examples do not enter the modular prompt. Until this delivery
+lineage is verified, the modular task schema alone is only a second evaluator
 mechanism and does not implement cross-mechanism durable learning.
 
 The v14 result must remain descriptive. Different-mechanism task construction
