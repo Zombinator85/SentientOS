@@ -2768,6 +2768,9 @@ def _strategy_cognitive_context(value: Mapping[str, Any] | None, *,
         if self_model.schema == PROJECTION_SCHEMA:
             omitted_claims = self_model.omitted_claims
             if (not isinstance(omitted_claims, (list, tuple))
+                    or not isinstance(self_model.selected_claim_ids, (list, tuple))
+                    or any(not isinstance(item, str) or not item
+                        for item in self_model.selected_claim_ids)
                     or len(omitted_claims) > 256
                     or any(not valid_projection_claim_omission(item)
                         for item in omitted_claims)

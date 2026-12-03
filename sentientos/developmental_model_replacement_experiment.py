@@ -239,6 +239,8 @@ def _prior_cognition_bindings(payload: Mapping[str, Any]) -> dict[str, Any]:
                     or any(not valid_projection_claim_omission(item)
                         for item in omitted_claims)
                     or not isinstance(claim_ids, (list, tuple))
+                    or any(not isinstance(item, str) or not item
+                        for item in claim_ids)
                     or len({item["claim_id"] for item in omitted_claims})
                         != len(omitted_claims)
                     or {item["claim_id"] for item in omitted_claims}

@@ -9073,7 +9073,10 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                 or not isinstance(claim_digests, (list, tuple))
                 or len(claims) != len(claim_ids)
                 or len(claims) != len(claim_digests)
-                or any(not isinstance(claim, Mapping) for claim in claims)):
+                or any(not isinstance(claim, Mapping) for claim in claims)
+                or any(not isinstance(claim_id, str) or not claim_id
+                    or len(claim_id) > 256 for claim_id in claim_ids)
+                or len(set(claim_ids)) != len(claim_ids)):
             raise ResidentDevelopmentalCognitionError("invalid_self_model_projection")
         conflict_members_by_key: dict[str, list[Mapping[str, Any]]] = {}
         for claim in claims:
