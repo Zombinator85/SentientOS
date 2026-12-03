@@ -145,6 +145,13 @@ Runtime construction is inert unless `SENTIENTOS_EPISTEMIC_STATE_CONFIG` names a
 
 `legacy confidence heuristic != canonical epistemic update`.
 
+The embodied prediction adapter verifies the content identities and cross-links
+among the expectation, comparison, attribution, and independent observation
+before it can create a contextual evidence binding. The binding still records
+only the observation as its source and leaves its relation, currentness, and
+observer independence unresolved; a valid chain is provenance, not proof that
+the observation is true or caused by the predicted action.
+
 Evidence is not belief. Belief is not truth. Belief is not authority. Belief is not policy, goal, permission, effect admission, adoption, memory-retention authority, or World-State replacement. Model proposes; system records. Persistent epistemic state belongs to the longitudinal causal system, not the currently loaded cognitive worker.
 
 The strongest supported claim is structural and repository-bounded: persistent positions are model-independent, reconstructable, attributable, provenance-preserving, separately admitted for mutation, and explicitly composed into later cognition without authority. This does not establish objective truth, Bayesian optimality, beneficial learning, or real model-replacement performance. The next frontier is composed observation-adapter admission, governed candidate construction, runtime cadence, production ingestion, and repeated longitudinal measurement—not automatic writeback or additional confidence arithmetic.

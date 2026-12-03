@@ -3264,20 +3264,80 @@ class PersistentEpistemicStateOwner:
         return {"propositions":len(propositions),"bindings":len(bindings),"states":len(states),"updates":len(events),"calibrations":len(self._read("calibrations")),"incomplete_admission_bound_transactions":incomplete_admission_bound}
 
 
-def embodied_prediction_binding(*, proposition_id: str, expectation: Any, comparison: Any, attribution: Any, observation: Any) -> EvidenceBinding:
-    """Preserve an observation without treating its self-declared issuer as verified.
+def embodied_prediction_binding(*, proposition_id: str, expectation: Any,
+        comparison: Any, attribution: Any, observation: Any) -> EvidenceBinding:
+    """Bind an observation to its verified prediction lineage without promoting it.
 
-    The current observation contract binds content, but does not authenticate an
-    observer.  Keep the historical event time and exact content identity while
-    leaving currentness, independence, and consequence relation unresolved.
+    This adapter checks that the expectation, comparison, attribution, and
+    observation form one content-addressed chain. It still does not authenticate
+    a self-declared observer or resolve the observation's independence,
+    currentness, or consequence relation.
     """
     if observation is None:
         raise EpistemicStateError("independent_observation_required")
     try:
-        from .embodied_consequence import verify_independent_observation
-        verify_independent_observation(observation)
+        from .embodied_consequence import (COMPARISON_SCHEMA,
+            EmbodiedActionExpectation, IndependentConsequenceObservation,
+            verify_consequence_attribution, verify_expectation,
+            verify_independent_observation)
     except Exception as exc:
-        raise EpistemicStateError("embodied_observation_identity_unverified") from exc
+        raise EpistemicStateError(
+            "embodied_prediction_verifier_unavailable") from exc
+    if (not isinstance(expectation, EmbodiedActionExpectation)
+            or not isinstance(observation, IndependentConsequenceObservation)
+            or not isinstance(comparison, Mapping)
+            or not isinstance(attribution, Mapping)):
+        raise EpistemicStateError("embodied_prediction_lineage_shape_invalid")
+    for verifier, value, label in (
+            (verify_expectation, expectation, "expectation"),
+            (verify_independent_observation, observation, "observation"),
+            (verify_consequence_attribution, attribution, "attribution")):
+        try:
+            verifier(value)
+        except Exception as exc:
+            raise EpistemicStateError(
+                f"embodied_prediction_{label}_identity_unverified") from exc
+    comparison_fields = {
+        "schema_version", "comparison_id", "comparison_digest",
+        "expectation_id", "expectation_digest", "observation_id",
+        "observation_digest", "observable_results", "counts",
+        "universal_numeric_loss", "authority",
+    }
+    comparison_semantic = {key: value for key, value in comparison.items()
+        if key not in {"comparison_id", "comparison_digest"}}
+    comparison_digest = digest(comparison_semantic)
+    comparison_id = "prediction-comparison:" + comparison_digest[7:31]
+    if (set(comparison) != comparison_fields
+            or comparison.get("schema_version") != COMPARISON_SCHEMA
+            or comparison.get("comparison_id") != comparison_id
+            or comparison.get("comparison_digest") != comparison_digest
+            or comparison.get("expectation_id") != expectation.expectation_id
+            or comparison.get("expectation_digest") != expectation.expectation_digest
+            or comparison.get("observation_id") != observation.observation_id
+            or comparison.get("observation_digest") != observation.observation_digest):
+        raise EpistemicStateError("embodied_prediction_comparison_lineage_invalid")
+    _authority(comparison.get("authority"))
+    if (observation.expectation_id != expectation.expectation_id
+            or observation.expectation_digest != expectation.expectation_digest
+            or observation.handoff_id != expectation.handoff_id
+            or observation.handoff_digest != expectation.handoff_digest
+            or observation.body_generation != expectation.body_generation
+            or observation.correlation_id != expectation.correlation_id
+            or attribution.get("expectation_id") != expectation.expectation_id
+            or attribution.get("expectation_digest") != expectation.expectation_digest
+            or attribution.get("observation_id") != observation.observation_id
+            or attribution.get("observation_digest") != observation.observation_digest
+            or attribution.get("handoff_id") != observation.handoff_id
+            or attribution.get("handoff_digest") != observation.handoff_digest
+            or attribution.get("comparison_id") != comparison_id
+            or attribution.get("comparison_digest") != comparison_digest
+            or attribution.get("renderer_report_id") != observation.renderer_report_id
+            or attribution.get("renderer_report_digest") != observation.renderer_report_digest
+            or attribution.get("body_generation") != expectation.body_generation
+            or attribution.get("effect_proven") is not False
+            or ("correlation_id" in attribution
+                and attribution.get("correlation_id") != observation.correlation_id)):
+        raise EpistemicStateError("embodied_prediction_attribution_lineage_invalid")
     return make_evidence_binding(
         proposition_id=proposition_id,
         source_artifact_id=observation.observation_id,
