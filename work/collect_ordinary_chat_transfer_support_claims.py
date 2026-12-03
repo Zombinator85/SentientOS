@@ -139,7 +139,8 @@ def main() -> None:
         "source_claims_authenticated_by": [
             "invocation_receipt", "preregistration_and_terminal_binding",
             "cycle_archive_boundary", "resident_writeback_inspection",
-            "source_run_digest", "source_score_digest", "correct_scored_rows"],
+            "source_run_digest", "source_score_digest",
+            "source_model_identity_digest", "correct_scored_rows"],
         "inference_performed": False,
         "authority": False,
         "claims": claims,
