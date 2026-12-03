@@ -147,14 +147,14 @@ def _question_relevant_proposition_ids(propositions: Mapping[str, Any], *,
     return tuple(proposition_id for _, proposition_id in ranked[:limit])
 
 
-def _projection_priority_ids(propositions: Mapping[str, Any], *,
+def _projection_priority_buckets(propositions: Mapping[str, Any], *,
         available_proposition_ids: set[str],
         prioritized_proposition_ids: Sequence[str], query: str | None,
         cited_proposition_ids: Sequence[str] = (),
         limit: int,
         candidate_rationales_by_proposition: Mapping[str, Sequence[str]] | None = None
-        ) -> tuple[str, ...]:
-    """Order goals, direct query matches, cited context, then stable fill."""
+        ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Return disjoint explicit, query, and cited priority buckets."""
     active_explicit = tuple(item for item in prioritized_proposition_ids
         if item in available_proposition_ids)
     eligible_propositions = {proposition_id: proposition
@@ -165,12 +165,13 @@ def _projection_priority_ids(propositions: Mapping[str, Any], *,
         query=query, limit=remaining_slots,
         candidate_rationales_by_proposition=candidate_rationales_by_proposition,
         excluded_proposition_ids=set(active_explicit))
-    preceding = active_explicit + tuple(item for item in active_query
+    active_query = tuple(item for item in active_query
         if item not in active_explicit)
+    preceding = active_explicit + active_query
     remaining_slots = max(0, limit - len(preceding))
     active_cited = tuple(item for item in cited_proposition_ids
         if item in available_proposition_ids and item not in preceding)[:remaining_slots]
-    return preceding + active_cited
+    return active_explicit, active_query, active_cited
 
 
 def _retained_update_candidate_rows(
@@ -2511,28 +2512,17 @@ class PersistentEpistemicStateOwner:
         # eligible prior state so a correction supersedes the cited generation.
         state_priorities = _proposition_priorities_from_state_citations(
             states, requested_state_priorities)
-        active_priorities = _projection_priority_ids(proposition_by_id,
+        (active_explicit_priorities, active_query_priorities,
+            active_citation_priorities) = _projection_priority_buckets(
+            proposition_by_id,
             available_proposition_ids=set(available_by_id),
             prioritized_proposition_ids=requested_priorities,
             query=relevance_query,
             cited_proposition_ids=state_priorities,
             candidate_rationales_by_proposition=candidate_rationales_by_proposition,
             limit=min(max_states, MAX_COGNITIVE_PROJECTION_PRIORITIES))
-        active_explicit_priorities = tuple(item for item in requested_priorities
-            if item in available_by_id)
-        active_query_candidates = _question_relevant_proposition_ids(
-            {proposition_id: proposition_by_id[proposition_id]
-                for proposition_id in available_by_id},
-            query=relevance_query,
-            candidate_rationales_by_proposition=candidate_rationales_by_proposition,
-            limit=max(0, min(max_states, MAX_COGNITIVE_PROJECTION_PRIORITIES)
-                - len(active_explicit_priorities)),
-            excluded_proposition_ids=set(active_explicit_priorities))
-        active_query_priorities = tuple(item for item in active_query_candidates
-            if item in active_priorities and item not in active_explicit_priorities)
-        active_citation_priorities = tuple(item for item in state_priorities
-            if item in active_priorities and item not in active_explicit_priorities
-            and item not in active_query_priorities)
+        active_priorities = (active_explicit_priorities
+            + active_query_priorities + active_citation_priorities)
         base_ranked_ids = active_priorities + tuple(sorted(
             set(available_by_id) - set(active_priorities)))
         relation_neighbors: dict[str, set[str]] = {}
