@@ -45,10 +45,12 @@ MAX_ORDINARY_HISTORY_INTERVENTION_TRIALS = 65_536
 TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID = (
     "conversation_exchange_lexical_coverage_polarity_idf_recency_"
     "answer_scoped_decision_polarity_question_form_guards_"
-    "invariant_s_and_is_nouns_utterance_timestamp_bound_recorded_time:v15")
+    "invariant_s_and_is_nouns_utterance_timestamp_bound_recorded_time_"
+    "stopword_preserving_irregular_s_anchor_exceptions:v16")
 TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = (
     "conversation_turn_lexical_relevance_invariant_s_and_is_nouns_"
-    "utterance_timestamp_bound_recorded_time:v6")
+    "utterance_timestamp_bound_recorded_time_stopword_preserving_"
+    "irregular_s_anchor_exceptions:v7")
 TRANSCRIPT_DATE_RECALL_POLICY_ID = (
     "transcript_recall_explicit_calendar_date_utterance_timestamp_bound:v3")
 TRANSCRIPT_DATE_RANGE_RECALL_POLICY_ID = (
@@ -175,7 +177,8 @@ _TRANSCRIPT_DAY_MONTH = re.compile(
     r"\.?(?:,?\s+(?P<year>\d{4}))?\b", re.IGNORECASE)
 TRANSCRIPT_RECALL_POLICY_ID = (
     "transcript_recall_unicode_morphological_short_anchor_negation_"
-    "overlap_unique_top_latest_zero_overlap:v2")
+    "overlap_unique_top_latest_zero_overlap_stopword_preserving_"
+    "irregular_s_anchor_exceptions:v3")
 TRANSCRIPT_QUOTE_RECALL_POLICY_ID = (
     "transcript_quote_exact_named_object_unique_verified_user_turn:v1")
 PRIOR_USER_TURN_RECALL_POLICY_ID = (

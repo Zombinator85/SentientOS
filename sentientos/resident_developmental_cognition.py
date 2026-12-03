@@ -549,8 +549,12 @@ CONFIG_SCHEMA_V6 = "sentientos.resident_developmental_cognition_config:v6"
 SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID = (
     "query_decision_outcome_polarity_then_overlap_with_identity_bound_correction_groups_"
     "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
-    "recency_fill_invariant_s_and_is_nouns:v20:semantic_model_unavailable_lexical_fallback:v1")
+    "recency_fill_invariant_s_and_is_nouns_stopword_preserving_irregular_s_anchor_"
+    "exceptions:v21:semantic_model_unavailable_lexical_fallback:v1")
 _LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS = frozenset({
+    "query_decision_outcome_polarity_then_overlap_with_identity_bound_correction_groups_"
+    "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
+    "recency_fill_invariant_s_and_is_nouns:v20:semantic_model_unavailable_lexical_fallback:v1",
     "query_decision_outcome_polarity_then_overlap_with_identity_bound_correction_groups_"
     "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
     "recency_fill_invariant_s_and_is_nouns:v19:semantic_model_unavailable_lexical_fallback:v1",
@@ -581,8 +585,11 @@ _LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS = frozenset({
 ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID = (
     "ordinary_chat_query_decision_outcome_polarity_then_lexical_overlap_with_"
     "identity_bound_correction_groups_and_embodied_reports_then_recency_fill_"
-    "invariant_s_and_is_nouns:v10")
+    "invariant_s_and_is_nouns_stopword_preserving_irregular_s_anchor_exceptions:v11")
 _LEGACY_ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "ordinary_chat_query_decision_outcome_polarity_then_lexical_overlap_with_"
+    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill_"
+    "invariant_s_and_is_nouns:v10",
     "ordinary_chat_query_decision_outcome_polarity_then_lexical_overlap_with_"
     "identity_bound_correction_groups_and_embodied_reports_then_recency_fill_"
     "invariant_s_and_is_nouns:v9",

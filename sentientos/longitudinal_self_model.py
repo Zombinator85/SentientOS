@@ -44,6 +44,10 @@ LEGACY_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
 QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions:v15")
+PRE_STOPWORD_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
     "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_comparison_cue:v14")
 PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
@@ -1743,6 +1747,7 @@ class LongitudinalSelfModelOwner:
 __all__ = ["CONFIG_SCHEMA", "FALSE_AUTHORITY", "CognitiveSelfModelProjection",
            "LongitudinalSelfModelError", "LongitudinalSelfModelOwner", "LongitudinalSelfModelRuntimeConfig",
            "QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_STOPWORD_QUESTION_RELEVANT_PROJECTION_POLICY",
            "PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY",
            "OLDER_QUESTION_RELEVANT_PROJECTION_POLICY",
            "OLDEST_QUESTION_RELEVANT_PROJECTION_POLICY",
