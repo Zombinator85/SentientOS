@@ -204,17 +204,32 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
                 continue
             selected.extend(members)
             selected_set.update(members)
-        # Production emits least-to-most relevant as a complete suffix so
-        # downstream input-budget truncation retains the strongest records.
-        selected.sort(key=lambda key: (polarity_by_key.get(key, 0),
-            score_by_key.get(key, 0.0), semantic_by_key.get(key, 0.0),
-            keys.index(key)))
+        # Keep correction-linked records contiguous. Budget reduction can then
+        # remove complete lowest-ranked units and retain the strongest suffix.
+        ranked_units = []
+        for members in unit_members.values():
+            if not members or not all(key in selected_set for key in members):
+                continue
+            relevance = max((score_by_key.get(key, 0.0) for key in members),
+                default=0.0)
+            semantic_score = max((semantic_by_key.get(key, 0.0)
+                for key in members), default=0.0)
+            polarity = max((polarity_by_key.get(key, 0) for key in members),
+                default=0)
+            newest = max(keys.index(key) for key in members)
+            ordered_members = sorted(members, key=lambda key: (
+                polarity_by_key.get(key, 0), score_by_key.get(key, 0.0),
+                semantic_by_key.get(key, 0.0), keys.index(key)))
+            ranked_units.append(((polarity, relevance, semantic_score, newest),
+                ordered_members))
+        ranked_units.sort(key=lambda row: row[0])
+        ranked_keys = [key for _, members in ranked_units for key in members]
         ref_by_key = {(row["source_id"], row["record_id"]): row
             for row in candidates}
         ranked_refs = [{"source_id": ref_by_key[key]["source_id"],
             "record_id": ref_by_key[key]["record_id"],
             "record_digest": ref_by_key[key]["record_digest"]}
-            for key in selected]
+            for key in ranked_keys]
         target_identity_digest = (hashlib.sha256(json.dumps(
             dict(target_model_identity), sort_keys=True, separators=(",", ":"),
             ensure_ascii=False).encode("utf-8")).hexdigest()
@@ -222,8 +237,15 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
                 and target_model_identity else None)
         records_by_key = {(row["source_id"], row["record_id"]): row
             for row in candidates}
-        for count in range(len(ranked_refs), 0, -1):
-            selected_refs = ranked_refs[:count]
+        for dropped_unit_count in range(len(ranked_units)):
+            retained_units = ranked_units[dropped_unit_count:]
+            retained_keys = [key for _, members in retained_units
+                for key in members]
+            selected_refs = [{"source_id": ref_by_key[key]["source_id"],
+                "record_id": ref_by_key[key]["record_id"],
+                "record_digest": ref_by_key[key]["record_digest"]}
+                for key in retained_keys]
+            omitted_refs = ranked_refs[:len(ranked_refs) - len(selected_refs)]
             packets = []
             for ref in selected_refs:
                 row = records_by_key[(ref["source_id"], ref["record_id"])]
@@ -244,17 +266,17 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
                 packets.append(packet)
             selection = {"schema_version":
                     "sentientos.ordinary_chat_developmental_history_selection:v3",
-                "policy": "federated_global_question_ranked_prefix:v1",
+                "policy": "federated_global_question_ranked_complete_suffix:v2",
                 "retrieval_policy_id": retrieval_policy_id,
                 "target_model_identity_digest": target_identity_digest,
                 "history_state_digest": query_set[
                     "federated_manifest_digest"],
-                "available_records": ranked_refs,
+                "available_records": selected_refs + omitted_refs,
                 "selected_records": selected_refs,
-                "omitted_records": ranked_refs[count:],
-                "omitted_records_digest": _digest(ranked_refs[count:]),
+                "omitted_records": omitted_refs,
+                "omitted_records_digest": _digest(omitted_refs),
                 "omission_reason": "ordinary_prompt_budget"
-                    if count < len(ranked_refs) else None}
+                    if dropped_unit_count else None}
             selection["selection_digest"] = digest_payload(selection)
             context = {"schema_version":
                     "sentientos.ordinary_chat_developmental_history_context:v1",
@@ -379,8 +401,8 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
     source_digest = hashlib.sha256(b"".join(
         len(body).to_bytes(8, "big") + body for body in source_bodies
     )).hexdigest()
-    lexical_policy_id = ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID + ":federated_global:v2"
-    semantic_policy_id = ("ordinary_chat_global_semantic_rank:v2:" +
+    lexical_policy_id = ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID + ":federated_global:v3"
+    semantic_policy_id = ("ordinary_chat_global_semantic_rank:v3:" +
         (expected_identity_digest or "unavailable"))
     return {"lexical_selector": lexical_selector,
         "semantic_selector": semantic_selector,

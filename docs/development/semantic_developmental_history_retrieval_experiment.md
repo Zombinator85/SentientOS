@@ -1369,8 +1369,10 @@ result interpretation. The adapter rejects a target-model identity that does
 not exactly match the identity and digest frozen in the query set.
 It scores the ranked record selection before ordinary-chat prompt packing;
 it now applies the shared ordinary-chat instruction and history packet builder,
-then trims the ranked prefix against the frozen serialized-character budget.
-Source-qualified IDs are included in both the packets and selection metadata.
+then trims whole lowest-ranked units until the complete strongest suffix fits
+the frozen serialized-character budget. Linked correction records remain
+atomic during trimming. Source-qualified IDs are included in both the packets
+and selection metadata. This budget policy reports v3.
 
 The generic runner is orchestration, not evidence that an arbitrary supplied
 selector reproduces production behavior. The ordinary-chat adapter provides
