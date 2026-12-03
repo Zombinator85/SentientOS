@@ -168,7 +168,10 @@ SHA-256
 `5d909152e32a25ad99a82c932252ba13792f97c31445f270d1f29a8efeb83e73` and
 confirms that the run slot is unallocated and inference was not performed.
 Running from ext4 avoids the long Git source-fingerprint scan observed on the
-Windows-mounted checkout.
+Windows-mounted checkout. The runner now checks secure consequence-publication
+support before creating the run directory, so an unsupported-platform attempt
+fails before consuming a slot. The historical excluded attempt remains bound
+to its original source and is unchanged.
 
 The wrapper only covers one source-task slot. Before using it, prepare all
 source slots from a new private roster and freeze a cohort manifest that binds

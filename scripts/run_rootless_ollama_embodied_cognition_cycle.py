@@ -7593,6 +7593,13 @@ def run() -> dict[str, Any]:
             initial=RUN_SOURCE_PROVENANCE, observed=source_provenance_at_start)
         raise RootlessExperimentalError(
             "source_provenance_incomplete_or_changed_before_run_allocation")
+    # This runner later publishes consequence records. Fail before creating
+    # the irreversible run slot on unsupported filesystems/platforms.
+    try:
+        ConsequenceStore._require_secure_platform()
+    except EmbodiedConsequenceError as exc:
+        raise RootlessExperimentalError(
+            "synthetic_consequence_store_secure_platform_unavailable") from exc
     RUN_ROOT.mkdir(parents=True, exist_ok=False, mode=0o700)
     _no_symlink_path(RUN_ROOT)
     if historical_pair_context is not None:
@@ -7651,11 +7658,6 @@ def run() -> dict[str, Any]:
             expected_admission_boundary=campaign_prior_admission_boundary,
             expected_recovery_boundary=campaign_prior_recovery_boundary)
     _set_run_stage(RUN_STAGE)
-    try:
-        ConsequenceStore._require_secure_platform()
-    except EmbodiedConsequenceError as exc:
-        raise RootlessExperimentalError(
-            "synthetic_consequence_store_secure_platform_unavailable") from exc
     runtime, runtime_sha = _runtime_observation(manifest_digest)
     binding = {"schema_version": "sentientos.rootless_experimental_cognition_session:v1",
         "session_id": "rootless-cognition-session-" + uuid.uuid4().hex[:20],
