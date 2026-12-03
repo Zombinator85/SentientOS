@@ -1748,6 +1748,8 @@ def _compact_history_objective_evaluation(original: Mapping[str, Any]
             or any(type(value) is not int for value in descriptor_inputs)
             or type(evaluation.get("probe_count")) is not int
             or len(descriptor_inputs) != evaluation.get("probe_count")
+            or type(outcome_value.get("probe_count")) is not int
+            or outcome_value.get("probe_count") != len(descriptor_inputs)
             or len(descriptor_inputs) > 16
             or outcome_value.get("condition_order") != condition_order
             or outcome_value.get("task_digest") != descriptor.get("task_digest")
