@@ -998,7 +998,10 @@ the question says "wasn't sure" about another detail. Nearby uncertainty and
 mixed predicate outcomes remain neutral. The same rule is used by resident
 developmental-history and federated ordinary-chat selection; their retrieval
 policy IDs are versioned, while earlier IDs remain valid for historical
-selections. This is a bounded lexical heuristic, not a truth resolver.
+selections. Inverted negative yes/no questions such as "Didn't I approve?"
+remain polarity-neutral because they ask about an outcome rather than assert
+one; wh-questions such as "What didn't I approve?" preserve their explicit
+negative polarity. This is a bounded lexical heuristic, not a truth resolver.
 
 Persistent developmental-history retrieval now uses the same negation-aware
 query terms and ranks matching approval/decision polarity ahead of recency when
