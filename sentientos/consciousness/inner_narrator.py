@@ -35,6 +35,15 @@ from sentientos.integrity import covenant_autoalign
 
 IMPERATIVE_BLOCKLIST = {"modify", "alter", "create", "escalate", "override", "command"}
 EXTERNAL_REFERENCES = {"user", "external", "customer", "client", "operator"}
+MAX_REFLECTION_LABEL_CHARS = 40
+MAX_REFLECTION_CYCLE_CHARS = 16
+MAX_REFLECTION_DOMAIN_CHARS = 24
+
+
+def _bounded_label(value: object, limit: int) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return value.strip()[:limit]
 
 
 def validate_reflection(text: str) -> str:
@@ -67,16 +76,17 @@ def _derive_focus(pulse_snapshot: Mapping[str, object], self_model: Mapping[str,
     events = pulse_snapshot.get("events")
     if isinstance(events, list) and events:
         first = events[0]
-        if isinstance(first, Mapping) and "type" in first:
-            focus_candidates.append(str(first.get("type")))
+        if isinstance(first, Mapping) and isinstance(first.get("type"), str):
+            focus_candidates.append(first.get("type"))
         elif isinstance(first, str):
             focus_candidates.append(first)
     for candidate in focus_candidates:
-        if isinstance(candidate, str) and candidate.strip():
-            return candidate.strip()
-    fallback = self_model.get("last_focus")
-    if isinstance(fallback, str) and fallback.strip():
-        return fallback.strip()
+        bounded = _bounded_label(candidate, MAX_REFLECTION_LABEL_CHARS)
+        if bounded is not None:
+            return bounded
+    fallback = _bounded_label(self_model.get("last_focus"), MAX_REFLECTION_LABEL_CHARS)
+    if fallback is not None:
+        return fallback
     return "introspection"
 
 
@@ -131,7 +141,12 @@ def generate_reflection(
     mood = _derive_mood(pulse_snapshot, self_model, pressure_snapshot=pressure_snapshot)
     attention_level = _derive_attention_level(pulse_snapshot)
     cycle = pulse_snapshot.get("cycle") or pulse_snapshot.get("cycle_id")
-    cycle_descriptor = f"cycle {cycle}" if cycle is not None else "current cycle"
+    if isinstance(cycle, str) and cycle.strip():
+        cycle_descriptor = f"cycle {cycle.strip()[:MAX_REFLECTION_CYCLE_CHARS]}"
+    elif isinstance(cycle, int) and not isinstance(cycle, bool):
+        cycle_descriptor = f"cycle {str(cycle)[:MAX_REFLECTION_CYCLE_CHARS]}"
+    else:
+        cycle_descriptor = "current cycle"
 
     events = pulse_snapshot.get("events")
     event_note = "stable"
@@ -139,10 +154,10 @@ def generate_reflection(
         event_note = f"processed {len(events)} event(s)"
 
     attention_context = pulse_snapshot.get("attention", {}) if isinstance(pulse_snapshot.get("attention"), Mapping) else {}
-    if isinstance(attention_context, Mapping) and attention_context.get("context"):
-        context_desc = str(attention_context.get("context"))
-    else:
-        context_desc = focus
+    context_desc = (
+        _bounded_label(attention_context.get("context"), MAX_REFLECTION_LABEL_CHARS)
+        if isinstance(attention_context, Mapping) else None
+    ) or focus
 
     posture_value = None
     if isinstance(cognitive_posture, CognitivePosture):
@@ -198,11 +213,14 @@ def generate_reflection(
     if pressure_snapshot:
         raw_domains = pressure_snapshot.get("pressure_by_subsystem")
         domains = raw_domains if isinstance(raw_domains, list) else []
-        domain_names = [
-            str(item.get("subsystem"))
-            for item in domains
-            if isinstance(item, Mapping) and item.get("subsystem")
-        ]
+        domain_names = []
+        for item in domains:
+            if not isinstance(item, Mapping):
+                continue
+            bounded_name = _bounded_label(
+                item.get("subsystem"), MAX_REFLECTION_DOMAIN_CHARS)
+            if bounded_name is not None:
+                domain_names.append(bounded_name)
         domain_summary = ", ".join(domain_names[:3]) if domain_names else "core domains"
         if posture_value == "overloaded":
             if posture_note:
