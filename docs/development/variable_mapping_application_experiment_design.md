@@ -111,6 +111,17 @@ order, and binds the cohort to common model and generation settings. Score
 receipt creation and then this complete preflight remain prerequisites; no
 model inference has been performed for this design.
 
+A source review of the prompt path found that the resident request context gets
+the public task descriptor. Source-task descriptors deliberately include two
+synthetic examples that reveal the mapping, so those calls can generate scored
+candidate support records. For the held-out task, the descriptor says parameters
+are hidden and carries only held-out probes; the prompt obtains mapping evidence
+from score-verified history. The task constructor now rejects target descriptors
+containing coefficient, expected-answer, support-answer, or synthetic-example
+fields. This is a structural guard on the target descriptor, not a full audit of
+every future prompt transformation; prompt previews and digest-bound contrast
+checks remain required in the roster preflight.
+
 ## Admission and analysis
 
 Before any inference, the CPU preflight should:

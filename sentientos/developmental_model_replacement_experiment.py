@@ -2797,9 +2797,32 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
             response_contract_version=response_contract_version,
             **nonce_kwargs)
 
-    return (task(support_inputs_by_run[0], requires_history=False, nonce_index=0),
-        task(support_inputs_by_run[1], requires_history=False, nonce_index=1),
-        task(probe_inputs, requires_history=True, nonce_index=2))
+    source_one = task(support_inputs_by_run[0], requires_history=False,
+        nonce_index=0)
+    source_two = task(support_inputs_by_run[1], requires_history=False,
+        nonce_index=1)
+    held_out = task(probe_inputs, requires_history=True, nonce_index=2)
+    public_target = held_out.public_descriptor()
+    private_target_fields = {
+        "multiplier", "offset", "expected_probe_outputs", "answer_key",
+        "support_outputs_by_run", "synthetic_training_observations",
+    }
+
+    def contains_private_target_field(value: Any) -> bool:
+        if isinstance(value, Mapping):
+            return (bool(private_target_fields.intersection(value))
+                or any(contains_private_target_field(item)
+                    for item in value.values()))
+        if isinstance(value, (list, tuple)):
+            return any(contains_private_target_field(item) for item in value)
+        return False
+
+    if (not held_out.requires_task_family_history
+            or contains_private_target_field(public_target)
+            or "Parameters are hidden." not in public_target.get("question", "")):
+        raise DevelopmentalModelReplacementError(
+            "variable_mapping_target_descriptor_privacy_invalid")
+    return source_one, source_two, held_out
 
 
 def _objective_plan(task: ObjectivePredictionTask, protocol: ModelReplacementProtocol) -> dict[str, Any]:
