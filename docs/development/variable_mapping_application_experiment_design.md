@@ -20,6 +20,21 @@ The proposed follow-up asks whether the same application instruction changes
 correctness when each task instance uses a different, evaluator-committed
 affine mapping and its own score-verified support examples.
 
+The fixed-mapping result changes the interpretation target for this follow-up.
+The application arm answered 183 probes versus 139 in the current-prompt arm,
+but 36 of the 77 control abstentions became incorrect answers and none of the
+113 control errors became correct. Five control-correct answers regressed.
+Together with the 14 task-level ties and median paired difference of zero, this
+is evidence of a strong answerability shift in that cohort, not reliable
+correction of wrong answers. The variable-mapping study therefore tests
+whether the instruction helps apply a score-verified relation across mappings;
+it must not be framed as a demonstrated remedy for copying or other prior
+errors. Keep correctness across all 12 probes as the primary outcome, and
+retain incorrect, abstained, response-contract, and paired transition counts
+so increased answer coverage cannot hide additional errors. The analysis
+contract below defines the required report; answered-only accuracy stays
+secondary and descriptive.
+
 ## Proposed comparison
 
 For each task pair, prepare a pair-local source set with at least three
@@ -131,6 +146,22 @@ runner verifies the durable writeback receipt against the exact source history
 record and its score projection. Raw outputs remain under private cycle
 custody. Static compilation, CLI help, and whitespace checks passed; no source
 tasks have been executed.
+
+### Private source-cohort preparation (2026-12-03)
+
+A fresh-key private roster and 36-slot source cohort are now frozen under
+cohort digest
+`sha256:b6e203643461d0cb31588c45930291fdba29a4dccabd99e2b5fc3558ac093917`.
+CPU replay verified all slots, and the resident wrapper's no-inference check
+verified one selected slot against the cohort, roster, model manifest, and
+empty-history baseline. The first Windows launch attempt stopped at the
+secure-publication platform guard before inference; its empty-receipt failure
+was recorded as an excluded setup attempt, and the frozen slot was reissued in
+the replacement cohort. No source calls have completed, so there are no
+score-verified source records and the held-out pair-admission gate remains
+closed. The roster, commitment key, slot plans, and failure details stay in
+private custody. Preparation and its no-inference checks do not authorize
+source execution or held-out inference.
 
 The wrapper only covers one source-task slot. Before using it, prepare all
 source slots from a new private roster and freeze a cohort manifest that binds
