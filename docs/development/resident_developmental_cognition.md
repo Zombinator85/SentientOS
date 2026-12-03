@@ -9230,6 +9230,14 @@ described, unless the text explicitly links those times. Date-specific event
 claims need explicit event-time evidence. Static compilation and whitespace
 validation passed; the test suite and model inference were not run.
 
+Transcript history now carries each validated stored turn timestamp as an
+`utterance_timestamp`, including in compact context. Candidate and selected
+snapshot digests bind timestamp digests, and history budgeting accounts for
+the added serialized field. Transcript retrieval policy IDs advance to identify
+this provenance change. The timestamp dates when the utterance was recorded;
+it does not authenticate an external clock or establish when a described event
+or preference applied. No model inference was run.
+
 ### Positive-evidence vector-check cohort scoring (2026-12-03)
 
 The six-pair `positive_evidence_rederive_v1` cohort now has a reusable

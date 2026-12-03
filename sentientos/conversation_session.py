@@ -45,11 +45,12 @@ MAX_ORDINARY_HISTORY_INTERVENTION_TRIALS = 65_536
 TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID = (
     "conversation_exchange_lexical_coverage_polarity_idf_recency_"
     "answer_scoped_decision_polarity_question_form_guards_"
-    "invariant_s_and_is_nouns:v12")
+    "invariant_s_and_is_nouns_utterance_timestamp_bound:v13")
 TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = (
-    "conversation_turn_lexical_relevance_invariant_s_and_is_nouns:v4")
+    "conversation_turn_lexical_relevance_invariant_s_and_is_nouns_"
+    "utterance_timestamp_bound:v5")
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
-    "conversation_chronological_window:v1")
+    "conversation_chronological_window_utterance_timestamp_bound:v2")
 ORDINARY_HISTORY_CONDITION_PERMUTATIONS = (
     ("history_present", "history_withheld", "history_restored"),
     ("history_withheld", "history_present", "history_restored"),
@@ -647,7 +648,7 @@ class ContextSnapshot:
     budget_chars: int
     truncated: bool
     snapshot_digest: str
-    retrieval_policy_id: str = "conversation_chronological_window:v1"
+    retrieval_policy_id: str = TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID
     relevance_query_digest: str | None = None
     selection_config_digest: str = ""
     candidate_snapshot_digest: str = ""
@@ -656,6 +657,8 @@ class ContextSnapshot:
         return {"session_id": self.session_id, "selected_turn_ids": [t["turn_id"] for t in self.turns],
                 "selected_turn_roles": [t["role"] for t in self.turns],
                 "selected_turn_digests": [t["text_digest"] for t in self.turns], "budget_chars": self.budget_chars,
+                "selected_turn_timestamp_digests": [
+                    _digest({"utterance_timestamp": t["timestamp"]}) for t in self.turns],
                 "selected_turn_linkage_digests": [_digest(dict(t.get("linkage", {}))) for t in self.turns],
                 "truncated": self.truncated, "snapshot_digest": self.snapshot_digest,
                 "retrieval_policy_id": self.retrieval_policy_id,
@@ -1111,7 +1114,8 @@ class ConversationSessionStore:
                       and (role_filter is None or t["role"] in role_filter)]
         candidate_snapshot_digest = _digest({"turns": [
             (turn["turn_id"], turn["role"], turn["text_digest"],
-                _digest(dict(turn.get("linkage", {}))))
+                _digest(dict(turn.get("linkage", {}))),
+                _digest({"utterance_timestamp": turn["timestamp"]}))
             for turn in candidates]})
         query_terms = (transcript_recall_terms(relevance_query)
                        if relevance_query is not None else frozenset())
@@ -1231,6 +1235,8 @@ class ConversationSessionStore:
         if priority_groups is not None:
             for exchange in priority_groups:
                 cost = sum(len(turn["text"]) + len(turn["role"]) + 2
+                    + len(', "utterance_timestamp": "')
+                    + len(turn["timestamp"]) + 1
                     for turn in exchange)
                 if cost <= budget_chars - used:
                     selected.extend(exchange)
@@ -1240,7 +1246,9 @@ class ConversationSessionStore:
         else:
             ordered_candidates = candidates if oldest_first else list(reversed(candidates))
             for turn in ordered_candidates:
-                cost = len(turn["text"]) + len(turn["role"]) + 2
+                cost = (len(turn["text"]) + len(turn["role"]) + 2
+                    + len(', "utterance_timestamp": "')
+                    + len(turn["timestamp"]) + 1)
                 if cost > budget_chars - used: break
                 selected.append(turn); used += cost
             if not oldest_first:
@@ -1263,7 +1271,9 @@ class ConversationSessionStore:
             "relevance_exchange_groups": relevance_exchange_groups,
         })
         identity = {"session_id": session_id,
-                    "turns": [(t["turn_id"], t["role"], t["text_digest"]) for t in selected],
+                    "turns": [(t["turn_id"], t["role"], t["text_digest"],
+                        _digest({"utterance_timestamp": t["timestamp"]}))
+                        for t in selected],
                     "turn_linkage_digests": [_digest(dict(t.get("linkage", {}))) for t in selected],
                     "budget_chars": budget_chars, "truncated": truncated,
                     "retrieval_policy_id": retrieval_policy_id,
@@ -2055,8 +2065,10 @@ def assemble_local_chat_context(*, history: ContextSnapshot, memory_snapshot: Ma
                         "configured_serving_operation_id")
                     if key in software
                 }
-        history_data = ({"text": turn["text"]} if compact_history else
-                        {"text": turn["text"], "provenance": provenance})
+        history_data = {"text": turn["text"],
+            "utterance_timestamp": turn["timestamp"]}
+        if not compact_history:
+            history_data["provenance"] = provenance
         lines.append(f"{turn['role'].upper()}_DATA: " + json.dumps(
             history_data, ensure_ascii=False))
     if isinstance(verified_prior_runtime_lineage, Mapping):
