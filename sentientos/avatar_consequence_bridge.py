@@ -195,7 +195,8 @@ class AvatarConsequenceCaptureRequestHandler:
             provenance.update({field: measurement.get(field) for field in sequence_fields})
         if (not isinstance(observed, Mapping)
                 or set(observed) != {"avatar_visible", "avatar_motion"}
-                or observed.get("avatar_visible") not in (True, False, None)
+                or (observed.get("avatar_visible") is not None
+                    and type(observed.get("avatar_visible")) is not bool)
                 or observed.get("avatar_motion") not in {"idle", "wave", "nod", "uncertain"}
                 or (observed.get("avatar_visible") is not True
                     and observed.get("avatar_motion") != "uncertain")
