@@ -9205,3 +9205,14 @@ pair-preview digest, and probe-binding-set digest. The reducer cross-checks
 those against the preflight trial and requires the run ID to derive from that
 trial's frozen analysis-plan digest, preventing a score from being reassigned
 to another pair in the cohort.
+
+### Abstention rendering in retrieved integer history (2026-12-03)
+
+Ordinary-chat history rendering now accepts valid abstention rows with
+`observed_answer: null` and `evaluator_correct: null`. Previously, the compact
+human-readable view rejected the whole run when it contained an abstention,
+even though the structured history and the correct-subset fitter already
+recognized that row shape. Answered rows still require integer outputs and
+boolean evaluator outcomes. This is a retrieval-presentation correction only;
+it does not change evidence selection, scoring, or model prompts beyond making
+the existing scored history view available when a run includes abstentions.
