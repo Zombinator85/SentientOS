@@ -93,12 +93,14 @@ and 216-probe roster, plus a constructor for two independently committed
 source tasks and one held-out task under the generic
 `integer_affine_prediction` family. The roster builder balances signed slopes,
 magnitudes, and offset strata, samples support inputs per pair, and samples
-held-out inputs without replacement across the cohort. The task constructor
-validates the coefficient frame, four distinct positive support inputs split
-across the two source tasks, twelve held-out inputs above the support range,
-disjointness, output bounds, and distinct task nonces. These utilities do not
-create score receipts or enforce pair-local history isolation. Those remain
-preflight and runner prerequisites.
+held-out inputs without replacement across the cohort. It derives three
+role-separated task nonces per pair from the private key and roster seed, and
+includes them in the private roster digest. The task constructor validates the
+coefficient frame, four distinct positive support inputs split across the two
+source tasks, twelve held-out inputs above the support range, disjointness,
+output bounds, and distinct task nonces. These utilities do not create score
+receipts or enforce pair-local history isolation. Those remain preflight and
+runner prerequisites.
 
 ## Admission and analysis
 

@@ -2627,11 +2627,17 @@ def build_variable_mapping_application_roster(master_key: str, *,
         probe_start = (pair_index - 1) * 12
         probe_inputs = tuple(held_out_inputs[probe_start:probe_start + 12])
         multiplier, offset = mapping["multiplier"], mapping["offset"]
+        task_nonces = tuple(hmac.new(key,
+            ("sentientos.variable_mapping_task_nonce:v1\0"
+                + str(roster_seed) + "\0" + str(pair_index) + "\0" + role
+                ).encode("ascii"), hashlib.sha256).hexdigest()
+            for role in ("support_run_1", "support_run_2", "held_out"))
         pairs.append({
             "pair_id": f"variable-mapping-{pair_index:02d}",
             "multiplier": multiplier,
             "offset": offset,
             "offset_stratum": mapping["offset_stratum"],
+            "task_commitment_nonces": list(task_nonces),
             "support_inputs_by_run": [list(run_inputs)
                 for run_inputs in support_inputs_by_run],
             "support_outputs_by_run": [[multiplier * value + offset
