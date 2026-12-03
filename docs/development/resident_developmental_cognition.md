@@ -9294,6 +9294,31 @@ those against the preflight trial and requires the run ID to derive from that
 trial's frozen analysis-plan digest, preventing a score from being reassigned
 to another pair in the cohort.
 
+### Positive-evidence relation-fit shadow gate (2026-12-03)
+
+Two separate 18-pair validations applied a preregistered shadow gate after
+inference: a reported affine relation had to fit at least three distinct,
+score-verified positive examples; on a pass, the answer-key-independent
+projection generated answers, and on a failure it abstained on the full task.
+With the original support set, the gate passed 10/18 control tasks and 8/18
+instruction tasks, producing 120 and 96 correct projections respectively and
+no incorrect projections. With an alternate support record, it passed 14/18
+and 13/18 tasks, producing 168 and 156 correct projections with no incorrect
+projections. Raw model accuracy was lower in the instruction arm in the
+alternate-support cohort (86 versus 97 correct answers). The added verbal
+instruction therefore did not improve raw accuracy or shadow-gate coverage.
+
+The alternate-support result was independently scored and replayed, but the
+owner's relation-fit diagnostic was not retained in the run artifacts; its
+counts were recomputed from score-bound history and invocation receipts. Both
+gates remained shadow-only: projected answers were not sent back to the model
+or activated in the resident runtime. These results support further validation
+of bounded, source-verified relation fit, but cover one task family and model
+configuration, with one support set per cohort; they do not establish general
+safety, learning, or production readiness. See the [original-support
+validation](../../work/positive_evidence_gated_relation_projection_validation_results_20261203.md)
+and [alternate-support follow-up](../../work/positive_evidence_gated_relation_projection_alternate_support_followup_results_20261203.md).
+
 ### Abstention rendering in retrieved integer history (2026-12-03)
 
 Ordinary-chat history rendering now accepts valid abstention rows with
