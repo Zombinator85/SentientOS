@@ -69,7 +69,7 @@ def load_context(workspace: Path, run_id: str, external_digest: str) -> dict:
     rows = cohort.get("pairs")
     cohort_digest = cohort.get("cohort_plan_digest")
     if (cohort.get("schema_version") !=
-            "sentientos.variable_mapping_application_cohort_analysis_plan:v1"
+            "sentientos.variable_mapping_application_cohort_analysis_plan:v2"
             or cohort_digest != digest(cohort_semantic)
             or not isinstance(rows, list) or len(rows) != 18
             or cohort.get("pair_count") != 18

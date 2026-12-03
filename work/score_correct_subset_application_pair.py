@@ -88,7 +88,8 @@ def _reported_rule_summary(output_text: str, expected_answers: list[int],
 
 
 def score_run(prepared: tuple[dict[str, Any], ...], run_root: Path, *,
-        allow_unscorable_response: bool = False) -> dict[str, Any]:
+        allow_unscorable_response: bool = False,
+        include_identity_copy_diagnostic: bool = False) -> dict[str, Any]:
     plan, preview, task, probes, expected = prepared
     registration = _read_json(run_root / "preregistration.json")
     registration_digest = registration.get("preregistration_digest")
@@ -177,6 +178,16 @@ def score_run(prepared: tuple[dict[str, Any], ...], run_root: Path, *,
                 "receipt_digest": receipt["receipt_digest"],
                 "objective_score_digest": score["score_digest"],
             }
+            if include_identity_copy_diagnostic:
+                summaries[arm]["identity_copy_answer_diagnostic"] = {
+                    "status": "response_contract_failure",
+                    "failure_status": score["status"],
+                    "answers_equal_to_probe_count": None,
+                    "incorrect_answers_equal_to_probe_count": None,
+                    "answered_probe_count": None,
+                    "probe_count": len(probes),
+                    "answer_values_retained": False,
+                }
             continue
         labels = []
         for row, probe, answer in zip(score["probe_results"], probes, expected,
@@ -200,6 +211,26 @@ def score_run(prepared: tuple[dict[str, Any], ...], run_root: Path, *,
             "receipt_digest": receipt["receipt_digest"],
             "objective_score_digest": score["score_digest"],
         }
+        if include_identity_copy_diagnostic:
+            observed_answers = [row["observed_answer"]
+                for row in score["probe_results"]]
+            summary["identity_copy_answer_diagnostic"] = {
+                "status": "scored",
+                "failure_status": None,
+                "answers_equal_to_probe_count": sum(
+                    type(answer) is int and answer == probe
+                    for probe, answer in zip(probes, observed_answers,
+                        strict=True)),
+                "incorrect_answers_equal_to_probe_count": sum(
+                    type(answer) is int and answer == probe
+                        and answer != expected_answer
+                    for probe, answer, expected_answer in zip(probes,
+                        observed_answers, expected, strict=True)),
+                "answered_probe_count": sum(
+                    type(answer) is int for answer in observed_answers),
+                "probe_count": len(probes),
+                "answer_values_retained": False,
+            }
         if getattr(task, "response_contract_version", 1) == 2:
             summary["response_v2_relation_diagnostic"] = _reported_rule_summary(
                 receipt["output_text"], expected, probes, task)

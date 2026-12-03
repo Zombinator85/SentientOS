@@ -49,7 +49,7 @@ def _read(path: Path) -> dict[str, Any]:
 def _pair_plan_semantic(row: dict[str, Any], cohort_digest: str,
         roster_digest: str) -> dict[str, Any]:
     semantic = {
-        "schema_version": "sentientos.variable_mapping_application_pair_analysis_plan:v1",
+        "schema_version": "sentientos.variable_mapping_application_pair_analysis_plan:v2",
         "cohort_plan_digest": cohort_digest,
         "pair_id": row["pair_id"],
         "roster_digest": roster_digest,
@@ -72,7 +72,7 @@ def _pair_plan_semantic(row: dict[str, Any], cohort_digest: str,
 
 def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
     if (plan.get("schema_version") !=
-            "sentientos.variable_mapping_application_cohort_analysis_plan:v1"
+            "sentientos.variable_mapping_application_cohort_analysis_plan:v2"
             or type(plan.get("pair_count")) is not int
             or plan["pair_count"] != PAIR_COUNT
             or plan.get("probe_count_per_pair") != PROBE_COUNT
@@ -135,7 +135,7 @@ def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
             if item["pair_id"] == pair_id), None)
         if (row is None or pair_plan is None
                 or report.get("schema_version") !=
-                    "sentientos.variable_mapping_application_pair_score:v1"
+                    "sentientos.variable_mapping_application_pair_score:v2"
                 or report.get("cohort_plan_digest") != cohort_digest
                 or report.get("pair_analysis_plan_digest") !=
                     pair_plan["pair_analysis_plan_digest"]
@@ -178,6 +178,36 @@ def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
                     or not isinstance(summary.get("objective_score_digest"), str)
                     or _SCOPED.fullmatch(summary["objective_score_digest"]) is None):
                 raise ValueError("variable_mapping_cohort_pair_counts_invalid")
+            identity_copy = summary.get("identity_copy_answer_diagnostic")
+            if (not isinstance(identity_copy, dict)
+                    or identity_copy.get("answer_values_retained") is not False
+                    or identity_copy.get("probe_count") != PROBE_COUNT):
+                raise ValueError(
+                    "variable_mapping_cohort_identity_copy_diagnostic_invalid")
+            if identity_copy.get("status") == "scored":
+                counts = (identity_copy.get("answers_equal_to_probe_count"),
+                    identity_copy.get("incorrect_answers_equal_to_probe_count"),
+                    identity_copy.get("answered_probe_count"))
+                if (identity_copy.get("failure_status") is not None
+                        or any(type(value) is not int or value < 0
+                            or value > PROBE_COUNT for value in counts)
+                        or counts[1] > counts[0] or counts[0] > counts[2]):
+                    raise ValueError(
+                        "variable_mapping_cohort_identity_copy_counts_invalid")
+            elif identity_copy.get("status") == "response_contract_failure":
+                if (failure_count != 1
+                        or identity_copy.get("failure_status") not in {
+                            "invalid_answer", "output_unavailable",
+                            "output_truncated"}
+                        or any(identity_copy.get(field) is not None for field in (
+                            "answers_equal_to_probe_count",
+                            "incorrect_answers_equal_to_probe_count",
+                            "answered_probe_count"))):
+                    raise ValueError(
+                        "variable_mapping_cohort_identity_copy_failure_invalid")
+            else:
+                raise ValueError(
+                    "variable_mapping_cohort_identity_copy_status_invalid")
             failure_counts[arm] = failure_count
             if summary["receipt_digest"] in receipt_digests:
                 raise ValueError("variable_mapping_cohort_receipt_reused")
@@ -200,6 +230,10 @@ def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
                 raise ValueError("variable_mapping_cohort_scored_pair_has_failure")
             for arm in ARMS:
                 summary = arms[arm]
+                if summary["identity_copy_answer_diagnostic"].get(
+                        "status") != "scored":
+                    raise ValueError(
+                        "variable_mapping_cohort_scored_identity_copy_missing")
                 counts = summary.get("outcome_counts")
                 if (not isinstance(counts, dict) or set(counts) != set(OUTCOMES)
                         or any(type(counts[outcome]) is not int or counts[outcome] < 0
@@ -254,6 +288,9 @@ def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
                 "scored_pair_count": 0, "unscorable_pair_count": 0,
                 "by_arm": {arm: Counter() for arm in ARMS},
                 "answered_count_by_arm": Counter(),
+                "identity_copy_answers_by_arm": Counter(),
+                "identity_copy_errors_by_arm": Counter(),
+                "identity_copy_answered_probes_by_arm": Counter(),
                 "response_contract_failures": Counter()})
             bucket["pair_count"] += 1
             if scored:
@@ -264,6 +301,14 @@ def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
                         report["by_arm"][arm]["outcome_counts"])
                     bucket["answered_count_by_arm"][arm] += report[
                         "by_arm"][arm]["answered_count"]
+                    diagnostic = report["by_arm"][arm][
+                        "identity_copy_answer_diagnostic"]
+                    bucket["identity_copy_answers_by_arm"][arm] += diagnostic[
+                        "answers_equal_to_probe_count"]
+                    bucket["identity_copy_errors_by_arm"][arm] += diagnostic[
+                        "incorrect_answers_equal_to_probe_count"]
+                    bucket["identity_copy_answered_probes_by_arm"][arm] += (
+                        diagnostic["answered_probe_count"])
             else:
                 bucket["unscorable_pair_count"] += 1
             for arm in ARMS:
@@ -291,6 +336,9 @@ def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
                 "answered_count"] for arm in ARMS} if scored else None),
             "response_contract_failure_status_by_arm": report.get(
                 "response_contract_failure_status_by_arm"),
+            "identity_copy_answer_diagnostic_by_arm": {arm: report[
+                "by_arm"][arm]["identity_copy_answer_diagnostic"]
+                for arm in ARMS},
         })
     stratum_report = {}
     for name, bucket in sorted(strata.items()):
@@ -308,13 +356,19 @@ def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
                 for outcome in OUTCOMES} for arm in ARMS},
             "answered_count_by_arm": {arm: bucket[
                 "answered_count_by_arm"][arm] for arm in ARMS},
+            "identity_copy_answer_count_by_arm": {arm: bucket[
+                "identity_copy_answers_by_arm"][arm] for arm in ARMS},
+            "incorrect_identity_copy_answer_count_by_arm": {arm: bucket[
+                "identity_copy_errors_by_arm"][arm] for arm in ARMS},
+            "identity_copy_scored_answer_count_by_arm": {arm: bucket[
+                "identity_copy_answered_probes_by_arm"][arm] for arm in ARMS},
             "response_contract_failure_count_by_arm": dict(
                 sorted(bucket["response_contract_failures"].items())),
         }
     scored_pair_count = len(pair_deltas)
     unscorable_pair_count = PAIR_COUNT - scored_pair_count
     report = {
-        "schema_version": "sentientos.variable_mapping_application_cohort_summary:v1",
+        "schema_version": "sentientos.variable_mapping_application_cohort_summary:v2",
         "cohort_plan_digest": cohort_digest,
         "pair_count": PAIR_COUNT,
         "probe_count_per_pair": PROBE_COUNT,
@@ -328,6 +382,23 @@ def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
             for arm in ARMS},
         "answered_count_by_arm": {arm: totals[arm]["correct"]
             + totals[arm]["incorrect"] for arm in ARMS},
+        "identity_copy_answer_count_by_arm": {arm: sum(
+            scores[row["pair_id"]]["by_arm"][arm][
+                "identity_copy_answer_diagnostic"][
+                    "answers_equal_to_probe_count"]
+            for row in rows if scores[row["pair_id"]]["pair_status"] == "scored")
+            for arm in ARMS},
+        "incorrect_identity_copy_answer_count_by_arm": {arm: sum(
+            scores[row["pair_id"]]["by_arm"][arm][
+                "identity_copy_answer_diagnostic"][
+                    "incorrect_answers_equal_to_probe_count"]
+            for row in rows if scores[row["pair_id"]]["pair_status"] == "scored")
+            for arm in ARMS},
+        "identity_copy_scored_answer_count_by_arm": {arm: sum(
+            scores[row["pair_id"]]["by_arm"][arm][
+                "identity_copy_answer_diagnostic"]["answered_probe_count"]
+            for row in rows if scores[row["pair_id"]]["pair_status"] == "scored")
+            for arm in ARMS},
         "aggregate_correct_count_difference_present_minus_omitted": (
             totals["application_instruction_present"]["correct"]
             - totals["application_instruction_omitted"]["correct"]

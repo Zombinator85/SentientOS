@@ -275,7 +275,7 @@ def _build_plan(*, audit_path: Path, report_paths: list[Path],
     pair_rows.sort(key=lambda row: row["pair_id"])
     semantic = {
         "schema_version":
-            "sentientos.variable_mapping_application_cohort_analysis_plan:v1",
+            "sentientos.variable_mapping_application_cohort_analysis_plan:v2",
         "preflight_cohort_digest": audit["cohort_digest"],
         "preflight_cohort_file_sha256": audit_file_sha256,
         "roster_digest": audit["roster_digest"],
@@ -304,6 +304,7 @@ def _build_plan(*, audit_path: Path, report_paths: list[Path],
             "coefficient_slope_sign_and_offset_stratum_summaries",
             "answerability_by_arm_and_pair",
             "response_contract_failures_without_replacement",
+            "identity_copy_answers_and_wrong_identity_copy_counts_by_arm",
         ],
         "stratum_allocations": {
             "slope_sign": {"negative": 9, "positive": 9},
@@ -322,7 +323,7 @@ def _build_plan(*, audit_path: Path, report_paths: list[Path],
     for row in pair_rows:
         pair_semantic = {
             "schema_version":
-                "sentientos.variable_mapping_application_pair_analysis_plan:v1",
+                "sentientos.variable_mapping_application_pair_analysis_plan:v2",
             "cohort_plan_digest": cohort_plan_digest,
             "pair_id": row["pair_id"],
             "roster_digest": audit["roster_digest"],

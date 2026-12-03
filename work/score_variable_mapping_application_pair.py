@@ -43,7 +43,7 @@ def score(*, cohort_plan_path: Path, pair_id: str, preview_path: Path,
     cohort_digest = cohort.get("cohort_plan_digest")
     rows = cohort.get("pairs")
     if (cohort.get("schema_version") !=
-            "sentientos.variable_mapping_application_cohort_analysis_plan:v1"
+            "sentientos.variable_mapping_application_cohort_analysis_plan:v2"
             or cohort_digest != digest(semantic)
             or not isinstance(rows, list) or len(rows) != PAIR_COUNT
             or cohort.get("pair_count") != PAIR_COUNT
@@ -129,7 +129,8 @@ def score(*, cohort_plan_path: Path, pair_id: str, preview_path: Path,
         raise ValueError("variable_mapping_pair_task_oracle_binding_invalid")
 
     base_score = score_run(prepared, run_root.resolve(strict=True),
-        allow_unscorable_response=True)
+        allow_unscorable_response=True,
+        include_identity_copy_diagnostic=True)
     report = {key: value for key, value in base_score.items()
         if key != "score_digest"}
     unscorable = base_score.get("schema_version") == (
@@ -143,10 +144,12 @@ def score(*, cohort_plan_path: Path, pair_id: str, preview_path: Path,
             "objective_score_digest": report["by_arm"][arm]["objective_score_digest"],
             "response_contract_failure_count": report["by_arm"][arm][
                 "response_contract_failure_count"],
+            "identity_copy_answer_diagnostic": report["by_arm"][arm][
+                "identity_copy_answer_diagnostic"],
         } for arm in ("application_instruction_omitted",
             "application_instruction_present")}
     report.update({
-        "schema_version": "sentientos.variable_mapping_application_pair_score:v1",
+        "schema_version": "sentientos.variable_mapping_application_pair_score:v2",
         "pair_status": ("unscorable_response_contract_failure" if unscorable
             else "scored"),
         "cohort_plan_digest": cohort_digest,

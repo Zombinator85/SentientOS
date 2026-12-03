@@ -200,7 +200,9 @@ offset strata without publishing coefficients. The CPU-only
 [`score_variable_mapping_application_pair.py`](../../work/score_variable_mapping_application_pair.py)
 reconstructs one frozen pair, verifies its private roster oracle against the
 stored target task, validates receipt custody through the existing pair scorer,
-and emits a digest-bound answer-free score. The
+and emits a digest-bound answer-free score. The v2 score contract separately
+counts answers equal to their probe input and those copy-like answers that are
+incorrect under the private oracle, retaining no answer values. The
 [`summarize_variable_mapping_application_cohort.py`](../../work/summarize_variable_mapping_application_cohort.py)
 reducer validates the cohort and pair-plan digests, all 18 pair-score bindings,
 the 216-probe arm totals, paired outcome-transition margins, and the frozen
@@ -244,9 +246,13 @@ fixed-mapping cohorts.
 
 Primary outcome: correct answers per 12 probe slots and the paired task-level
 difference. Also report incorrect answers, abstentions, response-contract
-failures, and the full paired outcome-transition table. Report task-level
-directions and coefficient-stratum summaries alongside totals. Do not infer a
-general effect from a pooled gain concentrated in a few mappings.
+failures, and the full paired outcome-transition table. Since an earlier
+failure copied each probe into its answer slot, report answer-free counts of
+answers equal to their probe input and the subset that is oracle-incorrect.
+This separates repetition of the identity-copy rule from general correctness;
+the counts retain no answer values. Report task-level directions and
+coefficient-stratum summaries alongside totals. Do not infer a general effect
+from a pooled gain concentrated in a few mappings.
 
 The task pair is the unit for describing between-mapping variation; its 12
 probes are repeated outcomes within that task, not 12 independent mappings.
