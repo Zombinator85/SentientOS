@@ -35,7 +35,7 @@ CONFIG_SCHEMA = "sentientos.longitudinal_self_model_runtime_config:v1"
 PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
 QUESTION_RELEVANT_PROJECTION_POLICY = (
-    "question_relevance_then_predicate_then_claim_id_invariant_s_and_is_nouns:v4")
+    "question_relevance_then_predicate_then_claim_id_invariant_s_and_is_nouns:v5")
 MAX_PROJECTION_CLAIMS = 32
 FALSE_AUTHORITY = {
     "decision_authority": False, "admission_authority": False,
@@ -310,7 +310,8 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
     temporal_intent = ("current" if re.search(
         r"\b(?:current|currently|now|latest|today)\b", query_text) else
         "historical" if re.search(
-            r"\b(?:prior|previous|earlier|historical|history|past|former|formerly)\b",
+            r"\b(?:prior|previous|earlier|historical|history|past|former|formerly|"
+            r"before|back then|at the time|last time|used to)\b",
             query_text) else None)
     field_weights = (("predicate", 3), ("value", 2), ("temporal_scope", 2),
         ("subject_id", 2), ("subject_kind", 1), ("claim_category", 1),

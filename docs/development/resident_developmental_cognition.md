@@ -9248,3 +9248,9 @@ outcome. Wh-questions such as "What didn't I approve?" still retain their
 explicit negative polarity. Transcript exchange, ordinary-chat history, and
 semantic history policy IDs were advanced, with prior IDs retained for replay
 compatibility. No memory records or model behavior were changed directly.
+
+The question-aware longitudinal self-model projection also recognizes "last
+time" and "used to" as historical intent. Those cues increase the rank of
+historical or superseded claims, while the current-state branch remains
+unchanged. New projections report policy v5 so the temporal-selection change
+is included in the projection digest.
