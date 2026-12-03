@@ -505,9 +505,28 @@ def _is_embodied_lineage_context(binding: EvidenceBinding) -> bool:
         and binding.freshness == "unknown"
         and binding.reliability_posture == EMBODIED_LINEAGE_CONTEXT_POSTURE
         and _has_false_authority(binding.authority)
-        and isinstance(binding.unverified_context_text, str)
-        and binding.unverified_context_text.strip() == binding.unverified_context_text
-        and bool(binding.unverified_context_text))
+        and _valid_embodied_lineage_context_text(
+            binding.unverified_context_text))
+
+
+def _valid_embodied_lineage_context_text(value: Any) -> bool:
+    if not isinstance(value, str) or value.strip() != value:
+        return False
+    match = re.fullmatch(
+        r"Embodied consequence attribution reports classification "
+        r"(?P<classification>[a-z][a-z0-9_]{0,63}); its comparison record "
+        r"reports counts: satisfied=(?P<satisfied>0|[1-9][0-9]{0,1}), "
+        r"contradicted=(?P<contradicted>0|[1-9][0-9]{0,1}), "
+        r"missing=(?P<missing>0|[1-9][0-9]{0,1}), "
+        r"indeterminate=(?P<indeterminate>0|[1-9][0-9]{0,1})\. "
+        r"The adapter did not independently recompute the classification "
+        r"or counts; this is context, not established truth, observer "
+        r"independence, or causation\.", value)
+    if match is None:
+        return False
+    counts = tuple(int(match.group(field)) for field in (
+        "satisfied", "contradicted", "missing", "indeterminate"))
+    return all(count <= 64 for count in counts) and sum(counts) <= 64
 
 
 def _binding_supports_position(binding: EvidenceBinding | Mapping[str, Any]) -> bool:
