@@ -18,6 +18,7 @@ MAX_COGNITIVE_REQUESTS_PER_CYCLE = 16
 MAX_PROPOSAL_TEXT_CHARS = 2000
 MAX_PROPOSAL_OBSERVATIONS = 32
 MAX_PROPOSAL_OBSERVATION_CHARS = 500
+MAX_TIMESTAMP_TEXT_CHARS = 64
 MAX_COGNITIVE_CACHE_BYTES = 1_048_576
 MAX_CACHED_PREFERENCES = 4096
 
@@ -50,6 +51,7 @@ def _validate_cached_preference(preference: PreferenceInference) -> None:
             or not isinstance(preference.scope, str)
             or preference.scope != "install"
             or not isinstance(preference.inferred_at, str)
+            or len(preference.inferred_at) > MAX_TIMESTAMP_TEXT_CHARS
             or not isinstance(preference.source, str) or not preference.source.strip()
             or len(preference.source) > MAX_PROPOSAL_TEXT_CHARS):
         raise CognitiveViolation("Preference cache entry is invalid")
@@ -432,7 +434,11 @@ class CognitiveSurface:
                 or len(proposal.rationale) > MAX_PROPOSAL_TEXT_CHARS
                 or len(proposal.observations) > MAX_PROPOSAL_OBSERVATIONS
                 or any(len(item) > MAX_PROPOSAL_OBSERVATION_CHARS
-                    for item in proposal.observations)):
+                    for item in proposal.observations)
+                or not isinstance(proposal.created_at, str)
+                or len(proposal.created_at) > MAX_TIMESTAMP_TEXT_CHARS
+                or not isinstance(proposal.expires_at, str)
+                or len(proposal.expires_at) > MAX_TIMESTAMP_TEXT_CHARS):
             raise CognitiveViolation("Proposal fields are invalid")
         try:
             confidence = float(proposal.confidence)
