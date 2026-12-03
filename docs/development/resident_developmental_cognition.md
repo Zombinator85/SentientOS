@@ -9223,8 +9223,11 @@ The retrieval policies advance to canonical-memory v13 and question-relevant
 projection v11. Evidence-revision replay continues to accept recorded v9 and v10
 projection policy artifacts; new projections use v11. Companion memory-context
 validation accepts canonical-memory policies v11 through v13. This is
-deterministic retrieval behavior only. Static compilation and whitespace
-validation passed; the test suite and model inference were not run.
+deterministic retrieval behavior only. Ordinary-chat instructions now also state
+that a memory's recorded retention time cannot place its content in a requested
+period; date-specific claims need an explicit time in the retained text or
+separate time-bound evidence. Static compilation and whitespace validation
+passed; the test suite and model inference were not run.
 
 ### Positive-evidence vector-check cohort scoring (2026-12-03)
 
