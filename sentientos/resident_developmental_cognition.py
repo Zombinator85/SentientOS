@@ -24923,7 +24923,7 @@ class ResidentDevelopmentalCognitionOwner:
                     "objective_strategy_arm_observation_incomplete")
             state["incomplete_ticks"] = [row for row in
                 state["incomplete_ticks"] if row.get("tick_id") != tick_id]
-            state["completed_ticks"].append({
+            completed_tick = {
                 "tick_id": tick_id, "snapshot_id": snapshot.snapshot_id,
                 "snapshot_digest": snapshot.digest, "record_id": None,
                 "receipt_id": None,
@@ -24934,7 +24934,16 @@ class ResidentDevelopmentalCognitionOwner:
                 "strategy_arm_protocol_id": protocol.protocol_id,
                 "strategy_arm_protocol_digest": protocol.protocol_digest,
                 "strategy_arm_observation_id": observations[0].observation_id,
-                "strategy_arm_observation_digest": observations[0].observation_digest})
+                "strategy_arm_observation_digest": observations[0].observation_digest}
+            if isinstance(objective_source_example_relation_fit, Mapping):
+                completed_tick["objective_source_example_relation_fit"] = dict(
+                    objective_source_example_relation_fit)
+            if isinstance(objective_source_example_answer_relation_consistency,
+                    Mapping):
+                completed_tick[
+                    "objective_source_example_answer_relation_consistency"] = dict(
+                        objective_source_example_answer_relation_consistency)
+            state["completed_ticks"].append(completed_tick)
             self._save_state(state)
             return ResidentDevelopmentalCycleResult(
                 "objective_strategy_arm_completed", tick_id,

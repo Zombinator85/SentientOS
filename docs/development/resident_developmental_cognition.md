@@ -9319,6 +9319,14 @@ safety, learning, or production readiness. See the [original-support
 validation](../../work/positive_evidence_gated_relation_projection_validation_results_20261203.md)
 and [alternate-support follow-up](../../work/positive_evidence_gated_relation_projection_alternate_support_followup_results_20261203.md).
 
+The resident owner now retains the relation-fit and answer-consistency
+diagnostics in its digest-chained completed-tick record whenever that
+experiment-only computation runs. The records contain counts and source
+digests, not relation values or raw prompt rows. The historical alternate-
+support result was not backfilled; its diagnostic remains independently
+recomputed from the score-bound history and invocation receipts. Persistence
+does not activate the gate or change the response.
+
 ### Abstention rendering in retrieved integer history (2026-12-03)
 
 Ordinary-chat history rendering now accepts valid abstention rows with
