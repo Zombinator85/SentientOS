@@ -9219,10 +9219,14 @@ read-only replay passes this parity check; no new inference was performed.
 Corrected canonical-memory recall and self-model ranking now recognize explicit
 past-time phrases such as “last week” and “yesterday” through one shared cue
 module. Each caller retains its own semantic query guard and decision precedence.
-The retrieval policies advance to canonical-memory v13 and question-relevant
-projection v11. Evidence-revision replay continues to accept recorded v9 and v10
-projection policy artifacts; new projections use v11. Companion memory-context
-validation accepts canonical-memory policies v11 through v13. This is
+The retrieval policies initially advanced to canonical-memory v13 and
+question-relevant projection v11. Relative-past cues now also include quantified
+intervals such as “two weeks ago” and named weekdays such as “last Tuesday.”
+The affected retrieval policies advance to canonical-memory v14 and
+question-relevant projection v12. Evidence-revision replay continues to accept
+recorded v9 through v11 projection policy artifacts; new projections use v12.
+Companion memory-context validation accepts canonical-memory policies v11
+through v14. This is
 deterministic retrieval behavior only. Ordinary-chat instructions now also state
 that a memory's recorded retention time cannot place its content in a requested
 period. Transcript timestamps date the utterance, not the event or preference

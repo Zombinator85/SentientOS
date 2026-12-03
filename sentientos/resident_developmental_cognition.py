@@ -21328,6 +21328,8 @@ class ResidentDevelopmentalCognitionOwner:
                     "invariant_s_and_is_nouns:v11",
                     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
                     "invariant_s_and_is_nouns:v12",
+                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+                    "invariant_s_and_is_nouns:v13",
                     CANONICAL_MEMORY_RETRIEVAL_POLICY_ID})
             valid_semantic_posture = ("semantic_retrieval_posture"
                 not in canonical_memory_context or isinstance(semantic_posture, str)

@@ -7,7 +7,12 @@ import re
 HISTORICAL_TIME_CUE_SOURCE = (
     r"(?:prior(?: to)?|previous(?:ly)?|earlier|historical|history|past|"
     r"former(?:ly)?|before|back then|at the time|last time|last week|"
-    r"last month|last year|last night|last weekend|yesterday|used to)"
+    r"last month|last year|last night|last weekend|last "
+    r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
+    r"(?:the )?day before yesterday|the other day|"
+    r"(?:a couple of|a few|several|few|\d+|one|two|three|four|five|six|"
+    r"seven|eight|nine|ten|a|an)\s+(?:hours?|days?|weeks?|months?|years?)"
+    r"\s+(?:ago|back)|yesterday|used to)"
 )
 HISTORICAL_TIME_CUE = re.compile(
     rf"\b{HISTORICAL_TIME_CUE_SOURCE}\b", re.IGNORECASE)
