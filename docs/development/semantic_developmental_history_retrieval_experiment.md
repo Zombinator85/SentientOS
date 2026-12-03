@@ -1371,8 +1371,11 @@ It scores the ranked record selection before ordinary-chat prompt packing;
 it now applies the shared ordinary-chat instruction and history packet builder,
 then trims whole lowest-ranked units until the complete strongest suffix fits
 the frozen serialized-character budget. Linked correction records remain
-atomic during trimming. Source-qualified IDs are included in both the packets
-and selection metadata. This budget policy reports v3.
+atomic during trimming. Prompt packets retain the least-to-most serialized
+order; the adapter returns source-qualified references strongest-first so the
+comparison's reciprocal-rank and common-k metrics use the highest-ranked
+record as rank one. Source-qualified IDs remain bound in both packets and
+selection metadata. The adapter retrieval policy IDs report v4.
 
 The generic runner is orchestration, not evidence that an arbitrary supplied
 selector reproduces production behavior. The ordinary-chat adapter provides

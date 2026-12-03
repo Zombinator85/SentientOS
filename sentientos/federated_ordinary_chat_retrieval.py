@@ -289,7 +289,12 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
             encoded = json.dumps(context, ensure_ascii=False, sort_keys=True,
                 separators=(",", ":"))
             if len(encoded) <= max_input_chars:
-                return selected_refs
+                evaluation_keys = [key for _, members in reversed(retained_units)
+                    for key in reversed(members)]
+                return [{"source_id": ref_by_key[key]["source_id"],
+                    "record_id": ref_by_key[key]["record_id"],
+                    "record_digest": ref_by_key[key]["record_digest"]}
+                    for key in evaluation_keys]
         return []
 
     def lexical_selector(question: str, candidates: Sequence[Mapping[str, Any]],
@@ -401,8 +406,8 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
     source_digest = hashlib.sha256(b"".join(
         len(body).to_bytes(8, "big") + body for body in source_bodies
     )).hexdigest()
-    lexical_policy_id = ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID + ":federated_global:v3"
-    semantic_policy_id = ("ordinary_chat_global_semantic_rank:v3:" +
+    lexical_policy_id = ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID + ":federated_global:v4"
+    semantic_policy_id = ("ordinary_chat_global_semantic_rank:v4:" +
         (expected_identity_digest or "unavailable"))
     return {"lexical_selector": lexical_selector,
         "semantic_selector": semantic_selector,
