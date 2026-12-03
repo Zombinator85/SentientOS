@@ -9276,4 +9276,3 @@ These queries use comparison ranking even when they omit explicit words such as
 New projections report policy v8 so this query interpretation is digest-visible.
 This changes retrieval ranking only; it does not infer that a revision is true
 or authoritative.
-
