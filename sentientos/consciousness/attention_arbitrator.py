@@ -272,7 +272,10 @@ class AttentionArbitrator:
         try:
             pulse_bus.apply_pulse_defaults(event.to_pulse())
         except Exception:  # pragma: no cover - defensive guardrail
-            logger.warning("Pulse event failed schema defaults", extra={"event": event})
+            logger.warning("Pulse event failed schema defaults", extra={
+                "payload_type": type(event.payload).__name__,
+                "context_type": type(event.context).__name__,
+            })
             return False
 
         if event.event_origin not in ALLOWED_EVENT_ORIGINS:
