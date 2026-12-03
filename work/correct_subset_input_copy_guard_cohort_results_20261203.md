@@ -48,3 +48,28 @@ improvement, or transfer to other task families.
 
 The sanitized machine-readable aggregate is
 [`correct_subset_input_copy_guard_cohort_summary_20261203.json`](correct_subset_input_copy_guard_cohort_summary_20261203.json).
+
+## Post-hoc answer-pattern audit
+
+A receipt-replay extension compared answered vectors with integer-affine
+relations without retaining relation parameters, probe values, or answers.
+The 17 scored target tasks shared one evaluator relation. In the omitted arm,
+one task's answered vector fit that evaluator relation, three had fewer than
+three distinct answered inputs, and 13 fit no single integer-affine relation.
+In the guard arm, one fit the evaluator relation, one fit a different
+integer-affine relation, one had insufficient distinct answered inputs, and
+14 fit no single integer-affine relation. These are answer-pattern
+descriptions, not claims about private reasoning. The guard did not produce a
+broad shift toward consistent rule application.
+
+The versioned extension is
+[`correct_subset_input_copy_guard_cohort_summary_v2_20261203.json`](correct_subset_input_copy_guard_cohort_summary_v2_20261203.json).
+
+The post-hoc audit found one evaluator mapping across all 17 scored tasks.
+Only one answer vector per arm fit that evaluator mapping. Most answer
+vectors did not fit any single integer-affine relation, despite the stable
+mapping across tasks. This points away from a simple repeated-wrong-rule
+pattern, but it does not reveal the model's internal reasoning. The next
+mechanism question is whether cognition can safely compute from retained,
+verified positive examples when the relation's applicability to the current
+task is established, and abstain when that gate fails.
