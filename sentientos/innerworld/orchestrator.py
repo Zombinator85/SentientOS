@@ -94,6 +94,14 @@ class InnerWorldOrchestrator:
         """Run a deterministic inner-world coordination cycle."""
 
         if simulation:
+            sandbox = deepcopy(self)
+            return sandbox._run_cycle(input_state, simulation=True)
+        return self._run_cycle(input_state, simulation=False)
+
+    def _run_cycle(self, input_state: Mapping[str, Any], simulation: bool) -> Dict[str, Any]:
+        """Run a cycle on this instance; simulation callers must supply a sandbox."""
+
+        if simulation:
             cycle_id = self._cycle_counter + 1
         else:
             self._cycle_counter += 1
