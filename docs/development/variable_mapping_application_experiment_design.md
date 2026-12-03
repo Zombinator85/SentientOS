@@ -113,12 +113,16 @@ model inference has been performed for this design.
 
 The current rootless Hermes runner has no variable-mapping source-acquisition
 mode; its registered application-pair path is bound to the completed
-fixed-mapping cohort. A separate receipt-bound source-task execution path is
-therefore still required. It must load one task from the private roster without
-placing coefficients or answer keys in command arguments or public logs, bind
-the exact task descriptor and model identity, retain the raw inference receipt
-under private cycle custody, and emit only an answer-free score receipt for
-preflight. Do not adapt or rerun the fixed-mapping pair runner for this study.
+fixed-mapping cohort. The CPU-only
+`scripts/prepare_variable_mapping_source_task.py` utility now reconstructs one
+source task from the private roster and key and writes an exclusive private
+plan. Its terminal receipt contains only slot identifiers and plan, task, and
+request digests; it does not print coefficients or answers. The utility does
+not invoke a model. The receipt-bound source-task execution path is still
+required: it must load that plan, bind the exact task descriptor and model
+identity, retain the raw inference receipt under private cycle custody, and emit
+only an answer-free score receipt for preflight. Do not adapt or rerun the
+fixed-mapping pair runner for this study.
 
 A source review of the prompt path found that the resident request context gets
 the public task descriptor. Source-task descriptors deliberately include two
