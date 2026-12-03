@@ -105,7 +105,12 @@ def update_posture_history(
 
 
 def derive_posture_transition(history: Sequence[str]) -> dict[str, object]:
-    """Derive posture transition metadata from a bounded history window."""
+    """Derive bounded transition metadata, retaining one recent predecessor.
+
+    A transition remains available on the second consecutive sample of the
+    current posture so the recovery narrative can observe a just-prior tense or
+    overloaded posture. Older transitions expire from this summary.
+    """
 
     normalized: deque[str] = deque(maxlen=MAX_POSTURE_HISTORY_WINDOW)
     for index, item in enumerate(history):
@@ -123,10 +128,10 @@ def derive_posture_transition(history: Sequence[str]) -> dict[str, object]:
             break
         duration += 1
     transition = None
-    if len(normalized) >= 2:
-        prior = normalized[-2]
-        if prior != current:
-            transition = f"{prior.upper()}→{current.upper()}"
+    prior_index = len(normalized) - duration - 1
+    if duration <= 2 and prior_index >= 0:
+        prior = normalized[prior_index]
+        transition = f"{prior.upper()}→{current.upper()}"
     return {"current_posture": current, "posture_duration": duration, "posture_transition": transition}
 
 
