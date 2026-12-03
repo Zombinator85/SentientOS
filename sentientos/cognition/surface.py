@@ -240,7 +240,9 @@ class CognitiveSurface:
         return inferred
 
     def mark_preference_used(self, key: str) -> None:
-        if key in self._forgotten_preferences:
+        if (not isinstance(key, str) or key in self._forgotten_preferences
+                or not any(preference.key == key for preference in self._preferences)
+                or key in self._preference_usage):
             return
         self._preference_usage.append(key)
 
@@ -261,7 +263,11 @@ class CognitiveSurface:
         if self._cache is None:
             return []
         loaded = self._cache.load_preferences()
-        self._preferences = list(loaded)
+        by_key = {preference.key: preference for preference in self._preferences
+            if preference.key not in self._forgotten_preferences}
+        by_key.update({preference.key: preference for preference in loaded
+            if preference.key not in self._forgotten_preferences})
+        self._preferences = list(by_key.values())
         return loaded
 
     def _cached_preferences_for_purge(self) -> list[PreferenceInference]:
