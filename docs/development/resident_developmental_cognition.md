@@ -9238,3 +9238,13 @@ superseded statements with their complete correction lineage. New selections
 report retrieval policy v11 so the behavior change is digest-visible. This
 extends query recognition only; it does not change current-memory retrieval,
 correction authority, or retained records.
+
+### Negative decision questions stay polarity-neutral (2026-12-03)
+
+The shared decision-polarity retriever no longer treats inverted negative
+questions such as "Didn't I approve?" and "Do I not approve?" as negative
+decision assertions. Such wording asks about a decision and does not state its
+outcome. Wh-questions such as "What didn't I approve?" still retain their
+explicit negative polarity. Transcript exchange, ordinary-chat history, and
+semantic history policy IDs were advanced, with prior IDs retained for replay
+compatibility. No memory records or model behavior were changed directly.

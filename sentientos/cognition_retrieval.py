@@ -184,6 +184,11 @@ _QUERY_NEGATION_CONTRACTION_PATTERN = re.compile(
     r"\b(?:ain|aren|can|couldn|didn|doesn|don|hadn|hasn|haven|isn|mustn|"
     r"shouldn|wasn|weren|won|wouldn)['’]t\b")
 _QUERY_CANNOT_PATTERN = re.compile(r"\b(?:cannot|can\s+not)\b")
+_INVERTED_NEGATIVE_DECISION_QUESTION_PATTERN = re.compile(
+    r"^(?:(?:ain|aren|can|couldn|didn|doesn|don|hadn|hasn|haven|isn|mustn|"
+    r"shouldn|wasn|weren|won|wouldn)['’]t\s+[^\W_]+\b|"
+    r"(?:do|does|did|am|is|are|was|were|have|has|had|can|could|would|"
+    r"should|must)\s+[^\W_]+\s+not\b)")
 _QUERY_NEGATION_CONTRACTION_FRAGMENTS = frozenset((
     "ain", "aren", "couldn", "didn", "doesn", "don", "hadn", "hasn",
     "haven", "isn", "mustn", "shouldn", "wasn", "weren", "won", "wouldn"))
@@ -416,10 +421,15 @@ def cognition_decision_polarity(text: str,
         return None
     raw_tokens = re.findall(r"[^\W_]+(?:['’][^\W_]+)?|[,.;!?]", text.casefold())
     normalized_tokens = [normalize_cognition_term(token) for token in raw_tokens]
+    # Inverted negative questions ask about a decision; they do not assert its
+    # negative outcome ("Didn't I approve?", "Do I not approve?").
     all_decision_terms = set(decision_terms) | set(negative_decision_terms)
     predicates = {index for index, token in enumerate(normalized_tokens)
         if token in all_decision_terms}
     if not predicates:
+        return None
+    if _INVERTED_NEGATIVE_DECISION_QUESTION_PATTERN.match(
+            text.strip().casefold()):
         return None
 
     negation_tokens = {"no", "nor", "not", "never", "neither", "cannot"}
