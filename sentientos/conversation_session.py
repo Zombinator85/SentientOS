@@ -22,7 +22,7 @@ from typing import IO, Any, Iterator, Mapping, Sequence
 from .cognition_retrieval import (
     ALLOWLISTED_RETRIEVAL_BASIS_PREFIX,
     COGNITION_DECISION_TERMS, COGNITION_NEGATIVE_DECISION_TERMS,
-    COMPACT_CHAT_SELECTION,
+    COGNITION_SHORT_ANCHORS, COMPACT_CHAT_SELECTION,
     VALID_RETRIEVAL_BASES,
     cognition_negation_terms, cognition_tokens, cognition_decision_polarity,
     derive_ordinary_chat_integer_affine_hypothesis,
@@ -218,12 +218,10 @@ def transcript_recall_terms(text: str) -> frozenset[str]:
     # markers alongside content words so polarity participates in ranking.
     terms.update(cognition_negation_terms(text))
     for token in cognition_tokens(text):
-        if len(token) <= 2 or token in _TRANSCRIPT_RECALL_STOP_WORDS:
+        if ((len(token) <= 2 and token not in COGNITION_SHORT_ANCHORS)
+                or token in _TRANSCRIPT_RECALL_STOP_WORDS):
             continue
-        normalized = token
-        if (len(normalized) > 2
-                and normalized not in _TRANSCRIPT_RECALL_STOP_WORDS):
-            terms.add(normalized)
+        terms.add(token)
     return frozenset(terms)
 
 
