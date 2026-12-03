@@ -110,9 +110,9 @@ read-only to downstream modules unless explicitly opened for bounded updates.
   deduplicated using its deterministic hash.
 - **Inner Narrator** (`sentientos/consciousness/inner_narrator.py`): Summarizes
   reflection state and records introspection outputs for downstream
-  persistence. Context labels are bounded before composition, and the log writer
-  revalidates text itself, so calling the persistence API directly cannot bypass
-  reflection constraints.
+  persistence. Context labels are bounded before composition; the log writer
+  also bounds focus, mood, and cycle metadata and revalidates text itself, so
+  direct persistence calls cannot bypass reflection constraints.
 - **Simulation Engine** (`sentientos/consciousness/simulation_engine.py`): Produces
   deterministic, template-based rehearsal messages for a supplied hypothesis.
   A supplied cognitive posture or load narrative may add a short allowlisted

@@ -38,12 +38,26 @@ EXTERNAL_REFERENCES = {"user", "external", "customer", "client", "operator"}
 MAX_REFLECTION_LABEL_CHARS = 40
 MAX_REFLECTION_CYCLE_CHARS = 16
 MAX_REFLECTION_DOMAIN_CHARS = 24
+_ALLOWED_REFLECTION_MOODS = {"stable", "curious", "uncertain"}
 
 
 def _bounded_label(value: object, limit: int) -> str | None:
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     return value.strip()[:limit]
+
+
+def _bounded_cycle(value: object) -> str | int | None:
+    if type(value) is str:
+        return value.strip()[:MAX_REFLECTION_CYCLE_CHARS] or None
+    if type(value) is int and value.bit_length() <= 64:
+        return value if len(str(value)) <= MAX_REFLECTION_CYCLE_CHARS else None
+    return None
+
+
+def _resolve_cycle(pulse_snapshot: Mapping[str, object]) -> str | int | None:
+    cycle = _bounded_cycle(pulse_snapshot.get("cycle"))
+    return cycle if cycle is not None else _bounded_cycle(pulse_snapshot.get("cycle_id"))
 
 
 def validate_reflection(text: str) -> str:
@@ -140,13 +154,8 @@ def generate_reflection(
     focus = _derive_focus(pulse_snapshot, self_model)
     mood = _derive_mood(pulse_snapshot, self_model, pressure_snapshot=pressure_snapshot)
     attention_level = _derive_attention_level(pulse_snapshot)
-    cycle = pulse_snapshot.get("cycle") or pulse_snapshot.get("cycle_id")
-    if isinstance(cycle, str) and cycle.strip():
-        cycle_descriptor = f"cycle {cycle.strip()[:MAX_REFLECTION_CYCLE_CHARS]}"
-    elif isinstance(cycle, int) and not isinstance(cycle, bool):
-        cycle_descriptor = f"cycle {str(cycle)[:MAX_REFLECTION_CYCLE_CHARS]}"
-    else:
-        cycle_descriptor = "current cycle"
+    cycle = _resolve_cycle(pulse_snapshot)
+    cycle_descriptor = f"cycle {cycle}" if cycle is not None else "current cycle"
 
     events = pulse_snapshot.get("events")
     event_note = "stable"
@@ -281,13 +290,15 @@ def write_introspection_entry(
     # This writer is public and may be called without generate_reflection();
     # enforce the same constraints at the persistence boundary.
     validate_reflection(reflection)
+    bounded_focus = _bounded_label(focus, MAX_REFLECTION_LABEL_CHARS) or "introspection"
+    bounded_mood = mood if type(mood) is str and mood in _ALLOWED_REFLECTION_MOODS else "stable"
     target = _introspection_log_path(log_path)
     entry = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "reflection": reflection,
-        "focus": focus,
-        "mood": mood,
-        "cycle": cycle,
+        "focus": bounded_focus,
+        "mood": bounded_mood,
+        "cycle": _bounded_cycle(cycle),
     }
     line = json.dumps(entry, separators=(",", ":"))
     with target.open("a", encoding="utf-8") as handle:
@@ -337,7 +348,7 @@ def run_cycle(
         reflection,
         focus,
         mood,
-        pulse_snapshot.get("cycle") or pulse_snapshot.get("cycle_id"),
+        _resolve_cycle(pulse_snapshot),
         log_path=log_path,
     )
     return reflection
