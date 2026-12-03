@@ -124,13 +124,14 @@ read-only to downstream modules unless explicitly opened for bounded updates.
   pressure-derived state when available, including when the supplied pressure
   mapping is empty and therefore derives a stable posture. The sentience-kernel
   report uses the same normalization. Load narratives are reconstructed from
-  available posture samples; a supplied transition summary is a fallback only
-  when no samples are available.
+  available posture samples; a supplied transition summary or explicit
+  narrative label is a fallback only when no samples are available.
 - **Simulation Engine** (`sentientos/consciousness/simulation_engine.py`): Produces
   deterministic, template-based rehearsal messages for a supplied hypothesis.
   A supplied cognitive posture or load narrative may add a short allowlisted
   context cue; posture metadata uses the shared bounded canonical normalizer,
-  and an explicitly supplied pressure snapshot derives posture even when empty.
+  available posture samples override stale explicit load-narrative labels, and
+  an explicitly supplied pressure snapshot derives posture even when empty.
   The cue is not treated as a cause or outcome. The engine does
   not evaluate outcomes or run independent agents; confidence remains unknown
   until a calibrated evidence source exists. Its in-memory history is

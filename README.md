@@ -79,7 +79,7 @@ with the current posture. Reflection and simulation treat an explicitly supplied
 empty pressure snapshot as stable. These changes improve internal state
 consistency; they do not establish behavioral learning or model performance.
 When posture samples are present, load narratives are rebuilt from them instead
-of trusting a potentially stale transition summary.
+of trusting a potentially stale transition summary or explicit narrative label.
 Python syntax compilation and `git diff --check` passed; tests and model
 inference were not run for this checkpoint.
 

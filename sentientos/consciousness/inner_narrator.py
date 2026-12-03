@@ -184,13 +184,7 @@ def generate_reflection(
         posture_note = "posture stabilized"
 
     load_narrative = None
-    if isinstance(cognitive_load_narrative, LoadNarrative):
-        load_narrative = cognitive_load_narrative.value
-    elif isinstance(cognitive_load_narrative, str) and cognitive_load_narrative.strip():
-        normalized = cognitive_load_narrative.strip().upper()
-        if normalized in {narrative.value for narrative in LoadNarrative}:
-            load_narrative = normalized
-    elif posture_history is not None:
+    if posture_history:
         transition_data = None
         if posture_value is not None or posture_duration is not None or posture_transition is not None:
             transition_data = {
@@ -199,6 +193,12 @@ def generate_reflection(
                 "posture_transition": posture_transition,
             }
         load_narrative = derive_load_narrative(posture_history, transition_data).value
+    elif isinstance(cognitive_load_narrative, LoadNarrative):
+        load_narrative = cognitive_load_narrative.value
+    elif isinstance(cognitive_load_narrative, str) and cognitive_load_narrative.strip():
+        normalized = cognitive_load_narrative.strip().upper()
+        if normalized in {narrative.value for narrative in LoadNarrative}:
+            load_narrative = normalized
 
     load_phrase = load_narrative.replace("_", " ").lower() if load_narrative else None
     load_transition_note = None

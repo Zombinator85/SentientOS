@@ -121,9 +121,6 @@ class SimulationEngine:
         posture = normalize_cognitive_posture(context.get("cognitive_posture"))
         if posture is not None:
             bounded["cognitive_posture"] = posture
-        narrative = context.get("cognitive_load_narrative")
-        if isinstance(narrative, str) and narrative in _ALLOWED_LOAD_NARRATIVES:
-            bounded["cognitive_load_narrative"] = narrative
         raw_history = context.get("posture_history")
         if isinstance(raw_history, Sequence) and not isinstance(raw_history, (str, bytes)):
             history = update_posture_history(
@@ -132,6 +129,12 @@ class SimulationEngine:
                 bounded["posture_history"] = history
                 bounded["posture_transition"] = derive_posture_transition(history)[
                     "posture_transition"]
+                bounded["cognitive_load_narrative"] = derive_load_narrative(
+                    history, None).value
+        if "cognitive_load_narrative" not in bounded:
+            narrative = context.get("cognitive_load_narrative")
+            if isinstance(narrative, str) and narrative in _ALLOWED_LOAD_NARRATIVES:
+                bounded["cognitive_load_narrative"] = narrative
         duration = context.get("posture_duration")
         if isinstance(duration, int) and not isinstance(duration, bool) and duration >= 0:
             bounded["posture_duration"] = min(duration, 2_147_483_647)
@@ -190,7 +193,15 @@ class SimulationEngine:
         if posture is not None:
             return (f" The supplied cognitive posture is {posture}; treat it as context,"
                 " not as a finding about cause or outcome.")
-        narrative = context.get("cognitive_load_narrative")
+        narrative = None
+        raw_history = context.get("posture_history")
+        if isinstance(raw_history, Sequence) and not isinstance(raw_history, (str, bytes)):
+            history = update_posture_history(
+                raw_history, None, window=MAX_POSTURE_HISTORY_WINDOW)
+            if history:
+                narrative = derive_load_narrative(history, None).value
+        if narrative is None:
+            narrative = context.get("cognitive_load_narrative")
         if isinstance(narrative, str) and narrative in _ALLOWED_LOAD_NARRATIVES:
             return (f" The supplied load narrative is {narrative}; treat it as context,"
                 " not as a finding about cause or outcome.")
@@ -327,7 +338,7 @@ class SimulationEngine:
         if posture_duration is not None:
             context = {**context, "posture_duration": posture_duration}
         load_narrative_value = cognitive_load_narrative
-        if load_narrative_value is None and bounded_posture_history is not None:
+        if bounded_posture_history:
             transition_data = None
             if posture_value is not None or posture_duration is not None or posture_transition is not None:
                 transition_data = {
