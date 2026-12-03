@@ -20383,7 +20383,8 @@ class ResidentDevelopmentalCognitionOwner:
         objective_source_example_relation_fit = None
         if (objective_plan is not None
                 and historical_examples_intervention_authorized
-                and historical_examples_prompt_ablation_target == "negative_guidance"
+                and historical_examples_prompt_ablation_target in {
+                    "negative_guidance", "vector_check_positive_evidence"}
                 and objective_include_inferred_relation
                 and receipt.output_text is not None
                 and not receipt.output_truncated):
