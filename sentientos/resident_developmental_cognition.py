@@ -4385,7 +4385,9 @@ def _verified_answer_free_probe_outcomes(score_row: Mapping[str, Any],
         return None
     projected: list[dict[str, Any]] = []
     for probe_input, result in zip(probe_inputs, results):
-        if (not isinstance(result, Mapping) or result.get("probe_input") != probe_input
+        if (not isinstance(result, Mapping)
+                or type(result.get("probe_input")) is not int
+                or result.get("probe_input") != probe_input
                 or (result.get("correct") is not None
                     and type(result.get("correct")) is not bool)):
             return None
@@ -4400,6 +4402,7 @@ def _verified_answer_free_probe_outcomes(score_row: Mapping[str, Any],
             "correct": result.get("correct"), "abstained": abstained})
     if (type(score_row.get("probe_count")) is not int
             or score_row["probe_count"] != len(projected)
+            or type(score_row.get("correct_count")) is not int
             or sum(row["correct"] is True for row in projected)
                 != score_row.get("correct_count")):
         return None
@@ -4781,6 +4784,7 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                     type(result.get("confidence_basis_points")) is int
                     and 0 <= result["confidence_basis_points"] <= 10_000))
             if (type(probe_input) is not int
+                    or type(result.get("probe_input")) is not int
                     or result.get("probe_input") != probe_input
                     or frozenset(result) not in allowed_result_fields
                     or not (answered or abstained)
