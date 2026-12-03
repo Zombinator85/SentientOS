@@ -7545,6 +7545,12 @@ class DurableDevelopmentalLearningProtocolStore:
                 "answer_example_exclusion_verified", "probe_use_eligible",
                 "adoption_performed", "authority", "projection_id",
                 "projection_digest"}
+            projection_schema = (receipt_projection.get("schema_version")
+                if isinstance(receipt_projection, Mapping) else None)
+            if projection_schema == (
+                    "sentientos.durable_learning_strategy_projection:v2"):
+                projection_fields |= {"source_acquisition_task_bindings",
+                    "source_acquisition_mechanism_ids"}
             projection_semantic = ({key: value for key, value in
                 receipt_projection.items()
                 if key not in {"projection_id", "projection_digest"}}
@@ -7562,8 +7568,9 @@ class DurableDevelopmentalLearningProtocolStore:
                 if isinstance(receipt_projection, Mapping) else None)
             if (not isinstance(receipt_projection, Mapping)
                     or set(receipt_projection) != projection_fields
-                    or receipt_projection.get("schema_version") !=
-                        "sentientos.durable_learning_strategy_projection:v1"
+                    or projection_schema not in {
+                        "sentientos.durable_learning_strategy_projection:v1",
+                        "sentientos.durable_learning_strategy_projection:v2"}
                     or receipt_projection.get("policy_digest") !=
                         digest_payload(_STRATEGY_PROJECTION_POLICY)
                     or receipt_projection.get("protocol_id") != protocol.get("protocol_id")
@@ -7602,6 +7609,19 @@ class DurableDevelopmentalLearningProtocolStore:
                         digest_payload(projection_semantic)[7:31]):
                 raise ValueError(
                     "durable_learning_v10_evaluation_projection_invalid")
+            if projection_schema == (
+                    "sentientos.durable_learning_strategy_projection:v2"):
+                source_task_bindings = (
+                    _durable_learning_strategy_source_task_bindings(protocol))
+                if (receipt_projection.get(
+                            "source_acquisition_task_bindings")
+                        != source_task_bindings
+                        or receipt_projection.get(
+                            "source_acquisition_mechanism_ids")
+                            != sorted({row["mechanism_id"]
+                                for row in source_task_bindings})):
+                    raise ValueError(
+                        "durable_learning_v10_evaluation_projection_task_lineage_invalid")
             if (intent.get("condition") != condition
                     or intent.get("branch_id") != branch_ids.get(condition)
                     or receipt.get("schema_version") not in {
@@ -9186,6 +9206,10 @@ def build_durable_learning_strategy_projection(*, protocol: Mapping[str, Any],
             or len(set(source_fact_ids)) != len(source_fact_ids)):
         raise ValueError("durable_learning_strategy_projection_input_invalid")
     verification = verify_durable_learning_protocol(protocol)
+    source_task_bindings = _durable_learning_strategy_source_task_bindings(
+        protocol)
+    source_mechanism_ids = sorted({row["mechanism_id"]
+        for row in source_task_bindings})
     if branch.branch_id != verification.get("condition_branch_ids", {}).get(
             condition):
         raise ValueError("durable_learning_strategy_projection_branch_mismatch")
@@ -9313,10 +9337,12 @@ def build_durable_learning_strategy_projection(*, protocol: Mapping[str, Any],
                 answer_patterns, strategy_text)):
         return None
     semantic = {"schema_version":
-            "sentientos.durable_learning_strategy_projection:v1",
+            "sentientos.durable_learning_strategy_projection:v2",
         "policy_digest": digest_payload(_STRATEGY_PROJECTION_POLICY),
         "protocol_id": protocol["protocol_id"],
         "protocol_digest": protocol["protocol_digest"],
+        "source_acquisition_task_bindings": source_task_bindings,
+        "source_acquisition_mechanism_ids": source_mechanism_ids,
         "condition": condition, "branch_id": branch.branch_id,
         "source_writeback_ref": dict(writeback_record_ref),
         "source_writeback_receipt_ref": dict(writeback_receipt_ref),
@@ -9349,6 +9375,41 @@ def build_durable_learning_strategy_projection(*, protocol: Mapping[str, Any],
         "projection_digest": digest}
 
 
+def _durable_learning_strategy_source_task_bindings(
+        protocol: Mapping[str, Any]) -> list[dict[str, str]]:
+    """Recompute the acquired task/mechanism roster from protocol schemas."""
+    tasks = protocol.get("acquisition_tasks")
+    if not isinstance(tasks, list) or not tasks:
+        raise ValueError("durable_learning_strategy_source_tasks_invalid")
+    bindings: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for row in tasks:
+        if not isinstance(row, Mapping):
+            raise ValueError("durable_learning_strategy_source_tasks_invalid")
+        task_digest = row.get("task_digest")
+        task = row.get("task")
+        descriptor = row.get("descriptor")
+        if (not isinstance(task_digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", task_digest) is None
+                or task_digest in seen
+                or not isinstance(task, Mapping)
+                or not isinstance(descriptor, Mapping)
+                or descriptor.get("task_digest") != task_digest):
+            raise ValueError("durable_learning_strategy_source_tasks_invalid")
+        try:
+            mechanism_id = _task_mechanism_id(task)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "durable_learning_strategy_source_mechanism_invalid") from exc
+        if not isinstance(mechanism_id, str) or not mechanism_id:
+            raise ValueError(
+                "durable_learning_strategy_source_mechanism_invalid")
+        seen.add(task_digest)
+        bindings.append({"task_digest": task_digest,
+            "mechanism_id": mechanism_id})
+    return bindings
+
+
 def verify_durable_learning_strategy_projection(protocol: Mapping[str, Any], *,
         condition: str, branch_id: str,
         branch: DurableLearningConditionBranch,
@@ -9360,6 +9421,8 @@ def verify_durable_learning_strategy_projection(protocol: Mapping[str, Any], *,
     projections remain ineligible for probe use.
     """
     verification = verify_durable_learning_protocol(protocol)
+    schema_version = (projection.get("schema_version")
+        if isinstance(projection, Mapping) else None)
     fields = {"schema_version", "policy_digest", "protocol_id",
         "protocol_digest", "condition", "branch_id", "source_writeback_ref",
         "source_writeback_receipt_ref", "source_observation_ref",
@@ -9370,12 +9433,16 @@ def verify_durable_learning_strategy_projection(protocol: Mapping[str, Any], *,
         "answer_example_exclusion_verified", "probe_use_eligible",
         "adoption_performed", "authority", "projection_id",
         "projection_digest"}
+    if schema_version == "sentientos.durable_learning_strategy_projection:v2":
+        fields |= {"source_acquisition_task_bindings",
+            "source_acquisition_mechanism_ids"}
     if (not isinstance(projection, Mapping) or set(projection) != fields
             or condition not in _CONDITIONS
             or not isinstance(branch_id, str)
             or _CONDITION_BRANCH_ID.fullmatch(branch_id) is None
-            or projection.get("schema_version") !=
-                "sentientos.durable_learning_strategy_projection:v1"
+            or schema_version not in {
+                "sentientos.durable_learning_strategy_projection:v1",
+                "sentientos.durable_learning_strategy_projection:v2"}
             or projection.get("policy_digest") !=
                 digest_payload(_STRATEGY_PROJECTION_POLICY)
             or projection.get("protocol_id") != protocol.get("protocol_id")
@@ -9386,6 +9453,17 @@ def verify_durable_learning_strategy_projection(protocol: Mapping[str, Any], *,
             or branch.branch_id != branch_id
             or verification.get("condition_branch_ids", {}).get(condition) != branch_id):
         raise ValueError("durable_learning_strategy_projection_binding_invalid")
+    if schema_version == "sentientos.durable_learning_strategy_projection:v2":
+        source_task_bindings = _durable_learning_strategy_source_task_bindings(
+            protocol)
+        source_mechanism_ids = sorted({row["mechanism_id"]
+            for row in source_task_bindings})
+        if (projection.get("source_acquisition_task_bindings")
+                != source_task_bindings
+                or projection.get("source_acquisition_mechanism_ids")
+                    != source_mechanism_ids):
+            raise ValueError(
+                "durable_learning_strategy_projection_task_lineage_invalid")
     record_ref = projection.get("source_writeback_ref")
     receipt_ref = projection.get("source_writeback_receipt_ref")
     observation_ref = projection.get("source_observation_ref")
@@ -9539,11 +9617,18 @@ def verify_durable_learning_strategy_projection(protocol: Mapping[str, Any], *,
         raise ValueError(
             "durable_learning_strategy_projection_withheld_history_invalid")
     return {"schema_version":
-            "sentientos.durable_learning_strategy_projection_verification:v1",
+            "sentientos.durable_learning_strategy_projection_verification:v2",
         "projection_id": expected_id, "projection_digest": digest,
         "protocol_policy_preregistered": verification.get(
             "strategy_projection_policy_preregistered") is True,
         "source_references_reloaded": True,
+        "source_acquisition_task_bindings_recomputed": (
+            schema_version ==
+                "sentientos.durable_learning_strategy_projection:v2"),
+        "source_acquisition_mechanism_ids": (
+            source_mechanism_ids if schema_version ==
+                "sentientos.durable_learning_strategy_projection:v2" else None),
+        "cross_mechanism_transfer_verified": False,
         "answer_example_exclusion_verified": False,
         "probe_use_eligible": False, "authority": False}
 
