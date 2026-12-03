@@ -60,7 +60,8 @@ from .conversation_session import (
     ConversationChatLockTimeout,
     ConversationSessionStore, assemble_local_chat_context,
     compact_runtime_generation_attribution, rank_transcript_exchange_terms,
-    transcript_recall_terms, TRANSCRIPT_RECALL_POLICY_ID,
+    transcript_recall_terms, _transcript_recall_exchange_polarity,
+    TRANSCRIPT_RECALL_POLICY_ID,
     TRANSCRIPT_QUOTE_RECALL_POLICY_ID, PRIOR_USER_TURN_RECALL_POLICY_ID,
     ordinary_chat_developmental_history_prompt_block_digest,
 )
@@ -142,7 +143,15 @@ def _select_resident_conversation_context_turns(
     exchange_terms = [frozenset(term for turn_index in exchange
         for term in transcript_recall_terms(str(all_turns[turn_index]["text"])))
         for exchange in exchanges]
-    ranked = rank_transcript_exchange_terms(query_terms, exchange_terms)
+    exchange_texts = [" ".join(str(all_turns[turn_index]["text"])
+        for turn_index in exchange) for exchange in exchanges]
+    exchange_polarities = [_transcript_recall_exchange_polarity(
+        question, [all_turns[turn_index] for turn_index in exchange])
+        for exchange in exchanges]
+    ranked = rank_transcript_exchange_terms(
+        query_terms, exchange_terms, query_text=question,
+        exchange_texts=exchange_texts,
+        exchange_polarities=exchange_polarities)
     if ranked:
         selection_order = [exchange_index
             for _, _, _, exchange_index in ranked]
