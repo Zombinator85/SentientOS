@@ -39,7 +39,8 @@ from work.build_ordinary_chat_independent_transfer_plan import (
     _canonical_digest,
 )
 from work.capture_ordinary_chat_independent_transfer_preflight import (
-    CAPTURE_SOURCE_FILES, _question, build_trial_owner, capture_preflight,
+    CAPTURE_SOURCE_FILES, _generation_settings, _question, build_trial_owner,
+    capture_preflight,
 )
 from work.run_sibling_chat_recall import (
     BASE, MODEL_MANIFESTS, VerifiedChat, get_api, model_server, read,
@@ -50,9 +51,6 @@ MODEL = "sentientos-hermes4:14b-q4km"
 MODEL_MANIFEST_SHA256 = MODEL_MANIFESTS[MODEL]
 GPU_LAYERS = 24
 _HEX = re.compile(r"[0-9a-f]{64}")
-_GENERATION_FIELDS = {
-    "max_new_tokens", "temperature", "top_p", "top_k", "repetition_penalty", "seed",
-}
 MAX_REVIEWED_ARTIFACT_BYTES = 16 * 1024 * 1024
 
 
@@ -245,17 +243,6 @@ def validate_frozen_artifacts(plan: Mapping[str, Any], preflight: Mapping[str, A
         "capture_count": len(captures),
         "capture_source_sha256": expected_sources,
     }
-
-
-def _generation_settings(value: Mapping[str, Any]) -> tuple[GenerationConfig, int]:
-    if set(value) != _GENERATION_FIELDS:
-        raise ValueError("preflight generation settings must pin every sampling field and seed")
-    seed = value["seed"]
-    if type(seed) is not int or not 0 <= seed <= 2**31 - 1:
-        raise ValueError("generation seed is invalid")
-    generation = GenerationConfig(**{key: value[key]
-        for key in _GENERATION_FIELDS if key != "seed"})
-    return generation, seed
 
 
 def _validate_pinned_model_identity(identity: Mapping[str, Any]) -> None:

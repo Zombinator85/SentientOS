@@ -8,9 +8,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from sentientos.config import GenerationConfig
 from scripts.preflight_resident_strategy_inclusion_pair import _copy_without_symlinks
 from work.bind_ordinary_chat_independent_transfer_preflight import bind_preflight
 from work.build_ordinary_chat_independent_transfer_plan import (
@@ -47,6 +49,39 @@ CAPTURE_SOURCE_FILES = (
     "sentientos/local_model_authority.py",
     "sentientos/rootless_experimental_local_model.py",
 )
+
+GENERATION_FIELDS = frozenset({
+    "max_new_tokens", "temperature", "top_p", "top_k",
+    "repetition_penalty", "seed",
+})
+
+
+def _generation_settings(value: Mapping[str, Any]) -> tuple[GenerationConfig, int]:
+    """Validate the exact settings accepted by the frozen inference runner."""
+    if not isinstance(value, Mapping) or set(value) != GENERATION_FIELDS:
+        raise ValueError("preflight generation settings must pin every sampling field and seed")
+    max_new_tokens = value["max_new_tokens"]
+    temperature = value["temperature"]
+    top_p = value["top_p"]
+    top_k = value["top_k"]
+    repetition_penalty = value["repetition_penalty"]
+    seed = value["seed"]
+    if (type(max_new_tokens) is not int or max_new_tokens <= 0
+            or type(seed) is not int or not 0 <= seed <= 2**31 - 1
+            or type(temperature) not in (int, float)
+            or not math.isfinite(temperature) or temperature < 0
+            or type(top_p) not in (int, float)
+            or not math.isfinite(top_p) or not 0 < top_p <= 1
+            or (top_k is not None and (type(top_k) is not int or top_k <= 0))
+            or (repetition_penalty is not None
+                and (type(repetition_penalty) not in (int, float)
+                    or not math.isfinite(repetition_penalty)
+                    or repetition_penalty <= 0))):
+        raise ValueError("preflight generation settings contain invalid sampling values")
+    generation = GenerationConfig(max_new_tokens=max_new_tokens,
+        temperature=temperature, top_p=top_p, top_k=top_k,
+        repetition_penalty=repetition_penalty)
+    return generation, seed
 
 
 def _read_json(path: Path) -> Any:
@@ -120,6 +155,7 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
             or type(context_window_tokens) is not int or context_window_tokens <= 0
             or type(prompt_char_limit) is not int or prompt_char_limit <= 0):
         raise ValueError("caller-supplied model settings and prompt limit are required")
+    _generation_settings(generation_config)
 
     claims = collect_source_claims(cycle_paths, scratch_root)
     target_model_content = model_identity.get("model_content_sha256")
