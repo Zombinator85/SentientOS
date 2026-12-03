@@ -35,8 +35,12 @@ class MetaMonitor:
     @staticmethod
     def _valid_signal(value: object) -> bool:
         """Accept real integer or finite float signals, excluding booleans."""
-        return (type(value) is int
-            or type(value) is float and math.isfinite(value))
+        if type(value) not in (int, float):
+            return False
+        try:
+            return math.isfinite(float(value))
+        except (OverflowError, ValueError):
+            return False
 
     def review_cycle(self, state: Dict[str, float]) -> List[Dict[str, object]]:
         """Perform a deterministic metacognitive review of the provided state."""
