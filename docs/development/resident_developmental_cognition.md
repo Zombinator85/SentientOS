@@ -1227,11 +1227,12 @@ is absent or an encoder is unavailable, the relevant retrieval path falls back
 to its existing lexical behavior. This describes selection mechanics, not
 embedding quality, model interpretation, or improved outcomes.
 
-Canonical-memory policy v17 records the shared term normalizer's noninflecting
-s-final anchors and explicit irregular plurals. This prevents matches such as
-"news" collapsing to "new" and lets common pairs such as "bus/buses" share a
-retrieval term. The policy ID changes with this selection behavior; v16 remains
-accepted when reading an already captured context.
+Canonical-memory policy v18 records the shared term normalizer's noninflecting
+s-final anchors, explicit irregular plurals, and stop-word preservation before
+inflection reduction. This prevents matches such as "news" collapsing to
+"new," lets common pairs such as "bus/buses" share a retrieval term, and keeps
+stop words such as "does" from becoming false content anchors. Policy versions
+v16 and v17 remain accepted when reading already captured contexts.
 The proposed [semantic developmental-history retrieval experiment](semantic_developmental_history_retrieval_experiment.md)
 separates a retrieval-only relevance gate from any later matched response
 experiment; neither phase has been performed for developmental-history

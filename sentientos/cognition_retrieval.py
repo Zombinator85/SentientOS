@@ -339,6 +339,8 @@ _IE_ING_FORMS = {
 def normalize_cognition_term(token: str) -> str:
     """Normalize common English inflections without external model dependencies."""
     token = unicodedata.normalize("NFC", token.casefold())
+    if token in _QUERY_STOP_WORDS:
+        return token
     if token in _NONINFLECTING_S_FINAL_WORDS:
         return token
     if token in _IRREGULAR_DECISION_FORMS:

@@ -21550,6 +21550,9 @@ class ResidentDevelopmentalCognitionOwner:
                     "invariant_s_and_is_nouns_relative_past_cues_comparison_intent:v15",
                     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
                     "invariant_s_and_is_nouns_relative_past_cues_comparison_intent:v16",
+                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+                    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+                    "irregular_s_anchor_exceptions:v17",
                     CANONICAL_MEMORY_RETRIEVAL_POLICY_ID})
             valid_semantic_posture = ("semantic_retrieval_posture"
                 not in canonical_memory_context or isinstance(semantic_posture, str)
