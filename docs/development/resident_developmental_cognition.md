@@ -9387,6 +9387,20 @@ explicit negative polarity. Transcript exchange, ordinary-chat history, and
 semantic history policy IDs were advanced, with prior IDs retained for replay
 compatibility. No memory records or model behavior were changed directly.
 
+The inverted-question guard now distinguishes a subject after a contracted
+auxiliary from a decision predicate in that position. Fragments such as
+"Didn't approve" therefore retain their negative cue, while "Didn't I
+approve?" and "Do I not approve?" stay polarity-neutral questions. Transcript
+exchange, ordinary-chat, and semantic-history policy IDs advance to bind the
+changed selector behavior while retaining readers for previously recorded
+policies. Static compilation and whitespace checks pass; no tests or model
+inference were run.
+
+History-selection validation now also accepts the scored-example and latest-
+exercise scope suffixes on current and legacy ordinary-chat and semantic
+fallback policy IDs. These suffixes identify the bounded integer-history path;
+they do not change the underlying decision-polarity policy.
+
 The question-aware longitudinal self-model projection also recognizes "last
 time" and "used to" as historical intent. Those cues increase the rank of
 historical or superseded claims, while the current-state branch remains

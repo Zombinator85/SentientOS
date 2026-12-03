@@ -548,8 +548,11 @@ CONFIG_SCHEMA_V6 = "sentientos.resident_developmental_cognition_config:v6"
 SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID = (
     "query_decision_outcome_polarity_then_overlap_with_identity_bound_correction_groups_"
     "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
-    "recency_fill_invariant_s_and_is_nouns:v19:semantic_model_unavailable_lexical_fallback:v1")
+    "recency_fill_invariant_s_and_is_nouns:v20:semantic_model_unavailable_lexical_fallback:v1")
 _LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS = frozenset({
+    "query_decision_outcome_polarity_then_overlap_with_identity_bound_correction_groups_"
+    "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
+    "recency_fill_invariant_s_and_is_nouns:v19:semantic_model_unavailable_lexical_fallback:v1",
     "query_decision_polarity_then_overlap_with_identity_bound_correction_groups_"
     "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
     "recency_fill:v11:semantic_model_unavailable_lexical_fallback:v1",
@@ -577,8 +580,11 @@ _LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS = frozenset({
 ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID = (
     "ordinary_chat_query_decision_outcome_polarity_then_lexical_overlap_with_"
     "identity_bound_correction_groups_and_embodied_reports_then_recency_fill_"
-    "invariant_s_and_is_nouns:v9")
+    "invariant_s_and_is_nouns:v10")
 _LEGACY_ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "ordinary_chat_query_decision_outcome_polarity_then_lexical_overlap_with_"
+    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill_"
+    "invariant_s_and_is_nouns:v9",
     "ordinary_chat_query_decision_polarity_then_lexical_overlap_with_"
     "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v2",
     "ordinary_chat_query_decision_scoped_polarity_then_lexical_overlap_with_"
@@ -596,6 +602,20 @@ _LEGACY_ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_IDS = frozenset({
     "ordinary_chat_query_decision_outcome_polarity_then_lexical_overlap_with_"
     "identity_bound_correction_groups_and_embodied_reports_then_recency_fill_"
     "invariant_s_and_is_nouns:v8"})
+_SCORED_INTEGER_SEARCH = ":scored_integer_examples:v1"
+_LATEST_INTEGER_SEARCH = ":latest_scored_integer_exercise:v1"
+_SCOPED_HISTORY_RETRIEVAL_SUFFIXES = (
+    _SCORED_INTEGER_SEARCH, _LATEST_INTEGER_SEARCH)
+_SCOPED_ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_IDS = frozenset(
+    policy_id + suffix
+    for policy_id in ({ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID}
+        | _LEGACY_ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_IDS)
+    for suffix in _SCOPED_HISTORY_RETRIEVAL_SUFFIXES)
+_ALL_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS = frozenset(
+    policy_id + suffix
+    for policy_id in ({SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID}
+        | _LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS)
+    for suffix in _SCOPED_HISTORY_RETRIEVAL_SUFFIXES)
 # A positive cosine is not by itself evidence that a history record is relevant.
 # Require a modest absolute signal before semantic similarity can displace the
 # established lexical and recency selectors. The model identity and candidate
@@ -12078,8 +12098,10 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                 "query_decision_polarity_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v12",
                 ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID,
                 *_LEGACY_ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_IDS,
+                *_SCOPED_ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_IDS,
                 SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID,
-                *_LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS}
+                *_LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS,
+                *_ALL_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS}
             and not (isinstance(selection.get("retrieval_policy_id"), str)
                 and re.fullmatch(
                     r"query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:12|13|14|15):[0-9a-f]{64}|query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:16|17):[0-9a-f]{64}:[0-9a-f]{64}|query_decision_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v18:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_scoped_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v19:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_outcome_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:20|21|22):[0-9a-f]{64}:[0-9a-f]{64}",
@@ -13972,8 +13994,6 @@ def _ordinary_chat_history_search_document(*, candidate: Mapping[str, Any],
 
 _INTEGER_PREDICTION_TERMS = cognition_query_terms(
     "arithmetic numeric integer number prediction predict input output example")
-_SCORED_INTEGER_SEARCH = ":scored_integer_examples:v1"
-_LATEST_INTEGER_SEARCH = ":latest_scored_integer_exercise:v1"
 _LATEST_INTEGER_EXERCISE = re.compile(
     r"\b(?:our|the|my|your)\s+(?:most\s+recent|last|latest)\s+(?:scored\s+)?"
     r"(?:(?P<range>wide|low|novel)[\s-]+range\s+)?"
@@ -17894,9 +17914,9 @@ class ResidentDevelopmentalCognitionOwner:
             "conditions": condition_reports,
             "semantic_fallback_to_lexical": (
                 condition_reports[1]["retrieval_policy_id"] in (
-                    SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID,
-                    SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID + _SCORED_INTEGER_SEARCH,
-                    SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID + _LATEST_INTEGER_SEARCH)),
+                    {SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID,
+                        *_LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS}
+                    | _ALL_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS)),
             "historical_only": True, "current_truth": False, "authority": False,
             "generative_model_invoked": False,
             "derived_semantic_cache_may_be_updated": True,
@@ -18209,9 +18229,10 @@ class ResidentDevelopmentalCognitionOwner:
                 "selection_digest": row["selection_digest"]})
         semantic_policy_id = conditions[1].get("retrieval_policy_id")
         if (value["semantic_fallback_to_lexical"] is not
-                (semantic_policy_id in (SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID,
-                    SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID + _SCORED_INTEGER_SEARCH,
-                    SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID + _LATEST_INTEGER_SEARCH))):
+                (semantic_policy_id in (
+                    {SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID,
+                        *_LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS}
+                    | _ALL_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS))):
             raise ResidentDevelopmentalCognitionError(
                 "history_retrieval_comparison_fallback_binding_invalid")
         return {"schema_version":

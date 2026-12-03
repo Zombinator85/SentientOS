@@ -186,9 +186,9 @@ _QUERY_NEGATION_CONTRACTION_PATTERN = re.compile(
 _QUERY_CANNOT_PATTERN = re.compile(r"\b(?:cannot|can\s+not)\b")
 _INVERTED_NEGATIVE_DECISION_QUESTION_PATTERN = re.compile(
     r"^(?:(?:ain|aren|can|couldn|didn|doesn|don|hadn|hasn|haven|isn|mustn|"
-    r"shouldn|wasn|weren|won|wouldn)['’]t\s+[^\W_]+\b|"
+    r"shouldn|wasn|weren|won|wouldn)['’]t\s+(?P<negative_subject>[^\W_]+)\b|"
     r"(?:do|does|did|am|is|are|was|were|have|has|had|can|could|would|"
-    r"should|must)\s+[^\W_]+\s+not\b)")
+    r"should|must)\s+(?P<not_subject>[^\W_]+)\s+not\b)")
 _QUERY_NEGATION_CONTRACTION_FRAGMENTS = frozenset((
     "ain", "aren", "couldn", "didn", "doesn", "don", "hadn", "hasn",
     "haven", "isn", "mustn", "shouldn", "wasn", "weren", "won", "wouldn"))
@@ -428,9 +428,17 @@ def cognition_decision_polarity(text: str,
         if token in all_decision_terms}
     if not predicates:
         return None
-    if _INVERTED_NEGATIVE_DECISION_QUESTION_PATTERN.match(
-            text.strip().casefold()):
-        return None
+    inverted_negative_question = _INVERTED_NEGATIVE_DECISION_QUESTION_PATTERN.match(
+        text.strip().casefold())
+    if inverted_negative_question is not None:
+        subject = (inverted_negative_question.group("negative_subject")
+            or inverted_negative_question.group("not_subject"))
+        # The word after a contracted auxiliary is not always a subject:
+        # "Didn't approve" puts the decision predicate in that position and
+        # must retain its negative polarity. Actual subject-before-predicate
+        # questions such as "Didn't I approve?" remain neutral.
+        if normalize_cognition_term(subject) not in all_decision_terms:
+            return None
 
     negation_tokens = {"no", "nor", "not", "never", "neither", "cannot"}
     cue_positions = {index for index, token in enumerate(raw_tokens)

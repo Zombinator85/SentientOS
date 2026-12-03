@@ -45,7 +45,7 @@ MAX_ORDINARY_HISTORY_INTERVENTION_TRIALS = 65_536
 TRANSCRIPT_EXCHANGE_RETRIEVAL_POLICY_ID = (
     "conversation_exchange_lexical_coverage_polarity_idf_recency_"
     "answer_scoped_decision_polarity_question_form_guards_"
-    "invariant_s_and_is_nouns_utterance_timestamp_bound_recorded_time:v14")
+    "invariant_s_and_is_nouns_utterance_timestamp_bound_recorded_time:v15")
 TRANSCRIPT_TURN_RETRIEVAL_POLICY_ID = (
     "conversation_turn_lexical_relevance_invariant_s_and_is_nouns_"
     "utterance_timestamp_bound_recorded_time:v6")
