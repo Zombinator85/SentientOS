@@ -2105,7 +2105,8 @@ def _verified_condition_order_evidence_posture(payload: Mapping[str, Any],
                 or row.get("status") not in {"completed", "incomplete", "contradictory"}):
             return None
         if schema.endswith((":v2", ":v3")):
-            if (witness.get("execution_order") != execution_order
+            if (type(witness.get("execution_position")) is not int
+                    or witness.get("execution_order") != execution_order
                     or witness.get("execution_position") != index + 1):
                 return None
         if schema.endswith(":v3"):
@@ -6008,6 +6009,7 @@ def _history_decision_contrast_context(payload: Mapping[str, Any], *,
                             "validated")
                     or assessed.get("decision_validation_error_code") !=
                         decision.get("decision_validation_error_code")
+                    or type(assessed.get("history_citation_count")) is not int
                     or assessed.get("history_citation_count") != len(citation_ids)
                     or assessed.get("history_citations_match_selected_records")
                         is not citations_match):
