@@ -451,6 +451,13 @@ def transcript_recall_date_range(text: str
         if implied_end_year > 9999:
             return None
         end = (implied_end_year, end[1], end[2])
+    try:
+        datetime(start[0] if start[0] is not None else 2000,
+            start[1], start[2])
+        datetime(end[0] if end[0] is not None else 2000,
+            end[1], end[2])
+    except (OverflowError, ValueError):
+        return None
     if start[0] is not None and end[0] is not None:
         if (start[0], start[1], start[2]) > (end[0], end[1], end[2]):
             return None
