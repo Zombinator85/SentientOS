@@ -115,9 +115,11 @@ class CognitiveCache:
         return self._path
 
     def write_preferences(self, preferences: Iterable[PreferenceInference]) -> None:
-        entries = list(preferences)
-        if len(entries) > MAX_CACHED_PREFERENCES:
-            raise CognitiveViolation("Preference cache entry limit exceeded")
+        entries: list[PreferenceInference] = []
+        for preference in preferences:
+            if len(entries) >= MAX_CACHED_PREFERENCES:
+                raise CognitiveViolation("Preference cache entry limit exceeded")
+            entries.append(preference)
         seen_keys: set[str] = set()
         for preference in entries:
             if not isinstance(preference, PreferenceInference):
