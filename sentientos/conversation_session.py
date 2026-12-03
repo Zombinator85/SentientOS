@@ -53,7 +53,7 @@ TRANSCRIPT_DATE_RECALL_POLICY_ID = (
     "transcript_recall_explicit_calendar_date_utterance_timestamp_bound:v3")
 TRANSCRIPT_DATE_RANGE_RECALL_POLICY_ID = (
     "transcript_recall_inclusive_calendar_date_range_"
-    "utterance_timestamp_bound:v2")
+    "utterance_timestamp_bound:v3")
 TRANSCRIPT_CHRONOLOGICAL_RETRIEVAL_POLICY_ID = (
     "conversation_chronological_window_utterance_timestamp_bound_"
     "recorded_time:v3")
@@ -338,7 +338,7 @@ def transcript_recall_has_date_range(text: str) -> bool:
         if re.match(r"\s*(?:[-–—]\s*(?:\d|[a-z])|to\b|through\b|until\b)",
                 suffix, re.IGNORECASE):
             return True
-        prefix = text[max(0, match.start() - 48):match.start()]
+        prefix = text[:match.start()]
         if (index + 1 >= len(matches)
                 and re.search(r"\bbetween\s+$", prefix, re.IGNORECASE)
                 and re.match(r"\s+and\s+\d{1,2}\b", suffix,
@@ -394,7 +394,7 @@ def transcript_recall_date_range(text: str
     if len(unique) == 2:
         first, second = unique
         between = text[first.end():second.start()]
-        prefix = text[max(0, first.start() - 48):first.start()]
+        prefix = text[:first.start()]
         interval_form = (
             (re.search(r"\bbetween\s+$", prefix, re.IGNORECASE) is not None
                 and re.search(r"\b(?:and|to|through|until)\b", between,
@@ -417,7 +417,7 @@ def transcript_recall_date_range(text: str
             r"(?:,?\s+(?P<year>\d{4}))?\b", tail, re.IGNORECASE)
         if start is None or compact_end is None:
             return None
-        prefix = text[max(0, first.start() - 48):first.start()]
+        prefix = text[:first.start()]
         if (compact_end.group("connector").casefold() == "and"
                 and re.search(r"\bbetween\s+$", prefix,
                     re.IGNORECASE) is None):
