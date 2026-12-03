@@ -9231,8 +9231,10 @@ deterministic retrieval behavior only. Ordinary-chat instructions now also state
 that a memory's recorded retention time cannot place its content in a requested
 period. Transcript timestamps date the utterance, not the event or preference
 described, unless the text explicitly links those times. Date-specific event
-claims need explicit event-time evidence. Static compilation and whitespace
-validation passed; the test suite and model inference were not run.
+claims need explicit event-time evidence. The prompt tells the model to treat a
+transcript timestamp as the session's recorded time, preserve its timezone, and
+not treat it as an independently authenticated clock. Static compilation and
+whitespace validation passed; the test suite and model inference were not run.
 
 Transcript history now carries each validated stored turn timestamp as an
 `utterance_timestamp`, including in compact context. Candidate and selected
