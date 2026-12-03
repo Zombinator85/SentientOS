@@ -9492,6 +9492,7 @@ def build_durable_learning_strategy_projection(*, protocol: Mapping[str, Any],
         return None
     projection_schema = "sentientos.durable_learning_strategy_projection:v2"
     task_binding_rows = None
+    dependency_attributions = None
     if protocol.get("schema_version") == _PROTOCOL_SCHEMA_V14:
         if (not isinstance(source_fact_task_bindings, Sequence)
                 or isinstance(source_fact_task_bindings, (str, bytes))):
@@ -9513,6 +9514,43 @@ def build_durable_learning_strategy_projection(*, protocol: Mapping[str, Any],
         if (set(roles) != set(protocol.get("acquisition_task_digests", ()))
                 or any(value != {"user", "assistant"} for value in roles.values())):
             raise ValueError("durable_learning_projection_task_roster_invalid")
+        fact_bindings_by_id = {row["fact_id"]: row
+            for row in task_binding_rows}
+        if (not isinstance(retrieved_record_ids, (list, tuple))
+                or not isinstance(retrieved_record_digests, (list, tuple))
+                or len(retrieved_record_ids) != len(retrieved_record_digests)
+                or any(not isinstance(record_id, str) or not record_id
+                    for record_id in retrieved_record_ids)
+                or len(set(retrieved_record_ids)) != len(retrieved_record_ids)
+                or any(not isinstance(record_digest, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}", record_digest) is None
+                    for record_digest in retrieved_record_digests)):
+            raise ValueError(
+                "durable_learning_projection_history_dependency_binding_invalid")
+        history_digests_by_id = dict(zip(retrieved_record_ids,
+            retrieved_record_digests))
+        dependency_attributions = []
+        for dependency in dependencies:
+            fact_binding = fact_bindings_by_id.get(dependency)
+            history_digest = history_digests_by_id.get(dependency)
+            if fact_binding is not None and history_digest is not None:
+                raise ValueError(
+                    "durable_learning_projection_dependency_identity_ambiguous")
+            if fact_binding is not None:
+                dependency_attributions.append({
+                    "evidence_id": dependency,
+                    "source_kind": "acquisition_task_fact",
+                    "task_digest": fact_binding["task_digest"],
+                    "role": fact_binding["role"], "record_digest": None})
+            elif history_digest is not None:
+                dependency_attributions.append({
+                    "evidence_id": dependency,
+                    "source_kind": "retained_history_record",
+                    "task_digest": None, "role": None,
+                    "record_digest": history_digest})
+            else:
+                raise ValueError(
+                    "durable_learning_projection_dependency_source_missing")
         projection_schema = "sentientos.durable_learning_strategy_projection:v3"
     semantic = {"schema_version": projection_schema,
         "policy_digest": digest_payload(_STRATEGY_PROJECTION_POLICY),
@@ -9544,6 +9582,7 @@ def build_durable_learning_strategy_projection(*, protocol: Mapping[str, Any],
         "authority": False}
     if task_binding_rows is not None:
         semantic["source_fact_task_bindings"] = task_binding_rows
+        semantic["evidence_dependency_attributions"] = dependency_attributions
     encoded = json.dumps(semantic, sort_keys=True, ensure_ascii=False,
         separators=(",", ":"), allow_nan=False).encode("utf-8")
     if len(encoded) > 8192:
@@ -9617,7 +9656,8 @@ def verify_durable_learning_strategy_projection(protocol: Mapping[str, Any], *,
             "source_acquisition_mechanism_ids"}
     if schema_version == "sentientos.durable_learning_strategy_projection:v3":
         fields |= {"source_acquisition_task_bindings",
-            "source_acquisition_mechanism_ids", "source_fact_task_bindings"}
+            "source_acquisition_mechanism_ids", "source_fact_task_bindings",
+            "evidence_dependency_attributions"}
     if (not isinstance(projection, Mapping) or set(projection) != fields
             or condition not in _CONDITIONS
             or not isinstance(branch_id, str)
@@ -9676,6 +9716,41 @@ def verify_durable_learning_strategy_projection(protocol: Mapping[str, Any], *,
                 or any(value != {"user", "assistant"} for value in roles.values())):
             raise ValueError(
                 "durable_learning_strategy_projection_fact_task_roster_invalid")
+        attributions = projection.get("evidence_dependency_attributions")
+        dependencies = projection.get("evidence_dependencies")
+        bindings_by_id = {row["fact_id"]: row for row in bindings}
+        if (not isinstance(dependencies, list) or not dependencies
+                or not isinstance(attributions, list)
+                or len(attributions) != len(dependencies)
+                or [row.get("evidence_id") for row in attributions
+                    if isinstance(row, Mapping)] != dependencies
+                or any(not isinstance(row, Mapping)
+                    or set(row) != {"evidence_id", "source_kind", "task_digest",
+                        "role", "record_digest"}
+                    for row in attributions)):
+            raise ValueError(
+                "durable_learning_strategy_projection_dependency_attribution_invalid")
+        for row in attributions:
+            fact_binding = bindings_by_id.get(row["evidence_id"])
+            if row.get("source_kind") == "acquisition_task_fact":
+                if (fact_binding is None
+                        or row.get("task_digest") != fact_binding["task_digest"]
+                        or row.get("role") != fact_binding["role"]
+                        or row.get("record_digest") is not None):
+                    raise ValueError(
+                        "durable_learning_strategy_projection_dependency_task_mismatch")
+            elif row.get("source_kind") == "retained_history_record":
+                if (fact_binding is not None
+                        or row.get("task_digest") is not None
+                        or row.get("role") is not None
+                        or not isinstance(row.get("record_digest"), str)
+                        or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                            row.get("record_digest", "")) is None):
+                    raise ValueError(
+                        "durable_learning_strategy_projection_dependency_history_mismatch")
+            else:
+                raise ValueError(
+                    "durable_learning_strategy_projection_dependency_source_invalid")
     record_ref = projection.get("source_writeback_ref")
     receipt_ref = projection.get("source_writeback_receipt_ref")
     observation_ref = projection.get("source_observation_ref")

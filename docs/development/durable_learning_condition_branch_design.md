@@ -573,13 +573,18 @@ experiment.
    from verified acquisition outcomes and compares the regenerated projection
    fields and digest, so a projection's own attribution claim is not its
    verifier.
+   Explicit dependency-attribution rows identify acquisition facts by task
+   and prompt/response role, while retained-history dependencies carry their
+   retrieved record digest and remain outside the acquisition-task map.
    Older protocol and projection schemas retain their original shape.
 5. Protocol v9 was an opt-in preregistration schema and retains its original
-   digest contract. The public constructor now defaults to v13, which carries
+   digest contract. The public constructor now defaults to v14. V13 carries
    the withheld-acquisition competence gate, historical-probe inventory, and
-   disjoint acquisition/delayed task-family requirement. Explicitly selected
-   legacy versions retain their original digest contracts. V9 freezes digests
-   for the strategy
+   disjoint acquisition/delayed task-family requirement. V14 requires the
+   modular-aware scoring rubric and pairs affine acquisition with delayed
+   modular-residue tasks under a preregistered mechanism contrast. Explicitly
+   selected legacy versions retain their original digest contracts. V9 freezes
+   digests for the strategy
    slot, neutral control, projection-consumption policy, and exclusion-audit
    policy, and requires a distinct Ed25519 exclusion-auditor identity and
    software digest before protocol creation. This registers the auditor key,
