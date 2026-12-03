@@ -130,6 +130,24 @@ def aggregate(cohort: dict, cohort_sha: str, score_sources: list[tuple[dict, str
                 or interpretation.get("answerability_gate") not in {"met", "not_met"}
                 or interpretation.get("rejected_rule_opportunity_gate") not in {"met", "not_met"}):
             raise ValueError("pair score interpretability gates are missing")
+        control = arms["vector_check_omitted"]
+        answerability_met = control["answered_count"] >= 1
+        rejected_rule_opportunity_met = control["repeated_rejected_error"] >= 1
+        if (type(interpretation.get("control_answered_count")) is not int
+                or interpretation.get("control_answered_count") != control["answered_count"]
+                or type(interpretation.get(
+                    "control_repeated_rejected_error_count")) is not int
+                or interpretation.get("control_repeated_rejected_error_count")
+                    != control["repeated_rejected_error"]
+                or interpretation.get("answerability_gate") != (
+                    "met" if answerability_met else "not_met")
+                or interpretation.get("rejected_rule_opportunity_gate") != (
+                    "met" if rejected_rule_opportunity_met else "not_met")
+                or interpretation.get("effect_on_answering_interpretable")
+                    is not answerability_met
+                or interpretation.get("rejected_rule_repetition_prevention_interpretable")
+                    is not rejected_rule_opportunity_met):
+            raise ValueError("pair score interpretability gates do not match control outcomes")
         scores_by_plan[score["analysis_plan_digest"]] = {
             "score": score, "score_file_sha256": score_file_sha,
             "arms": arms, "transitions": transitions,
