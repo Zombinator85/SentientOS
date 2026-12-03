@@ -8954,7 +8954,11 @@ keeps the two cohorts separate, preserves attrition, and includes the six-pair
 control-to-treatment outcome transitions. It records SHA-256 digests for the
 private source summaries; prompts, individual receipts, and answer-level
 records remain private. The aggregate was generated and reconciled on CPU with
-`work/publish_affine_vector_check_aggregate.py`.
+`work/publish_affine_vector_check_aggregate.py`. Its top-level
+`inference_performed: false` describes the aggregate-generation operation; the
+two source cohorts above did include governed Hermes inference, as shown by the
+per-pair scores and run records. The aggregate's field does not mean that the
+source cohorts were preflight-only.
 
 ### Next rejected-rule check question
 
