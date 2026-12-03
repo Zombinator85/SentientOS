@@ -12,6 +12,7 @@ wiring.
 """
 from __future__ import annotations
 
+import copy
 import logging
 import math
 from dataclasses import dataclass, field
@@ -149,7 +150,7 @@ def _attention_value_within_bounds(value: object) -> bool:
 
 
 def _attention_event_within_bounds(event: object) -> bool:
-    if not isinstance(event, PulseEvent):
+    if type(event) is not PulseEvent:
         return False
     if (not _attention_value_within_bounds(event.payload)
             or not _attention_value_within_bounds(event.context)):
@@ -158,12 +159,12 @@ def _attention_event_within_bounds(event: object) -> bool:
         (event.priority, 32), (event.origin, 128),
         (event.event_origin, 32), (event.focus, 512),
     )
-    if any(value is not None and (not isinstance(value, str) or len(value) > limit)
+    if any(value is not None and (type(value) is not str or len(value) > limit)
             for value, limit in bounded_text_fields):
         return False
     if type(event.interruptible) is not bool:
         return False
-    if isinstance(event.internal_priority, str):
+    if type(event.internal_priority) is str:
         if len(event.internal_priority) > 32:
             return False
     elif (event.internal_priority is not None
@@ -189,26 +190,41 @@ class AttentionArbitrator:
     """Deterministic attention arbitration over one submitted event batch."""
 
     def __init__(self) -> None:
-        self.history: List[PulseEvent] = []
-        self.last_focus: Optional[PulseEvent] = None
+        self._history: List[PulseEvent] = []
+        self._last_focus: Optional[PulseEvent] = None
         self._last_decision: Dict[str, Any] = {}
+
+    @property
+    def history(self) -> List[PulseEvent]:
+        """Return an inspection copy of the pending batch."""
+
+        return copy.deepcopy(self._history)
+
+    @property
+    def last_focus(self) -> Optional[PulseEvent]:
+        """Return an inspection copy of the selected focus event."""
+
+        return copy.deepcopy(self._last_focus)
 
     def submit(self, event: PulseEvent) -> None:
         """Add one event to the pending batch, rejecting unbounded growth."""
-        if len(self.history) >= MAX_ATTENTION_EVENTS_PER_BATCH:
+        if len(self._history) >= MAX_ATTENTION_EVENTS_PER_BATCH:
             raise ValueError("attention_event_batch_limit_exceeded")
         if not _attention_event_within_bounds(event):
             raise ValueError("attention_event_payload_bound_exceeded")
-        self.history.append(event)
+        snapshot = copy.deepcopy(event)
+        if not _attention_event_within_bounds(snapshot):
+            raise ValueError("attention_event_payload_bound_exceeded")
+        self._history.append(snapshot)
 
     def choose_focus(self) -> Optional[PulseEvent]:
-        if not self.history:
+        if not self._history:
             self._record_decision("no_events", skipped=0)
             return self.last_focus
 
         valid_events: List[tuple[PulseEvent, Tuple[int, float, int, int, int, float]]] = []
         skipped = 0
-        for event in self.history:
+        for event in self._history:
             if not self._validate_event(event):
                 skipped += 1
                 continue
@@ -219,29 +235,29 @@ class AttentionArbitrator:
             # The queue is a batch of pulses, not an archive. Consuming rejected
             # entries prevents one malformed or unauthorized event from being
             # retried and logged on every later cycle.
-            self.history.clear()
+            self._history.clear()
             self._record_decision("no_valid_events", skipped=skipped)
             return self.last_focus
 
         valid_events.sort(key=lambda item: item[1])
         winner = valid_events[0][0]
-        self.last_focus = winner
-        self.history.clear()
+        self._last_focus = winner
+        self._history.clear()
         self._record_decision("focus_selected", skipped=skipped, winner=winner)
-        return winner
+        return copy.deepcopy(winner)
 
     def reset(self) -> None:
-        self.history.clear()
-        self.last_focus = None
+        self._history.clear()
+        self._last_focus = None
         self._last_decision = {}
 
     def telemetry_snapshot(self) -> Dict[str, Any]:
         """Return a lightweight snapshot describing the last arbitration."""
 
         return {
-            "last_focus": getattr(self.last_focus, "focus", None),
-            "last_origin": getattr(self.last_focus, "event_origin", None),
-            "last_decision": self._last_decision,
+            "last_focus": getattr(self._last_focus, "focus", None),
+            "last_origin": getattr(self._last_focus, "event_origin", None),
+            "last_decision": dict(self._last_decision),
         }
 
     def _score(self, event: PulseEvent) -> Tuple[int, float, int, int, int, float]:
@@ -255,7 +271,7 @@ class AttentionArbitrator:
             internal_score = 0.0
 
         origin_score = ORIGIN_ORDER.get(event.event_origin, len(ORIGIN_ORDER))
-        focus_bias = 0 if self.last_focus and event.focus == self.last_focus.focus else 1
+        focus_bias = 0 if self._last_focus and event.focus == self._last_focus.focus else 1
         context_depth = -len(event.context)
         # An absent timestamp is unknown recency, not an observation from the
         # wall clock. Giving it a stable score keeps identical batches deterministic.
@@ -328,7 +344,7 @@ class AttentionArbitrator:
         }
         logger.info(
             "Attention arbitration decision",
-            extra={"decision": self._last_decision, "history_size": len(self.history)},
+            extra={"decision": self._last_decision, "history_size": len(self._history)},
         )
 
 

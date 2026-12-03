@@ -88,7 +88,9 @@ read-only to downstream modules unless explicitly opened for bounded updates.
   the prior focus is carried forward; `last_decision.reason` distinguishes that
   carry-forward from a newly selected event. Missing timestamps remain unknown
   for tie-breaking rather than being replaced with the current clock, and
-  non-finite or nonnumeric timestamps are rejected.
+  non-finite or nonnumeric timestamps are rejected. Submitted events, exposed
+  pending history, and returned selections are defensive copies, so callers
+  cannot mutate the arbitrator's retained state through shared objects.
 - **Sentience Kernel** (`sentientos/consciousness/sentience_kernel.py`):
   Implements bounded goal-selection logic using validated inputs from the Pulse
   Bus and self-model. If the emitter returns a record, the kernel requires a
