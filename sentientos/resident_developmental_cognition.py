@@ -1009,7 +1009,8 @@ EMBODIED_LINEAGE_CONTEXT_INSTRUCTION = (
     " A validated embodied prediction lineage may include a source-reported comparison classification and counts. "
     "The adapter verifies content lineage, not the calculation or observation truth. Treat these values only as a "
     "recorded report: they do not establish observer independence, currentness, causation, support, contradiction, "
-    "or authority. You may describe what the record reports, but do not present it as independently verified."
+    "or authority. You may describe what the record reports, but do not present it as independently verified or "
+    "revise epistemic stance from it."
 )
 HISTORY_DECISION_CONTRAST_INSTRUCTION = (
     " A history_decision_contrast is a digest-bound comparison of prior proposed "
