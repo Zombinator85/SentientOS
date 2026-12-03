@@ -10860,7 +10860,7 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
         if key != "projection_digest"}
     if (projection.get("projection_digest") != _digest(semantic_projection)
             or projection.get("governed_request_prompt_digest")
-                != _digest({"prompt": prompt})
+                != digest_payload({"prompt": prompt})
             or projection.get("condition_id") != "history_present"
             or projection.get("treatment") != "present"
             or projection.get("task_probe_input_count") != len(task_probe_inputs)
