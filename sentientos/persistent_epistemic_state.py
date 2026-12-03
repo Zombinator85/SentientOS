@@ -62,9 +62,17 @@ MAX_COGNITIVE_PROJECTION_UNVERIFIED_CONTEXT_BINDINGS_PER_STATE = 4
 EPISTEMIC_CONTEXT_MIN_COSINE_SIMILARITY = 0.25
 LEGACY_SEMANTIC_CONTEXT_SELECTION_POLICY = (
     "pinned_cpu_semantic_sample_then_token_overlap_recency_binding_id")
-SEMANTIC_CONTEXT_SELECTION_POLICY = (
+SEMANTIC_CONTEXT_SELECTION_POLICY_V2 = (
     "pinned_cpu_semantic_sample_lexical_overlap_then_cosine_desc_floor_0_25_"
     "then_recency_then_binding_id")
+SEMANTIC_CONTEXT_SELECTION_POLICY = (
+    "pinned_cpu_semantic_sample_unicode_morphology_short_anchor_overlap_then_"
+    "cosine_desc_floor_0_25_then_recency_then_binding_id:v3")
+LEGACY_LEXICAL_CONTEXT_SELECTION_POLICY = (
+    "query_token_overlap_then_recency_then_binding_id")
+LEXICAL_CONTEXT_SELECTION_POLICY = (
+    "unicode_morphology_short_anchor_query_token_overlap_then_recency_"
+    "then_binding_id:v2")
 MAX_COGNITIVE_PROJECTION_UPDATE_CANDIDATES_PER_STATE = 2
 _COGNITIVE_CORRECTION_REASONS = frozenset({
     "evidence_withdrawal", "contradiction_arrival",
@@ -1289,6 +1297,7 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                 semantic_provenance = provenance_schema == (
                     "sentientos.epistemic_context_selection_provenance:v2")
                 semantic_policies = {LEGACY_SEMANTIC_CONTEXT_SELECTION_POLICY,
+                    SEMANTIC_CONTEXT_SELECTION_POLICY_V2,
                     SEMANTIC_CONTEXT_SELECTION_POLICY}
                 expected_provenance_keys = ({"schema_version", "selection_policy",
                     "query_digest", "selected_binding_ids", "embedder_identity_digest",
@@ -1301,7 +1310,8 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                             "sentientos.epistemic_context_selection_provenance:v1",
                             "sentientos.epistemic_context_selection_provenance:v2"}
                         or selection_provenance.get("selection_policy") not in {
-                            "query_token_overlap_then_recency_then_binding_id",
+                            LEGACY_LEXICAL_CONTEXT_SELECTION_POLICY,
+                            LEXICAL_CONTEXT_SELECTION_POLICY,
                             "recency_then_binding_id", *semantic_policies}
                         or (selection_provenance.get("query_digest") is not None
                             and (not isinstance(selection_provenance.get("query_digest"), str)
@@ -1322,8 +1332,9 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                             "selection_policy") in semantic_policies)
                         or tuple(selected_binding_ids) != tuple(
                             item.get("binding_id") for item in context_binding_rows)
-                        or (selection_provenance.get("selection_policy") ==
-                                "query_token_overlap_then_recency_then_binding_id"
+                        or (selection_provenance.get("selection_policy") in {
+                                LEGACY_LEXICAL_CONTEXT_SELECTION_POLICY,
+                                LEXICAL_CONTEXT_SELECTION_POLICY}
                             and selection_provenance.get("query_digest") is None)):
                     raise EpistemicStateError(
                         "epistemic_semantic_unverified_context_selection_provenance_invalid")
@@ -2867,7 +2878,7 @@ class PersistentEpistemicStateOwner:
                     if semantic_scored else "sentientos.epistemic_context_selection_provenance:v1"),
                 "selection_policy": (
                     SEMANTIC_CONTEXT_SELECTION_POLICY
-                    if semantic_scored else ("query_token_overlap_then_recency_then_binding_id"
+                    if semantic_scored else (LEXICAL_CONTEXT_SELECTION_POLICY
                         if context_query_terms else "recency_then_binding_id")),
                 "query_digest": (digest(relevance_query)
                     if isinstance(relevance_query, str) else None),
