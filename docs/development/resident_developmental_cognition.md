@@ -9291,7 +9291,9 @@ correct, 71 incorrect, and 34 abstained answers. The paired task-level correct
 count difference was positive in two tasks, negative in two, and zero in seven.
 This is a descriptive result for the fixed task mapping; it does not establish
 reliable improvement, arbitrary-rule transfer, or learning. The answer-free
-local summary digest is
-`sha256:4f4bcbe533c2ec733d507d5cb3e62be6aa5baca4ac6f8d1eb82a24a28e60b4cb`.
-Prompts, task plans, per-pair receipts, and raw run artifacts remain in the
-private local artifact store.
+aggregate was rebuilt from the existing score reports, readiness record, and
+frozen per-pair plans, then matched the stored v11 summary. The summary digest
+is `sha256:4977b33db0e03937a1ee7f78e20e13284f665da10c67cc52df8a4f165da2f51b`.
+This verifies aggregate consistency; raw receipt replay and new inference were
+not performed. Prompts, task plans, per-pair receipts, and raw run artifacts
+remain in the private local artifact store.
