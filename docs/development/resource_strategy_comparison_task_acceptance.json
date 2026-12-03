@@ -18,8 +18,8 @@
   },
   "scoring_attestation_gate": {
     "status": "implemented_in_construction_evaluator_unverified_by_tests",
-    "available_foundation": "objective task plans are reconstructible and _verify_objective_score rechecks score semantics when the exact private plan and output digest are supplied",
-    "integration_gap": "build_resource_strategy_trial_outcome now checks scheduled invocation receipts and constructs v5 score-and-attestation pairs from exact retained output and owner evidence, but no inference runner calls it; behavioral test coverage is absent, the receipt is unkeyed, and v4 historical bundles remain unprojectable",
+    "available_foundation": "For current v6 campaign bundles, build_resource_strategy_trial_outcome checks scheduled invocation receipts, verifies retained output against its invocation digest, recomputes objective scores from the exact private task plan, and creates a deterministic score attestation. Restart loading independently reconstructs that attestation and report. The attestation is unkeyed evidence, not a digital signature or adversarial custody proof. Legacy v5 bundles also require attestation reconstruction while preserving their v4 report schema.",
+    "integration_gap": "No inference runner calls the outcome builder, and invocation authority review is incomplete. Behavioral coverage has not been established. Legacy v4 bundles retain their original report reconstruction and unattested scoring posture, so they are intentionally excluded from resident cognition projections. Legacy v5 bundles retain their v4 report schema and may project only when their score attestations reconstruct successfully.",
     "required_binding": [
       "comparison protocol digest",
       "frozen task plan digest",
@@ -28,7 +28,7 @@
       "versioned scorer identity",
       "score object digest and exact probe coverage"
     ],
-    "restart_requirement": "restart verifies retained output against the invocation digest, independently recomputes score semantics from the private task plan, and reconstructs the exact attestation from durable task and invocation evidence",
+    "restart_requirement": "For v6 bundles, restart verifies retained output against the invocation digest, independently recomputes score semantics from the private task plan, and reconstructs the exact attestation from durable task and invocation evidence. Legacy bundle schemas must retain their original reconstruction and must not be upgraded into the current score-attested posture without the required evidence.",
     "learning_claim_allowed_before_gate": false
   },
   "invocation_authority_gate": {
