@@ -27,6 +27,7 @@ DEFAULT_POSTURE_HISTORY_WINDOW = 4
 MAX_POSTURE_HISTORY_WINDOW = 256
 MAX_POSTURE_HISTORY_SCAN = 4096
 MAX_POSTURE_TEXT_CHARS = 32
+MAX_POSTURE_TRANSITION_CHARS = 64
 
 
 def _normalize_posture(value: str | CognitivePosture | None) -> str | None:
@@ -154,12 +155,10 @@ def derive_load_narrative(
     transition_data = transitions
     if transition_data is None:
         transition_data = derive_posture_transition(history)
-    current_posture = transition_data.get("current_posture")
-    if isinstance(current_posture, CognitivePosture):
-        current_posture = current_posture.value
+    current_posture = _normalize_posture(transition_data.get("current_posture"))
     duration = _integer_value(transition_data.get("posture_duration"))
     transition = transition_data.get("posture_transition")
-    if not isinstance(current_posture, str) or not current_posture:
+    if current_posture is None:
         return LoadNarrative.STABLE_OPERATION
     if current_posture == CognitivePosture.OVERLOADED.value:
         return LoadNarrative.OVERLOADED
@@ -169,8 +168,10 @@ def derive_load_narrative(
         return LoadNarrative.ACCUMULATING_TENSION
     if current_posture == CognitivePosture.STABLE.value:
         prior = None
-        if isinstance(transition, str) and "→" in transition:
-            prior = transition.split("→", maxsplit=1)[0].lower()
+        if type(transition) is str and len(transition) <= MAX_POSTURE_TRANSITION_CHARS:
+            source, separator, destination = transition.partition("→")
+            if separator and _normalize_posture(destination) == current_posture:
+                prior = _normalize_posture(source)
         if (prior in {CognitivePosture.TENSE.value, CognitivePosture.OVERLOADED.value}
                 and 1 <= duration <= 2):
             return LoadNarrative.RECOVERING
@@ -204,6 +205,7 @@ __all__ = [
     "MAX_POSTURE_HISTORY_WINDOW",
     "MAX_POSTURE_HISTORY_SCAN",
     "MAX_POSTURE_TEXT_CHARS",
+    "MAX_POSTURE_TRANSITION_CHARS",
     "derive_cognitive_posture",
     "derive_load_narrative",
     "derive_posture_transition",
