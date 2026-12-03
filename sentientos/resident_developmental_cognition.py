@@ -1024,7 +1024,10 @@ SELF_MODEL_QUALIFIER_INSTRUCTION = (
     "Retained historical or unknown evidence stays historical or unknown; reconstruction does not refresh it."
 )
 SELF_MODEL_LINEAGE_MANIFEST_INSTRUCTION = (
-    " The self-model lineage manifest is a structural index of selected claims, not additional evidence. "
+    " The self-model lineage manifest is a structural inventory of the source projection, not additional "
+    "evidence; prior_self_model_prompt_selection.selected_claim_ids identifies the claims actually included "
+    "after prompt-budget selection. An inventoried claim absent from that selected set was omitted from this "
+    "prompt, not established as nonexistent. "
     "Its ordering records explicit supersession links and claim-ID tie-breaking; it does not imply recency, "
     "priority, truth, or currentness. An isolated claim has no selected linked endpoint. An "
     "opaque_external_link_claim preserves a reference whose endpoint is outside the selected evidence; "
