@@ -10974,6 +10974,71 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
     return {**body, "diagnostic_digest": _digest(body)}
 
 
+def _task_family_answer_relation_consistency(*, output: Mapping[str, Any],
+        projection: Mapping[str, Any], prompt: str, inferred_relation: Mapping[str, Any] | None,
+        request_digest: str, output_digest: str,
+        task_probe_inputs: Sequence[int]) -> dict[str, Any]:
+    """Record whether emitted answers follow the model's reported relation."""
+    if (not isinstance(task_probe_inputs, (list, tuple)) or not task_probe_inputs
+            or any(type(value) is not int for value in task_probe_inputs)):
+        raise ResidentDevelopmentalCognitionError(
+            "task_family_answer_relation_probe_inputs_invalid")
+    answers = output.get("answers")
+    if (not isinstance(answers, list) or len(answers) != len(task_probe_inputs)
+            or any(value is not None and type(value) is not int for value in answers)):
+        raise ResidentDevelopmentalCognitionError(
+            "task_family_answer_relation_answers_invalid")
+    if inferred_relation is not None and (
+            not isinstance(inferred_relation, Mapping)
+            or set(inferred_relation) != {"multiplier", "offset"}
+            or type(inferred_relation.get("multiplier")) is not int
+            or type(inferred_relation.get("offset")) is not int
+            or abs(inferred_relation["multiplier"]) > 1_000_000
+            or abs(inferred_relation["offset"]) > 1_000_000):
+        raise ResidentDevelopmentalCognitionError(
+            "task_family_answer_relation_relation_invalid")
+    semantic_projection = {key: value for key, value in projection.items()
+        if key != "projection_digest"}
+    if (projection.get("projection_digest") != _digest(semantic_projection)
+            or projection.get("governed_request_prompt_digest")
+                != digest_payload({"prompt": prompt})
+            or projection.get("condition_id") != "history_present"
+            or projection.get("treatment") != "present"
+            or projection.get("task_probe_input_count") != len(task_probe_inputs)
+            or projection.get("task_probe_input_digest") != _digest(
+                {"probe_inputs": list(task_probe_inputs)})
+            or not isinstance(request_digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", request_digest) is None
+            or not isinstance(output_digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", output_digest) is None):
+        raise ResidentDevelopmentalCognitionError(
+            "task_family_answer_relation_binding_invalid")
+    answered = sum(value is not None for value in answers)
+    consistent = (None if inferred_relation is None else sum(
+        answer == inferred_relation["multiplier"] * probe
+            + inferred_relation["offset"]
+        for probe, answer in zip(task_probe_inputs, answers, strict=True)
+        if answer is not None))
+    body = {
+        "schema_version": "sentientos.task_family_answer_relation_consistency:v1",
+        "request_digest": request_digest,
+        "output_digest": output_digest,
+        "history_projection_digest": projection["projection_digest"],
+        "task_probe_input_count": len(task_probe_inputs),
+        "task_probe_input_digest": _digest({"probe_inputs": list(task_probe_inputs)}),
+        "reported_relation_present": inferred_relation is not None,
+        "answered_count": answered,
+        "abstained_count": len(answers) - answered,
+        "answers_consistent_with_reported_relation_count": consistent,
+        "scoring_posture": "owner_computed_from_receipt_bound_output",
+        "raw_answers_retained": False,
+        "relation_values_retained": False,
+        "authority": False,
+        "learning_established": False,
+    }
+    return {**body, "diagnostic_digest": _digest(body)}
+
+
 EPISTEMIC_REVISION_PROBE_CONTEXT_SCHEMA = (
     "sentientos.epistemic_revision_probe_context:v1")
 EPISTEMIC_REVISION_PROBE_PACKET_VIEW_SCHEMA = (
@@ -12827,19 +12892,25 @@ class ResidentDevelopmentalCycleResult:
     writeback_deferral_reason: str | None = None
     prompt_preview: Mapping[str, Any] | None = None
     objective_source_example_relation_fit: Mapping[str, Any] | None = None
+    objective_source_example_answer_relation_consistency: Mapping[str, Any] | None = None
 
 
 class FrozenVectorCheckPairResult(dict[str, str]):
     """Observation IDs plus source-bound, non-authoritative fit diagnostics."""
 
     source_example_relation_fit_by_arm: dict[str, dict[str, Any]]
+    answer_relation_consistency_by_arm: dict[str, dict[str, Any]]
 
     def __init__(self, observations: Mapping[str, str], *,
-            source_example_relation_fit_by_arm: Mapping[str, Mapping[str, Any]]) -> None:
+            source_example_relation_fit_by_arm: Mapping[str, Mapping[str, Any]],
+            answer_relation_consistency_by_arm: Mapping[str, Mapping[str, Any]]) -> None:
         super().__init__(observations)
         self.source_example_relation_fit_by_arm = {
             arm: dict(diagnostic)
             for arm, diagnostic in source_example_relation_fit_by_arm.items()}
+        self.answer_relation_consistency_by_arm = {
+            arm: dict(diagnostic)
+            for arm, diagnostic in answer_relation_consistency_by_arm.items()}
 
 
 @dataclass(frozen=True)
@@ -20394,6 +20465,7 @@ class ResidentDevelopmentalCognitionOwner:
         if protocol is not None and dict(receipt.generation_config).get("actual_generation_parameters", {}).get("temperature") != 0:
             raise ResidentDevelopmentalCognitionError("experiment_generation_configuration_drift")
         objective_source_example_relation_fit = None
+        objective_source_example_answer_relation_consistency = None
         if (objective_plan is not None
                 and historical_examples_intervention_authorized
                 and historical_examples_prompt_ablation_target in {
@@ -20438,6 +20510,14 @@ class ResidentDevelopmentalCognitionOwner:
                     request_digest=str(request.request_digest),
                     output_digest=receipt.output_digest,
                     task_probe_inputs=objective_probe_inputs))
+            if isinstance(relation_output, Mapping):
+                objective_source_example_answer_relation_consistency = (
+                    _task_family_answer_relation_consistency(
+                        output=relation_output, projection=history_projection,
+                        prompt=prompt, inferred_relation=inferred_relation,
+                        request_digest=str(request.request_digest),
+                        output_digest=receipt.output_digest,
+                        task_probe_inputs=objective_probe_inputs))
         lesson_payload: Mapping[str, Any] | None = None
         source_output_text = receipt.output_text
         if interaction_question is not None:
@@ -20879,7 +20959,8 @@ class ResidentDevelopmentalCognitionOwner:
                 and source_output_text is not None):
             self._pending_cognition_candidates[observation.observation_id] = (
                 receipt, source_output_text, lesson_payload)
-        return observation, objective_source_example_relation_fit
+        return (observation, objective_source_example_relation_fit,
+            objective_source_example_answer_relation_consistency)
 
     @contextmanager
     def _composition_lock(self) -> Iterator[None]:
@@ -21199,7 +21280,7 @@ class ResidentDevelopmentalCognitionOwner:
             historical_citation_context = _validated_historical_citation_context(
                 historical_citation_context, records=projection.records,
                 conversation_context=conversation_context)
-            observation, _ = self._cognize(
+            observation, _, _ = self._cognize(
                 snapshot=snapshot, current=current, tick_id=tick_id,
                 epistemic_evaluation_time=(self._current_epistemic_evaluation_time()
                     if prior_epistemic_state is not None else None),
@@ -22915,6 +22996,7 @@ class ResidentDevelopmentalCognitionOwner:
 
             observations = {}
             source_example_relation_fit_by_arm = {}
+            answer_relation_consistency_by_arm = {}
             for arm in order:
                 binding = preview["owner_protocol_bindings"][arm]
                 request_id = f"vector-check:{plan_digest[7:]}:{arm}"
@@ -22948,9 +23030,15 @@ class ResidentDevelopmentalCognitionOwner:
                 diagnostic = result.objective_source_example_relation_fit
                 if isinstance(diagnostic, Mapping):
                     source_example_relation_fit_by_arm[arm] = dict(diagnostic)
+                consistency = (
+                    result.objective_source_example_answer_relation_consistency)
+                if isinstance(consistency, Mapping):
+                    answer_relation_consistency_by_arm[arm] = dict(consistency)
             return FrozenVectorCheckPairResult(observations,
                 source_example_relation_fit_by_arm=(
-                    source_example_relation_fit_by_arm))
+                    source_example_relation_fit_by_arm),
+                answer_relation_consistency_by_arm=(
+                    answer_relation_consistency_by_arm))
         finally:
             self.max_inference_input_chars = original_prompt_budget
 
@@ -23894,7 +23982,7 @@ class ResidentDevelopmentalCognitionOwner:
                                          and has_developmental_history)
         if should_cognize:
             if not should_run_history_comparison:
-                observation, _ = self._cognize(
+                observation, _, _ = self._cognize(
                     snapshot=snapshot, current=current, tick_id=tick_id,
                                     epistemic_evaluation_time=epistemic_evaluation_time,
                                     projection=prior, with_history=has_developmental_history,
@@ -24201,7 +24289,8 @@ class ResidentDevelopmentalCognitionOwner:
                     capture: dict[str, Any] | None = (
                         {} if companion_intervention_question is not None else None)
                     try:
-                        observation, objective_source_example_relation_fit = self._cognize(
+                        (observation, objective_source_example_relation_fit,
+                            objective_source_example_answer_relation_consistency) = self._cognize(
                             snapshot=snapshot, current=current, tick_id=tick_id,
                             epistemic_evaluation_time=epistemic_evaluation_time,
                             projection=prior,
@@ -24448,7 +24537,9 @@ class ResidentDevelopmentalCognitionOwner:
                 cognition_observation_ids=(observations[0].observation_id,),
                 canonical_explicit_user_retention_mutated=False,
                 objective_source_example_relation_fit=(
-                    objective_source_example_relation_fit))
+                    objective_source_example_relation_fit),
+                objective_source_example_answer_relation_consistency=(
+                    objective_source_example_answer_relation_consistency))
 
         if objective_only:
             if measurement_id is None:

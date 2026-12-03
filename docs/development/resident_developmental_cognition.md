@@ -7796,6 +7796,13 @@ arm; these contain source and receipt digests plus counts, with no raw prompt
 rows or relation values, and carry no authority. The independent CPU scorer
 can reconstruct the score from the preregistration and both receipts:
 
+The run record also retains an owner-computed answer/relation consistency
+diagnostic when the structured response is available. It records, per arm, the
+number of answered and abstained probes and how many answers agree with the
+model's reported relation. Request, output, history-projection, and probe-set
+digests bind the counts. It stores no answers or relation values, and it does
+not replace the model's answers or affect scoring or runtime decisions.
+
 ```sh
 archive=artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129
 experiments="$HOME/.local/state/sentientos-cognition-followup-20261122-wsl/sentientos-data/rootless-experimental"

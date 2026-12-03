@@ -7516,6 +7516,8 @@ def run() -> dict[str, Any]:
                 observations = dict(pair_result)
                 source_example_relation_fit_by_arm = (
                     pair_result.source_example_relation_fit_by_arm)
+                answer_relation_consistency_by_arm = (
+                    pair_result.answer_relation_consistency_by_arm)
                 score = score_run(prepared, RUN_ROOT)
                 for arm, observation_id in observations.items():
                     observation = owner.verified_cognition_observation(observation_id)
@@ -7556,6 +7558,17 @@ def run() -> dict[str, Any]:
                             "vector_check_source_relation_fit_diagnostics_invalid")
                     result["source_example_relation_fit_diagnostics_by_arm"] = (
                         source_example_relation_fit_by_arm)
+                if answer_relation_consistency_by_arm:
+                    if (set(answer_relation_consistency_by_arm) != set(observations)
+                            or any(diagnostic.get("authority") is not False
+                                or diagnostic.get("learning_established") is not False
+                                or diagnostic.get("raw_answers_retained") is not False
+                                or diagnostic.get("relation_values_retained") is not False
+                                for diagnostic in answer_relation_consistency_by_arm.values())):
+                        raise RootlessExperimentalError(
+                            "vector_check_answer_relation_diagnostics_invalid")
+                    result["answer_relation_consistency_diagnostics_by_arm"] = (
+                        answer_relation_consistency_by_arm)
                 _write_private_json_exclusive(RUN_ROOT / "vector-check-run.json", result)
                 return result
             if pair_execution_context.get("mode") == "negative_guidance":
