@@ -2523,8 +2523,10 @@ class PersistentEpistemicStateOwner:
         The update files visible in the first inventory are the chronology boundary:
         only their paired states are eligible.  A second inventory makes concurrent
         custody advancement fail closed rather than accidentally becoming same-cycle
-        prior state.  Update ticks order generations *inside* that captured epoch;
-        daemon tick strings are deliberately not interpreted as epistemic time.
+        prior state.  The predecessor chain orders generations.  The integer tick
+        marks their logical eligibility boundary; bounded processing may append
+        multiple generations at the same tick.  Daemon tick strings are deliberately
+        not interpreted as epistemic time.
         """
         if (not isinstance(max_states, int) or isinstance(max_states, bool)
                 or not 1 <= max_states <= MAX_COGNITIVE_PROJECTION_STATES):
