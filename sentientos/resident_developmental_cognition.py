@@ -11242,6 +11242,7 @@ def _task_family_answer_relation_consistency(*, output: Mapping[str, Any],
                 != digest_payload({"prompt": prompt})
             or projection.get("condition_id") != "history_present"
             or projection.get("treatment") != "present"
+            or type(projection.get("task_probe_input_count")) is not int
             or projection.get("task_probe_input_count") != len(task_probe_inputs)
             or projection.get("task_probe_input_digest") != _digest(
                 {"probe_inputs": list(task_probe_inputs)})
