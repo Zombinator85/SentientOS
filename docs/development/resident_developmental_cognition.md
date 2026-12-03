@@ -9254,3 +9254,9 @@ time" and "used to" as historical intent. Those cues increase the rank of
 historical or superseded claims, while the current-state branch remains
 unchanged. New projections report policy v5 so the temporal-selection change
 is included in the projection digest.
+
+Queries that contain both current and past-reference cues now use a distinct
+comparison intent. Current and historical claim generations receive equal
+temporal relevance, and explicit supersession lineages retain the current-query
+lexical equalization. New projections report policy v6 for this comparison
+ranking behavior.

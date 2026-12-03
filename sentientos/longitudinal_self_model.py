@@ -35,7 +35,8 @@ CONFIG_SCHEMA = "sentientos.longitudinal_self_model_runtime_config:v1"
 PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
 QUESTION_RELEVANT_PROJECTION_POLICY = (
-    "question_relevance_then_predicate_then_claim_id_invariant_s_and_is_nouns:v5")
+    "question_relevance_then_temporal_comparison_then_predicate_then_claim_id_"
+    "invariant_s_and_is_nouns:v6")
 MAX_PROJECTION_CLAIMS = 32
 FALSE_AUTHORITY = {
     "decision_authority": False, "admission_authority": False,
@@ -307,12 +308,15 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
     if not query_terms:
         return baseline, None
     query_text = relevance_query.casefold() if isinstance(relevance_query, str) else ""
-    temporal_intent = ("current" if re.search(
-        r"\b(?:current|currently|now|latest|today)\b", query_text) else
-        "historical" if re.search(
-            r"\b(?:prior|previous|earlier|historical|history|past|former|formerly|"
-            r"before|back then|at the time|last time|used to)\b",
-            query_text) else None)
+    current_intent = re.search(
+        r"\b(?:current|currently|now|latest|today)\b", query_text) is not None
+    historical_intent = re.search(
+        r"\b(?:prior|previous|earlier|historical|history|past|former|formerly|"
+        r"before|back then|at the time|last time|used to)\b",
+        query_text) is not None
+    temporal_intent = ("comparison" if current_intent and historical_intent else
+        "current" if current_intent else
+        "historical" if historical_intent else None)
     field_weights = (("predicate", 3), ("value", 2), ("temporal_scope", 2),
         ("subject_id", 2), ("subject_kind", 1), ("claim_category", 1),
         ("lifecycle_stage", 1), ("interpretation", 1))
@@ -333,10 +337,14 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
         elif temporal_intent == "historical":
             temporal_relevance = (2 if claim.status in {"historical", "withdrawn"}
                 or claim.freshness in {"superseded", "stale", "expired"} else 0)
+        elif temporal_intent == "comparison":
+            temporal_relevance = (2 if claim.status in {
+                "current", "contradicted", "historical", "withdrawn", "unresolved"}
+                or claim.freshness in {"superseded", "stale", "expired"} else 0)
         lexical_score = sum(term_weights.values())
         lexical_scores[claim.claim_id] = lexical_score
         scored.append((lexical_score, temporal_relevance, claim))
-    if temporal_intent == "current":
+    if temporal_intent in {"current", "comparison"}:
         # A current-state query should not select a superseded revision over
         # its exact current successor just because the old value contains more
         # query words. Equalize lexical relevance within each explicit
