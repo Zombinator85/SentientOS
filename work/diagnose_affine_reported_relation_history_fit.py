@@ -140,16 +140,30 @@ def _arm_outputs(run: Path, preview: dict) -> dict[str, str]:
 
 
 def _rule_fit(output: str, examples: list[dict],
-        correct_history_candidate: dict | None):
+        correct_history_candidate: dict | None, probes: list[int]):
     decoded = _strict_model_replacement_json_loads(output)
     if not isinstance(decoded, dict):
         raise ValueError("reported_response_shape_invalid")
+    answers = decoded.get("answers")
+    if (not isinstance(answers, list) or len(answers) != len(probes)
+            or any(answer is not None and type(answer) is not int
+                for answer in answers)):
+        raise ValueError("reported_response_answers_invalid")
+    candidate_answer_fit_count = (None if correct_history_candidate is None else
+        sum(answer == correct_history_candidate["multiplier"] * probe
+                + correct_history_candidate["offset"]
+            for probe, answer in zip(probes, answers, strict=True)
+            if type(answer) is int))
+    answered_count = sum(type(answer) is int for answer in answers)
     relation = decoded.get("inferred_relation")
     if relation is None:
         return {"reported_relation_present": False,
             "correct_history_fit_count": None,
             "correct_history_example_count": len(examples),
-            "reported_relation_matches_correct_history_candidate": None}
+            "reported_relation_matches_correct_history_candidate": None,
+            "answers_matching_correct_history_candidate_count": (
+                candidate_answer_fit_count),
+            "answered_count": answered_count}
     if (not isinstance(relation, dict)
             or set(relation) != {"multiplier", "offset"}
             or type(relation.get("multiplier")) is not int
@@ -164,7 +178,10 @@ def _rule_fit(output: str, examples: list[dict],
         "reported_relation_matches_correct_history_candidate": (
             None if correct_history_candidate is None else
             relation["multiplier"] == correct_history_candidate["multiplier"]
-            and relation["offset"] == correct_history_candidate["offset"])}
+            and relation["offset"] == correct_history_candidate["offset"]),
+        "answers_matching_correct_history_candidate_count": (
+            candidate_answer_fit_count),
+        "answered_count": answered_count}
 
 
 def diagnose(preview_path: Path, source: Path, journal: Path,
@@ -183,7 +200,12 @@ def diagnose(preview_path: Path, source: Path, journal: Path,
     correct_history_candidate = derive_correct_subset_hypothesis(
         task_family_id, examples)
     outputs = _arm_outputs(run, preview)
-    by_arm = {arm: _rule_fit(outputs[arm], examples, correct_history_candidate)
+    probes = task.specification().get("probe_inputs")
+    if (not isinstance(probes, list) or any(type(value) is not int
+            for value in probes)):
+        raise ValueError("task_probe_inputs_invalid")
+    by_arm = {arm: _rule_fit(outputs[arm], examples,
+        correct_history_candidate, probes)
         for arm in (CONTROL, TREATMENT)}
     body = {
         "schema_version": "sentientos.reported_affine_relation_history_fit:v4",
