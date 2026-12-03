@@ -72,7 +72,7 @@ def _generation_settings(value: Mapping[str, Any]) -> tuple[GenerationConfig, in
             or not math.isfinite(temperature) or temperature < 0
             or type(top_p) not in (int, float)
             or not math.isfinite(top_p) or not 0 < top_p <= 1
-            or (top_k is not None and (type(top_k) is not int or top_k <= 0))
+            or (top_k is not None and (type(top_k) is not int or top_k < 0))
             or (repetition_penalty is not None
                 and (type(repetition_penalty) not in (int, float)
                     or not math.isfinite(repetition_penalty)
