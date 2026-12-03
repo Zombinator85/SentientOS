@@ -73,6 +73,7 @@ def analyze(summary: Mapping[str, Any]) -> dict[str, Any]:
         for arm in ARMS}
     seeds: set[int] = set()
     task_directions = Counter({"negative": 0, "positive": 0, "tie": 0})
+    pair_correct_deltas: list[int] = []
     for pair in pairs:
         if not isinstance(pair, Mapping):
             raise ValueError("series_summary_pair_invalid")
@@ -127,6 +128,7 @@ def analyze(summary: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError("series_summary_pair_difference_invalid")
         task_directions["positive" if delta > 0 else
             "negative" if delta < 0 else "tie"] += 1
+        pair_correct_deltas.append(delta)
 
     total_probes = sum(pair["probe_count"] for pair in pairs)
     if (summary.get("valid_pair_count") != len(pairs)
@@ -150,8 +152,11 @@ def analyze(summary: Mapping[str, Any]) -> dict[str, Any]:
                 or answered != by_arm[arm]["correct"] + by_arm[arm]["incorrect"]):
             raise ValueError("series_summary_response_coverage_mismatch")
 
+    total_correct_delta = by_arm[ARMS[1]]["correct"] - by_arm[ARMS[0]]["correct"]
+    largest_positive_pair_delta = max(
+        (delta for delta in pair_correct_deltas if delta > 0), default=None)
     semantic_report = {
-        "schema_version": "sentientos.correct_subset_application_transition_analysis:v1",
+        "schema_version": "sentientos.correct_subset_application_transition_analysis:v2",
         "summary_digest": summary["summary_digest"],
         "valid_pair_count": len(pairs),
         "planned_valid_pair_target": planned_target,
@@ -168,8 +173,20 @@ def analyze(summary: Mapping[str, Any]) -> dict[str, Any]:
                 "abstained": by_arm[arm]["abstained"],
             } for arm in ARMS
         },
-        "present_minus_omitted_correct_count": (
-            by_arm[ARMS[1]]["correct"] - by_arm[ARMS[0]]["correct"]),
+        "present_minus_omitted_correct_count": total_correct_delta,
+        "post_hoc_task_level_sensitivity": {
+            "pair_correct_count_delta_count": len(pair_correct_deltas),
+            "positive_pair_count": task_directions["positive"],
+            "zero_pair_count": task_directions["tie"],
+            "negative_pair_count": task_directions["negative"],
+            "largest_positive_pair_delta": largest_positive_pair_delta,
+            "aggregate_delta_after_removing_largest_positive_pair": (
+                total_correct_delta - largest_positive_pair_delta
+                if largest_positive_pair_delta is not None
+                else total_correct_delta),
+            "selection_posture": "post_hoc_descriptive_only",
+            "inferential_claim": False,
+        },
         "answer_values_excluded": True,
         "raw_prompts_and_model_outputs_excluded": True,
         "inference_performed": False,

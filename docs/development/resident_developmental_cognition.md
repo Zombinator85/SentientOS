@@ -9068,9 +9068,13 @@ error-correction and regression counts canceled. This remains descriptive
 evidence from the same small, fixed-family sample.
 The CPU-only [series analyzer](../../scripts/analyze_correct_subset_application_series.py)
 checks the sanitized summary digest and reconciles per-pair transition margins,
-task-level directions, arm totals, and response coverage. Its answer-free
-[report](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_transition_analysis_20261202.json)
-has digest `sha256:7165fc19f6cbba58e3c81db5c74b1d1ce80a22d1d2c217ca0319e7657d1b3138`.
+task-level directions, arm totals, and response coverage. Its updated answer-free
+[report](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_transition_analysis_20261202_v2.json)
+has digest `sha256:2f04fe5a3d0438b450b496f017b701e393be5df1a30fd3baff39e9b18e0d8207`.
+The +10 pooled correct-answer difference equals the largest single-pair delta
+(+10); removing that pair post hoc leaves zero aggregate difference. This
+sensitivity describes concentration in the current sample and is not an
+inferential result.
 The separate CPU-only
 [receipt verifier](../../work/verify_correct_subset_application_receipt_cohort.py)
 replayed all 11 completed pairs from their frozen plans and stored governed
