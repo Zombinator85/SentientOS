@@ -111,18 +111,33 @@ order, and binds the cohort to common model and generation settings. Score
 receipt creation and then this complete preflight remain prerequisites; no
 model inference has been performed for this design.
 
-The current rootless Hermes runner has no variable-mapping source-acquisition
-mode; its registered application-pair path is bound to the completed
-fixed-mapping cohort. The CPU-only
-`scripts/prepare_variable_mapping_source_task.py` utility now reconstructs one
-source task from the private roster and key and writes an exclusive private
-plan. Its terminal receipt contains only slot identifiers and plan, task, and
-request digests; it does not print coefficients or answers. The utility does
-not invoke a model. The receipt-bound source-task execution path is still
-required: it must load that plan, bind the exact task descriptor and model
-identity, retain the raw inference receipt under private cycle custody, and emit
-only an answer-free score receipt for preflight. Do not adapt or rerun the
-fixed-mapping pair runner for this study.
+The registered fixed-mapping application-pair path remains separate from this
+cohort. The CPU-only
+`scripts/create_variable_mapping_source_roster.py` utility creates a fresh
+private key and balanced 18-mapping roster without printing coefficients or
+answers. `scripts/prepare_variable_mapping_source_task.py --prepare-cohort`
+then freezes all 36 source slots in one private manifest, and
+`--verify-cohort` replays every slot against the roster and key. Each slot pins
+the active model configuration digest, manifest, backend seed, GPU layer
+count, inference timeout, and owner prompt budget.
+
+The `scripts/run_variable_mapping_source_task.py` wrapper now verifies the
+whole cohort and selected slot before launch, requires an explicit
+GPU-availability token for its cycle ID, and supports a no-inference check
+mode. The resident runner binds the cohort into its preregistration, executes
+one three-condition acquisition, checks local inference receipts, and writes
+an answer-free score artifact. When the owner accepts the typed score, the
+runner verifies the durable writeback receipt against the exact source history
+record and its score projection. Raw outputs remain under private cycle
+custody. Static compilation, CLI help, and whitespace checks passed; no source
+tasks have been executed.
+
+The wrapper only covers one source-task slot. Before using it, prepare all
+source slots from a new private roster and freeze a cohort manifest that binds
+the complete slot list and the common model identity and generation settings.
+Run the CPU roster and pair preflights over every required source receipt before
+freezing any held-out application pairs. Do not adapt or rerun the fixed-mapping
+pair runner for this study.
 
 A source review of the prompt path found that the resident request context gets
 the public task descriptor. Source-task descriptors deliberately include two

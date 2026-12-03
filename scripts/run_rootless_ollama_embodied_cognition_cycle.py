@@ -70,6 +70,10 @@ if __name__ == "__main__" and len(sys.argv) > 1:
         help="verify the configured rule-application pair on CPU before model access")
     parser.add_argument("--run-correct-subset-application-pair", action="store_true",
         help="execute the configured registered rule-application pair")
+    parser.add_argument("--check-variable-mapping-source-task", action="store_true",
+        help="verify the configured private source-task plan without model access")
+    parser.add_argument("--run-variable-mapping-source-task", action="store_true",
+        help="execute the configured registered variable-mapping source task")
     parser.parse_args()
 
 # Bind imports to this checkout even when WSL's login shell starts elsewhere.
@@ -258,6 +262,14 @@ HISTORICAL_PAIR_LEFT_PREFLIGHT_VERIFICATION_ENV = (
     "SENTIENTOS_HERMES_HISTORICAL_PAIR_LEFT_PREFLIGHT_VERIFICATION_PATH")
 HISTORICAL_PAIR_RIGHT_PREFLIGHT_VERIFICATION_ENV = (
     "SENTIENTOS_HERMES_HISTORICAL_PAIR_RIGHT_PREFLIGHT_VERIFICATION_PATH")
+VARIABLE_MAPPING_SOURCE_TASK_PLAN_ENV = (
+    "SENTIENTOS_HERMES_VARIABLE_MAPPING_SOURCE_TASK_PLAN_PATH")
+VARIABLE_MAPPING_SOURCE_TASK_ROSTER_ENV = (
+    "SENTIENTOS_HERMES_VARIABLE_MAPPING_SOURCE_TASK_ROSTER_PATH")
+VARIABLE_MAPPING_SOURCE_TASK_KEY_ENV = (
+    "SENTIENTOS_HERMES_VARIABLE_MAPPING_SOURCE_TASK_KEY_PATH")
+VARIABLE_MAPPING_SOURCE_COHORT_PLAN_ENV = (
+    "SENTIENTOS_HERMES_VARIABLE_MAPPING_SOURCE_COHORT_PLAN_PATH")
 NEGATIVE_GUIDANCE_PREVIEW_ENV = "SENTIENTOS_HERMES_NEGATIVE_GUIDANCE_PREVIEW_PATH"
 NEGATIVE_GUIDANCE_JOURNAL_ENV = "SENTIENTOS_HERMES_NEGATIVE_GUIDANCE_JOURNAL_ROOT"
 STRATEGY_INCLUSION_PREVIEW_ENV = (
@@ -393,6 +405,8 @@ def _validate_history_campaign_launch() -> tuple[
                     "SENTIENTOS_HERMES_CORRECT_SUBSET_RULE_PAIR") != "1"
                 and os.environ.get(
                     "SENTIENTOS_HERMES_CORRECT_SUBSET_APPLICATION_PAIR") != "1"):
+            if os.environ.get(VARIABLE_MAPPING_SOURCE_TASK_PLAN_ENV):
+                return None, None, None, None
             raise RootlessExperimentalError(
                 "history_seed_requires_preregistered_campaign_or_pair_plan")
         return None, None, None, None
@@ -1212,6 +1226,166 @@ def _load_correct_subset_application_execution_context() -> dict[str, Any] | Non
             "invalid_correct_subset_application_mode")
     from scripts.run_correct_subset_application_pair import load_context
     return load_context(workspace, RUN_ID, PREREGISTRATION_DIGEST)
+
+
+def _load_variable_mapping_source_task_execution_context(
+        ) -> dict[str, Any] | None:
+    configured = {
+        VARIABLE_MAPPING_SOURCE_TASK_PLAN_ENV: os.environ.get(
+            VARIABLE_MAPPING_SOURCE_TASK_PLAN_ENV),
+        VARIABLE_MAPPING_SOURCE_TASK_ROSTER_ENV: os.environ.get(
+            VARIABLE_MAPPING_SOURCE_TASK_ROSTER_ENV),
+        VARIABLE_MAPPING_SOURCE_TASK_KEY_ENV: os.environ.get(
+            VARIABLE_MAPPING_SOURCE_TASK_KEY_ENV),
+        VARIABLE_MAPPING_SOURCE_COHORT_PLAN_ENV: os.environ.get(
+            VARIABLE_MAPPING_SOURCE_COHORT_PLAN_ENV),
+    }
+    if all(value is None for value in configured.values()):
+        return None
+    if any(not isinstance(value, str) or not value.strip()
+            for value in configured.values()):
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_environment_incomplete")
+    from scripts.prepare_variable_mapping_source_task import (
+        active_model_configuration_digest,
+        load_verified_source_cohort_plan,
+        load_verified_source_task_plan,
+    )
+    from scripts.preflight_resident_historical_examples_pair import (
+        VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
+    )
+    try:
+        plan, task = load_verified_source_task_plan(
+            plan_path=Path(configured[VARIABLE_MAPPING_SOURCE_TASK_PLAN_ENV]),
+            roster_path=Path(configured[VARIABLE_MAPPING_SOURCE_TASK_ROSTER_ENV]),
+            key_path=Path(configured[VARIABLE_MAPPING_SOURCE_TASK_KEY_ENV]))
+        cohort_plan = load_verified_source_cohort_plan(
+            cohort_plan_path=Path(configured[
+                VARIABLE_MAPPING_SOURCE_COHORT_PLAN_ENV]),
+            target_plan_path=Path(configured[
+                VARIABLE_MAPPING_SOURCE_TASK_PLAN_ENV]),
+            roster_path=Path(configured[VARIABLE_MAPPING_SOURCE_TASK_ROSTER_ENV]),
+            key_path=Path(configured[VARIABLE_MAPPING_SOURCE_TASK_KEY_ENV]))
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_plan_replay_failed") from exc
+    model_configuration = plan.get("model_configuration")
+    execution_limits = plan.get("execution_limits")
+    try:
+        manifest_path = _resolve_pinned_model_manifest_path()
+        manifest_digest, manifest_size = stream_sha256(manifest_path)
+        active_configuration_digest = active_model_configuration_digest(
+            model_name=MODEL_NAME, manifest_path=manifest_path,
+            manifest_digest=manifest_digest, gpu_layers=GPU_LAYERS,
+            backend_seed=ROOTLESS_EXPERIMENTAL_OLLAMA_BACKEND_SEED)
+    except (OSError, RootlessExperimentalError) as exc:
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_model_manifest_invalid") from exc
+    if (plan.get("run_id") != RUN_ID
+            or plan.get("experiment_seed") != EXPERIMENT_SEED
+            or plan.get("plan_digest", "").removeprefix("sha256:")
+                != PREREGISTRATION_DIGEST
+            or plan.get("task_family_id")
+                != VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY
+            or not isinstance(model_configuration, Mapping)
+            or model_configuration.get("model_name") != MODEL_NAME
+            or model_configuration.get("model_manifest_digest")
+                != "sha256:" + manifest_digest
+            or model_configuration.get("model_manifest_size") != manifest_size
+            or model_configuration.get("backend_seed")
+                != ROOTLESS_EXPERIMENTAL_OLLAMA_BACKEND_SEED
+            or model_configuration.get("gpu_layers") != GPU_LAYERS
+            or model_configuration.get("active_configuration_digest")
+                != active_configuration_digest
+            or not isinstance(execution_limits, Mapping)
+            or execution_limits.get("inference_timeout_seconds")
+                != ROOTLESS_DEVELOPMENTAL_COGNITION_INFERENCE_TIMEOUT_SECONDS
+            or execution_limits.get("owner_prompt_char_budget")
+                != ROOTLESS_DEVELOPMENTAL_COGNITION_INPUT_CHAR_LIMIT
+            or task.requires_task_family_history):
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_preregistration_mismatch")
+    prior_raw = os.environ.get("SENTIENTOS_ROOTLESS_PRIOR_HISTORY_ROOT")
+    if not isinstance(prior_raw, str) or not prior_raw.strip():
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_prior_history_required")
+    prior_path = Path(prior_raw).expanduser()
+    _no_symlink_path(prior_path)
+    try:
+        prior_history_root = prior_path.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_prior_history_invalid") from exc
+    source_cycle_root = prior_history_root.parent.parent
+    if (prior_history_root.name != "history"
+            or prior_history_root.parent.name != "resident-cognition"
+            or re.fullmatch(r"rootless-cognition-cycle-[0-9a-f]{20}",
+                source_cycle_root.name, flags=re.ASCII) is None
+            or source_cycle_root == RUN_ROOT):
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_prior_history_mismatch")
+    try:
+        prior_records = DevelopmentalHistoryStore(prior_history_root).records()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_prior_history_unreadable") from exc
+    for record in prior_records:
+        candidate = getattr(record, "candidate", None)
+        facts = candidate.get("selected_facts") if isinstance(candidate, Mapping) else None
+        if not isinstance(facts, list):
+            continue
+        if any(isinstance(fact, Mapping)
+                and isinstance(fact.get("payload"), Mapping)
+                and fact["payload"].get("objective_task_family")
+                    == VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY
+                for fact in facts):
+            raise RootlessExperimentalError(
+                "variable_mapping_source_task_prior_family_history_present")
+    return {"mode": "variable_mapping_source_task", "plan": plan,
+        "objective_task": task, "request": dict(plan["request"]),
+        "cohort_plan": cohort_plan,
+        "cohort_plan_digest": cohort_plan["cohort_plan_digest"],
+        "prior_history_root": prior_history_root,
+        "source_timeout_seconds": execution_limits[
+            "inference_timeout_seconds"],
+        "source_max_input_chars": execution_limits[
+            "owner_prompt_char_budget"]}
+
+
+def _check_variable_mapping_source_task_without_inference(
+        ) -> dict[str, Any]:
+    context = _load_variable_mapping_source_task_execution_context()
+    if context is None:
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_mode_required")
+    manifest = _resolve_pinned_model_manifest_path()
+    manifest_digest, manifest_size = stream_sha256(manifest)
+    if manifest_digest != manifest.stem:
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_manifest_digest_mismatch")
+    _require_experiment_runtime_dependencies()
+    if (RUN_SOURCE_PROVENANCE.get("observation_status") != "observed"
+            or RUN_SOURCE_PROVENANCE.get("worktree_content_status") != "complete"):
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_source_provenance_incomplete")
+    return {
+        "status": "private_source_task_plan_verified",
+        "run_id": RUN_ID,
+        "plan_digest": context["plan"]["plan_digest"],
+        "cohort_plan_digest": context["cohort_plan_digest"],
+        "task_digest": context["plan"]["task_descriptor"]["task_digest"],
+        "request_digest": context["request"]["request_digest"],
+        "model_configuration_digest": digest_payload(
+            context["plan"]["model_configuration"]),
+        "execution_limits_digest": digest_payload(
+            context["plan"]["execution_limits"]),
+        "model_manifest_digest": manifest_digest,
+        "model_manifest_size": manifest_size,
+        "source_revision": RUN_SOURCE_PROVENANCE["repository_revision"],
+        "run_slot_already_allocated": RUN_ROOT.exists(),
+        "inference_performed": False,
+        "authority": False,
+    }
 
 
 def _check_correct_subset_application_pair_without_inference() -> dict[str, Any]:
@@ -6996,6 +7170,247 @@ def _run_cross_cycle_owner_feedback_recall(*, owner: ResidentDevelopmentalCognit
     }
 
 
+def _run_variable_mapping_source_task(*, owner: ResidentDevelopmentalCognitionOwner,
+        session: RootlessExperimentalOllamaDevelopmentalSession,
+        context: Mapping[str, Any], model_manifest_digest: str,
+        initial_resource_evidence: Mapping[str, Any],
+        inference_resource_evidence: list[dict[str, Any]],
+        source_provenance_at_start: Mapping[str, Any]) -> dict[str, Any]:
+    global RUN_SOURCE_PROVENANCE_AT_END
+    plan = context["plan"]
+    task = context["objective_task"]
+    request = context["request"]
+    if not _resident_history_seed_rechecked(HISTORY_SEED_EVIDENCE):
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_seed_unverified")
+    if (task.public_descriptor() != plan.get("task_descriptor")
+            or task.specification() != plan.get("task")
+            or request.get("request_id") != plan.get("request", {}).get("request_id")
+            or request != plan.get("request")):
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_plan_changed_before_run")
+    request_id = str(request["request_id"])
+    state_root = owner.config.state_root
+    stage_objective_request(state_root, request_id=request_id, task=task)
+    persisted_request = load_objective_request(state_root)
+    if persisted_request != request:
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_request_custody_mismatch")
+    snapshot = WorldStateBoardBuilder(clock=lambda: datetime.now(
+        timezone.utc)).build((), manifest_id="variable-mapping-source-task")
+    _set_run_stage("variable_mapping_source_task_execution")
+    result = owner.run_objective_intervention_once(snapshot=snapshot,
+        tick_id=RUN_ID + ":variable-mapping-source-task",
+        objective_task=task, request_id=request_id,
+        request_digest=str(request["request_digest"]))
+    if (result.status != "objective_intervention_completed"
+            or not isinstance(result.changed_cognition_measurement_id, str)
+            or len(result.cognition_observation_ids) != 3):
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_intervention_incomplete")
+    run = owner.experiments.load_run(
+        result.changed_cognition_measurement_id)
+    protocol = run.get("protocol")
+    descriptor = (protocol.get("objective_task_descriptor")
+        if isinstance(protocol, Mapping) else None)
+    if (not isinstance(run.get("run_id"), str)
+            or not isinstance(run.get("run_digest"), str)
+            or descriptor != task.public_descriptor()):
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_run_binding_mismatch")
+    summary = _objective_acquisition_summary(run)
+    observation_receipts: list[dict[str, Any]] = []
+    for observation_id in result.cognition_observation_ids:
+        observation = owner.verified_cognition_observation(observation_id)
+        receipt = owner.verified_cognition_invocation_receipt(
+            observation_id, observation["observation_digest"])
+        if (observation.get("inference_receipt_id") != receipt.get("receipt_id")
+                or observation.get("inference_receipt_digest")
+                    != receipt.get("receipt_digest")
+                or observation.get("output_digest") != receipt.get("output_digest")
+                or not isinstance(receipt.get("output_digest"), str)):
+            raise RootlessExperimentalError(
+                "variable_mapping_source_task_receipt_binding_mismatch")
+        observation_receipts.append({
+            "condition_id": observation.get("condition_id"),
+            "observation_id": observation["observation_id"],
+            "observation_digest": observation["observation_digest"],
+            "request_digest": observation.get("request_digest"),
+            "inference_receipt_id": receipt["receipt_id"],
+            "inference_receipt_digest": receipt["receipt_digest"],
+            "output_digest": receipt["output_digest"],
+            "output_text_retained_privately": isinstance(
+                receipt.get("output_text"), str),
+        })
+    if (len({row["condition_id"] for row in observation_receipts}) != 3
+            or any(row["output_text_retained_privately"] is not True
+                for row in observation_receipts)):
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_receipt_set_incomplete")
+    if (len(inference_resource_evidence) != len(observation_receipts)
+            or len(inference_resource_evidence) != 3
+            or any(item.get("gate_status") != "passed" or not
+                _source_provenance_preinference_matches(item,
+                    source_provenance_at_start)
+                for item in inference_resource_evidence)):
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_resource_receipts_incomplete")
+    readiness = _objective_family_acquisition_readiness(run)
+    source_run_record_id: str | None = None
+    source_run_record_digest: str | None = None
+    writeback_receipt_id: str | None = None
+    writeback_receipt_digest: str | None = None
+    score_binding_status = "not_projected_unusable_owner_score"
+    if readiness.get("eligible") is True:
+        run_records = owner.experiments.world_state_records(run_refs=((
+            run["run_id"], run["run_digest"]),))
+        if len(run_records) != 1:
+            raise RootlessExperimentalError(
+                "variable_mapping_source_task_world_state_projection_invalid")
+        source_world = WorldStateBoardBuilder().build(run_records)
+        writeback = owner.run_tick(snapshot=source_world,
+            tick_id=RUN_ID + ":variable-mapping-source-task-writeback")
+        if not writeback.written_record_id or not writeback.writeback_receipt_id:
+            raise RootlessExperimentalError(
+                "variable_mapping_source_task_history_writeback_missing")
+        history_record = owner.writeback.store.get(writeback.written_record_id)
+        if not any(isinstance(fact, Mapping)
+                and isinstance(fact.get("payload"), Mapping)
+                and fact["payload"].get("objective_task_family")
+                    == plan["task_family_id"]
+                for fact in history_record.candidate.get("selected_facts", [])):
+            raise RootlessExperimentalError(
+                "variable_mapping_source_task_family_history_not_retained")
+        history_audit = audit_task_family_history_projection(
+            history_record.candidate, task_family_id=plan["task_family_id"],
+            target_model_identity=session.active_model_identity,
+            source_run_id=run["run_id"])
+        source_projection = history_audit.get("source_run_score_projection")
+        expected_counts = {
+            "example_count": summary["probe_count"],
+            "correct_example_count": summary[
+                "retained_accurate_example_count"],
+            "incorrect_example_count": summary[
+                "retained_inaccurate_example_count"],
+            "abstained_example_count": summary[
+                "retained_abstained_example_count"],
+            "outcome_unknown_count": 0,
+        }
+        observed_counts = ({key: source_projection.get(key)
+            for key in expected_counts}
+            if isinstance(source_projection, Mapping) else {})
+        if (not isinstance(source_projection, Mapping)
+                or source_projection.get("source_run_id") != run["run_id"]
+                or source_projection.get("projectable_experience_count") != 1
+                or observed_counts != expected_counts
+                or source_projection.get("source_score_digests") != [
+                    summary["history_present_score_digest"]]):
+            raise RootlessExperimentalError(
+                "variable_mapping_source_task_history_score_binding_mismatch")
+        source_run_record_id = history_record.record_id
+        source_run_record_digest = history_record.record_digest
+        writeback_receipt = owner.writeback.store.get_receipt(
+            writeback.writeback_receipt_id)
+        if (writeback_receipt.record_id != history_record.record_id
+                or writeback_receipt.record_digest != history_record.record_digest
+                or writeback_receipt.storage_verified is not True):
+            raise RootlessExperimentalError(
+                "variable_mapping_source_task_writeback_receipt_mismatch")
+        writeback_receipt_id = writeback_receipt.receipt_id
+        writeback_receipt_digest = writeback_receipt.receipt_digest
+        score_binding_status = "verified_exact_source_run_score_to_history_binding"
+    score_semantic = {
+        "schema_version": "sentientos.variable_mapping_source_task_score:v1",
+        "plan_digest": plan["plan_digest"],
+        "cohort_plan_digest": context["cohort_plan_digest"],
+        "roster_digest": plan["roster_digest"],
+        "pair_id": plan["pair_id"],
+        "source_run_index": plan["source_run_index"],
+        "task_digest": plan["task_descriptor"]["task_digest"],
+        "request_digest": request["request_digest"],
+        "model_configuration_digest": digest_payload(
+            plan["model_configuration"]),
+        "active_model_configuration_digest": plan["model_configuration"][
+            "active_configuration_digest"],
+        "execution_limits_digest": digest_payload(plan["execution_limits"]),
+        "model_identity_digest": digest_payload({
+            "identity": session.active_model_identity}),
+        "model_manifest_digest": model_manifest_digest,
+        "objective_run_id": run["run_id"],
+        "objective_run_digest": run["run_digest"],
+        "source_receipts": observation_receipts,
+        "history_present_score_digest": summary[
+            "history_present_score_digest"],
+        "condition_score_digests": summary["condition_score_digests"],
+        "condition_correct_counts": summary["condition_correct_counts"],
+        "baseline_competence_qualified": summary[
+            "baseline_competence_qualified"],
+        "score_status": summary["acquisition_outcome_status"],
+        "probe_count": summary["probe_count"],
+        "correct_example_count": summary[
+            "retained_accurate_example_count"],
+        "incorrect_example_count": summary[
+            "retained_inaccurate_example_count"],
+        "abstained_example_count": summary[
+            "retained_abstained_example_count"],
+        "source_history_score_binding": score_binding_status,
+        "source_history_projection_eligibility": dict(readiness),
+        "source_history_record_id": source_run_record_id,
+        "source_history_record_digest": source_run_record_digest,
+        "writeback_receipt_id": writeback_receipt_id,
+        "writeback_receipt_digest": writeback_receipt_digest,
+        "probe_or_answer_values_retained": False,
+        "raw_output_retained_in_cycle_receipts_only": True,
+        "learning_established": False,
+        "authority": False,
+    }
+    score = {**score_semantic,
+        "score_digest": "sha256:" + digest_payload(score_semantic)}
+    score_path = RUN_ROOT / "variable-mapping-source-task-score.json"
+    _write_private_json_exclusive(score_path, score)
+    RUN_SOURCE_PROVENANCE_AT_END = _source_provenance()
+    if RUN_SOURCE_PROVENANCE_AT_END != source_provenance_at_start:
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_source_changed")
+    _set_run_stage("governed_model_release")
+    session.close()
+    release = _verify_model_released(MODEL_NAME)
+    if release.get("status") != "target_model_not_resident":
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_model_release_unverified")
+    _set_run_stage("complete_result_persistence")
+    report_semantic = {
+        "schema_version": "sentientos.variable_mapping_source_task_run:v1",
+        "status": "completed_scored_source_task",
+        "run_id": RUN_ID,
+        "plan_digest": plan["plan_digest"],
+        "cohort_plan_digest": context["cohort_plan_digest"],
+        "pair_id": plan["pair_id"],
+        "source_run_index": plan["source_run_index"],
+        "score_digest": score["score_digest"],
+        "model_configuration_digest": score[
+            "model_configuration_digest"],
+        "execution_limits_digest": score["execution_limits_digest"],
+        "score_path": str(score_path),
+        "source_history_record_id": source_run_record_id,
+        "source_history_record_digest": source_run_record_digest,
+        "preload_resource_check": dict(initial_resource_evidence),
+        "inference_gate_count": len(inference_resource_evidence),
+        "governed_unload": "governed_release_completed",
+        "residency_verification": release,
+        "source_provenance_at_completion": dict(
+            RUN_SOURCE_PROVENANCE_AT_END),
+        "source_provenance_stable_for_run": True,
+        "authority": False,
+        "learning_established": False,
+    }
+    report = {**report_semantic,
+        "run_report_digest": "sha256:" + digest_payload(report_semantic)}
+    _write_private_json_exclusive(RUN_ROOT / "variable-mapping-source-task-run.json",
+        report)
+    return report
+
+
 def run() -> dict[str, Any]:
     global RUN_STAGE, PRE_ACTION_DECISION_EVIDENCE, RUN_FAILURE_DIAGNOSTIC
     global INITIAL_HISTORY_BOOTSTRAP_EVIDENCE
@@ -7016,7 +7431,8 @@ def run() -> dict[str, Any]:
         historical_pair_context, negative_guidance_context,
         strategy_inclusion_context, _load_vector_check_execution_context(),
         _load_correct_subset_rule_execution_context(),
-        _load_correct_subset_application_execution_context())
+        _load_correct_subset_application_execution_context(),
+        _load_variable_mapping_source_task_execution_context())
         if context is not None]
     if len(configured_pair_modes) > 1:
         raise RootlessExperimentalError(
@@ -7092,9 +7508,10 @@ def run() -> dict[str, Any]:
         raise RootlessExperimentalError("pinned_hermes_already_resident")
     gpu_owner_availability = _require_gpu_owner_availability_confirmation()
     if pair_execution_context is not None:
-        _preflight_historical_pair_model_identity(
-            context=pair_execution_context, manifest_path=manifest_path,
-            manifest_digest=manifest_digest, manifest_size=manifest_size)
+        if pair_execution_context.get("mode") != "variable_mapping_source_task":
+            _preflight_historical_pair_model_identity(
+                context=pair_execution_context, manifest_path=manifest_path,
+                manifest_digest=manifest_digest, manifest_size=manifest_size)
         # A planned slot must remain reusable if the GPU is unavailable or
         # already busy. This direct check runs before creating its one-shot
         # run root; the governed coordinator and per-call guard still repeat
@@ -7211,6 +7628,15 @@ def run() -> dict[str, Any]:
         model_manifest_path=manifest_path, model_name=MODEL_NAME,
         root=RUN_ROOT, session_binding=binding,
         kernel_factory=lambda _: kernel, gpu_layers=GPU_LAYERS)
+    if (pair_execution_context is not None
+            and pair_execution_context.get("mode") ==
+                "variable_mapping_source_task"
+            and session.active_model_configuration_observation.get(
+                "configuration_digest") != pair_execution_context["plan"][
+                    "model_configuration"]["active_configuration_digest"]):
+        session.close()
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_active_configuration_mismatch")
     session.invoker = cast(Any, _ResourceGuardedInvoker(
         session.invoker, resource_coordinator, model_weight_bytes,
         inference_resource_evidence, model_name=MODEL_NAME,
@@ -7219,6 +7645,25 @@ def run() -> dict[str, Any]:
     # Bind the actual execution to the fixed external protocol before its first
     # inference. The session owner computes and verifies its run-specific digest.
     if PREREGISTRATION_DIGEST != "0" * 64:
+        source_cohort_binding = None
+        if (pair_execution_context is not None
+                and pair_execution_context.get("mode") ==
+                    "variable_mapping_source_task"):
+            source_cohort_binding = {
+                "cohort_plan_digest": pair_execution_context[
+                    "cohort_plan_digest"],
+                "roster_digest": pair_execution_context["plan"][
+                    "roster_digest"],
+                "pair_count": pair_execution_context["cohort_plan"][
+                    "pair_count"],
+                "source_slot_count": pair_execution_context["cohort_plan"][
+                    "source_slot_count"],
+                "source_plan_digest": pair_execution_context["plan"][
+                    "plan_digest"],
+                "pair_id": pair_execution_context["plan"]["pair_id"],
+                "source_run_index": pair_execution_context["plan"][
+                    "source_run_index"],
+            }
         preregistration = {
             "schema_version": "sentientos.rootless_hermes_cycle_preregistration:v1",
             "external_protocol_digest": PREREGISTRATION_DIGEST,
@@ -7237,6 +7682,7 @@ def run() -> dict[str, Any]:
                 session.active_model_configuration_observation,
             "source_provenance": RUN_SOURCE_PROVENANCE,
             "prior_developmental_history_seed": dict(HISTORY_SEED_EVIDENCE),
+            "variable_mapping_source_cohort_binding": source_cohort_binding,
             "history_campaign_binding": ({
                 "campaign_id": campaign_plan["campaign_id"],
                 "campaign_plan_digest": campaign_plan["plan_digest"],
@@ -7340,7 +7786,16 @@ def run() -> dict[str, Any]:
             from scripts.preflight_resident_strategy_inclusion_pair import (
                 _source_kinds_from_history,
             )
-            allowed_source_kinds = _source_kinds_from_history(history_root)
+            try:
+                allowed_source_kinds = _source_kinds_from_history(history_root)
+            except ValueError as exc:
+                if (pair_execution_context.get("mode") !=
+                        "variable_mapping_source_task"
+                        or str(exc) != "copied_history_source_kinds_unavailable"):
+                    raise
+                # Source support is carried by the frozen objective descriptor;
+                # an explicitly empty prior store remains a valid baseline.
+                allowed_source_kinds = ("developmental_experiment_input",)
             selected_fact_limit, retrieved_record_limit = 32, 8
             history_order_trial_index = None
             cognition_timeout = pair_execution_context["source_timeout_seconds"]
@@ -7377,6 +7832,16 @@ def run() -> dict[str, Any]:
                 definitions=definitions, ledger=ledger),
             invoker=session, current_sequence=next_sequence)
         if pair_execution_context is not None:
+            if pair_execution_context.get("mode") == "variable_mapping_source_task":
+                if not _resident_history_seed_rechecked(HISTORY_SEED_EVIDENCE):
+                    raise RootlessExperimentalError(
+                        "variable_mapping_source_task_seed_unverified")
+                return _run_variable_mapping_source_task(
+                    owner=owner, session=session, context=pair_execution_context,
+                    model_manifest_digest=manifest_digest,
+                    initial_resource_evidence=initial_resource_evidence,
+                    inference_resource_evidence=inference_resource_evidence,
+                    source_provenance_at_start=source_provenance_at_start)
             if pair_execution_context.get("mode") == "correct_subset_application":
                 from work.score_correct_subset_application_pair import score_run
                 prepared = pair_execution_context["prepared"]
@@ -9863,6 +10328,10 @@ def run() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
+    if "--check-variable-mapping-source-task" in sys.argv[1:]:
+        print(json.dumps(_check_variable_mapping_source_task_without_inference(),
+            sort_keys=True))
+        raise SystemExit(0)
     if "--check-correct-subset-application-pair" in sys.argv[1:]:
         print(json.dumps(_check_correct_subset_application_pair_without_inference(),
             sort_keys=True))
