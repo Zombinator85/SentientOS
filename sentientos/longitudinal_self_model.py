@@ -330,8 +330,10 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
     current_intent = re.search(
         r"\b(?:current|currently|now|latest|today)\b", query_text) is not None
     historical_intent = re.search(
-        r"\b(?:prior|previous|earlier|historical|history|past|former|formerly|"
-        r"before|back then|at the time|last time|used to)\b",
+        r"\b(?:prior|previous|previously|earlier|historical|history|past|former|formerly|"
+        r"before|back then|at the time|in the past|from the past|"
+        r"last time|last week|last month|last year|last night|last weekend|"
+        r"yesterday|used to)\b",
         query_text) is not None
     comparison_intent = re.search(
         r"\b(?:compare|compared|comparison|difference|differ|changed|change|"

@@ -459,7 +459,9 @@ def _is_historical_memory_recall_query(text: str) -> bool:
     """Keep explicitly corrected statements available for questions about the past."""
     normalized = " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
     past_context = (r"(?:before|prior to|previously|earlier|formerly|"
-        r"back then|at the time|in the past|last time)")
+        r"back then|at the time|in the past|from the past|"
+        r"last time|last week|last month|last year|last night|last weekend|"
+        r"yesterday|historical|history)")
     return any(re.search(pattern, normalized) is not None for pattern in (
         r"\bwhat (?:did|do) i (?:previously|used to|earlier|before)\b",
         r"\bwhat did i use to\b",

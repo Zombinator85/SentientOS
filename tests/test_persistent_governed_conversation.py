@@ -4257,6 +4257,9 @@ def test_explicit_memory_correction_changes_personalization_and_preserves_histor
     historical = app.memories.retrieve("What did I prefer before?")
     assert {row["id"] for row in historical["memories"]} == {
         old_memory_id, new_memory_id}
+    recent_historical = app.memories.retrieve("What did I prefer last week?")
+    assert {row["id"] for row in recent_historical["memories"]} == {
+        old_memory_id, new_memory_id}
     assert app.memories.retrieve("Draft a response for me.")["memories"][0]["id"] == new_memory_id
 
     session = app.sessions.load(session_id)

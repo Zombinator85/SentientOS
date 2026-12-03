@@ -98,10 +98,16 @@ def test_self_model_projection_query_prioritizes_matching_claim_before_bound(
     historical_projection = owner.cognitive_projection(before_tick="tick-later",
         max_claims=1, allowed_predicates=("cognitive_model_identity",),
         relevance_query="What was the previous cognitive model identity?")
+    recent_historical_projection = owner.cognitive_projection(
+        before_tick="tick-later", max_claims=1,
+        allowed_predicates=("cognitive_model_identity",),
+        relevance_query="What was the cognitive model identity last week?")
     assert current_projection is not None and current_projection.selected_claim_ids == (
         current_generation.claim_id,)
     assert historical_projection is not None and historical_projection.selected_claim_ids == (
         old_generation.claim_id,)
+    assert recent_historical_projection is not None
+    assert recent_historical_projection.selected_claim_ids == (old_generation.claim_id,)
 
 
 def record(*, source: str = "runtime:a", subject: str = "sentientos", disposition: str = "serving",
