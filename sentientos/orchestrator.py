@@ -715,6 +715,7 @@ def _tick_under_lock(repo_root: Path, *, config: OrchestratorConfig | None = Non
                 decision_notes="auto_apply_policy_gate_passed",
                 apply=True,
                 enforce_stable=apply_requires_stable(),
+                _lock_held=True,
             )
             strategic_last_proposal_status = approved.approval.status
             strategic_last_applied_change_id = change_id

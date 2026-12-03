@@ -63,6 +63,12 @@ invocations from duplicating planning/execution or interleaving goal-state
 read/modify/write transitions. The lock has a bounded acquisition wait and
 fails closed if its file custody or platform lock is unavailable.
 
+Strategic goal-graph changes use the same repository lock, including direct
+approval and application paths. An approved proposal is applied only when its
+recorded base graph hash still matches the current graph; stale proposals fail
+before approval is persisted or the graph is changed. The orchestrator marks
+its internal approval call as already holding the lock to avoid reacquisition.
+
 Persisted graphs must reference existing goal IDs for every dependency. The
 allocator then treats every dependency as unresolved until its ID is selected in
 the current plan or appears in the verified-completion evidence set. Even for a
