@@ -116,18 +116,26 @@ class CognitiveCache:
 
     def write_preferences(self, preferences: Iterable[PreferenceInference]) -> None:
         entries: list[PreferenceInference] = []
+        seen_keys: set[str] = set()
+        # The final pretty-printed JSON contains "[]\n" plus, for each
+        # nested object, its two-space indentation and the list separators.
+        encoded_size = len(b"[]\n")
         for preference in preferences:
             if len(entries) >= MAX_CACHED_PREFERENCES:
                 raise CognitiveViolation("Preference cache entry limit exceeded")
-            entries.append(preference)
-        seen_keys: set[str] = set()
-        for preference in entries:
             if not isinstance(preference, PreferenceInference):
                 raise CognitiveViolation("Preference cache entry is invalid")
             _validate_cached_preference(preference)
             if preference.key in seen_keys:
                 raise CognitiveViolation("Preference cache contains duplicate entries")
             seen_keys.add(preference.key)
+            serialized = json.dumps(preference.__dict__, ensure_ascii=False,
+                indent=2, allow_nan=False)
+            encoded_size += 2 + len(serialized.encode("utf-8"))
+            encoded_size += 2 * (serialized.count("\n") + 1)
+            if encoded_size > MAX_COGNITIVE_CACHE_BYTES:
+                raise CognitiveViolation("Preference cache size limit exceeded")
+            entries.append(preference)
         payload = [pref.__dict__ for pref in entries]
         encoded = (json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
         if len(encoded) > MAX_COGNITIVE_CACHE_BYTES:
