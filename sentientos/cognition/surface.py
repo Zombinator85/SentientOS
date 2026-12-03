@@ -263,12 +263,13 @@ class CognitiveSurface:
         if self._cache is None:
             return []
         loaded = self._cache.load_preferences()
+        active_loaded = [preference for preference in loaded
+            if preference.key not in self._forgotten_preferences]
         by_key = {preference.key: preference for preference in self._preferences
             if preference.key not in self._forgotten_preferences}
-        by_key.update({preference.key: preference for preference in loaded
-            if preference.key not in self._forgotten_preferences})
+        by_key.update({preference.key: preference for preference in active_loaded})
         self._preferences = list(by_key.values())
-        return loaded
+        return active_loaded
 
     def _cached_preferences_for_purge(self) -> list[PreferenceInference]:
         if self._cache is None:
