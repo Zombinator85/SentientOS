@@ -38,6 +38,7 @@ EXTERNAL_REFERENCES = {"user", "external", "customer", "client", "operator"}
 MAX_REFLECTION_LABEL_CHARS = 40
 MAX_REFLECTION_CYCLE_CHARS = 16
 MAX_REFLECTION_DOMAIN_CHARS = 24
+MAX_REFLECTION_DOMAINS = 64
 _ALLOWED_REFLECTION_MOODS = {"stable", "curious", "uncertain"}
 
 
@@ -221,7 +222,7 @@ def generate_reflection(
     ]
     if pressure_snapshot:
         raw_domains = pressure_snapshot.get("pressure_by_subsystem")
-        domains = raw_domains if isinstance(raw_domains, list) else []
+        domains = raw_domains[:MAX_REFLECTION_DOMAINS] if type(raw_domains) is list else []
         domain_names = []
         for item in domains:
             if not isinstance(item, Mapping):
