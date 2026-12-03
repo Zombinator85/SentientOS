@@ -9173,3 +9173,5 @@ and per-pair answerability/rejected-rule opportunity gates. It rejects mixed
 or incomplete cohorts and writes no prompts, outputs, answer values, or
 receipts. The reducer is CPU-only and performs no inference. It prepares the
 scoring/reporting path; it does not create score data or change the live prompt.
+The aggregate opportunity count is computed from those validated pair-level
+flags, keeping it aligned with the reported per-pair rows.

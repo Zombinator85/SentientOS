@@ -187,8 +187,8 @@ def aggregate(cohort: dict, cohort_sha: str, score_sources: list[tuple[dict, str
         "check_present_minus_omitted_correct_count": (
             totals["vector_check_present"]["correct"] - totals["vector_check_omitted"]["correct"]),
         "control_pairs_with_rejected_rule_opportunity": sum(
-            row["control_repeated_rejected_error"] > 0 for row in
-            (data["arms"]["vector_check_omitted"] for data in scores_by_plan.values())),
+            row["control_repeated_rejected_rule_opportunity"]
+            for row in pair_rows),
         "paired_outcome_transitions_check_omitted_to_check_present": transition_table,
         "pairs": pair_rows,
         "provenance": {
