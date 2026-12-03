@@ -8966,6 +8966,23 @@ private source summaries; prompts, individual receipts, and answer-level
 records remain private. The aggregate was generated and reconciled on CPU with
 `work/publish_affine_vector_check_aggregate.py`.
 
+### Next rejected-rule check question
+
+The initial five-pair result is a reason to test prompt wording, not to claim
+that the check prevents repetition: every answer was wrong, and the check-present
+arm repeated the rejected relation more often. The separate six-pair cohort had
+no control repetition, so it supplied no prevention opportunity. In the live
+prompt, the extra instruction explicitly names the rejected relation even though
+the general prior-error guidance already says not to imitate it. A useful next
+ablation would retain identical history and probes in both arms, but have the
+extra instruction ask the model to derive answers from evaluator-correct examples
+and verify their support without restating the rejected relation. Treat that as
+a new hypothesis; the relation remains in the shared history, but the added
+instruction should not echo it. Report correct, repeated-rejected, other-error,
+and abstention outcomes, including whether the control arm presented any
+repetition opportunity. These small cohorts do not justify changing the live
+prompt or claiming a general effect.
+
 ### Correct-subset rule independent-key replication
 
 To follow up the earlier ten-pair pilot, I ran two fresh blocks with a new
