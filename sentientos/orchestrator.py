@@ -1167,6 +1167,10 @@ def _plan_goal_work(
         planning_time if target_identity_digest is not None else None)
     prior_plan, prior_outcome_unknown, prior_journal_digest = (
         _latest_verified_prior_plan(root))
+    if prior_plan is not None:
+        _reconcile_goal_state_from_prior_plan(
+            root=root, graph=graph, graph_digest=graph_digest,
+            prior_plan=prior_plan)
     allocation = allocate_goals(
         graph=graph, budget=budget, operating_mode=operating_mode,
         integrity_pressure_level=pressure_level, quarantine_active=quarantine_active,
@@ -1253,6 +1257,47 @@ def _plan_goal_work(
         work_plan_evidence_path=evidence_path,
         work_plan_evidence_digest=evidence_digest,
     )
+
+
+def _reconcile_goal_state_from_prior_plan(*, root: Path, graph: GoalGraph,
+        graph_digest: str, prior_plan: WorkPlan) -> None:
+    """Apply a verified prior run if its goal-state write was interrupted.
+
+    The work-plan identity check and execution journal verification happen in
+    `_latest_verified_prior_plan` before this helper is called. Reconciliation
+    is limited to the same goal graph because completion semantics may have
+    changed with the graph.
+    """
+    evidence = load_work_plan_evidence(root, prior_plan)
+    binding = evidence.get("evidence_binding")
+    if not isinstance(binding, Mapping):
+        raise WorkPlanError("prior_goal_state_evidence_invalid")
+    if binding.get("goal_graph_hash") != graph_digest:
+        return
+    operating_mode = binding.get("operating_mode")
+    pressure_level = binding.get("pressure_level")
+    quarantine_active = binding.get("quarantine_active")
+    posture = binding.get("posture")
+    risk_budget = binding.get("risk_budget")
+    if (not isinstance(operating_mode, str)
+            or type(pressure_level) is not int or pressure_level < 0
+            or type(quarantine_active) is not bool
+            or not isinstance(posture, str)
+            or not isinstance(risk_budget, Mapping)):
+        raise WorkPlanError("prior_goal_state_context_invalid")
+    run = load_work_run(root, prior_plan, created_at=prior_plan.created_at)
+    if run is None:
+        raise WorkPlanError("prior_goal_state_run_unavailable")
+    existing = load_goal_state(root)
+    from sentientos.goal_executor import update_goal_state_from_run
+
+    recovered = update_goal_state_from_run(
+        graph, existing, run, repo_root=root,
+        operating_mode=operating_mode, pressure_level=pressure_level,
+        posture=posture, quarantine_active=quarantine_active,
+        risk_budget_summary=dict(risk_budget))
+    if recovered != existing:
+        persist_goal_state(root, recovered)
 
 
 def _latest_verified_prior_plan(

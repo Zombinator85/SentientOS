@@ -3,7 +3,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from sentientos.goal_graph import detect_dependency_cycles, load_goal_graph, order_goals_deterministic
+from sentientos.goal_graph import (GOAL_GRAPH_PATH, GoalPersistenceError,
+    detect_dependency_cycles, load_goal_graph, order_goals_deterministic)
 
 
 def main() -> int:
@@ -11,7 +12,12 @@ def main() -> int:
     parser.add_argument("--repo-root", default=".")
     args = parser.parse_args()
 
-    graph = load_goal_graph(Path(args.repo_root))
+    repo_root = Path(args.repo_root).resolve()
+    try:
+        graph = load_goal_graph(repo_root)
+    except GoalPersistenceError as exc:
+        print(f"goal_graph_invalid path={repo_root / GOAL_GRAPH_PATH} reason={exc}")
+        return 1
     cycles = detect_dependency_cycles(graph)
     if cycles:
         print(f"cycles_detected={cycles}")

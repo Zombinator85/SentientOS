@@ -69,9 +69,15 @@ recoverable when neither record contains a selector ID. The selector rules and
 compatibility behavior are documented in
 [`persistent governed conversations`](docs/architecture/persistent_governed_conversations.md).
 
-These changes improve source-selection traceability. They do not establish
-that a model learns from recalled history or improves its answers. No live-model
-inference was part of this update. See the [construction branch](https://github.com/Zombinator85/SentientOS/tree/construction/sentientos-cognition-20261202)
+The same CPU-only checkpoint hardens durable goal state: corrupted or redirected
+files fail closed, writes replace each file atomically, and a verified completed
+work run can restore an interrupted goal-state update. The [goal-state contract](docs/development/durable_goal_state_contract.md)
+records the limits and recovery behavior.
+
+These changes improve source-selection traceability and preserve goal-planning
+history across interruption. They do not establish that a model learns from
+recalled history or improves its answers. No live-model inference was part of
+this update. See the [construction branch](https://github.com/Zombinator85/SentientOS/tree/construction/sentientos-cognition-20261202)
 at [`027fc00`](https://github.com/Zombinator85/SentientOS/commit/027fc00ba4a12f5f421af36948bc47e01df2ef42).
 
 ### Ordinary-chat developmental-history integration
