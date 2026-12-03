@@ -300,14 +300,18 @@ class CognitiveSurface:
         known_keys.update(preference.key for preference in cached)
         removed = [key for key in requested
             if key not in self._forgotten_preferences and key in known_keys]
-        if not removed:
-            return []
-        if self._cache is not None and any(pref.key in removed for pref in cached):
-            remaining = [pref for pref in cached if pref.key not in removed]
-            self._cache.write_preferences(remaining)
-        self._forgotten_preferences.update(removed)
-        self._preferences = [pref for pref in self._preferences if pref.key not in removed]
-        self._preference_usage = [key for key in self._preference_usage if key not in removed]
+        keys_to_purge = set(requested) | self._forgotten_preferences
+        if self._cache is not None:
+            remaining = [pref for pref in cached
+                if pref.key not in keys_to_purge]
+            if len(remaining) != len(cached):
+                self._cache.write_preferences(remaining)
+        if removed:
+            self._forgotten_preferences.update(removed)
+        self._preferences = [pref for pref in self._preferences
+            if pref.key not in keys_to_purge]
+        self._preference_usage = [key for key in self._preference_usage
+            if key not in keys_to_purge]
         return removed
 
     def forget_all_preferences(self, *, forgotten_by: str, reason: str) -> list[str]:
