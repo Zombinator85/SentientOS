@@ -86,8 +86,9 @@ turns from the recorded date and declines to substitute recent turns when no
 matching transcript is available. A date mentioned as message content is not
 treated as a timestamp filter, and date-range requests are not answered from
 unfiltered turns because the current selector resolves one calendar date at a
-time. Static compilation and whitespace checks passed; tests and model
-inference were not run.
+time. Direct lookup phrasing such as “show my messages from March 4” also
+selects the recorded-date path. Static compilation and whitespace checks
+passed; tests and model inference were not run.
 
 The cognitive posture snapshot builder, attention telemetry, sentience-kernel
 report, reflection generator, and simulation context now share one bounded

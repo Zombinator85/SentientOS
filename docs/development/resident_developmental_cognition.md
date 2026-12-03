@@ -9263,6 +9263,13 @@ answer from unrelated transcript turns or memory. The selector policy version
 advances when this distinction changes its semantics. This boundary was
 statically checked; model inference and tests were not run.
 
+Explicit calendar-date recall also recognizes direct message-listing and
+lookup forms, including requests to show or find messages “from” a date. User
+message lookups select user turns; requests naming assistant messages include
+assistant turns and retain their linked user turns only as context. Existing
+date-scope checks continue to separate timestamp lookup from dates used as
+message content.
+
 ### Positive-evidence vector-check cohort scoring (2026-12-03)
 
 The six-pair `positive_evidence_rederive_v1` cohort now has a reusable

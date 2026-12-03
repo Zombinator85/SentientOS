@@ -4570,7 +4570,12 @@ class PersistentConversationService:
             r"mention|mentioned|ask|asked|answer|answered|write|wrote|"
             r"message|messages|reply|replied|send|sent)\b|"
             r"\b(?:what|which)\s+(?:was|were)\s+(?:my|your|the)\s+"
-            r"(?:message|question|answer|reply)\b",
+            r"(?:message|question|answer|reply)\b|"
+            r"\b(?:show|find|list|retrieve|search|locate|pull up)\b"
+            r".{0,80}\b(?:my|your|our|the)?\s*"
+            r"(?:messages?|questions?|answers?|replies?|turns?)\b|"
+            r"\b(?:messages?|questions?|answers?|replies?|turns?)\b"
+            r".{0,80}\b(?:on|from|dated|at|during)\b",
             normalized_date_query) is not None
         recent_session_recall = recent_session_recall or explicit_date_recall
         date_bound_session_recall = (recent_session_recall and date_scope
@@ -4611,6 +4616,8 @@ class PersistentConversationService:
                     r"\bwho (?:was )?(?:said|answered|replied|written)\b|"
                     r"\bwhat did (?:you|we|the assistant|chatgpt) "
                     r"(?:say|tell|ask|answer|reply|write)\b|"
+                    r"\b(?:your|assistant|chatgpt)\s+"
+                    r"(?:messages?|questions?|answers?|replies?|turns?)\b|"
                     r"\b(?:what|which)\b.{0,80}\b(?:you|we|assistant|chatgpt)\b"
                     r".{0,40}\b(?:say|tell|ask|answer|reply|write)\b",
                     normalized_date_query) is not None)

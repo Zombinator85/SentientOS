@@ -309,7 +309,7 @@ def transcript_recall_has_explicit_date_scope(text: str) -> bool:
         return False
     for match in matches:
         prefix = text[max(0, match.start() - 32):match.start()]
-        if re.search(r"\b(?:on|at|during|dated|date|as of)\s+(?:the\s+)?$",
+        if re.search(r"\b(?:on|at|from|during|dated|date|as of)\s+(?:the\s+)?$",
                 prefix, re.IGNORECASE):
             suffix = text[match.end():match.end() + 24]
             if not re.match(r"\s*(?:[-–—]|to\b|through\b|until\b)",
