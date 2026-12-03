@@ -13,9 +13,12 @@ QUERY_RETRIEVAL_BASES = frozenset((
 TASK_FAMILY_RETRIEVAL_BASES = frozenset((
     "task_family_ranked", "task_family_contrast_reserved",
     "task_family_anchor_reserved", "task_family_recency_fill"))
+EXPLICIT_RECORD_ALLOWLIST_BASIS = "record_allowlisted"
 ALLOWLISTED_RETRIEVAL_BASIS_PREFIX = "allowlisted_"
 VALID_RETRIEVAL_BASES = frozenset(
     QUERY_RETRIEVAL_BASES | TASK_FAMILY_RETRIEVAL_BASES
+    | frozenset((EXPLICIT_RECORD_ALLOWLIST_BASIS,
+        ALLOWLISTED_RETRIEVAL_BASIS_PREFIX + EXPLICIT_RECORD_ALLOWLIST_BASIS))
     | frozenset(ALLOWLISTED_RETRIEVAL_BASIS_PREFIX + basis
         for basis in QUERY_RETRIEVAL_BASES | TASK_FAMILY_RETRIEVAL_BASES))
 COGNITION_POSITIVE_DECISION_TERMS = frozenset((

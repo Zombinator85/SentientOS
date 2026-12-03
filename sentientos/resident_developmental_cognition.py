@@ -13950,7 +13950,9 @@ def _resident_chat_history_instruction(packets: Sequence[Mapping[str, Any]], *,
             "it filled spare capacity beyond family-selected history. These labels "
             "describe selection procedure, not relevance, correctness, or support. "
             "Allowlisted variants apply the corresponding procedure within a "
-            "restricted set.")
+            "restricted set. allowlisted_record_allowlisted means the owner "
+            "selected an exact digest-bound record by explicit allowlist, not "
+            "by a relevance ranking.")
     return guidance
 
 
@@ -18301,6 +18303,16 @@ class ResidentDevelopmentalCognitionOwner:
             target_model_identity=target_model_identity,
             record_allowlist=retrieval_allowlist,
             history_withheld=bool(latest and not latest_runs))
+        digest_bound_allowlist = (record_allowlist is not None
+            and record_digest_allowlist is not None)
+        if digest_bound_allowlist:
+            for field in (
+                    "query_ranked_record_ids", "query_grouped_record_ids",
+                    "recency_fill_record_ids", "task_family_ranked_record_ids",
+                    "task_family_contrast_reserved_record_ids",
+                    "task_family_anchor_reserved_record_ids",
+                    "task_family_recency_fill_record_ids"):
+                selection_metadata.pop(field, None)
         if record_digest_allowlist is not None:
             projected_digests = {str(record.get("record_id")): str(
                 record.get("record_digest")) for record in projection.records}
@@ -18314,6 +18326,12 @@ class ResidentDevelopmentalCognitionOwner:
         all_refs = [{"record_id": str(record["record_id"]),
             "record_digest": str(record["record_digest"])}
             for record in ranked_records]
+        if digest_bound_allowlist and (
+                {row["record_id"] for row in all_refs}
+                    != set(record_allowlist)
+                or len(all_refs) != len(record_allowlist)):
+            raise ResidentDevelopmentalCognitionError(
+                "ordinary_chat_history_record_allowlist_mismatch")
         selection_basis_available = ("query_ranked_record_ids" in selection_metadata
             and "query_grouped_record_ids" in selection_metadata
             and "recency_fill_record_ids" in selection_metadata)
@@ -18328,7 +18346,8 @@ class ResidentDevelopmentalCognitionOwner:
             raise ResidentDevelopmentalCognitionError(
                 "ordinary_chat_task_family_selection_basis_incomplete")
         task_family_basis_available = all(task_family_basis_present)
-        if selection_basis_available and task_family_basis_available:
+        if (selection_basis_available and task_family_basis_available
+                and not digest_bound_allowlist):
             raise ResidentDevelopmentalCognitionError(
                 "ordinary_chat_history_selection_basis_ambiguous")
         task_family_basis_values = {
@@ -18459,6 +18478,8 @@ class ResidentDevelopmentalCognitionOwner:
                 if retrieval_allowlist is not None:
                     basis = "allowlisted_" + basis
                 packet["retrieval_basis"] = basis
+            elif digest_bound_allowlist:
+                packet["retrieval_basis"] = "allowlisted_record_allowlisted"
             ranked_packets.append(packet)
         # _prior_projection ranks records for this question. Keep that order while
         # shrinking the optional payload until it fits the prompt's reserved budget.
@@ -18487,10 +18508,11 @@ class ResidentDevelopmentalCognitionOwner:
             if atomic_groups:
                 selection["atomic_record_groups"] = [list(group)
                     for group in atomic_groups]
-            if selection_basis_available or task_family_basis_available:
+            if (selection_basis_available or task_family_basis_available
+                    or digest_bound_allowlist):
                 selection["selection_basis_posture"] = "complete_per_packet"
             omitted = all_refs[count:]
-            if (not atomic_groups and len(all_refs) > 1
+            if (not atomic_groups and (len(all_refs) > 1 or digest_bound_allowlist)
                     and all(row["record_id"] == "devrec-" + row["record_digest"][7:31]
                         for row in omitted)):
                 selection["schema_version"] = COMPACT_CHAT_SELECTION

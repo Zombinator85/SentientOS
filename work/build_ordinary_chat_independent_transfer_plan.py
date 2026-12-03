@@ -17,6 +17,10 @@ from sentientos.cognition_retrieval import (
     derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
     derive_ordinary_chat_integer_affine_negative_control,
 )
+from sentientos.developmental_model_replacement_experiment import (
+    FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS,
+    FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES,
+)
 
 
 ARMS = ("raw_history", "derived_rule", "sham_rule", "empty_history")
@@ -65,12 +69,11 @@ def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dic
     record_ids: set[str] = set()
     run_ids: set[str] = set()
     cycle_ids: set[str] = set()
-    used_inputs: set[int] = set()
-    source_model_identity_digests: set[str] = set()
+    source_model_content_digests: set[str] = set()
     required_digests = (
         "record_digest", "receipt_digest", "source_run_digest", "source_score_digest",
         "source_cycle_preregistration_digest", "source_cycle_terminal_digest",
-        "source_history_manifest_digest")
+        "source_history_manifest_digest", "source_model_content_sha256")
     for support in source_supports:
         if not isinstance(support, dict):
             raise ValueError("source support record must be an object")
@@ -84,7 +87,9 @@ def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dic
                 or not isinstance(run_id, str) or not run_id or run_id in run_ids
                 or not isinstance(cycle_id, str) or not cycle_id
                 or cycle_id in cycle_ids
-                or support.get("task_family_id") != TASK_FAMILY_ID
+                or support.get("task_family_id") not in FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS
+                or FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(
+                    support.get("task_family_id")) != TASK_MAPPING
                 or not isinstance(source_model_identity_digest, str)
                 or _HEX_DIGEST.fullmatch(source_model_identity_digest) is None
                 or any(not isinstance(support.get(name), str)
@@ -97,11 +102,16 @@ def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dic
                 or not support["source_fact_id"]):
             raise ValueError("source fact identity is invalid")
         correct_examples = []
+        source_family = support["task_family_id"]
+        source_acquisition_range = FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES[
+            source_family][0]
+        source_inputs: set[int] = set()
         for row in examples:
             if (not isinstance(row, dict) or set(row) != {
                         "probe_input", "observed_answer", "evaluator_correct", "abstained"}
                     or type(row.get("probe_input")) is not int
-                    or not SUPPORT_INPUT_RANGE[0] <= row["probe_input"] <= SUPPORT_INPUT_RANGE[1]
+                    or not source_acquisition_range[0] <= row["probe_input"]
+                        <= source_acquisition_range[1]
                     or type(row.get("abstained")) is not bool
                     or (row["abstained"] is True
                         and (row.get("observed_answer") is not None
@@ -109,17 +119,17 @@ def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dic
                     or (row["abstained"] is False
                         and (type(row.get("observed_answer")) is not int
                             or type(row.get("evaluator_correct")) is not bool))
-                    or row["probe_input"] in used_inputs):
+                    or row["probe_input"] in source_inputs):
                 raise ValueError("source examples have invalid scored outcome rows")
-            used_inputs.add(row["probe_input"])
+            source_inputs.add(row["probe_input"])
             if row["evaluator_correct"] is True and row["abstained"] is False:
                 correct_examples.append(row)
         if len(correct_examples) < 3:
             raise ValueError("source record needs three distinct correct scored rows")
         candidate = derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows(
-            TASK_FAMILY_ID, examples)
+            source_family, examples)
         sham = derive_ordinary_chat_integer_affine_negative_control(
-            TASK_FAMILY_ID, correct_examples)
+            source_family, correct_examples)
         if candidate != {"multiplier": TASK_MAPPING[0], "offset": TASK_MAPPING[1],
                 "support_input_range": [min(row["probe_input"] for row in correct_examples),
                     max(row["probe_input"] for row in correct_examples)]} or sham is None:
@@ -127,22 +137,22 @@ def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dic
         record_ids.add(record_id)
         run_ids.add(run_id)
         cycle_ids.add(cycle_id)
-        source_model_identity_digests.add(source_model_identity_digest)
+        source_model_content_digests.add(support["source_model_content_sha256"])
         normalized.append({
             **{name: support[name] for name in (
                 "record_id", "record_digest", "receipt_digest", "source_run_id",
                 "source_run_digest", "source_score_digest", "task_family_id",
                 "source_cycle_id", "source_cycle_preregistration_digest",
                 "source_cycle_terminal_digest", "source_history_manifest_digest",
-                "source_active_model_identity_digest")},
+                "source_active_model_identity_digest", "source_model_content_sha256")},
             **({"source_fact_id": support["source_fact_id"]}
                 if support.get("source_fact_id") is not None else {}),
             "examples": [dict(row) for row in examples],
             "candidate_hypothesis": candidate,
             "sham_hypothesis": sham,
         })
-    if len(source_model_identity_digests) != 1:
-        raise ValueError("source records must share one model identity")
+    if len(source_model_content_digests) != 1:
+        raise ValueError("source records must share one model content digest")
     return normalized
 
 
@@ -191,7 +201,7 @@ def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None
                 "source_run_digest", "source_score_digest", "task_family_id",
                 "source_cycle_id", "source_cycle_preregistration_digest",
                 "source_cycle_terminal_digest", "source_history_manifest_digest",
-                "source_active_model_identity_digest")}
+                "source_active_model_identity_digest", "source_model_content_sha256")}
             if "source_fact_id" in source:
                 source_binding["source_fact_id"] = source["source_fact_id"]
         derived = _fixed_rule(candidate["multiplier"], candidate["offset"])
@@ -201,7 +211,9 @@ def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None
             raise AssertionError("candidate and sham rule construction diverged")
         support_range = [min(support_inputs), max(support_inputs)]
         evidence_digest = _score_bound_evidence_digest(
-            source_binding, task_family_id, support_examples)
+            source_binding,
+            source_binding["task_family_id"] if source_binding else task_family_id,
+            support_examples)
 
         probe_sets: dict[str, dict[str, list[int]]] = {}
         reserved = set(support_inputs) | used_probe_inputs

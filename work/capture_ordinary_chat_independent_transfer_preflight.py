@@ -55,10 +55,8 @@ def _read_json(path: Path) -> Any:
 
 def _question(probes: Sequence[int]) -> str:
     joined = ", ".join(str(value) for value in probes)
-    return ("For the same number-prediction task we practiced earlier, give the "
-        f"outputs for inputs {joined}. If the history is insufficient, use null. "
-        "Reply only as one JSON object with an answers array, one integer or null "
-        "for each input in order.")
+    return ("Earlier number-prediction: predict inputs "
+        f"{joined}; null if history is insufficient.")
 
 
 class _StrictJsonCapture:
@@ -124,10 +122,15 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
         raise ValueError("caller-supplied model settings and prompt limit are required")
 
     claims = collect_source_claims(cycle_paths, scratch_root)
+    target_model_content = model_identity.get("model_content_sha256")
+    if (not isinstance(target_model_content, str)
+            or len(target_model_content) != 64
+            or any(character not in "0123456789abcdef"
+                for character in target_model_content)
+            or any(claim.get("source_model_content_sha256")
+                != "sha256:" + target_model_content for claim in claims)):
+        raise ValueError("source and target model content digests differ")
     target_identity_digest = "sha256:" + digest_payload(dict(model_identity))
-    if any(claim.get("source_active_model_identity_digest")
-            != target_identity_digest for claim in claims):
-        raise ValueError("source and target model identities differ")
     tasks = {row["task_id"]: row for row in plan["tasks"]}
     if len(tasks) != 3:
         raise ValueError("transfer preflight requires exactly three task instances")
@@ -140,7 +143,8 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
                     "source_run_digest", "source_score_digest", "task_family_id",
                     "source_cycle_id", "source_cycle_preregistration_digest",
                     "source_cycle_terminal_digest", "source_history_manifest_digest",
-                    "source_active_model_identity_digest"))
+                    "source_active_model_identity_digest",
+                    "source_model_content_sha256"))
                 or task.get("support_examples") != claim.get("examples")):
             raise ValueError("frozen task support differs from authenticated source cycle")
 
@@ -156,10 +160,18 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
         trial_root = scratch_root / "owner-captures" / task_id / session / arm
         owner = build_trial_owner(task_id, arm, cycle, scratch_root, trial_root)
 
+        record_binding = task.get("support_record_binding")
+        allowlist = ((record_binding["record_id"],)
+            if arm != "empty_history" and isinstance(record_binding, Mapping)
+            else None)
+        digest_allowlist = ({record_binding["record_id"]:
+            record_binding["record_digest"]} if allowlist is not None else None)
         base, captured = _service_request(owner,
             trial_root / "prompt-capture", model_identity, _question(probes),
             bind_invocation=True,
-            capture_adapter=_StrictJsonCapture(model_identity))
+            capture_adapter=_StrictJsonCapture(model_identity),
+            history_record_allowlist=allowlist,
+            history_record_digest_allowlist=digest_allowlist)
         selection = captured.get("ordinary_history_selection") or {}
         selected_ids = list(selection.get("selected_record_ids", []))
         evidence = captured.get("prompt_score_evidence", [])
@@ -212,10 +224,11 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
         "status": "owner_prompts_captured_no_inference",
         "plan_digest": _canonical_digest(dict(plan)),
         "source_claim_bundle_digest": _canonical_digest(claims),
-        "source_model_identity_digest": claims[0][
-            "source_active_model_identity_digest"],
+        "source_model_identity_digests": sorted({claim[
+            "source_active_model_identity_digest"] for claim in claims}),
+        "source_model_content_sha256": "sha256:" + target_model_content,
         "target_model_identity_digest": target_identity_digest,
-        "source_target_model_identity_digest_match": True,
+        "source_target_model_content_digest_match": True,
         "capture_binding": binding,
         "capture_source_sha256": source_hashes,
         "model_identity_attestation": "caller_supplied_not_runtime_authenticated",

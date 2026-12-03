@@ -568,7 +568,7 @@ def _ordinary_epistemic_context_budget(base_prompt: str) -> int | None:
     """Leave room for ordinary prompt framing when binding optional prior state."""
     # The epistemic binder sizes its own JSON payload. Reserve space for the
     # ordinary prompt's guidance, envelope, selection digest, and separators.
-    available = 8000 - len(base_prompt) - 512
+    available = MAX_ORDINARY_CHAT_PROMPT_CHARS - len(base_prompt) - 512
     return available if available >= 128 else None
 
 
@@ -4971,7 +4971,8 @@ class PersistentConversationService:
                             break
 
                         developmental_history_context_posture = "prompt_budget_rejected"
-                        next_limit = max_history_chars - (len(candidate_prompt) - 8000 + 128)
+                        next_limit = max_history_chars - (
+                            len(candidate_prompt) - MAX_ORDINARY_CHAT_PROMPT_CHARS + 128)
                         if next_limit < 128 or next_limit >= max_history_chars:
                             break
                         max_history_chars = next_limit

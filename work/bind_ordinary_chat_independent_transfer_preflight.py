@@ -14,6 +14,10 @@ from sentientos.cognition_retrieval import (
     derive_ordinary_chat_integer_affine_negative_control,
 )
 from sentientos.local_model_authority import digest_payload
+from sentientos.developmental_model_replacement_experiment import (
+    FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS,
+    FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES,
+)
 
 
 _HEX_DIGEST = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
@@ -49,10 +53,11 @@ def bind_preflight(plan: Mapping[str, Any],
     bound_record_ids: set[str] = set()
     bound_run_ids: set[str] = set()
     source_model_identity_digests: set[str] = set()
+    source_model_content_digests: set[str] = set()
     digest_fields = ("record_digest", "receipt_digest", "source_run_digest",
         "source_score_digest", "source_cycle_preregistration_digest",
         "source_cycle_terminal_digest", "source_history_manifest_digest",
-        "source_active_model_identity_digest")
+        "source_active_model_identity_digest", "source_model_content_sha256")
     for task_id, task in tasks.items():
         binding = task.get("support_record_binding")
         if source_claims:
@@ -63,7 +68,10 @@ def bind_preflight(plan: Mapping[str, Any],
                     or not isinstance(binding.get("source_run_id"), str)
                     or not binding["source_run_id"]
                     or binding["source_run_id"] in bound_run_ids
-                    or binding.get("task_family_id") != task.get("task_family_id")
+                    or binding.get("task_family_id")
+                        not in FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS
+                    or FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(
+                        binding.get("task_family_id")) != (2, 1)
                     or not isinstance(binding.get("source_cycle_id"), str)
                     or not binding["source_cycle_id"]
                     or any(not isinstance(binding.get(name), str)
@@ -74,27 +82,41 @@ def bind_preflight(plan: Mapping[str, Any],
             bound_run_ids.add(binding["source_run_id"])
             source_model_identity_digests.add(
                 binding["source_active_model_identity_digest"])
+            source_model_content_digests.add(binding["source_model_content_sha256"])
         elif binding is not None:
             raise ValueError("synthetic fixture unexpectedly carries source record claims")
         examples = task.get("support_examples")
+        source_family = (binding.get("task_family_id")
+            if isinstance(binding, Mapping) else task.get("task_family_id"))
+        if source_claims:
+            source_range = FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES[
+                source_family][0]
+            source_inputs = [row.get("probe_input") for row in examples
+                if isinstance(row, Mapping)] if isinstance(examples, list) else []
+            if (len(source_inputs) != len(examples)
+                    or any(type(value) is not int for value in source_inputs)
+                    or len(set(source_inputs)) != len(source_inputs)
+                    or any(not source_range[0] <= value <= source_range[1]
+                        for value in source_inputs)):
+                raise ValueError("source examples fall outside their registered acquisition range")
         correct_examples = ([row for row in examples
             if isinstance(row, Mapping)
             and row.get("evaluator_correct") is True
             and row.get("abstained") is False]
             if isinstance(examples, list) else [])
         candidate = derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows(
-            task.get("task_family_id"), examples)
+            source_family, examples)
         sham = derive_ordinary_chat_integer_affine_negative_control(
-            task.get("task_family_id"), correct_examples)
+            source_family, correct_examples)
         if (candidate is None or sham is None
                 or candidate != task.get("candidate_hypothesis")
                 or sham != task.get("sham_hypothesis")
                 or task.get("score_bound_evidence_digest")
-                    != _score_bound_evidence_digest(binding, task.get("task_family_id"),
+                    != _score_bound_evidence_digest(binding, source_family,
                         task.get("support_examples"))):
             raise ValueError("plan hypotheses do not reproduce from its support rows")
-    if source_claims and len(source_model_identity_digests) != 1:
-        raise ValueError("source claims do not share one model identity")
+    if source_claims and len(source_model_content_digests) != 1:
+        raise ValueError("source claims do not share one model content digest")
     first = captures[0]
     identity = first.get("active_model_identity")
     generation = first.get("generation_config")
@@ -107,9 +129,13 @@ def bind_preflight(plan: Mapping[str, Any],
         raise ValueError("model-bound generation and context identity are required")
     model_identity_digest = _canonical_digest(dict(identity))
     target_identity_digest = "sha256:" + digest_payload(dict(identity))
-    if (source_claims and source_model_identity_digests != {
-            target_identity_digest}):
-        raise ValueError("source and target model identities differ")
+    target_model_content = identity.get("model_content_sha256")
+    if (source_claims and (not isinstance(target_model_content, str)
+            or len(target_model_content) != 64
+            or any(character not in "0123456789abcdef"
+                for character in target_model_content)
+            or source_model_content_digests != {"sha256:" + target_model_content})):
+        raise ValueError("source and target model content digests differ")
     generation_digest = _canonical_digest(dict(generation))
     capture_rows = []
     by_block: dict[tuple[str, str], dict[str, Mapping[str, Any]]] = {}
@@ -224,10 +250,12 @@ def bind_preflight(plan: Mapping[str, Any],
             "source_claims_bound_but_not_authenticated"),
         "plan_digest": _canonical_digest(dict(plan)),
         "model_identity_digest": model_identity_digest,
-        "source_model_identity_digest": (
-            next(iter(source_model_identity_digests)) if source_claims else None),
+        "source_model_identity_digests": (
+            sorted(source_model_identity_digests) if source_claims else []),
+        "source_model_content_sha256": (
+            next(iter(source_model_content_digests)) if source_claims else None),
         "target_model_identity_digest": target_identity_digest,
-        "source_target_model_identity_digest_match": source_claims,
+        "source_target_model_content_digest_match": source_claims,
         "generation_config_digest": generation_digest,
         "context_window_tokens": context_window,
         "prompt_char_limit": context_limit,

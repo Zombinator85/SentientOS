@@ -18,7 +18,9 @@ from typing import Any, Sequence
 from scripts.preflight_resident_strategy_inclusion_pair import _read_receipt
 from sentientos.local_model_authority import digest_payload
 from sentientos.resident_developmental_cognition import _ordinary_chat_integer_experiences
-from work.build_ordinary_chat_independent_transfer_plan import TASK_FAMILY_ID
+from sentientos.developmental_model_replacement_experiment import (
+    FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS,
+)
 from work.export_rootless_cycle_evidence_manifest import persist_manifest
 from work.preflight_ordinary_chat_retention import (
     _owner, _source_kinds_from_history,
@@ -73,11 +75,19 @@ def collect_source_claims(cycle_paths: Sequence[Path], scratch_root: Path
         experience, = _ordinary_chat_integer_experiences(record.candidate)
         source_identity_digest = experience.get(
             "source_active_model_identity_digest")
+        source_identity = dict(experience.get("source_active_model_identity") or {})
         if (not isinstance(source_identity_digest, str)
                 or source_identity_digest != "sha256:" + digest_payload(
-                    dict(experience.get("source_active_model_identity") or {}))):
+                    source_identity)):
             raise ValueError(f"source cycle {index} has no verified model identity digest")
+        source_model_content = source_identity.get("model_content_sha256")
+        if (not isinstance(source_model_content, str)
+                or len(source_model_content) != 64
+                or any(character not in "0123456789abcdef"
+                    for character in source_model_content)):
+            raise ValueError(f"source cycle {index} has no verified model content digest")
         claim["source_active_model_identity_digest"] = source_identity_digest
+        claim["source_model_content_sha256"] = "sha256:" + source_model_content
         if experience.get("source_fact_id") is not None:
             claim["source_fact_id"] = experience["source_fact_id"]
         terminal_digest = hashlib.sha256(
@@ -88,8 +98,10 @@ def collect_source_claims(cycle_paths: Sequence[Path], scratch_root: Path
             "source_cycle_terminal_digest": terminal_digest,
             "source_history_manifest_digest": digest_payload(history_files),
         })
-        if claim.get("task_family_id") != TASK_FAMILY_ID:
-            raise ValueError(f"source cycle {index} used a different task family")
+        source_family = claim.get("task_family_id")
+        if (source_family not in FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS
+                or FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS[source_family] != (2, 1)):
+            raise ValueError(f"source cycle {index} used an unregistered or incompatible task family")
         examples = claim.get("examples")
         correct_rows = ([row for row in examples if isinstance(row, dict)
             and row.get("evaluator_correct") is True
@@ -140,7 +152,8 @@ def main() -> None:
             "invocation_receipt", "preregistration_and_terminal_binding",
             "cycle_archive_boundary", "resident_writeback_inspection",
             "source_run_digest", "source_score_digest",
-            "source_model_identity_digest", "correct_scored_rows"],
+            "source_model_identity_digest", "source_model_content_sha256",
+            "correct_scored_rows"],
         "inference_performed": False,
         "authority": False,
         "claims": claims,

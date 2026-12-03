@@ -20,19 +20,26 @@ It does not test model weight change or establish learning.
   ordinary-chat source revision, and resident-history source revision for the
   entire cohort. Use one inference process and isolated sessions; do not mix
   another model or generation setting into the cohort.
-- Bind every source support record to the digest of its archived model identity.
-  The three source records must share one identity digest, and CPU preflight
-  rejects them unless it matches the intended target model identity. This is a
-  provenance gate; the preflight report records both digests and their equality
-  without claiming runtime authentication or cross-model transfer.
-- Use three independently seeded task instances within SentientOS's registered
-  `rootless_integer_affine_transfer_novel_range_v8` family. They share that
-  family's fixed `(2, 1)` mapping; their support records and task commitments
-  are independently sampled. This studies transfer across independently drawn
-  instances within one supported family, not generalization across mappings.
-  Keep support inputs,
-  immediate probes, later-session probes, and probes from other instances
-  disjoint. Publish only commitments to answer keys before scoring.
+- Bind every source support record to its archived full model-identity digest
+  and model-content SHA-256. Require the three source records and intended
+  target to share one exact model-content SHA-256; retain each full identity
+  digest separately because source configuration digests differ. Pin one target
+  runtime and generation configuration across the cohort. This establishes
+  same model content, not identical source configuration or runtime attestation.
+- Use three independently seeded target task instances within SentientOS's
+  registered `rootless_integer_affine_transfer_novel_range_v8` family. Bind
+  each target to one score-bound source record from a distinct completed
+  `rootless_integer_affine_transfer_wide_range_v7` cycle. The registered task
+  contract permits the v7-to-v8 history lineage because both families declare
+  the same fixed `(2, 1)` mapping, while their acquisition and transfer ranges
+  are disjoint. Preserve the source family labels and bind the source family,
+  record, score, model identity, and cycle digests. This tests delayed evidence
+  use across registered family IDs and ranges; it does not test transfer to a
+  new mapping or a genuinely different task mechanism. Keep every target probe
+  disjoint from every source input and from the other target probes. Since the
+  v7 acquisition range contains only eight values, source inputs may repeat
+  across independent cycles; preserve cycle-level independence and report the
+  repeated input count. Publish only commitments to answer keys before scoring.
 - For each task instance, run four treatments in randomized, balanced order:
   1. **Raw history:** retrieve the score-bound support examples without a
      derived rule.
@@ -62,6 +69,11 @@ It does not test model weight change or establish learning.
   empty arm receives none. The raw and derived-rule arms use the same verified
   examples. The sham differs only in the candidate relation. Immediate and
   later calls use identical treatment templates apart from task/probe values.
+- For each non-empty arm, use the resident owner's digest-bound record allowlist
+  to expose exactly the assigned source record. The empty arm has no allowlist
+  and no history. This tests the answer effect of controlled evidence
+  presentation; it does not measure whether automatic retrieval ranks that
+  record correctly.
 - Verify the candidate and sham rule strings have equal character length and
   the same formatting. Record all prompt digests and the selected-history
   evidence signature before inference.
@@ -120,17 +132,23 @@ review already required by the runner.
    the registered hypothesis. Direct JSON inputs remain unauthenticated claims;
    use the collector below to validate against source cycles. Deterministic
    fixture checks passed.
-   `work/collect_ordinary_chat_transfer_support_claims.py` now composes the
+   `work/collect_ordinary_chat_transfer_support_claims.py` composes the
    existing cycle archive, resident writeback, invocation-receipt, and score
    validators to collect those rows from three completed cycles without model
-   inference. Its CLI writes a mode-restricted private claim bundle and prints
-   only its digest and claim count. A local v8 source scan found
-   two completed acquisition cycles, each with zero score-bound correct
-   examples; neither is eligible support, and the required three independent
-   source records/runs/cycles are not available from that cohort. The scan
-   report and raw cycle directories remain in the private WSL workspace and
-   are not included in this construction branch. No qualifying source bundle
-   has been collected.
+   inference. It accepts registered fixed-mapping source families compatible
+   with v8 and checks each example against that source family's acquisition
+   range. Its CLI writes a mode-restricted private claim bundle and prints only
+   its digest and claim count. A v8 source scan found two completed acquisition
+   cycles, each with zero score-bound correct examples; neither is eligible.
+   A later private metadata audit found twelve completed v7 cycles with three
+   correct acquisition rows each. All twelve share the same model-content
+   SHA-256 as the v8 cohort, but have eleven distinct full identity digests,
+   mainly because configuration digests differ. Three distinct v7 cycles pass
+   the authenticated collector with three correct rows each; their full
+   identity digests remain bound separately. The v7-to-v8 lineage is
+   registered. A private source-claim bundle and still-unfrozen plan now exist
+   in WSL state under owner-only permissions. Raw cycle paths, answers, and the
+   scoring key remain private.
    A follow-up CPU-only audit on 2026-12-02 found 127 directories carrying
    inherited v8 history references, but only two preregistration/terminal pairs
    identify v8 acquisition cycles; these are the same two previously scanned.
@@ -152,12 +170,18 @@ review already required by the runner.
    isolation, and record continuity across the later session. It does not
    authenticate source scores or writeback receipts, create real owner captures,
    or invoke a model.
-4. **CPU capture path implemented, source-cycle execution pending:**
+4. **Done on CPU, no model inference:**
    `work/capture_ordinary_chat_independent_transfer_preflight.py` rebuilds
    isolated resident owners and captures all planned prompts through the
-   ordinary-chat service, then stops before inference. It still needs three
-   completed cycles with qualifying score-bound support; the currently archived
-   v8 cycles fail that evidence requirement.
+   ordinary-chat service, then stops before inference. The captured pair set has
+   24 prompts: 18 history-present prompts select the digest-bound support record
+   and six empty-history prompts select none. The largest captured prompt is
+   9,202 characters under the 9,216-character cap. This required aligning the
+   optional-history budget and retry logic with that existing cap, compacting a
+   one-record allowlist selection, and removing duplicate output-format prose
+   from the query. The owner still verifies the full selection and evidence
+   bindings. Capture source fingerprints and the preflight binder are included;
+   the supplied model identity remains caller-supplied and unauthenticated.
    The available ordinary-chat v8 preflights do not substitute for those
    sources: 35 inspected references all reuse one history record, so they
    represent prompt variants over one support record rather than three
@@ -175,7 +199,6 @@ review already required by the runner.
    numbers, and verifies the file remained stable during the read before
    comparing the reviewed hashes.
    This protects captured prompts and raw outputs and prevents the run from
-   mutating source-cycle evidence. Its import/CLI path and frozen-artifact
-   validation are being checked on CPU. The runner has not started Hermes;
-   qualifying source-cycle evidence and independent review of a real
-   model-bound plan remain prerequisites for any inference.
+   mutating source-cycle evidence. The runner has not started Hermes. The plan
+   remains unfrozen, and the model identity attestation and independent review
+   of the captured prompts remain prerequisites for any inference.

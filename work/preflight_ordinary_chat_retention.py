@@ -160,8 +160,41 @@ class _CapturedRequest(Exception):
         self.linkage = linkage
 
 
+class _AllowlistedHistoryCaptureBridge(ResidentDevelopmentalCompanionBridge):
+    """Capture one explicitly admitted record through the ordinary-chat owner."""
+
+    def __init__(self, owner, record_ids: tuple[str, ...],
+            record_digests: Mapping[str, str]):
+        super().__init__(owner, cognition_available=lambda: False)
+        self._history_owner = owner
+        self._record_ids = record_ids
+        self._record_digests = dict(record_digests)
+
+    def ordinary_chat_developmental_history_context_for_model(self, *,
+            question: str, target_model_identity: Mapping[str, Any] | None = None,
+            max_input_chars: int = 8000):
+        return self._history_owner.ordinary_chat_developmental_history_context_for_model(
+            question=question, target_model_identity=target_model_identity,
+            max_input_chars=max_input_chars, record_allowlist=self._record_ids,
+            record_digest_allowlist=self._record_digests)
+
+
 def _service_request(owner, root, identity, question=QUESTION, *, bind_invocation=False,
-                     capture_adapter=None, capture_history_instruction=False):
+                     capture_adapter=None, capture_history_instruction=False,
+                     history_record_allowlist: tuple[str, ...] | None = None,
+                     history_record_digest_allowlist: Mapping[str, str] | None = None):
+    if ((history_record_allowlist is None)
+            != (history_record_digest_allowlist is None)
+            or history_record_allowlist is not None
+                and (not isinstance(history_record_allowlist, tuple)
+                    or not history_record_allowlist
+                    or any(not isinstance(record_id, str) or not record_id
+                        for record_id in history_record_allowlist)
+                    or len(set(history_record_allowlist)) != len(history_record_allowlist)
+                    or not isinstance(history_record_digest_allowlist, Mapping)
+                    or set(history_record_digest_allowlist) !=
+                        set(history_record_allowlist))):
+        raise ValueError("ordinary history record allowlist is invalid")
     root.mkdir(parents=True, exist_ok=True)
     (root / "sessions").mkdir(exist_ok=True)
     (root / "memory").mkdir(exist_ok=True)
@@ -180,8 +213,12 @@ def _service_request(owner, root, identity, question=QUESTION, *, bind_invocatio
     service = PersistentConversationService(inference=capture_adapter or CaptureOnly(),
         session_store=ConversationSessionStore(root / "sessions"),
         memory_store=CanonicalMemoryStore(root / "memory"),
-        resident_cognition_bridge=ResidentDevelopmentalCompanionBridge(
-            owner, cognition_available=lambda: False))
+        resident_cognition_bridge=(
+            _AllowlistedHistoryCaptureBridge(owner, history_record_allowlist,
+                history_record_digest_allowlist)
+            if history_record_allowlist is not None else
+            ResidentDevelopmentalCompanionBridge(
+                owner, cognition_available=lambda: False)))
     try:
         service.chat(question, session_id=service.create_session(), request_id="fresh-retention-probe")
     except _CapturedRequest as captured:
