@@ -9093,7 +9093,7 @@ calibration and uses the same small, fixed-family cohort. The [calibration
 diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_rule_followup_calibration_diagnostic_20261202.json)
 binds those totals to the 18 score digests.
 
-### Correct-subset application instruction cohort (paused at 11 pairs)
+### Original correct-subset application cohort (paused at 11 pairs)
 
 The paired comparison held the two-record history, retrieved correct-subset
 hypothesis, 12 fresh probes, model identity, generation settings, and response
@@ -9163,9 +9163,27 @@ and [score](../../artifacts/experiments/rootless-history-campaign-v19-independen
 retain the initial pair's prompt and outcome digests.
 
 A follow-up design draft varies the affine mapping across task pairs while
-keeping the paired prompt contrast fixed. It is explicitly unfrozen and should
-not be run until this fixed-mapping cohort is completed or explicitly closed;
-see the [variable-mapping design](variable_mapping_application_experiment_design.md).
+keeping the paired prompt contrast fixed. It remains unfrozen and must be
+revised against the completed fresh fixed-mapping result below before use; see
+the [variable-mapping design](variable_mapping_application_experiment_design.md).
+
+### Fresh correct-subset application cohort (completed 2026-12-03)
+
+A separate fresh-key cohort completed all 18 planned pairs. It was replayed
+from 36 governed receipts on CPU; all pair scores and the aggregate transition
+table reproduced. Across 216 probe slots per arm, the current-prompt arm had
+26 correct, 113 incorrect, and 77 abstentions. The application instruction
+had 29 correct, 154 incorrect, and 33 abstentions. Thus it added 44 answers
+and 41 errors for a net gain of three correct answers. Fourteen task pairs
+tied, two favored each arm, and no current-prompt error changed to a correct
+answer. The result indicates an answerability shift rather than reliable error
+correction; the instruction remains experimental.
+
+The [full cohort report](../../work/correct_subset_application_full_cohort_results_20261203.md)
+and [aggregate-only receipt replay](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_receipt_replay_verification_20261203_v2.json)
+preserve the result. This cohort is separate from, and not pooled with, the
+original incomplete 11-pair cohort. The replay tool is
+[`verify_correct_subset_application_frozen_cohort_v2.py`](../../work/verify_correct_subset_application_frozen_cohort_v2.py).
 
 ### Historical observation digest compatibility (2026-12-02)
 
