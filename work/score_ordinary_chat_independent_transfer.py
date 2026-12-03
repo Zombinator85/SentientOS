@@ -20,12 +20,26 @@ def _trial_key(row: Mapping[str, Any]) -> tuple[str, str, str]:
         str(row.get("arm")))
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate_json_key")
+        value[key] = item
+    return value
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("nonfinite_json_number")
+
+
 def _parse_answers(raw: Any, expected_count: int) -> tuple[bool, list[int | None] | None]:
     if not isinstance(raw, str):
         return False, None
     try:
-        payload = json.loads(raw)
-    except (json.JSONDecodeError, TypeError):
+        payload = json.loads(raw, object_pairs_hook=_unique_json_object,
+            parse_constant=_reject_json_constant)
+    except (json.JSONDecodeError, TypeError, ValueError, RecursionError):
         return False, None
     if (not isinstance(payload, dict) or set(payload) != {"answers"}
             or not isinstance(payload["answers"], list)

@@ -93,7 +93,8 @@ For every arm, task, session, range, and probe, score these outcomes separately:
 - non-null incorrect answer;
 - explicit abstention (`null`);
 - invalid or unparseable structured output, which is unscorable rather than an
-  incorrect answer or abstention.
+  incorrect answer or abstention. Duplicate JSON keys and non-finite JSON
+  constants are invalid.
 
 Report counts and denominators for correctness, wrong answers, abstentions,
 coverage, and format validity. The primary contrast is derived-rule minus
