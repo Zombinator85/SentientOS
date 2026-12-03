@@ -155,6 +155,35 @@ def _manifest_group(component: Sequence[str], by_id: Mapping[str, Mapping[str, A
     return {**semantic, "group_digest": "sha256:" + digest_payload(semantic)}
 
 
+def valid_projection_lineage_omission(value: Any) -> bool:
+    """Validate one digest-bound linked component omitted by the projection cap."""
+    if not isinstance(value, Mapping) or set(value) != {
+            "claim_ids", "claim_digests", "reason", "group_digest"}:
+        return False
+    claim_ids = value.get("claim_ids")
+    claim_digests = value.get("claim_digests")
+    reason = value.get("reason")
+    group_digest = value.get("group_digest")
+    if (not isinstance(claim_ids, (list, tuple)) or not 2 <= len(claim_ids) <= 256
+            or any(not isinstance(item, str) or not item or len(item) > 256
+                for item in claim_ids)
+            or len(set(claim_ids)) != len(claim_ids)
+            or not isinstance(claim_digests, (list, tuple))
+            or len(claim_digests) != len(claim_ids)
+            or any(not isinstance(item, str) or len(item) != 71
+                or not item.startswith("sha256:")
+                or any(character not in "0123456789abcdef" for character in item[7:])
+                for item in claim_digests)
+            or reason != "projection_claim_limit"
+            or not isinstance(group_digest, str) or len(group_digest) != 71
+            or not group_digest.startswith("sha256:")
+            or any(character not in "0123456789abcdef" for character in group_digest[7:])):
+        return False
+    semantic = {"claim_ids": list(claim_ids),
+        "claim_digests": list(claim_digests), "reason": reason}
+    return group_digest == "sha256:" + digest_payload(semantic)
+
+
 def valid_projection_claim_omission(value: Any) -> bool:
     """Validate one digest-bound singleton omitted by the projection cap."""
     if not isinstance(value, Mapping) or set(value) != {
@@ -176,4 +205,4 @@ def valid_projection_claim_omission(value: Any) -> bool:
 
 __all__ = ["LINEAGE_ORDERING_RULE", "SelfModelLineageError",
     "build_lineage_manifest", "explicit_lineage_components",
-    "valid_projection_claim_omission"]
+    "valid_projection_claim_omission", "valid_projection_lineage_omission"]

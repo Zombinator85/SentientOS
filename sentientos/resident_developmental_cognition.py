@@ -9089,8 +9089,11 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
         try:
             lineage_projection = raw_self_model.get("schema") in {
                 PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}
+            lineage_link_projection = raw_self_model.get("schema") in {
+                OLDER_PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA,
+                PROJECTION_SCHEMA}
             current_projection = raw_self_model.get("schema") == PROJECTION_SCHEMA
-            if (lineage_projection
+            if (lineage_link_projection
                     and any(not isinstance(claim.get(field), (list, tuple))
                         for claim in claims
                         for field in ("supersedes", "superseded_by"))):
@@ -9119,6 +9122,10 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                 "invalid_self_model_conflict_omission")
         owner_omitted_lineage_groups = raw_self_model.get(
             "omitted_lineage_groups", ())
+        if (raw_self_model.get("schema") == LEGACY_PROJECTION_SCHEMA
+                and owner_omitted_lineage_groups):
+            raise ResidentDevelopmentalCognitionError(
+                "invalid_self_model_lineage_omission")
         if (not isinstance(owner_omitted_lineage_groups, (list, tuple))
                 or any(not _valid_self_model_lineage_group(group)
                     or group.get("reason") != "projection_claim_limit"
@@ -9127,9 +9134,11 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
             raise ResidentDevelopmentalCognitionError(
                 "invalid_self_model_lineage_omission")
         owner_omitted_claims = raw_self_model.get("omitted_claims", ())
+        if not isinstance(owner_omitted_claims, (list, tuple)):
+            raise ResidentDevelopmentalCognitionError(
+                "invalid_self_model_projection_claim_omission")
         if (current_projection and (
-                not isinstance(owner_omitted_claims, (list, tuple))
-                or len(owner_omitted_claims) > 256
+                len(owner_omitted_claims) > 256
                 or any(not valid_projection_claim_omission(item)
                     for item in owner_omitted_claims)
                 or len({item["claim_id"] for item in owner_omitted_claims})
@@ -9141,6 +9150,13 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
         if (not current_projection and owner_omitted_claims):
             raise ResidentDevelopmentalCognitionError(
                 "legacy_projection_claim_omission_unbound")
+        if not lineage_projection:
+            raw_lineage_groups = raw_self_model.get("lineage_groups", ())
+            if (raw_self_model.get("lineage_ordering_rule") is not None
+                    or raw_lineage_groups not in ((), [])
+                    or raw_self_model.get("lineage_groups_digest") is not None):
+                raise ResidentDevelopmentalCognitionError(
+                    "legacy_projection_lineage_manifest_unbound")
         if current_projection:
             singleton_omitted_ids = {item["claim_id"]
                 for item in owner_omitted_claims}

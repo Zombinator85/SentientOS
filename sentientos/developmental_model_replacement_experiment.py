@@ -24,7 +24,8 @@ from .local_model_authority import digest_payload
 from .persistent_epistemic_state import validate_cognitive_projection
 from .self_model_lineage import (
     LINEAGE_ORDERING_RULE, build_lineage_manifest,
-    valid_projection_claim_omission,
+    explicit_lineage_components, valid_projection_claim_omission,
+    valid_projection_lineage_omission,
 )
 from .longitudinal_self_model import (
     LEGACY_PROJECTION_SCHEMA, OLDER_PROJECTION_SCHEMA,
@@ -151,6 +152,37 @@ def _prior_cognition_bindings(payload: Mapping[str, Any]) -> dict[str, Any]:
                 PROJECTION_SCHEMA}:
             raise DevelopmentalModelReplacementError(
                 "prior_self_model_projection_schema_invalid")
+        claims = self_model.get("selected_claims")
+        if projection_schema in {OLDER_PROJECTION_SCHEMA,
+                PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
+            if (not isinstance(claims, (list, tuple))
+                    or any(not isinstance(claim, Mapping) for claim in claims)
+                    or any(not isinstance(claim.get(field), (list, tuple))
+                        for claim in claims
+                        for field in ("supersedes", "superseded_by"))):
+                raise DevelopmentalModelReplacementError(
+                    "prior_self_model_lineage_invalid")
+            try:
+                explicit_lineage_components(claims)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise DevelopmentalModelReplacementError(
+                    "prior_self_model_lineage_invalid") from exc
+            omitted_lineage_groups = self_model.get("omitted_lineage_groups", ())
+            if (not isinstance(omitted_lineage_groups, (list, tuple))
+                    or len(omitted_lineage_groups) > 256
+                    or any(not valid_projection_lineage_omission(group)
+                        for group in omitted_lineage_groups)):
+                raise DevelopmentalModelReplacementError(
+                    "prior_self_model_lineage_omissions_invalid")
+            selected_ids_for_lineage = {claim.get("claim_id") for claim in claims}
+            seen_lineage_omitted_ids: set[str] = set()
+            for group in omitted_lineage_groups:
+                group_ids = set(group["claim_ids"])
+                if (group_ids & selected_ids_for_lineage
+                        or group_ids & seen_lineage_omitted_ids):
+                    raise DevelopmentalModelReplacementError(
+                        "prior_self_model_lineage_omissions_invalid")
+                seen_lineage_omitted_ids.update(group_ids)
         if projection_schema in {LEGACY_PROJECTION_SCHEMA,
                 OLDER_PROJECTION_SCHEMA}:
             raw_lineage_groups = self_model.get("lineage_groups", ())
@@ -183,7 +215,6 @@ def _prior_cognition_bindings(payload: Mapping[str, Any]) -> dict[str, Any]:
                 and self_model.get("omitted_lineage_groups")):
             raise DevelopmentalModelReplacementError(
                 "prior_self_model_projection_schema_invalid")
-        claims = self_model.get("selected_claims")
         claim_ids, claim_digests = self_model.get("selected_claim_ids"), self_model.get("selected_claim_digests")
         authority = self_model.get("authority")
         calculated = _digest(semantic)
@@ -225,11 +256,13 @@ def _prior_cognition_bindings(payload: Mapping[str, Any]) -> dict[str, Any]:
                             for group in groups)):
                     raise DevelopmentalModelReplacementError(
                         "prior_self_model_group_omissions_invalid")
+                seen_in_category: set[str] = set()
                 for group in groups:
                     group_ids = set(group["claim_ids"])
-                    if grouped_omissions & group_ids:
+                    if seen_in_category & group_ids:
                         raise DevelopmentalModelReplacementError(
                             "prior_self_model_group_omissions_overlap")
+                    seen_in_category.update(group_ids)
                     grouped_omissions.update(group_ids)
             if grouped_omissions & {item["claim_id"] for item in omitted_claims}:
                 raise DevelopmentalModelReplacementError(

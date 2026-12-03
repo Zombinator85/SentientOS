@@ -2666,7 +2666,8 @@ def _strategy_cognitive_context(value: Mapping[str, Any] | None, *,
     )
     from .self_model_lineage import (
         LINEAGE_ORDERING_RULE, build_lineage_manifest,
-        valid_projection_claim_omission,
+        explicit_lineage_components, valid_projection_claim_omission,
+        valid_projection_lineage_omission,
     )
     from .persistent_epistemic_state import EpistemicCognitiveProjection
     from .resident_developmental_cognition import CurrentWorldStateCognitiveProjection
@@ -2703,6 +2704,53 @@ def _strategy_cognitive_context(value: Mapping[str, Any] | None, *,
         "snapshot_id": snapshot.snapshot_id, "snapshot_digest": snapshot.digest,
         "current_world_state_projection": asdict(current)}
     if self_model is not None:
+        if self_model.schema in {OLDER_PROJECTION_SCHEMA,
+                PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
+            if (not isinstance(self_model.selected_claims, (list, tuple))
+                    or any(not isinstance(claim, Mapping)
+                        for claim in self_model.selected_claims)
+                    or any(not isinstance(claim.get(field), (list, tuple))
+                        for claim in self_model.selected_claims
+                        for field in ("supersedes", "superseded_by"))):
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_lineage_invalid")
+            try:
+                explicit_lineage_components(self_model.selected_claims)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_lineage_invalid") from exc
+            omitted_lineage_groups = self_model.omitted_lineage_groups
+            if (not isinstance(omitted_lineage_groups, (list, tuple))
+                    or len(omitted_lineage_groups) > 256
+                    or any(not valid_projection_lineage_omission(group)
+                        for group in omitted_lineage_groups)):
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_lineage_omissions_invalid")
+            selected_lineage_ids = {claim["claim_id"] for claim in self_model.selected_claims}
+            seen_lineage_omissions: set[str] = set()
+            for group in omitted_lineage_groups:
+                group_ids = set(group["claim_ids"])
+                if (group_ids & selected_lineage_ids
+                        or group_ids & seen_lineage_omissions):
+                    raise EmbodiedConsequenceError(
+                        "strategy_prior_self_model_lineage_omissions_invalid")
+                seen_lineage_omissions.update(group_ids)
+        else:
+            if (not isinstance(self_model.omitted_lineage_groups, (list, tuple))
+                    or self_model.omitted_lineage_groups):
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_lineage_omissions_invalid")
+        if (not isinstance(self_model.omitted_claims, (list, tuple))
+                or (self_model.schema != PROJECTION_SCHEMA
+                    and self_model.omitted_claims)):
+            raise EmbodiedConsequenceError(
+                "strategy_prior_self_model_claim_omissions_invalid")
+        if self_model.schema not in {PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
+            if (self_model.lineage_ordering_rule is not None
+                    or self_model.lineage_groups not in ((), [])
+                    or self_model.lineage_groups_digest is not None):
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_lineage_binding_invalid")
         self_digest = digest(self_model.semantic_payload())
         if self_model.schema in {PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
             try:
@@ -2740,11 +2788,13 @@ def _strategy_cognitive_context(value: Mapping[str, Any] | None, *,
                             for group in groups)):
                     raise EmbodiedConsequenceError(
                         "strategy_prior_self_model_group_omissions_invalid")
+                seen_in_category: set[str] = set()
                 for group in groups:
                     group_ids = set(group["claim_ids"])
-                    if grouped_omissions & group_ids:
+                    if seen_in_category & group_ids:
                         raise EmbodiedConsequenceError(
                             "strategy_prior_self_model_group_omissions_overlap")
+                    seen_in_category.update(group_ids)
                     grouped_omissions.update(group_ids)
             if grouped_omissions & {item["claim_id"] for item in omitted_claims}:
                 raise EmbodiedConsequenceError(
