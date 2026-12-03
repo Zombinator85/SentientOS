@@ -42,6 +42,7 @@ from .canonical_memory import (CANONICAL_MEMORY_RETRIEVAL_POLICY_ID,
     sentientos_memory_dir, valid_competing_correction_groups)
 from .temporal_query_cues import (
     HISTORICAL_TIME_CUE_SOURCE, PRESENT_CONDITION_CUE,
+    has_comparison_intent,
 )
 from .cognition_retrieval import (
     COGNITION_DECISION_TERMS, COMPACT_CHAT_SELECTION,
@@ -13011,6 +13012,9 @@ _IMPLICIT_CURRENT_CONDITION_QUESTION_MARKER = re.compile(
     r"|how\s+(?:much|many)\s+(?:is|are)\s+"
         r"(?:the|my|your|our|its|this|that)\b)",
     re.IGNORECASE)
+_PRESENT_TENSE_COMPARISON_QUESTION_MARKER = re.compile(
+    r"\b(?:how|what|where|which)\s+(?:is|are|do|does|has|have)\s+"
+    r"(?:the|my|your|our|its|this|that)\b", re.IGNORECASE)
 
 
 def _asks_about_present_condition(question: str) -> bool:
@@ -13020,7 +13024,10 @@ def _asks_about_present_condition(question: str) -> bool:
         # A mixed query that explicitly asks about the current state still
         # needs fresh evidence. Historical-only wording must not inherit the
         # present posture merely because it uses a present-tense template.
-        return explicit_current
+        present_comparison = (has_comparison_intent(question)
+            and _PRESENT_TENSE_COMPARISON_QUESTION_MARKER.search(question)
+                is not None)
+        return explicit_current or present_comparison
     return (explicit_current or
         _IMPLICIT_CURRENT_CONDITION_QUESTION_MARKER.search(question) is not None)
 

@@ -9377,6 +9377,11 @@ earlier, formerly, "in the past," "used to," "back then," and common
 last-period phrases. This changes response normalization only; it does not promote
 historical memory to current truth or authority.
 
+The fresh-current-evidence gate also treats present-tense comparative questions
+such as "How is my role different from before?" as mixed current-and-historical
+requests. A historical question such as "What is my role from last year?"
+remains historical-only unless it explicitly asks about the present.
+
 ### Negative decision questions stay polarity-neutral (2026-12-03)
 
 The shared decision-polarity retriever no longer treats inverted negative
