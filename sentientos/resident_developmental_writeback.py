@@ -653,6 +653,8 @@ def _is_bounded_objective_task_family_trial(fact: Mapping[str, Any]) -> bool:
         if (not isinstance(evaluation, Mapping)
                 or not isinstance(descriptor_inputs, list)
                 or not 1 <= len(descriptor_inputs) <= 16
+                or any(type(value) is not int for value in descriptor_inputs)
+                or type(evaluation.get("probe_count")) is not int
                 or evaluation.get("probe_count") != len(descriptor_inputs)
                 or payload.get("objective_evaluation_projection_posture")
                     != "digest_bound_compact_condition_vectors"
@@ -662,6 +664,7 @@ def _is_bounded_objective_task_family_trial(fact: Mapping[str, Any]) -> bool:
                     != "sentientos.objective_probe_level_outcomes_projection:v2"
                 or outcomes.get("condition_order") != list(expected_conditions)
                 or outcomes.get("task_digest") != descriptor.get("task_digest")
+                or type(outcomes.get("probe_count")) is not int
                 or outcomes.get("probe_count") != len(descriptor_inputs)
                 or outcomes.get("condition_score_digests") != expected_score_digests
                 or outcomes.get("posture") not in {
@@ -1742,6 +1745,8 @@ def _compact_history_objective_evaluation(original: Mapping[str, Any]
         if isinstance(descriptor, Mapping) else None)
     if (not isinstance(outcome_value, Mapping)
             or not isinstance(descriptor_inputs, (list, tuple))
+            or any(type(value) is not int for value in descriptor_inputs)
+            or type(evaluation.get("probe_count")) is not int
             or len(descriptor_inputs) != evaluation.get("probe_count")
             or len(descriptor_inputs) > 16
             or outcome_value.get("condition_order") != condition_order
