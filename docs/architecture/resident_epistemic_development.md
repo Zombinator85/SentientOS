@@ -340,6 +340,14 @@ which records survive a bounded selector. Such changes must update each
 affected selector's policy identifier and keep the historical identifiers
 readable; a source edit alone does not preserve retrieval provenance.
 
+The 2026-12-03 morphology update preserves the invariant final-`s` nouns
+`species` and `series` instead of reducing them to `specie` and `serie`. It
+versions the affected ordinary/federated history, transcript, canonical-memory,
+epistemic-projection, and question-relevant self-model selectors. Readers retain
+the immediately previous policy IDs so historical selection records remain
+interpretable. This lexical correction changes candidate ranking only; it does
+not establish that a retrieved record is true or relevant to a person.
+
 The same current question now reaches longitudinal self-model projection, whose
 claim bound previously selected alphabetically by predicate alone. Matching
 claim predicates, values, and temporal/subject context can rank before that cap;

@@ -211,6 +211,7 @@ COGNITION_SHORT_ANCHORS = frozenset(("ai", "ar", "ml", "os", "vr"))
 _NONVERB_ING_WORDS = frozenset((
     "anything", "ceiling", "evening", "everything", "morning", "nothing",
     "something"))
+_NONINFLECTING_S_FINAL_WORDS = frozenset(("series", "species"))
 _ING_BASES_WITHOUT_FINAL_E = frozenset((
     "bang", "bring", "cling", "fang", "fling", "hang", "ring", "sing",
     "sling", "spring", "sting", "string", "swing", "wring"))
@@ -298,6 +299,8 @@ _IE_ING_FORMS = {
 def normalize_cognition_term(token: str) -> str:
     """Normalize common English inflections without external model dependencies."""
     token = unicodedata.normalize("NFC", token.casefold())
+    if token in _NONINFLECTING_S_FINAL_WORDS:
+        return token
     if token in _IRREGULAR_DECISION_FORMS:
         return _IRREGULAR_DECISION_FORMS[token]
     if token in _IRREGULAR_VES_PLURALS:

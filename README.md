@@ -58,6 +58,15 @@ point and distinguishes fixture evidence from production or hardware outcomes.
 
 ## Cognition evidence and development history
 
+### Invariant noun retrieval correction (2026-12-03)
+
+The shared cognition tokenizer now preserves the invariant final-`s` nouns
+`species` and `series`, preventing them from being reduced to `specie` and
+`serie` during bounded retrieval. Affected selector policy IDs were versioned,
+and readers retain the prior IDs for historical records. This changes lexical
+candidate ranking only; it does not establish that a retrieved record is true
+or relevant. No model inference was part of this CPU-only source change.
+
 ### Retrieval provenance update (2026-12-02)
 
 The construction branch now uses shared Unicode-aware cognition query terms

@@ -538,7 +538,7 @@ CONFIG_SCHEMA_V6 = "sentientos.resident_developmental_cognition_config:v6"
 SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID = (
     "query_decision_outcome_polarity_then_overlap_with_identity_bound_correction_groups_"
     "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
-    "recency_fill:v15:semantic_model_unavailable_lexical_fallback:v1")
+    "recency_fill_invariant_s_nouns:v16:semantic_model_unavailable_lexical_fallback:v1")
 _LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS = frozenset({
     "query_decision_polarity_then_overlap_with_identity_bound_correction_groups_"
     "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
@@ -551,17 +551,23 @@ _LEGACY_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS = frozenset({
     "recency_fill:v13:semantic_model_unavailable_lexical_fallback:v1",
     "query_decision_outcome_polarity_then_overlap_with_identity_bound_correction_groups_"
     "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
-    "recency_fill:v14:semantic_model_unavailable_lexical_fallback:v1"})
+    "recency_fill:v14:semantic_model_unavailable_lexical_fallback:v1",
+    "query_decision_outcome_polarity_then_overlap_with_identity_bound_correction_groups_"
+    "decision_contrasts_embodied_reports_and_elliptical_session_context_then_"
+    "recency_fill:v15:semantic_model_unavailable_lexical_fallback:v1"})
 ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID = (
     "ordinary_chat_query_decision_outcome_polarity_then_lexical_overlap_with_"
-    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v5")
+    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill_"
+    "invariant_s_nouns:v6")
 _LEGACY_ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_IDS = frozenset({
     "ordinary_chat_query_decision_polarity_then_lexical_overlap_with_"
     "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v2",
     "ordinary_chat_query_decision_scoped_polarity_then_lexical_overlap_with_"
     "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v3",
     "ordinary_chat_query_decision_outcome_polarity_then_lexical_overlap_with_"
-    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v4"})
+    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v4",
+    "ordinary_chat_query_decision_outcome_polarity_then_lexical_overlap_with_"
+    "identity_bound_correction_groups_and_embodied_reports_then_recency_fill:v5"})
 # A positive cosine is not by itself evidence that a history record is relevant.
 # Require a modest absolute signal before semantic similarity can displace the
 # established lexical and recency selectors. The model identity and candidate
