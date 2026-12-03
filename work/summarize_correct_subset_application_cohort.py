@@ -194,13 +194,17 @@ def summarize(score_root: Path, readiness_path: Path) -> dict[str, Any]:
                     or any(type(counts[item]) is not int or counts[item] < 0
                         for item in OUTCOMES)
                     or sum(counts.values()) != 12
-                    or arm.get("correct_count") != counts["correct"]
-                    or arm.get("answered_count") !=
+                    or type(arm.get("correct_count")) is not int
+                    or arm["correct_count"] != counts["correct"]
+                    or type(arm.get("answered_count")) is not int
+                    or arm["answered_count"] !=
                         counts["correct"] + counts["incorrect"]
                     or type(arm.get(
                         "answered_confidence_brier_squared_error_sum")) is not int
                     or arm["answered_confidence_brier_squared_error_sum"] < 0
                     or type(arm.get("brier_scored_answer_count")) is not int
+                    or arm["answered_confidence_brier_squared_error_sum"] >
+                        arm["brier_scored_answer_count"] * 100_000_000
                     or not 0 <= arm["brier_scored_answer_count"] <= arm[
                         "answered_count"]
                     or not isinstance(arm.get("receipt_digest"), str)
@@ -211,8 +215,9 @@ def summarize(score_root: Path, readiness_path: Path) -> dict[str, Any]:
                 raise ValueError("correct_subset_application_pair_counts_invalid")
         expected_delta = (arms["application_instruction_present"]["correct_count"]
             - arms["application_instruction_omitted"]["correct_count"])
-        if report.get(
-                "application_instruction_present_minus_omitted_correct_count") != expected_delta:
+        report_delta = report.get(
+            "application_instruction_present_minus_omitted_correct_count")
+        if type(report_delta) is not int or report_delta != expected_delta:
             raise ValueError("correct_subset_application_pair_delta_invalid")
         transitions = report.get("omitted_to_present_outcome_transitions")
         if not isinstance(transitions, dict) or set(transitions) != set(OUTCOMES):
