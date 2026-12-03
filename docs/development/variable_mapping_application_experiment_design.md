@@ -184,15 +184,24 @@ builder now freezes an answer-free cohort analysis plan after the complete
 roster, binds each pair's independently reconstructed preview and analysis plan,
 requires pair-local source records and disjoint probe sets, and fixes the
 per-pair outcome and coefficient-stratum reporting contract. Its cohort and
-pair plan digests are available for a later, separately implemented execution
-and scoring integration. That integration is not present yet. The builder has
-not been run: the source-task cohort has no completed receipts, so the held-out
-preflight audit is not yet available. It performs no model inference and does
-not authorize it.
+pair plan digests bind the separately implemented receipt scorer and cohort
+reducer. The builder has not been run: the source-task cohort has no completed
+receipts, so the held-out preflight audit is not yet available. It performs no
+model inference and does not authorize it. Pair execution remains unimplemented.
 
 The answer-free cohort plan now binds each pair to its balanced slope-sign and
-offset strata without publishing coefficients. The CPU-only+[`summarize_variable_mapping_application_cohort.py`](../../work/summarize_variable_mapping_application_cohort.py)
-reducer validates the cohort and pair-plan digests, all 18 pair-score bindings,+the 216-probe arm totals, paired outcome-transition margins, and the frozen+stratum allocation before reporting per-pair deltas and bounded stratum+summaries. It expects the future+`sentientos.variable_mapping_application_pair_score:v1` receipt-bound score+shape; pair execution and pair scoring remain to be implemented. It has not been+run because there are no held-out scores.
+offset strata without publishing coefficients. The CPU-only
+[`score_variable_mapping_application_pair.py`](../../work/score_variable_mapping_application_pair.py)
+reconstructs one frozen pair, verifies its private roster oracle against the
+stored target task, validates receipt custody through the existing pair scorer,
+and emits a digest-bound answer-free score. The
+[`summarize_variable_mapping_application_cohort.py`](../../work/summarize_variable_mapping_application_cohort.py)
+reducer validates the cohort and pair-plan digests, all 18 pair-score bindings,
+the 216-probe arm totals, paired outcome-transition margins, and the frozen
+stratum allocation before reporting per-pair deltas and bounded stratum
+summaries. Neither tool performs inference. They have not been run because
+there are no held-out scores; launching and receipt-scoring the held-out pairs
+remain ahead.
 
 A source review of the prompt path found that the resident request context gets
 the public task descriptor. Source-task descriptors deliberately include two
