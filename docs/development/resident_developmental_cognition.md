@@ -9156,3 +9156,16 @@ All 92 observation fields are now explicitly classified as cross-condition
 invariants or condition-specific/derived fields. A future field addition must
 be classified before the comparison can accept it. The archived two-run
 read-only replay passes this parity check; no new inference was performed.
+
+### Positive-evidence vector-check cohort scoring (2026-12-03)
+
+The six-pair `positive_evidence_rederive_v1` cohort now has a reusable
+answer-free reducer at
+[`publish_affine_vector_check_positive_evidence_cohort.py`](../../work/publish_affine_vector_check_positive_evidence_cohort.py).
+After each frozen pair has a receipt-bound v2 score, the reducer requires all
+six preflighted analysis-plan digests exactly once, validates each score
+digest, outcome vector, and paired transition table, then emits cohort totals
+and per-pair answerability/rejected-rule opportunity gates. It rejects mixed
+or incomplete cohorts and writes no prompts, outputs, answer values, or
+receipts. The reducer is CPU-only and performs no inference. It prepares the
+scoring/reporting path; it does not create score data or change the live prompt.
