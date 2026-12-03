@@ -47,8 +47,9 @@ schemas before returning its audit summary. This binds both reported
 separation statuses to the concrete registered task definitions rather than
 merely echoing the policy fields. V14 now adds the modular task schema, private
 oracle, scorer, restored-plan paths, and a paired protocol that requires affine
-acquisition and modular delayed tasks. Its end-to-end artifact verification and
-model outcomes remain unmeasured.
+acquisition and modular delayed tasks. Scoring rubric v6 records the modular
+mechanism and oracle contract, and v14 rejects older affine-only rubric digests.
+Its end-to-end artifact verification and model outcomes remain unmeasured.
 
 ### V14 cross-mechanism transfer design
 

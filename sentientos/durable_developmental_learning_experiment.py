@@ -1103,12 +1103,46 @@ DURABLE_LEARNING_SCORING_RUBRIC_V5 = {
         "clock": "scorer_claimed_utc_wall_clock",
         "external_timestamp_attestation": False},
 }
-DURABLE_LEARNING_SCORING_RUBRIC = DURABLE_LEARNING_SCORING_RUBRIC_V5
+DURABLE_LEARNING_SCORING_RUBRIC_V6 = {
+    **DURABLE_LEARNING_SCORING_RUBRIC_V5,
+    "schema_version": "sentientos.durable_learning_scoring_rubric:v6",
+    "task_families": [
+        "affine_integer_single", "affine_integer_suite",
+        "affine_integer_family_suite", "selective_affine_integer_family_suite",
+        "confidence_scored_selective_affine_integer_family_suite",
+        "integer_modular_residue_classification"],
+    "task_schemas_by_mechanism": {
+        "affine_integer_prediction": [
+            "sentientos.affine_prediction_task:v1",
+            "sentientos.affine_prediction_task_suite:v2",
+            "sentientos.affine_prediction_task_family_suite:v3",
+            "sentientos.affine_prediction_task_family_suite:v4",
+            "sentientos.affine_prediction_task_family_suite:v5",
+            "sentientos.affine_prediction_task_family_suite:v6"],
+        "integer_modular_residue_classification": [
+            "sentientos.modular_residue_prediction_task_suite:v1"]},
+    "output_encodings": {
+        **DURABLE_LEARNING_SCORING_RUBRIC_V5["output_encodings"],
+        "modular_residue_task_v1":
+            "utf8_json_answers_array_of_integer_residues"},
+    "modular_residue_oracle": {
+        "modulus_range_inclusive": [2, 32],
+        "answer": "input_remainder_modulus",
+        "training_example_count_range_inclusive": [2, 16],
+        "probe_count_range_inclusive": [2, 16],
+        "integer_input_range_inclusive": [0, 1_000_000],
+        "training_examples_must_uniquely_identify_modulus": True,
+        "probe_inputs_disjoint_from_training_examples": True,
+        "response_encoding": 'utf8_json_{"answers":[integer,...]}',
+        "scope": "deterministic_fixture_not_physical_measurement"},
+}
+DURABLE_LEARNING_SCORING_RUBRIC = DURABLE_LEARNING_SCORING_RUBRIC_V6
 DURABLE_LEARNING_SCORING_RUBRICS_BY_DIGEST = {
     digest_payload(rubric): rubric for rubric in (
         DURABLE_LEARNING_SCORING_RUBRIC_V3,
         DURABLE_LEARNING_SCORING_RUBRIC_V4,
-        DURABLE_LEARNING_SCORING_RUBRIC_V5)}
+        DURABLE_LEARNING_SCORING_RUBRIC_V5,
+        DURABLE_LEARNING_SCORING_RUBRIC_V6)}
 DURABLE_LEARNING_SCORING_RUBRIC_DIGEST = digest_payload(
     DURABLE_LEARNING_SCORING_RUBRIC)
 
@@ -1125,8 +1159,9 @@ def _durable_learning_scoring_rubric(digest: str) -> Mapping[str, Any]:
 def _score_attestation_schema(protocol: Mapping[str, Any]) -> str:
     rubric = _durable_learning_scoring_rubric(
         protocol.get("scoring_rubric_digest"))
-    return (_SCORE_ATTESTATION_SCHEMA_V2 if rubric.get("schema_version") ==
-        "sentientos.durable_learning_scoring_rubric:v5"
+    return (_SCORE_ATTESTATION_SCHEMA_V2 if rubric.get("schema_version") in {
+        "sentientos.durable_learning_scoring_rubric:v5",
+        "sentientos.durable_learning_scoring_rubric:v6"}
         else _SCORE_ATTESTATION_SCHEMA_V1)
 
 
@@ -1134,8 +1169,9 @@ def _outcome_schema(protocol: Mapping[str, Any]) -> str:
     rubric = _durable_learning_scoring_rubric(
         protocol.get("scoring_rubric_digest"))
     return ("sentientos.durable_learning_outcome:v6"
-        if rubric.get("schema_version") ==
-            "sentientos.durable_learning_scoring_rubric:v5"
+        if rubric.get("schema_version") in {
+            "sentientos.durable_learning_scoring_rubric:v5",
+            "sentientos.durable_learning_scoring_rubric:v6"}
         else "sentientos.durable_learning_outcome:v5")
 
 
@@ -1644,6 +1680,11 @@ def _build_durable_learning_protocol_artifact(*, acquisition_tasks: Sequence[Any
             or type(_answer_exclusion_policy_version) is not int
             or _answer_exclusion_policy_version not in {1, 2}):
         raise ValueError("durable_learning_protocol_input_invalid")
+    if (_protocol_schema == _PROTOCOL_SCHEMA_V14
+            and scoring_rubric_digest != digest_payload(
+                DURABLE_LEARNING_SCORING_RUBRIC_V6)):
+        raise ValueError(
+            "durable_learning_v14_scoring_rubric_not_modular_aware")
     if _protocol_schema in _BRANCH_PROTOCOL_SCHEMAS:
         if condition_branch_ids is None:
             normalized_branch_ids = {condition:
