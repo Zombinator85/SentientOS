@@ -72,20 +72,28 @@ answers, or either task's private oracle. The delayed task must provide its own
 examples and enough evidence to infer its rule. A strategy that merely names an
 affine formula is not eligible to support the cross-mechanism claim.
 
-This method-level evidence is not available from the current affine history
-projection. Family v6 only admits history from task families sharing the same
-fixed affine mapping, and `_candidate_integer_affine_strategy_from_history`
-fits an affine relation from evaluator-correct rows. Reusing that candidate for
-a modular task would either reject the affine source family or pass a
-mechanism-specific formula that cannot establish strategy transfer. Therefore
-v14 task construction must wait for a separate, source-bound strategy record
-and retrieval path. The record must bind its exact acquisition run, task
-mechanism, evidence set, and extracted method; the modular target must select
-it through an explicit allowlist while excluding affine answer examples and
-oracle parameters. If the method is model-reported, custody proves only what
-the model reported, not its internal reasoning. The independent delayed-task
-score measures whether that reported method predicts performance; it does not
-prove the model used it.
+Family v6's numeric history projection only admits task families sharing the
+same fixed affine mapping, and `_candidate_integer_affine_strategy_from_history`
+fits an affine relation from evaluator-correct rows. That path cannot establish
+cross-mechanism strategy transfer. A separate durable-learning strategy path
+already exists: `build_durable_learning_strategy_projection` derives a bounded
+lesson from a typed, receipt-verified cognition writeback, checks its source
+observation and evidence dependencies, and excludes selected source outputs
+and preregistered answers. A blinded answer-exclusion audit gates its use in the
+strategy probe. This path is experimental evidence only; its projection
+verifier reports `probe_use_eligible=false` and grants no production use.
+
+V14 should extend that existing strategy-projection path rather than create a
+parallel store. Before cross-mechanism use, the projection must bind the exact
+source acquisition task digests and scoring-mechanism IDs, and verification
+must independently rederive those bindings from the protocol and selected
+evidence. The modular target must select the projection through the existing
+condition-specific prompt and exclusion gate while omitting affine answer
+examples and oracle parameters. If the method is model-reported, custody proves
+only what the model reported, not its internal reasoning. The independent
+delayed-task score measures whether the projected method predicts performance;
+it does not prove the model used it. The affine formula candidate path remains
+ineligible for this contrast.
 
 V14 construction and verification must bind the new task schema, family IDs,
 descriptors, private task commitments, and mechanism IDs. The answer oracle
@@ -96,12 +104,12 @@ trusting serialized mechanism labels. It must recompute that acquisition and
 delayed task-family sets are disjoint, that their mechanism sets are disjoint,
 and that the delayed task's answer key is derived only from the modular
 schema. Historical affine protocols and their digests remain unchanged.
-The strategy record and its allowlisted selection must also be immutable,
-reconstructable, condition-specific, and bound into the target prompt and
-invocation receipt; withheld conditions must prove that no strategy text or
-source examples entered the prompt. Without this strategy-record slice, the
-modular task schema alone is only a second evaluator mechanism and does not
-implement cross-mechanism durable learning.
+The strategy projection's source-task/mechanism bindings and allowlisted
+selection must be immutable, reconstructable, condition-specific, and bound
+into the target prompt and invocation receipt; withheld conditions must prove
+that no strategy text or source examples entered the prompt. Without this
+lineage extension, the modular task schema alone is only a second evaluator
+mechanism and does not implement cross-mechanism durable learning.
 
 The v14 result must remain descriptive. Different-mechanism task construction
 and successful scoring do not establish that a model learned the generic
