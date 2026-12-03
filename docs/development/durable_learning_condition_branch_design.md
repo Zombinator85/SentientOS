@@ -45,10 +45,10 @@ missing semantic transfer requirement visible and now recomputes the reported
 family IDs from restored task descriptors and mechanism IDs from restored task
 schemas before returning its audit summary. This binds both reported
 separation statuses to the concrete registered task definitions rather than
-merely echoing the policy fields. Adding a genuinely
-different mechanism still requires its own task schema, private oracle,
-scorer, restored-plan path, answer-exclusion handling, and independent
-verification before v14 can preregister that contrast.
+merely echoing the policy fields. V14 now adds the modular task schema, private
+oracle, scorer, restored-plan paths, and a paired protocol that requires affine
+acquisition and modular delayed tasks. Its end-to-end artifact verification and
+model outcomes remain unmeasured.
 
 ### V14 cross-mechanism transfer design
 
@@ -95,24 +95,26 @@ delayed-task score measures whether the projected method predicts performance;
 it does not prove the model used it. The affine formula candidate path remains
 ineligible for this contrast.
 
-Strategy-projection schema v2 now records the protocol's acquisition task
+Strategy-projection schema v2 records the protocol's acquisition task
 digests and mechanism identities, recomputed from registered task schemas. Its
 verifier checks these fields against the protocol, and the consolidation
 receipt verifier accepts both v1 and v2 projections. This binds the source
 protocol roster but does not identify which individual task caused a lesson or
-establish mechanism transfer. The v14 cross-mechanism gate remains false until
-the modular task and its paired durable-learning protocol are implemented and
-independently verified.
+establish mechanism transfer. The modular task and paired protocol are now
+implemented in code, but have not yet been instantiated and verified as a
+complete artifact set. The v14 cross-mechanism retention gate remains false.
 
-V14 construction and verification must bind the new task schema, family IDs,
-descriptors, private task commitments, and mechanism IDs. The answer oracle
-must remain evaluator-private and be shared by score recomputation, per-probe
-outcome evaluation, and answer-example exclusion. Restored-plan verification
-must reconstruct both mechanisms from their versioned schemas rather than
-trusting serialized mechanism labels. It must recompute that acquisition and
-delayed task-family sets are disjoint, that their mechanism sets are disjoint,
-and that the delayed task's answer key is derived only from the modular
-schema. Historical affine protocols and their digests remain unchanged.
+V14 construction and verification bind the new task schema, family IDs,
+descriptors, private task commitments, and mechanism IDs. The answer oracle is
+shared by score recomputation, per-probe outcome evaluation, and answer-example
+exclusion. Restored-plan verification reconstructs both mechanisms from their
+versioned schemas rather than trusting serialized mechanism labels. It
+recomputes that acquisition and delayed task-family sets are disjoint, that
+their mechanism sets are disjoint, and that the delayed task's answer key is
+derived only from the modular schema. Historical affine protocols and their
+digests remain unchanged. Static compilation has succeeded; a protocol
+instantiation, artifact round trip, and live-model comparison still need to be
+performed before making a transfer claim.
 The strategy projection's source-task/mechanism bindings and allowlisted
 selection must be immutable, reconstructable, condition-specific, and bound
 into the target prompt and invocation receipt; withheld conditions must prove

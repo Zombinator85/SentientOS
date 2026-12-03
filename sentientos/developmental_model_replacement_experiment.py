@@ -69,6 +69,9 @@ FAMILY_TASK_SCHEMA_V3 = "sentientos.affine_prediction_task_family_suite:v3"
 FAMILY_TASK_SCHEMA_V4 = "sentientos.affine_prediction_task_family_suite:v4"
 FAMILY_TASK_SCHEMA_V5 = "sentientos.affine_prediction_task_family_suite:v5"
 FAMILY_TASK_SCHEMA_V6 = "sentientos.affine_prediction_task_family_suite:v6"
+MODULAR_RESIDUE_TASK_SCHEMA_V1 = (
+    "sentientos.modular_residue_prediction_task_suite:v1")
+MODULAR_RESIDUE_TASK_FAMILY = "integer_modular_residue_classification"
 TASK_RESPONSE_CONTRACT_V1 = "sentientos.integer_prediction_response:v1"
 TASK_RESPONSE_CONTRACT_EVIDENCE_V2 = (
     "sentientos.integer_prediction_response_with_inferred_relation:v2")
@@ -81,7 +84,24 @@ OBJECTIVE_TASK_CONTRACT_BY_SCHEMA = MappingProxyType({
     FAMILY_TASK_SCHEMA_V4: ("affine_integer_prediction", "integer_suite"),
     FAMILY_TASK_SCHEMA_V5: ("affine_integer_prediction", "integer_suite"),
     FAMILY_TASK_SCHEMA_V6: ("affine_integer_prediction", "integer_suite"),
+    MODULAR_RESIDUE_TASK_SCHEMA_V1: (
+        "integer_modular_residue_classification", "integer_suite"),
 })
+OBJECTIVE_INTEGER_SUITE_SCHEMAS = frozenset({
+    "sentientos.affine_prediction_task_suite:v2",
+    FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
+    FAMILY_TASK_SCHEMA_V6, MODULAR_RESIDUE_TASK_SCHEMA_V1})
+OBJECTIVE_PROBE_RESULT_TASK_SCHEMAS = frozenset({
+    FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
+    FAMILY_TASK_SCHEMA_V6, MODULAR_RESIDUE_TASK_SCHEMA_V1})
+
+
+def _is_objective_integer_suite(schema: object) -> bool:
+    return schema in OBJECTIVE_INTEGER_SUITE_SCHEMAS
+
+
+def _has_objective_probe_results(schema: object) -> bool:
+    return schema in OBJECTIVE_PROBE_RESULT_TASK_SCHEMAS
 
 
 def _response_contract_version_from_descriptor(
@@ -1704,7 +1724,14 @@ class ModelReplacementArtifactStore:
                 nonce = None
             else:
                 raise ValueError("objective_plan_schema_invalid")
-            if specification.get("schema_version") in {"sentientos.affine_prediction_task_suite:v2",
+            if specification.get("schema_version") == MODULAR_RESIDUE_TASK_SCHEMA_V1:
+                examples = specification["training_examples"]
+                task = ModularResiduePredictionTask(
+                    specification["modulus"],
+                    tuple((row["input"], row["output"]) for row in examples),
+                    tuple(specification["probe_inputs"]),
+                    specification["task_family_id"], nonce)
+            elif specification.get("schema_version") in {"sentientos.affine_prediction_task_suite:v2",
                     FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4,
                     FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}:
                 probes = specification["probe_inputs"]
@@ -1750,7 +1777,14 @@ class ModelReplacementArtifactStore:
             nonce = plan.get("task_commitment_nonce")
             if plan.get("schema_version") != "sentientos.objective_task_plan:v2" or not isinstance(nonce, str):
                 raise ValueError("objective_task_commitment_nonce_missing")
-            if specification.get("schema_version") in {"sentientos.affine_prediction_task_suite:v2",
+            if specification.get("schema_version") == MODULAR_RESIDUE_TASK_SCHEMA_V1:
+                examples = specification["training_examples"]
+                task = ModularResiduePredictionTask(
+                    specification["modulus"],
+                    tuple((row["input"], row["output"]) for row in examples),
+                    tuple(specification["probe_inputs"]),
+                    specification["task_family_id"], nonce)
+            elif specification.get("schema_version") in {"sentientos.affine_prediction_task_suite:v2",
                     FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4,
                     FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}:
                 probes = specification["probe_inputs"]
@@ -2588,6 +2622,78 @@ class ObjectivePredictionTask:
             "answer_format": 'Exactly one JSON object: {"answer": <integer>}'}
 
 
+@dataclass(frozen=True)
+class ModularResiduePredictionTask:
+    """Private deterministic oracle for an integer modular-residue suite."""
+
+    modulus: int
+    training_examples: tuple[tuple[int, int], ...]
+    probe_inputs: tuple[int, ...]
+    task_family_id: str = MODULAR_RESIDUE_TASK_FAMILY
+    commitment_nonce: str = field(default_factory=lambda: secrets.token_hex(32),
+        repr=False)
+
+    def specification(self) -> dict[str, Any]:
+        if (type(self.modulus) is not int or not 2 <= self.modulus <= 32
+                or self.task_family_id != MODULAR_RESIDUE_TASK_FAMILY
+                or not isinstance(self.training_examples, tuple)
+                or not 2 <= len(self.training_examples) <= 16
+                or any(not isinstance(row, tuple) or len(row) != 2
+                    or any(type(value) is not int or not 0 <= value <= 1_000_000
+                        for value in row)
+                    or row[1] >= self.modulus or row[1] != row[0] % self.modulus
+                    for row in self.training_examples)
+                or len({row[0] for row in self.training_examples})
+                    != len(self.training_examples)
+                or not isinstance(self.probe_inputs, tuple)
+                or not 2 <= len(self.probe_inputs) <= 16
+                or any(type(value) is not int or not 0 <= value <= 1_000_000
+                    for value in self.probe_inputs)
+                or len(set(self.probe_inputs)) != len(self.probe_inputs)
+                or set(self.probe_inputs).intersection(
+                    row[0] for row in self.training_examples)
+                or not isinstance(self.commitment_nonce, str)
+                or re.fullmatch(r"[0-9a-f]{64}", self.commitment_nonce) is None):
+            raise DevelopmentalModelReplacementError(
+                "modular_residue_task_parameters_invalid")
+        matching_moduli = [candidate for candidate in range(2, 33)
+            if all(output == value % candidate
+                for value, output in self.training_examples)]
+        if matching_moduli != [self.modulus]:
+            raise DevelopmentalModelReplacementError(
+                "modular_residue_training_examples_not_identifying")
+        return {"schema_version": MODULAR_RESIDUE_TASK_SCHEMA_V1,
+            "modulus": self.modulus,
+            "training_examples": [{"input": value, "output": output}
+                for value, output in self.training_examples],
+            "probe_inputs": list(self.probe_inputs),
+            "task_family_id": self.task_family_id,
+            "requires_task_family_history": False,
+            "oracle_scope": "deterministic_fixture_not_physical_measurement"}
+
+    def public_descriptor(self) -> dict[str, Any]:
+        specification = self.specification()
+        task_digest = _digest({
+            "schema_version": "sentientos.objective_task_commitment:v1",
+            "task": specification, "nonce": self.commitment_nonce})
+        examples = specification["training_examples"]
+        inputs = list(self.probe_inputs)
+        return {"task_digest": task_digest,
+            "task_digest_posture": "salted_private_oracle_commitment:v1",
+            "question": (
+                "Each output is the remainder from dividing its input by one "
+                "unknown fixed integer modulus from 2 through 32. Use these "
+                f"examples: {examples}. Infer the modulus and predict outputs "
+                f"for inputs {inputs}. Check the inferred modulus against "
+                "every example before answering."),
+            "answer_format": (
+                'Exactly one JSON object: {"answers": [<integer>, ...]}'),
+            "probe_inputs": inputs, "probe_count": len(inputs),
+            "task_family_id": self.task_family_id,
+            "family_posture": "operator_declared_protocol_bound",
+            "requires_task_family_history": False}
+
+
 def derive_rootless_task_commitment_nonces(master_key: str, *, seed: int,
         task_family_id: str) -> tuple[str, str]:
     """Derive role-separated private nonces shared by matched target plans.
@@ -2957,11 +3063,10 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
     return source_one, source_two, held_out
 
 
-def _objective_plan(task: ObjectivePredictionTask, protocol: ModelReplacementProtocol) -> dict[str, Any]:
-    suite = task.specification().get("schema_version") in {
-        "sentientos.affine_prediction_task_suite:v2",
-        FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
-        FAMILY_TASK_SCHEMA_V6}
+def _objective_plan(task: ObjectivePredictionTask | ModularResiduePredictionTask,
+        protocol: ModelReplacementProtocol) -> dict[str, Any]:
+    schema = task.specification().get("schema_version")
+    suite = _is_objective_integer_suite(schema)
     selective_family_suite = task.specification().get("schema_version") in {
         FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
     calibrated_family_suite = task.specification().get("schema_version") in {
@@ -2972,7 +3077,9 @@ def _objective_plan(task: ObjectivePredictionTask, protocol: ModelReplacementPro
         "task": task.specification(), "task_commitment_nonce": task.commitment_nonce,
         "task_descriptor": task.public_descriptor(),
         "condition_order": list(CONDITION_ORDER),
-        "rubric": ("calibrated_selective_integer_answer_suite_v1"
+        "rubric": ("modular_residue_prediction_suite_v1"
+            if schema == MODULAR_RESIDUE_TASK_SCHEMA_V1 else
+            "calibrated_selective_integer_answer_suite_v1"
             if calibrated_family_suite else
             "selective_integer_answer_suite_v1" if selective_family_suite else
             "exact_integer_answer_suite_v2" if suite else "exact_integer_answer_v1"),
@@ -2985,9 +3092,7 @@ def _objective_plan(task: ObjectivePredictionTask, protocol: ModelReplacementPro
 def _legacy_objective_plan(task: ObjectivePredictionTask,
                            protocol: ModelReplacementProtocol) -> dict[str, Any]:
     """Rebuild the original oracle-bearing v1 plan only for historical custody."""
-    suite = task.specification().get("schema_version") in {
-        "sentientos.affine_prediction_task_suite:v2",
-        FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5}
+    suite = _is_objective_integer_suite(task.specification().get("schema_version"))
     selective_family_suite = task.specification().get("schema_version") in {
         FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5}
     semantic = {"schema_version": "sentientos.objective_task_plan:v1",
@@ -3015,6 +3120,37 @@ def _objective_expected_answers(task: Mapping[str, Any]) -> list[int]:
         raise DevelopmentalModelReplacementError(
             "objective_task_oracle_schema_unsupported")
     mechanism, output_shape = task_contract
+    if mechanism == "integer_modular_residue_classification":
+        modulus = task.get("modulus")
+        examples = task.get("training_examples")
+        probes = task.get("probe_inputs")
+        if (schema != MODULAR_RESIDUE_TASK_SCHEMA_V1
+                or type(modulus) is not int or not 2 <= modulus <= 32
+                or task.get("task_family_id") != MODULAR_RESIDUE_TASK_FAMILY
+                or task.get("requires_task_family_history") is not False
+                or not isinstance(examples, list) or not 2 <= len(examples) <= 16
+                or any(not isinstance(row, Mapping)
+                    or set(row) != {"input", "output"}
+                    or type(row.get("input")) is not int
+                    or not 0 <= row["input"] <= 1_000_000
+                    or type(row.get("output")) is not int
+                    or row["output"] != row["input"] % modulus
+                    for row in examples)
+                or len({row["input"] for row in examples}) != len(examples)
+                or not isinstance(probes, list) or not 2 <= len(probes) <= 16
+                or any(type(value) is not int or not 0 <= value <= 1_000_000
+                    for value in probes)
+                or len(set(probes)) != len(probes)
+                or set(probes).intersection(row["input"] for row in examples)):
+            raise DevelopmentalModelReplacementError(
+                "modular_residue_task_parameters_invalid")
+        matching_moduli = [candidate for candidate in range(2, 33)
+            if all(row["output"] == row["input"] % candidate
+                for row in examples)]
+        if matching_moduli != [modulus]:
+            raise DevelopmentalModelReplacementError(
+                "modular_residue_training_examples_not_identifying")
+        return [value % modulus for value in probes]
     if mechanism != "affine_integer_prediction":
         raise DevelopmentalModelReplacementError(
             "objective_task_oracle_mechanism_unsupported")
@@ -3038,9 +3174,7 @@ def _objective_score(plan: Mapping[str, Any], output: object, output_digest: obj
                      response_contract_version_override: int | None = None
                      ) -> dict[str, Any]:
     task = plan["task"]
-    is_suite = task.get("schema_version") in {"sentientos.affine_prediction_task_suite:v2",
-        FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
-        FAMILY_TASK_SCHEMA_V6}
+    is_suite = _is_objective_integer_suite(task.get("schema_version"))
     selective_family_suite = task.get("schema_version") in {
         FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
     calibrated_family_suite = task.get("schema_version") in {
@@ -3142,8 +3276,7 @@ def _objective_score(plan: Mapping[str, Any], output: object, output_digest: obj
         # A malformed response can contain arbitrary sensitive text. Retain only
         # the negative classification and its receipt-bound digest, never bytes.
         answer = None
-    family_suite = task.get("schema_version") in {FAMILY_TASK_SCHEMA_V3,
-        FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
+    family_suite = _has_objective_probe_results(task.get("schema_version"))
     if selective_family_suite and isinstance(answer, list) and any(
             item is None for item in answer):
         # A selective result contains evaluator-unknown probes. Keep those
@@ -3161,8 +3294,11 @@ def _objective_score(plan: Mapping[str, Any], output: object, output_digest: obj
             else "output_bytes_truncated_before_scoring" if status == "output_truncated"
             else "output_bytes_unavailable"),
         "status": status, "answer": answer, "correct": correct,
-        "evaluator": ("deterministic_exact_integer_suite_oracle_v2" if is_suite
-            else "deterministic_exact_integer_oracle_v1")}
+        "evaluator": (
+            "deterministic_integer_modular_residue_suite_oracle_v1"
+            if task.get("schema_version") == MODULAR_RESIDUE_TASK_SCHEMA_V1 else
+            "deterministic_exact_integer_suite_oracle_v2" if is_suite else
+            "deterministic_exact_integer_oracle_v1")}
     if is_suite:
         semantic["probe_count"] = len(expected)
         semantic["correct_count"] = correct_count if correct_count is not None else 0
@@ -3226,10 +3362,8 @@ def _objective_score_legacy(plan: Mapping[str, Any], output: object,
     semantic = {key: value for key, value in current.items()
         if key not in {"schema_version", "output_retention_posture", "score_digest"}}
     if current.get("status") == "invalid_answer" and isinstance(output, str):
-        is_suite = plan.get("task", {}).get("schema_version") in {
-            "sentientos.affine_prediction_task_suite:v2",
-            FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4,
-            FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
+        is_suite = _is_objective_integer_suite(
+            plan.get("task", {}).get("schema_version"))
         expected_key = "answers" if is_suite else "answer"
         def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
             parsed: dict[str, Any] = {}
@@ -3272,15 +3406,12 @@ def _verify_objective_score(plan: Mapping[str, Any], score: object,
     expected_fields = {"schema_version", "plan_digest", "task_digest", "output_digest",
         "output_retention_posture", "status", "answer", "correct", "evaluator",
         "score_digest"}
-    is_suite = plan.get("task", {}).get("schema_version") in {
-        "sentientos.affine_prediction_task_suite:v2",
-        FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
-        FAMILY_TASK_SCHEMA_V6}
+    task_schema = plan.get("task", {}).get("schema_version")
+    is_suite = _is_objective_integer_suite(task_schema)
     if is_suite:
         expected_fields |= {"probe_count", "correct_count"}
     family_schema = plan.get("task", {}).get("schema_version")
-    family_suite = family_schema in {FAMILY_TASK_SCHEMA_V3,
-        FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
+    family_suite = _has_objective_probe_results(family_schema)
     selective_family_suite = family_schema in {FAMILY_TASK_SCHEMA_V4,
         FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
     calibrated_family_suite = family_schema in {
@@ -3305,8 +3436,11 @@ def _verify_objective_score(plan: Mapping[str, Any], score: object,
     if (set(value) != expected_fields
             or value.get("plan_digest") != plan.get("plan_digest")
             or value.get("task_digest") != plan.get("task_descriptor", {}).get("task_digest")
-            or value.get("evaluator") != ("deterministic_exact_integer_suite_oracle_v2"
-                if is_suite else "deterministic_exact_integer_oracle_v1")
+            or value.get("evaluator") != (
+                "deterministic_integer_modular_residue_suite_oracle_v1"
+                if task_schema == MODULAR_RESIDUE_TASK_SCHEMA_V1 else
+                "deterministic_exact_integer_suite_oracle_v2" if is_suite else
+                "deterministic_exact_integer_oracle_v1")
             or value.get("score_digest") != _digest({key: item for key, item in value.items()
                 if key != "score_digest"})):
         raise DevelopmentalModelReplacementError("objective_score_binding_invalid")
@@ -3396,10 +3530,8 @@ def _objective_evaluation_legacy(plan: Mapping[str, Any],
     scores = [item["objective_task_score"] for item in observations]
     correctness = [score.get("correct") for score in scores]
     complete = len(scores) == 5 and all(type(value) is bool for value in correctness)
-    family_suite = plan["task"].get("schema_version") in {
-        "sentientos.affine_prediction_task_suite:v2",
-        FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
-        FAMILY_TASK_SCHEMA_V6}
+    family_suite = _has_objective_probe_results(
+        plan["task"].get("schema_version"))
     selective_task = plan["task"].get("schema_version") in {
         FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
     calibrated_task = plan["task"].get("schema_version") in {
@@ -3493,10 +3625,8 @@ def _objective_evaluation(plan: Mapping[str, Any],
     """Add probe-resolved model and restoration comparisons to the score summary."""
     evaluation = _objective_evaluation_legacy(plan, observations)
     task = plan.get("task")
-    if (not isinstance(task, Mapping) or task.get("schema_version") not in {
-            "sentientos.affine_prediction_task_suite:v2",
-            FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
-            FAMILY_TASK_SCHEMA_V6}):
+    if (not isinstance(task, Mapping)
+            or not _is_objective_integer_suite(task.get("schema_version"))):
         return evaluation
     probes = task.get("probe_inputs")
     if (not isinstance(probes, list) or not probes
@@ -3630,7 +3760,7 @@ class DevelopmentalModelReplacementExperiment:
                  model_b: GovernedCognitiveEndpoint, artifact_root: Path,
                  model_a_provenance: ModelDevelopmentProvenance | None = None,
                  model_b_provenance: ModelDevelopmentProvenance | None = None,
-                 objective_task: ObjectivePredictionTask | None = None) -> None:
+                 objective_task: ObjectivePredictionTask | ModularResiduePredictionTask | None = None) -> None:
         context.verify()
         self.context, self.model_a, self.model_b = context, model_a, model_b
         identity_a, identity_b = model_a.current_identity(), model_b.current_identity()
@@ -3663,7 +3793,14 @@ class DevelopmentalModelReplacementExperiment:
             probes = specification.get("probe_inputs")
             commitment_nonce = (nonce if recovered_plan.get("schema_version")
                 == "sentientos.objective_task_plan:v2" else None)
-            if isinstance(probes, list):
+            if specification.get("schema_version") == MODULAR_RESIDUE_TASK_SCHEMA_V1:
+                objective_task = ModularResiduePredictionTask(
+                    specification["modulus"],
+                    tuple((row["input"], row["output"])
+                        for row in specification["training_examples"]),
+                    tuple(probes), specification["task_family_id"],
+                    commitment_nonce)
+            elif isinstance(probes, list):
                 family_contract_version = (3 if specification.get("schema_version")
                     == FAMILY_TASK_SCHEMA_V3 else 4 if specification.get(
                         "schema_version") == FAMILY_TASK_SCHEMA_V4 else

@@ -35,8 +35,11 @@ PROTOCOL_SCHEMA_V12 = "sentientos.durable_developmental_learning_protocol:v12"
 _PROTOCOL_SCHEMA_V12 = PROTOCOL_SCHEMA_V12
 PROTOCOL_SCHEMA_V13 = "sentientos.durable_developmental_learning_protocol:v13"
 _PROTOCOL_SCHEMA_V13 = PROTOCOL_SCHEMA_V13
-CURRENT_PROTOCOL_SCHEMA = PROTOCOL_SCHEMA_V13
-_V12_PLUS_PROTOCOL_SCHEMAS = {_PROTOCOL_SCHEMA_V12, _PROTOCOL_SCHEMA_V13}
+PROTOCOL_SCHEMA_V14 = "sentientos.durable_developmental_learning_protocol:v14"
+_PROTOCOL_SCHEMA_V14 = PROTOCOL_SCHEMA_V14
+CURRENT_PROTOCOL_SCHEMA = PROTOCOL_SCHEMA_V14
+_V12_PLUS_PROTOCOL_SCHEMAS = {_PROTOCOL_SCHEMA_V12, _PROTOCOL_SCHEMA_V13,
+    _PROTOCOL_SCHEMA_V14}
 _V11_PLUS_PROTOCOL_SCHEMAS = {
     _PROTOCOL_SCHEMA_V11, *_V12_PLUS_PROTOCOL_SCHEMAS}
 _V10_PROTOCOL_SCHEMAS = {
@@ -93,6 +96,8 @@ def _durable_learning_v11_gate_lock(store: Any) -> Iterator[None]:
                 os.close(descriptor)
 _STRATEGY_PROBE_PROTOCOL_SCHEMAS = {
     _PROTOCOL_SCHEMA_V9, *_V10_PROTOCOL_SCHEMAS}
+_REGISTERED_TASK_FAMILY_PROTOCOL_SCHEMAS = {
+    _PROTOCOL_SCHEMA_V13, _PROTOCOL_SCHEMA_V14}
 PROTOCOL_SCHEMA_V8 = "sentientos.durable_developmental_learning_protocol:v8"
 PROTOCOL_SCHEMA = CURRENT_PROTOCOL_SCHEMA
 _CONSOLIDATION_INTENT_SCHEMA_V1 = (
@@ -941,7 +946,7 @@ _POLICY_PROTOCOL_SCHEMAS = {PROTOCOL_SCHEMA_V8,
     *_STRATEGY_PROBE_PROTOCOL_SCHEMAS}
 _SUPPORTED_PROTOCOL_SCHEMAS = (_PROTOCOL_SCHEMA_V5, _PROTOCOL_SCHEMA_V6,
     _PROTOCOL_SCHEMA_V7, PROTOCOL_SCHEMA_V8,
-    *_STRATEGY_PROBE_PROTOCOL_SCHEMAS)
+    *_STRATEGY_PROBE_PROTOCOL_SCHEMAS, *_V12_PLUS_PROTOCOL_SCHEMAS)
 PROTOCOL_ID_PREFIX = "devexp-durable-learning-protocol-"
 MAX_TASKS_PER_PHASE = 255
 MAX_HISTORY_PROBE_INPUTS = 65_536
@@ -1497,7 +1502,8 @@ def _counterbalanced_condition_orders(protocol_nonce: str,
 
 
 def _task_rows(tasks: Sequence[Any], *, phase: str) -> list[dict[str, Any]]:
-    from .developmental_model_replacement_experiment import ObjectivePredictionTask
+    from .developmental_model_replacement_experiment import (
+        ModularResiduePredictionTask, ObjectivePredictionTask)
 
     if (not isinstance(tasks, Sequence) or isinstance(tasks, (str, bytes))
             or not 2 <= len(tasks) <= MAX_TASKS_PER_PHASE):
@@ -1506,7 +1512,8 @@ def _task_rows(tasks: Sequence[Any], *, phase: str) -> list[dict[str, Any]]:
     commitments: set[str] = set()
     probes: set[int] = set()
     for task in tasks:
-        if not isinstance(task, ObjectivePredictionTask):
+        if not isinstance(task, (ObjectivePredictionTask,
+                ModularResiduePredictionTask)):
             raise ValueError("durable_learning_task_invalid")
         try:
             specification = task.specification()
@@ -1677,6 +1684,12 @@ def _build_durable_learning_protocol_artifact(*, acquisition_tasks: Sequence[Any
         raise ValueError("durable_learning_exclusion_auditor_version_invalid")
     acquisition = _task_rows(acquisition_tasks, phase="acquisition")
     probes = _task_rows(delayed_probe_tasks, phase="delayed_probe")
+    if (_protocol_schema != _PROTOCOL_SCHEMA_V14
+            and any(row["task"].get("schema_version")
+                == "sentientos.modular_residue_prediction_task_suite:v1"
+                for row in (*acquisition, *probes))):
+        raise ValueError(
+            "durable_learning_modular_task_requires_v14_protocol")
     expected_prompt_tasks = {"acquisition":
         {row["task_digest"] for row in acquisition}, "delayed_probe":
         {row["task_digest"] for row in probes}}
@@ -1706,19 +1719,41 @@ def _build_durable_learning_protocol_artifact(*, acquisition_tasks: Sequence[Any
         row["task"].get("probe_inputs", [row["task"].get("probe_input")])}
     if acquisition_inputs.intersection(probe_inputs):
         raise ValueError("durable_learning_probe_input_overlap")
-    if _protocol_schema == _PROTOCOL_SCHEMA_V13:
+    if _protocol_schema in _REGISTERED_TASK_FAMILY_PROTOCOL_SCHEMAS:
         from .developmental_model_replacement_experiment import (
-            FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS)
+            FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS,
+            MODULAR_RESIDUE_TASK_FAMILY, MODULAR_RESIDUE_TASK_SCHEMA_V1)
         acquisition_families = [row["descriptor"].get("task_family_id")
             for row in acquisition]
         delayed_families = [row["descriptor"].get("task_family_id")
             for row in probes]
         if (any(not isinstance(family, str)
                     or family not in FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS
-                    for family in (*acquisition_families, *delayed_families))
+                    for family in acquisition_families)
+                or any(not isinstance(family, str)
+                    or (family not in FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS
+                        and not (_protocol_schema == _PROTOCOL_SCHEMA_V14
+                            and family == MODULAR_RESIDUE_TASK_FAMILY))
+                    for family in delayed_families)
                 or set(acquisition_families).intersection(delayed_families)):
             raise ValueError(
-                "durable_learning_v13_delayed_task_family_not_novel")
+                "durable_learning_registered_delayed_task_family_not_novel")
+        if _protocol_schema == _PROTOCOL_SCHEMA_V14:
+            acquisition_mechanisms = {_task_mechanism_id(row["task"])
+                for row in acquisition}
+            delayed_mechanisms = {_task_mechanism_id(row["task"])
+                for row in probes}
+            if (not acquisition_mechanisms
+                    or acquisition_mechanisms != {"affine_integer_prediction"}
+                    or delayed_mechanisms != {
+                        "integer_modular_residue_classification"}
+                    or any(row["task"].get("schema_version")
+                        == MODULAR_RESIDUE_TASK_SCHEMA_V1
+                        for row in acquisition)
+                    or any(row["task"].get("schema_version")
+                        != MODULAR_RESIDUE_TASK_SCHEMA_V1 for row in probes)):
+                raise ValueError(
+                    "durable_learning_v14_task_mechanism_assignment_invalid")
     if _protocol_schema in _V12_PLUS_PROTOCOL_SCHEMAS:
         if (not isinstance(historical_probe_input_inventory_digest, str)
                 or _HEX_DIGEST.fullmatch(
@@ -1813,7 +1848,7 @@ def _build_durable_learning_protocol_artifact(*, acquisition_tasks: Sequence[Any
             "failure_classification":
                 "baseline_competence_not_demonstrated",
         }
-    if _protocol_schema == _PROTOCOL_SCHEMA_V13:
+    if _protocol_schema in _REGISTERED_TASK_FAMILY_PROTOCOL_SCHEMAS:
         acquisition_families = sorted({row["descriptor"]["task_family_id"]
             for row in acquisition})
         delayed_families = sorted({row["descriptor"]["task_family_id"]
@@ -1831,7 +1866,8 @@ def _build_durable_learning_protocol_artifact(*, acquisition_tasks: Sequence[Any
             "task_family_sets_disjoint": True,
             "task_mechanism_sets_disjoint": not bool(
                 set(acquisition_mechanisms).intersection(delayed_mechanisms)),
-            "different_task_mechanism_preregistered": False,
+            "different_task_mechanism_preregistered": (
+                _protocol_schema == _PROTOCOL_SCHEMA_V14),
             "population_generalization_claimed": False,
             "authority": False}
     semantic = {"schema_version": _protocol_schema,
@@ -2015,7 +2051,9 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
     elif (not isinstance(condition_contract, Mapping)
             or competence_field in condition_contract):
         raise ValueError("durable_learning_competence_criterion_version_invalid")
-    from .developmental_model_replacement_experiment import ObjectivePredictionTask
+    from .developmental_model_replacement_experiment import (
+        MODULAR_RESIDUE_TASK_SCHEMA_V1, ModularResiduePredictionTask,
+        ObjectivePredictionTask)
     def restore(rows: Any) -> list[Any]:
         if not isinstance(rows, list):
             raise ValueError("durable_learning_protocol_invalid")
@@ -2028,7 +2066,13 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
             if not isinstance(spec, Mapping):
                 raise ValueError("durable_learning_protocol_task_invalid")
             schema = spec.get("schema_version")
-            if schema == "sentientos.affine_prediction_task:v1":
+            if schema == MODULAR_RESIDUE_TASK_SCHEMA_V1:
+                task = ModularResiduePredictionTask(spec["modulus"],
+                    tuple((item["input"], item["output"])
+                        for item in spec["training_examples"]),
+                    tuple(spec["probe_inputs"]), spec["task_family_id"],
+                    row["commitment_nonce"])
+            elif schema == "sentientos.affine_prediction_task:v1":
                 task = ObjectivePredictionTask(spec["multiplier"], spec["offset"],
                     spec["probe_input"], commitment_nonce=row["commitment_nonce"])
             elif schema == "sentientos.affine_prediction_task_suite:v2":
@@ -2118,7 +2162,7 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
     acquisition_families: list[str] | None = None
     delayed_families: list[str] | None = None
     task_family_sets_disjoint: bool | None = None
-    if schema_version == _PROTOCOL_SCHEMA_V13:
+    if schema_version in _REGISTERED_TASK_FAMILY_PROTOCOL_SCHEMAS:
         acquisition_families = sorted({row["descriptor"]["task_family_id"]
             for row in protocol["acquisition_tasks"]})
         delayed_families = sorted({row["descriptor"]["task_family_id"]
@@ -2175,10 +2219,10 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
     retention_protocol_prerequisites = ([] if schema_version in
         _V11_PLUS_PROTOCOL_SCHEMAS else [
             "withheld_acquisition_competence_threshold_preregistered"])
-    if schema_version != _PROTOCOL_SCHEMA_V13:
+    if schema_version not in _REGISTERED_TASK_FAMILY_PROTOCOL_SCHEMAS:
         retention_protocol_prerequisites.append(
             "cross_family_delayed_task_family_preregistered")
-    else:
+    elif schema_version == _PROTOCOL_SCHEMA_V13:
         retention_protocol_prerequisites.append(
             "different_task_mechanism_not_preregistered")
     retention_runtime_prerequisites = [
@@ -2216,11 +2260,11 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
         "historical_probe_inputs_disjoint_from_tasks":
             schema_version in _V12_PLUS_PROTOCOL_SCHEMAS,
         "registered_task_family_disjointness_preregistered":
-            schema_version == _PROTOCOL_SCHEMA_V13,
+            schema_version in _REGISTERED_TASK_FAMILY_PROTOCOL_SCHEMAS,
         "task_mechanism_inventory_recomputed_from_task_schemas":
-            schema_version == _PROTOCOL_SCHEMA_V13,
+            schema_version in _REGISTERED_TASK_FAMILY_PROTOCOL_SCHEMAS,
         "task_family_inventory_recomputed_from_restored_descriptors":
-            schema_version == _PROTOCOL_SCHEMA_V13,
+            schema_version in _REGISTERED_TASK_FAMILY_PROTOCOL_SCHEMAS,
         "registered_acquisition_task_family_ids": (
             acquisition_families),
         "registered_delayed_probe_task_family_ids": (
@@ -2233,7 +2277,8 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
             task_family_sets_disjoint),
         "task_mechanism_sets_disjoint": (
             task_mechanism_sets_disjoint),
-        "different_task_mechanism_preregistered": False,
+        "different_task_mechanism_preregistered": (
+            schema_version == _PROTOCOL_SCHEMA_V14),
         "population_generalization_claimed": False,
         "condition_order_counterbalanced": True,
         "condition_order_assignment": condition_order_assignment,
@@ -7704,12 +7749,18 @@ def _task_row(protocol: Mapping[str, Any], task_digest: str,
 def _fixture_plan(protocol: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
     from .developmental_model_replacement_experiment import (
         FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
-        FAMILY_TASK_SCHEMA_V6,
-        ObjectivePredictionTask, _digest,
+        FAMILY_TASK_SCHEMA_V6, MODULAR_RESIDUE_TASK_SCHEMA_V1,
+        ModularResiduePredictionTask, ObjectivePredictionTask, _digest,
     )
     spec = row["task"]
     schema = spec.get("schema_version")
-    if schema == "sentientos.affine_prediction_task:v1":
+    if schema == MODULAR_RESIDUE_TASK_SCHEMA_V1:
+        task = ModularResiduePredictionTask(spec["modulus"],
+            tuple((item["input"], item["output"])
+                for item in spec["training_examples"]),
+            tuple(spec["probe_inputs"]), spec["task_family_id"],
+            row["commitment_nonce"])
+    elif schema == "sentientos.affine_prediction_task:v1":
         task = ObjectivePredictionTask(spec["multiplier"], spec["offset"],
             spec["probe_input"], commitment_nonce=row["commitment_nonce"])
     elif schema == "sentientos.affine_prediction_task_suite:v2":
@@ -7736,7 +7787,7 @@ def _fixture_plan(protocol: Mapping[str, Any], row: Mapping[str, Any]) -> dict[s
         raise ValueError("durable_learning_outcome_task_binding_invalid")
     suite = schema in {"sentientos.affine_prediction_task_suite:v2",
         FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
-        FAMILY_TASK_SCHEMA_V6}
+        FAMILY_TASK_SCHEMA_V6, MODULAR_RESIDUE_TASK_SCHEMA_V1}
     selective = schema in {FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
         FAMILY_TASK_SCHEMA_V6}
     calibrated = schema in {FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
@@ -7745,7 +7796,9 @@ def _fixture_plan(protocol: Mapping[str, Any], row: Mapping[str, Any]) -> dict[s
         "protocol_digest": protocol["protocol_digest"],
         "causal_context_digest": protocol["protocol_digest"],
         "task_descriptor": task.public_descriptor(),
-        "rubric": ("calibrated_selective_integer_answer_suite_v1"
+        "rubric": ("modular_residue_prediction_suite_v1"
+            if schema == MODULAR_RESIDUE_TASK_SCHEMA_V1 else
+            "calibrated_selective_integer_answer_suite_v1"
             if calibrated else "selective_integer_answer_suite_v1" if selective else
             "exact_integer_answer_suite_v2" if suite else "exact_integer_answer_v1"),
         "authority": False}
