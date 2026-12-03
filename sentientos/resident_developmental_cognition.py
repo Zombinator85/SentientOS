@@ -10868,7 +10868,7 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
             or not isinstance(request_digest, str)
             or re.fullmatch(r"[0-9a-f]{64}", request_digest) is None
             or not isinstance(output_digest, str)
-            or re.fullmatch(r"sha256:[0-9a-f]{64}", output_digest) is None):
+            or re.fullmatch(r"[0-9a-f]{64}", output_digest) is None):
         raise ResidentDevelopmentalCognitionError(
             "task_family_positive_example_fit_binding_invalid")
     raw_history = context.get("developmental_history")
