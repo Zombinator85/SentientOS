@@ -31,8 +31,8 @@ MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS = 1000
 CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
-    "irregular_s_anchor_exceptions_stopword_preserving_ie_plural_exceptions_"
-    "ves_plural_exceptions:v20")
+    "collective_subject_past_questions_irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v21")
 SEMANTIC_MEMORY_MIN_COSINE_SIMILARITY = 0.25
 SEMANTIC_MEMORY_MIN_LEXICAL_COVERAGE = 0.5
 _MEMORY_ID_PATTERN = re.compile(r"^memory-[0-9a-f]{24}$")
@@ -465,13 +465,13 @@ def _is_historical_memory_recall_query(text: str) -> bool:
     past_context = HISTORICAL_TIME_CUE_SOURCE
     return has_comparison_intent(normalized) or any(
         re.search(pattern, normalized) is not None for pattern in (
-        r"\bwhat (?:did|do) i (?:previously|used to|earlier|before)\b",
-        r"\bwhat did i use to\b",
+        r"\bwhat (?:did|do) (?:i|we) (?:previously|used to|earlier|before)\b",
+        r"\bwhat did (?:i|we) use to\b",
         r"\bwhat was my (?:old|older|previous|former|earlier)\b",
-        r"\bwhat did i prefer before\b",
-        r"\bwhat did i say before\b",
+        r"\bwhat did (?:i|we) prefer before\b",
+        r"\bwhat did (?:i|we) say before\b",
         r"\b(?:what|which|where|when|how)"
-            r"(?: [a-z0-9]+){0,4} did i "
+            r"(?: [a-z0-9]+){0,4} did (?:i|we) "
             r"(?:say|mention|prefer|use|choose|pick|select|wear|live|work|"
             r"call|name|have(?! to\b)|do|drive|own|play|think)\b"
             r".{0,120}\b"

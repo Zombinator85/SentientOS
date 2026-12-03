@@ -9388,6 +9388,13 @@ earlier, formerly, "in the past," "used to," "back then," and common
 last-period phrases. This changes response normalization only; it does not promote
 historical memory to current truth or authority.
 
+Canonical-memory historical question patterns now also accept first-person
+plural wording, so explicit requests such as “What did we call it last time?”
+can retrieve the same verified historical correction lineage as an otherwise
+equivalent first-person singular question. The retrieval policy advances to
+v21 to make the selector change visible in new records. This is a query-routing
+change; it does not turn historical statements into current facts.
+
 The fresh-current-evidence gate also treats present-tense comparative questions
 such as "How is my role different from before?" as mixed current-and-historical
 requests. A historical question such as "What is my role from last year?"
