@@ -148,8 +148,12 @@ def _normalize_pressure_snapshot(snapshot: Mapping[str, object] | None) -> dict[
             if (not isinstance(key, str) or not key
                     or len(key) > MAX_PRESSURE_LABEL_CHARS):
                 raise ValueError("pressure_phase_label_invalid")
-            phase_counts[key] = int(_pressure_count(value,
-                field_name="pressure_phase_count", default=0) or 0)
+            # Phase summaries can contain partially unavailable counters. Keep
+            # valid bounded entries and omit malformed counts so one bad phase
+            # does not discard the rest of the pressure snapshot.
+            if type(value) is not int or not 0 <= value <= MAX_PRESSURE_COUNT:
+                continue
+            phase_counts[key] = value
 
     pressure_by_subsystem: list[dict[str, object]] = []
     pressure_items = snapshot.get("pressure_by_subsystem")
