@@ -58,6 +58,22 @@ point and distinguishes fixture evidence from production or hardware outcomes.
 
 ## Current cognition evidence (2026-11-19)
 
+### Retrieval provenance update (2026-12-02)
+
+The construction branch now uses shared Unicode-aware cognition query terms
+and retains short anchors for sparse retrieval. Deterministic transcript recall
+records a versioned selector ID for prior assistant-question, quoted-content,
+and prior-user-turn recall. Recovery checks that new decision IDs match their
+linkage and returns the ID as response context; legacy decisions remain
+recoverable when neither record contains a selector ID. The selector rules and
+compatibility behavior are documented in
+[`persistent governed conversations`](docs/architecture/persistent_governed_conversations.md).
+
+These changes improve source-selection traceability. They do not establish
+that a model learns from recalled history or improves its answers. No live-model
+inference was part of this update. See the [construction branch](https://github.com/Zombinator85/SentientOS/tree/construction/sentientos-cognition-20261202)
+at [`027fc00`](https://github.com/Zombinator85/SentientOS/commit/027fc00ba4a12f5f421af36948bc47e01df2ef42).
+
 ### Ordinary-chat developmental-history integration
 
 At merged source `06b93b61`, ordinary fallback chat can receive a bounded,
