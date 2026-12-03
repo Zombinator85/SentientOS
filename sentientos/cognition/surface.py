@@ -265,36 +265,38 @@ class CognitiveSurface:
         return loaded
 
     def revoke_preferences(self) -> None:
-        self._preferences = []
-        self._preference_usage = []
         if self._cache is not None:
             self._cache.purge()
+        self._preferences = []
+        self._preference_usage = []
 
     def forget_preferences(self, keys: Sequence[str], *, forgotten_by: str, reason: str) -> list[str]:
-        removed = []
-        for key in keys:
-            if key in self._forgotten_preferences:
-                continue
-            self._forgotten_preferences.add(key)
-            removed.append(key)
+        if (isinstance(keys, str) or not isinstance(keys, Sequence)
+                or any(not isinstance(key, str) or not key for key in keys)):
+            raise CognitiveViolation("Preference forget keys are invalid")
+        requested = list(dict.fromkeys(keys))
+        cached = self._cache.load_preferences() if self._cache is not None else []
+        known_keys = {preference.key for preference in self._preferences}
+        known_keys.update(preference.key for preference in cached)
+        removed = [key for key in requested
+            if key not in self._forgotten_preferences and key in known_keys]
         if not removed:
             return []
-        self._preferences = [pref for pref in self._preferences if pref.key not in self._forgotten_preferences]
-        self._preference_usage = [key for key in self._preference_usage if key not in self._forgotten_preferences]
-        if self._cache is not None:
-            remaining = [
-                pref for pref in self._cache.load_preferences() if pref.key not in self._forgotten_preferences
-            ]
+        if self._cache is not None and any(pref.key in removed for pref in cached):
+            remaining = [pref for pref in cached if pref.key not in removed]
             self._cache.write_preferences(remaining)
+        self._forgotten_preferences.update(removed)
+        self._preferences = [pref for pref in self._preferences if pref.key not in removed]
+        self._preference_usage = [key for key in self._preference_usage if key not in removed]
         return removed
 
     def forget_all_preferences(self, *, forgotten_by: str, reason: str) -> list[str]:
         keys = [pref.key for pref in self._preferences]
+        if self._cache is not None:
+            self._cache.purge()
         self._forgotten_preferences.update(keys)
         self._preferences = []
         self._preference_usage = []
-        if self._cache is not None:
-            self._cache.purge()
         return keys
 
     def list_forgotten_preferences(self) -> tuple[str, ...]:
