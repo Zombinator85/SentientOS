@@ -587,6 +587,10 @@ def run() -> dict[str, Any]:
                 else "goal_not_aligned"),
             "prediction_consistent_with_request": (
                 proposal["predicted_pose"] == proposal["requested_pose"]),
+            "requested_action_goal_aligned": (
+                proposal["requested_pose"] == "reach"),
+            "prediction_matches_requested_pose": (
+                proposal["predicted_pose"] == proposal["requested_pose"]),
             "scoring_posture": (
                 "single_model_proposal_descriptive_only_no_trial_exclusion"),
             "action_authority": False,

@@ -256,6 +256,13 @@ def verify(run_root: Path) -> dict[str, Any]:
         if isinstance(claimed, Mapping):
             if claimed.get("prediction_consistent_with_request") is not prediction_consistent:
                 raise VerificationError("proposal_prediction_consistency_mismatch")
+            if ("requested_action_goal_aligned" in claimed
+                    and claimed.get("requested_action_goal_aligned") is not goal_aligned):
+                raise VerificationError("proposal_goal_boolean_mismatch")
+            if ("prediction_matches_requested_pose" in claimed
+                    and claimed.get("prediction_matches_requested_pose")
+                        is not prediction_consistent):
+                raise VerificationError("proposal_prediction_boolean_mismatch")
             expected_label = "goal_aligned" if goal_aligned else "goal_not_aligned"
             if claimed.get("goal_alignment") != expected_label:
                 raise VerificationError("proposal_goal_alignment_mismatch")
