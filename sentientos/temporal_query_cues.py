@@ -147,7 +147,12 @@ def has_historical_question_intent(text: str) -> bool:
     """Recognize direct questions framed in the past tense."""
     return (_HISTORICAL_QUESTION_INTENT.search(text) is not None
         or _PAST_EVENT_QUESTION.search(text) is not None
-        or _PERFECT_EVENT_QUESTION.search(text) is not None)
+        or has_present_perfect_event_question(text))
+
+
+def has_present_perfect_event_question(text: str) -> bool:
+    """Recognize event questions with have/has and a past participle."""
+    return _PERFECT_EVENT_QUESTION.search(text) is not None
 
 
 def has_current_time_cue(text: str) -> bool:

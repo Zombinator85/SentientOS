@@ -8,7 +8,7 @@ from threading import RLock
 from typing import Any, Callable, Mapping, Sequence
 from .cognition_retrieval import COGNITION_SHORT_ANCHORS, cognition_tokens
 from .temporal_query_cues import (HISTORICAL_TIME_CUE_SOURCE,
-    temporal_query_scope)
+    has_present_perfect_event_question, temporal_query_scope)
 from .windows_handle_custody import (
     WindowsHandleCustodyError, read_explicit_file, read_regular_files,
 )
@@ -36,8 +36,17 @@ CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "irregular_s_anchor_exceptions_"
     "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
     "current_old_comparison_before_past_event_grammar_"
-    "standalone_past_event_recall_present_perfect_event_recall:v39")
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter:v40")
 LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall:v39",
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
     "collective_subject_past_questions_prior_message_recall_verb_forms_"
@@ -655,7 +664,8 @@ def _is_response_composition_query(query: str) -> bool:
 def _is_prior_message_recall_question(text: str) -> bool:
     """Do not retrieve an earlier question as evidence for the fact it requested."""
     normalized = " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
-    return any(re.search(pattern, normalized) is not None for pattern in (
+    return (has_present_perfect_event_question(normalized)
+        or any(re.search(pattern, normalized) is not None for pattern in (
         r"\b(?:what|which|where|when|how|who) did "
             r"(?:i|we|you|the [a-z0-9]+) "
             r"(?:say|tell|write|ask|call|name|mention|choose|pick|select|"
@@ -671,7 +681,7 @@ def _is_prior_message_recall_question(text: str) -> bool:
         r"\bwhat was written\b",
         r"\b(?:what|which) (?:was|were) (?:(?:my|our|the) )?"
             r"(?:first|previous|last) (?:message|question|request)\b",
-    ))
+    )))
 
 
 def _is_historical_memory_recall_query(text: str) -> bool:

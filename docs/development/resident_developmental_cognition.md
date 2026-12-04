@@ -9599,5 +9599,8 @@ The shared cue uses bounded past-event patterns; future and present-tense
 questions such as “What will happen?” and “What happens next?” do not match
 that rule. Canonical-memory policy v38 and question-relevant self-model policy
 v31 bound the prior selector. This update uses policies v39 and v32,
-respectively, while retaining prior policy IDs for replay. It changes query
-ranking only; it does not alter stored memory, prompts, or model behavior.
+respectively. Canonical-memory policy v40 also excludes present-perfect past
+questions, such as “What have I asked?”, from eligible factual recall records;
+v38 and v39 remain accepted for replay. Prior self-model policy IDs remain
+accepted as well. These changes affect retrieval and record eligibility only;
+they do not alter stored memory, prompts, or model behavior.
