@@ -9523,11 +9523,12 @@ unchanged. Canonical-memory policy v27 and question-relevant self-model policy
 v20 bind this distinction, while readers retain compatibility with prior
 policy IDs. Ambiguous terms such as "different" are checked for proposed
 change intent before triggering historical retrieval; explicit compare,
-contrast, and before/after queries retain historical scope. The resulting
-progressive verb forms such as "changing" require past or perfect grammar
-before they count as historical cues. Canonical-memory policy v29 and
-question-relevant self-model policy v22 retain compatibility with v28 and v21,
-respectively.
+contrast, and before/after queries retain historical scope. A bare progressive
+verb does not make a query historical. Direct present-progressive questions
+such as "How is my role changing?" use a separate trajectory cue so memory and
+self-model retrieval can include linked past/current claims. Canonical-memory
+policy v30 and question-relevant self-model policy v23 retain compatibility
+with v29 and v22, respectively.
 No memory record, prompt, or model inference was changed.
 
 ### Apply present-evidence checks to progressive and perfect change questions (2026-12-03)

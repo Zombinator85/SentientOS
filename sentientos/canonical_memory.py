@@ -8,7 +8,7 @@ from threading import RLock
 from typing import Any, Callable, Mapping, Sequence
 from .cognition_retrieval import COGNITION_SHORT_ANCHORS, cognition_tokens
 from .temporal_query_cues import (HISTORICAL_TIME_CUE_SOURCE,
-    has_historical_comparison_intent)
+    has_temporal_comparison_intent)
 from .windows_handle_custody import (
     WindowsHandleCustodyError, read_explicit_file, read_regular_files,
 )
@@ -34,8 +34,14 @@ CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "collective_subject_past_questions_prior_message_recall_verb_forms_"
     "article_optional_message_questions_"
     "irregular_s_anchor_exceptions_"
-    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v29")
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v30")
 LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v29",
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
     "collective_subject_past_questions_prior_message_recall_verb_forms_"
@@ -610,7 +616,7 @@ def _is_historical_memory_recall_query(text: str) -> bool:
     """Keep explicitly corrected statements available for questions about the past."""
     normalized = " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
     past_context = HISTORICAL_TIME_CUE_SOURCE
-    return has_historical_comparison_intent(normalized) or any(
+    return has_temporal_comparison_intent(normalized) or any(
         re.search(pattern, normalized) is not None for pattern in (
         r"\bwhat (?:did|do) (?:i|we) (?:previously|used to|earlier|before)\b",
         r"\bwhat did (?:i|we) use to\b",

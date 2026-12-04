@@ -66,6 +66,12 @@ _PROSPECTIVE_CHANGE_INTENT = re.compile(
     rf"(?:\s+\w+){{0,3}}\s+\b{_PROSPECTIVE_CHANGE_TARGET_WORDS}\b|"
     rf"\b(?:going|about)\s+to\s+\b(?:{_CHANGE_WORDS})\b",
     re.IGNORECASE)
+_PRESENT_PROGRESSIVE_CHANGE_QUERY = re.compile(
+    r"\b(?:what|how|where|which)\s+(?:is|are|['’]s)\s+"
+    r"(?:(?:my|your|our|the|this|that|it|they|we|i)\s+)?"
+    r"(?:[\w'-]+\s+){0,3}"
+    r"(?:changing|evolving|transitioning|shifting)\b",
+    re.IGNORECASE)
 
 
 def has_historical_time_cue(text: str) -> bool:
@@ -97,3 +103,14 @@ def has_historical_comparison_intent(text: str) -> bool:
     if has_historical_time_cue(text):
         return True
     return has_difference_word
+
+
+def has_present_progressive_change_query(text: str) -> bool:
+    """Recognize current questions that ask about an ongoing change trajectory."""
+    return _PRESENT_PROGRESSIVE_CHANGE_QUERY.search(text) is not None
+
+
+def has_temporal_comparison_intent(text: str) -> bool:
+    """Recognize explicit historical comparisons and ongoing change trajectories."""
+    return (has_historical_comparison_intent(text)
+        or has_present_progressive_change_query(text))
