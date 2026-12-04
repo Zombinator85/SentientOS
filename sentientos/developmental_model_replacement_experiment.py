@@ -3115,9 +3115,31 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
         in public_target.items() if key != "task_digest"}
     neutral_target_without_commitment = {key: value for key, value
         in neutral_public_target.items() if key != "task_digest"}
+    expected_public_target_fields = {
+        "task_digest", "task_digest_posture", "question", "answer_format",
+        "probe_inputs", "probe_count", "task_family_id", "family_posture",
+        "requires_task_family_history",
+    }
+    expected_task_digest_posture = "salted_private_oracle_commitment:v1"
+    if held_out.response_contract_version == 2:
+        expected_public_target_fields.add("response_schema_version")
+        expected_task_digest_posture = "salted_private_oracle_commitment:v2"
+        expected_task_digest = _digest({
+            "schema_version": "sentientos.objective_task_commitment:v2",
+            "task": held_out.specification(),
+            "nonce": held_out.commitment_nonce,
+            "response_schema_version": TASK_RESPONSE_CONTRACT_EVIDENCE_V2,
+        })
+    else:
+        expected_task_digest = _digest({
+            "schema_version": "sentientos.objective_task_commitment:v1",
+            "task": held_out.specification(),
+            "nonce": held_out.commitment_nonce,
+        })
     private_target_fields = {
         "multiplier", "offset", "expected_probe_outputs", "answer_key",
         "support_outputs_by_run", "synthetic_training_observations",
+        "commitment_nonce", "task_commitment_nonce", "nonce",
     }
 
     def contains_private_target_field(value: Any) -> bool:
@@ -3133,6 +3155,10 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
             or public_target.get("requires_task_family_history") is not True
             or public_target.get("task_family_id")
                 != VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY
+            or set(public_target) != expected_public_target_fields
+            or public_target.get("task_digest_posture")
+                != expected_task_digest_posture
+            or public_target.get("task_digest") != expected_task_digest
             or public_target.get("probe_inputs") != list(probe_inputs)
             or public_target_without_commitment
                 != neutral_target_without_commitment
