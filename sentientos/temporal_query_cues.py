@@ -86,6 +86,12 @@ _PRESENT_CONDITION_QUESTION_CLAUSE = re.compile(
 _CURRENT_TIME_ADVERB = re.compile(
     r"\b(?:currently|now|today|still|right now|at present)\b",
     re.IGNORECASE)
+_CURRENT_HISTORICAL_REFERENCE_PAIR = re.compile(
+    r"\b(?:current(?:ly)?|now|today|at present)\b[\s\S]{0,80}"
+    r"\b(?:old(?:er)?|previous(?:ly)?|prior|former(?:ly)?|earlier|past)\b|"
+    r"\b(?:old(?:er)?|previous(?:ly)?|prior|former(?:ly)?|earlier|past)\b"
+    r"[\s\S]{0,80}\b(?:current(?:ly)?|now|today|at present)\b",
+    re.IGNORECASE)
 
 
 def has_historical_time_cue(text: str) -> bool:
@@ -119,6 +125,9 @@ def has_historical_comparison_intent(text: str) -> bool:
         return True
     if _PROSPECTIVE_CHANGE_INTENT.search(text) is not None:
         return has_historical_time_cue(text)
+    if (_CURRENT_HISTORICAL_REFERENCE_PAIR.search(text) is not None
+            and has_change_word):
+        return True
     if has_historical_time_cue(text):
         return True
     return has_difference_word

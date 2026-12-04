@@ -9546,6 +9546,15 @@ and question-relevant self-model policy v26 retain compatibility with v32 and
 v25, respectively.
 No memory record, prompt, or model inference was changed.
 
+Change questions that name both a current reference and an old or prior
+reference, such as “What changes between the current and old versions?”, now
+use comparison ranking even when the verb is present-tense and no explicit
+“compare” or “difference” word appears. Prospective modal requests remain
+excluded by the existing prospective-change check. Canonical-memory policy v34
+and question-relevant self-model policy v27 bind this retrieval behavior while
+retaining compatibility with v33 and v26. No memory, prompt, or model
+inference was changed.
+
 ### Apply present-evidence checks to progressive and perfect change questions (2026-12-03)
 
 Present-tense questions such as "What is changing?" and "How is my role
