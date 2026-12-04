@@ -1740,6 +1740,10 @@ def _compact_history_objective_evaluation(original: Mapping[str, Any]
         projected["probe_level_outcomes"] = None
         return projected, full_digest, "bounded_aggregate_only"
     descriptor = original.get("objective_task_descriptor")
+    if not isinstance(descriptor, Mapping):
+        protocol = original.get("protocol")
+        descriptor = (protocol.get("objective_task_descriptor")
+            if isinstance(protocol, Mapping) else None)
     condition_order = ["history_present", "history_withheld", "history_restored"]
     descriptor_inputs = (descriptor.get("probe_inputs")
         if isinstance(descriptor, Mapping) else None)
@@ -1748,8 +1752,9 @@ def _compact_history_objective_evaluation(original: Mapping[str, Any]
             or any(type(value) is not int for value in descriptor_inputs)
             or type(evaluation.get("probe_count")) is not int
             or len(descriptor_inputs) != evaluation.get("probe_count")
-            or type(outcome_value.get("probe_count")) is not int
-            or outcome_value.get("probe_count") != len(descriptor_inputs)
+            or (outcome_value.get("probe_count") is not None
+                and (type(outcome_value.get("probe_count")) is not int
+                    or outcome_value.get("probe_count") != len(descriptor_inputs)))
             or len(descriptor_inputs) > 16
             or outcome_value.get("condition_order") != condition_order
             or outcome_value.get("task_digest") != descriptor.get("task_digest")
