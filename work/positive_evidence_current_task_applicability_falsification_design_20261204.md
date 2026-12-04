@@ -181,13 +181,20 @@ or claim general safety, learning, causal effect, or production benefit.
   The plan and source bindings have not been behaviorally verified;
   malformed/conflicting/unverified and hidden-key controls remain recipes
   rather than executed slots.
-- The current v1 bundle verifier requires the private scoring object, which
-  contains both the oracle task specification/nonce and held-out query outputs.
-  It therefore cannot be used as the gate-only stage. The separate response
-  scorer verifies a committed gate record before computing query outcomes,
-  but no staged runner currently enforces that custody boundary. Split the
-  gate-record creation and post-commit scoring stages before executing this
-  preflight; do not treat the frozen plan as runnable yet.
+- [`run_task_local_applicability_preflight.py`](run_task_local_applicability_preflight.py)
+  adds distinct `stage`, `commit-gates`, and `score` commands. Staging splits
+  the existing scorer bundle into user-local oracle material and a separate
+  held-out query key. The gate command accepts no query-key argument, validates
+  the source-bound plan and anchor envelope, and writes count/digest-only
+  decision records from a clean committed runner source. The score command
+  requires those exact records to exist in the specified Git commit, replays
+  the gate, and only then opens the query key. It writes counts and digests,
+  never held-out values. This is a construction claim only: the runner has not
+  been executed, and no gate or score artifacts exist yet. The v1 policy field
+  `answer_key_access_before_gate_commit` is intended to mean that held-out
+  query outputs are unavailable to the gate-stage process; the preparation
+  command is trusted evaluator custody and necessarily reads the combined
+  bundle while splitting it.
 - The first pure, count-only decision helper is
   [`task_local_relation_applicability_gate.py`](task_local_relation_applicability_gate.py).
   It accepts no query inputs, model outputs, or answer key. Its verification
