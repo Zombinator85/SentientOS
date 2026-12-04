@@ -158,6 +158,14 @@ or claim general safety, learning, causal effect, or production benefit.
   flags are caller assertions: production of the input pair lists remains
   contingent on an upstream receipt verifier, so the helper alone does not
   establish evidence provenance or authorize runtime use.
+- [`task_local_anchor_evidence.py`](task_local_anchor_evidence.py) now builds
+  and replays an anchor envelope against a salted task commitment, checks
+  overlap with verified historical inputs and query inputs, and returns a
+  small verified-anchor object for the count gate. The cohort freeze must bind
+  the envelope digest. It supports both `ObjectivePredictionTask` and the
+  `PiecewiseShiftObjectiveTask` synthetic oracle, so it can produce stable and
+  shifted anchors. Cohort freezing, condition construction, and scoring remain
+  separate work.
 - Keep private key loading in an offline scorer downstream of the committed
   gate decision.
 - Freeze the generator, minimum anchor count, change-point placement,

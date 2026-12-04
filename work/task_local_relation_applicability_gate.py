@@ -11,6 +11,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from work.task_local_anchor_evidence import (
+    is_verified_task_local_anchor_evidence)
+
 
 MIN_DISTINCT_HISTORY_INPUTS = 3
 MIN_DISTINCT_TASK_ANCHOR_INPUTS = 3
@@ -117,3 +120,31 @@ def assess_task_local_applicability(*,
         body["applicability_posture"] = (
             "candidate_fit_to_available_evidence_only")
     return body
+
+
+def assess_verified_task_local_applicability(*,
+        candidate_relation: object,
+        history_positive_pairs: object,
+        history_evidence_verified: object,
+        task_anchor_evidence: object) -> dict[str, Any]:
+    """Use only an oracle-replayed anchor object for the task-local gate."""
+    if not is_verified_task_local_anchor_evidence(task_anchor_evidence):
+        return assess_task_local_applicability(
+            candidate_relation=candidate_relation,
+            history_positive_pairs=history_positive_pairs,
+            history_evidence_verified=history_evidence_verified,
+            task_anchor_pairs=None,
+            task_anchor_evidence_verified=False)
+    decision = assess_task_local_applicability(
+        candidate_relation=candidate_relation,
+        history_positive_pairs=history_positive_pairs,
+        history_evidence_verified=history_evidence_verified,
+        task_anchor_pairs=task_anchor_evidence.examples,
+        task_anchor_evidence_verified=True)
+    decision["task_anchor_source_task_digest"] = (
+        task_anchor_evidence.task_digest)
+    decision["task_anchor_evidence_digest"] = (
+        task_anchor_evidence.evidence_digest)
+    decision["task_anchor_verification_posture"] = (
+        task_anchor_evidence.verification_posture)
+    return decision
