@@ -30,6 +30,7 @@ from scripts.preflight_resident_historical_examples_pair import (
 from sentientos.developmental_model_replacement_experiment import (
     verify_variable_mapping_application_roster_v2,
 )
+from sentientos.governed_local_model_invocation import validate_receipt
 from sentientos.resident_developmental_cognition import (
     _task_family_history_examples,
     _task_family_model_applicability,
@@ -127,6 +128,41 @@ def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
             or source_run.get("source_provenance_stable_for_run") is not True
             or source_run.get("authority") is not False):
         raise ValueError("variable_mapping_candidate_source_run_binding_invalid")
+
+    receipt_rows = score.get("source_receipts")
+    expected_conditions = {
+        "history_present", "history_withheld", "history_restored"}
+    if (not isinstance(receipt_rows, list) or len(receipt_rows) != 3
+            or any(not isinstance(row, Mapping) for row in receipt_rows)
+            or {row.get("condition_id") for row in receipt_rows}
+                != expected_conditions):
+        raise ValueError("variable_mapping_candidate_receipt_summary_invalid")
+    receipt_root = run_root / "inference-custody" / "receipts"
+    if receipt_root.is_symlink() or not receipt_root.is_dir():
+        raise ValueError("variable_mapping_candidate_receipt_root_invalid")
+    receipt_ids: set[str] = set()
+    for summary in receipt_rows:
+        receipt_id = summary.get("inference_receipt_id")
+        if (not isinstance(receipt_id, str) or not receipt_id
+                or re.fullmatch(r"lmrec-[0-9a-f]{24}", receipt_id) is None
+                or receipt_id in receipt_ids
+                or summary.get("output_text_retained_privately") is not True):
+            raise ValueError("variable_mapping_candidate_receipt_id_invalid")
+        receipt_ids.add(receipt_id)
+        receipt_path = receipt_root / (receipt_id + ".json")
+        if receipt_path.is_symlink() or not receipt_path.is_file():
+            raise ValueError("variable_mapping_candidate_receipt_missing")
+        receipt = _read_json(receipt_path)
+        valid, reasons = validate_receipt(receipt)
+        request = receipt.get("request")
+        if (not valid or receipt_path.stem != receipt.get("receipt_id")
+                or receipt.get("receipt_digest") != summary.get(
+                    "inference_receipt_digest")
+                or receipt.get("output_digest") != summary.get("output_digest")
+                or not isinstance(receipt.get("output_text"), str)
+                or not isinstance(request, Mapping)
+                or request.get("request_digest") != summary.get("request_digest")):
+            raise ValueError("variable_mapping_candidate_receipt_binding_invalid")
 
     cycle_result = _read_json(run_root / "cycle-result.json")
     identity = cycle_result.get("active_model_identity")
@@ -335,6 +371,7 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
         "candidate_match_count": correct,
         "candidate_mismatch_count": available - correct,
         "candidate_availability_over_all_pairs": available / PAIR_COUNT,
+        "candidate_match_fraction_over_all_pairs": correct / PAIR_COUNT,
         "candidate_accuracy_among_available": (
             correct / available if available else None),
         "status_counts": {name: statuses[name] for name in STATUS_NAMES},
