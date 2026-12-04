@@ -9514,8 +9514,10 @@ or "evolve" as historical comparison intent. A prospective question such as
 "How can I change my role?" could therefore retrieve superseded memory and
 rank old self-model claims alongside current ones. Historical retrieval now
 requires direct comparison wording, a historical-time cue, or retrospective
-change grammar; a prospective modal alone does not qualify. The broader cue
-used by the resident fresh-current check is unchanged. Canonical-memory policy
-v25 and question-relevant self-model policy v18 bind this distinction, while
-readers retain compatibility with prior policy IDs. No memory record, prompt,
-or model inference was changed.
+change grammar; a prospective modal alone does not qualify. Prospective
+desire/action wording must directly request a change (for example, "want to
+change"), and retrospective past-tense grammar takes precedence when both
+appear. The broader cue used by the resident fresh-current check is unchanged.
+Canonical-memory policy v26 and question-relevant self-model policy v19 bind
+this distinction, while readers retain compatibility with prior policy IDs.
+No memory record, prompt, or model inference was changed.

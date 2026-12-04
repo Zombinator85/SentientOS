@@ -51,8 +51,11 @@ _RETROSPECTIVE_CHANGE_INTENT = re.compile(
     rf"\b(?:change|changes|evolve|evolution|transition|shift)\b",
     re.IGNORECASE)
 _PROSPECTIVE_CHANGE_INTENT = re.compile(
-    rf"\b(?:will|would|can|could|should|might|may|plan|want|intend|hope|"
-    rf"try|need|going to|about to)\b[\s\S]{{0,40}}\b(?:{_CHANGE_WORDS})\b",
+    rf"\b(?:will|would|can|could|should|might|may)\b"
+    rf"(?:\s+\w+){{0,4}}\s+\b(?:{_CHANGE_WORDS})\b|"
+    rf"\b(?:plan|want|intend|hope|try|need)\s+to\s+"
+    rf"\b(?:{_CHANGE_WORDS})\b|"
+    rf"\b(?:going|about)\s+to\s+\b(?:{_CHANGE_WORDS})\b",
     re.IGNORECASE)
 
 
@@ -75,8 +78,10 @@ def has_historical_comparison_intent(text: str) -> bool:
         return True
     if re.search(rf"\b(?:{_CHANGE_WORDS})\b", text, re.IGNORECASE) is None:
         return False
+    if _RETROSPECTIVE_CHANGE_INTENT.search(text) is not None:
+        return True
     if _PROSPECTIVE_CHANGE_INTENT.search(text) is not None:
         return False
     if has_historical_time_cue(text):
         return True
-    return _RETROSPECTIVE_CHANGE_INTENT.search(text) is not None
+    return False

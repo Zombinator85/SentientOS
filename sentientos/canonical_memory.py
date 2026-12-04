@@ -34,8 +34,14 @@ CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "collective_subject_past_questions_prior_message_recall_verb_forms_"
     "article_optional_message_questions_"
     "irregular_s_anchor_exceptions_"
-    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v25")
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v26")
 LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v25",
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
     "collective_subject_past_questions_prior_message_recall_verb_forms_"
