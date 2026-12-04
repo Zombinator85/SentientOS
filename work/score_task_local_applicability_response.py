@@ -49,18 +49,40 @@ _RECEIPT_METADATA_FIELDS = {
 
 
 @dataclass(frozen=True)
+class VerifiedTaskLocalCondition:
+    """One condition reconstructed from the source-verified public plan."""
+
+    plan_digest: str
+    condition_id: str
+    task_digest: str
+    anchor_evidence_digest: str
+    probe_inputs: tuple[int, ...]
+    query_commitment_digest: str
+    task_descriptor_digest: str
+    task_prompt_component_digest: str
+    _verification_seal: object = field(
+        default=None, repr=False, compare=False)
+
+
+@dataclass(frozen=True)
 class VerifiedTaskLocalHistoryEvidence:
     """History support reconstructed from a verified public preflight plan."""
 
     plan_digest: str
     evidence_digest: str
     examples: tuple[tuple[int, int], ...]
+    conditions: tuple[VerifiedTaskLocalCondition, ...]
     _verification_seal: object = field(
         default=None, repr=False, compare=False)
 
 
 def is_verified_task_local_history_evidence(value: object) -> bool:
     return (isinstance(value, VerifiedTaskLocalHistoryEvidence)
+        and value._verification_seal is _TASK_LOCAL_HISTORY_EVIDENCE_SEAL)
+
+
+def is_verified_task_local_condition(value: object) -> bool:
+    return (isinstance(value, VerifiedTaskLocalCondition)
         and value._verification_seal is _TASK_LOCAL_HISTORY_EVIDENCE_SEAL)
 
 
@@ -95,7 +117,14 @@ def verify_frozen_task_local_history_evidence(*, plan: object,
             evidence_digest):
         raise ValueError("task_local_history_plan_digest_mismatch")
     conditions = plan.get("conditions")
+    condition_ids = ([condition.get("condition_id")
+        for condition in conditions if isinstance(condition, Mapping)]
+        if isinstance(conditions, list) else [])
     if (not isinstance(conditions, list) or not conditions
+            or plan.get("condition_order") != condition_ids
+            or any(not isinstance(condition_id, str)
+                for condition_id in condition_ids)
+            or len(set(condition_ids)) != len(condition_ids)
             or any(not isinstance(condition, Mapping)
                 or condition.get("history_evidence_digest") !=
                     plan["history_evidence_digest"]
@@ -104,10 +133,54 @@ def verify_frozen_task_local_history_evidence(*, plan: object,
                     "history_positive_examples") != rows
                 for condition in conditions)):
         raise ValueError("task_local_history_plan_condition_binding_mismatch")
+    verified_conditions: list[VerifiedTaskLocalCondition] = []
+    for condition in conditions:
+        descriptor = condition["task_descriptor"]
+        probes = _probe_vector(descriptor.get("probe_inputs"))
+        descriptor_body = {key: value for key, value in descriptor.items()
+            if key != "descriptor_digest"}
+        prompt_digest = digest({
+            "task_digest": descriptor.get("task_digest"),
+            "anchor_evidence_digest": descriptor.get(
+                "anchor_evidence_digest"),
+            "question": descriptor.get("question"),
+            "answer_format": descriptor.get("answer_format"),
+        })
+        query_digest = digest({
+            "task_digest": condition.get("task_digest"),
+            "probe_inputs": probes,
+        })
+        if (not isinstance(condition.get("condition_id"), str)
+                or descriptor.get("task_digest") != condition.get("task_digest")
+                or descriptor.get("anchor_evidence_digest") !=
+                    condition.get("anchor_evidence_digest")
+                or not _matches_digest(descriptor.get("descriptor_digest"),
+                    digest(descriptor_body))
+                or not _matches_digest(
+                    descriptor.get("task_prompt_component_digest"),
+                    prompt_digest)
+                or not _matches_digest(condition.get("query_commitment_digest"),
+                    query_digest)):
+            raise ValueError("task_local_history_plan_condition_descriptor_invalid")
+        verified_conditions.append(VerifiedTaskLocalCondition(
+            plan_digest="sha256:" + expected_plan_digest.removeprefix("sha256:"),
+            condition_id=condition["condition_id"],
+            task_digest=condition["task_digest"],
+            anchor_evidence_digest=condition["anchor_evidence_digest"],
+            probe_inputs=tuple(probes),
+            query_commitment_digest="sha256:" +
+                condition["query_commitment_digest"].removeprefix("sha256:"),
+            task_descriptor_digest="sha256:" +
+                descriptor["descriptor_digest"].removeprefix("sha256:"),
+            task_prompt_component_digest="sha256:" +
+                descriptor["task_prompt_component_digest"].removeprefix(
+                    "sha256:"),
+            _verification_seal=_TASK_LOCAL_HISTORY_EVIDENCE_SEAL))
     return VerifiedTaskLocalHistoryEvidence(
         plan_digest="sha256:" + expected_plan_digest.removeprefix("sha256:"),
         evidence_digest="sha256:" + evidence_digest.removeprefix("sha256:"),
         examples=examples,
+        conditions=tuple(verified_conditions),
         _verification_seal=_TASK_LOCAL_HISTORY_EVIDENCE_SEAL)
 
 
@@ -401,12 +474,9 @@ def verify_task_local_candidate_receipt(*, receipt: object,
 def build_task_local_gate_record_from_receipt(*, receipt: object,
         expected_request_digest: str, expected_prompt_digest: str,
         expected_model_identity_digest: str, expected_task_plan_digest: str,
-        expected_purpose: str, condition_id: str,
-        preflight_plan_digest: str, expected_task_digest: str,
-        expected_anchor_evidence_digest: str,
+        expected_purpose: str,
         history_evidence: VerifiedTaskLocalHistoryEvidence,
-        probe_inputs: Sequence[int],
-        expected_probe_inputs_digest: str,
+        condition_evidence: VerifiedTaskLocalCondition,
         task_anchor_evidence: VerifiedTaskAnchorEvidence) -> dict[str, Any]:
     """Bind a response-derived gate record before query outputs are opened.
 
@@ -422,24 +492,28 @@ def build_task_local_gate_record_from_receipt(*, receipt: object,
         expected_task_plan_digest=expected_task_plan_digest,
         expected_purpose=expected_purpose)
     if (not is_verified_task_local_history_evidence(history_evidence)
-            or not _matches_digest(preflight_plan_digest,
+            or not is_verified_task_local_condition(condition_evidence)
+            or condition_evidence not in history_evidence.conditions
+            or not _matches_digest(condition_evidence.plan_digest,
                 history_evidence.plan_digest)
             or not is_verified_task_local_anchor_evidence(task_anchor_evidence)
-            or task_anchor_evidence.task_digest != expected_task_digest
+            or task_anchor_evidence.task_digest !=
+                condition_evidence.task_digest
             or task_anchor_evidence.evidence_digest !=
-                expected_anchor_evidence_digest):
+                condition_evidence.anchor_evidence_digest):
         raise ValueError("task_local_gate_verified_evidence_binding_mismatch")
     preflight_plan_digest = history_evidence.plan_digest
+    condition_id = condition_evidence.condition_id
+    expected_task_digest = condition_evidence.task_digest
+    expected_anchor_evidence_digest = condition_evidence.anchor_evidence_digest
     history_positive_pairs = history_evidence.examples
     history_evidence_digest = history_evidence.evidence_digest
-    probes = _probe_vector(probe_inputs)
+    probes = list(condition_evidence.probe_inputs)
     anchor_inputs = {probe for probe, _answer
         in task_anchor_evidence.examples}
     history_inputs = {pair[0] for pair in history_positive_pairs
         if isinstance(pair, (list, tuple)) and len(pair) == 2}
-    if (not _matches_digest(expected_probe_inputs_digest,
-                digest(probes))
-            or set(probes).intersection(anchor_inputs)
+    if (set(probes).intersection(anchor_inputs)
             or set(probes).intersection(history_inputs)):
         raise ValueError("task_local_gate_probe_binding_mismatch")
     relation = extract_candidate_relation(

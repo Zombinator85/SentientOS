@@ -271,8 +271,10 @@ decision record to the validated receipt digest and verified task-anchor
 object. They accept no query answer key. A new sealed history object is
 derived from the public preflight plan after its digest and source-bound Git
 blobs are verified; the exact history pairs, history digest, condition
-descriptors, and preflight-plan digest must agree. The response gate now
-requires that object instead of trusting a caller-provided
+descriptors, and preflight-plan digest must agree. It carries sealed
+per-condition task, anchor, descriptor, and query bindings, so the response
+gate gets its condition and query probes from the verified plan. The gate now
+requires these objects instead of trusting caller-provided
 `history_evidence_verified` flag. This verifies the frozen synthetic fixture,
 not production history receipts or their retrieval chain. The new path has
 only received static syntax and whitespace checks; it has not consumed an
