@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import subprocess
 import sys
 from typing import Any, cast
 
@@ -372,6 +373,25 @@ def verify_source_task_plan(*, plan_path: Path, roster_path: Path,
 SOURCE_COHORT_PLAN_SCHEMA = "sentientos.variable_mapping_source_cohort_plan:v1"
 SOURCE_COHORT_PLAN_REVISION_SCHEMA = "sentientos.variable_mapping_source_cohort_plan:v2"
 SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA = "sentientos.variable_mapping_source_cohort_plan:v3"
+SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA = "sentientos.variable_mapping_source_cohort_plan:v4"
+
+
+def current_clean_source_revision() -> str:
+    """Return the exact repository revision only for a clean source tree."""
+    try:
+        revision = subprocess.run(["git", "rev-parse", "--verify", "HEAD"],
+            cwd=REPOSITORY_ROOT, capture_output=True, check=True,
+            timeout=10).stdout.decode("ascii", errors="strict").strip()
+        status = subprocess.run(["git", "status", "--porcelain=v1", "-z",
+            "--untracked-files=all"], cwd=REPOSITORY_ROOT,
+            capture_output=True, check=True, timeout=10).stdout
+    except (OSError, UnicodeError, subprocess.CalledProcessError,
+            subprocess.TimeoutExpired) as exc:
+        raise ValueError("variable_mapping_source_revision_unavailable") from exc
+    if (re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", revision,
+            flags=re.ASCII) is None or status):
+        raise ValueError("variable_mapping_source_tree_not_clean")
+    return revision
 
 
 def _require_private_directory(path: Path) -> Path:
@@ -529,6 +549,7 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
     destination = _require_private_directory(output_directory)
     if any(destination.iterdir()):
         raise ValueError("variable_mapping_source_cohort_output_not_empty")
+    source_revision = current_clean_source_revision()
     history_digest = source_history_boundary_digest(source_history_root)
     if (superseded_cohort_plan_path is None) != (failed_cycle_root is None):
         raise ValueError("variable_mapping_source_cohort_revision_binding_incomplete")
@@ -584,12 +605,15 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
         roster_path=roster_path, key_path=key_path)
     model_configuration = first_plan["model_configuration"]
     execution_limits = first_plan["execution_limits"]
+    if current_clean_source_revision() != source_revision:
+        raise ValueError("variable_mapping_source_revision_changed_during_freeze")
     semantic = {
-        "schema_version": SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA,
+        "schema_version": SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
         "roster_seed": roster_seed,
         "roster_digest": roster["roster_digest"],
         "task_commitment_key_file_sha256": key_file_sha256,
         "source_history_boundary_digest": history_digest,
+        "source_repository_revision": source_revision,
         "model_configuration": model_configuration,
         "execution_limits": execution_limits,
         "pair_count": 18,
@@ -721,16 +745,21 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
         if key != "cohort_plan_digest"}
     schema = cohort.get("schema_version")
     if schema == SOURCE_COHORT_PLAN_REVISION_SCHEMA or (
-            schema == SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA
+            schema in {SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA,
+                SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA}
             and "preinference_exclusion_receipt" in cohort):
         expected_fields |= {"supersedes_cohort_plan_digest",
             "preinference_exclusion_receipt"}
     if schema == SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA:
         expected_fields.add("source_history_boundary_digest")
+    if schema == SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA:
+        expected_fields |= {"source_history_boundary_digest",
+            "source_repository_revision"}
     if (set(cohort) != expected_fields
             or schema not in {SOURCE_COHORT_PLAN_SCHEMA,
                 SOURCE_COHORT_PLAN_REVISION_SCHEMA,
-                SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA}
+                SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA,
+                SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA}
             or cohort.get("cohort_plan_digest") != _digest(semantic)
             or cohort.get("inference_performed") is not False
             or cohort.get("authority") is not False
@@ -743,6 +772,16 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
                 cohort["source_history_boundary_digest"],
                 flags=re.ASCII) is None):
         raise ValueError("variable_mapping_source_history_binding_invalid")
+    if schema == SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA and (
+            not isinstance(cohort.get("source_history_boundary_digest"), str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                cohort["source_history_boundary_digest"],
+                flags=re.ASCII) is None
+            or not isinstance(cohort.get("source_repository_revision"), str)
+            or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}",
+                cohort["source_repository_revision"],
+                flags=re.ASCII) is None):
+        raise ValueError("variable_mapping_source_revision_binding_invalid")
     key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
     verify_variable_mapping_application_roster_v2(key,
@@ -752,7 +791,8 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
             or cohort.get("task_commitment_key_file_sha256") != key_file_sha256):
         raise ValueError("variable_mapping_source_cohort_roster_binding_invalid")
     if (schema == SOURCE_COHORT_PLAN_REVISION_SCHEMA
-            or (schema == SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA
+            or (schema in {SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA,
+                SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA}
                 and "preinference_exclusion_receipt" in cohort)):
         _verify_preinference_exclusion(cohort=cohort,
             cohort_plan_path=cohort_plan_path, roster_path=roster_path,

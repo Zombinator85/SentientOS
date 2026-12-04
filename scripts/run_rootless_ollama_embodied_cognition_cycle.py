@@ -1270,8 +1270,9 @@ def _load_variable_mapping_source_task_execution_context(
         raise RootlessExperimentalError(
             "variable_mapping_source_task_environment_incomplete")
     from scripts.prepare_variable_mapping_source_task import (
-        SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA,
+        SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
         active_model_configuration_digest,
+        current_clean_source_revision,
         load_verified_source_cohort_plan,
         load_verified_source_task_plan,
         source_history_boundary_digest,
@@ -1295,9 +1296,17 @@ def _load_variable_mapping_source_task_execution_context(
         raise RootlessExperimentalError(
             "variable_mapping_source_task_plan_replay_failed") from exc
     if cohort_plan.get("schema_version") != (
-            SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA):
+            SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA):
         raise RootlessExperimentalError(
-            "variable_mapping_source_cohort_history_unbound")
+            "variable_mapping_source_cohort_source_unbound")
+    try:
+        source_revision = current_clean_source_revision()
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise RootlessExperimentalError(
+            "variable_mapping_source_revision_unavailable") from exc
+    if source_revision != cohort_plan.get("source_repository_revision"):
+        raise RootlessExperimentalError(
+            "variable_mapping_source_revision_mismatch")
     model_configuration = plan.get("model_configuration")
     execution_limits = plan.get("execution_limits")
     try:

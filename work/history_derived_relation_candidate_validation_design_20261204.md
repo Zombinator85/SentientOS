@@ -79,8 +79,12 @@ closed rather than pooling their score-bound examples.
 
 The current v3 source-cohort artifacts contain 36 frozen source-task plans but
 no completed source receipts, so neither the companion audit nor the
-held-out-pair preflight can run yet. The auditor can be reviewed on CPU now;
-execution of the source tasks remains a separate GPU window.
+held-out-pair preflight can run yet. The v3 cohort records source revision in
+its separate no-inference check but does not bind that revision into the
+cohort plan. The source-task runner now requires a clean, source-bound v4
+cohort, so v3 remains available for historical verification but is no longer
+an executable plan. Re-freeze the source slots under v4 before any source
+inference; execution remains a separate GPU window.
 
 An independent CPU recheck of the private v3 bundle recomputed the cohort
 digest and the all-slots preflight report digest
