@@ -90,6 +90,11 @@ to that cohort digest, verifies all 36 slots, and reports inference and
 authority as false for every slot. This confirms preflight readiness, not
 source-task completion or model effect.
 
+A CPU scan of the private cycle store also recomputed the verified record and
+writeback-receipt boundary and found snapshots matching the cohort's pinned
+history digest. The source-history checkpoint remains locally available; this
+is a custody/readiness check and does not allocate or run any source slot.
+
 ## Frozen scoring procedure
 
 For each task, the CPU scorer independently:
