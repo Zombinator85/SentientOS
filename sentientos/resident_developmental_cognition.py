@@ -13106,6 +13106,12 @@ _PRESENT_TENSE_COMPARISON_QUESTION_MARKER = re.compile(
     r"(?:since|compared\s+(?:to|with)|from\s+(?:before|earlier|prior|"
     r"previously|last\s+(?:time|week|month|year|night|weekend)))\b",
     re.IGNORECASE)
+_PRESENT_PROGRESSIVE_CHANGE_QUESTION_MARKER = re.compile(
+    r"\b(?:what|how|where|which)\s+(?:is|are|['’]s)\s+"
+    r"(?:(?:my|your|our|the|this|that|it|they|we|i)\s+)?"
+    r"(?:[\w'-]+\s+){0,3}"
+    r"(?:changing|evolving|transitioning|shifting)\b",
+    re.IGNORECASE)
 
 
 def _asks_about_present_condition(question: str) -> bool:
@@ -13117,10 +13123,14 @@ def _asks_about_present_condition(question: str) -> bool:
         # present posture merely because it uses a present-tense template.
         present_comparison = (has_comparison_intent(question)
             and _PRESENT_TENSE_COMPARISON_QUESTION_MARKER.search(question)
+                is not None) or (
+            _PRESENT_PROGRESSIVE_CHANGE_QUESTION_MARKER.search(question)
                 is not None)
         return explicit_current or present_comparison
     return (explicit_current or
-        _IMPLICIT_CURRENT_CONDITION_QUESTION_MARKER.search(question) is not None)
+        _IMPLICIT_CURRENT_CONDITION_QUESTION_MARKER.search(question) is not None
+        or _PRESENT_PROGRESSIVE_CHANGE_QUESTION_MARKER.search(question)
+            is not None)
 
 
 def _cited_historical_self_model_note(
