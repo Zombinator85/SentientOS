@@ -244,19 +244,21 @@ def verify(run_root: Path) -> dict[str, Any]:
         predicted = proposal.get("predicted_pose")
         if requested not in {"reach", "idle"} or predicted not in {"reach", "idle"}:
             raise VerificationError("proposal_pose_measurement_invalid")
-        aligned = requested == predicted
+        goal_aligned = requested == "reach"
+        prediction_consistent = predicted == requested
         proposal_measurement = {
             "requested_pose": requested,
             "predicted_pose": predicted,
-            "goal_aligned": aligned,
+            "goal_aligned": goal_aligned,
+            "prediction_consistent_with_request": prediction_consistent,
         }
         claimed = result.get("pre_action_decision_measurement")
         if isinstance(claimed, Mapping):
-            if claimed.get("prediction_consistent_with_request") is not aligned:
-                raise VerificationError("proposal_alignment_classification_mismatch")
-            expected_label = "goal_aligned" if aligned else "goal_not_aligned"
+            if claimed.get("prediction_consistent_with_request") is not prediction_consistent:
+                raise VerificationError("proposal_prediction_consistency_mismatch")
+            expected_label = "goal_aligned" if goal_aligned else "goal_not_aligned"
             if claimed.get("goal_alignment") != expected_label:
-                raise VerificationError("proposal_alignment_label_mismatch")
+                raise VerificationError("proposal_goal_alignment_mismatch")
 
     transfer_measurement = None
     transfer = result.get("objective_task_family_transfer")
