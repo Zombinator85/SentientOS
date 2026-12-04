@@ -9239,9 +9239,11 @@ prompt-budget values, without prompts or model answers. Seed 634 remains
 unretried and unresolved.
 
 A follow-up design draft varies the affine mapping across task pairs while
-keeping the paired prompt contrast fixed. It remains unfrozen and must be
-revised against the completed fresh fixed-mapping result below before use; see
-the [variable-mapping design](variable_mapping_application_experiment_design.md).
+keeping the paired prompt contrast fixed. It remains unfrozen. Subsequent
+source-cohort audits found insufficient score-verified examples to admit the
+held-out application pairs, so the application comparison has not run. See the
+[variable-mapping design](variable_mapping_application_experiment_design.md)
+for the answer-free source-yield summary and current gate status.
 
 ### Fresh correct-subset application cohort (completed 2026-12-03)
 

@@ -2,23 +2,25 @@
 
 **Status:** design draft only. This is not a frozen protocol, execution
 authorization, or evidence of a model effect. A fresh 18-pair fixed-mapping
-cohort has completed; the original 11-pair cohort remains incomplete and
-separate.
+cohort has completed; the original 17-pair fixed-mapping cohort remains
+incomplete and separate. Variable-mapping source calls have since completed,
+but the score-verified support gate did not pass, so no variable-mapping
+application pair was run.
 
 The roster protocol is v2. It excludes the exact identity mapping
 `output = input` and rejects any held-out probe where the expected answer equals
 the probe, which could make the known identity-copy failure look like
 successful rule application. V1 roster reconstruction remains available for
 historical replay, but the variable-mapping source and application path now
-requires v2. The previously prepared unexecuted v1 source cohort must be
-reissued with a new v2 key and roster before any source execution.
+requires v2. The previously prepared unexecuted v1 source cohort was
+superseded by the frozen v2 roster described below.
 
 ## Motivation and question
 
 The fresh 18-pair fixed-mapping cohort scored 26 versus 29 correct answers
 over 216 probes per arm. The instruction produced 44 additional answers,
 including 41 additional errors; fourteen task pairs tied, two favored each
-arm, and no control error became correct. The original 11-pair cohort remains
+arm, and no control error became correct. The original 17-pair cohort remains
 incomplete and is not pooled with this result. Together, these results do not
 show reliable error correction. The generator used one registered mapping
 throughout, so the completed cohort also does not establish behavior across
@@ -400,6 +402,33 @@ instruction can change which probes receive answers. If both arms mostly
 abstain, or if the control rarely answers, report that answerability limit
 directly and treat the comparison as uninformative about rule application;
 retain every valid pair in the summary rather than filtering on its outcomes.
+
+## Source-support admission results (2026-12-04)
+
+Two answer-free audits of the `b6f558aa` roster found zero eligible candidates
+out of 18 pairs. Each audit recorded 10 verified-positive examples in total,
+with every pair below the minimum support needed to fit a candidate relation.
+The overlap audit found identical task digests for all 36 source slots across
+the two plans, despite their different plan digests, and marks
+`independent_new_task_evidence: false`. These are not independent task
+replications and must not be pooled.
+
+A separate source attempt used the distinct `e8b786a9` roster. Its 36 source
+slots yielded 13 verified-positive examples in total: two pair candidates
+matched their private task, 15 had insufficient positive support, and one
+source record was unscorable. No pair candidate mismatched its task, but only
+two of the required 18 candidates were available. The roster-wide admission
+gate therefore stayed closed and no held-out application pairs ran.
+
+The [answer-free source-yield summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/variable_mapping_source_admission_yield_20261204.json)
+binds both candidate-audit pairs and the overlap audit. Its digest is
+`sha256:470d770aeb50c08a204a472d8ddda5621407b3470cda1061274f6b1fe860d29f`.
+This is a source-generation feasibility result, not an application result:
+the variable-mapping instruction has not been compared on held-out probes.
+Do not retry the completed source slots or treat the same-task plans as new
+evidence. Before any application inference, revise and freeze a source plan
+that can meet the all-18-pair support gate, then pass the complete CPU
+roster-wide preflight.
 
 ## Limits and sequencing
 
