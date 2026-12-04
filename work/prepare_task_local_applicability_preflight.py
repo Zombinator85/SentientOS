@@ -6,7 +6,10 @@ outputs are returned separately as scoring material. No model is invoked.
 """
 from __future__ import annotations
 
+import hashlib
 import re
+import subprocess
+from pathlib import Path
 from typing import Any
 
 from work.negative_guidance_intervention import digest
@@ -24,6 +27,10 @@ from work.task_local_relation_applicability_gate import (
 PREFLIGHT_SCHEMA = "sentientos.task_local_applicability_preflight:v1"
 _HEX_SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _SOURCE_REVISION = re.compile(r"[0-9a-f]{40}\Z")
+_BOUND_SOURCE_PATHS = {
+    "gate_source_digest": "work/task_local_relation_applicability_gate.py",
+    "scorer_source_digest": "work/score_task_local_applicability_response.py",
+}
 _HISTORY = ((0, 1), (1, 3), (2, 5))
 _CANDIDATE = (2, 1)
 _CASES = (
@@ -234,3 +241,41 @@ def verify_task_local_applicability_preflight(*, plan: object,
     if plan != expected_plan or scoring_key != expected_key:
         raise ValueError("task_local_preflight_reconstruction_mismatch")
     return expected_plan_digest
+
+
+def verify_task_local_applicability_source_bindings(*, plan: object,
+        repository_root: str | Path) -> str:
+    """Verify plan source digests against blobs at its recorded Git commit.
+
+    This complements bundle reconstruction: a caller-supplied revision and
+    digest are not treated as evidence until the named Git blobs reproduce
+    those digests. The check is read-only and never examines the private key.
+    """
+    if not isinstance(plan, dict):
+        raise ValueError("task_local_preflight_plan_invalid")
+    semantic = {key: value for key, value in plan.items()
+        if key != "preflight_plan_digest"}
+    source_revision = plan.get("source_revision")
+    if (plan.get("schema_version") != PREFLIGHT_SCHEMA
+            or not isinstance(source_revision, str)
+            or _SOURCE_REVISION.fullmatch(source_revision) is None
+            or plan.get("preflight_plan_digest") != digest(semantic)):
+        raise ValueError("task_local_preflight_plan_binding_invalid")
+    root = Path(repository_root).resolve()
+    for digest_field, source_path in _BOUND_SOURCE_PATHS.items():
+        expected = plan.get(digest_field)
+        if not isinstance(expected, str) or _HEX_SHA256.fullmatch(expected) is None:
+            raise ValueError("task_local_preflight_source_binding_invalid")
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(root), "show",
+                    f"{source_revision}:{source_path}"],
+                check=False, capture_output=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError("task_local_preflight_git_source_unavailable") from exc
+        if result.returncode != 0:
+            raise ValueError("task_local_preflight_git_source_unavailable")
+        actual = "sha256:" + hashlib.sha256(result.stdout).hexdigest()
+        if actual != expected:
+            raise ValueError("task_local_preflight_source_digest_mismatch")
+    return source_revision
