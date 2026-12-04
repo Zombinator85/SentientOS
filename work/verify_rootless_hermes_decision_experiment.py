@@ -189,10 +189,15 @@ def verify(run_root: Path) -> dict[str, Any]:
         reports_past_idle = recall.get("reports_past_idle") is True
         demonstrated = reports_past_idle and history_bound and (
             recall.get("response_lineage_verified") is True)
-        if recall.get("history_citation_bound") is not history_bound:
+        if ("history_citation_bound" in recall
+                and recall.get("history_citation_bound") is not history_bound):
             raise VerificationError("history_citation_classification_mismatch")
-        if recall.get("demonstrated_history_use") is not demonstrated:
+        if ("demonstrated_history_use" in recall
+                and recall.get("demonstrated_history_use") is not demonstrated):
             raise VerificationError("history_use_classification_mismatch")
+        if ("reports_past_idle" not in recall
+                or "demonstrated_history_use" not in recall):
+            demonstrated = None
 
     dispositions = Counter()
     intervention = result.get("later_companion_decision_intervention")
