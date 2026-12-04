@@ -313,10 +313,20 @@ That check exposed a timing defect in the history binding: the resident
 context loader compared the checkpoint with `HISTORY_SEED_EVIDENCE` before the
 runner initialized that value. The loader now validates the selected root
 against the cohort, and the run path rechecks the copied history boundary
-immediately after seeding and before inference. The CPU check confirms the
-pre-inference cohort binding; the post-seed runtime comparison has not been
-exercised by model execution. Before opening a GPU window, confirm the running
-Ollama service uses the preserved model store and exact model name.
+immediately after seeding and before inference. A new CPU-only
+`--check-history-seed` mode now exercises that copy-and-reload gate in temporary
+custody. On an ext4 checkout at source revision `04c7cd92f7b0219e53479dc3c335367d7f950d59`
+with the seed-check addition applied, one archived root matching the pinned
+history digest copied and reloaded 64 records and 64 receipts; its runtime
+admission and recovery-state boundaries matched after the copy. The planned
+source run root stayed absent, and the temporary destination was removed.
+The private answer-free report is
+`variable-mapping-source-cohort-20261204-v3/source-history-seed-rehearsal_20261203_v1.json`
+with SHA-256
+`bbba83a28d8eb08537b679a17cb0b2e6ce0c360f75ea6e678fcc6236abdcdccc`.
+No model or device was accessed and no inference was performed. Before opening
+a GPU window, confirm the running Ollama service uses the preserved model
+store and exact model name.
 
 A source review of the prompt path found that the resident request context gets
 the public task descriptor. Source-task descriptors deliberately include two
