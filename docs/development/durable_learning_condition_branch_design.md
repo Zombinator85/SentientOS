@@ -580,7 +580,10 @@ experiment.
    verifier.
    Explicit dependency-attribution rows identify acquisition facts by task
    and prompt/response role, while retained-history dependencies carry their
-   retrieved record digest and remain outside the acquisition-task map.
+   retrieved record digest and remain outside the acquisition-task map. The
+   projection verifier also compares each retained-history digest with the
+   reloaded cognition observation, so a recomputed projection digest cannot
+   substitute a different record under the same record ID.
    Older protocol and projection schemas retain their original shape.
 5. Protocol v9 was an opt-in preregistration schema and retains its original
    digest contract. The public constructor now defaults to v14. V13 carries

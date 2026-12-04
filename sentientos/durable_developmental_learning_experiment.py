@@ -9889,6 +9889,28 @@ def verify_durable_learning_strategy_projection(protocol: Mapping[str, Any], *,
             or not set(dependencies).issubset(observed_evidence_ids)
             or not set(contradictions).issubset(observed_evidence_ids)):
         raise ValueError("durable_learning_strategy_projection_observation_mismatch")
+    if schema_version == "sentientos.durable_learning_strategy_projection:v3":
+        retrieved_ids = observation.get("retrieved_record_ids")
+        retrieved_digests = observation.get("retrieved_record_digests")
+        attributions = projection.get("evidence_dependency_attributions")
+        if (not isinstance(retrieved_ids, (list, tuple))
+                or not isinstance(retrieved_digests, (list, tuple))
+                or len(retrieved_ids) != len(retrieved_digests)
+                or any(not isinstance(record_id, str) or not record_id
+                    for record_id in retrieved_ids)
+                or len(set(retrieved_ids)) != len(retrieved_ids)
+                or any(not isinstance(record_digest, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}", record_digest) is None
+                    for record_digest in retrieved_digests)):
+            raise ValueError(
+                "durable_learning_strategy_projection_history_binding_invalid")
+        retrieved_digest_by_id = dict(zip(retrieved_ids, retrieved_digests))
+        for attribution in attributions:
+            if attribution["source_kind"] == "retained_history_record":
+                if retrieved_digest_by_id.get(attribution["evidence_id"]) != (
+                        attribution["record_digest"]):
+                    raise ValueError(
+                        "durable_learning_strategy_projection_history_digest_mismatch")
     if condition == _CONDITIONS[0]:
         target_refs = _durable_learning_target_experience_refs(
             protocol=protocol, branch=branch)
