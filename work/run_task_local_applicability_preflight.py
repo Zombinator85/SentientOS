@@ -425,8 +425,12 @@ def _verify_gate_artifact(*, artifact: dict[str, Any], plan: dict[str, Any],
         relative_path = gate_path.resolve().relative_to(repository_root.resolve()).as_posix()
     except ValueError as exc:
         raise ValueError("task_local_preflight_gate_artifact_outside_repository") from exc
-    if _git_head(repository_root.resolve()) != gate_revision:
-        raise ValueError("task_local_preflight_gate_revision_not_current_clean_head")
+    current_revision = _git_head(repository_root.resolve())
+    gate_revision_is_ancestor = subprocess.run(["git", "-C",
+        str(repository_root), "merge-base", "--is-ancestor", gate_revision,
+        current_revision], check=False, capture_output=True, timeout=10)
+    if gate_revision_is_ancestor.returncode != 0:
+        raise ValueError("task_local_preflight_gate_revision_not_current_ancestor")
     committed = subprocess.run(["git", "-C", str(repository_root), "show",
         f"{gate_revision}:{relative_path}"], check=False, capture_output=True,
         timeout=10)
@@ -456,8 +460,13 @@ def _verify_gate_artifact(*, artifact: dict[str, Any], plan: dict[str, Any],
                 or not _DIGEST.fullmatch(binding["digest"])
                 or binding["path"] in seen_source_paths
                 or binding["path"] not in expected_source_paths
-                or binding["digest"] != committed_source_digest(
-                    repository_root, source_revision, binding["path"])):
+                or committed_source_digest(repository_root, source_revision,
+                    binding["path"]) != committed_source_digest(
+                        repository_root, gate_revision, binding["path"])
+                or binding["digest"] not in {
+                    committed_source_digest(repository_root, source_revision,
+                        binding["path"]),
+                    _sha256_file(repository_root / Path(binding["path"]))}):
             raise ValueError("task_local_preflight_gate_runner_binding_invalid")
         seen_source_paths.add(binding["path"])
     if seen_source_paths != expected_source_paths:
@@ -552,6 +561,10 @@ def score_committed_preflight(*, plan: object, gate_material: object,
     query_key = _verify_query_key(_read_json(query_key_path),
         expected_plan_digest=expected_plan_digest,
         condition_ids=set(plan["condition_order"]))
+    score_source_revision = _git_head(repository_root.resolve())
+    score_source_path = Path(__file__).resolve().relative_to(
+        repository_root.resolve()).as_posix()
+    score_source_digest = _sha256_file(repository_root / score_source_path)
     conditions = {row["condition_id"]: row for row in plan["conditions"]}
     key_conditions = query_key["conditions"]
     results = []
@@ -614,6 +627,9 @@ def score_committed_preflight(*, plan: object, gate_material: object,
         "preflight_plan_digest": expected_plan_digest,
         "gate_artifact_digest": expected_gate_artifact_digest,
         "gate_revision": gate_revision,
+        "score_source_revision": score_source_revision,
+        "score_source_path": score_source_path,
+        "score_source_digest": score_source_digest,
         "query_key_digest": query_key["query_key_digest"],
         "condition_results": results,
         "model_inference": False,
