@@ -20,6 +20,10 @@ The first implementation is [`score_history_derived_relation_candidate.py`](scor
 
 One completed fixed-mapping pair has now been replay-scored descriptively. Three verified positive examples with three distinct inputs yielded a history candidate that matched all 12 private task answers. Both original model arms scored 0/12, so the candidate would change all 12 wrong outputs to correct in each arm. This is one post-hoc task, not a model-behavior effect or transfer estimate. The answer-free report is `vector_check_response_v2_relation_reporting_history_candidate_shadow_score_20261204.json`, digest `sha256:cbb41d7448d0cfa6fe271843199b8d2dba0dd3bd03c8acec94ad7d1b275c1a16`.
 
+The matched direct rejected-rule check also has a completed score. Control and treatment each repeated the rejected rule on all 12 answerable probes; the treatment changed zero outcomes. Both interpretability gates were met, so this is an interpretable no-effect result for that prompt instruction, not evidence that history-derived feedback in general cannot help. The answer-free pair score is `vector_check_response_v2_relation_reporting_score_seed_768250528_20261202.json`, digest `sha256:d3d936b03e4425172bcdd700ce3de0ca7ffebc0799fd4625714e3e0fd889530d`.
+
+A stronger positive-evidence rederivation prompt has passed CPU-only exact-pair preflight on six fresh task instances (72 unique probes). One overlapping task was excluded before inference; the cohort report records no model invocation. This is the next candidate to evaluate when a GPU window is available, with the frozen direct-check result retained as a separate comparison. The CPU preflight is `vector_check_positive_evidence_preflight_cohort_20261202_v2.json` (`positive_evidence_rederive_v1_6_pair_cpu_preflight_20261202`).
+
 The scorer must keep source rows, answer keys, candidate relation values, candidate answer values, and raw model outputs in their existing private stores. Public/shareable reports contain only aggregate counts, denominators, digests, and explicit missingness. Preserve the original run receipts and tick records unchanged.
 
 ## Cohort structure
