@@ -555,6 +555,18 @@ show that the 42-opportunity design cannot be justified from the pooled mean
 alone. The feasibility pilot must measure between-mapping variation and the
 14-probe task yield before another full source cohort is authorized.
 
+`work/variable_mapping_source_pilot.py` now freezes a staged first batch from
+a verified v3 cohort: source run 1 for each of the 18 mappings, or 54 model
+invocations across the three history conditions. Its answer-free scorer
+reports 14-probe validity, correct distinct-support counts by mapping, and
+their distribution among scoreable mappings; incomplete or unusable mappings
+are counted separately and shown as unscorable. The schedule stops after that
+batch; it does not allocate the remaining 36 source tasks or authorize
+continuation. This is a feasibility read, not a matched causal comparison with
+the historical two-probe tasks. Its planned-opportunity yield treats an
+unscorable probe as yielding no verified correct answer; the separate
+scoreable-opportunity yield reports correctness only where scoring completed.
+
 The CPU-only `work/audit_variable_mapping_source_cohort_overlap.py` utility
 reconstructs two cohort manifests, verifies their paired candidate audits,
 and emits the overlap digest used by the admission-yield summary. It retains
