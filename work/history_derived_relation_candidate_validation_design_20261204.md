@@ -156,6 +156,25 @@ writeback-receipt boundary and found snapshots matching the cohort's pinned
 history digest. The source-history checkpoint remains locally available; this
 is a custody/readiness check and does not allocate or run any source slot.
 
+## Related source-capture execution update — 2026-12-04
+
+A separate private source-capture cohort was started after its model manifest
+was matched to the installed runtime. Its first slot completed three model
+invocations, but the owner rejected the resulting observations with
+`observation_identity_mismatch` before producing a score or history writeback.
+The batch stopped immediately; that slot will not be retried, and the remaining
+slots were not run. The slot is unscored, so this event says nothing about
+candidate accuracy or whether history changes model answers.
+
+CPU diagnosis found a v16 canonicalization compatibility defect: current v16
+observations include a defaulted v17 identity field in their canonical digest,
+while the comparison validator removed it unconditionally. The validator now
+accepts either supported v16 payload form while requiring the stored digest
+and derived observation ID to match the same payload. The fix is on the
+construction branch at `e192fdb74c2`. It does not repair or authorize retry of
+the failed slot. Any new source-capture attempt requires a newly frozen cohort
+bound to the corrected source revision and fresh task plans.
+
 Reprojecting the pinned checkpoint through the variable-mapping task-family
 reader found no examples under that family across its 64 verified history
 records. Consequently, none of the 36 frozen source-task probe sets overlaps
