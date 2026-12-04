@@ -63,6 +63,39 @@ MAX_ATTENTION_CONTAINER_ITEMS = 128
 MAX_ATTENTION_TEXT_CHARS = 2048
 
 
+def _attention_order_key(event: "PulseEvent", *,
+        last_focus: "PulseEvent | None" = None
+        ) -> tuple[int, float, int, int, int, float]:
+    """Return the shared ascending sort key for a bounded attention event."""
+    priority_score = PRIORITY_ORDER.get(event.priority, PRIORITY_ORDER["normal"])
+    internal = event.internal_priority
+    if isinstance(internal, str):
+        internal_score = INTERNAL_PRIORITY_ORDER.get(internal, 0.0)
+    elif type(internal) in (int, float):
+        try:
+            numeric_priority = float(internal)
+        except OverflowError:
+            numeric_priority = float("nan")
+        internal_score = (numeric_priority if math.isfinite(numeric_priority)
+            else 0.0)
+    else:
+        internal_score = 0.0
+    origin_score = ORIGIN_ORDER.get(event.event_origin, len(ORIGIN_ORDER))
+    focus_bias = (0 if last_focus is not None
+        and event.focus == last_focus.focus else 1)
+    context_depth = -len(event.context) if isinstance(event.context, dict) else 0
+    timestamp_bias = 0.0
+    if type(event.timestamp) in (int, float):
+        try:
+            timestamp_seconds = float(event.timestamp)
+        except OverflowError:
+            timestamp_seconds = float("nan")
+        if math.isfinite(timestamp_seconds):
+            timestamp_bias = -timestamp_seconds
+    return (priority_score, internal_score, origin_score, focus_bias,
+        context_depth, timestamp_bias)
+
+
 @dataclass
 class PulseEvent:
     """Minimal pulse representation for arbitration."""
@@ -78,13 +111,8 @@ class PulseEvent:
     event_origin: str = "local"
 
     def score(self) -> tuple:
-        """Return ordering metrics; higher priority first."""
-
-        return (
-            PRIORITY_ORDER.get(self.priority, PRIORITY_ORDER["normal"]),
-            -len(self.context),
-            self.timestamp or 0.0,
-        )
+        """Return the same ascending ordering key used by focus selection."""
+        return _attention_order_key(self)
 
     def to_pulse(self) -> Dict[str, Any]:
         """Return a pulse bus compatible payload with safe defaults."""
@@ -292,22 +320,10 @@ class AttentionArbitrator:
         }
 
     def _score(self, event: PulseEvent) -> Tuple[int, float, int, int, int, float]:
-        priority_score = PRIORITY_ORDER.get(event.priority, PRIORITY_ORDER["normal"])
-        internal = event.internal_priority
-        if isinstance(internal, str):
-            internal_score = INTERNAL_PRIORITY_ORDER.get(internal, 0.0)
-        elif isinstance(internal, (int, float)):
-            internal_score = float(internal)
-        else:
-            internal_score = 0.0
-
-        origin_score = ORIGIN_ORDER.get(event.event_origin, len(ORIGIN_ORDER))
-        focus_bias = 0 if self._last_focus and event.focus == self._last_focus.focus else 1
-        context_depth = -len(event.context)
         # An absent timestamp is unknown recency, not an observation from the
-        # wall clock. Giving it a stable score keeps identical batches deterministic.
-        timestamp_bias = -float(event.timestamp) if event.timestamp is not None else 0.0
-        return (priority_score, internal_score, origin_score, focus_bias, context_depth, timestamp_bias)
+        # wall clock. The shared key keeps it neutral in both public scoring and
+        # arbitration rather than replacing it with the current time.
+        return _attention_order_key(event, last_focus=self._last_focus)
 
     def _validate_event(self, event: PulseEvent) -> bool:
         if not _attention_event_within_bounds(event):
