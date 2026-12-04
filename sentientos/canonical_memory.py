@@ -8,7 +8,7 @@ from threading import RLock
 from typing import Any, Callable, Mapping, Sequence
 from .cognition_retrieval import COGNITION_SHORT_ANCHORS, cognition_tokens
 from .temporal_query_cues import (HISTORICAL_TIME_CUE_SOURCE,
-    has_historical_question_intent, has_temporal_comparison_intent)
+    temporal_query_scope)
 from .windows_handle_custody import (
     WindowsHandleCustodyError, read_explicit_file, read_regular_files,
 )
@@ -634,8 +634,8 @@ def _is_historical_memory_recall_query(text: str) -> bool:
     """Keep explicitly corrected statements available for questions about the past."""
     normalized = " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
     past_context = HISTORICAL_TIME_CUE_SOURCE
-    return (has_temporal_comparison_intent(normalized)
-        or has_historical_question_intent(normalized) or any(
+    return (temporal_query_scope(normalized) in {"historical", "comparison"}
+        or any(
         re.search(pattern, normalized) is not None for pattern in (
         r"\bwhat (?:did|do) (?:i|we) (?:previously|used to|earlier|before)\b",
         r"\bwhat did (?:i|we) use to\b",

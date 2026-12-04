@@ -138,3 +138,15 @@ def has_temporal_comparison_intent(text: str) -> bool:
     return (has_historical_comparison_intent(text)
         or has_present_progressive_change_query(text)
         or mixed_temporal_query)
+
+
+def temporal_query_scope(text: str) -> str | None:
+    """Return the shared retrieval scope for current, past, and mixed queries."""
+    if has_temporal_comparison_intent(text):
+        return "comparison"
+    if (has_historical_time_cue(text)
+            or has_historical_question_intent(text)):
+        return "historical"
+    if has_current_time_cue(text):
+        return "current"
+    return None

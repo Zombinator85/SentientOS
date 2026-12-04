@@ -15,9 +15,7 @@ from typing import Any, Iterator, Mapping, Sequence
 from .local_model_authority import digest_payload
 from .canonical_memory import sentientos_memory_dir
 from .cognition_retrieval import cognition_query_terms
-from .temporal_query_cues import (has_current_time_cue,
-    has_historical_question_intent, has_temporal_comparison_intent,
-    has_historical_time_cue)
+from .temporal_query_cues import temporal_query_scope
 from .private_file_custody import (
     PrivateFileCustodyError, open_private_directory, read_private_file_at, publish_immutable_bytes,
 )
@@ -432,13 +430,7 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
     if not query_terms:
         return baseline, None
     query_text = relevance_query.casefold() if isinstance(relevance_query, str) else ""
-    current_intent = has_current_time_cue(query_text)
-    historical_intent = (has_historical_time_cue(query_text)
-        or has_historical_question_intent(query_text))
-    comparison_intent = has_temporal_comparison_intent(query_text)
-    temporal_intent = ("comparison" if comparison_intent else
-        "current" if current_intent and not historical_intent else
-        "historical" if historical_intent else None)
+    temporal_intent = temporal_query_scope(query_text)
     field_weights = (("predicate", 3), ("value", 2), ("temporal_scope", 2),
         ("subject_id", 2), ("subject_kind", 1), ("claim_category", 1),
         ("lifecycle_stage", 1), ("interpretation", 1))
