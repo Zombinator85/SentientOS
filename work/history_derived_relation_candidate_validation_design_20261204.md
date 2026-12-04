@@ -82,10 +82,13 @@ execution of the source tasks remains a separate GPU window.
 An independent CPU recheck of the private v3 bundle recomputed the cohort
 digest and the all-slots preflight report digest
 `sha256:7dcca006f1c2938fba90e4647c15d097ee2fa33d34d66fa956c08d614121eb1c`.
-All 36 plans still verify as `private_source_task_plan_verified`; none of the
-36 run slots is allocated, and every slot reports inference and authority as
-false. This confirms preflight readiness, not source-task completion or model
-effect.
+The verified cohort digest is
+`sha256:36b91a9477c1eea9919af9b17eab736fd6158af52cae8f0b0a931719ffb232e2`.
+Replaying the construction-branch cohort verifier reconstructed all 36 plans
+as `private_source_task_plan_verified`; the saved all-slots report also binds
+to that cohort digest, verifies all 36 slots, and reports inference and
+authority as false for every slot. This confirms preflight readiness, not
+source-task completion or model effect.
 
 ## Frozen scoring procedure
 
