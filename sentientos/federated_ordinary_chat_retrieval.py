@@ -118,7 +118,7 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
             row_weights, text, targets = _ordinary_chat_history_search_document(
                 candidate=candidate, target_model_identity=target_model_identity)
             weights[key] = row_weights
-            text_by_key[key] = text
+            text_by_key[key] = text[:4000]
             if targets:
                 # Include source identity because local conversation IDs may
                 # repeat across independently admitted owners.
@@ -355,9 +355,10 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
             candidate = row_by_key[key]["record_projection"].get("candidate")
             if not isinstance(candidate, Mapping):
                 raise ValueError("federated_ordinary_chat_candidate_projection_invalid")
-            _, text, _ = _ordinary_chat_history_search_document(
+            _, full_text, _ = _ordinary_chat_history_search_document(
                 candidate=candidate, target_model_identity=target_model_identity)
-            texts.append(text)
+            texts.append(query_anchor_text_view(full_text, ranking_terms,
+                term_extractor=cognition_query_terms))
         included = [(key, text) for key, text in zip(semantic_candidates, texts)
             if text.strip()]
         if not included:

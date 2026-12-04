@@ -9712,8 +9712,10 @@ derive anchor coverage from their full normalized query terms and use the
 same 800-character limit, 200-character overlap, and earliest-window tie
 break. Epistemic selection provenance v3 records the excerpt digest and policy;
 v1/v2 records remain readable, and semantic context policy v10 retains v9.
-Federated retrieval policy v5 binds the new selector through its implementation
-digest and query-set identity. Candidate-sampling bounds and corpus contents
-are unchanged; the deterministic older-sample phase now hashes the full
-question. Embedding input counts are unchanged. Retrieval-quality impact
-remains unmeasured; no inference or GPU work was performed.
+Federated retrieval applies that same query-anchored window to long candidate
+documents and keeps its earlier 4,000-character correction-polarity view.
+Policy v5 binds the selector through its implementation digest and query-set
+identity. Candidate-sampling bounds and corpus contents are unchanged; the
+deterministic older-sample phase now hashes the full question. Embedding input
+counts are unchanged. Retrieval-quality impact remains unmeasured; no inference
+or GPU work was performed.
