@@ -13112,6 +13112,13 @@ _PRESENT_PROGRESSIVE_CHANGE_QUESTION_MARKER = re.compile(
     r"(?:[\w'-]+\s+){0,3}"
     r"(?:changing|evolving|transitioning|shifting)\b",
     re.IGNORECASE)
+_PRESENT_PERFECT_CHANGE_QUESTION_MARKER = re.compile(
+    r"\b(?:what|how|where|which)\s+(?:has|have|['’]s)\s+"
+    r"(?:(?:my|your|our|the|this|that|it|they|we|i)\s+)?"
+    r"(?:[\w'-]+\s+){0,3}"
+    r"(?:changed|evolved|transitioned|shifted|"
+    r"been\s+(?:changing|evolving|transitioning|shifting))\b",
+    re.IGNORECASE)
 
 
 def _asks_about_present_condition(question: str) -> bool:
@@ -13125,11 +13132,15 @@ def _asks_about_present_condition(question: str) -> bool:
             and _PRESENT_TENSE_COMPARISON_QUESTION_MARKER.search(question)
                 is not None) or (
             _PRESENT_PROGRESSIVE_CHANGE_QUESTION_MARKER.search(question)
+                is not None) or (
+            _PRESENT_PERFECT_CHANGE_QUESTION_MARKER.search(question)
                 is not None)
         return explicit_current or present_comparison
     return (explicit_current or
         _IMPLICIT_CURRENT_CONDITION_QUESTION_MARKER.search(question) is not None
         or _PRESENT_PROGRESSIVE_CHANGE_QUESTION_MARKER.search(question)
+            is not None
+        or _PRESENT_PERFECT_CHANGE_QUESTION_MARKER.search(question)
             is not None)
 
 

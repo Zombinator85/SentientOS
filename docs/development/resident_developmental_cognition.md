@@ -9524,12 +9524,13 @@ v20 bind this distinction, while readers retain compatibility with prior
 policy IDs.
 No memory record, prompt, or model inference was changed.
 
-### Apply present-evidence checks to progressive change questions (2026-12-03)
+### Apply present-evidence checks to progressive and perfect change questions (2026-12-03)
 
 Present-tense questions such as "What is changing?" and "How is my role
-shifting?" now enter the same fresh-evidence check as other present-condition
-questions. The progressive forms also preserve the current side of mixed
-questions such as "How is it changing since last year?" The historical side
-remains available for comparison, while an unqualified current claim still
-requires fresh cited evidence. This changes question-shape detection only; no
-memory, prompt, or model inference was changed.
+shifting?" and present-perfect questions such as "How has my thinking
+evolved?" now enter the same fresh-evidence check as other present-condition
+questions. Progressive and present-perfect forms also preserve the current
+side of mixed questions such as "How is it changing since last year?" The
+historical side remains available for comparison, while an unqualified current
+claim still requires fresh cited evidence. This changes question-shape
+detection only; no memory, prompt, or model inference was changed.
