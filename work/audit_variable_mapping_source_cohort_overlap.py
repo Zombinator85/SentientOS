@@ -18,6 +18,9 @@ from work.rootless_history_boundary_campaign import (
     _persist_or_verify,
     _require_output_outside,
 )
+from work.summarize_variable_mapping_source_admission_yield import (
+    _candidate_summary,
+)
 
 
 OVERLAP_SCHEMA = "private_variable_mapping_source_cohort_overlap_audit:v1"
@@ -29,29 +32,18 @@ AUDIT_SCHEMAS = {
 
 def _verified_candidate_audit(path: Path, *, cohort: dict[str, Any]) -> dict[str, Any]:
     value = _read_private_plan(path)
-    body = {key: item for key, item in value.items() if key != "audit_digest"}
     source_slot_count = cohort["source_slot_count"]
+    summary = _candidate_summary(value)
     expected_schema = ("sentientos.variable_mapping_history_candidate_audit:v4"
         if source_slot_count == 54 else
         "sentientos.variable_mapping_history_candidate_audit:v3")
     if (value.get("schema_version") not in AUDIT_SCHEMAS
             or value.get("schema_version") != expected_schema
-            or value.get("audit_digest") != digest(body)
-            or value.get("cohort_plan_digest") != cohort["cohort_plan_digest"]
-            or value.get("roster_digest") != cohort["roster_digest"]
-            or value.get("pair_count") != 18
-            or value.get("source_task_count") != source_slot_count
-            or value.get("authority") is not False
-            or value.get("learning_established") is not False
-            or value.get("inference_performed") is not False
-            or value.get("relation_values_probe_values_and_answers_retained")
-                is not False):
+            or summary.get("cohort_plan_digest") != cohort["cohort_plan_digest"]
+            or summary.get("roster_digest") != cohort["roster_digest"]
+            or summary.get("source_task_count") != source_slot_count):
         raise ValueError("variable_mapping_overlap_candidate_audit_invalid")
-    if (type(value.get("candidate_available_count")) is not int
-            or not 0 <= value["candidate_available_count"] <= 18
-            or not isinstance(value.get("status_counts"), dict)):
-        raise ValueError("variable_mapping_overlap_candidate_summary_invalid")
-    return value
+    return summary
 
 
 def build(*, cohort_plan_paths: tuple[Path, Path],
@@ -94,7 +86,8 @@ def build(*, cohort_plan_paths: tuple[Path, Path],
         } for cohort, audit in zip(cohorts, audits, strict=True)],
         "candidate_availability_counts": [
             audit["candidate_available_count"] for audit in audits],
-        "candidate_status_counts": [audit["status_counts"] for audit in audits],
+        "candidate_status_counts": [audit["candidate_status_counts"]
+            for audit in audits],
         "independent_new_task_evidence": False,
         "source_answer_or_relation_values_retained": False,
         "learning_established": False,
