@@ -96,6 +96,25 @@ CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
 })
 SEMANTIC_MEMORY_MIN_COSINE_SIMILARITY = 0.25
 SEMANTIC_MEMORY_MIN_LEXICAL_COVERAGE = 0.5
+_SEMANTIC_MEMORY_POSTURE_DISABLED = "disabled"
+_SEMANTIC_MEMORY_POSTURE_LEXICAL_MATCH_PREFERRED = "lexical_match_preferred"
+_SEMANTIC_MEMORY_POSTURE_MATCHED = "matched"
+_SEMANTIC_MEMORY_POSTURE_NO_CANDIDATES = "no_candidates"
+_SEMANTIC_MEMORY_POSTURE_NO_MATCH = "no_match"
+_SEMANTIC_MEMORY_POSTURE_NO_MATCH_LEXICAL_FALLBACK = "no_match_lexical_fallback"
+_SEMANTIC_MEMORY_POSTURE_UNAVAILABLE = "unavailable"
+_SEMANTIC_MEMORY_POSTURE_UNAVAILABLE_LEXICAL_FALLBACK = (
+    "unavailable_lexical_fallback")
+SEMANTIC_MEMORY_RETRIEVAL_POSTURES = frozenset({
+    _SEMANTIC_MEMORY_POSTURE_DISABLED,
+    _SEMANTIC_MEMORY_POSTURE_LEXICAL_MATCH_PREFERRED,
+    _SEMANTIC_MEMORY_POSTURE_MATCHED,
+    _SEMANTIC_MEMORY_POSTURE_NO_CANDIDATES,
+    _SEMANTIC_MEMORY_POSTURE_NO_MATCH,
+    _SEMANTIC_MEMORY_POSTURE_NO_MATCH_LEXICAL_FALLBACK,
+    _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE,
+    _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE_LEXICAL_FALLBACK,
+})
 _MEMORY_ID_PATTERN = re.compile(r"^memory-[0-9a-f]{24}$")
 _MEMORY_RETRIEVAL_STOP_WORDS = frozenset((
     "a", "about", "after", "again", "all", "am", "an", "and", "any", "are",
@@ -316,7 +335,7 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
     if (not isinstance(model_id, str) or not model_id or len(model_id) > 256
             or not isinstance(revision, str)
             or re.fullmatch(r"[0-9a-f]{40}", revision) is None):
-        return {}, None, None, "unavailable"
+        return {}, None, None, _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
     candidates: list[tuple[Mapping[str, Any], str]] = []
     for record in records:
         memory_id, text = record.get("id"), record.get("text")
@@ -354,7 +373,7 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
     candidates = [(record_by_id[memory_id], text)
         for memory_id, text in candidate_id_text_pairs]
     if not candidates:
-        return {}, None, None, "no_candidates"
+        return {}, None, None, _SEMANTIC_MEMORY_POSTURE_NO_CANDIDATES
     try:
         from semantic_embeddings import encode_semantic
         encoded = encode_semantic([query[:4000], *(text for _, text in candidates)],
@@ -365,16 +384,16 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
                 or re.fullmatch(r"[0-9a-f]{64}", identity_digest) is None
                 or not isinstance(vectors_value, (list, tuple))
                 or len(vectors_value) != len(candidates) + 1):
-            return {}, None, None, "unavailable"
+            return {}, None, None, _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
         vectors = [_normalized_semantic_vector(vector) for vector in vectors_value]
         if any(vector is None for vector in vectors):
-            return {}, None, None, "unavailable"
+            return {}, None, None, _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
         query_vector = vectors[0]
         assert query_vector is not None
         candidate_vectors = [vector for vector in vectors[1:] if vector is not None]
         dimensions = len(query_vector)
         if any(len(vector) != dimensions for vector in candidate_vectors):
-            return {}, None, None, "unavailable"
+            return {}, None, None, _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
         candidate_bindings = [{
             "memory_id": str(record["id"]),
             "record_digest": digest(dict(record)),
@@ -389,14 +408,15 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
             "candidates": candidate_bindings,
         })
     except Exception:
-        return {}, None, None, "unavailable"
+        return {}, None, None, _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
     scores = {str(record["id"]): sum(left * right for left, right in
         zip(query_vector, vector)) for (record, _), vector in
         zip(candidates, candidate_vectors)}
     selected = {memory_id: score for memory_id, score in scores.items()
         if math.isfinite(score) and score >= SEMANTIC_MEMORY_MIN_COSINE_SIMILARITY}
     return selected, identity_digest, selection_digest, (
-        "matched" if selected else "no_match")
+        (_SEMANTIC_MEMORY_POSTURE_MATCHED if selected else
+            _SEMANTIC_MEMORY_POSTURE_NO_MATCH))
 
 
 def _memory_record_timestamp(record: Mapping[str, Any]) -> float:
@@ -1015,16 +1035,17 @@ class CanonicalMemoryStore:
                 ranked.append((score, recency, str(record.get("id", "")), record))
         semantic_identity_digest = None
         semantic_selection_digest = None
-        semantic_retrieval_posture = "disabled"
+        semantic_retrieval_posture = _SEMANTIC_MEMORY_POSTURE_DISABLED
         semantic_requested = (semantic_model_id is not None
             or semantic_model_revision is not None)
         semantic_refinement_needed = (not ranked or best_lexical_coverage
             < SEMANTIC_MEMORY_MIN_LEXICAL_COVERAGE)
         if ranked and (not semantic_requested or not semantic_refinement_needed):
-            semantic_retrieval_posture = "lexical_match_preferred"
+            semantic_retrieval_posture = (
+                _SEMANTIC_MEMORY_POSTURE_LEXICAL_MATCH_PREFERRED)
         elif semantic_requested:
             if semantic_model_id is None or semantic_model_revision is None:
-                semantic_retrieval_posture = "unavailable"
+                semantic_retrieval_posture = _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
                 semantic_scores: dict[str, float] = {}
             else:
                 semantic_text_by_id: dict[str, str] = {}
@@ -1073,9 +1094,10 @@ class CanonicalMemoryStore:
                 ranked = semantic_ranked
             elif ranked:
                 semantic_retrieval_posture = (
-                    "unavailable_lexical_fallback"
-                    if semantic_retrieval_posture == "unavailable"
-                    else "no_match_lexical_fallback")
+                    _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE_LEXICAL_FALLBACK
+                    if semantic_retrieval_posture ==
+                        _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
+                    else _SEMANTIC_MEMORY_POSTURE_NO_MATCH_LEXICAL_FALLBACK)
         selected: list[dict[str, Any]]=[]; used=0
         omitted: list[tuple[tuple[Any, str], str]] = list(source_omitted)
         # Relevance remains primary. Recency only orders equally relevant

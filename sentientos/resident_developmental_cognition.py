@@ -39,6 +39,7 @@ from .governed_local_model_invocation import (
 )
 from .canonical_memory import (
     CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS,
+    SEMANTIC_MEMORY_RETRIEVAL_POSTURES,
     MAX_CHAT_CANONICAL_MEMORIES, MAX_MEMORY_CORRECTION_TARGETS,
     sentientos_memory_dir, valid_competing_correction_groups)
 from .temporal_query_cues import (
@@ -21609,10 +21610,7 @@ class ResidentDevelopmentalCognitionOwner:
                     and retrieval_policy in CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS)
             valid_semantic_posture = ("semantic_retrieval_posture"
                 not in canonical_memory_context or isinstance(semantic_posture, str)
-                and semantic_posture in {
-                    "disabled", "lexical_match_preferred", "matched",
-                    "no_candidates", "no_match_lexical_fallback", "unavailable",
-                    "unavailable_lexical_fallback"})
+                and semantic_posture in SEMANTIC_MEMORY_RETRIEVAL_POSTURES)
             semantic_selection_digest = canonical_memory_context.get(
                 "semantic_selection_digest")
             valid_semantic_selection_digest = (
