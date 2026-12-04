@@ -488,11 +488,25 @@ would mean 21 source tasks per mapping and 1,134 calls, compared with 108 calls
 in the completed four-opportunity design. These are call-count conversions of
 the same optimistic model, excluding retries, setup, and writeback overhead.
 
+This is the cost of repeating the unchanged two-probe task shape, not a lower
+bound. The generic objective task accepts up to 16 probes, but the frozen
+variable-mapping roster and source-task builder fix two source tasks with two
+inputs each; the resident task-family evidence reader also limits support
+inputs to 1–20. A more call-efficient design would need a separately versioned
+roster and source protocol, a wider source-input domain, more task-local source
+slots, and corresponding retrieval, score, and verifier updates. Larger answer
+vectors may also change model accuracy, so CPU prompt-size checks cannot
+establish that such a design preserves the observed answer yield. Do not treat
+the hypothetical lower call count as achieved until those compatibility
+surfaces are implemented and a small model pilot measures the batched task
+form.
+
 The scale check argues for a small, separately frozen task-form feasibility
-pilot with an explicit stop rule before considering another full cohort. It
-does not justify spending hundreds of inference calls or weakening the
-three-distinct-input criterion. A pilot should report per-mapping answerability
-and distinct-positive yield, then recompute the cost and roster coverage from
+pilot with an explicit stop rule before considering another full cohort. CPU
+preflight should first establish the versioned task, history, and scoring
+bindings; a small model pilot would then measure answerability and
+distinct-positive yield by batch size. Neither step justifies weakening the
+three-distinct-input criterion. Recompute the cost and roster coverage from
 those observed strata before any application plan is frozen.
 
 ## Limits and sequencing
