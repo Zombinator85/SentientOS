@@ -85,6 +85,43 @@ Objects].
 6. Keep Linux/POSIX succession semantics and existing historical evidence
    unchanged unless a separately reviewed migration is justified.
 
+## Proposed state machine and crash recovery
+
+The durable journal is append-only. Every transition names the transaction,
+predecessor and successor generation, exact executable/configuration digests,
+and any process-instance identity already established. A transition is accepted
+only as the next legal prefix for that transaction. Repeated or conflicting
+events do not advance state. The process handle, rather than a PID lookup, is
+retained while a live process instance is being checked.
+
+| State | Required evidence | Effect permission | Recovery after a crash |
+| --- | --- | --- | --- |
+| `ACTIVE` | Current generation owns the existing runtime custody | Current generation only | Continue under existing policy. |
+| `INTENT_RECORDED` | Validated successor generation, executable, arguments, working directory, sealed configuration, and lineage receipt | Predecessor only until it begins quiescence; successor none | If no child instance was recorded, an operator may explicitly cancel the intent after checking the predecessor identity. Otherwise keep effects disabled pending reconciliation. |
+| `PREDECESSOR_QUIESCED` | Durable quiescence receipt; no queued owner-only work; predecessor marked unable to accept new work | Neither generation | Do not infer that the predecessor can resume. Reconcile the exact recorded predecessor and child instances; require explicit operator recovery if the prefix is ambiguous. |
+| `CHILD_CREATED` | Exact child process handle and creation-time identity; child remains behind its startup effect gate | Neither generation | Validate the recorded child instance. A PID match alone is insufficient. If identity or liveness cannot be established, keep the transaction incomplete and require operator recovery. |
+| `CHILD_VALIDATED` | Child verified executable/configuration/lineage and reported the expected transaction and generation | Neither generation | Revalidate the same process instance and evidence. A replacement child is a new transaction, not an automatic retry. |
+| `SUCCESSOR_READY` | Readiness receipt bound to both process instances, the transaction, reconstructed state, and required custody digests | Neither generation until custody transfer is committed | Reconcile the exact receipt and process handles. Missing or late readiness leaves effects disabled. |
+| `CUSTODY_TRANSFERRED` | Durable transfer event plus a validated single-owner gate naming the successor process instance | Successor only | Reopen only if the gate proves this exact live successor still owns custody. If the gate state and journal disagree, disable effects and require operator recovery. |
+| `PREDECESSOR_EXITED` | Process handle confirms predecessor exit; exit event is linked to the transferred transaction | Successor only | Continue only through the same custody gate and successor identity; otherwise remain disabled. |
+| `COMPLETE` | Transfer and predecessor-exit evidence fully reconciled | Successor only | Ordinary successor startup validation applies. |
+
+`PREDECESSOR_QUIESCED` is a one-way runtime boundary for automatic behavior:
+there is no timeout-based return to predecessor authority and no fallback to a
+new executable. Recovery can inspect and reconcile evidence, but it cannot
+make either process effectful while ownership is uncertain. In particular, a
+valid readiness receipt proves the child is prepared; it does not itself grant
+the right to perform cognition or maintenance.
+
+The table does not yet solve the atomic ownership primitive. A journal event
+and a process handle alone cannot prevent two live processes from acting if
+both independently accept a transfer decision. Before implementation, select
+and demonstrate a Windows mechanism whose lifetime, crash behavior, process
+binding, and restart semantics make the gate single-owner across every prefix.
+Do not treat inherited handles, PID plus creation time, Job Object membership,
+or a durable `CUSTODY_TRANSFERRED` row as that proof by themselves. This is a
+design boundary, not an implementation authorization.
+
 ## Current boundary
 
 This note does not authorize implementation, activation, parent installation,
