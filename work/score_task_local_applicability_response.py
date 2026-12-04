@@ -69,6 +69,22 @@ def _probe_vector(value: object) -> list[int]:
     return list(value)
 
 
+def _synthetic_history_pairs_digest(
+        value: Sequence[tuple[int, int]]) -> str:
+    if (not isinstance(value, (list, tuple))
+            or any(not isinstance(pair, (list, tuple)) or len(pair) != 2
+                or any(type(item) is not int or abs(item) > MAX_VALUE_ABS
+                    for item in pair)
+                for pair in value)):
+        raise ValueError("task_local_history_pairs_invalid")
+    return digest({
+        "schema_version": "sentientos.synthetic_history_positive_support:v1",
+        "examples": [
+            {"input": pair[0], "output": pair[1]}
+            for pair in value],
+    })
+
+
 def _matches_digest(value: object, computed: str) -> bool:
     return (isinstance(value, str)
         and _OPTIONAL_PREFIX_DIGEST.fullmatch(value) is not None
@@ -344,6 +360,9 @@ def build_task_local_gate_record_from_receipt(*, receipt: object,
             or task_anchor_evidence.evidence_digest !=
                 expected_anchor_evidence_digest):
         raise ValueError("task_local_gate_anchor_evidence_binding_mismatch")
+    if not _matches_digest(history_evidence_digest,
+            _synthetic_history_pairs_digest(history_positive_pairs)):
+        raise ValueError("task_local_gate_history_evidence_binding_mismatch")
     probes = _probe_vector(probe_inputs)
     anchor_inputs = {probe for probe, _answer
         in task_anchor_evidence.examples}

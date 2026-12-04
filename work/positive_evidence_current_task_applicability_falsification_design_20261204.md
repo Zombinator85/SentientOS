@@ -271,9 +271,11 @@ decision record to the validated receipt digest and verified task-anchor
 object. They accept no query answer key. The historical pair list and its
 `history_evidence_verified` flag remain caller-supplied; this builder does not
 authenticate the historical source receipt or constitute a cohort receipt
-reader. The new path has only received static syntax and whitespace checks;
-it has not consumed an invocation receipt or been behaviorally exercised. No
-model inference has occurred.
+reader. It does recompute the frozen synthetic-history digest from the exact
+pair list so a caller cannot bind different pairs to that digest. The new path
+has only received static syntax and whitespace checks; it has not consumed an
+invocation receipt or been behaviorally exercised. No model inference has
+occurred.
 
 ## Partial synthetic CPU preflight result
 
