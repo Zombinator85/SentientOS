@@ -27,6 +27,16 @@ _PAST_EVENT_QUESTION = re.compile(
     r"lost|met|ran|sold|stood|told|took|won|broke|became|began|saw|"
     r"gave|got|knew|said)\b",
     re.IGNORECASE)
+# Require a post-auxiliary subject so change questions such as "What has
+# changed?" continue through the comparison grammar before historical intent.
+_PERFECT_EVENT_QUESTION = re.compile(
+    r"\b(?:what|how|where|when|who|which|why)\b"
+    r"(?:\s+\w+){0,3}\s+\b(?:have|has)\b"
+    r"(?:\s+\w+){1,4}\s+\b(?:been|become|begun|brought|built|"
+    r"chosen|come|done|driven|eaten|found|gotten|gone|grown|heard|held|"
+    r"kept|known|left|lost|made|met|paid|read|run|said|seen|sent|shown|"
+    r"spoken|stood|taken|told|thought|won|written|[a-z]{3,}ed)\b",
+    re.IGNORECASE)
 
 _PRESENT_CONDITION_CUE_ALTERNATIVES = (
     r"current(?:ly)?|now|today|still|right now|at present")
@@ -136,7 +146,8 @@ def has_historical_time_cue(text: str) -> bool:
 def has_historical_question_intent(text: str) -> bool:
     """Recognize direct questions framed in the past tense."""
     return (_HISTORICAL_QUESTION_INTENT.search(text) is not None
-        or _PAST_EVENT_QUESTION.search(text) is not None)
+        or _PAST_EVENT_QUESTION.search(text) is not None
+        or _PERFECT_EVENT_QUESTION.search(text) is not None)
 
 
 def has_current_time_cue(text: str) -> bool:

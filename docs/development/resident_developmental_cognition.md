@@ -9592,9 +9592,12 @@ changes retrieval scope only; no memory, prompt, or model inference was changed.
 
 Direct event-recall questions such as “What happened?”, “Who won?”, and “Where
 did we go?” now receive historical ranking even when they lack a time phrase.
-The shared cue uses a bounded set of past-tense event verbs; future and
-present-tense questions such as “What will happen?” and “What happens next?”
-do not match that rule. Canonical-memory policy v38 and question-relevant
-self-model policy v31 bind the selector update, with prior policy IDs retained
-for replay. This changes query ranking only; it does not alter stored memory,
-prompts, or model behavior.
+Present-perfect event questions such as “What have we done?” also receive
+historical ranking. Questions that ask how something has changed remain on the
+comparison path and retain the fresh-evidence check for current claims.
+The shared cue uses bounded past-event patterns; future and present-tense
+questions such as “What will happen?” and “What happens next?” do not match
+that rule. Canonical-memory policy v38 and question-relevant self-model policy
+v31 bound the prior selector. This update uses policies v39 and v32,
+respectively, while retaining prior policy IDs for replay. It changes query
+ranking only; it does not alter stored memory, prompts, or model behavior.
