@@ -228,8 +228,17 @@ def build_audit(*, score_paths: list[Path]) -> dict[str, Any]:
             "supported_relation_projection"] for pair in pairs
             if "supported_relation_projection" in pair["diagnostics"][arm]]
         aggregate[arm]["projection_score_pair_count"] = len(projection_pairs)
-        aggregate[arm]["projection_performed_pair_count"] = sum(
+        performed_count = sum(
             projection["projection_performed"] for projection in projection_pairs)
+        aggregate[arm]["projection_performed_pair_count"] = performed_count
+        aggregate[arm]["projection_withheld_pair_count"] = (
+            len(projection_pairs) - performed_count)
+        status_counts: dict[str, int] = {}
+        for projection in projection_pairs:
+            status = projection["projection_status"]
+            status_counts[status] = status_counts.get(status, 0) + 1
+        aggregate[arm]["projection_status_counts"] = dict(sorted(
+            status_counts.items()))
         for key in ("projected_correct_count", "projected_answer_count",
                 "model_answer_value_changed_count",
                 "model_abstention_replaced_count",
@@ -239,7 +248,7 @@ def build_audit(*, score_paths: list[Path]) -> dict[str, Any]:
             aggregate[arm][key] = sum(projection.get(key) or 0
                 for projection in projection_pairs)
     semantic = {
-        "schema_version": "sentientos.supported_relation_range_score_audit:v2",
+        "schema_version": "sentientos.supported_relation_range_score_audit:v3",
         "scope": "Aggregates pair-level CPU shadow scores after digest and arm-binding checks.",
         "source_score_files": [{key: pair[key] for key in (
             "protocol_digest", "score_digest", "source_score_file_sha256")}

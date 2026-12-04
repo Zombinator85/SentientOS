@@ -9621,4 +9621,7 @@ The CPU-only shadow-score audit now derives each projection or withholding
 status from relation presence, positive-example count, distinct-input count, and
 relation fit. It enforces the exact diagnostic fields for projected and
 withheld outcomes, so unsupported abstention reasons or stray projection
-metadata cannot enter an aggregate as verified results.
+metadata cannot enter an aggregate as verified results. Audit v3 preserves
+answer-free per-status pair counts and explicit withheld-pair totals, exposing
+whether coverage is limited by missing relations, insufficient support, or
+relation mismatch.
