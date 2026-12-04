@@ -34,8 +34,11 @@ def generate_insight(goal: Dict[str, Any], result: Dict[str, Any], consensus: Di
     adjustment: str
 
     if status == "success":
-        lesson = f"Completed goal '{text}' successfully."
-        adjustment = "Repeat approach and catalogue skill."
+        lesson = f"Goal '{text}' completed in this execution."
+        adjustment = (
+            "Treat the approach as an unverified candidate; review its "
+            "supporting conditions before reusing it."
+        )
     elif status == "blocked":
         reason = "; ".join(v.get("reason", "") for v in (consensus or {}).get("votes", []) if not v.get("approve"))
         lesson = f"Council blocked goal '{text}'. {reason or 'Requires human review.'}"
