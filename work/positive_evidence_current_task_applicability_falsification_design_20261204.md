@@ -38,6 +38,13 @@ private mapping to produce and score anchors; it must reveal only the frozen
 anchor evidence to the gate. Anchors are task context in this benchmark, not
 evidence that a deployed task will always provide such examples.
 
+The existing `applicability_basis` in the Codex transfer packet is an
+operator assertion recorded as unverified, and a task-family label is only a
+retrieval scope. Neither can be used to set the gate's evidence-verification
+flags. The current resident path has no producer for receipt-bound
+task-local anchors, so this helper remains disconnected from resident
+response flow.
+
 ## Conditions
 
 Use the same frozen historical support and minimum support threshold across
@@ -136,6 +143,11 @@ or claim general safety, learning, causal effect, or production benefit.
 - Exercise stable, detected-shift, anchor-invisible-shift, insufficient,
   conflicting, malformed, duplicate, and unverified-anchor cases on
   synthetic CPU fixtures. Include the hidden-key negative control.
+- Use the fixed pre-shift candidate in gate-only CPU fixtures to isolate the
+  decision logic. A later model-facing cohort must expose the same frozen
+  task-local anchors in the prompt before inference, then apply the gate to
+  the relation in the receipt-bound model response. Keep raw model answers
+  unchanged and report shadow outcomes separately.
 - Freeze the analyzer before inference. Preserve every attempted slot; do
   not retry or replace. Keep raw values and model outputs in private stores.
 

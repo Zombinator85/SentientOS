@@ -40,7 +40,9 @@ def assess_task_local_applicability(*,
     function. Historical support and task-local anchors must be disjoint in
     their input values. Duplicate task-anchor inputs fail closed. A pass means
     only that the candidate fits the available finite evidence; it is not a
-    proof that the relation applies to unseen query inputs.
+    proof that the relation applies to unseen query inputs. A task-family ID
+    or free-text operator applicability basis is not receipt verification and
+    must not set either verification flag.
     """
     body: dict[str, Any] = {
         "schema_version": "sentientos.task_local_relation_applicability:v1",
