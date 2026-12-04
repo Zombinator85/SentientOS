@@ -606,17 +606,27 @@ def evidence_posture(bindings: Sequence[EvidenceBinding]) -> Mapping[str, Any]:
         and (_binding_supports_position(b)
             or _binding_contradicts_position(b))]
     parents: dict[tuple[str, ...], tuple[str, ...]] = {}
+    sizes: dict[tuple[str, ...], int] = {}
 
     def find(key: tuple[str, ...]) -> tuple[str, ...]:
-        parent = parents.setdefault(key, key)
-        if parent != key:
-            parents[key] = find(parent)
-        return parents[key]
+        parents.setdefault(key, key)
+        sizes.setdefault(key, 1)
+        root = key
+        while parents[root] != root:
+            root = parents[root]
+        while key != root:
+            parent = parents[key]
+            parents[key] = root
+            key = parent
+        return root
 
     def join(left: tuple[str, ...], right: tuple[str, ...]) -> None:
         left_root, right_root = find(left), find(right)
         if left_root != right_root:
+            if sizes[left_root] < sizes[right_root]:
+                left_root, right_root = right_root, left_root
             parents[right_root] = left_root
+            sizes[left_root] += sizes[right_root]
 
     source_keys: list[tuple[str, ...]] = []
     for binding in independent_bindings:
