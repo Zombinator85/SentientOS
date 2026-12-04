@@ -12,12 +12,22 @@ from __future__ import annotations
 from typing import Any
 
 from work.task_local_anchor_evidence import (
+    MIN_TASK_LOCAL_ANCHORS,
     is_verified_task_local_anchor_evidence)
+from work.negative_guidance_intervention import digest
 
 
 MIN_DISTINCT_HISTORY_INPUTS = 3
-MIN_DISTINCT_TASK_ANCHOR_INPUTS = 3
+MIN_DISTINCT_TASK_ANCHOR_INPUTS = MIN_TASK_LOCAL_ANCHORS
 MAX_RELATION_COEFFICIENT_ABS = 1_000_000
+
+
+def _finalize_decision(body: dict[str, Any]) -> dict[str, Any]:
+    """Attach a stable receipt digest over the count-only gate result."""
+    semantic = dict(body)
+    semantic.pop("gate_decision_digest", None)
+    body["gate_decision_digest"] = digest(semantic)
+    return body
 
 
 def _integer_pairs(value: object) -> list[tuple[int, int]] | None:
@@ -48,7 +58,7 @@ def assess_task_local_applicability(*,
     must not set either verification flag.
     """
     body: dict[str, Any] = {
-        "schema_version": "sentientos.task_local_relation_applicability:v1",
+        "schema_version": "sentientos.task_local_relation_applicability:v2",
         "status": "not_projected_evidence_invalid",
         "history_positive_count": None,
         "history_distinct_input_count": None,
@@ -68,23 +78,23 @@ def assess_task_local_applicability(*,
     }
     if history_evidence_verified is not True:
         body["status"] = "not_projected_history_evidence_unverified"
-        return body
+        return _finalize_decision(body)
     if task_anchor_evidence_verified is not True:
         body["status"] = "not_projected_task_anchor_evidence_unverified"
-        return body
+        return _finalize_decision(body)
     if (not isinstance(candidate_relation, (list, tuple))
             or len(candidate_relation) != 2
             or type(candidate_relation[0]) is not int
             or type(candidate_relation[1]) is not int):
-        return body
+        return _finalize_decision(body)
     if any(abs(coefficient) > MAX_RELATION_COEFFICIENT_ABS
             for coefficient in candidate_relation):
         body["status"] = "not_projected_candidate_relation_out_of_bounds"
-        return body
+        return _finalize_decision(body)
     history_pairs = _integer_pairs(history_positive_pairs)
     anchor_pairs = _integer_pairs(task_anchor_pairs)
     if history_pairs is None or anchor_pairs is None:
-        return body
+        return _finalize_decision(body)
 
     multiplier, offset = candidate_relation
     history_inputs = {probe for probe, _ in history_pairs}
@@ -119,7 +129,7 @@ def assess_task_local_applicability(*,
         body["status"] = "candidate_fits_available_evidence_shadow_only"
         body["applicability_posture"] = (
             "candidate_fit_to_available_evidence_only")
-    return body
+    return _finalize_decision(body)
 
 
 def assess_verified_task_local_applicability(*,
@@ -147,4 +157,4 @@ def assess_verified_task_local_applicability(*,
         task_anchor_evidence.evidence_digest)
     decision["task_anchor_verification_posture"] = (
         task_anchor_evidence.verification_posture)
-    return decision
+    return _finalize_decision(decision)

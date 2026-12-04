@@ -157,7 +157,9 @@ or claim general safety, learning, causal effect, or production benefit.
   It accepts no query inputs, model outputs, or answer key. Its verification
   flags are caller assertions: production of the input pair lists remains
   contingent on an upstream receipt verifier, so the helper alone does not
-  establish evidence provenance or authorize runtime use.
+  establish evidence provenance or authorize runtime use. Schema v2 includes
+  a deterministic digest of the count-only decision for downstream scoring to
+  bind before query outcomes are opened; query inputs and answers are excluded.
 - [`task_local_anchor_evidence.py`](task_local_anchor_evidence.py) now builds
   and replays an anchor envelope against a salted task commitment, checks
   overlap with verified historical inputs and query inputs, and returns a
