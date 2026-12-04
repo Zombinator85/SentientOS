@@ -145,6 +145,7 @@ def _maybe_run_arbitrator(context: Mapping[str, object]) -> Optional[Dict[str, o
     if arbitrator is None:
         arbitrator_cls = load_attention_arbitrator()
         arbitrator = arbitrator_cls()
+    _submit_attention_events(arbitrator, context.get("attention_events"))
     if hasattr(arbitrator, "run_cycle"):
         run_cycle = arbitrator.run_cycle
         if callable(run_cycle) and _supports_kwarg(run_cycle, "context"):
@@ -155,6 +156,52 @@ def _maybe_run_arbitrator(context: Mapping[str, object]) -> Optional[Dict[str, o
         arbitrator.choose_focus()
     telemetry = arbitrator.telemetry_snapshot() if hasattr(arbitrator, "telemetry_snapshot") else None
     return dict(telemetry) if isinstance(telemetry, Mapping) else None
+
+
+def _submit_attention_events(arbitrator: object, events: object) -> None:
+    """Submit a bounded caller-provided event batch to an arbitrator."""
+
+    if events is None:
+        return
+    if not isinstance(events, (list, tuple)):
+        raise TypeError("attention_events must be a list or tuple")
+
+    from sentientos.consciousness.attention_arbitrator import (
+        MAX_ATTENTION_EVENTS_PER_BATCH,
+        PulseEvent,
+    )
+
+    if len(events) > MAX_ATTENTION_EVENTS_PER_BATCH:
+        raise ValueError("attention_event_batch_limit_exceeded")
+    submit = getattr(arbitrator, "submit", None)
+    if not callable(submit):
+        submit = getattr(getattr(arbitrator, "arbitrator", None), "submit", None)
+    if not callable(submit):
+        raise TypeError("arbitrator_does_not_accept_attention_events")
+
+    allowed_fields = {
+        "payload", "priority", "interruptible", "origin", "timestamp",
+        "context", "focus", "internal_priority", "event_origin",
+    }
+    for raw_event in events:
+        if type(raw_event) is PulseEvent:
+            event = raw_event
+        elif isinstance(raw_event, Mapping):
+            if any(not isinstance(key, str) for key in raw_event):
+                raise TypeError("attention_event_fields_must_be_strings")
+            unexpected = set(raw_event) - allowed_fields
+            if unexpected:
+                raise ValueError("attention_event_field_not_allowed")
+            if not isinstance(raw_event.get("payload"), Mapping):
+                raise TypeError("attention_event_payload_must_be_a_mapping")
+            event_fields = dict(raw_event)
+            event_fields["payload"] = dict(raw_event["payload"])
+            if isinstance(event_fields.get("context"), Mapping):
+                event_fields["context"] = dict(event_fields["context"])
+            event = PulseEvent(**event_fields)
+        else:
+            raise TypeError("attention_events_items_must_be_pulse_events_or_mappings")
+        submit(event)
 
 
 def _maybe_run_kernel(context: Mapping[str, object]) -> Optional[Dict[str, object]]:

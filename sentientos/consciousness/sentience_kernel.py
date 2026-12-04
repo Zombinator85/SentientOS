@@ -192,7 +192,7 @@ class GoalSelectionKernel:
         attention_hint: str | None = None,
     ) -> Dict[str, object]:
         if attention_hint is not None and (
-            not isinstance(attention_hint, str) or len(attention_hint) > 2048
+            not isinstance(attention_hint, str) or len(attention_hint) > 512
         ):
             raise ValueError("attention_hint_invalid")
         covenant_autoalign.autoalign_before_cycle()

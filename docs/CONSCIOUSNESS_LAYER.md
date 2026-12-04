@@ -157,7 +157,9 @@ Default module construction is opt-in: `run_arbitrator`, `run_kernel`,
 `run_narrator`, and `run_simulation` activate their default module only when
 the corresponding context value is the literal boolean `true`. Supplying a
 module instance explicitly passes it to that hook without consulting the
-default-construction flag.
+default-construction flag. When arbitration is enabled, callers may provide
+`attention_events` as a bounded list or tuple of `PulseEvent` values or mappings
+with the same fields; the integration facade submits them before arbitration.
 
 1. **Read state** from `/glow/self.json` and the Pulse Bus.
 2. **Validate inputs** against Pulse Bus 2.0 schema and self-model schema.
