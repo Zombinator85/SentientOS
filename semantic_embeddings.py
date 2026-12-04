@@ -319,19 +319,25 @@ def _encode_semantic_values(values: list[str], *, model_id: str,
     try:
         tokenizer = getattr(model, "tokenizer", None)
         max_seq_length = getattr(model, "max_seq_length", None)
-        tokenizer_encode = getattr(tokenizer, "encode", None)
+        tokenizer_is_callable = callable(tokenizer)
     except Exception:
         return SemanticEmbeddingAttempt("model_token_limit_unavailable", None)
     if (type(max_seq_length) is not int or max_seq_length <= 0
-            or not callable(tokenizer_encode)):
+            or not tokenizer_is_callable):
         return SemanticEmbeddingAttempt("model_token_limit_unavailable", None)
     # SentenceTransformers may truncate inputs during encode. Reject the batch
     # first so its vectors always represent the complete text digested upstream.
     try:
-        for value in values:
-            token_ids = tokenizer_encode(value, add_special_tokens=True,
-                truncation=False)
-            if len(token_ids) > max_seq_length:
+        tokenized = tokenizer(values, add_special_tokens=True,
+            truncation=False, padding=False)
+        token_rows = (tokenized.get("input_ids")
+            if isinstance(tokenized, Mapping) else None)
+        if (not isinstance(token_rows, (list, tuple))
+                or len(token_rows) != len(values)
+                or any(not isinstance(row, (list, tuple)) for row in token_rows)):
+            return SemanticEmbeddingAttempt("input_tokenization_failed", None)
+        for token_row in token_rows:
+            if len(token_row) > max_seq_length:
                 return SemanticEmbeddingAttempt("input_token_limit_exceeded", None)
     except Exception:
         return SemanticEmbeddingAttempt("input_tokenization_failed", None)
