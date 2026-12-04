@@ -3937,6 +3937,9 @@ def summarize(protocol: DevelopmentalHistoryInterventionProtocol,
             observation_id = semantic_observation.pop("observation_id", None)
             observation_digest = semantic_observation.pop("observation_digest", None)
             schema_version = semantic_observation.get("schema_version")
+            semantic_user_memory_field = "canonical_user_memory_semantic_selection_digest"
+            semantic_user_memory_field_present = semantic_user_memory_field in semantic_observation
+            semantic_user_memory_field_value = semantic_observation.get(semantic_user_memory_field)
             if schema_version not in {"sentientos.resident_cognition_observation:v7",
                         "sentientos.resident_cognition_observation:v8",
                         "sentientos.resident_cognition_observation:v9",
@@ -4008,6 +4011,23 @@ def summarize(protocol: DevelopmentalHistoryInterventionProtocol,
                 semantic_observation.pop("serving_session_id", None)
                 semantic_observation.pop("serving_session_binding", None)
                 calculated = _digest(semantic_observation)
+            identity_matches = (
+                observation_digest == calculated
+                and observation_id == "devcog-" + calculated[7:31])
+            if (schema_version == "sentientos.resident_cognition_observation:v16"
+                    and semantic_user_memory_field_present
+                    and semantic_user_memory_field_value is None):
+                # The v17 field is a dataclass default on current v16
+                # observations. Producers that already had the default in
+                # their dataclass hashed it; earlier v16 producers did not.
+                # Accept either canonical form while still binding both the
+                # stored digest and derived ID to the same exact payload.
+                current_schema_payload = dict(semantic_observation)
+                current_schema_payload[semantic_user_memory_field] = None
+                current_schema_digest = _digest(current_schema_payload)
+                identity_matches = identity_matches or (
+                    observation_digest == current_schema_digest
+                    and observation_id == "devcog-" + current_schema_digest[7:31])
             if (schema_version not in {"sentientos.resident_cognition_observation:v2",
                         "sentientos.resident_cognition_observation:v3",
                         "sentientos.resident_cognition_observation:v4",
@@ -4021,8 +4041,7 @@ def summarize(protocol: DevelopmentalHistoryInterventionProtocol,
                         "sentientos.resident_cognition_observation:v13", "sentientos.resident_cognition_observation:v14",
                         "sentientos.resident_cognition_observation:v15", "sentientos.resident_cognition_observation:v16",
                         *_LATEST_COGNITION_OBSERVATION_SCHEMAS}
-                    or observation_digest != calculated
-                    or observation_id != "devcog-" + calculated[7:31]):
+                    or not identity_matches):
                 raise DevelopmentalHistoryInterventionError("observation_identity_mismatch")
             if schema_version in {"sentientos.resident_cognition_observation:v6",
                     "sentientos.resident_cognition_observation:v7",
