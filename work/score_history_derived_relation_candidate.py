@@ -26,6 +26,7 @@ from sentientos.resident_developmental_cognition import (
     _task_family_history_examples,
     _task_family_model_applicability,
 )
+from sentientos.resident_developmental_writeback import _identity
 from work.historical_examples_intervention import HistoricalExamplesPairJournal
 from work.negative_guidance_intervention import digest
 from work.rootless_history_boundary_campaign import _persist_or_verify, _require_output_outside
@@ -92,8 +93,14 @@ def _history_candidate(*, source: Path, preview: Mapping[str, Any],
                 or projected.get("record_digest") != record_digest):
             raise ValueError("history_candidate_record_binding_invalid")
         record = _read_json(record_root / (record_id + ".json"))
+        record_semantic = {key: value for key, value in record.items()
+            if key not in {"record_id", "record_digest"}}
+        actual_record_id, actual_record_digest = _identity(
+            "devrec", record_semantic)
         if (record.get("record_id") != record_id
-                or record.get("record_digest") != record_digest):
+                or record.get("record_digest") != record_digest
+                or actual_record_id != record_id
+                or actual_record_digest != record_digest):
             raise ValueError("history_candidate_source_record_digest_mismatch")
         candidate_record = record.get("candidate")
         if not isinstance(candidate_record, Mapping):
