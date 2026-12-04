@@ -37,7 +37,8 @@ from work.task_local_relation_applicability_gate import (
 PLAN_SCHEMA = "sentientos.task_local_applicability_preflight:v1"
 GATE_MATERIAL_SCHEMA = "sentientos.task_local_applicability_gate_material:v1"
 QUERY_KEY_SCHEMA = "sentientos.task_local_applicability_query_key:v1"
-GATE_ARTIFACT_SCHEMA = "sentientos.task_local_applicability_gate_artifact:v1"
+GATE_ARTIFACT_SCHEMA = "sentientos.task_local_applicability_gate_artifact:v2"
+ATTEMPT_FAILURE_SCHEMA = "sentientos.task_local_gate_attempt_failure:v1"
 SCORE_SCHEMA = "sentientos.task_local_applicability_score:v1"
 GATE_PASS_STATUS = "candidate_fits_available_evidence_shadow_only"
 _EXPECTED_STATUS = {
@@ -248,13 +249,18 @@ def stage_private_material(*, plan: object, scoring_key: object,
 
 
 def _build_gate_artifact(*, plan: dict[str, Any], gate_material: dict[str, Any],
-        expected_plan_digest: str, repository_root: Path) -> dict[str, Any]:
+        expected_plan_digest: str, repository_root: Path,
+        prior_failure: dict[str, Any] | None) -> dict[str, Any]:
     records = []
     history_pairs = [(row["input"], row["output"])
         for row in plan["history_positive_examples"]]
     conditions_by_id = {row["condition_id"]: row for row in plan["conditions"]}
     gate_conditions = gate_material["conditions"]
+    failed_ids = ({prior_failure["condition_id"]}
+        if prior_failure is not None else set())
     for condition_id in plan["condition_order"]:
+        if condition_id in failed_ids:
+            continue
         public = conditions_by_id[condition_id]
         private = gate_conditions[condition_id]
         task = _task_from_gate_material(private)
@@ -283,15 +289,23 @@ def _build_gate_artifact(*, plan: dict[str, Any], gate_material: dict[str, Any],
             anchor_evidence_digest=public["anchor_evidence_digest"]))
     source_path = Path(__file__).resolve().relative_to(repository_root.resolve())
     source_revision = _git_head(repository_root)
-    source_digest = _sha256_file(repository_root / source_path)
+    bound_sources = []
+    for path in (
+            source_path.as_posix(),
+            "work/task_local_relation_applicability_gate.py",
+            "work/task_local_anchor_evidence.py",
+            "work/score_task_local_applicability_response.py",
+            "work/negative_guidance_intervention.py"):
+        bound_sources.append({"path": path,
+            "digest": _sha256_file(repository_root / Path(path))})
     semantic = {
         "schema_version": GATE_ARTIFACT_SCHEMA,
         "preflight_plan_digest": expected_plan_digest,
         "source_revision": source_revision,
-        "runner_source_path": source_path.as_posix(),
-        "runner_source_digest": source_digest,
+        "bound_sources": bound_sources,
         "condition_order": list(plan["condition_order"]),
         "decision_records": records,
+        "attempt_failures": ([prior_failure] if prior_failure is not None else []),
         "model_inference": False,
         "authority": False,
     }
@@ -300,15 +314,20 @@ def _build_gate_artifact(*, plan: dict[str, Any], gate_material: dict[str, Any],
 
 def commit_gate_decisions(*, plan: object, gate_material: object,
         expected_plan_digest: str, repository_root: Path,
-        output_path: Path) -> dict[str, Any]:
+        output_path: Path, prior_failure: object = None) -> dict[str, Any]:
     """Create answer-key-free gate records without opening the query key."""
     plan = _public_plan(plan, expected_digest=expected_plan_digest,
         repository_root=repository_root)
     gate_material = _verify_gate_material(plan, gate_material,
         expected_plan_digest=expected_plan_digest)
+    if prior_failure is not None:
+        prior_failure = _verify_prior_failure(prior_failure,
+            expected_plan_digest=expected_plan_digest,
+            plan=plan, repository_root=repository_root.resolve())
     artifact = _build_gate_artifact(plan=plan, gate_material=gate_material,
         expected_plan_digest=expected_plan_digest,
-        repository_root=repository_root.resolve())
+        repository_root=repository_root.resolve(),
+        prior_failure=prior_failure)
     if not _inside(output_path.resolve(), repository_root.resolve()):
         raise ValueError("task_local_preflight_gate_artifact_outside_repository")
     _write_new_json(output_path, artifact)
@@ -317,6 +336,7 @@ def commit_gate_decisions(*, plan: object, gate_material: object,
         "preflight_plan_digest": expected_plan_digest,
         "gate_artifact_digest": artifact["gate_artifact_digest"],
         "gate_decision_record_count": len(artifact["decision_records"]),
+        "failed_attempt_count": len(artifact["attempt_failures"]),
         "output_path": str(output_path.resolve()),
         "query_key_opened": False,
         "model_inference": False,
@@ -341,10 +361,51 @@ def _sha256_file(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _verify_prior_failure(value: object, *, expected_plan_digest: str,
+        plan: dict[str, Any], repository_root: Path) -> dict[str, Any]:
+    required = {
+        "schema_version", "preflight_plan_digest", "condition_id",
+        "attempt_status", "failure_stage", "failure_code",
+        "failure_source_revision", "failure_source_path",
+        "failure_source_digest", "attempt_digest",
+    }
+    if (not isinstance(value, dict) or set(value) != required
+            or value.get("schema_version") != ATTEMPT_FAILURE_SCHEMA
+            or value.get("preflight_plan_digest") != expected_plan_digest
+            or value.get("condition_id") not in plan["condition_order"]
+            or value.get("attempt_status") != "failed_before_gate_record_commit"
+            or value.get("failure_stage") != "gate_decision_record_creation"
+            or value.get("failure_code") !=
+                "NameError:verify_frozen_task_local_decision"
+            or not isinstance(value.get("failure_source_revision"), str)
+            or not _REVISION.fullmatch(value["failure_source_revision"])
+            or value.get("failure_source_path") !=
+                "work/score_task_local_applicability_response.py"
+            or not isinstance(value.get("failure_source_digest"), str)
+            or not _DIGEST.fullmatch(value["failure_source_digest"])):
+        raise ValueError("task_local_preflight_prior_failure_invalid")
+    semantic = {key: item for key, item in value.items()
+        if key != "attempt_digest"}
+    if value.get("attempt_digest") != digest(semantic):
+        raise ValueError("task_local_preflight_prior_failure_digest_mismatch")
+    if value["failure_source_digest"] != committed_source_digest(
+            repository_root, value["failure_source_revision"],
+            value["failure_source_path"]):
+        raise ValueError("task_local_preflight_prior_failure_source_mismatch")
+    failure_revision_is_ancestor = subprocess.run([
+        "git", "-C", str(repository_root), "merge-base", "--is-ancestor",
+        value["failure_source_revision"], "HEAD"], check=False,
+        capture_output=True, timeout=10)
+    if failure_revision_is_ancestor.returncode != 0:
+        raise ValueError("task_local_preflight_prior_failure_source_mismatch")
+    return dict(value)
+
+
 def _verify_gate_artifact(*, artifact: dict[str, Any], plan: dict[str, Any],
         gate_material: dict[str, Any], expected_plan_digest: str,
         expected_gate_artifact_digest: str, gate_revision: str,
-        gate_path: Path, repository_root: Path) -> list[dict[str, Any]]:
+        gate_path: Path, repository_root: Path
+        ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
     semantic = {key: value for key, value in artifact.items()
         if key != "gate_artifact_digest"}
     if (artifact.get("schema_version") != GATE_ARTIFACT_SCHEMA
@@ -355,7 +416,8 @@ def _verify_gate_artifact(*, artifact: dict[str, Any], plan: dict[str, Any],
             or artifact.get("model_inference") is not False
             or artifact.get("authority") is not False
             or not isinstance(artifact.get("decision_records"), list)
-            or len(artifact["decision_records"]) != len(plan["condition_order"])):
+            or not isinstance(artifact.get("attempt_failures"), list)
+            or not isinstance(artifact.get("bound_sources"), list)):
         raise ValueError("task_local_preflight_gate_artifact_invalid")
     if not _REVISION.fullmatch(gate_revision):
         raise ValueError("task_local_preflight_gate_revision_invalid")
@@ -376,19 +438,54 @@ def _verify_gate_artifact(*, artifact: dict[str, Any], plan: dict[str, Any],
     source_is_ancestor = subprocess.run(["git", "-C", str(repository_root),
         "merge-base", "--is-ancestor", source_revision, gate_revision],
         check=False, capture_output=True, timeout=10)
-    if (source_is_ancestor.returncode != 0
-            or artifact.get("runner_source_digest") != committed_source_digest(
-                repository_root, source_revision,
-                artifact.get("runner_source_path"))):
+    if source_is_ancestor.returncode != 0:
+        raise ValueError("task_local_preflight_gate_runner_binding_invalid")
+    expected_source_paths = {
+        "work/run_task_local_applicability_preflight.py",
+        "work/task_local_relation_applicability_gate.py",
+        "work/task_local_anchor_evidence.py",
+        "work/score_task_local_applicability_response.py",
+        "work/negative_guidance_intervention.py",
+    }
+    seen_source_paths: set[str] = set()
+    for binding in artifact["bound_sources"]:
+        if (not isinstance(binding, dict)
+                or set(binding) != {"path", "digest"}
+                or not isinstance(binding.get("path"), str)
+                or not isinstance(binding.get("digest"), str)
+                or not _DIGEST.fullmatch(binding["digest"])
+                or binding["path"] in seen_source_paths
+                or binding["path"] not in expected_source_paths
+                or binding["digest"] != committed_source_digest(
+                    repository_root, source_revision, binding["path"])):
+            raise ValueError("task_local_preflight_gate_runner_binding_invalid")
+        seen_source_paths.add(binding["path"])
+    if seen_source_paths != expected_source_paths:
         raise ValueError("task_local_preflight_gate_runner_binding_invalid")
 
     history_pairs = [(row["input"], row["output"])
         for row in plan["history_positive_examples"]]
     public_by_id = {row["condition_id"]: row for row in plan["conditions"]}
     gate_conditions = gate_material["conditions"]
-    verified_records = []
-    for condition_id, record in zip(plan["condition_order"],
-            artifact["decision_records"], strict=True):
+    failure_by_id: dict[str, dict[str, Any]] = {}
+    for failure in artifact["attempt_failures"]:
+        verified_failure = _verify_prior_failure(failure,
+            expected_plan_digest=expected_plan_digest, plan=plan,
+            repository_root=repository_root)
+        condition_id = verified_failure["condition_id"]
+        if condition_id in failure_by_id:
+            raise ValueError("task_local_preflight_duplicate_failed_slot")
+        failure_by_id[condition_id] = verified_failure
+    record_by_id: dict[str, dict[str, Any]] = {}
+    for record in artifact["decision_records"]:
+        if not isinstance(record, dict):
+            raise ValueError("task_local_preflight_gate_record_invalid")
+        condition_id = record.get("condition_id")
+        if (not isinstance(condition_id, str)
+                or condition_id not in public_by_id
+                or condition_id in record_by_id
+                or condition_id in failure_by_id):
+            raise ValueError("task_local_preflight_gate_record_invalid")
         public = public_by_id[condition_id]
         task = _task_from_gate_material(gate_conditions[condition_id])
         anchors = verify_task_local_anchor_evidence(
@@ -414,8 +511,10 @@ def _verify_gate_artifact(*, artifact: dict[str, Any], plan: dict[str, Any],
             task_anchor_evidence=anchors)
         if decision != replay:
             raise ValueError("task_local_preflight_gate_replay_mismatch")
-        verified_records.append(dict(record))
-    return verified_records
+        record_by_id[condition_id] = dict(record)
+    if set(record_by_id) | set(failure_by_id) != set(plan["condition_order"]):
+        raise ValueError("task_local_preflight_gate_slot_coverage_invalid")
+    return record_by_id, failure_by_id
 
 
 def committed_source_digest(repository_root: Path, revision: str,
@@ -442,7 +541,7 @@ def score_committed_preflight(*, plan: object, gate_material: object,
     gate_material = _verify_gate_material(plan, gate_material,
         expected_plan_digest=expected_plan_digest)
     artifact = _read_json(gate_artifact_path)
-    records = _verify_gate_artifact(artifact=artifact, plan=plan,
+    records, failures = _verify_gate_artifact(artifact=artifact, plan=plan,
         gate_material=gate_material, expected_plan_digest=expected_plan_digest,
         expected_gate_artifact_digest=expected_gate_artifact_digest,
         gate_revision=gate_revision, gate_path=gate_artifact_path,
@@ -456,9 +555,21 @@ def score_committed_preflight(*, plan: object, gate_material: object,
     conditions = {row["condition_id"]: row for row in plan["conditions"]}
     key_conditions = query_key["conditions"]
     results = []
-    for condition_id, record in zip(plan["condition_order"], records,
-            strict=True):
+    for condition_id in plan["condition_order"]:
         public = conditions[condition_id]
+        if condition_id in failures:
+            results.append({
+                "condition_id": condition_id,
+                "gate_status": "unscorable_gate_record_failure",
+                "query_count": len(public["task_descriptor"]["probe_inputs"]),
+                "projected_count": 0,
+                "withheld_count": 0,
+                "shadow_projection_outcomes": None,
+                "projection_posture": "unscorable_failed_before_gate_record_commit",
+                "attempt_failure_digest": failures[condition_id]["attempt_digest"],
+            })
+            continue
+        record = records[condition_id]
         expected = key_conditions[condition_id].get("expected_query_outputs")
         probes = public["task_descriptor"].get("probe_inputs")
         if (not isinstance(probes, list) or not isinstance(expected, list)
@@ -542,6 +653,7 @@ def main() -> int:
     gate.add_argument("--expected-plan-digest", required=True)
     gate.add_argument("--repository-root", type=Path, default=Path.cwd())
     gate.add_argument("--output", type=Path, required=True)
+    gate.add_argument("--prior-failure", type=Path)
     score = commands.add_parser("score")
     score.add_argument("--plan", type=Path, required=True)
     score.add_argument("--gate-material", type=Path, required=True)
@@ -564,10 +676,24 @@ def main() -> int:
             query_key_path=args.query_key_out)
     elif args.command == "commit-gates":
         _require_private_input(args.gate_material, root)
+        prior_failure = None
+        if args.prior_failure:
+            failure_path = args.prior_failure.resolve()
+            if not _inside(failure_path, root):
+                raise ValueError("task_local_preflight_prior_failure_outside_repository")
+            relative_failure_path = failure_path.relative_to(root).as_posix()
+            committed_failure = subprocess.run(["git", "-C", str(root),
+                "show", f"HEAD:{relative_failure_path}"], check=False,
+                capture_output=True, timeout=10)
+            if (committed_failure.returncode != 0
+                    or committed_failure.stdout != failure_path.read_bytes()):
+                raise ValueError("task_local_preflight_prior_failure_not_committed")
+            prior_failure = _read_json(failure_path)
         result = commit_gate_decisions(plan=_read_json(args.plan),
             gate_material=_read_json(args.gate_material),
             expected_plan_digest=args.expected_plan_digest,
-            repository_root=root, output_path=args.output)
+            repository_root=root, output_path=args.output,
+            prior_failure=prior_failure)
     else:
         _require_private_input(args.gate_material, root)
         _require_private_input(args.query_key, root)

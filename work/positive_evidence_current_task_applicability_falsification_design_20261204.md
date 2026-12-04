@@ -189,8 +189,14 @@ or claim general safety, learning, causal effect, or production benefit.
   decision records from a clean committed runner source. The score command
   requires those exact records to exist in the specified Git commit, replays
   the gate, and only then opens the query key. It writes counts and digests,
-  never held-out values. This is a construction claim only: the runner has not
-  been executed, and no gate or score artifacts exist yet. The v1 policy field
+  never held-out values. Its first `stable_control` gate attempt failed before
+  record commitment because the record creator had an undefined verifier
+  reference. The failure is preserved at
+  `artifacts/experiments/task-local-applicability-falsification-20261204/gate_attempt_failure_stable_v1.json`;
+  that slot will not be retried or replaced. The missing import is fixed, and
+  the runner records this failed slot in the denominator while leaving the
+  two unattempted conditions eligible. No committed gate or score artifact
+  exists yet. The v1 policy field
   `answer_key_access_before_gate_commit` is intended to mean that held-out
   query outputs are unavailable to the gate-stage process; the preparation
   command is trusted evaluator custody and necessarily reads the combined

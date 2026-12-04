@@ -20,6 +20,7 @@ from work.task_local_anchor_evidence import (
 )
 from work.task_local_relation_applicability_gate import (
     assess_verified_task_local_applicability,
+    verify_frozen_task_local_decision,
 )
 
 

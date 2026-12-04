@@ -1,0 +1,12 @@
+{
+  "attempt_digest": "sha256:81cedeafb21c16b48cb880ad8b5d838070a9e9168003d68bdc40e1799944277a",
+  "attempt_status": "failed_before_gate_record_commit",
+  "condition_id": "stable_control",
+  "failure_code": "NameError:verify_frozen_task_local_decision",
+  "failure_source_digest": "sha256:720efe337c300c60e4dc090c937ce604ec6b1688cdbd92afbcc18155395282da",
+  "failure_source_path": "work/score_task_local_applicability_response.py",
+  "failure_source_revision": "4c1c327ca9e21bd9d71d1c00c60c3c8808f24a3c",
+  "failure_stage": "gate_decision_record_creation",
+  "preflight_plan_digest": "sha256:7c373499e3cfd3b8093e49fa93e07e0224450f80c28cbca855f726d98febfeea",
+  "schema_version": "sentientos.task_local_gate_attempt_failure:v1"
+}
