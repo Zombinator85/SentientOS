@@ -79,6 +79,14 @@ no completed source receipts, so neither the companion audit nor the
 held-out-pair preflight can run yet. The auditor can be reviewed on CPU now;
 execution of the source tasks remains a separate GPU window.
 
+An independent CPU recheck of the private v3 bundle recomputed the cohort
+digest and the all-slots preflight report digest
+`sha256:7dcca006f1c2938fba90e4647c15d097ee2fa33d34d66fa956c08d614121eb1c`.
+All 36 plans still verify as `private_source_task_plan_verified`; none of the
+36 run slots is allocated, and every slot reports inference and authority as
+false. This confirms preflight readiness, not source-task completion or model
+effect.
+
 ## Frozen scoring procedure
 
 For each task, the CPU scorer independently:
