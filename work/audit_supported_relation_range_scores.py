@@ -19,6 +19,20 @@ RANGE_KEYS = (
     "probe_within_support_range_count",
     "probe_above_support_range_count",
 )
+PROJECTION_COUNT_KEYS = (
+    "projected_correct_count", "projected_answer_count",
+    "model_answer_value_changed_count", "model_abstention_replaced_count",
+    "model_incorrect_to_projected_correct_count",
+    "model_correct_to_projected_incorrect_count",
+    "projected_answers_equal_to_probe_input_count",
+)
+PROJECTION_COMMON_FIELDS = {
+    "projection_status", "projection_performed",
+    "source_fit_verified_positive_example_count",
+    "source_fit_distinct_positive_input_count", "reported_relation_fit_count",
+    "source_fit_diagnostic_digest", *PROJECTION_COUNT_KEYS,
+    "raw_answers_or_relation_values_retained",
+}
 
 
 def _canonical_digest(value: Any) -> str:
@@ -103,6 +117,16 @@ def _read_score(path: Path) -> dict[str, Any]:
             raise ValueError("distinct_positive_input_count_invalid")
         if score_schema == "sentientos.negative_guidance_shadow_score:v5":
             projection = projection_diagnostics[arm]
+            relation_present = diagnostic.get("reported_relation_present")
+            relation_fit = diagnostic.get("reported_relation_fit_count")
+            diagnostic_digest = diagnostic.get("diagnostic_digest")
+            if (type(relation_present) is not bool
+                    or (relation_present and (type(relation_fit) is not int
+                        or not 0 <= relation_fit <= positive_count))
+                    or (not relation_present and relation_fit is not None)
+                    or not isinstance(diagnostic_digest, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}", diagnostic_digest) is None):
+                raise ValueError("supported_relation_fit_binding_invalid")
             if (not isinstance(projection, Mapping)
                     or not isinstance(projection.get("projection_status"), str)
                     or type(projection.get("projection_performed")) is not bool
@@ -120,13 +144,30 @@ def _read_score(path: Path) -> dict[str, Any]:
                 "source_fit_distinct_positive_input_count")
             positive_examples = projection.get(
                 "source_fit_verified_positive_example_count")
-            relation_fit = projection.get("reported_relation_fit_count")
+            projected_fit_count = projection.get("reported_relation_fit_count")
             eligible = (type(positive_examples) is int and positive_examples >= 3
                 and type(positive_inputs) is int and positive_inputs >= 3
-                and type(relation_fit) is int and relation_fit == positive_examples)
+                and type(projected_fit_count) is int
+                and projected_fit_count == positive_examples)
             performed = projection["projection_performed"]
             if performed != eligible:
                 raise ValueError("supported_relation_projection_gate_invalid")
+            expected_status = (
+                "relation_not_reported" if not relation_present else
+                "insufficient_verified_positive_examples"
+                    if positive_count < 3 else
+                "insufficient_distinct_positive_inputs"
+                    if distinct_inputs < 3 else
+                "reported_relation_did_not_fit_all_verified_positive_examples"
+                    if relation_fit != positive_count else
+                "projected_from_relation_fitting_verified_positive_examples")
+            expected_fields = PROJECTION_COMMON_FIELDS
+            if eligible:
+                expected_fields = expected_fields | {
+                    "projection_basis", "answer_key_used_only_for_offline_scoring"}
+            if (projection.get("projection_status") != expected_status
+                    or set(projection) != expected_fields):
+                raise ValueError("supported_relation_projection_status_invalid")
             if performed:
                 if (projection.get("projection_status") !=
                         "projected_from_relation_fitting_verified_positive_examples"
@@ -134,12 +175,7 @@ def _read_score(path: Path) -> dict[str, Any]:
                             "reported_relation_fits_all_positive_examples_and_at_least_"
                             "three_distinct_positive_inputs")):
                     raise ValueError("supported_relation_projection_status_invalid")
-                for key in ("projected_correct_count", "projected_answer_count",
-                        "model_answer_value_changed_count",
-                        "model_abstention_replaced_count",
-                        "model_incorrect_to_projected_correct_count",
-                        "model_correct_to_projected_incorrect_count",
-                        "projected_answers_equal_to_probe_input_count"):
+                for key in PROJECTION_COUNT_KEYS:
                     count = projection.get(key)
                     if type(count) is not int or not 0 <= count <= probe_count:
                         raise ValueError("supported_relation_projection_count_invalid")

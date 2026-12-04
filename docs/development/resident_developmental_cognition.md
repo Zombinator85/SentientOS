@@ -9616,3 +9616,9 @@ be emitted by the scorer. The reader also rejects answer-consistency evidence
 without its paired source-relation-fit diagnostic, which the live owner always
 constructs first. These close malformed-record acceptance gaps; they do not
 change inference, prompts, or the experiment-only shadow gate.
+
+The CPU-only shadow-score audit now derives each projection or withholding
+status from relation presence, positive-example count, distinct-input count, and
+relation fit. It enforces the exact diagnostic fields for projected and
+withheld outcomes, so unsupported abstention reasons or stray projection
+metadata cannot enter an aggregate as verified results.
