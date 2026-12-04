@@ -1,14 +1,12 @@
 # Cognitive self-model supersession in bounded prompts
 
-## Finding
+## Gap identified before implementation
 
-Question-relevant self-model retrieval recognizes explicit supersession links. In `sentientos/longitudinal_self_model.py`, `_rank_self_model_projection_claims` equalizes relevance across claims linked by `supersedes` and `superseded_by`, so a query can retrieve either generation of a claim. The projection then emits bounded claim records without those links. `_select_self_model_projection_claims` preserves contradiction groups as atomic units, but has no corresponding rule for supersession lineages.
+The original review found that question-relevant self-model retrieval recognized explicit supersession links, while bounded projection and prompt selection could omit one endpoint without preserving its lineage. The code described in the implementation state below addresses that gap.
 
-The resident prompt builder in `sentientos/resident_developmental_cognition.py` can further shorten a projection to fit the inference input budget. It preserves contradiction groups and emits digest-bound omission receipts for them, but it may retain one end of a supersession chain while omitting the other. The prompt then has no explicit statement that the retained record is a successor or predecessor, and its omission receipt cannot distinguish that loss from an unrelated claim omission.
+The gap concerned evidence continuity at the projection boundary. It did not change durable reconciliation or establish an incorrect model inference.
 
-This is an evidence continuity gap at the projection boundary. It does not change the durable reconciliation, and it does not establish that a model has made an incorrect inference. It means a bounded prompt may lose revision context that retrieval deliberately ranked together.
-
-## Contract to implement
+## Implemented contract
 
 1. Keep durable claim records as the source of lineage. Build lineage components only from explicit `supersedes` / `superseded_by` references among eligible claims with the same `claim_key`; require reciprocal links whenever both endpoints are present. Preserve references to unavailable endpoints as opaque IDs, without reconstructing their content. Do not infer lineage from matching values, recency, or lexical similarity.
 2. Add a deterministic, digest-bound lineage description to the cognitive self-model projection. It must identify each component's ordered claim IDs and semantic digests, state the ordering rule, and represent isolated claims consistently. Preserve existing projection semantics for consumers that do not request the new contract; version the projection schema when the serialized meaning changes.
@@ -16,7 +14,10 @@ This is an evidence continuity gap at the projection boundary. It does not chang
 4. Make the resident prompt budget selector atomic for both group types. Emit separate, typed, digest-bound omission lists and validate that every omitted group matches the available claim IDs and digests, has no overlap or duplicate membership, and is wholly omitted. Reject a selection that splits a component.
 5. Carry the new projection and prompt-selection fields through experiment serializers, recovery records, and receipt verification. Existing frozen experiment protocols and their digests must remain readable without rewriting their historical payloads; new protocols bind the new schema explicitly.
 
-## Implementation sequence
+## Implementation history
+
+The work followed this sequence. The final behavioral-test step remains
+unverified, as recorded in the implementation state below.
 
 1. Specify a shared lineage-component builder and strict validators, including malformed references, branching successors, cycles, duplicate membership, and claims filtered by predicate.
 2. Version and extend `CognitiveSelfModelProjection`; include lineage metadata in its semantic digest and in question-relevant experiment projection keys.
