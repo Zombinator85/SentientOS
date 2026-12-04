@@ -35,16 +35,21 @@ COMPARISON_INTENT = re.compile(
     r"\bbefore\b[\s\S]{0,80}\bafter\b|"
     r"\bafter\b[\s\S]{0,80}\bbefore\b", re.IGNORECASE)
 
-_DIRECT_HISTORICAL_COMPARISON_INTENT = re.compile(
+_EXPLICIT_HISTORICAL_COMPARISON_INTENT = re.compile(
     r"\b(?:compare|compared|comparison|comparisons|contrast|contrasted|"
-    r"contrasting|contrasts|difference|differences|differ|differs|different|"
-    r"differently|vs|versus)\b|"
+    r"contrasting|contrasts|vs|versus)\b|"
     r"\bbefore\b[\s\S]{0,80}\bafter\b|"
     r"\bafter\b[\s\S]{0,80}\bbefore\b", re.IGNORECASE)
+_AMBIGUOUS_DIFFERENCE_INTENT = re.compile(
+    r"\b(?:difference|differences|differ|differs|differed|different|"
+    r"differently)\b", re.IGNORECASE)
 _CHANGE_WORDS = (
     r"change|changes|changed|changing|evolve|evolves|evolved|evolving|evolution|"
     r"transition|transitions|transitioned|transitioning|"
     r"shift|shifts|shifted|shifting")
+_PROSPECTIVE_CHANGE_TARGET_WORDS = (
+    rf"(?:{_CHANGE_WORDS}|difference|differences|differ|differs|differed|"
+    r"different|differently)")
 _RETROSPECTIVE_CHANGE_INTENT = re.compile(
     rf"\b(?:changed|changing|evolved|evolving|transitioned|transitioning|"
     rf"shifted|shifting)\b|"
@@ -55,9 +60,11 @@ _RETROSPECTIVE_CHANGE_INTENT = re.compile(
     re.IGNORECASE)
 _PROSPECTIVE_CHANGE_INTENT = re.compile(
     rf"\b(?:will|would|can|could|should|might|may)\b"
-    rf"(?:\s+\w+){{0,4}}\s+\b(?:{_CHANGE_WORDS})\b|"
+    rf"(?:\s+\w+){{0,4}}\s+\b{_PROSPECTIVE_CHANGE_TARGET_WORDS}\b|"
     rf"\b(?:plan|want|intend|hope|try|need)\s+to\s+"
     rf"\b(?:{_CHANGE_WORDS})\b|"
+    rf"\b(?:plan|want|intend|hope|try|need)\b"
+    rf"(?:\s+\w+){{0,3}}\s+\b{_PROSPECTIVE_CHANGE_TARGET_WORDS}\b|"
     rf"\b(?:going|about)\s+to\s+\b(?:{_CHANGE_WORDS})\b",
     re.IGNORECASE)
 
@@ -77,14 +84,17 @@ def has_comparison_intent(text: str) -> bool:
 
 def has_historical_comparison_intent(text: str) -> bool:
     """Recognize past comparisons without treating proposed changes as history."""
-    if _DIRECT_HISTORICAL_COMPARISON_INTENT.search(text) is not None:
+    if _EXPLICIT_HISTORICAL_COMPARISON_INTENT.search(text) is not None:
         return True
-    if re.search(rf"\b(?:{_CHANGE_WORDS})\b", text, re.IGNORECASE) is None:
+    has_change_word = (re.search(rf"\b(?:{_CHANGE_WORDS})\b", text,
+        re.IGNORECASE) is not None)
+    has_difference_word = _AMBIGUOUS_DIFFERENCE_INTENT.search(text) is not None
+    if not has_change_word and not has_difference_word:
         return False
     if _RETROSPECTIVE_CHANGE_INTENT.search(text) is not None:
         return True
     if _PROSPECTIVE_CHANGE_INTENT.search(text) is not None:
-        return False
+        return has_historical_time_cue(text)
     if has_historical_time_cue(text):
         return True
-    return False
+    return has_difference_word

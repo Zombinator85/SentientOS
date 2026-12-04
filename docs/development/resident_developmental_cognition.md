@@ -9521,7 +9521,11 @@ appear. Progressive past forms such as "How was it changing?" also count as
 retrospective. The broader cue used by the resident fresh-current check is
 unchanged. Canonical-memory policy v27 and question-relevant self-model policy
 v20 bind this distinction, while readers retain compatibility with prior
-policy IDs.
+policy IDs. Ambiguous terms such as "different" are checked for proposed
+change intent before triggering historical retrieval; explicit compare,
+contrast, and before/after queries retain historical scope. The resulting
+canonical-memory policy v28 and question-relevant self-model policy v21 retain
+compatibility with v27 and v20, respectively.
 No memory record, prompt, or model inference was changed.
 
 ### Apply present-evidence checks to progressive and perfect change questions (2026-12-03)
