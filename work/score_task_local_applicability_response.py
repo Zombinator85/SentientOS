@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from sentientos.governed_local_model_invocation import validate_receipt
@@ -26,6 +28,9 @@ from work.task_local_relation_applicability_gate import (
     assess_verified_task_local_applicability,
     verify_frozen_task_local_decision,
 )
+from work.prepare_task_local_applicability_preflight import (
+    verify_task_local_applicability_source_bindings,
+)
 
 
 MAX_RESPONSE_BYTES = 4096
@@ -33,6 +38,7 @@ MAX_QUERY_COUNT = 16
 MAX_VALUE_ABS = 1_000_000
 GATE_PASS_STATUS = "candidate_fits_available_evidence_shadow_only"
 GATE_DECISION_RECORD_SCHEMA = "sentientos.task_local_gate_decision_record:v2"
+_TASK_LOCAL_HISTORY_EVIDENCE_SEAL = object()
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _CONDITION_ID = re.compile(r"[a-z][a-z0-9_-]{0,63}\Z")
 _OPTIONAL_PREFIX_DIGEST = re.compile(r"(?:sha256:)?[0-9a-f]{64}\Z")
@@ -40,6 +46,69 @@ _RECEIPT_METADATA_FIELDS = {
     "request_id", "request_digest", "raw_prompt_stored",
     "ephemeral_prompt_handling",
 }
+
+
+@dataclass(frozen=True)
+class VerifiedTaskLocalHistoryEvidence:
+    """History support reconstructed from a verified public preflight plan."""
+
+    plan_digest: str
+    evidence_digest: str
+    examples: tuple[tuple[int, int], ...]
+    _verification_seal: object = field(
+        default=None, repr=False, compare=False)
+
+
+def is_verified_task_local_history_evidence(value: object) -> bool:
+    return (isinstance(value, VerifiedTaskLocalHistoryEvidence)
+        and value._verification_seal is _TASK_LOCAL_HISTORY_EVIDENCE_SEAL)
+
+
+def verify_frozen_task_local_history_evidence(*, plan: object,
+        expected_plan_digest: str,
+        repository_root: str | Path) -> VerifiedTaskLocalHistoryEvidence:
+    """Verify history pairs using the frozen public plan, without its key."""
+    if (not isinstance(plan, Mapping)
+            or not isinstance(expected_plan_digest, str)
+            or not _matches_digest(expected_plan_digest,
+                str(plan.get("preflight_plan_digest", "")))
+            or plan.get("schema_version") !=
+                "sentientos.task_local_applicability_preflight:v1"
+            or plan.get("model_inference") is not False
+            or plan.get("authority") is not False):
+        raise ValueError("task_local_history_plan_invalid")
+    verify_task_local_applicability_source_bindings(
+        plan=dict(plan), repository_root=repository_root)
+    rows = plan.get("history_positive_examples")
+    if (not isinstance(rows, list)
+            or any(not isinstance(row, Mapping)
+                or set(row) != {"input", "output"}
+                or type(row.get("input")) is not int
+                or type(row.get("output")) is not int
+                or abs(row["input"]) > MAX_VALUE_ABS
+                or abs(row["output"]) > MAX_VALUE_ABS
+                for row in rows)):
+        raise ValueError("task_local_history_plan_examples_invalid")
+    examples = tuple((row["input"], row["output"]) for row in rows)
+    evidence_digest = _synthetic_history_pairs_digest(examples)
+    if not _matches_digest(plan.get("history_evidence_digest"),
+            evidence_digest):
+        raise ValueError("task_local_history_plan_digest_mismatch")
+    conditions = plan.get("conditions")
+    if (not isinstance(conditions, list) or not conditions
+            or any(not isinstance(condition, Mapping)
+                or condition.get("history_evidence_digest") !=
+                    plan["history_evidence_digest"]
+                or not isinstance(condition.get("task_descriptor"), Mapping)
+                or condition["task_descriptor"].get(
+                    "history_positive_examples") != rows
+                for condition in conditions)):
+        raise ValueError("task_local_history_plan_condition_binding_mismatch")
+    return VerifiedTaskLocalHistoryEvidence(
+        plan_digest="sha256:" + expected_plan_digest.removeprefix("sha256:"),
+        evidence_digest="sha256:" + evidence_digest.removeprefix("sha256:"),
+        examples=examples,
+        _verification_seal=_TASK_LOCAL_HISTORY_EVIDENCE_SEAL)
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -335,9 +404,7 @@ def build_task_local_gate_record_from_receipt(*, receipt: object,
         expected_purpose: str, condition_id: str,
         preflight_plan_digest: str, expected_task_digest: str,
         expected_anchor_evidence_digest: str,
-        history_evidence_digest: str,
-        history_evidence_verified: bool,
-        history_positive_pairs: Sequence[tuple[int, int]],
+        history_evidence: VerifiedTaskLocalHistoryEvidence,
         probe_inputs: Sequence[int],
         expected_probe_inputs_digest: str,
         task_anchor_evidence: VerifiedTaskAnchorEvidence) -> dict[str, Any]:
@@ -354,15 +421,17 @@ def build_task_local_gate_record_from_receipt(*, receipt: object,
         expected_model_identity_digest=expected_model_identity_digest,
         expected_task_plan_digest=expected_task_plan_digest,
         expected_purpose=expected_purpose)
-    if (type(history_evidence_verified) is not bool
+    if (not is_verified_task_local_history_evidence(history_evidence)
+            or not _matches_digest(preflight_plan_digest,
+                history_evidence.plan_digest)
             or not is_verified_task_local_anchor_evidence(task_anchor_evidence)
             or task_anchor_evidence.task_digest != expected_task_digest
             or task_anchor_evidence.evidence_digest !=
                 expected_anchor_evidence_digest):
-        raise ValueError("task_local_gate_anchor_evidence_binding_mismatch")
-    if not _matches_digest(history_evidence_digest,
-            _synthetic_history_pairs_digest(history_positive_pairs)):
-        raise ValueError("task_local_gate_history_evidence_binding_mismatch")
+        raise ValueError("task_local_gate_verified_evidence_binding_mismatch")
+    preflight_plan_digest = history_evidence.plan_digest
+    history_positive_pairs = history_evidence.examples
+    history_evidence_digest = history_evidence.evidence_digest
     probes = _probe_vector(probe_inputs)
     anchor_inputs = {probe for probe, _answer
         in task_anchor_evidence.examples}
@@ -380,7 +449,7 @@ def build_task_local_gate_record_from_receipt(*, receipt: object,
     decision = assess_verified_task_local_applicability(
         candidate_relation=relation,
         history_positive_pairs=history_positive_pairs,
-        history_evidence_verified=history_evidence_verified,
+        history_evidence_verified=True,
         history_evidence_digest=history_evidence_digest,
         candidate_source_digest=verified_receipt["receipt_digest"],
         candidate_source_kind="validated_model_receipt",

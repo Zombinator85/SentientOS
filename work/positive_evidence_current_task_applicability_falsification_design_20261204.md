@@ -268,12 +268,14 @@ The scorer now includes `verify_task_local_candidate_receipt` and
 an admitted invocation receipt against frozen request, prompt, model-identity,
 and task-plan digests, extract only its candidate relation, and bind a gate
 decision record to the validated receipt digest and verified task-anchor
-object. They accept no query answer key. The historical pair list and its
-`history_evidence_verified` flag remain caller-supplied; this builder does not
-authenticate the historical source receipt or constitute a cohort receipt
-reader. It does recompute the frozen synthetic-history digest from the exact
-pair list so a caller cannot bind different pairs to that digest. The new path
-has only received static syntax and whitespace checks; it has not consumed an
+object. They accept no query answer key. A new sealed history object is
+derived from the public preflight plan after its digest and source-bound Git
+blobs are verified; the exact history pairs, history digest, condition
+descriptors, and preflight-plan digest must agree. The response gate now
+requires that object instead of trusting a caller-provided
+`history_evidence_verified` flag. This verifies the frozen synthetic fixture,
+not production history receipts or their retrieval chain. The new path has
+only received static syntax and whitespace checks; it has not consumed an
 invocation receipt or been behaviorally exercised. No model inference has
 occurred.
 
