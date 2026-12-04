@@ -9871,12 +9871,42 @@ def verify_durable_learning_strategy_projection(protocol: Mapping[str, Any], *,
         for fact_id in selected_fact_ids:
             fact = candidate_facts_by_id[fact_id]
             payload = fact.get("payload")
+            source = fact.get("source")
+            subject = fact.get("subject")
             binding = fact_bindings_by_id.get(fact_id)
+            role = binding.get("role") if isinstance(binding, Mapping) else None
+            expected_source_kind = ("developmental_experiment_input"
+                if role == "user" else "local_model_output"
+                if role == "assistant" else None)
+            expected_evidence_strength = ("receipt_bound_prompt"
+                if role == "user" else "receipt_bound_model_output"
+                if role == "assistant" else None)
             if (not isinstance(payload, Mapping) or binding is None
                     or payload.get("task_digest") != binding["task_digest"]
                     or payload.get("role") != binding["role"]):
                 raise ValueError(
                     "durable_learning_strategy_projection_selected_fact_task_mismatch")
+            if (not isinstance(source, Mapping)
+                    or source.get("kind") != expected_source_kind
+                    or source.get("source_id") != (
+                        f"durable-learning:{protocol['protocol_id']}:{condition}:"
+                        f"{binding['task_digest']}:"
+                        f"{'prompt' if role == 'user' else 'response'}")
+                    or fact.get("evidence_strength") != expected_evidence_strength
+                    or not isinstance(subject, Mapping)
+                    or subject.get("subject_id") !=
+                        f"durable-learning-task:{binding['task_digest']}"
+                    or subject.get("subject_kind") !=
+                        "durable_learning_acquisition_turn"
+                    or payload.get("protocol_id") != protocol["protocol_id"]
+                    or payload.get("condition") != condition
+                    or payload.get("phase") != "acquisition"
+                    or not isinstance(payload.get("invocation_receipt_id"), str)
+                    or not payload.get("invocation_receipt_id")
+                    or not isinstance(payload.get("invocation_receipt_digest"), str)
+                    or not payload.get("invocation_receipt_digest")):
+                raise ValueError(
+                    "durable_learning_strategy_projection_selected_fact_role_mismatch")
     provenance = (candidate.get("transformation_provenance")
         if isinstance(candidate, Mapping) else None)
     lesson = (provenance.get("lesson_candidate")

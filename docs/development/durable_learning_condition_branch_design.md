@@ -105,9 +105,10 @@ dependency is checked against those bindings. Projection construction obtains
 the bindings from a receipt-checked consolidation snapshot; persisted-receipt
 verification rebuilds that snapshot and independently reconstructs the
 projection. Direct projection verification also cross-checks selected facts'
-persisted task digests and prompt/response roles against their attribution
-rows. This closes the task-attribution gap in the durable artifact chain, but
-does not show that a model used the lesson or establish
+persisted task digests, prompt/response roles, source kinds, evidence strengths,
+subjects, and acquisition bindings against their attribution rows. This closes
+the task-attribution gap in the durable artifact chain, but does not show that
+a model used the lesson or establish
 cross-mechanism transfer. The modular task and paired protocol are implemented,
 but a complete v14 artifact set has not yet been instantiated and verified.
 The v14 cross-mechanism retention gate remains false.
