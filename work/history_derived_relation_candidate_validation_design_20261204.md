@@ -115,6 +115,18 @@ locators and remains outside the repository. This is scheduling metadata, not
 execution authorization or evidence of model performance. No inference was
 performed while preparing it.
 
+A CPU-only range audit of the frozen v2 roster found that all 216 held-out
+probes across all 18 mappings are above the maximum of their four support
+inputs. This application cohort therefore measures extrapolation from the
+retained support range; it has no below-range or within-range probes. The
+companion candidate audit still answers whether a fitted relation matches the
+private mapping across the full 18-pair denominator, but a future answer-level
+application result must not be generalized to interpolation or mixed-range
+performance. Those claims require a separately frozen range-balanced follow-up
+cohort. The private answer-free audit digest is
+`sha256:051afb8605868021124acf54cc0c78d18bf466722619493492e0ada5af713178`;
+no input values or answers were published, and no inference was performed.
+
 An independent CPU recheck of the private v3 bundle recomputed the cohort
 digest and the all-slots preflight report digest
 `sha256:7dcca006f1c2938fba90e4647c15d097ee2fa33d34d66fa956c08d614121eb1c`.
