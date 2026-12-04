@@ -3633,7 +3633,10 @@ def summarize_objective_cohort(store: DevelopmentalExperimentStore,
                         if isinstance(result, Mapping) else None)
                     correct = result.get("correct") if isinstance(result, Mapping) else None
                     if (not isinstance(result, Mapping)
+                            or type(result.get("probe_input")) is not int
                             or result.get("probe_input") != expected_probe
+                            or type(result.get("abstained")) is not bool
+                            or result["abstained"] != (correct is None)
                             or (confidence is None and correct is not None)
                             or (confidence is not None and (
                                 type(confidence) is not int
