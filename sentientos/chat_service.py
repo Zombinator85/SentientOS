@@ -3179,6 +3179,9 @@ class PersistentConversationService:
             selected.append(dict(record))
 
         validation_posture = retrieved.get("record_validation_posture")
+        validation_posture_is_recognized = (
+            isinstance(validation_posture, str)
+            and validation_posture in CANONICAL_MEMORY_RECORD_VALIDATION_POSTURES)
         filtered_count = len(retrieved["memories"]) - len(selected)
         if not valid_competing_correction_groups(retrieved.get("competing_correction_groups", []),
                 {record["id"]: record["text"] for record in selected}):
@@ -3203,7 +3206,7 @@ class PersistentConversationService:
             str(retrieved.get("selection_posture", "unknown")))
         result["record_validation_posture"] = (
             validation_posture
-            if validation_posture in CANONICAL_MEMORY_RECORD_VALIDATION_POSTURES
+            if validation_posture_is_recognized
             else "source_verification_unavailable")
         result["selected_memory_ids"] = [str(record.get("id", ""))
             for record in selected]
