@@ -9517,7 +9517,9 @@ requires direct comparison wording, a historical-time cue, or retrospective
 change grammar; a prospective modal alone does not qualify. Prospective
 desire/action wording must directly request a change (for example, "want to
 change"), and retrospective past-tense grammar takes precedence when both
-appear. The broader cue used by the resident fresh-current check is unchanged.
-Canonical-memory policy v26 and question-relevant self-model policy v19 bind
-this distinction, while readers retain compatibility with prior policy IDs.
+appear. Progressive past forms such as "How was it changing?" also count as
+retrospective. The broader cue used by the resident fresh-current check is
+unchanged. Canonical-memory policy v27 and question-relevant self-model policy
+v20 bind this distinction, while readers retain compatibility with prior
+policy IDs.
 No memory record, prompt, or model inference was changed.
