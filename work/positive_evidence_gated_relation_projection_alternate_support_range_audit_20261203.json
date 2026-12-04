@@ -1,0 +1,58 @@
+{
+  "answer_key_used": false,
+  "audit_digest": "sha256:03431ace77a623ce33b23185d894778155a0323f4d73ccd8b93e7a2efae86296",
+  "authority": false,
+  "cohort_digest": "sha256:30a06ef51f7a39cfabc4027e0cf72223e59e9dd64f5648dd1bedfc013b402cc7",
+  "full_probe_vectors_unique": true,
+  "gate_passed_tasks_by_arm": {
+    "vector_check_omitted": 14,
+    "vector_check_present": 13
+  },
+  "inference_performed": false,
+  "positive_input_set_digest": "sha256:47f7589bedd701c7ac65466b91646c89fed9a149872a5bff6ea2f31a292b5303",
+  "probe_count": 216,
+  "probe_range_counts": {
+    "above": 35,
+    "below": 70,
+    "within": 111
+  },
+  "projected_probe_counts_by_range_by_arm": {
+    "vector_check_omitted": {
+      "above": 26,
+      "below": 52,
+      "within": 90
+    },
+    "vector_check_present": {
+      "above": 22,
+      "below": 46,
+      "within": 88
+    }
+  },
+  "raw_inputs_or_support_values_retained": false,
+  "schema_version": "sentientos.alternate_support_probe_range_audit:v1",
+  "support_digest": "sha256:d64f6056ea3be31564dda4c80ce18fdae224af619d38d76d1ce2a4c0866b3018",
+  "support_projection_stable_across_pairs": true,
+  "task_count": 18,
+  "task_range_shape_counts": {
+    "below_1_within_11_above_0": 1,
+    "below_2_within_7_above_3": 1,
+    "below_2_within_9_above_1": 2,
+    "below_3_within_5_above_4": 1,
+    "below_3_within_7_above_2": 1,
+    "below_3_within_8_above_1": 1,
+    "below_3_within_9_above_0": 1,
+    "below_4_within_4_above_4": 1,
+    "below_4_within_5_above_3": 1,
+    "below_4_within_6_above_2": 1,
+    "below_5_within_3_above_4": 1,
+    "below_5_within_5_above_2": 1,
+    "below_5_within_6_above_1": 1,
+    "below_5_within_7_above_0": 1,
+    "below_6_within_2_above_4": 1,
+    "below_6_within_4_above_2": 1,
+    "below_7_within_4_above_1": 1
+  },
+  "verified_positive_distinct_input_counts": [
+    3
+  ]
+}

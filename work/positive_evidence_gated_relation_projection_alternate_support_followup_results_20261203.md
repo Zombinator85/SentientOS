@@ -66,3 +66,9 @@ the resident runtime.
 
 The sanitized machine-readable summary is
 [`positive_evidence_gated_relation_projection_alternate_support_followup_summary_20261203.json`](positive_evidence_gated_relation_projection_alternate_support_followup_summary_20261203.json).
+
+## Probe range coverage
+
+The 216 frozen probe slots covered 70 inputs below, 111 within, and 35 above the three-example support range. The shadow gate projected 168 control slots (52 below, 90 within, 26 above) and 156 instruction-present slots (46 below, 88 within, 22 above). The saved aggregate scored all 324 projected slots correct. The range audit reports coverage by region; it does not provide a separate correctness table for each region.
+
+The CPU audit reads the frozen task plans by their stored digests. The current checkout does not reproduce the older v4 preflight source fingerprints, so the audit did not rebuild prompts. Its sanitized, digest-bound counts are in [`positive_evidence_gated_relation_projection_alternate_support_range_audit_20261203.json`](positive_evidence_gated_relation_projection_alternate_support_range_audit_20261203.json). The audit is descriptive and does not establish that a relation matching finite support applies outside that support range; see [`positive_evidence_gate_applicability_boundary_20261204.md`](positive_evidence_gate_applicability_boundary_20261204.md).
