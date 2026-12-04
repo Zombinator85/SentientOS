@@ -9622,6 +9622,11 @@ the temporal cue parser instead of punctuation-stripped tokens, preserving
 contraction boundaries such as “Didn’t I send that?”. Canonical-memory policy
 v44 records that binding and keeps v43 available for replay.
 
+Canonical memory now also excludes historical yes/no event questions from
+serving as evidence for the event they ask about, matching the existing rule
+for wh-form event questions. Past-tense statements remain eligible. Policy v45
+binds this record-eligibility change and retains v44 for replay.
+
 ### Reject impossible positive-example diagnostic counts (2026-12-03)
 
 The persisted relation-fit diagnostic reader now rejects a summary with one or
