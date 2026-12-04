@@ -181,6 +181,13 @@ or claim general safety, learning, causal effect, or production benefit.
   The plan and source bindings have not been behaviorally verified;
   malformed/conflicting/unverified and hidden-key controls remain recipes
   rather than executed slots.
+- The current v1 bundle verifier requires the private scoring object, which
+  contains both the oracle task specification/nonce and held-out query outputs.
+  It therefore cannot be used as the gate-only stage. The separate response
+  scorer verifies a committed gate record before computing query outcomes,
+  but no staged runner currently enforces that custody boundary. Split the
+  gate-record creation and post-commit scoring stages before executing this
+  preflight; do not treat the frozen plan as runnable yet.
 - The first pure, count-only decision helper is
   [`task_local_relation_applicability_gate.py`](task_local_relation_applicability_gate.py).
   It accepts no query inputs, model outputs, or answer key. Its verification
@@ -217,8 +224,10 @@ or claim general safety, learning, causal effect, or production benefit.
   shadow-projection outcomes separately by predeclared query region, retaining
   counts and digests rather than answer values. The caller still owns
   inference-receipt and historical-receipt validation.
-- Keep private key loading in an offline scorer downstream of the committed
-  gate decision.
+- Keep held-out query-output loading in an offline scorer downstream of the
+  committed gate decision. The trusted anchor verifier may use the private
+  oracle to replay only the predeclared anchors; the count-only gate receives
+  the resulting verified anchor object and has no query-output parameter.
 - Freeze the generator, minimum anchor count, change-point placement,
   anchor/query regions, task strata, sample denominator, arm order, stopping
   rules, and aggregate schema.
