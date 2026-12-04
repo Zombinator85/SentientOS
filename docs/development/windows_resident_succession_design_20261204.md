@@ -157,11 +157,64 @@ custody protocol:
   after the process exits. Retaining that handle supports liveness and exit
   checks; it does not by itself establish that the process was the only one
   authorized to act.
+- [`LockFileEx`](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-lockfileex)
+  grants exclusive access to a byte range to the calling process. Windows
+  releases outstanding byte-range locks when that process terminates, but the
+  documentation warns that release can be delayed. An inherited file handle
+  does not grant the child access to the locked region; a second handle opened
+  by the same process cannot access that region until it unlocks it. This is a
+  better lease candidate than a thread-owned mutex, provided the lock file is
+  separate from the journal and all processes cooperate with the gate.
 
 These facts support a staged, fail-closed child launch and reject a simple
 “inherit the lock” solution. They do not yet resolve crash-safe single-owner
 custody. The implementation gate remains closed pending a process-level design
 and Windows verification.
+
+## Candidate local process-lease protocol
+
+For a local Windows installation, evaluate a dedicated lock file plus the
+append-only owner journal as the primary custody candidate. This is a proposed
+protocol, not a verified implementation:
+
+1. Each process opens the same ACL-protected local lock file independently;
+   it never inherits or duplicates the lock handle. It acquires one fixed byte
+   range exclusively with `LockFileEx`. A failed or pending acquisition means
+   no effect permission. It must wait for a later successful acquisition;
+   timeout is not proof that the prior owner is dead.
+2. After acquiring the range, the process re-reads the journal and compares
+   the active owner tuple with its own generation, PID, and kernel-reported
+   creation time. A successful file lock without an exact active-owner match
+   remains non-effectful. All cognition, maintenance, and other owner-only
+   operations require a live in-process lease guard; memory-mapped access to
+   the lock file is prohibited.
+3. For succession, the predecessor holds the lease while it closes its local
+   effect gate, drains in-flight owner-only operations, starts and validates
+   the exact successor, and receives its readiness receipt. It then appends a
+   framed, digest-bound transfer record naming the successor process instance
+   and flushes the journal. The predecessor seals its own effect gate before
+   releasing the byte-range lock.
+4. The successor remains effect-disabled until it independently acquires the
+   byte-range lock, reads the flushed transfer record, verifies its process
+   identity and readiness receipt, and constructs its lease guard. The lock
+   acquisition serializes the two process instances; the journal owner tuple
+   decides which one may use the lease.
+5. If the predecessor dies before a complete transfer record is durable, the
+   successor cannot match the still-current predecessor owner tuple and stays
+   disabled. If the transfer record is durable first, the predecessor has
+   already sealed effects; after Windows releases its lease, only the exact
+   successor instance can match the new owner tuple. A partial journal tail,
+   delayed lock release, process-identity mismatch, or disagreement between
+   lease and journal keeps effects disabled and requires explicit recovery.
+
+This protocol depends on cooperative coverage: every owner-only action must
+pass through the guarded resident path, and the local effect gate must prevent
+new work while it drains and seals. Byte-range locks do not block memory-mapped
+views and do not constrain unrelated processes that ignore the lease. Keep the
+lock file on a supported local filesystem, prohibit mapped views and remote
+lock paths, and verify sharing, ACL, crash-release, and restart behavior on
+every supported Windows version. The process-level proof gates and Windows
+tests remain required before implementation or activation.
 
 ## Current boundary
 
