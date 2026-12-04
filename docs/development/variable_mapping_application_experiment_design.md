@@ -568,7 +568,9 @@ or 54 model invocations across the three history conditions. Its answer-free sco
 reports per-task scoreability and outcome class, correct distinct-support
 counts by mapping, and their distribution among scoreable mappings; incomplete
 or unusable mappings are counted separately and shown as unscorable. The
-scorer binds each successful run's repository revision to the frozen cohort.
+scorer also separates correct, incorrect, and abstained probes and reports
+answerability among scoreable probes. It binds each successful run's repository
+revision to the frozen cohort.
 The schedule stops after the first batch; it does not allocate the remaining
 36 source tasks or authorize continuation. This is a feasibility read, not a
 matched causal comparison with the historical two-probe tasks. Its

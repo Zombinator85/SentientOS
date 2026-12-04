@@ -148,6 +148,7 @@ def score(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
     source_provenance_digests: set[str] = set()
     source_revisions: set[str] = set()
     correct_total = scoreable_probe_total = unscorable_task_count = 0
+    incorrect_total = abstained_total = answered_total = 0
     source_result_digests: list[str] = []
     failure_stage_counts: Counter[str] = Counter()
     verified_inference_receipt_count = 0
@@ -213,6 +214,9 @@ def score(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
                     raise ValueError(
                         "variable_mapping_pilot_positive_support_mismatch")
                 scoreable_probe_total += probe_count
+                incorrect_total += incorrect
+                abstained_total += abstained
+                answered_total += correct + incorrect
                 support_scoreable = True
         else:
             failure = _read_json(failure_path)
@@ -278,11 +282,23 @@ def score(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
             "support_scoreable": support_scoreable,
             "correct_distinct_positive_count": (positive_count
                 if support_scoreable else None),
-            "correct_count_in_planned_opportunities": (correct
+            "correct_count_in_scoreable_opportunities": (correct
                 if support_scoreable else None),
+            "incorrect_count_in_scoreable_opportunities": (incorrect
+                if support_scoreable else None),
+            "abstained_count_in_scoreable_opportunities": (abstained
+                if support_scoreable else None),
+            "answered_count_in_scoreable_opportunities": (
+                correct + incorrect if support_scoreable else None),
             "candidate_support_gate_reached": (positive_count >= 3
                 if support_scoreable else None),
         })
+    if (scoreable_probe_total !=
+            (PAIR_COUNT - unscorable_task_count) * PILOT_PROBE_COUNT
+            or correct_total + incorrect_total + abstained_total
+                != scoreable_probe_total
+            or answered_total != correct_total + incorrect_total):
+        raise ValueError("variable_mapping_pilot_outcome_totals_invalid")
     if len(source_provenance_digests) != 1 or len(source_revisions) != 1:
         raise ValueError("variable_mapping_pilot_source_provenance_mixed")
     if len({row["pair_id"] for row in pair_rows}) != PAIR_COUNT:
@@ -302,6 +318,13 @@ def score(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
         "scoreable_mapping_count": PAIR_COUNT - unscorable_task_count,
         "planned_probe_opportunities": PAIR_COUNT * PILOT_PROBE_COUNT,
         "scoreable_probe_opportunities": scoreable_probe_total,
+        "correct_count_in_scoreable_opportunities": correct_total,
+        "incorrect_count_in_scoreable_opportunities": incorrect_total,
+        "abstained_count_in_scoreable_opportunities": abstained_total,
+        "answered_count_in_scoreable_opportunities": answered_total,
+        "answerability_over_scoreable_probe_opportunities": (
+            answered_total / scoreable_probe_total
+            if scoreable_probe_total else None),
         "unscorable_task_count": unscorable_task_count,
         "verified_inference_receipt_count": verified_inference_receipt_count,
         "correct_count_in_planned_opportunities": correct_total,
