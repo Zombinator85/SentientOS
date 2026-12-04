@@ -104,6 +104,17 @@ performed. The private plan, verification receipts, and execution locator stay
 outside the repository; no prompts, answers, mappings, or task values were
 published.
 
+For a later GPU window, a private execution schedule divides the 18 mappings
+into three balanced batches. Each batch contains one mapping from each of the
+six slope-sign/offset-stratum cells, or six mappings and 12 source slots. At
+three calls per slot, that is 36 calls per batch and 108 total. The
+timeout-only upper bound is 108 minutes per batch at 180 seconds per call,
+excluding model load and writeback overhead. The schedule binds to the v4
+cohort digest and exact source revision; it contains only private run and plan
+locators and remains outside the repository. This is scheduling metadata, not
+execution authorization or evidence of model performance. No inference was
+performed while preparing it.
+
 An independent CPU recheck of the private v3 bundle recomputed the cohort
 digest and the all-slots preflight report digest
 `sha256:7dcca006f1c2938fba90e4647c15d097ee2fa33d34d66fa956c08d614121eb1c`.
