@@ -267,6 +267,14 @@ no score-bound source receipt exists yet, so the held-out pair preflight remains
 closed. The 36 source calls are the next evidence-producing step and remain
 paused while the GPU is reserved for the operator.
 
+The resident runner's no-inference check also accepted one selected source slot
+against the complete cohort and current construction source revision
+`45afec590e87a5b41876254cccd922c2f28fef1b`. It reported
+`private_source_task_plan_verified`, `run_slot_already_allocated: false`,
+`inference_performed: false`, and `authority: false`, with the planned model
+manifest and execution limits bound. This validates the CPU launch path for
+one slot; it does not create source evidence or verify model behavior.
+
 A source review of the prompt path found that the resident request context gets
 the public task descriptor. Source-task descriptors deliberately include two
 synthetic examples that reveal the mapping, so those calls can generate scored
