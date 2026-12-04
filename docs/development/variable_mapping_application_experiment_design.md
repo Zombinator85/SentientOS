@@ -439,6 +439,11 @@ unscorable because one run had an invalid answer. The corresponding counts
 were 12/54/6/0 in `history_withheld` and 13/50/7/2 in `history_restored`.
 Thirty-five of 36 source runs still produced exact score-bound history
 projections, so writeback was not the main admission bottleneck.
+This count verifies that a complete, typed history-present score was bound to
+its source record; it does not mean those runs were accurate or passed the
+history-withheld baseline-competence gate. Wrong and explicitly abstained
+examples remain eligible for score-bound provenance and are tracked separately
+from the positive examples required for candidate fitting.
 
 Among the 17 scoreable mappings, nine had zero distinct positive examples,
 six had one, one had three, and one had four. Candidate fitting requires
