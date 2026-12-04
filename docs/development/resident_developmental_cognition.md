@@ -9657,11 +9657,14 @@ Short records are unchanged. The default pinned `all-MiniLM-L6-v2` embedder has
 a 256-token limit, so keeping views under 800 characters gives the tokenizer
 more room than the earlier v46 view. Correction-lineage aliases use at most
 200 characters of that view, with up to 600 for the current-record excerpt.
-Other tokenizers can still truncate an 800-character view, especially for
-code or languages with different token density; the bound is not a guarantee
-that every character reaches the embedder. The semantic-selection digest v2
+The pinned CPU encoder now counts tokens with the configured model tokenizer
+before encoding. If the tokenizer or its limit is unavailable, or any input
+exceeds that limit, semantic scoring fails closed to the established lexical
+path instead of silently embedding a truncated prefix. This protects retrieval
+from token-density variation, but can reduce semantic availability for a whole
+batch. The semantic-selection digest v4
 binds the window policy, selected excerpt digests, and vectors. Retrieval
-policy v47 retains v46 and v45 for historical receipt validation. This can
+policy v49 retains v48, v47, and earlier IDs for historical receipt validation. This can
 expose a relevant later passage to semantic ranking without increasing the
 embedder input count or changing stored records. Retrieval-quality impact
 remains unmeasured; no generative inference or GPU work was performed.
@@ -9675,10 +9678,11 @@ full bounded query; ties prefer the earliest window, with 200-character
 overlap. Queries of 800 characters or fewer are unchanged. This prevents
 semantic refinement from silently ignoring relevant anchors solely because
 they occur after the first 800 characters, while the lexical path continues to
-use the full query. Semantic-selection digest v3 binds the selected query
-excerpt and its window policy. Canonical-memory policy v48 retains v47 and
-earlier readers. The change affects semantic retrieval only; no records,
-prompts, model behavior, or GPU inference were changed. Retrieval-quality
+use the full query. Semantic-selection digest v4 binds the selected query
+excerpt, window policy, and encoder token-limit preflight. Canonical-memory
+policy v49 retains v48 and earlier readers. The change affects semantic
+retrieval only; no records or prompts changed, and no generative inference or
+GPU execution was performed. Retrieval-quality
 impact remains unmeasured.
 
 ### Query-anchored views in resident developmental-history retrieval
@@ -9688,7 +9692,7 @@ selector, with anchor coverage derived from the full composed query and its
 decision-aware ranking terms. This replaces passing the first 4,000 characters
 to an embedder whose tokenizer may retain only an initial token window. The
 selected 800-character view and policy are bound into semantic-selection
-digest v3; semantic retrieval reports policy v24, while v20–v23 remain accepted
+digest v4; semantic retrieval reports policy v25, while v20–v24 remain accepted
 for saved selections. The change leaves lexical ranking, candidate documents,
 and the number of embedding inputs unchanged. The query text seen by semantic
 ranking can now include later query anchors; retrieval-quality impact remains
@@ -9699,8 +9703,8 @@ window from their full searchable text, rather than the first 4,000 characters.
 The selected candidate excerpt and full source-text digest are bound into the
 selection digest. Because these excerpts vary with the query, their vectors
 are not published to the record-keyed cache; only short, query-independent
-candidate vectors remain cacheable. Semantic retrieval policy v24 retains
-compatibility with v20–v23. The lexical ranking text and correction polarity
+candidate vectors remain cacheable. Semantic retrieval policy v25 retains
+compatibility with v20–v24. The lexical ranking text and correction polarity
 view remain capped at 4,000 characters. Lexical term weights still use all
 searchable candidate text. Retrieval-quality impact is unmeasured.
 
@@ -9710,13 +9714,14 @@ The shared query-window selector now also bounds semantic queries for
 unverified epistemic context and federated ordinary-chat history. Both paths
 derive anchor coverage from their full normalized query terms and use the
 same 800-character limit, 200-character overlap, and earliest-window tie
-break. Epistemic selection provenance v3 records the excerpt digest and policy;
-v1–v3 records remain readable. Long epistemic context candidates also use
-query-anchored 800-character windows; provenance v4 binds their ordered excerpt
-digests and policy. Semantic context policy v11 retains v10 and earlier IDs.
+break. Epistemic selection provenance v3 records the query excerpt digest;
+v1–v4 records remain readable. Long epistemic context candidates also use
+query-anchored 800-character windows. Provenance v5 binds their ordered excerpt
+digests and token-preflight policy. Semantic context policy v12 retains v11 and
+earlier IDs.
 Federated retrieval applies that same query-anchored window to long candidate
 documents and keeps its earlier 4,000-character correction-polarity view.
-Policy v5 binds the selector through its implementation digest and query-set
+Policy v6 binds the selector through its implementation digest and query-set
 identity. Candidate-sampling bounds and corpus contents are unchanged; the
 deterministic older-sample phase now hashes the full question. Embedding input
 counts are unchanged. Retrieval-quality impact remains unmeasured; no inference

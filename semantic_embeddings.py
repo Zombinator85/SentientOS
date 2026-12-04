@@ -42,12 +42,16 @@ _SEMANTIC_ENCODER_SEMAPHORE = threading.BoundedSemaphore(
     MAX_CONCURRENT_SEMANTIC_ENCODINGS)
 _SEMANTIC_MODELS: OrderedDict[tuple[str, str], Any] = OrderedDict()
 MAX_SEMANTIC_VECTOR_DIMENSION = 1024
+SEMANTIC_INPUT_TOKEN_LIMIT_POLICY = (
+    "preflight_all_inputs_against_model_max_seq_length_or_reject_batch:v1")
 SEMANTIC_EMBEDDING_STATUSES = frozenset({
     "available", "available_dimension_observed", "invalid_input_iterable",
     "request_invalid", "empty_input", "encoder_queue_timeout",
     "model_unavailable", "model_dimension_unavailable",
     "model_dimension_out_of_bounds", "encoded_vector_shape_invalid",
-    "encoding_failed", "encoded_vector_values_invalid"})
+    "encoding_failed", "encoded_vector_values_invalid",
+    "model_token_limit_unavailable", "input_token_limit_exceeded",
+    "input_tokenization_failed"})
 _SEMANTIC_ATTEMPT_STATUS: ContextVar[str | None] = ContextVar(
     "sentientos_semantic_embedding_attempt_status", default=None)
 
@@ -313,6 +317,25 @@ def _encode_semantic_values(values: list[str], *, model_id: str,
     if model is None:
         return SemanticEmbeddingAttempt("model_unavailable", None)
     try:
+        tokenizer = getattr(model, "tokenizer", None)
+        max_seq_length = getattr(model, "max_seq_length", None)
+        tokenizer_encode = getattr(tokenizer, "encode", None)
+    except Exception:
+        return SemanticEmbeddingAttempt("model_token_limit_unavailable", None)
+    if (type(max_seq_length) is not int or max_seq_length <= 0
+            or not callable(tokenizer_encode)):
+        return SemanticEmbeddingAttempt("model_token_limit_unavailable", None)
+    # SentenceTransformers may truncate inputs during encode. Reject the batch
+    # first so its vectors always represent the complete text digested upstream.
+    try:
+        for value in values:
+            token_ids = tokenizer_encode(value, add_special_tokens=True,
+                truncation=False)
+            if len(token_ids) > max_seq_length:
+                return SemanticEmbeddingAttempt("input_token_limit_exceeded", None)
+    except Exception:
+        return SemanticEmbeddingAttempt("input_tokenization_failed", None)
+    try:
         dimension_getter = getattr(model, "get_embedding_dimension", None)
         if not callable(dimension_getter):
             dimension_getter = getattr(model,
@@ -371,6 +394,7 @@ def _encode_semantic_values(values: list[str], *, model_id: str,
 
 __all__ = ["MAX_CACHED_SEMANTIC_MODELS", "MAX_SEMANTIC_EMBEDDING_INPUTS",
     "MAX_CONCURRENT_SEMANTIC_ENCODINGS", "MAX_SEMANTIC_VECTOR_DIMENSION",
+    "SEMANTIC_INPUT_TOKEN_LIMIT_POLICY",
     "SEMANTIC_EMBEDDING_STATUSES", "SEMANTIC_ENCODING_QUEUE_TIMEOUT_SECONDS",
     "SemanticEmbeddingAttempt", "SemanticEmbeddingResult", "encode",
     "clear_semantic_embedding_attempt_status", "encode_semantic",

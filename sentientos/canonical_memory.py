@@ -49,8 +49,20 @@ CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "present_perfect_message_question_filter_"
     "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
     "preserve_query_punctuation_filter_event_questions_"
-    "query_anchored_long_query_and_long_record_semantic_views:v48")
+    "query_anchored_long_query_and_long_record_semantic_views_and_token_preflight:v49")
 LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_query_and_long_record_semantic_views:v48",
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
     "collective_subject_past_questions_prior_message_recall_verb_forms_"
@@ -617,7 +629,8 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
     semantic_texts = [_semantic_memory_text_view(text, semantic_query_terms)
         for _, text in candidates]
     try:
-        from semantic_embeddings import encode_semantic
+        from semantic_embeddings import (SEMANTIC_INPUT_TOKEN_LIMIT_POLICY,
+            encode_semantic)
         encoded = encode_semantic([semantic_query_text, *semantic_texts],
             model_id=model_id, revision=revision)
         identity_digest = getattr(encoded, "identity_digest", None)
@@ -644,7 +657,7 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
         } for (record, _), text, vector in zip(candidates, semantic_texts,
             candidate_vectors, strict=True)]
         selection_digest = digest({
-            "schema_version": "sentientos.canonical_memory_semantic_selection:v3",
+            "schema_version": "sentientos.canonical_memory_semantic_selection:v4",
             "embedder_identity_digest": identity_digest,
             "query_digest": digest({"query": query}),
             "query_text_view_digest": digest({"text": semantic_query_text}),
@@ -652,6 +665,7 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
             "query_text_view_policy": "max_query_anchor_coverage_then_earliest_window",
             "query_text_view_overlap_chars": SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS,
             "query_vector_digest": digest(list(query_vector)),
+            "input_token_limit_policy": SEMANTIC_INPUT_TOKEN_LIMIT_POLICY,
             "text_view_policy": "max_query_anchor_coverage_then_earliest_window",
             "text_view_max_chars": MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS,
             "text_view_overlap_chars": SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS,

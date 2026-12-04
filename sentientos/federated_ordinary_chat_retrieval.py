@@ -417,7 +417,7 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
         len(body).to_bytes(8, "big") + body for body in source_bodies
     )).hexdigest()
     lexical_policy_id = ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID + ":federated_global:v4"
-    semantic_policy_id = ("ordinary_chat_global_semantic_rank:v5:" +
+    semantic_policy_id = ("ordinary_chat_global_semantic_rank:v6:" +
         (expected_identity_digest or "unavailable"))
     return {"lexical_selector": lexical_selector,
         "semantic_selector": semantic_selector,

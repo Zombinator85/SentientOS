@@ -84,11 +84,16 @@ SEMANTIC_CONTEXT_SELECTION_POLICY_V10 = (
     "cosine_desc_floor_0_25_then_recency_then_binding_id_invariant_s_and_is_nouns_"
     "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
     "ves_plural_exceptions_long_query_anchor_window:v10")
-SEMANTIC_CONTEXT_SELECTION_POLICY = (
+SEMANTIC_CONTEXT_SELECTION_POLICY_V11 = (
     "pinned_cpu_semantic_sample_unicode_morphology_short_anchor_overlap_then_"
     "cosine_desc_floor_0_25_then_recency_then_binding_id_invariant_s_and_is_nouns_"
     "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
     "ves_plural_exceptions_long_query_and_candidate_anchor_windows:v11")
+SEMANTIC_CONTEXT_SELECTION_POLICY = (
+    "pinned_cpu_semantic_sample_unicode_morphology_short_anchor_overlap_then_"
+    "cosine_desc_floor_0_25_then_recency_then_binding_id_invariant_s_and_is_nouns_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions_long_query_candidate_windows_and_token_preflight:v12")
 _PREVIOUS_SEMANTIC_CONTEXT_SELECTION_POLICY = (
     "pinned_cpu_semantic_sample_unicode_morphology_short_anchor_overlap_then_"
     "cosine_desc_floor_0_25_then_recency_then_binding_id_invariant_s_and_is_nouns_"
@@ -146,6 +151,7 @@ SEMANTIC_CONTEXT_SELECTION_POLICY_IDS = frozenset({
     _OLDESTESTEST_SEMANTIC_CONTEXT_SELECTION_POLICY,
     _OLDESTESTESTEST_SEMANTIC_CONTEXT_SELECTION_POLICY,
     SEMANTIC_CONTEXT_SELECTION_POLICY_V10,
+    SEMANTIC_CONTEXT_SELECTION_POLICY_V11,
     SEMANTIC_CONTEXT_SELECTION_POLICY,
 })
 LEXICAL_CONTEXT_SELECTION_POLICY_IDS = frozenset({
@@ -1513,12 +1519,18 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                 semantic_provenance = provenance_schema in {
                     "sentientos.epistemic_context_selection_provenance:v2",
                     "sentientos.epistemic_context_selection_provenance:v3",
-                    "sentientos.epistemic_context_selection_provenance:v4"}
+                    "sentientos.epistemic_context_selection_provenance:v4",
+                    "sentientos.epistemic_context_selection_provenance:v5"}
                 query_window_provenance = provenance_schema in {
                     "sentientos.epistemic_context_selection_provenance:v3",
-                    "sentientos.epistemic_context_selection_provenance:v4"}
+                    "sentientos.epistemic_context_selection_provenance:v4",
+                    "sentientos.epistemic_context_selection_provenance:v5"}
                 candidate_window_provenance = provenance_schema == (
-                    "sentientos.epistemic_context_selection_provenance:v4")
+                    "sentientos.epistemic_context_selection_provenance:v4") or (
+                        provenance_schema ==
+                            "sentientos.epistemic_context_selection_provenance:v5")
+                token_preflight_provenance = provenance_schema == (
+                    "sentientos.epistemic_context_selection_provenance:v5")
                 semantic_policies = SEMANTIC_CONTEXT_SELECTION_POLICY_IDS
                 expected_provenance_keys = {"schema_version", "selection_policy",
                     "query_digest", "selected_binding_ids"}
@@ -1534,13 +1546,16 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                         "candidate_text_view_max_chars",
                         "candidate_text_view_overlap_chars",
                         "candidate_text_view_policy"})
+                if token_preflight_provenance:
+                    expected_provenance_keys.add("input_token_limit_policy")
                 if (not isinstance(selection_provenance, Mapping)
                         or set(selection_provenance) != expected_provenance_keys
                         or provenance_schema not in {
                             "sentientos.epistemic_context_selection_provenance:v1",
                             "sentientos.epistemic_context_selection_provenance:v2",
                             "sentientos.epistemic_context_selection_provenance:v3",
-                            "sentientos.epistemic_context_selection_provenance:v4"}
+                            "sentientos.epistemic_context_selection_provenance:v4",
+                            "sentientos.epistemic_context_selection_provenance:v5"}
                         or selection_provenance.get("selection_policy") not in
                             ALL_CONTEXT_SELECTION_POLICY_IDS
                         or (selection_provenance.get("query_digest") is not None
@@ -1586,6 +1601,9 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                                 != COGNITION_SEMANTIC_QUERY_VIEW_OVERLAP_CHARS
                             or selection_provenance.get("candidate_text_view_policy")
                                 != "max_query_anchor_coverage_then_earliest_window"))
+                        or (token_preflight_provenance and
+                            selection_provenance.get("input_token_limit_policy") !=
+                                "preflight_all_inputs_against_model_max_seq_length_or_reject_batch:v1")
                         or (not semantic_provenance and selection_provenance.get(
                             "selection_policy") in semantic_policies)
                         or tuple(selected_binding_ids) != tuple(
@@ -3081,6 +3099,7 @@ class PersistentEpistemicStateOwner:
             semantic_identity_digest = None
             semantic_candidate_count = 0
             semantic_candidate_digest = None
+            semantic_input_token_limit_policy = None
             semantic_scored = False
             if (context_query_terms and isinstance(relevance_query, str)
                     and semantic_model_id is not None
@@ -3118,7 +3137,10 @@ class PersistentEpistemicStateOwner:
                     for item, text in zip(semantic_candidates,
                         semantic_candidate_texts)])
                 try:
-                    from semantic_embeddings import encode_semantic
+                    from semantic_embeddings import (SEMANTIC_INPUT_TOKEN_LIMIT_POLICY,
+                        encode_semantic)
+                    semantic_input_token_limit_policy = (
+                        SEMANTIC_INPUT_TOKEN_LIMIT_POLICY)
                     embedded = encode_semantic([semantic_query_text] +
                         semantic_candidate_texts, model_id=semantic_model_id,
                         revision=semantic_model_revision)
@@ -3156,7 +3178,7 @@ class PersistentEpistemicStateOwner:
                 "omitted_count": len(omitted_context),
                 "omitted_identity_digest": digest(omitted_context_identities),
                 "selection_provenance": {
-                "schema_version": ("sentientos.epistemic_context_selection_provenance:v4"
+                "schema_version": ("sentientos.epistemic_context_selection_provenance:v5"
                     if semantic_scored else "sentientos.epistemic_context_selection_provenance:v1"),
                 "selection_policy": (
                     SEMANTIC_CONTEXT_SELECTION_POLICY
@@ -3175,6 +3197,8 @@ class PersistentEpistemicStateOwner:
                         COGNITION_SEMANTIC_QUERY_VIEW_OVERLAP_CHARS),
                     "candidate_text_view_policy": (
                         "max_query_anchor_coverage_then_earliest_window"),
+                    "input_token_limit_policy": (
+                        semantic_input_token_limit_policy),
                     "query_text_view_digest": digest({
                         "text": semantic_query_text}),
                     "query_text_view_max_chars": (

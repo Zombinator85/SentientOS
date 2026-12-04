@@ -134,7 +134,8 @@ from .semantic_history_index import SemanticHistoryIndex
 from .semantic_history_retrieval_evaluation import make_retrieval_corpus_manifest
 from .runtime_admission import RuntimeAdmissionAuthority
 from .world_state_board import WorldStateSnapshot, digest as _world_state_digest, validate_snapshot
-from semantic_embeddings import SEMANTIC_EMBEDDING_STATUSES
+from semantic_embeddings import (SEMANTIC_EMBEDDING_STATUSES,
+    SEMANTIC_INPUT_TOKEN_LIMIT_POLICY)
 
 _HISTORY_DECISION_PREDICATE_TERMS = COGNITION_DECISION_TERMS
 _HISTORY_DECISION_NEGATION_TERMS = frozenset(("no", "nor", "not"))
@@ -12197,7 +12198,7 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                 *_ALL_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS}
             and not (isinstance(selection.get("retrieval_policy_id"), str)
                 and re.fullmatch(
-                    r"query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:12|13|14|15):[0-9a-f]{64}|query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:16|17):[0-9a-f]{64}:[0-9a-f]{64}|query_decision_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v18:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_scoped_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v19:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_outcome_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:20|21|22|23|24):[0-9a-f]{64}:[0-9a-f]{64}",
+                    r"query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:12|13|14|15):[0-9a-f]{64}|query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:16|17):[0-9a-f]{64}:[0-9a-f]{64}|query_decision_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v18:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_scoped_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v19:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_outcome_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:20|21|22|23|24|25):[0-9a-f]{64}:[0-9a-f]{64}",
                     selection["retrieval_policy_id"]))
             or selection.get("treatment") not in {"present", "withheld"}
             or claimed != _digest(semantic)):
@@ -17371,7 +17372,7 @@ class ResidentDevelopmentalCognitionOwner:
                             in semantic_scores.items()
                             if score >= SEMANTIC_HISTORY_MIN_COSINE_SIMILARITY}
                         semantic_selection_digest = hashlib.sha256(json.dumps({
-                            "schema_version": "sentientos.semantic_history_selection_inputs:v3",
+                            "schema_version": "sentientos.semantic_history_selection_inputs:v4",
                             "embedder_identity_digest": semantic_identity_digest,
                             "query_digest": hashlib.sha256(query_text.encode(
                                 "utf-8")).hexdigest(),
@@ -17390,6 +17391,8 @@ class ResidentDevelopmentalCognitionOwner:
                             "candidate_text_view_policy": (
                                 "max_query_anchor_coverage_then_earliest_window;"
                                 "long_candidate_vectors_not_persisted"),
+                            "input_token_limit_policy": (
+                                SEMANTIC_INPUT_TOKEN_LIMIT_POLICY),
                             "query_vector": list(query_vector),
                             "indexed_entries_digest": indexed_entries_digest,
                             "current_candidate_vectors": candidate_vector_rows,
@@ -17412,7 +17415,7 @@ class ResidentDevelopmentalCognitionOwner:
                     "query_decision_outcome_polarity_then_overlap_then_semantic_with_"
                     "identity_bound_correction_groups_decision_contrasts_"
                     "embodied_reports_and_elliptical_session_context_then_"
-                    f"recency_fill:v24:{semantic_identity_digest}:"
+                    f"recency_fill:v25:{semantic_identity_digest}:"
                     f"{semantic_selection_digest or hashlib.sha256(b'').hexdigest()}")
             ranked: list[tuple[int, float, float, int, str]] = []
             document_count = max(1, len(document_term_weights))
