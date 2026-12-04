@@ -242,7 +242,16 @@ def summarize(plan: dict[str, Any], score_paths: list[Path]) -> dict[str, Any]:
                         or type(summary.get("correct_count")) is not int
                         or summary["correct_count"] != counts["correct"]
                         or type(summary.get("answered_count")) is not int
-                        or summary["answered_count"] != counts["correct"] + counts["incorrect"]):
+                        or summary["answered_count"] != counts["correct"] + counts["incorrect"]
+                        or identity_copy["answered_probe_count"] != summary[
+                            "answered_count"]
+                        or identity_copy[
+                            "incorrect_answers_equal_to_probe_count"] > counts[
+                                "incorrect"]
+                        or identity_copy[
+                            "answers_equal_to_probe_count"] - identity_copy[
+                                "incorrect_answers_equal_to_probe_count"] > counts[
+                                    "correct"]):
                     raise ValueError("variable_mapping_cohort_pair_counts_invalid")
             expected_delta = (arms["application_instruction_present"]["correct_count"]
                 - arms["application_instruction_omitted"]["correct_count"])

@@ -216,6 +216,13 @@ remain ahead. A receipt-bound response-contract failure becomes an explicit
 unscorable pair summary with no replacement; the cohort summary retains its
 slot and marks the completed analysis incomplete.
 
+The reducer also reconciles each scored arm's identity-copy diagnostic with its
+answer outcomes: the diagnostic's answered count must match the scored answer
+count, and its incorrect identity-copy answers must fit within the arm's
+incorrect outcomes while correct identity-copy answers fit within its correct
+outcomes. This guards the study's primary failure-mode count against an
+internally inconsistent pair score.
+
 A source review of the prompt path found that the resident request context gets
 the public task descriptor. Source-task descriptors deliberately include two
 synthetic examples that reveal the mapping, so those calls can generate scored
