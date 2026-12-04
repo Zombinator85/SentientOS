@@ -37,8 +37,8 @@ from .governed_local_model_invocation import (
     resident_objective_task_answer_output_schema,
     validate_receipt,
 )
-from .canonical_memory import (CANONICAL_MEMORY_RETRIEVAL_POLICY_ID,
-    LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS,
+from .canonical_memory import (
+    CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS,
     MAX_CHAT_CANONICAL_MEMORIES, MAX_MEMORY_CORRECTION_TARGETS,
     sentientos_memory_dir, valid_competing_correction_groups)
 from .temporal_query_cues import (
@@ -21603,44 +21603,10 @@ class ResidentDevelopmentalCognitionOwner:
             retrieval_policy = canonical_memory_context.get("retrieval_policy_id")
             semantic_posture = canonical_memory_context.get(
                 "semantic_retrieval_posture")
-            valid_retrieval_policy = ("retrieval_policy_id" not in canonical_memory_context
-                or isinstance(retrieval_policy, str) and retrieval_policy in {
-                    "lexical_only:v1", "weighted_lexical_semantic_refinement:v1",
-                    "weighted_lexical_semantic_correction_alias_refinement:v2",
-                    "weighted_lexical_semantic_correction_alias_refinement:v3",
-                    "weighted_lexical_semantic_correction_alias_refinement:v4",
-                    "weighted_lexical_semantic_correction_alias_refinement:v5",
-                    "weighted_lexical_semantic_correction_alias_refinement:v6",
-                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors:v7",
-                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-                    "invariant_s_nouns:v8",
-                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-                    "invariant_s_and_is_nouns:v9",
-                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-                    "invariant_s_and_is_nouns:v10",
-                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-                    "invariant_s_and_is_nouns:v11",
-                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-                    "invariant_s_and_is_nouns:v12",
-                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-                    "invariant_s_and_is_nouns:v13",
-                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-                    "invariant_s_and_is_nouns_relative_past_cues:v14",
-                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-                    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent:v15",
-                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-                    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent:v16",
-                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-                    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
-                    "irregular_s_anchor_exceptions:v17",
-                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-                    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
-                    "irregular_s_anchor_exceptions_stopword_preserving_ie_plural_exceptions:v19",
-                    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
-                    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
-                    "irregular_s_anchor_exceptions_stopword_preserving:v18",
-                    *LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS,
-                    CANONICAL_MEMORY_RETRIEVAL_POLICY_ID})
+            valid_retrieval_policy = (
+                "retrieval_policy_id" not in canonical_memory_context
+                or isinstance(retrieval_policy, str)
+                    and retrieval_policy in CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS)
             valid_semantic_posture = ("semantic_retrieval_posture"
                 not in canonical_memory_context or isinstance(semantic_posture, str)
                 and semantic_posture in {

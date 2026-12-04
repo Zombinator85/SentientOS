@@ -354,6 +354,10 @@ self-model selection. A change to token or morphology normalization can change
 which records survive a bounded selector. Such changes must update each
 affected selector's policy identifier and keep the historical identifiers
 readable; a source edit alone does not preserve retrieval provenance.
+Canonical-memory policy IDs are maintained by the memory owner as one registry
+of current and historical selectors. Resident cognition validates persisted
+memory contexts against that registry directly, so a policy update does not
+leave a second reader-specific allowlist behind.
 
 The 2026-12-03 morphology update preserves the invariant final-`s` nouns
 `species` and `series` instead of reducing them to `specie` and `serie`. It

@@ -55,6 +55,45 @@ LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
     "irregular_s_anchor_exceptions_"
     "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v23",
 })
+CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "lexical_only:v1",
+    "weighted_lexical_semantic_refinement:v1",
+    "weighted_lexical_semantic_correction_alias_refinement:v2",
+    "weighted_lexical_semantic_correction_alias_refinement:v3",
+    "weighted_lexical_semantic_correction_alias_refinement:v4",
+    "weighted_lexical_semantic_correction_alias_refinement:v5",
+    "weighted_lexical_semantic_correction_alias_refinement:v6",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors:v7",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_nouns:v8",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns:v9",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns:v10",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns:v11",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns:v12",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns:v13",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues:v14",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent:v15",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent:v16",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "irregular_s_anchor_exceptions:v17",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "irregular_s_anchor_exceptions_stopword_preserving:v18",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "irregular_s_anchor_exceptions_stopword_preserving_ie_plural_exceptions:v19",
+    *LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS,
+    CANONICAL_MEMORY_RETRIEVAL_POLICY_ID,
+})
 SEMANTIC_MEMORY_MIN_COSINE_SIMILARITY = 0.25
 SEMANTIC_MEMORY_MIN_LEXICAL_COVERAGE = 0.5
 _MEMORY_ID_PATTERN = re.compile(r"^memory-[0-9a-f]{24}$")
