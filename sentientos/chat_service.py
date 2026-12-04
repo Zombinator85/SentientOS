@@ -72,6 +72,9 @@ from .conversation_session import (
 from .canonical_memory import (AdmittedRetentionWriter, CanonicalMemoryStore, CANDIDATE_TYPE,
     CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION,
     CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION_BUDGET,
+    CANONICAL_MEMORY_RECORD_VALIDATION_DEFERRED,
+    CANONICAL_MEMORY_RECORD_VALIDATION_PASSED,
+    CANONICAL_MEMORY_RECORD_VALIDATION_POSTURES,
     ExplicitRetentionAdmissionGate, MAX_CHAT_CANONICAL_MEMORIES,
     MAX_MEMORY_CORRECTION_TARGETS, MAX_MEMORY_TOTAL_BYTES,
     MemorySourceVerificationDeferred, retention_request_id,
@@ -3176,21 +3179,16 @@ class PersistentConversationService:
             selected.append(dict(record))
 
         validation_posture = retrieved.get("record_validation_posture")
-        recognized_validation_postures = {
-            "inspected_candidates_passed", "inspected_candidates_rejected",
-            "inspected_candidates_deferred"}
         filtered_count = len(retrieved["memories"]) - len(selected)
         if not valid_competing_correction_groups(retrieved.get("competing_correction_groups", []),
                 {record["id"]: record["text"] for record in selected}):
             raise ChatRequestStateError("canonical_memory_snapshot_invalid")
         source_verification_incomplete = (
-            validation_posture not in recognized_validation_postures
-            or validation_posture in {"inspected_candidates_rejected",
-                "inspected_candidates_deferred"}
+            validation_posture != CANONICAL_MEMORY_RECORD_VALIDATION_PASSED
             or filtered_count > 0)
         retrieval_posture = (
             CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION_BUDGET
-            if validation_posture == "inspected_candidates_deferred" else
+            if validation_posture == CANONICAL_MEMORY_RECORD_VALIDATION_DEFERRED else
             CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION
             if source_verification_incomplete else
             str(retrieved.get("retrieval_posture", "unknown")))
@@ -3204,7 +3202,8 @@ class PersistentConversationService:
             "matching_records_omitted" if selection_omitted else
             str(retrieved.get("selection_posture", "unknown")))
         result["record_validation_posture"] = (
-            validation_posture if validation_posture in recognized_validation_postures
+            validation_posture
+            if validation_posture in CANONICAL_MEMORY_RECORD_VALIDATION_POSTURES
             else "source_verification_unavailable")
         result["selected_memory_ids"] = [str(record.get("id", ""))
             for record in selected]
@@ -3280,8 +3279,9 @@ class PersistentConversationService:
                     continue
                 correction_relations.append(dict(relation))
         record_validation_posture = retrieved.get("record_validation_posture")
-        source_verification_incomplete = record_validation_posture in {
-            "inspected_candidates_rejected", "inspected_candidates_deferred"}
+        source_verification_incomplete = (
+            record_validation_posture
+                != CANONICAL_MEMORY_RECORD_VALIDATION_PASSED)
         selection_omitted = (len(selected) < len(retrieved["memories"])
             or retrieved.get("selection_posture") == "matching_records_omitted"
             or source_verification_incomplete)
@@ -3290,10 +3290,10 @@ class PersistentConversationService:
         retrieval_posture = (
             CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION_BUDGET
             if record_validation_posture
-                == "inspected_candidates_deferred" else
+                == CANONICAL_MEMORY_RECORD_VALIDATION_DEFERRED else
             CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION
             if record_validation_posture
-                == "inspected_candidates_rejected"
+                != CANONICAL_MEMORY_RECORD_VALIDATION_PASSED
             else str(retrieved.get("retrieval_posture", "unknown")))
         semantic = {
             "schema_version": "sentientos.canonical_user_memory_cognition_context:v1",
