@@ -31,6 +31,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -78,6 +79,9 @@ if __name__ == "__main__" and len(sys.argv) > 1:
         help="execute the configured frozen variable-mapping application pair")
     parser.add_argument("--check-variable-mapping-source-task", action="store_true",
         help="verify the configured private source-task plan without model access")
+    parser.add_argument("--check-variable-mapping-source-history-seed",
+        action="store_true",
+        help="rehearse the configured source-history copy in temporary custody without model or device access")
     parser.add_argument("--run-variable-mapping-source-task", action="store_true",
         help="execute the configured registered variable-mapping source task")
     parser.parse_args()
@@ -1420,6 +1424,78 @@ def _check_variable_mapping_source_task_without_inference(
         "inference_performed": False,
         "authority": False,
     }
+
+
+def _check_variable_mapping_source_history_seed_without_inference(
+        ) -> dict[str, Any]:
+    """Rehearse the exact source-history seed into disposable private custody."""
+    context = _load_variable_mapping_source_task_execution_context()
+    if context is None:
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_mode_required")
+    from scripts.prepare_variable_mapping_source_task import (
+        source_history_boundary_digest)
+    from work.rootless_history_boundary_campaign import (
+        _cognition_recovery_state_boundary)
+
+    prior_history_root = context["prior_history_root"]
+    source_state_root = prior_history_root.parent / "state"
+    expected_admission_boundary = _runtime_admission_ledger_boundary(
+        source_state_root / "runtime_admissions.json")
+    expected_recovery_boundary = _cognition_recovery_state_boundary(
+        source_state_root)
+    expected_history_digest = context[
+        "source_history_boundary_digest"]
+
+    with tempfile.TemporaryDirectory(prefix="source-history-seed-rehearsal-",
+            dir=workspace) as temporary_root:
+        temporary_parent = Path(temporary_root)
+        scratch_run_id = "rootless-cognition-cycle-" + secrets.token_hex(10)
+        if os.name == "nt":
+            from sentientos.windows_handle_custody import (
+                ensure_private_child_directory)
+            scratch_run_root = ensure_private_child_directory(
+                temporary_parent, scratch_run_id)
+        else:
+            scratch_run_root = temporary_parent / scratch_run_id
+            scratch_run_root.mkdir(mode=0o700, exist_ok=False)
+        history_root, state_root = _prepare_resident_cognition_roots(
+            scratch_run_root)
+        evidence = _seed_resident_developmental_history(
+            history_root, state_root, expected_admission_boundary,
+            expected_recovery_boundary)
+        copied_history_digest = source_history_boundary_digest(history_root)
+        copied_admission_boundary = _runtime_admission_ledger_boundary(
+            state_root / "runtime_admissions.json")
+        copied_recovery_boundary = _cognition_recovery_state_boundary(
+            state_root)
+        if (not _resident_history_seed_rechecked(evidence)
+                or evidence.get("source_boundary_digest")
+                    != expected_history_digest.removeprefix("sha256:")
+                or "sha256:" + evidence.get("source_boundary_digest", "")
+                    != expected_history_digest
+                or copied_history_digest != expected_history_digest
+                or copied_admission_boundary != expected_admission_boundary
+                or copied_recovery_boundary != expected_recovery_boundary):
+            raise RootlessExperimentalError(
+                "variable_mapping_source_history_seed_rehearsal_mismatch")
+        return {
+            "status": "source_history_seed_rehearsal_verified",
+            "run_id": RUN_ID,
+            "cohort_plan_digest": context["cohort_plan_digest"],
+            "source_history_boundary_digest": expected_history_digest,
+            "copied_history_boundary_digest": copied_history_digest,
+            "record_count": evidence["record_count"],
+            "receipt_count": evidence["receipt_count"],
+            "runtime_admission_boundary_verified": True,
+            "recovery_state_boundary_verified": True,
+            "temporary_destination_removed_on_exit": True,
+            "persistent_run_root_allocated": False,
+            "model_loaded": False,
+            "device_accessed": False,
+            "inference_performed": False,
+            "authority": False,
+        }
 
 
 def _check_correct_subset_application_pair_without_inference() -> dict[str, Any]:
@@ -10505,6 +10581,11 @@ def run() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
+    if "--check-variable-mapping-source-history-seed" in sys.argv[1:]:
+        print(json.dumps(
+            _check_variable_mapping_source_history_seed_without_inference(),
+            sort_keys=True))
+        raise SystemExit(0)
     if "--check-variable-mapping-source-task" in sys.argv[1:]:
         print(json.dumps(_check_variable_mapping_source_task_without_inference(),
             sort_keys=True))

@@ -190,8 +190,16 @@ support before creating the run directory, so an unsupported-platform attempt
 fails before consuming a slot. The historical excluded attempt remains bound
 to its original source and is unchanged.
 
-The wrapper only covers one source-task slot. Before using it, prepare all
-source slots from a new private roster and freeze a cohort manifest that binds
+The wrapper only covers one source-task slot. Its `--check-history-seed` mode
+uses the resident runner's exact history seed copier in a temporary private
+destination, then verifies the reloaded record/receipt digest and runtime
+admission and recovery-state boundaries. The temporary destination is removed
+after the check; this mode does not allocate a source run slot, load a model,
+access a device, or perform inference. It verifies that the frozen history
+boundary can pass the copy gate, but does not authorize source execution.
+
+Before using the wrapper for source execution, prepare all source slots from a
+new private roster and freeze a cohort manifest that binds
 the complete slot list and the common model identity and generation settings.
 Run the CPU roster and pair preflights over every required source receipt before
 freezing any held-out application pairs. Do not adapt or rerun the fixed-mapping

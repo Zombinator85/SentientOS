@@ -23,6 +23,8 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true",
         help="verify the private plan without model or device access")
+    mode.add_argument("--check-history-seed", action="store_true",
+        help="verify a temporary copy of the selected history using the resident seed gate, without model or device access")
     mode.add_argument("--run", action="store_true",
         help="execute the registered one-shot source task")
     parser.add_argument("--plan", type=Path, required=True)
@@ -107,8 +109,10 @@ def main() -> int:
     }
     command = [sys.executable, str(REPO /
         "scripts/run_rootless_ollama_embodied_cognition_cycle.py"),
-        "--check-variable-mapping-source-task" if args.check
-        else "--run-variable-mapping-source-task"]
+        ("--check-variable-mapping-source-history-seed"
+            if args.check_history_seed else
+        "--check-variable-mapping-source-task" if args.check else
+        "--run-variable-mapping-source-task")]
     return subprocess.run(command, env=env, cwd=REPO).returncode
 
 
