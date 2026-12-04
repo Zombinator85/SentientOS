@@ -317,11 +317,18 @@ class SimulationEngine:
         posture_transition: str | None = None,
         posture_duration: int | None = None,
         cognitive_load_narrative: str | None = None,
+        attention_hint: str | None = None,
     ) -> None:
+        if attention_hint is not None and (
+            not isinstance(attention_hint, str) or len(attention_hint) > 512
+        ):
+            raise ValueError("attention_hint_invalid")
         covenant_autoalign.autoalign_before_cycle()
         glow_state = load_self_state(path=self._self_path)
         pulse_state = self._load_pulse_metadata()
         focus_meta = self._mapping_or_empty(pulse_state.get("focus"))
+        if attention_hint:
+            focus_meta = {"focus": attention_hint, "topic": attention_hint}
         context: Dict[str, object] = dict(self._mapping_or_empty(pulse_state.get("context")))
         posture_value = normalize_cognitive_posture(cognitive_posture)
         bounded_posture_history = (update_posture_history(

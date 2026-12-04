@@ -244,6 +244,12 @@ def _maybe_run_narrator(context: Mapping[str, object]) -> Optional[str]:
     if not callable(narrator):
         return None
     pulse_snapshot = _coerce_mapping(context.get("pulse_snapshot"), "pulse_snapshot")
+    resolved_attention_hint = context.get("resolved_attention_hint")
+    if isinstance(resolved_attention_hint, str) and resolved_attention_hint:
+        pulse_snapshot["focus"] = resolved_attention_hint
+        attention = _coerce_mapping(pulse_snapshot.get("attention"), "pulse_snapshot.attention")
+        attention["target"] = resolved_attention_hint
+        pulse_snapshot["attention"] = attention
     self_model = _coerce_mapping(context.get("self_model"), "self_model")
     log_path = context.get("introspection_log_path")
     if _supports_kwarg(narrator, "pressure_snapshot"):
@@ -289,6 +295,11 @@ def _maybe_run_simulation(context: Mapping[str, object]) -> Optional[Dict[str, o
                 kwargs["posture_duration"] = context.get("posture_duration")
             if _supports_kwarg(run_cycle, "cognitive_load_narrative"):
                 kwargs["cognitive_load_narrative"] = context.get("cognitive_load_narrative")
+            resolved_attention_hint = context.get("resolved_attention_hint")
+            if (_supports_kwarg(run_cycle, "attention_hint")
+                    and isinstance(resolved_attention_hint, str)
+                    and resolved_attention_hint):
+                kwargs["attention_hint"] = resolved_attention_hint
             if kwargs:
                 run_cycle(**kwargs)
             else:
@@ -361,6 +372,7 @@ def run_cognitive_cycle(context: Mapping[str, object]) -> Dict[str, object]:
         with _RECURSION_GUARD.enter():
             cycle_context = dict(context)
             cycle_context.pop("cognitive_posture", None)
+            cycle_context.pop("resolved_attention_hint", None)
             pressure_snapshot = _resolve_pressure_snapshot(cycle_context)
             if pressure_snapshot is not None:
                 cycle_context["pressure_snapshot"] = pressure_snapshot
