@@ -289,13 +289,14 @@ The reissued private v3 cohort digest is
 `sha256:36b91a9477c1eea9919af9b17eab736fd6158af52cae8f0b0a931719ffb232e2`.
 CPU replay reconstructed all 18 pairs and 36 slots. On construction revision
 `04c7cd92f7b0219e53479dc3c335367d7f950d59`, the resident no-inference check
-accepted one selected slot and reported
+accepted all 36 selected slots. Each report stated
 `private_source_task_plan_verified`, `run_slot_already_allocated: false`,
 `inference_performed: false`, and `authority: false`, with both cohort and
-history digests bound. Its answer-free report remains private beside the
-cohort. A check against the Windows-mounted checkout exceeded its timeout;
-the same check completed from the clean ext4 checkout. No model or device was
-used, and none of the 72 v2/v3 source slots has been allocated.
+history digests bound. The answer-free aggregate replayed with a valid digest;
+its private file is mode 600 under a mode-700 cohort directory. A check against
+the Windows-mounted checkout exceeded its timeout; the same checks completed
+from the clean ext4 checkout. No model or device was used, and none of the 72
+v2/v3 source slots has been allocated.
 
 That check exposed a timing defect in the history binding: the resident
 context loader compared the checkpoint with `HISTORY_SEED_EVIDENCE` before the
