@@ -31,6 +31,14 @@ source checkpoint; it is not a general safety guarantee for projection.
 
 ## Next falsification study
 
+The detailed follow-up is specified in
+[`positive_evidence_current_task_applicability_falsification_design_20261204.md`](positive_evidence_current_task_applicability_falsification_design_20261204.md).
+It distinguishes detectable shifts, where task-local anchors cross the
+change point, from anchor-invisible shifts, where held-out queries cross it
+but all available evidence remains in the original regime. The latter is a
+required blind-spot condition, not an implementation defect the gate can
+resolve without additional evidence.
+
 Keep this separate from the completed v4 cohort and test three controlled
 conditions with aggregate-only reporting:
 

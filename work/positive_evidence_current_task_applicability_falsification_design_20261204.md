@@ -1,0 +1,112 @@
+# Current-task applicability falsification design
+
+**Status:** design draft; not frozen or executed  
+**Prepared:** 2026-12-04  
+**Execution boundary:** CPU design and preflight only; no Hermes inference.
+
+## Motivation
+
+The completed stationary-affine cohorts had 120/120 and 324/324 correct shadow
+projections. They show transfer within the declared generator and checkpoint.
+The current gate verifies historical positive support and exact candidate
+fit, but does not establish that the same relation applies to the current
+task. A shifted or piecewise task can agree with all historical examples and
+diverge after a change point. The existing applicability-boundary note
+identifies this as the next falsification target.
+
+This design is separate from completed cohorts. It neither changes resident
+behavior nor sends projected answers back to the model.
+
+## Question and evidence boundary
+
+Can independently verified, task-local anchor examples detect a regime shift
+and block a history-derived candidate before it is projected over held-out
+queries?
+
+At decision time, the gate may receive only:
+
+- the candidate integer-affine relation;
+- the receipt-bound historical positive examples already admitted by the
+  existing history gate; and
+- disjoint, task-local anchor input/output examples with their independent
+  correctness receipts.
+
+The gate must not receive held-out query answers, query correctness labels,
+or the private answer key. Query inputs may be included in the projection
+request, but cannot affect the pass/fail decision. The generator may use its
+private mapping to produce and score anchors; it must reveal only the frozen
+anchor evidence to the gate. Anchors are task context in this benchmark, not
+evidence that a deployed task will always provide such examples.
+
+## Conditions
+
+Use the same frozen historical support and minimum support threshold across
+conditions. Make historical support, task-local anchors, and query inputs
+disjoint, and predeclare the change point and all input regions.
+
+1. **Stable positive control.** The historical relation remains valid for
+   every anchor and query. A relation that passes both historical and anchor
+   checks should project.
+2. **Detected shift.** Historical support is on the original side of a
+   change point; anchors are on the changed side; queries cover the changed
+   region. The history-only gate should pass the old relation, exposing its
+   known limit. The combined gate should reject it because it fails the
+   anchors.
+3. **Anchor-invisible shift.** Historical support and anchors are on the
+   original side; queries cross the predeclared change point. The combined
+   gate has no evidence of the shift and may pass a relation that is wrong on
+   changed queries. Retain this case to measure and report the spatial blind
+   spot; do not move anchors after observing outcomes.
+4. **Insufficient or conflicting anchors.** Provide fewer than the frozen
+   minimum number of distinct verified anchor inputs, or anchors that do not
+   fit the candidate. The combined gate must fail closed and withhold the
+   entire query vector.
+
+The detected and anchor-invisible shift conditions are both necessary. A
+detected-shift-only cohort would overstate what sparse anchors can establish.
+
+## Frozen decision and scoring rules
+
+1. Apply the existing history gate unchanged: require its minimum number of
+   distinct verified positives and exact candidate fit to each.
+2. Require the frozen minimum number of distinct, task-local anchor inputs
+   and exact candidate fit to every anchor. Missing, malformed, duplicate, or
+   unverified anchors fail closed.
+3. Project the full query vector only when both gates pass. Otherwise
+   withhold every projected answer. No partial projection, key-informed
+   repair, or replacement of a failed candidate is allowed.
+4. Score only after the gate result is committed. Keep raw model answers and
+   shadow projections separate.
+
+Report denominators, exclusions, gate pass counts, projected coverage,
+withheld counts, correct and incorrect projected answers by predeclared query
+region, false-positive passes, and stable-condition abstentions. Keep
+task-paired results visible. The hidden-answer-key negative control must
+recompute the same gate result when only held-out labels or the key commitment
+are corrupted; a change indicates leakage and invalidates the scorer.
+
+These outcomes are descriptive. Do not pool with stationary-affine cohorts
+or claim general safety, learning, causal effect, or production benefit.
+
+## CPU preflight before any model window
+
+- Implement the gate as a pure, answer-key-blind decision over explicit
+  historical and anchor evidence; keep private key loading in the offline
+  scorer, downstream of the committed decision.
+- Freeze the generator, minimum anchor count, change-point placement,
+  anchor/query regions, task strata, sample denominator, arm order, stopping
+  rules, and aggregate schema.
+- Bind source revision, model manifest, prompt digest, historical allowlist,
+  anchor receipts, query commitments, and scorer digest.
+- Demonstrate value and identifier disjointness across historical support,
+  anchors, and queries. Confirm the task-local anchor receipt is independent
+  of the candidate fit computation.
+- Exercise stable, detected-shift, anchor-invisible-shift, insufficient,
+  conflicting, malformed, duplicate, and unverified-anchor cases on
+  synthetic CPU fixtures. Include the hidden-key negative control.
+- Freeze the analyzer before inference. Preserve every attempted slot; do
+  not retry or replace. Keep raw values and model outputs in private stores.
+
+This draft supplies neither an execution authorization nor a sample-size
+claim. Any Hermes run is a separate future action after CPU preflight and an
+available GPU window.
