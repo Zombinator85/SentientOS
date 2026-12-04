@@ -774,7 +774,14 @@ def _verify_source_example_relation_fit(*, diagnostic: Mapping[str, Any],
     relation = (decoded.get("inferred_relation")
         if isinstance(decoded, Mapping) else None)
     model_answers = decoded.get("answers") if isinstance(decoded, Mapping) else None
-    model_answer_vector_valid = (isinstance(model_answers, (list, tuple))
+    task_probe_inputs_valid = (
+        isinstance(task_probe_inputs, (list, tuple)) and bool(task_probe_inputs)
+        and all(type(value) is int for value in task_probe_inputs)
+        and len(set(task_probe_inputs)) == len(task_probe_inputs))
+    task_probe_input_digest = (digest({"probe_inputs": list(task_probe_inputs)})
+        if task_probe_inputs_valid else None)
+    model_answer_vector_valid = (task_probe_inputs_valid
+        and isinstance(model_answers, (list, tuple))
         and len(model_answers) == len(task_probe_inputs)
         and all(value is None or type(value) is int for value in model_answers))
     fit_count = diagnostic.get("reported_relation_fit_count")
@@ -835,9 +842,7 @@ def _verify_source_example_relation_fit(*, diagnostic: Mapping[str, Any],
                 "sentientos.task_family_positive_example_relation_fit:v1",
                 SOURCE_RELATION_FIT_V2, SOURCE_RELATION_FIT_V3,
                 SOURCE_RELATION_FIT_V4, SOURCE_RELATION_FIT_V5}
-            or not isinstance(task_probe_inputs, (list, tuple))
-            or not task_probe_inputs
-            or any(type(value) is not int for value in task_probe_inputs)
+            or not task_probe_inputs_valid
             or not isinstance(request, Mapping)
             or diagnostic.get("request_digest") != request.get("request_digest")
             or diagnostic.get("output_digest") != receipt.get("output_digest")
@@ -898,6 +903,8 @@ def _verify_source_example_relation_fit(*, diagnostic: Mapping[str, Any],
                     "task_probe_input_count")
                 or diagnostic.get("task_probe_input_digest") != projection.get(
                     "task_probe_input_digest")
+                or diagnostic.get("task_probe_input_digest") !=
+                    task_probe_input_digest
                 or not isinstance(diagnostic.get(
                     "task_probe_input_digest"), str)
                 or _DIGEST.fullmatch(diagnostic["task_probe_input_digest"]) is None

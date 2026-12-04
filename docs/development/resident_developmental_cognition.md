@@ -9384,6 +9384,9 @@ relation report. It remains a count-only shadow observation; it does not
 replace the response, use the current task answer key, or establish that a
 history relation transfers to every task sharing a family label. Persisted-tick
 validation checks v5 status and count invariants and continues to accept v3/v4.
+The pair scorer also recomputes the diagnostic's probe-list digest from the
+frozen private task, so a same-length but different probe vector cannot satisfy
+the task binding.
 
 ### Abstention rendering in retrieved integer history (2026-12-03)
 
