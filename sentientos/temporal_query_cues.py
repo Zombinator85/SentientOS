@@ -40,12 +40,14 @@ _PERFECT_EVENT_QUESTION = re.compile(
     r"|(?:\s+\w+){1,3}\s+\bbeen\s+[a-z]{3,}ing\b)",
     re.IGNORECASE)
 _YES_NO_PAST_AUXILIARY_QUESTION = re.compile(
-    r"(?:^|[?!.;:,]\s*)(?:did(?:n't|\s+not)?|was(?:n't|\s+not)?|"
-    r"were(?:n't|\s+not)?|had(?:n't|\s+not)?)\s+"
+    r"(?:^\s*|[?!.;:,]\s*|\b(?:and|but|so|then|wait|actually)\b[,:]?\s*)"
+    r"(?:did(?:n['’]t|\s+not)?|was(?:n['’]t|\s+not)?|"
+    r"were(?:n['’]t|\s+not)?|had(?:n['’]t|\s+not)?)\s+"
     r"(?:i|we|you|they|he|she|it|there|this|that|these|those)\b",
     re.IGNORECASE)
 _YES_NO_PERFECT_EVENT_QUESTION = re.compile(
-    r"(?:^|[?!.;:,]\s*)(?:have|has)(?:n't|\s+not)?\s+"
+    r"(?:^\s*|[?!.;:,]\s*|\b(?:and|but|so|then|wait|actually)\b[,:]?\s*)"
+    r"(?:have|has)(?:n['’]t|\s+not)?\s+"
     r"(?:i|we|you|they|he|she|it|there)\b"
     r"(?:\s+\w+){0,3}\s+"
     r"(?:been\s+[a-z]{3,}ing|been|become|begun|brought|built|chosen|"

@@ -9612,8 +9612,10 @@ that?” and “Were we discussing it?”, now receive historical retrieval scop
 Present-perfect yes/no event questions such as “Have we discussed it?” do as
 well. This keeps verified earlier and superseded memories available for event
 recall while comparison questions such as “Have I changed?” retain comparison
-scope. Canonical-memory policy v42 and question-relevant self-model policy v34
-bind the added cues; readers retain compatibility with v41 and v33.
+scope. The cues also accept leading whitespace, common discourse prefixes, and
+curly-apostrophe contractions. Canonical-memory policy v43 and
+question-relevant self-model policy v35 bind these forms; readers retain
+compatibility with v42 and v34.
 
 ### Reject impossible positive-example diagnostic counts (2026-12-03)
 
