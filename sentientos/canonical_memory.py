@@ -28,8 +28,8 @@ MAX_SEMANTIC_MEMORY_CANDIDATES = (MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES
     + MAX_SEMANTIC_MEMORY_LEXICAL_OLDER_CANDIDATES
     + MAX_SEMANTIC_MEMORY_SAMPLED_OLDER_CANDIDATES)
 MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS = 1000
-MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS = 4000
-SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS = 1000
+MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS = 800
+SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS = 200
 CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
@@ -42,8 +42,20 @@ CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "present_perfect_message_question_filter_"
     "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
     "preserve_query_punctuation_filter_event_questions_"
-    "query_anchored_long_record_semantic_view:v46")
+    "query_anchored_long_record_semantic_view_token_budget:v47")
 LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_record_semantic_view:v46",
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
     "collective_subject_past_questions_prior_message_recall_verb_forms_"
@@ -566,6 +578,8 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
     recent = candidates[:MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES]
     older = candidates[MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES:]
     query_terms = _memory_retrieval_terms(query)
+    semantic_query_text = query[:MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS]
+    semantic_query_terms = _memory_retrieval_terms(semantic_query_text)
     lexical_older = [pair for pair in older
         if query_terms & _memory_retrieval_terms(pair[1])][
             :MAX_SEMANTIC_MEMORY_LEXICAL_OLDER_CANDIDATES]
@@ -588,11 +602,11 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
         for memory_id, text in candidate_id_text_pairs]
     if not candidates:
         return {}, None, None, _SEMANTIC_MEMORY_POSTURE_NO_CANDIDATES
-    semantic_texts = [_semantic_memory_text_view(text, query_terms)
+    semantic_texts = [_semantic_memory_text_view(text, semantic_query_terms)
         for _, text in candidates]
     try:
         from semantic_embeddings import encode_semantic
-        encoded = encode_semantic([query[:4000], *semantic_texts],
+        encoded = encode_semantic([semantic_query_text, *semantic_texts],
             model_id=model_id, revision=revision)
         identity_digest = getattr(encoded, "identity_digest", None)
         vectors_value = getattr(encoded, "vectors", None)
@@ -621,6 +635,8 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
             "schema_version": "sentientos.canonical_memory_semantic_selection:v2",
             "embedder_identity_digest": identity_digest,
             "query_digest": digest({"query": query}),
+            "query_text_view_digest": digest({"text": semantic_query_text}),
+            "query_text_view_max_chars": MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS,
             "query_vector_digest": digest(list(query_vector)),
             "text_view_policy": "max_query_anchor_coverage_then_earliest_window",
             "text_view_max_chars": MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS,
@@ -1279,9 +1295,12 @@ class CanonicalMemoryStore:
                             or not isinstance(current_text, str) or not current_text
                             or not aliases):
                         continue
-                    current = _semantic_memory_text_view(current_text, terms,
+                    current = _semantic_memory_text_view(current_text,
+                        _memory_retrieval_terms(query[
+                            :MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS]),
                         max_chars=MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS
-                            - MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS)
+                            - min(MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS,
+                                MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS // 4))
                     alias_budget = min(
                         MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS,
                         max(0, MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS

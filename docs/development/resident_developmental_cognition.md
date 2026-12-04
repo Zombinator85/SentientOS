@@ -9651,13 +9651,17 @@ independent scorer's owner-match flag and empty mismatch list to agree.
 
 Semantic ranking previously embedded only the first 4,000 characters of a
 canonical-memory record. Longer records now use an overlapping, bounded
-4,000-character window with the greatest distinct query-anchor coverage; ties
-prefer the earliest window. Short records are unchanged. Correction-lineage
-aliases retain up to 1,000 characters within the same total view budget, while
-the current record excerpt is selected from up to 3,000 characters. The
-semantic-selection digest advances to v2 and binds the window policy, selected
-excerpt digests, and vectors. Canonical-memory retrieval policy v46 retains v45
-for historical receipt validation. This can expose a relevant later passage
-to semantic ranking without increasing the embedder input count or changing
-stored records. Retrieval-quality impact remains unmeasured; no generative
-inference or GPU work was performed.
+800-character window with the greatest distinct query-anchor coverage; ties
+prefer the earliest window, and adjacent windows overlap by 200 characters.
+Short records are unchanged. The default pinned `all-MiniLM-L6-v2` embedder has
+a 256-token limit, so keeping views under 800 characters gives the tokenizer
+more room than the earlier v46 view. Correction-lineage aliases use at most
+200 characters of that view, with up to 600 for the current-record excerpt.
+Other tokenizers can still truncate an 800-character view, especially for
+code or languages with different token density; the bound is not a guarantee
+that every character reaches the embedder. The semantic-selection digest v2
+binds the window policy, selected excerpt digests, and vectors. Retrieval
+policy v47 retains v46 and v45 for historical receipt validation. This can
+expose a relevant later passage to semantic ranking without increasing the
+embedder input count or changing stored records. Retrieval-quality impact
+remains unmeasured; no generative inference or GPU work was performed.
