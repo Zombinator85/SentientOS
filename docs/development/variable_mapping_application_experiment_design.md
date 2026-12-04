@@ -491,15 +491,31 @@ the same optimistic model, excluding retries, setup, and writeback overhead.
 This is the cost of repeating the unchanged two-probe task shape, not a lower
 bound. The generic objective task accepts up to 16 probes, but the frozen
 variable-mapping roster and source-task builder fix two source tasks with two
-inputs each; the resident task-family evidence reader also limits support
-inputs to 1–20. A more call-efficient design would need a separately versioned
-roster and source protocol, a wider source-input domain, more task-local source
-slots, and corresponding retrieval, score, and verifier updates. Larger answer
-vectors may also change model accuracy, so CPU prompt-size checks cannot
-establish that such a design preserves the observed answer yield. Do not treat
-the hypothetical lower call count as achieved until those compatibility
-surfaces are implemented and a small model pilot measures the batched task
-form.
+inputs each. The 1–20 support-input bound and two-record count are enforced by
+the current roster verification and pair-specific application preflight; the
+generic task-family history projection accepts score-bound integer inputs
+without that 1–20 restriction. A more call-efficient design would need a
+separately versioned roster and source protocol, a wider source-input domain,
+more task-local source slots, and corresponding preflight, scoring, and
+verification updates. Larger answer vectors may also change model accuracy,
+so CPU prompt-size checks cannot establish that such a design preserves the
+observed answer yield. Do not treat the hypothetical lower call count as
+achieved until those compatibility surfaces are implemented and a small model
+pilot measures the batched task form.
+
+Two planning points illustrate the tradeoff. Two source tasks with ten probes
+each would cover the current 20-value support range in the same 108 calls as
+the completed cohort; at the observed yield, the optimistic probability of
+three positives in one mapping is 72.7%, but the probability that all 18 clear
+the gate is only 0.3%. Three source tasks with 14 probes each would provide 42
+opportunities per mapping in 162 calls and reach the model's 80% all-roster
+support probability under the same assumption. The latter needs at least 42
+distinct support inputs, a wider source-task input allocation, a third source
+record per mapping, and new roster, pair-preflight, scorer, and verifier
+versions. The generic history projector already accepts such integer inputs
+when their source records are properly bound.
+Neither point accounts for answer-yield changes caused by presenting ten or
+14 probes in one response. These are design calculations only.
 
 The scale check argues for a small, separately frozen task-form feasibility
 pilot with an explicit stop rule before considering another full cohort. CPU
