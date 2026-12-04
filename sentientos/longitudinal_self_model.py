@@ -47,6 +47,12 @@ QUESTION_RELEVANT_PROJECTION_POLICY = (
     "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
     "retrospective_comparison_cue_"
     "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions:v22")
+PRE_V21_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
     "ves_plural_exceptions:v21")
 PRE_V20_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
@@ -99,6 +105,7 @@ OLDESTESTEST_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "then_claim_id_invariant_s_and_is_nouns:v9")
 QUESTION_RELEVANT_PROJECTION_POLICY_IDS = frozenset({
     QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V21_QUESTION_RELEVANT_PROJECTION_POLICY,
     PRE_V20_QUESTION_RELEVANT_PROJECTION_POLICY,
     PRE_V19_QUESTION_RELEVANT_PROJECTION_POLICY,
     PRE_V18_QUESTION_RELEVANT_PROJECTION_POLICY,
@@ -1796,6 +1803,7 @@ __all__ = ["CONFIG_SCHEMA", "FALSE_AUTHORITY", "CognitiveSelfModelProjection",
            "LongitudinalSelfModelError", "LongitudinalSelfModelOwner", "LongitudinalSelfModelRuntimeConfig",
            "QUESTION_RELEVANT_PROJECTION_POLICY",
            "QUESTION_RELEVANT_PROJECTION_POLICY_IDS",
+           "PRE_V21_QUESTION_RELEVANT_PROJECTION_POLICY",
            "PRE_V20_QUESTION_RELEVANT_PROJECTION_POLICY",
            "PRE_V19_QUESTION_RELEVANT_PROJECTION_POLICY",
            "PRE_V18_QUESTION_RELEVANT_PROJECTION_POLICY",
