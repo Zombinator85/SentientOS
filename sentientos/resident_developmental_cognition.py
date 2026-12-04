@@ -3361,7 +3361,7 @@ def _candidate_integer_affine_strategy(experience: Mapping[str, Any],
                 or type(example.get("probe_input")) is not int
                 or type(example.get("observed_answer")) is not int
                 or example.get("evaluator_correct") is not True
-                or (example.get("abstained") is not None
+                or ("abstained" in example
                     and example.get("abstained") is not False)):
             return None
         pairs.append((example["probe_input"], example["observed_answer"]))
@@ -3481,7 +3481,7 @@ def _rejected_integer_affine_guess(experience: Mapping[str, Any],
                 or type(example.get("probe_input")) is not int
                 or type(example.get("observed_answer")) is not int
                 or example.get("evaluator_correct") is not False
-                or (example.get("abstained") is not None
+                or ("abstained" in example
                     and example.get("abstained") is not False)):
             return None
         pairs.append((example["probe_input"], example["observed_answer"]))
@@ -3686,7 +3686,7 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
             for example in examples:
                 if (not isinstance(example, Mapping)
                         or example.get("evaluator_correct") is not True
-                        or (example.get("abstained") is not None
+                        or ("abstained" in example
                             and example.get("abstained") is not False)
                         or type(example.get("probe_input")) is not int
                         or type(example.get("observed_answer")) is not int
@@ -10852,7 +10852,7 @@ def _task_family_history_prompt_projection(context: Mapping[str, Any], *,
                             or type(row.get("probe_input")) is not int
                             or type(row.get("observed_answer")) is not int
                             or row.get("evaluator_correct") is not False
-                            or (row.get("abstained") is not None
+                            or ("abstained" in row
                                 and row.get("abstained") is not False)
                             for row in negative["examples"])):
                     raise ResidentDevelopmentalCognitionError(
@@ -23536,7 +23536,7 @@ class ResidentDevelopmentalCognitionOwner:
                 for example in examples:
                     if (not isinstance(example, Mapping)
                             or example.get("evaluator_correct") is not True
-                            or (example.get("abstained") is not None
+                            or ("abstained" in example
                                 and example.get("abstained") is not False)
                             or type(example.get("probe_input")) is not int
                             or type(example.get("observed_answer")) is not int):

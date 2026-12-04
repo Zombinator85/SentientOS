@@ -957,9 +957,11 @@ aborting measurement on a malformed wrapper or row. This records reuse without
 filtering valid history or claiming model attention.
 During guidance classification, every row not explicitly marked abstained
 must carry an integer `observed_answer` and literal-boolean
-`evaluator_correct`. Legacy rows may omit the marker only when those scored
-answer fields are valid; malformed rows are withheld from both positive and
-negative guidance and counted as unavailable correctness evidence.
+`evaluator_correct`. A present marker must be literal `false` for an answered
+row; legacy rows may omit it only when the scored answer fields are valid.
+Malformed rows are withheld from both positive and negative guidance and
+counted as unavailable correctness evidence, including when persisted
+candidate rules are rederived.
 Older projection schemas remain readable with overlap posture unmeasured.
 Projections v26/v27 bind the accumulated strategy's v8 schema and its
 deterministically selected pair of probe-diverse anchor runs; v27 retains the
