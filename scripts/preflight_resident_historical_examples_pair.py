@@ -342,10 +342,9 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         task_commitment_nonces: tuple[str, ...] | None = None,
         task_commitment_key_file_sha256: str | None = None,
         expected_correct_support_examples_by_run: tuple[
-            tuple[tuple[int, int], tuple[int, int]],
-            tuple[tuple[int, int], tuple[int, int]]
+            tuple[tuple[int, int], ...], ...
         ] | None = None,
-        expected_support_source_task_digests: tuple[str, str] | None = None,
+        expected_support_source_task_digests: tuple[str, ...] | None = None,
         variable_mapping_roster_digest: str | None = None,
         variable_mapping_pair_id: str | None = None,
         allow_recomputed_campaign_source_pin_mismatch: bool = False,
@@ -984,10 +983,9 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
         task_commitment_nonces: tuple[str, ...] | None = None,
         task_commitment_key_file_sha256: str | None = None,
         expected_correct_support_examples_by_run: tuple[
-            tuple[tuple[int, int], tuple[int, int]],
-            tuple[tuple[int, int], tuple[int, int]]
+            tuple[tuple[int, int], ...], ...
         ] | None = None,
-        expected_support_source_task_digests: tuple[str, str] | None = None,
+        expected_support_source_task_digests: tuple[str, ...] | None = None,
         variable_mapping_roster_digest: str | None = None,
         variable_mapping_pair_id: str | None = None,
         transfer_response_contract_version: int | None = None,
@@ -1345,9 +1343,8 @@ def _variable_mapping_task_bindings(*, master_key: str,
         roster: Mapping[str, Any], roster_seed: int, pair_id: str,
         response_contract_version: int
         ) -> tuple[ObjectivePredictionTask,
-            tuple[tuple[tuple[int, int], tuple[int, int]],
-                tuple[tuple[int, int], tuple[int, int]]],
-            tuple[str, str, str], str, tuple[str, str]]:
+            tuple[tuple[tuple[int, int], ...], ...],
+            tuple[str, ...], str, tuple[str, ...]]:
     verification = verify_variable_mapping_application_roster_v2(master_key,
         roster_seed=roster_seed, roster=roster)
     pairs = roster.get("pairs")

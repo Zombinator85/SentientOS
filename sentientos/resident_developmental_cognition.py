@@ -23561,10 +23561,9 @@ class ResidentDevelopmentalCognitionOwner:
             history_record_allowlist: tuple[str, ...] | None = None,
             require_candidate_relation_matches_task: bool = False,
             expected_correct_support_examples_by_run: tuple[
-                tuple[tuple[int, int], tuple[int, int]],
-                tuple[tuple[int, int], tuple[int, int]]
+                tuple[tuple[int, int], ...], ...
             ] | None = None,
-            expected_support_source_task_digests: tuple[str, str] | None = None
+            expected_support_source_task_digests: tuple[str, ...] | None = None
             ) -> dict[str, Any]:
         """Build both owner requests and verify the selected history or instruction ablation."""
         if (not self.config.enabled or not self.config.comparison_enabled
@@ -23590,9 +23589,9 @@ class ResidentDevelopmentalCognitionOwner:
                         "integer_affine_prediction"))
                 or (expected_correct_support_examples_by_run is not None and (
                     type(expected_correct_support_examples_by_run) is not tuple
-                    or len(expected_correct_support_examples_by_run) != 2
+                    or len(expected_correct_support_examples_by_run) < 2
                     or any(type(run_examples) is not tuple
-                        or len(run_examples) != 2
+                        or not run_examples
                         or any(type(pair) is not tuple or len(pair) != 2
                             or any(type(value) is not int for value in pair)
                             for pair in run_examples)
@@ -23601,11 +23600,14 @@ class ResidentDevelopmentalCognitionOwner:
                     or (not require_candidate_relation_matches_task)))
                 or (expected_support_source_task_digests is not None and (
                     type(expected_support_source_task_digests) is not tuple
-                    or len(expected_support_source_task_digests) != 2
+                    or len(expected_support_source_task_digests) < 2
                     or any(not isinstance(value, str)
                         or re.fullmatch(r"sha256:[0-9a-f]{64}", value) is None
                         for value in expected_support_source_task_digests)
-                    or len(set(expected_support_source_task_digests)) != 2
+                    or len(set(expected_support_source_task_digests)) !=
+                        len(expected_support_source_task_digests)
+                    or len(expected_support_source_task_digests) !=
+                        len(expected_correct_support_examples_by_run or ())
                     or expected_correct_support_examples_by_run is None))
                 or not isinstance(descriptor.get("probe_inputs"), (list, tuple))
                 or not descriptor["probe_inputs"]
@@ -23727,7 +23729,9 @@ class ResidentDevelopmentalCognitionOwner:
             history_packets = included_context.get("developmental_history")
             actual_by_run: dict[str, set[tuple[int, int]]] = {}
             run_bindings: dict[str, tuple[str, str, str]] = {}
-            if not isinstance(history_packets, list) or len(history_packets) != 2:
+            expected_run_count = len(expected_correct_support_examples_by_run)
+            if (not isinstance(history_packets, list)
+                    or len(history_packets) != expected_run_count):
                 raise ResidentDevelopmentalCognitionError(
                     "objective_historical_examples_support_packet_count_invalid")
             for packet in history_packets:
@@ -23756,7 +23760,7 @@ class ResidentDevelopmentalCognitionOwner:
                         or experience.get("model_identity_relation") !=
                             "same_active_model_identity"
                         or not isinstance(run_digest, str)
-                        or not isinstance(examples, list) or len(examples) != 2
+                        or not isinstance(examples, list) or not examples
                         or len(binding) != 3
                         or any(not isinstance(value, str) or not value
                             for value in binding)):
@@ -23779,10 +23783,23 @@ class ResidentDevelopmentalCognitionOwner:
                             "objective_historical_examples_support_example_invalid")
                     observed_pairs.add((example["probe_input"],
                         example["observed_answer"]))
+                if len(observed_pairs) != len(examples):
+                    raise ResidentDevelopmentalCognitionError(
+                        "objective_historical_examples_support_example_duplicate")
                 actual_by_run[run_digest] = observed_pairs
             expected_runs = {frozenset(run_examples)
                 for run_examples in expected_correct_support_examples_by_run}
-            if (len(actual_by_run) != 2 or len(set(run_bindings.values())) != 2
+            expected_support_inputs = [probe_input
+                for run_examples in expected_correct_support_examples_by_run
+                for probe_input, _answer in run_examples]
+            actual_examples = [pair for run_pairs in actual_by_run.values()
+                for pair in run_pairs]
+            if (len(actual_by_run) != expected_run_count
+                    or len(set(run_bindings.values())) != expected_run_count
+                    or len(expected_runs) != expected_run_count
+                    or len(expected_support_inputs) !=
+                        len(set(expected_support_inputs))
+                    or len(actual_examples) != len(set(actual_examples))
                     or set(frozenset(pairs)
                         for pairs in actual_by_run.values()) != expected_runs
                     or {binding[1] for binding in run_bindings.values()}
