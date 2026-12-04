@@ -155,8 +155,10 @@ def verify(run_root: Path) -> dict[str, Any]:
             raise VerificationError("conflicting_receipt_reference")
         receipt = receipts[receipt_id]
         request = receipt["request"]
-        if node.get("prompt_digest") is not None and (
-                node.get("prompt_digest") != request.get("prompt_digest")):
+        result_prompt_digest = node.get("prompt_digest")
+        receipt_prompt_digest = request.get("prompt_digest")
+        if result_prompt_digest is not None and result_prompt_digest not in {
+                receipt_prompt_digest, "sha256:" + str(receipt_prompt_digest)}:
             raise VerificationError("result_prompt_digest_mismatch")
         if node.get("output_digest") is not None and (
                 node.get("output_digest") != receipt.get("output_digest")):
@@ -273,18 +275,45 @@ def verify(run_root: Path) -> dict[str, Any]:
         if outcome.get("history_present_correct_count") != (
                 correct_counts[0] if correct_counts else 0):
             raise VerificationError("task_family_transfer_score_mismatch")
-        expected_eligible = accurate_count >= required_count
+        has_baseline_gate = (
+            "history_withheld_baseline_competence_qualified" in eligibility)
+        baseline_qualified = eligibility.get(
+            "history_withheld_baseline_competence_qualified",
+            outcome.get("baseline_competence_qualified", True))
+        if type(baseline_qualified) is not bool:
+            raise VerificationError("task_family_baseline_qualification_invalid")
+        baseline_count = outcome.get("history_withheld_baseline_correct_count")
+        baseline_threshold = outcome.get("baseline_competence_threshold")
+        if baseline_threshold is not None:
+            if (type(baseline_threshold) is not int or baseline_threshold < 1
+                    or type(baseline_count) is not int
+                    or baseline_count != (correct_counts[1] if len(correct_counts) > 1 else 0)):
+                raise VerificationError("task_family_baseline_score_mismatch")
+            measured_baseline = baseline_count >= baseline_threshold
+            recorded_baseline = outcome.get("baseline_competence_qualified")
+            if recorded_baseline is not None and recorded_baseline is not measured_baseline:
+                raise VerificationError("task_family_baseline_qualification_mismatch")
+            if has_baseline_gate and baseline_qualified is not measured_baseline:
+                raise VerificationError("task_family_baseline_score_mismatch")
+        enough_examples = accurate_count >= required_count
+        expected_eligible = enough_examples and (
+            baseline_qualified if has_baseline_gate else True)
         if eligibility.get("eligible") is not expected_eligible:
             raise VerificationError("task_family_transfer_eligibility_mismatch")
-        if not expected_eligible and transfer.get("status") != (
-                "skipped_insufficient_accurate_acquisition_examples"):
-            raise VerificationError("task_family_transfer_skip_reason_mismatch")
+        if not expected_eligible:
+            expected_reason = (
+                "skipped_history_withheld_baseline_competence_not_demonstrated"
+                if enough_examples and not baseline_qualified else
+                "skipped_insufficient_accurate_acquisition_examples")
+            if transfer.get("status") != expected_reason:
+                raise VerificationError("task_family_transfer_skip_reason_mismatch")
         transfer_measurement = {
             "status": transfer.get("status"),
             "probe_count": probe_count,
             "acquisition_condition_correct_counts": correct_counts,
             "retained_accurate_examples": accurate_count,
             "required_accurate_examples": required_count,
+            "baseline_competence_qualified": baseline_qualified,
             "eligible": expected_eligible,
             "scope": "recorded preflight arithmetic; not transfer performance",
         }
