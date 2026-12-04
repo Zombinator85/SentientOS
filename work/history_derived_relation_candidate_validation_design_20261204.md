@@ -86,6 +86,24 @@ cohort, so v3 remains available for historical verification but is no longer
 an executable plan. Re-freeze the source slots under v4 before any source
 inference; execution remains a separate GPU window.
 
+On 4 December, a replacement v4 source cohort was frozen under clean source
+revision `9b7c4ccb7750231789b3d4f3cf4b651b89e94f6e`. Its private plan digest
+is `sha256:ca91260ad317faacd365ceaecd57ccc43efc49d8de7b431949ea7a38e39bfcd2`.
+It binds the same verified history boundary and the current installed model
+manifest digest `sha256:f6a766d405cbb73f9ba64a59b8fb29a3418d0da0b6fad15a0ca70687413ce0ce`;
+that manifest differs from v3, so the cohorts must remain separate. All 36
+plans reconstruct with unique task digests, experiment seeds, and run IDs;
+all 18 mapping pairs have two source slots and four distinct support inputs.
+The exact source commit has a dedicated clean WSL worktree for later execution.
+
+The v4 history-seed rehearsal verified the copied boundary across 64 records
+and 64 receipts, including runtime-admission and recovery-state boundaries.
+Its temporary destination was removed; no persistent run root was allocated,
+the model was not loaded, the device was not accessed, and inference was not
+performed. The private plan, verification receipts, and execution locator stay
+outside the repository; no prompts, answers, mappings, or task values were
+published.
+
 An independent CPU recheck of the private v3 bundle recomputed the cohort
 digest and the all-slots preflight report digest
 `sha256:7dcca006f1c2938fba90e4647c15d097ee2fa33d34d66fa956c08d614121eb1c`.
