@@ -9,6 +9,8 @@ experimental tooling and is not connected to resident response flow.
 """
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping
 from typing import Any
 
 from work.task_local_anchor_evidence import (
@@ -20,6 +22,34 @@ from work.negative_guidance_intervention import digest
 MIN_DISTINCT_HISTORY_INPUTS = 3
 MIN_DISTINCT_TASK_ANCHOR_INPUTS = MIN_TASK_LOCAL_ANCHORS
 MAX_RELATION_COEFFICIENT_ABS = 1_000_000
+_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_DECISION_FIELDS = {
+    "schema_version", "status", "history_positive_count",
+    "history_distinct_input_count", "history_fit_count",
+    "task_anchor_count", "task_anchor_distinct_input_count",
+    "task_anchor_fit_count", "required_history_distinct_input_count",
+    "required_task_anchor_distinct_input_count",
+    "maximum_relation_coefficient_absolute_value",
+    "applicability_posture", "shadow_only", "authority",
+    "gate_decision_digest",
+}
+_DECISION_PROVENANCE_FIELDS = {
+    "task_anchor_source_task_digest", "task_anchor_evidence_digest",
+    "task_anchor_verification_posture",
+}
+_DECISION_STATUSES = {
+    "not_projected_evidence_invalid",
+    "not_projected_history_evidence_unverified",
+    "not_projected_task_anchor_evidence_unverified",
+    "not_projected_candidate_relation_out_of_bounds",
+    "not_projected_history_support_insufficient",
+    "not_projected_candidate_history_mismatch",
+    "not_projected_history_anchor_input_overlap",
+    "not_projected_task_anchor_duplicate_input",
+    "not_projected_task_anchor_support_insufficient",
+    "not_projected_task_anchor_candidate_mismatch",
+    "candidate_fits_available_evidence_shadow_only",
+}
 
 
 def _finalize_decision(body: dict[str, Any]) -> dict[str, Any]:
@@ -28,6 +58,77 @@ def _finalize_decision(body: dict[str, Any]) -> dict[str, Any]:
     semantic.pop("gate_decision_digest", None)
     body["gate_decision_digest"] = digest(semantic)
     return body
+
+
+def verify_frozen_task_local_decision(*, decision: object,
+        expected_decision_digest: str) -> None:
+    """Verify a count-only gate receipt against its pre-scoring commitment.
+
+    This checks receipt integrity and shape only. It does not verify history
+    provenance, candidate provenance, or the semantic truth of the counts.
+    Those source bindings belong in the frozen cohort plan and upstream
+    receipt readers.
+    """
+    if (not isinstance(decision, Mapping)
+            or not isinstance(expected_decision_digest, str)
+            or _DIGEST.fullmatch(expected_decision_digest) is None
+            or decision.get("schema_version") !=
+                "sentientos.task_local_relation_applicability:v2"
+            or not _DECISION_FIELDS.issubset(decision)
+            or set(decision) - _DECISION_FIELDS - _DECISION_PROVENANCE_FIELDS
+            or decision.get("gate_decision_digest") !=
+                expected_decision_digest
+            or decision.get("shadow_only") is not True
+            or decision.get("authority") is not False
+            or not isinstance(decision.get("status"), str)
+            or decision.get("status") not in _DECISION_STATUSES
+            or not isinstance(decision.get("applicability_posture"), str)
+            or decision.get("applicability_posture") not in (
+                "not_established", "candidate_fit_to_available_evidence_only")
+            or decision.get("required_history_distinct_input_count") !=
+                MIN_DISTINCT_HISTORY_INPUTS
+            or decision.get("required_task_anchor_distinct_input_count") !=
+                MIN_DISTINCT_TASK_ANCHOR_INPUTS
+            or decision.get("maximum_relation_coefficient_absolute_value") !=
+                MAX_RELATION_COEFFICIENT_ABS):
+        raise ValueError("task_local_gate_decision_shape_invalid")
+    provenance_present = _DECISION_PROVENANCE_FIELDS.intersection(decision)
+    if provenance_present and provenance_present != _DECISION_PROVENANCE_FIELDS:
+        raise ValueError("task_local_gate_decision_provenance_incomplete")
+    if ("task_anchor_verification_posture" in decision
+            and decision["task_anchor_verification_posture"] !=
+                "recomputed_from_salted_objective_task_oracle"):
+        raise ValueError("task_local_gate_decision_provenance_invalid")
+    for field_name in (
+            "task_anchor_source_task_digest", "task_anchor_evidence_digest"):
+        if field_name in decision and (
+                not isinstance(decision[field_name], str)
+                or _DIGEST.fullmatch(decision[field_name]) is None):
+            raise ValueError("task_local_gate_decision_provenance_invalid")
+    for field_name in (
+            "history_positive_count", "history_distinct_input_count",
+            "history_fit_count", "task_anchor_count",
+            "task_anchor_distinct_input_count", "task_anchor_fit_count"):
+        value = decision[field_name]
+        if value is not None and (type(value) is not int or value < 0):
+            raise ValueError("task_local_gate_decision_count_invalid")
+    for count_name, fit_name in (
+            ("history_positive_count", "history_fit_count"),
+            ("task_anchor_count", "task_anchor_fit_count")):
+        count, fit = decision[count_name], decision[fit_name]
+        if fit is not None and (count is None or fit > count):
+            raise ValueError("task_local_gate_decision_fit_count_invalid")
+    for count_name, distinct_name in (
+            ("history_positive_count", "history_distinct_input_count"),
+            ("task_anchor_count", "task_anchor_distinct_input_count")):
+        count, distinct = decision[count_name], decision[distinct_name]
+        if distinct is not None and (count is None or distinct > count):
+            raise ValueError("task_local_gate_decision_distinct_count_invalid")
+    semantic = dict(decision)
+    recorded_digest = semantic.pop("gate_decision_digest")
+    if (digest(semantic) != recorded_digest
+            or recorded_digest != expected_decision_digest):
+        raise ValueError("task_local_gate_decision_digest_mismatch")
 
 
 def _integer_pairs(value: object) -> list[tuple[int, int]] | None:

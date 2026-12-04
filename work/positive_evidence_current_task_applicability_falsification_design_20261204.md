@@ -160,6 +160,9 @@ or claim general safety, learning, causal effect, or production benefit.
   establish evidence provenance or authorize runtime use. Schema v2 includes
   a deterministic digest of the count-only decision for downstream scoring to
   bind before query outcomes are opened; query inputs and answers are excluded.
+  `verify_frozen_task_local_decision` checks the frozen digest and receipt
+  shape. It does not authenticate the historical evidence or candidate source;
+  those source digests must be bound by the cohort plan.
 - [`task_local_anchor_evidence.py`](task_local_anchor_evidence.py) now builds
   and replays an anchor envelope against a salted task commitment, checks
   overlap with verified historical inputs and query inputs, and returns a
