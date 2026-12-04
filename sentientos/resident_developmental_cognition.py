@@ -3259,7 +3259,11 @@ def _task_family_guidance_examples(examples: object, *, effect: Mapping[str, Any
             or type(probe_input) is int and probe_input in unstable_probe_inputs)
         if unstable:
             withheld.append(example)
-        elif "abstained" in example and type(example.get("abstained")) is not bool:
+        elif ("abstained" in example
+                and (type(example.get("abstained")) is not bool
+                    or example.get("abstained") is False
+                    and (type(example.get("observed_answer")) is not int
+                        or type(example.get("evaluator_correct")) is not bool))):
             withheld.append(example)
         elif example.get("abstained") is True:
             if (example.get("observed_answer") is None

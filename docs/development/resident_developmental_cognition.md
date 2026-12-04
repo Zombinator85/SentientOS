@@ -955,6 +955,10 @@ asserting no overlap. A malformed prior-incorrect or prior-abstained section
 also makes the measurement incomplete instead of being silently skipped or
 aborting measurement on a malformed wrapper or row. This records reuse without
 filtering valid history or claiming model attention.
+During guidance classification, a row explicitly marked `abstained: false`
+must also carry an integer `observed_answer` and literal-boolean
+`evaluator_correct`; malformed answered rows are withheld from both positive
+and negative guidance and counted as unavailable correctness evidence.
 Older projection schemas remain readable with overlap posture unmeasured.
 Projections v26/v27 bind the accumulated strategy's v8 schema and its
 deterministically selected pair of probe-diverse anchor runs; v27 retains the
