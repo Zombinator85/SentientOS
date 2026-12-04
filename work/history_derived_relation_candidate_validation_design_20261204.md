@@ -156,24 +156,36 @@ writeback-receipt boundary and found snapshots matching the cohort's pinned
 history digest. The source-history checkpoint remains locally available; this
 is a custody/readiness check and does not allocate or run any source slot.
 
-## Related source-capture execution update — 2026-12-04
+## Related source-capture execution outcome — 2026-12-04
 
-A separate private source-capture cohort was started after its model manifest
-was matched to the installed runtime. Its first slot completed three model
-invocations, but the owner rejected the resulting observations with
-`observation_identity_mismatch` before producing a score or history writeback.
-The batch stopped immediately; that slot will not be retried, and the remaining
-slots were not run. The slot is unscored, so this event says nothing about
-candidate accuracy or whether history changes model answers.
+Two early private source-capture attempts stopped after their first three model
+invocations. The first exposed a v16 observation-identity compatibility bug:
+current v16 observations include a defaulted v17 identity field in their
+canonical digest, while the comparison validator removed it. The second
+exposed a writeback projection mismatch: the task descriptor is nested under
+the run protocol, and the emitted probe-outcome schema has no separate
+`probe_count` field. Both slots were preserved and not retried. The fixes are
+on the construction branch at `e192fdb74c2` and `07c5dbe9927`.
 
-CPU diagnosis found a v16 canonicalization compatibility defect: current v16
-observations include a defaulted v17 identity field in their canonical digest,
-while the comparison validator removed it unconditionally. The validator now
-accepts either supported v16 payload form while requiring the stored digest
-and derived observation ID to match the same payload. The fix is on the
-construction branch at `e192fdb74c2`. It does not repair or authorize retry of
-the failed slot. Any new source-capture attempt requires a newly frozen cohort
-bound to the corrected source revision and fresh task plans.
+A fresh roster and task set was then frozen against the corrected source.
+All 36 source slots completed across three balanced batches. CPU custody checks
+matched all 36 plans, score records, and clean cycle roots to the frozen cohort;
+each score bound three inference receipts. Thirty-five scores had exact
+source-run history bindings. One score was `invalid_answer` and had no verified
+history record, so its mapping is retained as unscorable rather than given a
+substitute source.
+
+The answer-free candidate audit derived a usable relation for 2 of 18 mappings;
+both matched their private task mapping. Fifteen had insufficient verified
+positive support, and one was unscorable because its source history record was
+unavailable. Thus candidate coverage was 2/18 (11.1%), with 2/2 matches among
+the available candidates. This is descriptive source-candidate accuracy, not
+evidence that the model learned or answered fresh probes better. The report
+digest is
+`sha256:10156ae63b63502902f5c585c30eb43c77ece96b7f4a052de10d22dc5440197c`;
+private mappings, probes, answers, and raw model outputs remain outside the
+repository. The scoring compatibility updates are on the construction branch
+at `f10c6384fef` and `4b036464274`.
 
 Reprojecting the pinned checkpoint through the variable-mapping task-family
 reader found no examples under that family across its 64 verified history
