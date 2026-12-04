@@ -1603,7 +1603,7 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                                 != "max_query_anchor_coverage_then_earliest_window"))
                         or (token_preflight_provenance and
                             selection_provenance.get("input_token_limit_policy") !=
-                                "preflight_all_inputs_against_model_max_seq_length_or_reject_batch:v1")
+                                "preflight_all_inputs_against_model_max_seq_length_with_explicit_empty_prompt_or_reject_batch:v2")
                         or (not semantic_provenance and selection_provenance.get(
                             "selection_policy") in semantic_policies)
                         or tuple(selected_binding_ids) != tuple(

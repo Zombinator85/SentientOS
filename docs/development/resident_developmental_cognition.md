@@ -9662,7 +9662,13 @@ before encoding. If the tokenizer or its limit is unavailable, or any input
 exceeds that limit, semantic scoring fails closed to the established lexical
 path instead of silently embedding a truncated prefix. This protects retrieval
 from token-density variation, but can reduce semantic availability for a whole
-batch. The semantic-selection digest v4
+batch. The encoder also passes an explicit empty prompt, preventing a
+model-configured default prompt from adding uncounted tokens or changing the
+text representation after preflight. The token-limit policy v2 binds both the
+preflight and prompt behavior. Sentence Transformers applies its configured
+default prompt when no prompt is supplied; see its
+[encode API](https://www.sbert.net/docs/package_reference/sentence_transformer/model.html).
+The semantic-selection digest v4
 binds the window policy, selected excerpt digests, and vectors. Retrieval
 policy v49 retains v48, v47, and earlier IDs for historical receipt validation. This can
 expose a relevant later passage to semantic ranking without increasing the

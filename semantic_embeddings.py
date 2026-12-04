@@ -43,7 +43,7 @@ _SEMANTIC_ENCODER_SEMAPHORE = threading.BoundedSemaphore(
 _SEMANTIC_MODELS: OrderedDict[tuple[str, str], Any] = OrderedDict()
 MAX_SEMANTIC_VECTOR_DIMENSION = 1024
 SEMANTIC_INPUT_TOKEN_LIMIT_POLICY = (
-    "preflight_all_inputs_against_model_max_seq_length_or_reject_batch:v1")
+    "preflight_all_inputs_against_model_max_seq_length_with_explicit_empty_prompt_or_reject_batch:v2")
 SEMANTIC_EMBEDDING_STATUSES = frozenset({
     "available", "available_dimension_observed", "invalid_input_iterable",
     "request_invalid", "empty_input", "encoder_queue_timeout",
@@ -362,7 +362,7 @@ def _encode_semantic_values(values: list[str], *, model_id: str,
             return SemanticEmbeddingAttempt("model_dimension_out_of_bounds", None)
     try:
         raw_vectors = model.encode(values, normalize_embeddings=True,
-            convert_to_numpy=True, device="cpu")
+            convert_to_numpy=True, device="cpu", prompt="")
     except Exception:
         return SemanticEmbeddingAttempt("encoding_failed", None)
     try:
