@@ -9230,6 +9230,14 @@ The [extension builder](../../work/extend_correct_subset_application_cohort.py)
 reconstructs these aggregate counts from the prior answer-free reports and the
 six CPU-replayed score artifacts.
 
+The seed-634 failure artifact records only the aggregate registration error;
+it does not identify which runtime invariant failed. The pair's saved 26,000
+character owner budget and 28,672-character source limit are valid, so that
+budget comparison alone does not explain the failure. Future failures from
+this runtime guard now retain a bounded list of failed checks and the three
+prompt-budget values, without prompts or model answers. Seed 634 remains
+unretried and unresolved.
+
 A follow-up design draft varies the affine mapping across task pairs while
 keeping the paired prompt contrast fixed. It remains unfrozen and must be
 revised against the completed fresh fixed-mapping result below before use; see

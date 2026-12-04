@@ -24099,31 +24099,65 @@ class ResidentDevelopmentalCognitionOwner:
         order = preview.get("arm_order")
         owner_prompt_budget = preview.get("owner_prompt_char_budget")
         source_max_input_chars = preview.get("source_max_input_chars")
-        if (preview.get("schema_version") !=
-                "sentientos.resident_correct_subset_application_prompt_preview:v1"
-                or type(owner_prompt_budget) is not int
-                or type(source_max_input_chars) is not int
-                or source_max_input_chars != self.max_inference_input_chars
-                or not 1024 <= owner_prompt_budget < source_max_input_chars
-                or analysis.get("schema_version") !=
-                    "sentientos.correct_subset_application_analysis_plan:v1"
-                or not isinstance(plan_digest, str)
-                or not re.fullmatch(r"sha256:[0-9a-f]{64}", plan_digest)
-                or plan_digest != _digest({key: value for key, value in
-                    analysis.items() if key != "analysis_plan_digest"})
-                or analysis.get("owner_pair_preview_digest")
-                    != preview.get("pair_preview_digest")
-                or order != analysis.get("arm_order")
-                or sorted(order or ()) != ["application_instruction_omitted",
-                    "application_instruction_present"]
-                or not _valid_rootless_epistemic_session_binding(session)
-                or session["purpose"] != ROOTLESS_EXPERIMENTAL_DEVELOPMENTAL_PURPOSE
-                or session.get("run_id") != "rootless-cognition-cycle-"
-                    + plan_digest[7:27]
-                or session.get("preregistration_digest") == "0" * 64
-                or not self.config.ordinary_chat_correct_subset_affine_hypothesis_enabled):
+        session_mapping = session if isinstance(session, Mapping) else {}
+        owner_budget_is_int = type(owner_prompt_budget) is int
+        source_limit_is_int = type(source_max_input_chars) is int
+        plan_digest_is_valid = (isinstance(plan_digest, str)
+            and re.fullmatch(r"sha256:[0-9a-f]{64}", plan_digest) is not None)
+        expected_arms = {"application_instruction_omitted",
+            "application_instruction_present"}
+        arm_order_is_valid = (isinstance(order, list) and len(order) == 2
+            and all(isinstance(arm, str) for arm in order)
+            and set(order) == expected_arms)
+        registration_checks = {
+            "preview_schema_matches": preview.get("schema_version") ==
+                "sentientos.resident_correct_subset_application_prompt_preview:v1",
+            "owner_prompt_budget_is_integer": owner_budget_is_int,
+            "source_input_limit_is_integer": source_limit_is_int,
+            "source_input_limit_matches_owner_configuration": (
+                source_limit_is_int and source_max_input_chars
+                    == self.max_inference_input_chars),
+            "owner_budget_is_below_source_limit": (
+                owner_budget_is_int and source_limit_is_int
+                and 1024 <= owner_prompt_budget < source_max_input_chars),
+            "analysis_schema_matches": analysis.get("schema_version") ==
+                "sentientos.correct_subset_application_analysis_plan:v1",
+            "analysis_plan_digest_is_valid": plan_digest_is_valid,
+            "analysis_plan_digest_reproduces": (plan_digest_is_valid
+                and plan_digest == _digest({key: value for key, value in
+                    analysis.items() if key != "analysis_plan_digest"})),
+            "analysis_binds_preview": analysis.get(
+                "owner_pair_preview_digest") == preview.get("pair_preview_digest"),
+            "analysis_arm_order_matches": order == analysis.get("arm_order"),
+            "arm_order_is_valid": arm_order_is_valid,
+            "session_binding_is_valid": (
+                _valid_rootless_epistemic_session_binding(session_mapping)),
+            "session_purpose_matches": session_mapping.get("purpose") ==
+                ROOTLESS_EXPERIMENTAL_DEVELOPMENTAL_PURPOSE,
+            "session_run_id_matches_plan": session_mapping.get("run_id") ==
+                "rootless-cognition-cycle-" + plan_digest[7:27]
+                if plan_digest_is_valid else False,
+            "session_preregistration_is_bound": (
+                session_mapping.get("preregistration_digest") != "0" * 64),
+            "correct_subset_affine_hypothesis_is_enabled": bool(
+                self.config.ordinary_chat_correct_subset_affine_hypothesis_enabled),
+        }
+        if not all(registration_checks.values()):
             raise ResidentDevelopmentalCognitionError(
-                "correct_subset_application_registration_invalid")
+                "correct_subset_application_registration_invalid",
+                diagnostic={
+                    "schema_version": (
+                        "sentientos.correct_subset_application_registration_diagnostic:v1"),
+                    "failed_checks": sorted(name for name, passed
+                        in registration_checks.items() if not passed),
+                    "owner_prompt_char_budget": (owner_prompt_budget
+                        if owner_budget_is_int else None),
+                    "source_max_input_chars": (source_max_input_chars
+                        if source_limit_is_int else None),
+                    "active_owner_prompt_char_budget": (
+                        self.max_inference_input_chars
+                        if type(self.max_inference_input_chars) is int else None),
+                })
         original_budget = self.max_inference_input_chars
         original_instruction_flag = self.include_correct_subset_application_instruction
         self.max_inference_input_chars = owner_prompt_budget
