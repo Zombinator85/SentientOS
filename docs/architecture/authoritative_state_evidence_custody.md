@@ -114,10 +114,11 @@ metadata-only packets cannot mutate memory, and only the terminal admitted
 writer may do so.
 
 Thus a **remembered claim is never an accepted substitute for externally
-evidenced current fact in the traced authority gates**. But stale memory can be
-presented as unqualified prompt context. Persistent memory cannot override a
-fresh host measurement in a deterministic authority path because those paths do
-not consume memory as proof; it can still influence stochastic reasoning that
+evidenced current fact in the traced authority gates**. Other legacy prompt
+paths may still present stale memory without the caveat now used by
+`prompt_assembler.py`. Persistent memory cannot override a fresh host
+measurement in a deterministic authority path because those paths do not
+consume memory as proof; it can still influence stochastic reasoning that
 produces later candidates.
 
 ## Perception, external evidence, and presence
