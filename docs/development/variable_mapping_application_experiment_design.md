@@ -253,6 +253,20 @@ coefficient or answer values; no source tasks, receipts, or inference were
 created. This replaces the unusable v1 roster for a future source cohort but
 does not open the source-call or held-out-pair gates.
 
+Using this roster, a private 36-slot source cohort was frozen and independently
+reconstructed by `prepare_variable_mapping_source_task.py --verify-cohort`.
+The source-cohort plan commitment is
+`sha256:d57a27b76b9955890ca2be5126fbb080d92aa13250f9589b888e56b4baf091d6`;
+its model-configuration commitment is
+`sha256:ecb09969634f939d6219c02d1de30c6e28b3875086c5f5ab43d506d77a0ca949`.
+The plans bind the same Hermes-4 14B manifest used by the latest fixed-family
+cohort. The private source-plan files have mode 600 under mode-700 directories.
+Verification reconstructed all 18 pairs and 36 slots, and reports
+`inference_performed: false` and `authority: false`. No source task has run and
+no score-bound source receipt exists yet, so the held-out pair preflight remains
+closed. The 36 source calls are the next evidence-producing step and remain
+paused while the GPU is reserved for the operator.
+
 A source review of the prompt path found that the resident request context gets
 the public task descriptor. Source-task descriptors deliberately include two
 synthetic examples that reveal the mapping, so those calls can generate scored
