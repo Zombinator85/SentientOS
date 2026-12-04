@@ -90,14 +90,16 @@ def verify_runtime_approval(evidence: Mapping[str, Any], intent: Mapping[str, An
 
 
 def _create(handle: InstallationStateHandle, relative: str, value: Mapping[str, Any]) -> None:
-    data = ( __import__("json").dumps(dict(value), sort_keys=True, separators=(",", ":")) + "\n").encode()
+    data = (__import__("json").dumps(dict(value), sort_keys=True,
+        separators=(",", ":"), allow_nan=False) + "\n").encode()
     try: handle.durable_create(handle.fixed_object(relative), data)
     except InstallationStateError as exc:
         if exc.args != ("state_object_already_exists",) or handle.read_regular(handle.fixed_object(relative)) != data: raise
 
 
 def _canonical(value: Mapping[str, Any]) -> bytes:
-    return (json.dumps(dict(value), sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    return (json.dumps(dict(value), sort_keys=True, separators=(",", ":"),
+        allow_nan=False) + "\n").encode("utf-8")
 
 
 def _loaded_identity(evidence: VerifiedCommissionedModel, observed: Mapping[str, Any]) -> CognitiveModelIdentity:
@@ -279,7 +281,8 @@ class ExperimentalModelServingController:
         except Exception as exc:
             raise ExperimentalModelServingError("historical_experiment_inference_receipt_unavailable") from exc
         from .governed_local_model_invocation import validate_receipt
-        inference_canonical = (json.dumps(inference, sort_keys=True, indent=2) + "\n").encode("utf-8")
+        inference_canonical = (json.dumps(inference, sort_keys=True, indent=2,
+            allow_nan=False) + "\n").encode("utf-8")
         if (not isinstance(inference, dict) or inference_raw != inference_canonical
                 or inference.get("receipt_id") != inference_id
                 or inference.get("receipt_digest") != inference_digest
