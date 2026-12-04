@@ -72,7 +72,10 @@ status, support counts, and evidence digests; it never writes the fitted
 relation, inputs, or answers. Insufficient support, non-integer fits, and
 conflicting fits remain separate statuses. A consistent fit is compared with
 the private mapping only inside the private audit process. The existing
-held-out preflight and its candidate-match admission gate are unchanged.
+held-out preflight and its candidate-match admission gate are unchanged. The
+auditor also requires all 36 completed source runs to share the same observed
+repository revision and worktree provenance digest; mixed source versions fail
+closed rather than pooling their score-bound examples.
 
 The current v3 source-cohort artifacts contain 36 frozen source-task plans but
 no completed source receipts, so neither the companion audit nor the

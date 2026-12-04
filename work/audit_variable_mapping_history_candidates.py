@@ -112,6 +112,35 @@ def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
     source_run = _read_json(run_root / "variable-mapping-source-task-run.json")
     run_body = {key: value for key, value in source_run.items()
         if key != "run_report_digest"}
+    source_provenance = source_run.get("source_provenance_at_completion")
+    source_revision = (source_provenance.get("repository_revision")
+        if isinstance(source_provenance, Mapping) else None)
+    source_content_digest = (source_provenance.get("worktree_content_digest")
+        if isinstance(source_provenance, Mapping) else None)
+    source_status_digest = (source_provenance.get("worktree_status_digest")
+        if isinstance(source_provenance, Mapping) else None)
+    if (not isinstance(source_provenance, Mapping)
+            or source_provenance.get("schema_version") !=
+                "sentientos.source_revision_provenance:v2"
+            or source_provenance.get("observation_status") != "observed"
+            or not isinstance(source_revision, str)
+            or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}",
+                source_revision) is None
+            or source_provenance.get("worktree_content_status") != "complete"
+            or not isinstance(source_content_digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}",
+                source_content_digest) is None
+            or not isinstance(source_status_digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}",
+                source_status_digest) is None
+            or type(source_provenance.get("worktree_clean")) is not bool
+            or type(source_provenance.get("worktree_status_entry_count")) is not int
+            or source_provenance["worktree_status_entry_count"] < 0
+            or not isinstance(source_provenance.get(
+                "worktree_content_digest_algorithm"), str)
+            or source_provenance.get("worktree_paths_retained") is not False):
+        raise ValueError("variable_mapping_candidate_source_provenance_invalid")
+    source_provenance_digest = digest(dict(source_provenance))
     if (source_run.get("schema_version") !=
             "sentientos.variable_mapping_source_task_run:v1"
             or source_run.get("status") != "completed_scored_source_task"
@@ -243,7 +272,10 @@ def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
     return {"record_digest": record_digest,
         "score_digest": score["score_digest"],
         "task_digest": score["task_digest"],
-        "source_run_index": score["source_run_index"]}, positive_pairs
+        "source_run_index": score["source_run_index"],
+        "source_provenance_digest": source_provenance_digest,
+        "source_repository_revision": source_revision,
+        "source_worktree_content_digest": source_content_digest}, positive_pairs
 
 
 def _fit_candidate(positive_pairs: list[tuple[int, int]]) -> tuple[
@@ -300,6 +332,8 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
         pair_id: [] for pair_id in roster_by_id}
     seen_slots: set[tuple[str, int]] = set()
     cohort_plan_digests: set[str] = set()
+    source_provenance_digests: set[str] = set()
+    source_revisions: set[str] = set()
     for plan_path, score_path, run_root in zip(
             plan_paths, score_paths, run_roots, strict=True):
         resolved_run_root = run_root.resolve(strict=True)
@@ -322,11 +356,16 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
             raise ValueError("variable_mapping_candidate_source_slot_reused")
         seen_slots.add(slot)
         cohort_plan_digests.add(score["cohort_plan_digest"])
+        source_provenance_digests.add(evidence["source_provenance_digest"])
+        source_revisions.add(evidence["source_repository_revision"])
         observations[pair_id].extend(examples)
         slot_digests[pair_id].append(evidence)
     if (len(seen_slots) != SOURCE_SLOT_COUNT
             or len(cohort_plan_digests) != 1):
         raise ValueError("variable_mapping_candidate_source_cohort_incomplete")
+    if (len(source_provenance_digests) != 1
+            or len(source_revisions) != 1):
+        raise ValueError("variable_mapping_candidate_source_provenance_mixed")
 
     pair_reports: list[dict[str, Any]] = []
     statuses: Counter[str] = Counter()
@@ -360,8 +399,10 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
             "private_mapping_retained": False,
         })
     body = {
-        "schema_version": "sentientos.variable_mapping_history_candidate_audit:v1",
+        "schema_version": "sentientos.variable_mapping_history_candidate_audit:v2",
         "cohort_plan_digest": next(iter(cohort_plan_digests)),
+        "source_provenance_digest": next(iter(source_provenance_digests)),
+        "source_repository_revision": next(iter(source_revisions)),
         "roster_digest": roster["roster_digest"],
         "roster_key_file_sha256": key_file_sha256,
         "pair_count": PAIR_COUNT,
