@@ -430,6 +430,33 @@ evidence. Before any application inference, revise and freeze a source plan
 that can meet the all-18-pair support gate, then pass the complete CPU
 roster-wide preflight.
 
+### Source task outcome diagnosis (2026-12-04)
+
+The distinct `e8b786a9` source roster had 36 tasks with two scored probes per
+task, or 72 planned probes in each condition. In `history_present`, 13 probes
+were correct, 50 incorrect, seven explicitly abstained, and two were
+unscorable because one run had an invalid answer. The corresponding counts
+were 12/54/6/0 in `history_withheld` and 13/50/7/2 in `history_restored`.
+Thirty-five of 36 source runs still produced exact score-bound history
+projections, so writeback was not the main admission bottleneck.
+
+Among the 17 scoreable mappings, nine had zero distinct positive examples,
+six had one, one had three, and one had four. Candidate fitting requires
+three distinct positive inputs, while the current two-run design offers at
+most four probe opportunities per mapping. Two candidates fit and matched
+their committed tasks; 15 lacked support and one mapping was unscorable.
+This localizes the gate failure to low task-answer yield plus a sparse support
+budget, not candidate mismatches. The [answer-free outcome diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/variable_mapping_source_outcome_diagnostic_20261204.json)
+binds the score and objective-run digest sets to the prior source audit; its
+digest is
+`sha256:4fe6dba957a4579ec5e0258f8e5ebdd5345a04283b0cedf52d7720c903498f7f`.
+
+Do not lower the three-input fit gate after seeing this yield. Before another
+full source cohort, freeze a task-form feasibility check that establishes a
+realistic path to enough correct, distinct examples; if probe opportunities
+are increased, size them from that observed yield and account for the added
+inference cost. The held-out application gate remains closed.
+
 ## Limits and sequencing
 
 Even a consistently positive result would support application across the

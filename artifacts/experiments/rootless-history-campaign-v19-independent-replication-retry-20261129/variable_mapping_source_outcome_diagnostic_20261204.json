@@ -1,0 +1,60 @@
+{
+  "authority": false,
+  "candidate_audit_digest": "sha256:10156ae63b63502902f5c585c30eb43c77ece96b7f4a052de10d22dc5440197c",
+  "candidate_available_count": 2,
+  "candidate_fit_minimum_distinct_positive_inputs": 3,
+  "candidate_insufficient_support_count": 15,
+  "candidate_match_count": 2,
+  "candidate_mismatch_count": 0,
+  "candidate_support_max_opportunities_per_pair": 4,
+  "candidate_unscorable_pair_count": 1,
+  "cohort_plan_digest": "sha256:3af4825b973067851fe40eb462d6368c06265cb4437c52363486846416b27d97",
+  "condition_outcome_counts": {
+    "history_present": {
+      "abstained": 7,
+      "correct": 13,
+      "incorrect": 50,
+      "unscorable": 2
+    },
+    "history_restored": {
+      "abstained": 7,
+      "correct": 13,
+      "incorrect": 50,
+      "unscorable": 2
+    },
+    "history_withheld": {
+      "abstained": 6,
+      "correct": 12,
+      "incorrect": 54,
+      "unscorable": 0
+    }
+  },
+  "held_out_application_inference_performed": false,
+  "inference_performed_by_analyzer": false,
+  "learning_established": false,
+  "mapping_values_answers_and_private_paths_retained": false,
+  "objective_run_digest_set_commitment": "sha256:67aff36270a8cce5dbe6ac973ef4cdd7a9ee594ef089d4ec31dd8e6d6378c2ea",
+  "pair_count": 18,
+  "positive_distinct_input_count_histogram_scored_pairs": {
+    "0": 9,
+    "1": 6,
+    "3": 1,
+    "4": 1
+  },
+  "probe_count_per_condition": 72,
+  "probes_per_source_task": 2,
+  "report_digest": "sha256:4fe6dba957a4579ec5e0258f8e5ebdd5345a04283b0cedf52d7720c903498f7f",
+  "roster_digest": "sha256:e8b786a9e89058086f1e0dfc12fa48b4a97a462374ee183877ffc8def828c084",
+  "schema_version": "sentientos.variable_mapping_source_outcome_diagnostic:v1",
+  "score_bound_history_projection_runs": 35,
+  "source_runs_per_pair": 2,
+  "source_score_digest_set_commitment": "sha256:479d8784a624513f78dbb144e8fbbafadd2aa1c0b379f43896983d5fd9c34d23",
+  "source_task_count": 36,
+  "source_task_status_counts": {
+    "correct": 3,
+    "incorrect": 25,
+    "invalid_answer": 1,
+    "selective": 7
+  },
+  "source_yield_summary_digest": "sha256:470d770aeb50c08a204a472d8ddda5621407b3470cda1061274f6b1fe860d29f"
+}
