@@ -50,6 +50,12 @@ ORIGIN_ORDER = {
     "sensor": 3,
     "peer": 4,
 }
+_PULSE_BUS_PRIORITY = {
+    "urgent": "critical",
+    "high": "warning",
+    "normal": "info",
+    "low": "info",
+}
 MAX_ATTENTION_EVENTS_PER_BATCH = 256
 MAX_ATTENTION_VALUE_DEPTH = 8
 MAX_ATTENTION_VALUE_NODES = 512
@@ -85,8 +91,27 @@ class PulseEvent:
 
         if not _attention_event_within_bounds(self):
             raise ValueError("attention_event_payload_bound_exceeded")
+        if self.timestamp is None:
+            emitted_at = datetime.now(timezone.utc)
+        else:
+            if type(self.timestamp) not in (int, float):
+                raise ValueError("attention_event_timestamp_invalid")
+            try:
+                timestamp_seconds = float(self.timestamp)
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise ValueError(
+                    "attention_event_timestamp_invalid") from exc
+            if not math.isfinite(timestamp_seconds):
+                raise ValueError("attention_event_timestamp_invalid")
+            try:
+                emitted_at = datetime.fromtimestamp(
+                    timestamp_seconds, tz=timezone.utc)
+            except (OverflowError, OSError, ValueError) as exc:
+                raise ValueError(
+                    "attention_event_timestamp_unrepresentable") from exc
+        pulse_timestamp = emitted_at.isoformat().replace("+00:00", "Z")
         base = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": pulse_timestamp,
             "source_daemon": "attention_arbitrator",
             "event_type": "attention_update",
             "payload": self.payload,
@@ -95,10 +120,13 @@ class PulseEvent:
         enriched = pulse_bus.apply_pulse_defaults({
             **base,
             "payload": self.payload,
-            "priority": self.priority,
+            "priority": _PULSE_BUS_PRIORITY.get(
+                self.priority, _PULSE_BUS_PRIORITY["normal"]),
             "interruptible": self.interruptible,
             "origin": self.origin,
-            "timestamp": self.timestamp,
+            # Arbitration uses the optional source timestamp directly. The
+            # Pulse Bus needs a separate ISO timestamp for event custody.
+            "timestamp": pulse_timestamp,
             "context": self.context,
             "focus": self.focus,
             "internal_priority": self.internal_priority,

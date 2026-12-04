@@ -88,7 +88,11 @@ read-only to downstream modules unless explicitly opened for bounded updates.
   the prior focus is carried forward; `last_decision.reason` distinguishes that
   carry-forward from a newly selected event. Missing timestamps remain unknown
   for tie-breaking rather than being replaced with the current clock, and
-  non-finite or nonnumeric timestamps are rejected. Submitted events, exposed
+  non-finite or nonnumeric timestamps are rejected. Pulse serialization maps
+  attention priorities to Pulse Bus severities and turns a supplied
+  epoch-seconds timestamp into UTC ISO form. When no source timestamp is
+  present, it assigns an emission timestamp for Pulse Bus custody while
+  leaving arbitration recency unknown. Submitted events, exposed
   pending history, and returned selections are defensive copies, so callers
   cannot mutate the arbitrator's retained state through shared objects.
   Caller-supplied cognitive posture metadata is normalized by the shared
