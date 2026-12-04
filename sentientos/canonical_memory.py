@@ -6,7 +6,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 from typing import Any, Callable, Mapping, Sequence
-from .cognition_retrieval import COGNITION_SHORT_ANCHORS, cognition_tokens
+from .cognition_retrieval import (
+    COGNITION_SEMANTIC_QUERY_VIEW_CHARS,
+    COGNITION_SEMANTIC_QUERY_VIEW_OVERLAP_CHARS,
+    COGNITION_SHORT_ANCHORS,
+    cognition_tokens,
+    query_anchor_text_view,
+)
 from .temporal_query_cues import (HISTORICAL_TIME_CUE_SOURCE,
     has_historical_question_intent, temporal_query_scope)
 from .windows_handle_custody import (
@@ -28,8 +34,9 @@ MAX_SEMANTIC_MEMORY_CANDIDATES = (MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES
     + MAX_SEMANTIC_MEMORY_LEXICAL_OLDER_CANDIDATES
     + MAX_SEMANTIC_MEMORY_SAMPLED_OLDER_CANDIDATES)
 MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS = 1000
-MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS = 800
-SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS = 200
+MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS = COGNITION_SEMANTIC_QUERY_VIEW_CHARS
+SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS = (
+    COGNITION_SEMANTIC_QUERY_VIEW_OVERLAP_CHARS)
 CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
@@ -541,17 +548,10 @@ def _memory_retrieval_terms(text: str) -> set[str]:
 def _semantic_memory_text_view(text: str, query_terms: set[str], *,
         max_chars: int = MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS) -> str:
     """Choose the bounded excerpt with the most query-anchor coverage."""
-    if len(text) <= max_chars:
-        return text
-    stride = max(1, max_chars - SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS)
-    last_start = len(text) - max_chars
-    starts = list(range(0, last_start + 1, stride))
-    if not starts or starts[-1] != last_start:
-        starts.append(last_start)
-    best_start = max(starts, key=lambda start: (
-        len(query_terms & _memory_retrieval_terms(
-            text[start:start + max_chars])), -start))
-    return text[best_start:best_start + max_chars]
+    return query_anchor_text_view(text, query_terms,
+        term_extractor=_memory_retrieval_terms, max_chars=max_chars,
+        overlap_chars=min(SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS,
+            max_chars - 1))
 
 
 def _normalized_semantic_vector(value: object) -> tuple[float, ...] | None:

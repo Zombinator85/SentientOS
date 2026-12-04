@@ -9680,3 +9680,15 @@ excerpt and its window policy. Canonical-memory policy v48 retains v47 and
 earlier readers. The change affects semantic retrieval only; no records,
 prompts, model behavior, or GPU inference were changed. Retrieval-quality
 impact remains unmeasured.
+
+### Query-anchored views in resident developmental-history retrieval
+
+Resident semantic history retrieval now uses the same bounded query-window
+selector, with anchor coverage derived from the full composed query and its
+decision-aware ranking terms. This replaces passing the first 4,000 characters
+to an embedder whose tokenizer may retain only an initial token window. The
+selected 800-character view and policy are bound into semantic-selection
+digest v2; semantic retrieval reports policy v23, while v22 remains accepted
+for saved selections. The change leaves lexical ranking, candidate documents,
+and the number of embedding inputs unchanged. It improves which query text can
+reach semantic ranking; its effect on retrieval quality remains unmeasured.

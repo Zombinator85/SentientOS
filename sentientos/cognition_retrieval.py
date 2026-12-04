@@ -4,10 +4,12 @@ from __future__ import annotations
 import re
 import unicodedata
 from fractions import Fraction
-from typing import Any, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 
 COMPACT_CHAT_SELECTION = "sentientos.ordinary_chat_developmental_history_selection:v4"
+COGNITION_SEMANTIC_QUERY_VIEW_CHARS = 800
+COGNITION_SEMANTIC_QUERY_VIEW_OVERLAP_CHARS = 200
 QUERY_RETRIEVAL_BASES = frozenset((
     "query_ranked", "query_grouped", "recency_fill"))
 TASK_FAMILY_RETRIEVAL_BASES = frozenset((
@@ -529,6 +531,35 @@ def cognition_query_terms(text: str) -> set[str]:
         terms.add(token)
     terms.update(cognition_negation_terms(text))
     return terms
+
+
+def query_anchor_text_view(text: str, query_terms: set[str] | frozenset[str], *,
+        term_extractor: Callable[[str], Iterable[str]],
+        max_chars: int = COGNITION_SEMANTIC_QUERY_VIEW_CHARS,
+        overlap_chars: int = COGNITION_SEMANTIC_QUERY_VIEW_OVERLAP_CHARS) -> str:
+    """Select a bounded query excerpt by distinct anchor coverage.
+
+    Long semantic queries otherwise get silently truncated by tokenizers. This
+    deterministic view preserves the densest query-anchor window, preferring
+    the earliest window on ties; short queries are returned unchanged.
+    """
+    if (not isinstance(text, str) or not isinstance(query_terms,
+            (set, frozenset)) or not callable(term_extractor)
+            or type(max_chars) is not int or max_chars <= 0
+            or type(overlap_chars) is not int or overlap_chars < 0
+            or overlap_chars >= max_chars):
+        raise ValueError("cognition_query_text_view_request_invalid")
+    if len(text) <= max_chars:
+        return text
+    stride = max_chars - overlap_chars
+    last_start = len(text) - max_chars
+    starts = list(range(0, last_start + 1, stride))
+    if not starts or starts[-1] != last_start:
+        starts.append(last_start)
+    best_start = max(starts, key=lambda start: (
+        len(query_terms & set(term_extractor(text[start:start + max_chars]))),
+        -start))
+    return text[best_start:best_start + max_chars]
 
 
 def is_sparse_or_elliptical_cognition_query(text: str) -> bool:
