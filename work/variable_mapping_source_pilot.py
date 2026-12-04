@@ -174,6 +174,10 @@ def score(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
             if score_value.get("cohort_plan_digest") != cohort["cohort_plan_digest"]:
                 raise ValueError(
                     "variable_mapping_pilot_score_cohort_binding_invalid")
+            if evidence.get("source_repository_revision") != cohort[
+                    "source_repository_revision"]:
+                raise ValueError(
+                    "variable_mapping_pilot_score_source_revision_mismatch")
             probe_count = score_value.get("probe_count")
             status = score_value.get("score_status")
             if (probe_count != PILOT_PROBE_COUNT
