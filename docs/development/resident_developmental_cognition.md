@@ -9688,10 +9688,21 @@ selector, with anchor coverage derived from the full composed query and its
 decision-aware ranking terms. This replaces passing the first 4,000 characters
 to an embedder whose tokenizer may retain only an initial token window. The
 selected 800-character view and policy are bound into semantic-selection
-digest v2; semantic retrieval reports policy v23, while v22 remains accepted
+digest v3; semantic retrieval reports policy v24, while v20–v23 remain accepted
 for saved selections. The change leaves lexical ranking, candidate documents,
-and the number of embedding inputs unchanged. It improves which query text can
-reach semantic ranking; its effect on retrieval quality remains unmeasured.
+and the number of embedding inputs unchanged. The query text seen by semantic
+ranking can now include later query anchors; retrieval-quality impact remains
+unmeasured.
+
+Long semantic history candidates now receive the same query-anchored 800-character
+window from their full searchable text, rather than the first 4,000 characters.
+The selected candidate excerpt and full source-text digest are bound into the
+selection digest. Because these excerpts vary with the query, their vectors
+are not published to the record-keyed cache; only short, query-independent
+candidate vectors remain cacheable. Semantic retrieval policy v24 retains
+compatibility with v20–v23. The lexical ranking text and correction polarity
+view remain capped at 4,000 characters. Lexical term weights still use all
+searchable candidate text. Retrieval-quality impact is unmeasured.
 
 ### Query-anchored views in epistemic and federated retrieval
 

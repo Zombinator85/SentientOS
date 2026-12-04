@@ -12197,7 +12197,7 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                 *_ALL_SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_IDS}
             and not (isinstance(selection.get("retrieval_policy_id"), str)
                 and re.fullmatch(
-                    r"query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:12|13|14|15):[0-9a-f]{64}|query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:16|17):[0-9a-f]{64}:[0-9a-f]{64}|query_decision_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v18:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_scoped_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v19:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_outcome_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:20|21|22|23):[0-9a-f]{64}:[0-9a-f]{64}",
+                    r"query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:12|13|14|15):[0-9a-f]{64}|query_decision_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:16|17):[0-9a-f]{64}:[0-9a-f]{64}|query_decision_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v18:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_scoped_polarity_then_semantic_then_overlap_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v19:[0-9a-f]{64}:[0-9a-f]{64}|query_decision_outcome_polarity_then_overlap_then_semantic_with_identity_bound_correction_groups_decision_contrasts_embodied_reports_and_elliptical_session_context_then_recency_fill:v(?:20|21|22|23|24):[0-9a-f]{64}:[0-9a-f]{64}",
                     selection["retrieval_policy_id"]))
             or selection.get("treatment") not in {"present", "withheld"}
             or claimed != _digest(semantic)):
@@ -14115,7 +14115,7 @@ def _ordinary_chat_history_search_document(*, candidate: Mapping[str, Any],
                     term_weights[term] = max(term_weights.get(term, 0), 3)
     for term in cognition_query_terms(" ".join(searchable_parts)):
         term_weights[term] = max(term_weights.get(term, 0), 1)
-    return term_weights, " ".join(searchable_parts)[:4000], correction_targets
+    return term_weights, " ".join(searchable_parts), correction_targets
 
 
 _INTEGER_PREDICTION_TERMS = cognition_query_terms(
@@ -17137,6 +17137,7 @@ class ResidentDevelopmentalCognitionOwner:
                 for order, record_id in enumerate(ids)}
             document_term_weights: dict[str, dict[str, int]] = {}
             document_texts: dict[str, str] = {}
+            document_full_texts: dict[str, str] = {}
             document_record_digests: dict[str, str] = {}
             correction_targets_by_record: dict[
                 str, set[tuple[str, str, str]]] = {}
@@ -17154,10 +17155,11 @@ class ResidentDevelopmentalCognitionOwner:
                 if not isinstance(candidate, Mapping):
                     raise ResidentDevelopmentalCognitionError(
                         "relevant_history_candidate_invalid")
-                (document_term_weights[record_id], document_texts[record_id],
+                (document_term_weights[record_id], document_full_texts[record_id],
                     targets) = _ordinary_chat_history_search_document(
                         candidate=candidate,
                         target_model_identity=target_model_identity)
+                document_texts[record_id] = document_full_texts[record_id][:4000]
                 if targets:
                     correction_targets_by_record[record_id] = targets
                 numeric_experiences = (_ordinary_chat_integer_experiences(candidate)
@@ -17223,12 +17225,17 @@ class ResidentDevelopmentalCognitionOwner:
                 candidate_ids = [record_id for record_id in
                     dict.fromkeys(recent_candidates + older_lexical_hits + older_sampled)
                     if document_texts[record_id].strip()]
+                semantic_document_texts = {
+                    record_id: query_anchor_text_view(
+                        document_full_texts[record_id], ranking_query_terms,
+                        term_extractor=cognition_query_terms)
+                    for record_id in candidate_ids}
                 try:
                     from semantic_embeddings import (clear_semantic_embedding_attempt_status,
                         encode_semantic, get_semantic_embedding_attempt_status)
                     clear_semantic_embedding_attempt_status()
                     embedded = encode_semantic(
-                        [semantic_query_text] + [document_texts[record_id]
+                        [semantic_query_text] + [semantic_document_texts[record_id]
                             for record_id in candidate_ids],
                         model_id=model_id, revision=model_revision)
                     semantic_attempt_status = (
@@ -17258,7 +17265,9 @@ class ResidentDevelopmentalCognitionOwner:
                             "record_id": record_id,
                             "record_digest": document_record_digests.get(record_id),
                             "text_digest": hashlib.sha256(
-                                document_texts[record_id].encode("utf-8")).hexdigest(),
+                                semantic_document_texts[record_id].encode("utf-8")).hexdigest(),
+                            "source_text_digest": hashlib.sha256(
+                                document_full_texts[record_id].encode("utf-8")).hexdigest(),
                             "vector": list(vector),
                         } for record_id, vector in zip(candidate_ids,
                             embedded.vectors[1:])]
@@ -17270,12 +17279,17 @@ class ResidentDevelopmentalCognitionOwner:
                                 and isinstance(semantic_identity_digest, str)
                                 and re.fullmatch(r"[0-9a-f]{64}",
                                     semantic_identity_digest)):
+                            # Persist only query-independent short-document vectors.
+                            # Long-document excerpts depend on this query and must
+                            # never be reused as whole-record vectors in another one.
                             expected_records = {record_id: (
                                 document_record_digests[record_id], hashlib.sha256(
-                                    document_texts[record_id].encode("utf-8")).hexdigest())
+                                    document_full_texts[record_id].encode("utf-8")).hexdigest())
                                 for record_id in ids
                                 if record_id in document_record_digests
-                                    and document_texts.get(record_id, "").strip()}
+                                    and document_full_texts.get(record_id, "").strip()
+                                    and len(document_full_texts[record_id]) <=
+                                        COGNITION_SEMANTIC_QUERY_VIEW_CHARS}
                             current_tick_digest = hashlib.sha256(
                                 (semantic_cache_tick_id or tick_id).encode(
                                     "utf-8")).hexdigest()
@@ -17357,7 +17371,7 @@ class ResidentDevelopmentalCognitionOwner:
                             in semantic_scores.items()
                             if score >= SEMANTIC_HISTORY_MIN_COSINE_SIMILARITY}
                         semantic_selection_digest = hashlib.sha256(json.dumps({
-                            "schema_version": "sentientos.semantic_history_selection_inputs:v2",
+                            "schema_version": "sentientos.semantic_history_selection_inputs:v3",
                             "embedder_identity_digest": semantic_identity_digest,
                             "query_digest": hashlib.sha256(query_text.encode(
                                 "utf-8")).hexdigest(),
@@ -17369,6 +17383,13 @@ class ResidentDevelopmentalCognitionOwner:
                                 COGNITION_SEMANTIC_QUERY_VIEW_OVERLAP_CHARS),
                             "query_text_view_policy": (
                                 "max_query_anchor_coverage_then_earliest_window"),
+                            "candidate_text_view_max_chars": (
+                                COGNITION_SEMANTIC_QUERY_VIEW_CHARS),
+                            "candidate_text_view_overlap_chars": (
+                                COGNITION_SEMANTIC_QUERY_VIEW_OVERLAP_CHARS),
+                            "candidate_text_view_policy": (
+                                "max_query_anchor_coverage_then_earliest_window;"
+                                "long_candidate_vectors_not_persisted"),
                             "query_vector": list(query_vector),
                             "indexed_entries_digest": indexed_entries_digest,
                             "current_candidate_vectors": candidate_vector_rows,
@@ -17391,7 +17412,7 @@ class ResidentDevelopmentalCognitionOwner:
                     "query_decision_outcome_polarity_then_overlap_then_semantic_with_"
                     "identity_bound_correction_groups_decision_contrasts_"
                     "embodied_reports_and_elliptical_session_context_then_"
-                    f"recency_fill:v23:{semantic_identity_digest}:"
+                    f"recency_fill:v24:{semantic_identity_digest}:"
                     f"{semantic_selection_digest or hashlib.sha256(b'').hexdigest()}")
             ranked: list[tuple[int, float, float, int, str]] = []
             document_count = max(1, len(document_term_weights))
