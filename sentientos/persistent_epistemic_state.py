@@ -633,9 +633,14 @@ def evidence_posture(bindings: Sequence[EvidenceBinding]) -> Mapping[str, Any]:
         source_key = ("source", binding.source_class, binding.source_schema,
             binding.source_artifact_id)
         source_keys.add(source_key)
+        join(source_key, ("binding", binding.binding_id))
         group_key = ("dependency_group", binding.dependency_group) \
             if binding.dependency_group is not None else source_key
         join(source_key, group_key)
+    for binding in bindings:
+        binding_key = ("binding", binding.binding_id)
+        for upstream_id in binding.upstream_binding_ids:
+            join(binding_key, ("binding", upstream_id))
     independent = {find(key) for key in source_keys}
     return {"posture": posture, "dependency_unresolved": unresolved,
             "insufficient_independent_evidence": len(independent) < 2, "record_count": len(bindings),
