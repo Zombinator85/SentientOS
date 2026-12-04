@@ -9402,7 +9402,8 @@ choose?”, “Where did we decide?”, “What were we working on?”, and “W
 discuss?” It also accepts “What was the previous question?” without a possessive
 or article. Saved questions in these forms are not treated as evidence for their
 requested fact. New selections report v24 for this expanded question filter;
-saved memories are unchanged.
+saved memories are unchanged. Cognition receipt validation retains exact
+compatibility with the v20–v23 policy IDs for previously recorded contexts.
 
 The fresh-current-evidence gate also treats present-tense comparative questions
 such as "How is my role different from before?" as mixed current-and-historical

@@ -35,6 +35,26 @@ CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "article_optional_message_questions_"
     "irregular_s_anchor_exceptions_"
     "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v24")
+LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "irregular_s_anchor_exceptions_stopword_preserving_ie_plural_exceptions_"
+    "ves_plural_exceptions:v20",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "collective_subject_past_questions_irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v21",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "collective_subject_past_questions_prior_message_exclusion_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v22",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v23",
+})
 SEMANTIC_MEMORY_MIN_COSINE_SIMILARITY = 0.25
 SEMANTIC_MEMORY_MIN_LEXICAL_COVERAGE = 0.5
 _MEMORY_ID_PATTERN = re.compile(r"^memory-[0-9a-f]{24}$")

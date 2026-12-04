@@ -38,6 +38,7 @@ from .governed_local_model_invocation import (
     validate_receipt,
 )
 from .canonical_memory import (CANONICAL_MEMORY_RETRIEVAL_POLICY_ID,
+    LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS,
     MAX_CHAT_CANONICAL_MEMORIES, MAX_MEMORY_CORRECTION_TARGETS,
     sentientos_memory_dir, valid_competing_correction_groups)
 from .temporal_query_cues import (
@@ -21638,6 +21639,7 @@ class ResidentDevelopmentalCognitionOwner:
                     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
                     "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
                     "irregular_s_anchor_exceptions_stopword_preserving:v18",
+                    *LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS,
                     CANONICAL_MEMORY_RETRIEVAL_POLICY_ID})
             valid_semantic_posture = ("semantic_retrieval_posture"
                 not in canonical_memory_context or isinstance(semantic_posture, str)
