@@ -9398,10 +9398,11 @@ The corresponding prior-message filter also excludes saved group questions
 such as “What did we call it?” from serving as evidence for the fact they ask
 about; new selections report v22 for that record-filter change. The filter now
 also recognizes common retrospective forms such as “Which option did we
-choose?”, “Where did we decide?”, and “What were we working on?” so saved
-questions in those forms are not treated as evidence for their requested fact.
-New selections report v23 for this expanded question filter; saved memories are
-unchanged.
+choose?”, “Where did we decide?”, “What were we working on?”, and “What did we
+discuss?” It also accepts “What was the previous question?” without a possessive
+or article. Saved questions in these forms are not treated as evidence for their
+requested fact. New selections report v24 for this expanded question filter;
+saved memories are unchanged.
 
 The fresh-current-evidence gate also treats present-tense comparative questions
 such as "How is my role different from before?" as mixed current-and-historical
