@@ -9617,6 +9617,11 @@ curly-apostrophe contractions. Canonical-memory policy v43 and
 question-relevant self-model policy v35 bind these forms; readers retain
 compatibility with v42 and v34.
 
+Canonical-memory historical classification now sends the original query to
+the temporal cue parser instead of punctuation-stripped tokens, preserving
+contraction boundaries such as “Didn’t I send that?”. Canonical-memory policy
+v44 records that binding and keeps v43 available for replay.
+
 ### Reject impossible positive-example diagnostic counts (2026-12-03)
 
 The persisted relation-fit diagnostic reader now rejects a summary with one or

@@ -38,8 +38,19 @@ CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "current_old_comparison_before_past_event_grammar_"
     "standalone_past_event_recall_present_perfect_event_recall_"
     "present_perfect_message_question_filter_"
-    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms:v43")
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation:v44")
 LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms:v43",
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
     "collective_subject_past_questions_prior_message_recall_verb_forms_"
@@ -718,7 +729,7 @@ def _is_historical_memory_recall_query(text: str) -> bool:
     """Keep explicitly corrected statements available for questions about the past."""
     normalized = " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
     past_context = HISTORICAL_TIME_CUE_SOURCE
-    return (temporal_query_scope(normalized) in {"historical", "comparison"}
+    return (temporal_query_scope(text) in {"historical", "comparison"}
         or any(
         re.search(pattern, normalized) is not None for pattern in (
         r"\bwhat (?:did|do) (?:i|we) (?:previously|used to|earlier|before)\b",
