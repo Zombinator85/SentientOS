@@ -539,6 +539,11 @@ the 18-mapping source cohort must not be run as though the optimistic yield
 calculation proved its answerability. A valid candidate remains shadow-only,
 and held-out application remains separately gated.
 
+The CPU-only `work/audit_variable_mapping_source_cohort_overlap.py` utility
+reconstructs two cohort manifests, verifies their paired candidate audits,
+and emits the overlap digest used by the admission-yield summary. It retains
+only cohort/audit digests, slot equality counts, and candidate status counts.
+
 ## Limits and sequencing
 
 Even a consistently positive result would support application across the
