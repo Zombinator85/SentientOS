@@ -600,7 +600,8 @@ def evidence_posture(bindings: Sequence[EvidenceBinding]) -> Mapping[str, Any]:
     elif contradiction: posture = "contradiction_only"
     else: posture = "context_only"
     unresolved = any(b.dependency_kind == "unknown_dependency" for b in active)
-    independent = {b.dependency_group or b.binding_id for b in active
+    independent = {b.dependency_group or (
+        b.source_class, b.source_schema, b.source_artifact_id) for b in active
         if b.dependency_kind == "independently_sourced_observation"
         and b.freshness == "current"
         and (_binding_supports_position(b)
