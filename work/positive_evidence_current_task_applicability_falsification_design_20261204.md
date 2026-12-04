@@ -167,9 +167,13 @@ or claim general safety, learning, causal effect, or production benefit.
   receipts; upstream receipt readers must do that.
 - [`task_local_anchor_evidence.py`](task_local_anchor_evidence.py) now builds
   and replays an anchor envelope against a salted task commitment, checks
-  overlap with verified historical inputs and query inputs, and returns a
-  small verified-anchor object for the count gate. The cohort freeze must bind
-  the envelope digest. It supports both `ObjectivePredictionTask` and the
+  disjointness among historical inputs, anchors, and query inputs, and returns
+  a small verified-anchor object for the count gate. It also creates a
+  digest-bound model-visible descriptor containing those exact history and
+  anchor examples, with query inputs but no held-out answers or private mapping.
+  The prompt and descriptor digests can be reconstructed with
+  `verify_anchor_conditioned_task_descriptor` before an invocation. It supports
+  both `ObjectivePredictionTask` and the
   `PiecewiseShiftObjectiveTask` synthetic oracle, so it can produce stable and
   shifted anchors. Cohort freezing, condition construction, and scoring remain
   separate work.

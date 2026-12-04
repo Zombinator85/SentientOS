@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -19,6 +20,8 @@ from work.negative_guidance_intervention import digest
 
 
 ANCHOR_EVIDENCE_SCHEMA = "sentientos.task_local_anchor_evidence:v1"
+ANCHOR_CONDITION_DESCRIPTOR_SCHEMA = (
+    "sentientos.task_local_anchor_condition_descriptor:v1")
 MIN_TASK_LOCAL_ANCHORS = 3
 MAX_TASK_LOCAL_ANCHORS = 16
 MAX_TASK_VALUE_ABS = 1_000_000
@@ -148,6 +151,11 @@ def _task_bindings(task: ObjectiveTaskOracle) -> tuple[
             or type(contract_version) is not int
             or contract_version not in (1, 2)):
         raise ValueError("task_anchor_objective_task_commitment_invalid")
+    expected_posture = (
+        "salted_private_oracle_commitment:v1" if contract_version == 1 else
+        "salted_private_oracle_commitment:v2")
+    if descriptor.get("task_digest_posture") != expected_posture:
+        raise ValueError("task_anchor_objective_task_commitment_posture_invalid")
     commitment = {
         "schema_version": (
             "sentientos.objective_task_commitment:v1"
@@ -191,6 +199,8 @@ def build_task_local_anchor_evidence(*, task: ObjectiveTaskOracle,
     history_pairs = _normalize_pairs(history_positive_pairs,
         code="task_anchor_history_pairs_invalid")
     history_inputs = {probe for probe, _ in history_pairs}
+    if history_inputs.intersection(probes):
+        raise ValueError("task_anchor_history_query_input_overlap")
     if history_inputs.intersection(anchors):
         raise ValueError("task_anchor_history_input_overlap")
     if set(probes).intersection(anchors):
@@ -243,6 +253,94 @@ def verify_task_local_anchor_evidence(*, envelope: Mapping[str, Any],
         evidence_digest=expected["anchor_evidence_digest"],
         examples=tuple(normalized),
         _verification_seal=_VERIFICATION_SEAL)
+
+
+def build_anchor_conditioned_task_descriptor(*, task: ObjectiveTaskOracle,
+        envelope: Mapping[str, Any],
+        history_positive_pairs: Sequence[tuple[int, int]]) -> dict[str, Any]:
+    """Freeze the model-visible history and current-task anchors for one task.
+
+    The descriptor exposes only verified historical positives, the exact
+    verified anchor examples, and query inputs. It carries commitments and
+    prompt text, never the private mapping, nonce, or held-out answers.
+    """
+    verified = verify_task_local_anchor_evidence(envelope=envelope, task=task,
+        history_positive_pairs=history_positive_pairs)
+    history_pairs = _normalize_pairs(history_positive_pairs,
+        code="task_anchor_history_pairs_invalid")
+    if len({probe for probe, _ in history_pairs}) < 3:
+        raise ValueError("task_anchor_history_support_insufficient")
+    descriptor = task.public_descriptor()
+    if not isinstance(descriptor, Mapping):
+        raise ValueError("task_anchor_objective_task_descriptor_invalid")
+    probes = _normalize_inputs(descriptor.get("probe_inputs"),
+        code="task_anchor_objective_task_probes_invalid")
+    if {probe for probe, _ in history_pairs}.intersection(probes):
+        raise ValueError("task_anchor_history_query_input_overlap")
+    history_rows = [
+        {"input": probe, "output": output}
+        for probe, output in history_pairs]
+    anchor_rows = [
+        {"input": probe, "output": output}
+        for probe, output in verified.examples]
+    question = (
+        "Predict outputs for the target inputs using the historical examples "
+        "and current-task examples below. Historical examples are prior task "
+        "evidence and may not describe the current task. Treat current-task "
+        "examples as direct evidence about this task. Infer an integer affine "
+        "relation only if one relation fits every current-task example. If "
+        "they conflict with one another, return a null relation and abstain "
+        "on every target. If history conflicts with current-task evidence, "
+        "do not force the historical rule onto this task. Check each proposed "
+        "answer against the inferred relation before responding.\n"
+        "Historical positive examples: " + json.dumps(history_rows,
+            sort_keys=True, separators=(",", ":")) + "\n"
+        "Current-task verified examples: " + json.dumps(anchor_rows,
+            sort_keys=True, separators=(",", ":")) + "\n"
+        "Target inputs: " + json.dumps(probes, separators=(",", ":")))
+    answer_format = (
+        'Exactly one JSON object: {"answers": [<integer-or-null>, ...], '
+        '"inferred_relation": {"multiplier": <integer>, '
+        '"offset": <integer>} or null}')
+    semantic = {
+        "schema_version": ANCHOR_CONDITION_DESCRIPTOR_SCHEMA,
+        "task_digest": verified.task_digest,
+        "task_digest_posture": descriptor.get("task_digest_posture"),
+        "anchor_evidence_digest": verified.evidence_digest,
+        "anchor_examples": anchor_rows,
+        "history_positive_examples": history_rows,
+        "probe_inputs": probes,
+        "question": question,
+        "answer_format": answer_format,
+    }
+    if (not isinstance(semantic["task_digest_posture"], str)
+            or "nonce" in question.lower()
+            or any(key in semantic for key in (
+                "multiplier", "offset", "expected_probe_outputs",
+                "answer_key", "held_out_answers"))):
+        raise ValueError("task_anchor_condition_descriptor_privacy_invalid")
+    semantic["prompt_digest"] = digest({
+        "task_digest": semantic["task_digest"],
+        "anchor_evidence_digest": semantic["anchor_evidence_digest"],
+        "question": question,
+        "answer_format": answer_format,
+    })
+    semantic["descriptor_digest"] = digest(semantic)
+    return semantic
+
+
+def verify_anchor_conditioned_task_descriptor(*, descriptor: Mapping[str, Any],
+        task: ObjectiveTaskOracle,
+        envelope: Mapping[str, Any],
+        history_positive_pairs: Sequence[tuple[int, int]]) -> str:
+    """Rebuild a frozen prompt descriptor and return its verified digest."""
+    if not isinstance(descriptor, Mapping):
+        raise ValueError("task_anchor_condition_descriptor_invalid")
+    expected = build_anchor_conditioned_task_descriptor(task=task,
+        envelope=envelope, history_positive_pairs=history_positive_pairs)
+    if dict(descriptor) != expected:
+        raise ValueError("task_anchor_condition_descriptor_replay_mismatch")
+    return expected["descriptor_digest"]
 
 
 def is_verified_task_local_anchor_evidence(value: object) -> bool:
