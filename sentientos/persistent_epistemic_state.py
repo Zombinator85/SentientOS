@@ -600,11 +600,6 @@ def evidence_posture(bindings: Sequence[EvidenceBinding]) -> Mapping[str, Any]:
     elif contradiction: posture = "contradiction_only"
     else: posture = "context_only"
     unresolved = any(b.dependency_kind == "unknown_dependency" for b in active)
-    independent_bindings = [b for b in active
-        if b.dependency_kind == "independently_sourced_observation"
-        and b.freshness == "current"
-        and (_binding_supports_position(b)
-            or _binding_contradicts_position(b))]
     parents: dict[tuple[str, ...], tuple[str, ...]] = {}
     sizes: dict[tuple[str, ...], int] = {}
 
@@ -628,11 +623,16 @@ def evidence_posture(bindings: Sequence[EvidenceBinding]) -> Mapping[str, Any]:
             parents[right_root] = left_root
             sizes[left_root] += sizes[right_root]
 
-    source_keys: list[tuple[str, ...]] = []
-    for binding in independent_bindings:
+    source_keys: set[tuple[str, ...]] = set()
+    for binding in active:
+        if (binding.dependency_kind != "independently_sourced_observation"
+                or binding.freshness != "current"
+                or not (_binding_supports_position(binding)
+                    or _binding_contradicts_position(binding))):
+            continue
         source_key = ("source", binding.source_class, binding.source_schema,
             binding.source_artifact_id)
-        source_keys.append(source_key)
+        source_keys.add(source_key)
         group_key = ("dependency_group", binding.dependency_group) \
             if binding.dependency_group is not None else source_key
         join(source_key, group_key)
