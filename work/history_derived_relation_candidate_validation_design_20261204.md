@@ -34,6 +34,34 @@ Analyze these strata separately:
 
 Within each eligible stratum, include fresh probes below, within, and above the support-input range where the task generator permits, and report those regions separately. Keep all arms and source sets balanced by task seed and prompt condition if model outputs are later collected.
 
+## Relationship to the existing variable-mapping application cohort
+
+SentientOS already has a separate 18-mapping application design with two
+source tasks and one held-out task per mapping. Its pair-local preflight
+requires the fitted candidate to match that pair's private mapping before the
+held-out application pair is admitted. That design can estimate model
+application behavior conditional on a correct candidate. It cannot estimate
+how often history produces a correct candidate, its coverage, or its
+misapplication rate: candidates that fail the match gate are excluded before
+the application comparison.
+
+Keep those estimands separate. After the 36 score-bound source tasks exist,
+add a companion, answer-free audit over every one of the 18 frozen mapping
+slots before applying the existing match gate. It must retain statuses for
+insufficient support, conflicting/non-integer support, consistent candidate
+matching the private task, and consistent candidate differing from the
+private task. Report candidate availability and correctness over all 18
+slots, with withheld cases in the denominator. Do not let this audit alter
+the existing admission rule or substitute candidate-mismatched pairs into
+the application cohort. The existing application result remains conditional;
+the companion audit answers the candidate-reliability question.
+
+The current v3 source-cohort artifacts contain 36 frozen source-task plans but
+no completed source receipts, so neither the companion audit nor the
+held-out-pair preflight can run yet. No inference is needed to implement or
+review the audit logic; execution of the source tasks remains a separate GPU
+window.
+
 ## Frozen scoring procedure
 
 For each task, the CPU scorer independently:

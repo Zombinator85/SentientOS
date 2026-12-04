@@ -9799,3 +9799,12 @@ Prompt reconstruction under current source exceeded the historical prompt
 budget, so the scorer instead verifies the saved pair plan, task commitment,
 receipts, and source-record/example digests directly. No Hermes or GPU work was
 performed.
+
+The existing variable-mapping application cohort must not be used as an
+unconditional candidate-reliability estimate: its held-out preflight requires
+the history candidate to match the hidden mapping, so its results are
+conditional on a correct candidate. A companion audit over all 18 frozen
+mapping slots is specified in the design draft; it should report mismatched
+and withheld candidates before the application admission gate. The frozen v3
+source cohort currently has 36 task plans but no source receipts, so that
+audit is not yet runnable.
