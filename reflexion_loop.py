@@ -114,8 +114,10 @@ def reflect_curiosity_result(goal: Mapping[str, Any], insight: Mapping[str, Any]
         f"Curiosity goal '{goal.get('text')}' explored observation {observation_id or 'unknown'}"
     )
     if insight.get("insight"):
-        lesson += f" and learned: {insight['insight']}"
-    adjustment = "Apply the finding to future perception reasoning cycles."
+        lesson += f"; recorded investigation note: {insight['insight']}"
+    adjustment = (
+        "Check any reported finding against current evidence before reusing it."
+    )
     reflection = {
         "goal_id": goal.get("id"),
         "observation_id": observation_id,
