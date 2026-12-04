@@ -240,6 +240,20 @@ answer-free cohort reducer is ready to validate and summarize the six
 receipt-bound scores once the pairs can run. GPU inference remains paused for
 the operator.
 
+### Current-task applicability CPU preflight (2026-12-04)
+
+A separate synthetic CPU preflight examined whether disjoint current-task
+anchors catch a rule that fits historical examples but fails after a regime
+shift. The stable-control gate attempt failed before its decision record was
+committed, so that slot is preserved as unscorable and was not retried. The
+detected-shift condition withheld all 3 queries after an anchor mismatch. In
+the predeclared anchor-invisible shift, the gate passed only in shadow posture
+and all 3 projections were wrong. This demonstrates that sparse anchors do not
+detect a shift outside their covered region; it does not establish the stable
+case, improve model answers, or qualify a deployed gate. The result and its
+custody limits are recorded in the [experiment design and partial score](work/positive_evidence_current_task_applicability_falsification_design_20261204.md#partial-synthetic-cpu-preflight-result).
+No model inference was used; the query key stayed outside the repository.
+
 ### Latest owner-composition checkpoint
 
 At branch checkpoint `4d6c1c2687357ddc70c3681c79573064764c9501`, a deterministic regression exercises the actual `RuntimeMaintenanceSurfaces` goal-planning path under matched history-present, history-withheld, and history-restored conditions. With the same goal graph and proposition, planning selects the goal with no admitted history, defers it when the contested epistemic update is present, and reproduces that deferral after reconstructing the persistent epistemic owner and verifying its mutation receipts. The test asserts plan-only behavior and no authority or execution. The full `tests/test_resident_developmental_cognition.py` module passed locally at this checkpoint; hosted Required / Quality Gate, build, self-check, source validation, invariants, docs, and lint checks also passed. One earlier Required / Quality Gate attempt on the same SHA failed before a later successful run.
