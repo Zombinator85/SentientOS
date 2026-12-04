@@ -14,7 +14,12 @@ def consult(question: str, *, intent: Dict[str, Any] | None = None, k: int = 3) 
     context: List[str] = mm.get_context(question, k=k)
     if not context and intent:
         context = mm.get_context(json.dumps(intent, ensure_ascii=False), k=k)
-    recommendation = "Consider escalation; no precedent found." if not context else "Use retrieved precedent snippets to guide next step."
+    recommendation = (
+        "Consider escalation; no precedent found."
+        if not context else
+        "Review retrieved snippets as unverified historical precedent. "
+        "Check any proposed next step against current evidence and authority."
+    )
     payload = {
         "question": question,
         "intent": intent or {},

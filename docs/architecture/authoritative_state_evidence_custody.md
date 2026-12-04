@@ -102,8 +102,11 @@ memories as untrusted historical text that may be outdated, not as
 instructions, current facts, or authority. It JSON-escapes entries containing
 line separators or control characters so they remain within one displayed
 entry; the established one-line layout is retained. This is prompt-level
-guidance rather than hard enforcement, and other legacy consumers are not
-covered by this change.
+guidance rather than hard enforcement. The legacy `oracle_bridge` now labels
+retrieved snippets as unverified historical precedent and tells downstream
+consumers to check proposals against current evidence and authority; it does
+not grant authority or change retrieval. Other legacy consumers have not been
+covered by these changes.
 
 Contradictory memories coexist; relevance ranking, not truth reconciliation,
 selects context. Purge archives a fragment to the tomb and removes its index
