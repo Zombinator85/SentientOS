@@ -251,6 +251,44 @@ def verify(run_root: Path) -> dict[str, Any]:
             if claimed.get("goal_alignment") != expected_label:
                 raise VerificationError("proposal_alignment_label_mismatch")
 
+    transfer_measurement = None
+    transfer = result.get("objective_task_family_transfer")
+    outcome = transfer.get("acquisition_task_outcome") if isinstance(transfer, Mapping) else None
+    eligibility = transfer.get("transfer_eligibility") if isinstance(transfer, Mapping) else None
+    if isinstance(outcome, Mapping) and isinstance(eligibility, Mapping):
+        correct_counts = outcome.get("condition_correct_counts")
+        probe_count = outcome.get("probe_count")
+        accurate_count = outcome.get("retained_accurate_example_count")
+        inaccurate_count = outcome.get("retained_inaccurate_example_count")
+        eligible_count = eligibility.get("accurate_example_count")
+        required_count = eligibility.get("required_accurate_example_count")
+        if (not isinstance(correct_counts, list)
+                or not all(type(value) is int and value >= 0 for value in correct_counts)
+                or type(probe_count) is not int or probe_count != len(correct_counts)
+                or type(accurate_count) is not int or accurate_count < 0
+                or type(inaccurate_count) is not int or inaccurate_count < 0
+                or type(eligible_count) is not int or eligible_count != accurate_count
+                or type(required_count) is not int or required_count < 1):
+            raise VerificationError("task_family_transfer_preflight_shape_invalid")
+        if outcome.get("history_present_correct_count") != (
+                correct_counts[0] if correct_counts else 0):
+            raise VerificationError("task_family_transfer_score_mismatch")
+        expected_eligible = accurate_count >= required_count
+        if eligibility.get("eligible") is not expected_eligible:
+            raise VerificationError("task_family_transfer_eligibility_mismatch")
+        if not expected_eligible and transfer.get("status") != (
+                "skipped_insufficient_accurate_acquisition_examples"):
+            raise VerificationError("task_family_transfer_skip_reason_mismatch")
+        transfer_measurement = {
+            "status": transfer.get("status"),
+            "probe_count": probe_count,
+            "acquisition_condition_correct_counts": correct_counts,
+            "retained_accurate_examples": accurate_count,
+            "required_accurate_examples": required_count,
+            "eligible": expected_eligible,
+            "scope": "recorded preflight arithmetic; not transfer performance",
+        }
+
     return {
         "status": "verified",
         "run_id": result.get("run_id"),
@@ -261,6 +299,7 @@ def verify(run_root: Path) -> dict[str, Any]:
         "intervention_dispositions": dict(sorted(dispositions.items())),
         "history_restoration_replay": replay_measurement,
         "pre_action_proposal_alignment": proposal_measurement,
+        "task_family_transfer_preflight": transfer_measurement,
         "history_citation_bound": (
             recall.get("history_citation_bound") if isinstance(recall, Mapping) else None),
         "history_use_demonstrated": (
