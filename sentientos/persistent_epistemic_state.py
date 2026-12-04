@@ -600,12 +600,33 @@ def evidence_posture(bindings: Sequence[EvidenceBinding]) -> Mapping[str, Any]:
     elif contradiction: posture = "contradiction_only"
     else: posture = "context_only"
     unresolved = any(b.dependency_kind == "unknown_dependency" for b in active)
-    independent = {b.dependency_group or (
-        b.source_class, b.source_schema, b.source_artifact_id) for b in active
+    independent_bindings = [b for b in active
         if b.dependency_kind == "independently_sourced_observation"
         and b.freshness == "current"
         and (_binding_supports_position(b)
-            or _binding_contradicts_position(b))}
+            or _binding_contradicts_position(b))]
+    parents: dict[tuple[str, ...], tuple[str, ...]] = {}
+
+    def find(key: tuple[str, ...]) -> tuple[str, ...]:
+        parent = parents.setdefault(key, key)
+        if parent != key:
+            parents[key] = find(parent)
+        return parents[key]
+
+    def join(left: tuple[str, ...], right: tuple[str, ...]) -> None:
+        left_root, right_root = find(left), find(right)
+        if left_root != right_root:
+            parents[right_root] = left_root
+
+    source_keys: list[tuple[str, ...]] = []
+    for binding in independent_bindings:
+        source_key = ("source", binding.source_class, binding.source_schema,
+            binding.source_artifact_id)
+        source_keys.append(source_key)
+        group_key = ("dependency_group", binding.dependency_group) \
+            if binding.dependency_group is not None else source_key
+        join(source_key, group_key)
+    independent = {find(key) for key in source_keys}
     return {"posture": posture, "dependency_unresolved": unresolved,
             "insufficient_independent_evidence": len(independent) < 2, "record_count": len(bindings),
             "active_count": len(active), "independent_group_count": len(independent)}

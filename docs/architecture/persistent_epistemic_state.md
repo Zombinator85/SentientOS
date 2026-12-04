@@ -48,8 +48,9 @@ Evidence bindings retain exact source identity and digest, schema/class, observa
 When an independently sourced binding has no explicit dependency group, the
 corroboration count groups by source class, schema, and artifact ID. Repeated
 bindings from the same source therefore remain one source for the two-source
-planning threshold; an explicit group can conservatively join distinct source
-artifacts that share an upstream basis.
+planning threshold even if they carry different group labels. An explicit
+dependency group also joins distinct source identities that share an upstream
+basis; these equivalences combine transitively before counting sources.
 
 An evidence binding's optional `superseded_by` pointer must resolve to another
 stored binding for the same proposition. The owner rejects dangling or
