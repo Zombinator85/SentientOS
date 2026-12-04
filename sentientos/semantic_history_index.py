@@ -19,7 +19,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Iterator, Mapping, Sequence
 
-from semantic_embeddings import MAX_SEMANTIC_VECTOR_DIMENSION
+from semantic_embeddings import (MAX_SEMANTIC_VECTOR_DIMENSION,
+    semantic_embedding_runtime_digest)
 from .private_file_custody import (PrivateFileCustodyError,
     list_bounded_json_names_at, open_private_directory, publish_immutable_bytes,
     read_private_file_at)
@@ -93,11 +94,20 @@ class SemanticHistoryIndex:
         if not _valid_digest(embedder_identity_digest):
             raise SemanticHistoryIndexError("semantic_history_embedder_identity_invalid")
         self.state_root = Path(state_root)
-        scope_digest = _sha256(_canonical({
+        try:
+            runtime_digest = semantic_embedding_runtime_digest()
+            index_source_digest = _sha256(Path(__file__).read_bytes())
+        except Exception as exc:
+            raise SemanticHistoryIndexError(
+                "semantic_history_runtime_identity_unavailable") from exc
+        self._scope_digest = _sha256(_canonical({
+            "schema_version": "sentientos.semantic_history_cache_scope:v2",
             "embedder_identity_digest": embedder_identity_digest,
             "text_projection_policy": TEXT_PROJECTION_POLICY,
+            "embedding_runtime_digest": runtime_digest,
+            "index_source_digest": index_source_digest,
         }))
-        self.root = self.state_root / f"semantic_history_index_{scope_digest[:32]}"
+        self.root = self.state_root / f"semantic_history_index_{self._scope_digest[:32]}"
         self.embedder_identity_digest = embedder_identity_digest
         self._lock = threading.RLock()
         self._root_identity: tuple[int, bytes] | None = None
@@ -265,8 +275,12 @@ class SemanticHistoryIndex:
                     "indexed_tick_digest", "entry_digest")})
             except (KeyError, TypeError, ValueError):
                 continue
-        snapshot_digest = _sha256(_canonical(sorted(
-            used_entries, key=lambda item: item["record_id"])))
+        snapshot_digest = _sha256(_canonical({
+            "schema_version": "sentientos.semantic_history_index_snapshot:v2",
+            "scope_digest": self._scope_digest,
+            "entries": sorted(used_entries,
+                key=lambda item: item["record_id"]),
+        }))
         nonuse_reason: str | None = None
         if not result:
             if observed_entry_count == 0:

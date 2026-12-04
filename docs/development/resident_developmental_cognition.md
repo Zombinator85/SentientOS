@@ -302,6 +302,12 @@ collection during the scan. If the generation keeps changing, the derived cache
 is treated as unavailable for that retrieval; the current bounded embedding
 batch can still rank its candidates. This prevents a partial scan from being
 cached under the newer generation signature and then silently reused as complete.
+Persistent cache scope also includes a digest of the semantic encoder source,
+the Python implementation/version and platform, the index implementation source,
+and the installed sentence-transformers, transformers, torch, tokenizers, and
+NumPy versions. A change in that runtime creates a cold cache; old immutable
+entries remain on disk but cannot be reused under the new scope. The snapshot
+digest binds the runtime-scoped cache even when no cached vector contributed.
 Vector publication now uses one lock-scoped batch and a stable post-publication
 scan before marking the in-memory cache current. A standalone publication
 invalidates its cache snapshot until the next stable load. If another process

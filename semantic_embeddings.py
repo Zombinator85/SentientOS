@@ -15,14 +15,18 @@ interface intentionally mirrors the lightweight expectations of
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import json
 import math
 import os
+import platform
 import re
+import sys
 import threading
 from collections import OrderedDict
 from contextvars import ContextVar
 from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Iterable, List, Mapping
 
@@ -236,6 +240,37 @@ def get_semantic_embedding_attempt_status() -> str | None:
     return _SEMANTIC_ATTEMPT_STATUS.get()
 
 
+def semantic_embedding_runtime_digest() -> str:
+    """Fingerprint the code and runtime that can change cached CPU vectors.
+
+    This digest is for persistent cache scoping, not model identity. Missing
+    optional distributions are recorded explicitly so installing the semantic
+    runtime later creates a different cache scope.
+    """
+    packages = ("sentence-transformers", "transformers", "torch",
+        "tokenizers", "numpy")
+    versions: dict[str, str] = {}
+    for package in packages:
+        try:
+            versions[package] = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            versions[package] = "unavailable"
+    try:
+        implementation_source_digest = hashlib.sha256(
+            Path(__file__).read_bytes()).hexdigest()
+    except OSError as exc:
+        raise RuntimeError("semantic_embedding_runtime_unavailable") from exc
+    runtime = {"schema_version": "sentientos.semantic_embedding_runtime:v1",
+        "implementation_source_digest": implementation_source_digest,
+        "python_implementation": sys.implementation.name,
+        "python_version": platform.python_version(),
+        "platform_system": platform.system(),
+        "platform_machine": platform.machine(),
+        "packages": versions}
+    return hashlib.sha256(json.dumps(runtime, sort_keys=True,
+        separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
 def encode_semantic_with_status(texts: Iterable[str], *, model_id: str,
         revision: str) -> SemanticEmbeddingAttempt:
     """Return semantic output plus a stable status for retrieval evidence."""
@@ -340,4 +375,5 @@ __all__ = ["MAX_CACHED_SEMANTIC_MODELS", "MAX_SEMANTIC_EMBEDDING_INPUTS",
     "SemanticEmbeddingAttempt", "SemanticEmbeddingResult", "encode",
     "clear_semantic_embedding_attempt_status", "encode_semantic",
     "encode_semantic_with_status", "embedding_dim",
-    "get_semantic_embedding_attempt_status"]
+    "get_semantic_embedding_attempt_status",
+    "semantic_embedding_runtime_digest"]
