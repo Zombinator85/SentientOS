@@ -161,9 +161,9 @@ or claim general safety, learning, causal effect, or production benefit.
   held-out outputs in a separate scoring-key object. It binds source revision,
   gate/scorer digests, history, anchor envelopes, task descriptors, query
   regions, condition order, and one-shot execution policy. Its verifier
-  reconstructs both objects before use. A separate read-only verifier now
-  checks the gate and scorer digests against the Git blobs at the recorded
-  revision. The public plan is frozen at
+  reconstructs both objects and checks the gate and scorer digests against
+  the Git blobs at the recorded revision before returning success. The public
+  plan is frozen at
   `artifacts/experiments/task-local-applicability-falsification-20261204/`;
   its scoring key remains in user-local evaluator custody outside the repo.
   The plan and source bindings have not been behaviorally verified;

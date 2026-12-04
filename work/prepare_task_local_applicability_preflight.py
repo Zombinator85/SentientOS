@@ -208,8 +208,9 @@ def prepare_task_local_applicability_preflight(*, source_revision: str,
 
 
 def verify_task_local_applicability_preflight(*, plan: object,
-        scoring_key: object, expected_plan_digest: str) -> str:
-    """Reconstruct both artifacts; supplied source bindings remain external."""
+        scoring_key: object, expected_plan_digest: str,
+        repository_root: str | Path) -> str:
+    """Reconstruct the artifacts and verify their committed source bindings."""
     if (not isinstance(plan, dict) or not isinstance(scoring_key, dict)
             or not isinstance(expected_plan_digest, str)
             or _HEX_SHA256.fullmatch(expected_plan_digest) is None
@@ -240,6 +241,8 @@ def verify_task_local_applicability_preflight(*, plan: object,
         scorer_source_digest=plan.get("scorer_source_digest"))
     if plan != expected_plan or scoring_key != expected_key:
         raise ValueError("task_local_preflight_reconstruction_mismatch")
+    verify_task_local_applicability_source_bindings(
+        plan=plan, repository_root=repository_root)
     return expected_plan_digest
 
 
