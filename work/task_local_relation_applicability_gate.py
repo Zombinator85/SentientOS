@@ -34,7 +34,8 @@ _DECISION_FIELDS = {
     "gate_decision_digest",
 }
 _DECISION_PROVENANCE_FIELDS = {
-    "history_evidence_digest", "candidate_receipt_digest",
+    "history_evidence_digest", "candidate_source_digest",
+    "candidate_source_kind",
     "task_anchor_source_task_digest", "task_anchor_evidence_digest",
     "task_anchor_verification_posture",
 }
@@ -64,7 +65,8 @@ def _finalize_decision(body: dict[str, Any]) -> dict[str, Any]:
 def verify_frozen_task_local_decision(*, decision: object,
         expected_decision_digest: str,
         expected_history_evidence_digest: str,
-        expected_candidate_receipt_digest: str,
+        expected_candidate_source_digest: str,
+        expected_candidate_source_kind: str,
         expected_task_digest: str,
         expected_anchor_evidence_digest: str) -> None:
     """Verify a count-only gate receipt against its pre-scoring commitment.
@@ -79,10 +81,13 @@ def verify_frozen_task_local_decision(*, decision: object,
             or _DIGEST.fullmatch(expected_decision_digest) is None
             or any(not isinstance(value, str) or _DIGEST.fullmatch(value) is None
                 for value in (expected_history_evidence_digest,
-                    expected_candidate_receipt_digest, expected_task_digest,
+                    expected_candidate_source_digest, expected_task_digest,
                     expected_anchor_evidence_digest))
+            or not isinstance(expected_candidate_source_kind, str)
+            or expected_candidate_source_kind not in {
+                "validated_model_receipt", "predeclared_fixture_relation"}
             or decision.get("schema_version") !=
-                "sentientos.task_local_relation_applicability:v2"
+                "sentientos.task_local_relation_applicability:v3"
             or not _DECISION_FIELDS.issubset(decision)
             or set(decision) - _DECISION_FIELDS - _DECISION_PROVENANCE_FIELDS
             or decision.get("gate_decision_digest") !=
@@ -111,13 +116,15 @@ def verify_frozen_task_local_decision(*, decision: object,
         raise ValueError("task_local_gate_decision_provenance_invalid")
     expected_source_digests = {
         "history_evidence_digest": expected_history_evidence_digest,
-        "candidate_receipt_digest": expected_candidate_receipt_digest,
+        "candidate_source_digest": expected_candidate_source_digest,
         "task_anchor_source_task_digest": expected_task_digest,
         "task_anchor_evidence_digest": expected_anchor_evidence_digest,
     }
     for field_name, expected in expected_source_digests.items():
         if decision.get(field_name) != expected:
             raise ValueError("task_local_gate_decision_source_binding_mismatch")
+    if decision.get("candidate_source_kind") != expected_candidate_source_kind:
+        raise ValueError("task_local_gate_decision_source_binding_mismatch")
     for field_name in (
             "task_anchor_source_task_digest", "task_anchor_evidence_digest"):
         if field_name in decision and (
@@ -178,7 +185,7 @@ def assess_task_local_applicability(*,
     must not set either verification flag.
     """
     body: dict[str, Any] = {
-        "schema_version": "sentientos.task_local_relation_applicability:v2",
+        "schema_version": "sentientos.task_local_relation_applicability:v3",
         "status": "not_projected_evidence_invalid",
         "history_positive_count": None,
         "history_distinct_input_count": None,
@@ -257,7 +264,8 @@ def assess_verified_task_local_applicability(*,
         history_positive_pairs: object,
         history_evidence_verified: object,
         history_evidence_digest: str,
-        candidate_receipt_digest: str,
+        candidate_source_digest: str,
+        candidate_source_kind: str,
         task_anchor_evidence: object) -> dict[str, Any]:
     """Use only an oracle-replayed anchor object for the task-local gate."""
     if not is_verified_task_local_anchor_evidence(task_anchor_evidence):
@@ -275,8 +283,11 @@ def assess_verified_task_local_applicability(*,
             history_evidence_verified=False,
             task_anchor_pairs=task_anchor_evidence.examples,
             task_anchor_evidence_verified=True)
-    if (not isinstance(candidate_receipt_digest, str)
-            or _DIGEST.fullmatch(candidate_receipt_digest) is None):
+    if (not isinstance(candidate_source_digest, str)
+            or _DIGEST.fullmatch(candidate_source_digest) is None
+            or not isinstance(candidate_source_kind, str)
+            or candidate_source_kind not in {
+                "validated_model_receipt", "predeclared_fixture_relation"}):
         return assess_task_local_applicability(
             candidate_relation=None,
             history_positive_pairs=history_positive_pairs,
@@ -290,7 +301,8 @@ def assess_verified_task_local_applicability(*,
         task_anchor_pairs=task_anchor_evidence.examples,
         task_anchor_evidence_verified=True)
     decision["history_evidence_digest"] = history_evidence_digest
-    decision["candidate_receipt_digest"] = candidate_receipt_digest
+    decision["candidate_source_digest"] = candidate_source_digest
+    decision["candidate_source_kind"] = candidate_source_kind
     decision["task_anchor_source_task_digest"] = (
         task_anchor_evidence.task_digest)
     decision["task_anchor_evidence_digest"] = (

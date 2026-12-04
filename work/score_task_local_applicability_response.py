@@ -27,7 +27,7 @@ MAX_RESPONSE_BYTES = 4096
 MAX_QUERY_COUNT = 16
 MAX_VALUE_ABS = 1_000_000
 GATE_PASS_STATUS = "candidate_fits_available_evidence_shadow_only"
-GATE_DECISION_RECORD_SCHEMA = "sentientos.task_local_gate_decision_record:v1"
+GATE_DECISION_RECORD_SCHEMA = "sentientos.task_local_gate_decision_record:v2"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _CONDITION_ID = re.compile(r"[a-z][a-z0-9_-]{0,63}\Z")
 _OPTIONAL_PREFIX_DIGEST = re.compile(r"(?:sha256:)?[0-9a-f]{64}\Z")
@@ -183,14 +183,18 @@ def _outcome_counts(answers: Sequence[int | None], expected: Sequence[int]
 
 def create_gate_decision_record(*, condition_id: str,
         preflight_plan_digest: str, decision: Mapping[str, Any],
-        history_evidence_digest: str, candidate_receipt_digest: str,
-        task_digest: str, anchor_evidence_digest: str) -> dict[str, Any]:
+        history_evidence_digest: str, candidate_source_digest: str,
+        candidate_source_kind: str, task_digest: str,
+        anchor_evidence_digest: str) -> dict[str, Any]:
     """Bind an answer-key-blind decision to one frozen condition and sources."""
     expected_digests = (
         preflight_plan_digest, history_evidence_digest,
-        candidate_receipt_digest, task_digest, anchor_evidence_digest)
+        candidate_source_digest, task_digest, anchor_evidence_digest)
     if (not isinstance(condition_id, str)
             or _CONDITION_ID.fullmatch(condition_id) is None
+            or not isinstance(candidate_source_kind, str)
+            or candidate_source_kind not in {
+                "validated_model_receipt", "predeclared_fixture_relation"}
             or any(not isinstance(value, str) or _DIGEST.fullmatch(value) is None
                 for value in expected_digests)
             or not isinstance(decision, Mapping)):
@@ -200,7 +204,8 @@ def create_gate_decision_record(*, condition_id: str,
         decision=decision,
         expected_decision_digest=decision_digest,
         expected_history_evidence_digest=history_evidence_digest,
-        expected_candidate_receipt_digest=candidate_receipt_digest,
+        expected_candidate_source_digest=candidate_source_digest,
+        expected_candidate_source_kind=candidate_source_kind,
         expected_task_digest=task_digest,
         expected_anchor_evidence_digest=anchor_evidence_digest)
     semantic = {
@@ -208,7 +213,8 @@ def create_gate_decision_record(*, condition_id: str,
         "condition_id": condition_id,
         "preflight_plan_digest": preflight_plan_digest,
         "history_evidence_digest": history_evidence_digest,
-        "candidate_receipt_digest": candidate_receipt_digest,
+        "candidate_source_digest": candidate_source_digest,
+        "candidate_source_kind": candidate_source_kind,
         "task_digest": task_digest,
         "anchor_evidence_digest": anchor_evidence_digest,
         "gate_decision_digest": decision_digest,
@@ -222,7 +228,8 @@ def verify_gate_decision_record(*, record: object,
         expected_condition_id: str,
         expected_preflight_plan_digest: str,
         history_evidence_digest: str,
-        candidate_receipt_digest: str,
+        candidate_source_digest: str,
+        candidate_source_kind: str,
         task_digest: str,
         anchor_evidence_digest: str) -> dict[str, Any]:
     """Verify the exact pre-scoring decision record against frozen bindings."""
@@ -236,7 +243,8 @@ def verify_gate_decision_record(*, record: object,
         if key != "record_digest"}
     expected_fields = {
         "schema_version", "condition_id", "preflight_plan_digest",
-        "history_evidence_digest", "candidate_receipt_digest",
+        "history_evidence_digest", "candidate_source_digest",
+        "candidate_source_kind",
         "task_digest", "anchor_evidence_digest", "gate_decision_digest",
         "gate_decision",
     }
@@ -245,7 +253,8 @@ def verify_gate_decision_record(*, record: object,
         "condition_id": expected_condition_id,
         "preflight_plan_digest": expected_preflight_plan_digest,
         "history_evidence_digest": history_evidence_digest,
-        "candidate_receipt_digest": candidate_receipt_digest,
+        "candidate_source_digest": candidate_source_digest,
+        "candidate_source_kind": candidate_source_kind,
         "task_digest": task_digest,
         "anchor_evidence_digest": anchor_evidence_digest,
     }
@@ -263,7 +272,8 @@ def verify_gate_decision_record(*, record: object,
         decision=decision,
         expected_decision_digest=record["gate_decision_digest"],
         expected_history_evidence_digest=history_evidence_digest,
-        expected_candidate_receipt_digest=candidate_receipt_digest,
+        expected_candidate_source_digest=candidate_source_digest,
+        expected_candidate_source_kind=candidate_source_kind,
         expected_task_digest=task_digest,
         expected_anchor_evidence_digest=anchor_evidence_digest)
     return dict(decision)
@@ -299,7 +309,8 @@ def score_after_gate_commit(*, response_text: object,
         expected_condition_id=expected_condition_id,
         expected_preflight_plan_digest=preflight_plan_digest,
         history_evidence_digest=history_evidence_digest,
-        candidate_receipt_digest=candidate_receipt_digest,
+        candidate_source_digest=candidate_receipt_digest,
+        candidate_source_kind="validated_model_receipt",
         task_digest=expected_task_digest,
         anchor_evidence_digest=expected_anchor_evidence_digest)
     expected_gate_decision_digest = gate_decision["gate_decision_digest"]
@@ -342,7 +353,8 @@ def score_after_gate_commit(*, response_text: object,
         history_positive_pairs=history_positive_pairs,
         history_evidence_verified=True,
         history_evidence_digest=history_evidence_digest,
-        candidate_receipt_digest=candidate_receipt_digest,
+        candidate_source_digest=candidate_receipt_digest,
+        candidate_source_kind="validated_model_receipt",
         task_anchor_evidence=task_anchor_evidence)
     if gate_decision != replayed_decision:
         raise ValueError("task_local_scoring_gate_replay_mismatch")
