@@ -46,7 +46,6 @@ from .canonical_memory import (
     sentientos_memory_dir, valid_competing_correction_groups)
 from .temporal_query_cues import (
     HISTORICAL_TIME_CUE_SOURCE, PRESENT_CONDITION_CUE,
-    has_comparison_intent,
 )
 from .cognition_retrieval import (
     COGNITION_DECISION_TERMS, COMPACT_CHAT_SELECTION,
@@ -13097,9 +13096,9 @@ _IMPLICIT_CURRENT_CONDITION_QUESTION_MARKER = re.compile(
     re.IGNORECASE)
 _PRESENT_TENSE_COMPARISON_QUESTION_MARKER = re.compile(
     r"\b(?:how|what|where|which)\s+(?:is|are|do|does|has|have)\s+"
-    r"(?:the|my|your|our|its|this|that)\b|"
+    r"(?:the|my|your|our|its|this|that|i|you|we|they|it|he|she)\b|"
     r"\b(?:how|what|where|which)['’]s\s+"
-    r"(?:the|my|your|our|its|this|that)\b|"
+    r"(?:the|my|your|our|its|this|that|i|you|we|they|it|he|she)\b|"
     r"\bwhat(?:['’]s|\s+(?:is|has))\s+"
     r"(?:different|changed|shifted|evolved)\b|"
     r"\bwhat\s+(?:has\s+)?(?:changed|shifted|evolved)\s+"
@@ -13130,10 +13129,11 @@ def _asks_about_present_condition(question: str) -> bool:
     if _HISTORICAL_QUESTION_MARKER.search(question) is not None:
         # A mixed query that explicitly asks about the current state still
         # needs fresh evidence. Historical-only wording must not inherit the
-        # present posture merely because it uses a present-tense template.
-        present_comparison = (has_comparison_intent(question)
-            and _PRESENT_TENSE_COMPARISON_QUESTION_MARKER.search(question)
-                is not None) or (
+        # present posture from a time adjective inside its historical topic.
+        present_tense_clause = (
+            _PRESENT_TENSE_COMPARISON_QUESTION_MARKER.search(question)
+                is not None)
+        present_comparison = present_tense_clause or (
             _PRESENT_PROGRESSIVE_CHANGE_QUESTION_MARKER.search(question)
                 is not None) or (
             _PRESENT_PERFECT_CHANGE_QUESTION_MARKER.search(question)

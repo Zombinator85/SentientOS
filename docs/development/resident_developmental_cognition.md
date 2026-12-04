@@ -9532,6 +9532,8 @@ evolved?" or "Have I changed?" now enter the same fresh-evidence check as
 other present-condition questions. Progressive and present-perfect forms also
 preserve the current side of mixed questions such as "How is it changing since
 last year?" The historical side remains available for comparison, while an
-unqualified current claim still requires fresh cited evidence. This changes
-question-shape detection only; no memory, prompt, or model inference was
-changed.
+unqualified current claim still requires fresh cited evidence. A word like
+"current" inside a request about what an earlier report said no longer forces
+a present-state check unless the question also contains a present-tense clause.
+This changes question-shape detection only; no memory, prompt, or model
+inference was changed.
