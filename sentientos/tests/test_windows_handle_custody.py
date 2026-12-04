@@ -885,7 +885,7 @@ def test_windows_history_comparison_recovers_protocol_and_outcome_run(tmp_path: 
 def test_windows_objective_transfer_recovers_plan_scores_and_run(tmp_path: Path) -> None:
     from tempfile import TemporaryDirectory
     from sentientos.developmental_model_replacement_experiment import ObjectivePredictionTask
-    from tests.test_resident_developmental_cognition import FakeInvoker
+    from tests.test_resident_developmental_cognition import FakeInvoker, SessionBoundFakeInvoker
     from tests.test_resident_developmental_cognition import owner as make_cognition_owner
     from tests.test_resident_developmental_cognition import snapshot
     from scripts.stage_resident_objective_intervention import stage_request
@@ -912,7 +912,7 @@ def test_windows_objective_transfer_recovers_plan_scores_and_run(tmp_path: Path)
         assert seed.written_record_id
 
         task = ObjectivePredictionTask(3, 2, 7, (8, 9))
-        invoker = FakeInvoker()
+        invoker = SessionBoundFakeInvoker()
         invoker.objective_plan_root = root / "state" / "developmental_experiments" / "protocols"
         cognition, _ = make_cognition_owner(root, comparison=True,
             allowed_source_kinds=("capability_registry",), max_selected_facts=1,
@@ -950,11 +950,9 @@ def test_windows_objective_transfer_recovers_plan_scores_and_run(tmp_path: Path)
         assert pending_request is not None
         assert pending_request["request_id"] == "windows-objective-followup"
 
-        recovered_invoker = FakeInvoker()
-        recovered_invoker.objective_plan_root = invoker.objective_plan_root
         recovered, _ = make_cognition_owner(root, comparison=True,
             allowed_source_kinds=("capability_registry",), max_selected_facts=1,
-            invoker=recovered_invoker)
+            invoker=invoker)
         run = recovered.experiments.load_run(measured.changed_cognition_measurement_id)
         assert run["validity"] == "valid_controlled_observation"
         assert [item["condition_id"] for item in run["objective_scores"]] == [
