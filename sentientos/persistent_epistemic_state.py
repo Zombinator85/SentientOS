@@ -269,6 +269,21 @@ def _projection_priority_buckets(propositions: Mapping[str, Any], *,
     return active_explicit, active_query, active_cited
 
 
+def _projection_priority_ids(propositions: Mapping[str, Any], *,
+        available_proposition_ids: set[str],
+        prioritized_proposition_ids: Sequence[str], query: str | None,
+        cited_proposition_ids: Sequence[str] = (), limit: int,
+        candidate_rationales_by_proposition: Mapping[str, Sequence[str]] | None = None
+        ) -> tuple[str, ...]:
+    """Compatibility view that flattens the explicit/query/cited priority buckets."""
+    return tuple(item for bucket in _projection_priority_buckets(
+        propositions, available_proposition_ids=available_proposition_ids,
+        prioritized_proposition_ids=prioritized_proposition_ids, query=query,
+        cited_proposition_ids=cited_proposition_ids, limit=limit,
+        candidate_rationales_by_proposition=candidate_rationales_by_proposition)
+        for item in bucket)
+
+
 def _retained_update_candidate_rows(
         candidate_rows: Sequence[Mapping[str, Any]]) -> tuple[Mapping[str, Any], ...]:
     """Apply the projection's bounded candidate-history retention policy."""

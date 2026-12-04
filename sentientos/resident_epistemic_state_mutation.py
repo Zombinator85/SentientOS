@@ -631,7 +631,7 @@ class ResidentEpistemicStateMutationController:
         self.owner._accept_mutation_lineage_verification(
             tuple(sorted(validated_mutation_state_digests)))
         missing_receipt_count = sum(
-            len(expected_receipts[stage] - present_receipts[stage])
+            len(set(expected_receipts[stage]) - present_receipts[stage])
             for stage in ("evidence", "state"))
         self._recovery_status = {"status": ("incomplete" if pending_evidence_intents or pending_state_intents
                 or (not repair and missing_receipt_count)

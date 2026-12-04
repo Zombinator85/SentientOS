@@ -319,9 +319,9 @@ def test_windows_reader_retains_earlier_handles_until_complete(
     real_check = windows_custody_module.verify_private_handle_acl
     checks = 0
 
-    def check_and_attempt_mutation(handle: int) -> None:
+    def check_and_attempt_mutation(handle: int, **kwargs: object) -> None:
         nonlocal checks
-        real_check(handle)
+        real_check(handle, **kwargs)
         checks += 1
         if checks == 3:  # root, first file, then second file
             with pytest.raises(PermissionError):
@@ -352,9 +352,9 @@ def test_windows_reader_rechecks_acl_before_releasing_inputs(
     real_check = windows_custody_module.verify_private_handle_acl
     checks = 0
 
-    def check_and_change_acl(handle: int) -> None:
+    def check_and_change_acl(handle: int, **kwargs: object) -> None:
         nonlocal checks
-        real_check(handle)
+        real_check(handle, **kwargs)
         checks += 1
         if checks == 3:
             target = tmp_path if grant_target == "directory" else first
@@ -1145,7 +1145,7 @@ def test_windows_admitted_epistemic_correction_recovers_its_receipt(tmp_path: Pa
             context_scope={}, proposition_class="descriptive")
         owner.register_proposition(proposition)
         binding = make_evidence_binding(proposition_id=proposition.proposition_id,
-            source_artifact_id="windows-observation-1", source_digest="sha256:source",
+            source_artifact_id="windows-observation-1", source_digest="sha256:" + "1" * 64,
             source_schema="sentientos.test_observation:v1",
             source_class="operator_observation", observation_time="2026-01-01T00:00:00Z",
             evidence_relation="supports",
@@ -1222,7 +1222,7 @@ def test_windows_admitted_epistemic_correction_recovers_its_receipt(tmp_path: Pa
 
         contradiction = make_evidence_binding(
             proposition_id=proposition.proposition_id,
-            source_artifact_id="windows-observation-2", source_digest="sha256:source-2",
+            source_artifact_id="windows-observation-2", source_digest="sha256:" + "2" * 64,
             source_schema="sentientos.test_observation:v1",
             source_class="operator_observation", observation_time="2026-01-01T00:00:02Z",
             evidence_relation="contradicts",
