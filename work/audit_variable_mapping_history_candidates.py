@@ -107,6 +107,8 @@ def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
             or not isinstance(score.get("objective_run_id"), str)
             or re.fullmatch(r"devexp-run-[0-9a-f]{24}",
                 score["objective_run_id"]) is None
+            or not isinstance(score.get("objective_run_digest"), str)
+            or not score["objective_run_digest"].startswith("sha256:")
             or (score.get("source_history_score_binding") !=
                     "verified_exact_source_run_score_to_history_binding"
                 and not unusable_owner_score)
@@ -199,11 +201,23 @@ def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
                 or request.get("request_digest") != summary.get("request_digest")):
             raise ValueError("variable_mapping_candidate_receipt_binding_invalid")
 
-    cycle_result = _read_json(run_root / "cycle-result.json")
-    identity = cycle_result.get("active_model_identity")
+    objective_run_path = (run_root / "resident-cognition" / "state"
+        / "developmental_experiments" / "runs"
+        / (score["objective_run_id"] + ".json"))
+    objective_run = _read_json(objective_run_path)
+    objective_protocol = objective_run.get("protocol")
+    identity = (objective_protocol.get("active_model_identity")
+        if isinstance(objective_protocol, Mapping) else None)
     identity_digest = (digest({"identity": identity})
         if isinstance(identity, Mapping) else None)
-    if (not isinstance(identity, Mapping) or not identity
+    descriptor = (objective_protocol.get("objective_task_descriptor")
+        if isinstance(objective_protocol, Mapping) else None)
+    if (objective_run.get("run_id") != score.get("objective_run_id")
+            or objective_run.get("run_digest")
+                != score.get("objective_run_digest")
+            or not isinstance(descriptor, Mapping)
+            or descriptor.get("task_digest") != score.get("task_digest")
+            or not isinstance(identity, Mapping) or not identity
             or score.get("model_identity_digest") !=
                 identity_digest.removeprefix("sha256:")):
         raise ValueError("variable_mapping_candidate_source_identity_invalid")
