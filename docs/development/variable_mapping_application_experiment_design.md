@@ -555,9 +555,9 @@ show that the 42-opportunity design cannot be justified from the pooled mean
 alone. The feasibility pilot must measure between-mapping variation and the
 14-probe task yield before another full source cohort is authorized.
 
-`work/variable_mapping_source_pilot.py` now freezes a staged first batch from
-a verified v3 cohort: source run 1 for each of the 18 mappings, or 54 model
-invocations across the three history conditions. Its answer-free scorer
+`work/variable_mapping_source_pilot.py` adds CPU tooling to freeze a staged
+first batch from a verified v3 cohort: source run 1 for each of the 18 mappings,
+or 54 model invocations across the three history conditions. Its answer-free scorer
 reports per-task scoreability and outcome class, correct distinct-support
 counts by mapping, and their distribution among scoreable mappings; incomplete
 or unusable mappings are counted separately and shown as unscorable. The
