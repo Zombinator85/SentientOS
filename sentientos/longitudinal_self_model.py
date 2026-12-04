@@ -365,6 +365,8 @@ def _digest(value: Any) -> str:
 
 def _bounded(value: Any) -> Any:
     result: Any
+    if isinstance(value, float) and not math.isfinite(value):
+        raise LongitudinalSelfModelError("claim_value_nonfinite_number")
     if isinstance(value, bool) or value is None or isinstance(value, (int, float)):
         result = value
     elif isinstance(value, str):
@@ -375,7 +377,12 @@ def _bounded(value: Any) -> Any:
         result = {key: _bounded(value[key]) for key in sorted(value)}
     else:
         raise LongitudinalSelfModelError("claim_value_not_bounded_json")
-    if len(json.dumps(result, sort_keys=True, separators=(",", ":")).encode()) > MAX_VALUE_BYTES:
+    try:
+        encoded = json.dumps(result, sort_keys=True, separators=(",", ":"),
+            allow_nan=False).encode()
+    except (TypeError, ValueError) as exc:
+        raise LongitudinalSelfModelError("claim_value_not_bounded_json") from exc
+    if len(encoded) > MAX_VALUE_BYTES:
         raise LongitudinalSelfModelError("claim_value_too_large")
     return result
 
