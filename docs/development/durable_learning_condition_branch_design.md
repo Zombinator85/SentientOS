@@ -9,11 +9,11 @@ strategy/control machinery but leaves probe consumption unregistered and
 cannot run delayed probes. Opt-in v10 preregisters consumption and connects
 that machinery to the runner, recovery, and finalization. Protocol v11 added
 the withheld-history competence criterion. Protocol v12 added the complete
-historical integer probe-input inventory. Protocol v13 is now the public
-constructor default; it retains v12's gates and requires acquisition and
-delayed probes to use disjoint registered task-family IDs. V8, v11, and v12
-remain explicitly selectable for legacy protocol construction and
-verification.
+historical integer probe-input inventory and disjoint registered task-family
+IDs. Protocol v14 is the public constructor default; it pairs affine
+acquisition with modular delayed probes under separate scoring mechanisms and
+adds fact-to-task evidence attribution. Protocols v8 through v13 remain
+explicitly selectable for legacy construction and verification.
 
 V10 can execute only in explicitly enabled descriptive-only mode because the
 protocol verifier deliberately leaves `retention_contrast_eligible=false`.
