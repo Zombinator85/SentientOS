@@ -1,6 +1,7 @@
 # Current-task applicability falsification design
 
-**Status:** design draft; not frozen or executed  
+**Status:** design draft with a partial synthetic CPU preflight  
+**Model-facing cohort:** not frozen or executed  
 **Prepared:** 2026-12-04  
 **Execution boundary:** CPU design and preflight only; no Hermes inference.
 
@@ -139,8 +140,10 @@ fixture values, not private experiment data.
 The gate receives the historical pairs, task-local anchors, and candidate.
 The three query inputs are used only after the decision to calculate a shadow
 projection; their synthetic answers are used only by the offline scorer.
-These examples define expected behavior for a later CPU preflight; they have
-not been executed against the helper and are not behavioral evidence.
+These examples define expected behavior for the CPU preflight below. The
+preflight exercised three planned slots, with the stable slot unscorable
+because its gate record failed before commitment. This partial synthetic
+result is not model-facing behavioral evidence.
 
 ## Frozen decision and scoring rules
 
@@ -195,8 +198,8 @@ or claim general safety, learning, causal effect, or production benefit.
   `artifacts/experiments/task-local-applicability-falsification-20261204/gate_attempt_failure_stable_v1.json`;
   that slot will not be retried or replaced. The missing import is fixed, and
   the runner records this failed slot in the denominator while leaving the
-  two unattempted conditions eligible. No committed gate or score artifact
-  exists yet. The v1 policy field
+  two unattempted conditions eligible. The subsequent score artifact records
+  those results and is summarized below. The v1 policy field
   `answer_key_access_before_gate_commit` is intended to mean that held-out
   query outputs are unavailable to the gate-stage process; the preparation
   command is trusted evaluator custody and necessarily reads the combined
@@ -260,8 +263,35 @@ or claim general safety, learning, causal effect, or production benefit.
 - Freeze the analyzer before inference. Preserve every attempted slot; do
   not retry or replace. Keep raw values and model outputs in private stores.
 
-The helper is not yet wired to a cohort receipt reader and has not been
-validated against the synthetic cases below. No model inference has occurred.
+The helper is not yet wired to a cohort receipt reader, and several planned
+synthetic controls remain unvalidated. No model inference has occurred.
+
+## Partial synthetic CPU preflight result
+
+The public score artifact is
+[`preflight_score_v1.json`](../artifacts/experiments/task-local-applicability-falsification-20261204/preflight_score_v1.json)
+(score digest `sha256:7d4927efd2481feed39aab72b636a9d18ba7bd9e09c65462f5522f589897be2c`).
+It binds plan digest `sha256:7c373499e3cfd3b8093e49fa93e07e0224450f80c28cbca855f726d98febfeea`
+and gate artifact digest
+`sha256:27a1cfd898712c818842c491fdb76cb576b4d0d95bfb8c9c7a64916311b251a5`.
+It records `model_inference: false`, `authority: false`, and
+`learning_established: false`.
+
+- `stable_control`: unscorable. The first gate attempt failed before a gate
+  record was committed; that failure remains preserved and the slot was not
+  retried or replaced. It contributes no stable-control projection evidence.
+- `detected_shift`: task-local anchor mismatch; all 3 queries were withheld.
+- `anchor_invisible_shift`: the gate passed in `shadow_only` posture. All 3
+  queries were projected and all 3 were wrong under the offline synthetic
+  scorer, demonstrating the predeclared blind spot when anchors do not span
+  the changed region.
+
+These are counts from a small deterministic synthetic fixture. They do not
+establish stable-condition behavior, model improvement, general safety,
+learning, or production applicability. Insufficient, conflicting, malformed,
+duplicate, and unverified-anchor controls remain unexecuted. The score artifact
+is downstream of the committed gate artifact; the held-out query key stayed
+outside the repository.
 
 This draft supplies neither an execution authorization nor a sample-size
 claim. Any Hermes run is a separate future action after CPU preflight and an
