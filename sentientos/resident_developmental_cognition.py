@@ -21704,8 +21704,12 @@ class ResidentDevelopmentalCognitionOwner:
                     or len(canonical_memory_context["source_snapshot_digest"]) != 64
                     or any(character not in "0123456789abcdef"
                         for character in canonical_memory_context["source_snapshot_digest"])
+                    or not isinstance(canonical_memory_context.get(
+                        "retrieval_posture"), str)
                     or canonical_memory_context.get("retrieval_posture") not in
                         CANONICAL_MEMORY_CONTEXT_RETRIEVAL_POSTURES
+                    or not isinstance(canonical_memory_context.get(
+                        "selection_posture"), str)
                     or canonical_memory_context.get("selection_posture") not in
                         CANONICAL_MEMORY_CONTEXT_SELECTION_POSTURES
                     or canonical_memory_context.get("read_only") is not True
