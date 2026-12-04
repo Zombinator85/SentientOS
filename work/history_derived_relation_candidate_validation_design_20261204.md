@@ -187,6 +187,16 @@ private mappings, probes, answers, and raw model outputs remain outside the
 repository. The scoring compatibility updates are on the construction branch
 at `f10c6384fef` and `4b036464274`.
 
+The answer-free support-count distribution shows why simply freezing the same
+roster again would not help: among 17 mappings with scoreable paired source
+history (68 support slots), 13 examples were verified positive. Nine mappings
+had no positive examples, six had one, one had three, and one had four; the
+eighteenth mapping was unscorable. Only the last two mappings reached the
+three-distinct-input candidate threshold. A follow-up must bind genuinely new
+support inputs under a separately versioned extension protocol; new run IDs or
+seeds over the existing roster do not create new evidence. Keep the
+unscorable mapping in the denominator and do not pool repeated task digests.
+
 Reprojecting the pinned checkpoint through the variable-mapping task-family
 reader found no examples under that family across its 64 verified history
 records. Consequently, none of the 36 frozen source-task probe sets overlaps
