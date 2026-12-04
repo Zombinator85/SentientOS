@@ -9587,3 +9587,14 @@ comparison ranking.
 Canonical-memory policy v37 and question-relevant self-model policy v30 bind
 the distinction, while readers retain compatibility with v36 and v29. This
 changes retrieval scope only; no memory, prompt, or model inference was changed.
+
+### Route direct past-event questions to historical retrieval
+
+Direct event-recall questions such as “What happened?”, “Who won?”, and “Where
+did we go?” now receive historical ranking even when they lack a time phrase.
+The shared cue uses a bounded set of past-tense event verbs; future and
+present-tense questions such as “What will happen?” and “What happens next?”
+do not match that rule. Canonical-memory policy v38 and question-relevant
+self-model policy v31 bind the selector update, with prior policy IDs retained
+for replay. This changes query ranking only; it does not alter stored memory,
+prompts, or model behavior.
