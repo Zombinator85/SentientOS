@@ -214,18 +214,23 @@ from a common mapping distribution. None of these is a forecast: the observed
 cohort had only four opportunities per mapping across two prompts, and its
 dispersion cannot separate mapping effects from prompt clustering.
 
-For a future source-only extension, the cost scenario uses three fresh
-14-probe tasks per mapping with one `history_present` invocation per task: 54
-model calls total. At the existing 180-second per-call timeout, the arithmetic
-upper bound is 162 minutes, excluding model load, writeback, and other
-overhead. This one-condition design targets candidate support yield; it does
-not estimate a history-present versus withheld causal effect, which has
-separate completed cohorts. Freeze every mapping/task slot and fresh input
-vector before inference, keep the all-18 denominator, and never stop or replace
-slots based on observed correct counts. The old v3 pilot helper is not usable
-for this extension because its cohort revision was superseded. This is only a
-cost and yield sensitivity: no new cohort has been frozen, and no inference is
-authorized or performed.
+The initial sensitivity report's v1 cost field assumed one `history_present`
+invocation per source task (54 calls for 42 opportunities per mapping). That
+is not the current source runner protocol, which uses three history conditions
+per task. The assumption is retained in the v1 artifact for provenance but is
+not an actionable schedule. The corrected
+[`v2 report`](../artifacts/experiments/variable-mapping-support-extension-sensitivity-v2-20261204.json)
+uses the existing three-condition path: the 14-probe feasibility batch is 54
+calls with a 162-minute timeout ceiling; the full three-task, 42-opportunity
+cohort is 162 calls with a 486-minute timeout ceiling. Both exclude model load,
+writeback, and other overhead. The feasibility batch can assess the changed
+14-probe task form; it does not establish candidate coverage for all 18
+mappings or estimate a history-present versus withheld effect. The existing
+CPU pilot schedule itself is tied to an obsolete v3 cohort and cannot be
+reused. Any fresh inference needs a new source-bound cohort, all slots frozen
+beforehand, the all-18 denominator retained, and no outcome-based stop or
+replacement. No new cohort has been frozen, and no inference is authorized or
+performed.
 
 Reprojecting the pinned checkpoint through the variable-mapping task-family
 reader found no examples under that family across its 64 verified history
