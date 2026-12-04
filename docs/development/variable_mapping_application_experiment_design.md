@@ -522,8 +522,9 @@ those observed strata before any application plan is frozen.
 
 CPU source tooling now has a separately versioned v3 roster and task path for
 the 42-opportunity design: 18 mappings, three source tasks per mapping, 14
-probes per task, support inputs in 1–99, and the existing 12 held-out probes
-in 100–10,000. The source cohort planner binds 54 task slots; source plans use
+probes per task, support inputs in 1–99 excluding inputs whose correct output
+equals the input, and the existing 12 held-out probes in 100–10,000. The
+source cohort planner binds 54 task slots; source plans use
 their own task commitments, and the candidate auditor, source-outcome
 analyzer, resident pair preflight, and application-cohort preparation accept
 the matching v3 evidence shape. Existing v2 rosters, plans, and audits retain

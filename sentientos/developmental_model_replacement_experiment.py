@@ -2891,7 +2891,9 @@ def _build_variable_mapping_application_roster(master_key: str, *,
     pairs: list[dict[str, Any]] = []
     for pair_index, mapping in enumerate(mappings, start=1):
         if version == 3:
-            support_inputs = tuple(rng.sample(range(1, 100), 42))
+            support_domain = [value for value in range(1, 100)
+                if mapping["multiplier"] * value + mapping["offset"] != value]
+            support_inputs = tuple(rng.sample(support_domain, 42))
             support_inputs_by_run = tuple(support_inputs[index:index + 14]
                 for index in range(0, 42, 14))
         else:
@@ -3011,6 +3013,9 @@ def verify_variable_mapping_application_roster(master_key: str, *,
                 or item["expected_probe_outputs"] != expected_probes
                 or len(item["task_commitment_nonces"]) != expected_run_count + 1
                 or len(set(item["task_commitment_nonces"])) != expected_run_count + 1
+                or schema_version.endswith(":v3")
+                    and any(item["multiplier"] * value + item["offset"]
+                        == value for value in support)
                 or schema_version.endswith((":v2", ":v3"))
                     and ((item["multiplier"], item["offset"]) == (1, 0)
                         or any(input_value == output_value
@@ -3099,6 +3104,11 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
                 for value in run_inputs)) != source_run_count * support_inputs_per_run):
         raise DevelopmentalModelReplacementError(
             "variable_mapping_support_inputs_invalid")
+    if (protocol_version == 3 and any(
+            multiplier * value + offset == value
+            for run_inputs in support_inputs_by_run for value in run_inputs)):
+        raise DevelopmentalModelReplacementError(
+            "variable_mapping_identity_support_overlap")
     if (type(probe_inputs) is not tuple or len(probe_inputs) != 12
             or any(type(value) is not int or not 100 <= value <= 10_000
                 for value in probe_inputs)
