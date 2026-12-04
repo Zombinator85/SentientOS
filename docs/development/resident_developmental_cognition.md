@@ -9711,7 +9711,9 @@ unverified epistemic context and federated ordinary-chat history. Both paths
 derive anchor coverage from their full normalized query terms and use the
 same 800-character limit, 200-character overlap, and earliest-window tie
 break. Epistemic selection provenance v3 records the excerpt digest and policy;
-v1/v2 records remain readable, and semantic context policy v10 retains v9.
+v1–v3 records remain readable. Long epistemic context candidates also use
+query-anchored 800-character windows; provenance v4 binds their ordered excerpt
+digests and policy. Semantic context policy v11 retains v10 and earlier IDs.
 Federated retrieval applies that same query-anchored window to long candidate
 documents and keeps its earlier 4,000-character correction-polarity view.
 Policy v5 binds the selector through its implementation digest and query-set
