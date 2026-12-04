@@ -9365,6 +9365,15 @@ the diagnostic schemas, internal digests, request/output/history bindings,
 count invariants, and paired diagnostic identity against the saved observation
 and verified invocation receipt before returning them.
 
+The new v4 relation-fit diagnostic also computes a transient shadow proposal
+only when the model-reported relation fits every verified positive example and
+those examples cover at least three distinct inputs. It stores the candidate
+count and, when the answer vector is valid, counts how many model answers
+would change and how many abstentions the proposal would replace. It does not
+retain projected values, rewrite the response, or treat the support check as
+proof of global correctness. Tick-status validation checks the new gate states
+and count relationships while continuing to accept historical v3 diagnostics.
+
 ### Abstention rendering in retrieved integer history (2026-12-03)
 
 Ordinary-chat history rendering now accepts valid abstention rows with

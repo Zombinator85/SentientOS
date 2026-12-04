@@ -11113,12 +11113,17 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
         projection: Mapping[str, Any], prompt: str,
         inferred_relation: Mapping[str, Any] | None,
         request_digest: str, output_digest: str,
-        task_probe_inputs: Sequence[int]) -> dict[str, Any]:
+        task_probe_inputs: Sequence[int],
+        model_answers: object) -> dict[str, Any]:
     """Score a reported relation against positive source rows while they are live."""
     if (not isinstance(task_probe_inputs, (list, tuple)) or not task_probe_inputs
-            or any(type(value) is not int for value in task_probe_inputs)):
+            or any(type(value) is not int for value in task_probe_inputs)
+            or len(set(task_probe_inputs)) != len(task_probe_inputs)):
         raise ResidentDevelopmentalCognitionError(
             "task_family_positive_example_fit_probe_inputs_invalid")
+    model_answer_vector_valid = (isinstance(model_answers, (list, tuple))
+        and len(model_answers) == len(task_probe_inputs)
+        and all(value is None or type(value) is int for value in model_answers))
     probe_input_digest = _digest({"probe_inputs": list(task_probe_inputs)})
     semantic_projection = {key: value for key, value in projection.items()
         if key != "projection_digest"}
@@ -11214,8 +11219,33 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
     else:
         below_support_range_count = within_support_range_count = None
         above_support_range_count = support_range_digest = None
+    if inferred_relation is None:
+        shadow_projection_status = "not_projected_relation_missing"
+    elif len(set(positive_inputs)) < 3:
+        shadow_projection_status = "not_projected_positive_support_insufficient"
+    elif fit_count != positive_count:
+        shadow_projection_status = "not_projected_relation_mismatch"
+    else:
+        shadow_projection_status = "projected_shadow_only"
+    if shadow_projection_status == "projected_shadow_only":
+        projected_answers = [inferred_relation["multiplier"] * probe
+            + inferred_relation["offset"] for probe in task_probe_inputs]
+        shadow_projection_candidate_count = len(projected_answers)
+        if model_answer_vector_valid:
+            shadow_projection_change_count = sum(answer != projected
+                for answer, projected in zip(model_answers, projected_answers,
+                    strict=True))
+            shadow_projection_abstention_replacement_count = sum(
+                answer is None for answer in model_answers)
+        else:
+            shadow_projection_change_count = None
+            shadow_projection_abstention_replacement_count = None
+    else:
+        shadow_projection_candidate_count = 0
+        shadow_projection_change_count = None
+        shadow_projection_abstention_replacement_count = None
     body = {
-        "schema_version": "sentientos.task_family_positive_example_relation_fit:v3",
+        "schema_version": "sentientos.task_family_positive_example_relation_fit:v4",
         "request_digest": request_digest,
         "output_digest": output_digest,
         "history_projection_digest": projection["projection_digest"],
@@ -11231,6 +11261,14 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
         "reported_relation_present": inferred_relation is not None,
         "reported_relation_fit_count": (fit_count if inferred_relation is not None
             else None),
+        "shadow_projection_status": shadow_projection_status,
+        "shadow_projection_candidate_count": shadow_projection_candidate_count,
+        "shadow_projection_model_answer_vector_valid": (
+            model_answer_vector_valid),
+        "shadow_projection_would_change_answer_count": shadow_projection_change_count,
+        "shadow_projection_would_replace_abstention_count": (
+            shadow_projection_abstention_replacement_count),
+        "shadow_projection_posture": "shadow_only_not_used_for_model_response",
         "scoring_posture": (
             "owner_computed_while_verified_source_rows_were_live"),
         "raw_prompt_rows_retained": False,
@@ -11312,7 +11350,9 @@ def _validate_persisted_source_relation_diagnostics(
     """Recheck source and invocation bindings before exposing saved diagnostics."""
     expected_fields = {
         "objective_source_example_relation_fit": {
-            "schema_version": "sentientos.task_family_positive_example_relation_fit:v3",
+            "schema_version": {
+                "sentientos.task_family_positive_example_relation_fit:v3",
+                "sentientos.task_family_positive_example_relation_fit:v4"},
             "fields": {
                 "schema_version", "request_digest", "output_digest",
                 "history_projection_digest", "selected_record_count",
@@ -11324,6 +11364,13 @@ def _validate_persisted_source_relation_diagnostics(
                 "reported_relation_fit_count", "scoring_posture",
                 "raw_prompt_rows_retained", "relation_values_retained", "authority",
                 "learning_established", "diagnostic_digest",
+            },
+            "v4_fields": {
+                "shadow_projection_status", "shadow_projection_candidate_count",
+                "shadow_projection_model_answer_vector_valid",
+                "shadow_projection_would_change_answer_count",
+                "shadow_projection_would_replace_abstention_count",
+                "shadow_projection_posture",
             },
         },
         "objective_source_example_answer_relation_consistency": {
@@ -11345,9 +11392,19 @@ def _validate_persisted_source_relation_diagnostics(
         diagnostic = tick.get(field)
         if diagnostic is None:
             continue
+        expected_schema = contract["schema_version"]
+        diagnostic_schema = (diagnostic.get("schema_version")
+            if isinstance(diagnostic, Mapping) else None)
+        expected_diagnostic_fields = set(contract["fields"])
+        if (field == "objective_source_example_relation_fit"
+                and diagnostic_schema ==
+                    "sentientos.task_family_positive_example_relation_fit:v4"):
+            expected_diagnostic_fields.update(contract["v4_fields"])
         if (not isinstance(diagnostic, Mapping)
-                or set(diagnostic) != contract["fields"]
-                or diagnostic.get("schema_version") != contract["schema_version"]):
+                or set(diagnostic) != expected_diagnostic_fields
+                or diagnostic_schema not in (
+                    expected_schema if isinstance(expected_schema, set)
+                    else {expected_schema})):
             raise ResidentDevelopmentalCognitionError(
                 "composition_tick_relation_diagnostic_shape_invalid")
         semantic = {key: value for key, value in diagnostic.items()
@@ -11376,8 +11433,9 @@ def _validate_persisted_source_relation_diagnostics(
                 or re.fullmatch(r"sha256:[0-9a-f]{64}", task_digest) is None):
             raise ResidentDevelopmentalCognitionError(
                 "composition_tick_relation_diagnostic_probe_binding_invalid")
-        if diagnostic["schema_version"] == (
-                "sentientos.task_family_positive_example_relation_fit:v3"):
+        if diagnostic["schema_version"] in {
+                "sentientos.task_family_positive_example_relation_fit:v3",
+                "sentientos.task_family_positive_example_relation_fit:v4"}:
             positive_count = diagnostic.get("score_verified_positive_example_count")
             distinct_count = diagnostic.get("verified_positive_distinct_input_count")
             relation_present = diagnostic.get("reported_relation_present")
@@ -11420,6 +11478,56 @@ def _validate_persisted_source_relation_diagnostics(
                     or any(value is not None for value in range_counts)):
                 raise ResidentDevelopmentalCognitionError(
                     "composition_tick_relation_fit_range_invalid")
+            if diagnostic["schema_version"] == (
+                    "sentientos.task_family_positive_example_relation_fit:v4"):
+                projection_status = diagnostic.get("shadow_projection_status")
+                projection_count = diagnostic.get(
+                    "shadow_projection_candidate_count")
+                answer_vector_valid = diagnostic.get(
+                    "shadow_projection_model_answer_vector_valid")
+                change_count = diagnostic.get(
+                    "shadow_projection_would_change_answer_count")
+                abstention_replacement_count = diagnostic.get(
+                    "shadow_projection_would_replace_abstention_count")
+                if (projection_status not in {
+                        "not_projected_relation_missing",
+                        "not_projected_positive_support_insufficient",
+                        "not_projected_relation_mismatch",
+                        "projected_shadow_only"}
+                        or type(projection_count) is not int
+                        or type(answer_vector_valid) is not bool
+                        or diagnostic.get("shadow_projection_posture") !=
+                            "shadow_only_not_used_for_model_response"):
+                    raise ResidentDevelopmentalCognitionError(
+                        "composition_tick_relation_fit_shadow_projection_invalid")
+                if projection_status == "projected_shadow_only":
+                    if (not relation_present or distinct_count < 3
+                            or fit_count != positive_count
+                            or projection_count != task_count
+                            or (answer_vector_valid and (
+                                type(change_count) is not int
+                                or not 0 <= change_count <= task_count
+                                or type(abstention_replacement_count) is not int
+                                or not 0 <= abstention_replacement_count
+                                    <= change_count))
+                            or (not answer_vector_valid
+                                and (change_count is not None
+                                    or abstention_replacement_count is not None))):
+                        raise ResidentDevelopmentalCognitionError(
+                            "composition_tick_relation_fit_shadow_projection_invalid")
+                elif (projection_count != 0 or change_count is not None
+                        or abstention_replacement_count is not None
+                        or (projection_status == "not_projected_relation_missing"
+                            and relation_present)
+                        or (projection_status ==
+                            "not_projected_positive_support_insufficient"
+                            and (not relation_present or distinct_count >= 3))
+                        or (projection_status ==
+                            "not_projected_relation_mismatch"
+                            and (not relation_present or distinct_count < 3
+                                or fit_count == positive_count))):
+                    raise ResidentDevelopmentalCognitionError(
+                        "composition_tick_relation_fit_shadow_projection_invalid")
         else:
             answered = diagnostic.get("answered_count")
             abstained = diagnostic.get("abstained_count")
@@ -21135,7 +21243,9 @@ class ResidentDevelopmentalCognitionOwner:
                     inferred_relation=inferred_relation,
                     request_digest=str(request.request_digest),
                     output_digest=receipt.output_digest,
-                    task_probe_inputs=objective_probe_inputs))
+                    task_probe_inputs=objective_probe_inputs,
+                    model_answers=(relation_output.get("answers")
+                        if isinstance(relation_output, Mapping) else None)))
             if isinstance(relation_output, Mapping):
                 objective_source_example_answer_relation_consistency = (
                     _task_family_answer_relation_consistency(
