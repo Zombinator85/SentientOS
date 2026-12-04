@@ -77,6 +77,24 @@ def digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate_json_key")
+        value[key] = item
+    return value
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("invalid_json_constant:" + value)
+
+
+def _strict_json_loads(value: str) -> Any:
+    return json.loads(value, object_pairs_hook=_unique_json_object,
+        parse_constant=_reject_json_constant)
+
+
 def _require_digest(value: Any, code: str) -> str:
     if not isinstance(value, str) or _DIGEST.fullmatch(value) is None:
         raise NegativeGuidanceInterventionError(code)
@@ -557,8 +575,8 @@ def verify_negative_guidance_arm_receipt(*, protocol: Mapping[str, Any],
         raise NegativeGuidanceInterventionError(
             "negative_guidance_receipt_output_missing")
     try:
-        decoded = json.loads(output)
-    except (TypeError, json.JSONDecodeError) as exc:
+        decoded = _strict_json_loads(output)
+    except (TypeError, ValueError) as exc:
         raise NegativeGuidanceInterventionError(
             "negative_guidance_receipt_output_invalid") from exc
     if not isinstance(decoded, Mapping):
@@ -768,8 +786,8 @@ def _verify_source_example_relation_fit(*, diagnostic: Mapping[str, Any],
             and item["example_count"] >= 0 for item in records) else None)
     output = receipt.get("output_text")
     try:
-        decoded = json.loads(output) if isinstance(output, str) else None
-    except json.JSONDecodeError:
+        decoded = _strict_json_loads(output) if isinstance(output, str) else None
+    except ValueError:
         decoded = None
     relation = (decoded.get("inferred_relation")
         if isinstance(decoded, Mapping) else None)
@@ -1184,8 +1202,7 @@ def score_negative_guidance_pair(*, protocol: Mapping[str, Any], task: Any,
             protocol=protocol, arm=arm, receipt=receipt)
         output = receipt.get("output_text")
         try:
-            decoded = json.loads(output, parse_constant=lambda value:
-                (_ for _ in ()).throw(ValueError(value)))
+            decoded = _strict_json_loads(output)
         except (TypeError, json.JSONDecodeError, ValueError) as exc:
             raise NegativeGuidanceInterventionError(
                 "negative_guidance_score_output_invalid:" + arm) from exc

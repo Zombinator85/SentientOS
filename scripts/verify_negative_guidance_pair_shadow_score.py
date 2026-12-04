@@ -38,6 +38,24 @@ def _digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate_json_key")
+        value[key] = item
+    return value
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("invalid_json_constant:" + value)
+
+
+def _strict_json_loads(value: str) -> Any:
+    return json.loads(value, object_pairs_hook=_unique_json_object,
+        parse_constant=_reject_json_constant)
+
+
 def _answer_key(task: Any, protocol: Mapping[str, Any]) -> tuple[list[int], dict[str, int]]:
     descriptor = task.public_descriptor()
     specification = task.specification()
@@ -78,7 +96,7 @@ def _score_arm(*, arm: str, receipt: Mapping[str, Any],
     raw = receipt.get("output_text")
     if not isinstance(raw, str):
         raise ValueError("shadow_score_receipt_output_missing:" + arm)
-    decoded = json.loads(raw)
+    decoded = _strict_json_loads(raw)
     answers = decoded.get("answers") if isinstance(decoded, Mapping) else None
     confidence = (decoded.get("confidence_basis_points")
         if isinstance(decoded, Mapping) else None)
@@ -285,7 +303,7 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
         brier_counts[arm] = brier_count
         if relation_diagnostic is not None:
             model_rule_diagnostics[arm] = relation_diagnostic
-        decoded = json.loads(state["receipt"]["output_text"])
+        decoded = _strict_json_loads(state["receipt"]["output_text"])
         answer_vectors[arm] = decoded["answers"]
         reported_relations[arm] = decoded.get("inferred_relation")
         source_fit = state.get("source_example_relation_fit")

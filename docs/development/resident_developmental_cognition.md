@@ -9386,7 +9386,8 @@ history relation transfers to every task sharing a family label. Persisted-tick
 validation checks v5 status and count invariants and continues to accept v3/v4.
 The pair scorer also recomputes the diagnostic's probe-list digest from the
 frozen private task, so a same-length but different probe vector cannot satisfy
-the task binding.
+the task binding. Receipt-output readers also reject duplicate JSON keys and
+nonfinite constants consistently in the pair owner and shadow replay.
 
 ### Abstention rendering in retrieved integer history (2026-12-03)
 
