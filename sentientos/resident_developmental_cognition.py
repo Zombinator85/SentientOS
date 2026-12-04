@@ -11430,6 +11430,11 @@ def _validate_persisted_source_relation_diagnostics(
                 raise ResidentDevelopmentalCognitionError(
                     "composition_tick_answer_relation_count_invalid")
         found.append(diagnostic)
+    if (tick.get("objective_source_example_answer_relation_consistency")
+            is not None
+            and tick.get("objective_source_example_relation_fit") is None):
+        raise ResidentDevelopmentalCognitionError(
+            "composition_tick_answer_relation_fit_missing")
     if len(found) == 2 and any(
             found[0].get(field) != found[1].get(field)
             for field in ("request_digest", "output_digest",

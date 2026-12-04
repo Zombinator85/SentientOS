@@ -9612,5 +9612,7 @@ not alter stored memory, prompts, or model behavior.
 The persisted relation-fit diagnostic reader now rejects a summary with one or
 more verified positive examples but zero distinct positive inputs. The live
 diagnostic computes both counts from the same rows, so this combination cannot
-be emitted by the scorer. This closes a malformed-record acceptance gap; it
-does not change inference, prompts, or the experiment-only shadow gate.
+be emitted by the scorer. The reader also rejects answer-consistency evidence
+without its paired source-relation-fit diagnostic, which the live owner always
+constructs first. These close malformed-record acceptance gaps; they do not
+change inference, prompts, or the experiment-only shadow gate.
