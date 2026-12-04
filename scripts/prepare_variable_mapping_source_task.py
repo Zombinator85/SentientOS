@@ -544,7 +544,9 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
         model_manifest_path: Path, backend_seed: int,
         gpu_layers: int, source_history_root: Path,
         superseded_cohort_plan_path: Path | None = None,
-        failed_cycle_root: Path | None = None) -> dict[str, Any]:
+        failed_cycle_root: Path | None = None,
+        prior_cohort_plan_paths: tuple[Path, ...] = (),
+        prior_cohort_audit_paths: tuple[Path, ...] = ()) -> dict[str, Any]:
     """Freeze slots with common model settings and exact source history."""
     destination = _require_private_directory(output_directory)
     if any(destination.iterdir()):
@@ -553,13 +555,9 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
     history_digest = source_history_boundary_digest(source_history_root)
     if (superseded_cohort_plan_path is None) != (failed_cycle_root is None):
         raise ValueError("variable_mapping_source_cohort_revision_binding_incomplete")
+    if len(prior_cohort_plan_paths) != len(prior_cohort_audit_paths):
+        raise ValueError("variable_mapping_source_prior_cohort_evidence_incomplete")
     exclusion_reference = None
-    if superseded_cohort_plan_path is not None:
-        exclusion_reference = _prepare_preinference_exclusion(
-            destination=destination,
-            superseded_cohort_plan_path=superseded_cohort_plan_path,
-            failed_cycle_root=cast(Path, failed_cycle_root),
-            roster_path=roster_path, key_path=key_path)
     key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
     verify_variable_mapping_application_roster_v2(key, roster_seed=roster_seed,
@@ -569,6 +567,71 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
     rows = roster.get("pairs")
     if not isinstance(rows, list) or len(rows) != 18:
         raise ValueError("variable_mapping_source_cohort_roster_incomplete")
+    if prior_cohort_plan_paths:
+        manifest_path = model_manifest_path.expanduser().resolve(strict=True)
+        manifest_digest, manifest_size = stream_sha256(manifest_path)
+        target_model_configuration = {
+            "model_name": model_name,
+            "model_manifest_digest": "sha256:" + manifest_digest,
+            "model_manifest_size": manifest_size,
+            "backend_seed": backend_seed,
+            "gpu_layers": gpu_layers,
+            "active_configuration_digest": active_model_configuration_digest(
+                model_name=model_name, manifest_path=manifest_path,
+                manifest_digest=manifest_digest, gpu_layers=gpu_layers,
+                backend_seed=backend_seed),
+        }
+        current_task_digests = {
+            task.public_descriptor()["task_digest"]
+            for row in rows
+            for task in variable_mapping_application_task_set(
+                multiplier=row["multiplier"], offset=row["offset"],
+                support_inputs_by_run=(
+                    tuple(row["support_inputs_by_run"][0]),
+                    tuple(row["support_inputs_by_run"][1])),
+                probe_inputs=tuple(row["probe_inputs"]),
+                commitment_nonces=tuple(row["task_commitment_nonces"]))[:2]
+        }
+        from work.negative_guidance_intervention import digest as audit_digest
+        for prior_path, audit_path in zip(prior_cohort_plan_paths,
+                prior_cohort_audit_paths, strict=True):
+            prior = load_verified_source_cohort_plan(
+                cohort_plan_path=prior_path, target_plan_path=None,
+                roster_path=roster_path, key_path=key_path)
+            prior_audit = _read_private_plan(audit_path)
+            audit_body = {key: value for key, value in prior_audit.items()
+                if key != "audit_digest"}
+            if (prior_audit.get("schema_version") !=
+                    "sentientos.variable_mapping_history_candidate_audit:v3"
+                    or prior_audit.get("audit_digest")
+                        != audit_digest(audit_body)
+                    or prior_audit.get("cohort_plan_digest")
+                        != prior.get("cohort_plan_digest")
+                    or prior_audit.get("roster_digest") != roster.get(
+                        "roster_digest")
+                    or prior_audit.get("source_task_count") != 36
+                    or prior_audit.get("pair_count") != 18
+                    or prior_audit.get("authority") is not False
+                    or prior_audit.get("learning_established") is not False
+                    or prior_audit.get(
+                        "relation_values_probe_values_and_answers_retained")
+                            is not False):
+                raise ValueError(
+                    "variable_mapping_source_prior_cohort_audit_invalid")
+            if (prior.get("source_history_boundary_digest") == history_digest
+                    and prior.get("model_configuration")
+                        == target_model_configuration
+                    and current_task_digests.intersection(
+                        slot["task_digest"]
+                        for slot in prior["source_slots"])):
+                raise ValueError(
+                    "variable_mapping_source_cohort_duplicate_task_replay")
+    if superseded_cohort_plan_path is not None:
+        exclusion_reference = _prepare_preinference_exclusion(
+            destination=destination,
+            superseded_cohort_plan_path=superseded_cohort_plan_path,
+            failed_cycle_root=cast(Path, failed_cycle_root),
+            roster_path=roster_path, key_path=key_path)
     slots_directory = destination / "source-task-plans"
     slots_directory.mkdir(mode=0o700)
     slots_directory = _require_private_directory(slots_directory)
@@ -886,6 +949,12 @@ def main() -> int:
         help="prior private cohort plan whose slot had a verified pre-inference failure")
     parser.add_argument("--failed-cycle-root", type=Path,
         help="private cycle root containing the pre-inference failure artifact")
+    parser.add_argument("--prior-cohort-plan", type=Path, action="append",
+        default=[], help="verified prior cohort plan; reject duplicate tasks "
+            "for the same model and history boundary")
+    parser.add_argument("--prior-cohort-audit", type=Path, action="append",
+        default=[], help="answer-free completed-source audit paired by order "
+            "with --prior-cohort-plan")
     parser.add_argument("--model-name")
     parser.add_argument("--model-manifest", type=Path)
     parser.add_argument("--backend-seed", type=int)
@@ -920,6 +989,9 @@ def main() -> int:
                     != (args.failed_cycle_root is None)):
                 parser.error("--superseded-cohort-plan and --failed-cycle-root "
                     "must be supplied together")
+            if len(args.prior_cohort_plan) != len(args.prior_cohort_audit):
+                parser.error("each --prior-cohort-plan requires a paired "
+                    "--prior-cohort-audit")
             report = prepare_source_cohort_plan(
                 roster_path=args.roster, key_path=args.task_commitment_key,
                 roster_seed=args.roster_seed,
@@ -929,7 +1001,9 @@ def main() -> int:
                 backend_seed=args.backend_seed, gpu_layers=args.gpu_layers,
                 source_history_root=args.source_history_root,
                 superseded_cohort_plan_path=args.superseded_cohort_plan,
-                failed_cycle_root=args.failed_cycle_root)
+                failed_cycle_root=args.failed_cycle_root,
+                prior_cohort_plan_paths=tuple(args.prior_cohort_plan),
+                prior_cohort_audit_paths=tuple(args.prior_cohort_audit))
         else:
             if (args.roster_seed is None or args.pair_id is None
                     or args.source_run_index is None or args.output is None
