@@ -15,8 +15,8 @@ from typing import Any, Iterator, Mapping, Sequence
 from .local_model_authority import digest_payload
 from .canonical_memory import sentientos_memory_dir
 from .cognition_retrieval import cognition_query_terms
-from .temporal_query_cues import (has_comparison_intent, has_current_time_cue,
-    has_historical_time_cue)
+from .temporal_query_cues import (has_current_time_cue,
+    has_historical_comparison_intent, has_historical_time_cue)
 from .private_file_custody import (
     PrivateFileCustodyError, open_private_directory, read_private_file_at, publish_immutable_bytes,
 )
@@ -43,6 +43,12 @@ OLDER_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v3"
 LEGACY_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
 QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions:v18")
+PRE_V17_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
     "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_comparison_cue_"
     "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
@@ -75,6 +81,7 @@ OLDESTESTEST_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "then_claim_id_invariant_s_and_is_nouns:v9")
 QUESTION_RELEVANT_PROJECTION_POLICY_IDS = frozenset({
     QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V17_QUESTION_RELEVANT_PROJECTION_POLICY,
     PRE_VES_PLURAL_QUESTION_RELEVANT_PROJECTION_POLICY,
     PRE_IE_PLURAL_QUESTION_RELEVANT_PROJECTION_POLICY,
     PRE_STOPWORD_QUESTION_RELEVANT_PROJECTION_POLICY,
@@ -370,7 +377,7 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
     query_text = relevance_query.casefold() if isinstance(relevance_query, str) else ""
     current_intent = has_current_time_cue(query_text)
     historical_intent = has_historical_time_cue(query_text)
-    comparison_intent = has_comparison_intent(query_text)
+    comparison_intent = has_historical_comparison_intent(query_text)
     temporal_intent = ("comparison" if comparison_intent
             or current_intent and historical_intent else
         "current" if current_intent else
@@ -1768,6 +1775,7 @@ __all__ = ["CONFIG_SCHEMA", "FALSE_AUTHORITY", "CognitiveSelfModelProjection",
            "LongitudinalSelfModelError", "LongitudinalSelfModelOwner", "LongitudinalSelfModelRuntimeConfig",
            "QUESTION_RELEVANT_PROJECTION_POLICY",
            "QUESTION_RELEVANT_PROJECTION_POLICY_IDS",
+           "PRE_V17_QUESTION_RELEVANT_PROJECTION_POLICY",
            "PRE_VES_PLURAL_QUESTION_RELEVANT_PROJECTION_POLICY",
            "PRE_IE_PLURAL_QUESTION_RELEVANT_PROJECTION_POLICY",
            "PRE_STOPWORD_QUESTION_RELEVANT_PROJECTION_POLICY",

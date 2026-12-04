@@ -35,6 +35,26 @@ COMPARISON_INTENT = re.compile(
     r"\bbefore\b[\s\S]{0,80}\bafter\b|"
     r"\bafter\b[\s\S]{0,80}\bbefore\b", re.IGNORECASE)
 
+_DIRECT_HISTORICAL_COMPARISON_INTENT = re.compile(
+    r"\b(?:compare|compared|comparison|comparisons|contrast|contrasted|"
+    r"contrasting|contrasts|difference|differences|differ|differs|different|"
+    r"differently|vs|versus)\b|"
+    r"\bbefore\b[\s\S]{0,80}\bafter\b|"
+    r"\bafter\b[\s\S]{0,80}\bbefore\b", re.IGNORECASE)
+_CHANGE_WORDS = (
+    r"change|changes|changed|evolve|evolves|evolved|evolution|"
+    r"transition|transitions|transitioned|shift|shifts|shifted")
+_RETROSPECTIVE_CHANGE_INTENT = re.compile(
+    rf"\b(?:changed|evolved|transitioned|shifted)\b|"
+    rf"\b(?:what|how|when|where|which)\b[\s\S]{{0,60}}"
+    rf"\b(?:did|has|have|was|were|had)\b[\s\S]{{0,40}}"
+    rf"\b(?:change|changes|evolve|evolution|transition|shift)\b",
+    re.IGNORECASE)
+_PROSPECTIVE_CHANGE_INTENT = re.compile(
+    rf"\b(?:will|would|can|could|should|might|may|plan|want|intend|hope|"
+    rf"try|need|going to|about to)\b[\s\S]{{0,40}}\b(?:{_CHANGE_WORDS})\b",
+    re.IGNORECASE)
+
 
 def has_historical_time_cue(text: str) -> bool:
     return HISTORICAL_TIME_CUE.search(text) is not None
@@ -47,3 +67,16 @@ def has_current_time_cue(text: str) -> bool:
 def has_comparison_intent(text: str) -> bool:
     """Recognize explicit comparison wording shared by memory retrieval paths."""
     return COMPARISON_INTENT.search(text) is not None
+
+
+def has_historical_comparison_intent(text: str) -> bool:
+    """Recognize past comparisons without treating proposed changes as history."""
+    if _DIRECT_HISTORICAL_COMPARISON_INTENT.search(text) is not None:
+        return True
+    if re.search(rf"\b(?:{_CHANGE_WORDS})\b", text, re.IGNORECASE) is None:
+        return False
+    if _PROSPECTIVE_CHANGE_INTENT.search(text) is not None:
+        return False
+    if has_historical_time_cue(text):
+        return True
+    return _RETROSPECTIVE_CHANGE_INTENT.search(text) is not None
