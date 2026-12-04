@@ -41,9 +41,19 @@ evidence that a deployed task will always provide such examples.
 The existing `applicability_basis` in the Codex transfer packet is an
 operator assertion recorded as unverified, and a task-family label is only a
 retrieval scope. Neither can be used to set the gate's evidence-verification
-flags. The current resident path has no producer for receipt-bound
-task-local anchors, so this helper remains disconnected from resident
-response flow.
+flags.
+
+There is an adjacent producer in `ObjectivePredictionTask.public_descriptor`:
+fixed-mapping, non-history tasks expose two oracle-derived
+`synthetic_training_observations`, and the salted task commitment binds the
+mapping while the prompt digest binds the delivered descriptor. Those two
+examples are not independent regime-shift evidence: the task contract is
+fixed-mapping, it does not exercise the history-conditioned candidate path,
+and the descriptor supplies only two points. This study therefore needs a
+separate, task-plan-bound anchor set with at least three distinct inputs and
+an explicit shifted-task generator. No such producer currently feeds the
+history-conditioned relation gate, so the helper remains disconnected from
+resident response flow.
 
 ## Conditions
 
