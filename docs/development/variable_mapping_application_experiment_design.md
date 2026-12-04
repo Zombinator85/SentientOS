@@ -267,23 +267,44 @@ no score-bound source receipt exists yet, so the held-out pair preflight remains
 closed. The 36 source calls are the next evidence-producing step and remain
 paused while the GPU is reserved for the operator.
 
-Before any source call, the cohort must also bind one exact prior-history
-checkpoint. The earlier v1 manifest pinned tasks and model settings but left
-`--prior-history-root` as a per-run input, allowing the 36 calls to seed from
-different histories. No slots or receipts exist, so that manifest remains
-valid provenance but is no longer runnable. The v3 cohort format now commits
-to the digest of the checkpoint's verified history records and writeback
-receipts; the resident no-inference check compares the selected root to that
-commitment. Reissue the 36-slot manifest against the intended private history
-root before the next GPU window.
+Before any source call, the cohort must bind one exact prior-history
+checkpoint. The unallocated v2 manifest pinned tasks and model settings but
+left `--prior-history-root` as a per-run input. Its original no-inference
+invocation did not preserve the selected root, so the exact checkpoint could
+not be recovered from that report. The v2 cohort remains provenance; its 36
+slots have no run roots or receipts.
 
-The resident runner's no-inference check also accepted one selected source slot
-against the complete cohort and current construction source revision
-`45afec590e87a5b41876254cccd922c2f28fef1b`. It reported
+The v3 cohort keeps the frozen roster, tasks, model identity, and generation
+settings, and binds one verified history boundary. A read-only inventory found
+366 prior-cycle roots; the selected content boundary is shared by 210 roots,
+contains 64 verified records and 64 writeback receipts, and has no records from
+the variable-mapping task family. Its private-boundary digest is
+`sha256:019e47c04dda89291290d454fb9aa74b3e8f6c34063e360076d62c52f0174bc2`.
+The exact pinned 709-byte model manifest was recovered from the private archive,
+and all three referenced model-layer files are present in its isolated model
+store. The no-inference check verified the manifest bytes; it did not check
+which model store the running Ollama service uses.
+
+The reissued private v3 cohort digest is
+`sha256:36b91a9477c1eea9919af9b17eab736fd6158af52cae8f0b0a931719ffb232e2`.
+CPU replay reconstructed all 18 pairs and 36 slots. On construction revision
+`04c7cd92f7b0219e53479dc3c335367d7f950d59`, the resident no-inference check
+accepted one selected slot and reported
 `private_source_task_plan_verified`, `run_slot_already_allocated: false`,
-`inference_performed: false`, and `authority: false`, with the planned model
-manifest and execution limits bound. This validates the CPU launch path for
-one slot; it does not create source evidence or verify model behavior.
+`inference_performed: false`, and `authority: false`, with both cohort and
+history digests bound. Its answer-free report remains private beside the
+cohort. A check against the Windows-mounted checkout exceeded its timeout;
+the same check completed from the clean ext4 checkout. No model or device was
+used, and none of the 72 v2/v3 source slots has been allocated.
+
+That check exposed a timing defect in the history binding: the resident
+context loader compared the checkpoint with `HISTORY_SEED_EVIDENCE` before the
+runner initialized that value. The loader now validates the selected root
+against the cohort, and the run path rechecks the copied history boundary
+immediately after seeding and before inference. The CPU check confirms the
+pre-inference cohort binding; the post-seed runtime comparison has not been
+exercised by model execution. Before opening a GPU window, confirm the running
+Ollama service uses the preserved model store and exact model name.
 
 A source review of the prompt path found that the resident request context gets
 the public task descriptor. Source-task descriptors deliberately include two
