@@ -2276,11 +2276,17 @@ class PersistentEpistemicStateOwner:
             raise EpistemicStateError("proposition_identity_invalid")
         path=self._record_path("propositions", f"{proposition_id}.json")
         try:
-            raw = json.loads(_read_record_bytes(path).decode("utf-8"))
+            data = _read_record_bytes(path)
+            raw = json.loads(data.decode("utf-8"))
         except FileNotFoundError as exc:
             raise EpistemicStateError("proposition_not_found") from exc
         except (UnicodeError, json.JSONDecodeError, TypeError, KeyError) as exc:
             raise EpistemicStateError("proposition_record_corrupt") from exc
+        try:
+            if canonical_bytes(raw) + b"\n" != data:
+                raise EpistemicStateError("epistemic_record_noncanonical")
+        except (TypeError, ValueError) as exc:
+            raise EpistemicStateError("epistemic_record_noncanonical") from exc
         if not isinstance(raw, dict) or not self._collection_identity_matches("propositions", raw, path.name):
             raise EpistemicStateError("proposition_record_identity_mismatch")
         value=EpistemicProposition(**raw); expected=make_proposition(**{k:v for k,v in asdict(value).items() if k not in {"proposition_id","proposition_digest","schema_version"}})

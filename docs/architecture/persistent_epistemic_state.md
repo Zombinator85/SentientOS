@@ -11,6 +11,11 @@ SentientOS now distinguishes five longitudinal substrates: World-State is curren
 
 **No epistemic-state delta without an attributable epistemic update event.** `PersistentEpistemicStateOwner` uses an explicit custody root, immutable content-addressed proposition and evidence records, immutable state generations, and a paired append-only event chain. Reconstruction checks every digest, predecessor, and paired event. Advancement is compare-and-swap; stale proposals fail rather than rebasing. There is no ambient discovery or legacy import.
 
+Direct proposition lookup verifies the stored bytes against canonical JSON before
+recomputing content identity. This matches collection reconstruction and rejects
+duplicate-key or otherwise noncanonical encodings even when they parse to the
+same proposition values.
+
 On Windows, a missing store root may be created as one child beneath an
 existing private-ACL parent; missing ancestors and broadly accessible parents
 are rejected. The owner verifies the inherited ACL and parent identity before
