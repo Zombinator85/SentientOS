@@ -1,0 +1,56 @@
+# History-Derived Relation Candidate: Validation Design
+
+**Status:** design draft; not a frozen or executed experiment  
+**Prepared:** 2026-12-04  
+**Execution boundary:** CPU preparation and scoring only. No model inference is part of this design.
+
+## Question
+
+When at least three distinct, evaluator-verified positive history inputs support one integer-affine relation, how often does the resident's v5 history-derived candidate match the fresh task's answer key, and how often would it improve or damage the raw model answer vector? Does candidate reliability differ between tasks with a registered fixed mapping and tasks whose mapping varies by task instance?
+
+This study evaluates a count-only shadow proposal. It does not send the candidate to the model, alter a response, or claim learning or production readiness.
+
+## Why a separate validation is needed
+
+The resident computes the v5 diagnostic while source rows are live and persists counts and digests, not relation values or raw prompt rows. A receipt-only replay therefore cannot independently reconstruct candidate answers. The study scorer must resolve the exact selected history records from the private history store, verify each record ID and digest against the frozen run, derive the candidate independently, and score it against the task's private answer key. If the exact source records or answer key cannot be resolved and verified, mark the pair unscorable; do not substitute data or infer from the owner's summary counts.
+
+The scorer must keep source rows, answer keys, candidate relation values, candidate answer values, and raw model outputs in their existing private stores. Public/shareable reports contain only aggregate counts, denominators, digests, and explicit missingness. Preserve the original run receipts and tick records unchanged.
+
+## Cohort structure
+
+Use fresh task instances, seeds, support sets, and probes that have not appeared in any source history record. Freeze and hash the task plans, support-record allowlists, task-family/mapping stratum, prompt previews where applicable, and analysis rules before any model run. This design can be completed and shadow-scored without inference; a separate operator-selected GPU window is needed only if a later question calls for model-generated answer vectors.
+
+Analyze these strata separately:
+
+1. **Registered fixed mapping:** task families whose mapping is fixed by the experiment specification. Use multiple independently generated support sets and fresh task seeds.
+2. **Variable mapping:** a family label may include different task-specific mappings. Draw support from prior tasks and fresh tasks independently. A locally consistent candidate must not be presumed applicable merely because the family label matches.
+3. **Negative controls:** fewer than three distinct verified support inputs; conflicting or non-integer-affine positive support; no positive support; and support/probe overlap. These must produce a withheld/unscorable candidate status according to the frozen rules, never a candidate scored as applicable.
+
+Within each eligible stratum, include fresh probes below, within, and above the support-input range where the task generator permits, and report those regions separately. Keep all arms and source sets balanced by task seed and prompt condition if model outputs are later collected.
+
+## Frozen scoring procedure
+
+For each task, the CPU scorer independently:
+
+1. Reopens the frozen run and task commitments and verifies the scorer implementation/version digest.
+2. Resolves the selected history records by ID from the private source store; verifies record digests and the same selection/order recorded in the run. Reject duplicates, missing records, substitutions, or any probe/history overlap.
+3. Extracts only rows whose evaluator outcome is `true`; requires integer input/output values and at least three distinct input values. Fit one integer-affine relation and require it to match every positive row. Otherwise record a withheld reason.
+4. Derives candidate outputs for the fresh probe inputs and compares them with the private answer key. Separately score the original model answer vector, preserving abstentions as abstentions.
+5. Recomputes per-task counts: candidate correct/wrong; raw correct/wrong/abstained; candidate correct where raw abstained; raw correct changed to wrong; raw wrong changed to correct; and unchanged outcomes. Produce counts overall and by task-mapping and probe-range stratum.
+6. Independently recomputes the owner diagnostic's status, support counts, candidate count, and changed/abstention counts, then requires exact agreement where the owner record contains those fields. A mismatch makes the task fail closed and excluded from efficacy aggregates while remaining in the audit totals.
+
+Do not score the candidate solely by agreement with a model-reported relation: the purpose is to measure candidate answer correctness even when that report is absent or wrong.
+
+## Reporting and decision rules
+
+Report pair/task denominators and excluded/unscorable reasons alongside all percentages. Report both candidate accuracy among eligible tasks and its conditional coverage over all frozen tasks. Show raw-model and candidate outcome counts side by side; do not collapse abstention into wrong or omit candidate regressions. Fixed-mapping and variable-mapping strata may not be pooled for a transfer claim.
+
+Treat the first cohort as descriptive. No candidate activation or resident response rewrite follows automatically from a favorable aggregate. Any later intervention requires a separately frozen protocol, a defined model/prompt identity, operator-confirmed GPU availability, and explicit evaluation of wrong-answer regressions and abstention tradeoffs. No sample-size or efficacy threshold is claimed in this draft; those values must be set from the intended inferential claim and available independent task-generation units before freezing.
+
+## Completion gate before freezing
+
+- Confirm the private source store exposes a read-only resolver for every selected record ID and that digest semantics match the owner.
+- Confirm the task scorer can access answer keys without exposing them to the model or cohort publisher.
+- Implement or identify an independent scorer that derives the candidate from source rows rather than trusting only the owner's aggregate.
+- Freeze the cohort generators, strata, seeds, overlap checks, output schema, and analysis thresholds; record source and scorer digests.
+- Only then publish a frozen plan. This design draft itself is not a run authorization and contains no task seeds, private data, or model-specific execution request.

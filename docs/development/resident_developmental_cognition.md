@@ -9776,3 +9776,16 @@ identity. Candidate-sampling bounds and corpus contents are unchanged; the
 deterministic older-sample phase now hashes the full question. Embedding input
 counts are unchanged. Retrieval-quality impact remains unmeasured; no inference
 or GPU work was performed.
+
+### CPU validation design for the v5 history-derived candidate (2026-12-04)
+
+A separate [validation design draft](../../work/history_derived_relation_candidate_validation_design_20261204.md)
+sets out how to measure candidate correctness independently of a model-reported
+relation, with fixed-mapping and variable-mapping strata, fresh probes, and
+negative controls. It calls out an execution dependency: the resident's saved
+v5 diagnostic intentionally contains counts and digests rather than source rows
+or candidate values, so a receipt-only replay cannot establish candidate
+accuracy. A frozen scorer must resolve and verify the exact private history
+records and task answer key, then independently derive and score the candidate.
+The draft does not authorize inference, modify response behavior, or claim an
+efficacy result; no Hermes or GPU work was performed.
