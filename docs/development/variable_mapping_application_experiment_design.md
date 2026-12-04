@@ -282,8 +282,11 @@ the variable-mapping task family. Its private-boundary digest is
 `sha256:019e47c04dda89291290d454fb9aa74b3e8f6c34063e360076d62c52f0174bc2`.
 The exact pinned 709-byte model manifest was recovered from the private archive,
 and all three referenced model-layer files are present in its isolated model
-store. The no-inference check verified the manifest bytes; it did not check
-which model store the running Ollama service uses.
+store. A metadata-only request to the active WSL Ollama `/api/tags` endpoint
+also returned the frozen model name and exact manifest digest. The active
+store's manifest bytes and all three blob sizes match the cohort. The
+answer-free readiness report is private beside the cohort; it records no model
+load, inference, or device access.
 
 The reissued private v3 cohort digest is
 `sha256:36b91a9477c1eea9919af9b17eab736fd6158af52cae8f0b0a931719ffb232e2`.
