@@ -48,6 +48,15 @@ QUESTION_RELEVANT_PROJECTION_POLICY = (
     "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
     "ves_plural_exceptions_current_old_comparison_"
     "before_past_event_grammar_standalone_past_event_recall_"
+    "present_perfect_event_recall_present_perfect_progressive_recall_"
+    "yes_no_past_auxiliary_recall:v34")
+PRE_V33_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions_current_old_comparison_"
+    "before_past_event_grammar_standalone_past_event_recall_"
     "present_perfect_event_recall_present_perfect_progressive_recall:v33")
 PRE_V32_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
@@ -176,6 +185,7 @@ OLDESTESTEST_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "then_claim_id_invariant_s_and_is_nouns:v9")
 QUESTION_RELEVANT_PROJECTION_POLICY_IDS = frozenset({
     QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V33_QUESTION_RELEVANT_PROJECTION_POLICY,
     PRE_V32_QUESTION_RELEVANT_PROJECTION_POLICY,
     PRE_V31_QUESTION_RELEVANT_PROJECTION_POLICY,
     PRE_V30_QUESTION_RELEVANT_PROJECTION_POLICY,

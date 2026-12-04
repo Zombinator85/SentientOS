@@ -39,6 +39,20 @@ _PERFECT_EVENT_QUESTION = re.compile(
     r"spoken|stood|taken|told|thought|won|written|[a-z]{3,}ed)\b"
     r"|(?:\s+\w+){1,3}\s+\bbeen\s+[a-z]{3,}ing\b)",
     re.IGNORECASE)
+_YES_NO_PAST_AUXILIARY_QUESTION = re.compile(
+    r"(?:^|[?!.;:,]\s*)(?:did(?:n't|\s+not)?|was(?:n't|\s+not)?|"
+    r"were(?:n't|\s+not)?|had(?:n't|\s+not)?)\s+"
+    r"(?:i|we|you|they|he|she|it|there|this|that|these|those)\b",
+    re.IGNORECASE)
+_YES_NO_PERFECT_EVENT_QUESTION = re.compile(
+    r"(?:^|[?!.;:,]\s*)(?:have|has)(?:n't|\s+not)?\s+"
+    r"(?:i|we|you|they|he|she|it|there)\b"
+    r"(?:\s+\w+){0,3}\s+"
+    r"(?:been\s+[a-z]{3,}ing|been|become|begun|brought|built|chosen|"
+    r"come|done|driven|eaten|found|gotten|gone|grown|heard|held|kept|"
+    r"known|left|lost|made|met|paid|read|run|said|seen|sent|shown|"
+    r"spoken|stood|taken|told|thought|won|written|[a-z]{3,}ed)\b",
+    re.IGNORECASE)
 
 _PRESENT_CONDITION_CUE_ALTERNATIVES = (
     r"current(?:ly)?|now|today|still|right now|at present")
@@ -75,6 +89,9 @@ _PROSPECTIVE_CHANGE_TARGET_WORDS = (
     r"different|differently)")
 _RETROSPECTIVE_CHANGE_INTENT = re.compile(
     rf"\b(?:changed|evolved|transitioned|shifted)\b|"
+    rf"\b(?:did|have|has|was|were|had)\s+"
+    rf"(?:i|we|you|they|he|she|it)\b[\s\S]{{0,40}}"
+    rf"\b(?:{_CHANGE_WORDS})\b|"
     rf"\b(?:what|how|when|where|which)\b[\s\S]{{0,60}}"
     rf"\b(?:did|has|have|was|were|had)\b[\s\S]{{0,40}}"
     rf"\b(?:change|changes|changing|evolve|evolving|evolution|"
@@ -149,6 +166,8 @@ def has_historical_question_intent(text: str) -> bool:
     """Recognize direct questions framed in the past tense."""
     return (_HISTORICAL_QUESTION_INTENT.search(text) is not None
         or _PAST_EVENT_QUESTION.search(text) is not None
+        or _YES_NO_PAST_AUXILIARY_QUESTION.search(text) is not None
+        or _YES_NO_PERFECT_EVENT_QUESTION.search(text) is not None
         or has_present_perfect_event_question(text))
 
 

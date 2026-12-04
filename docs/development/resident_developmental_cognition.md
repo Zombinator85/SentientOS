@@ -9607,6 +9607,14 @@ policy v33. Policies v38-v40 and prior self-model IDs remain accepted for
 replay. These changes affect retrieval and record eligibility only; they do
 not alter stored memory, prompts, or model behavior.
 
+Direct yes/no questions framed with past auxiliaries, such as “Did I send
+that?” and “Were we discussing it?”, now receive historical retrieval scope.
+Present-perfect yes/no event questions such as “Have we discussed it?” do as
+well. This keeps verified earlier and superseded memories available for event
+recall while comparison questions such as “Have I changed?” retain comparison
+scope. Canonical-memory policy v42 and question-relevant self-model policy v34
+bind the added cues; readers retain compatibility with v41 and v33.
+
 ### Reject impossible positive-example diagnostic counts (2026-12-03)
 
 The persisted relation-fit diagnostic reader now rejects a summary with one or
