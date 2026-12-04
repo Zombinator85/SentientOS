@@ -9387,7 +9387,10 @@ validation checks v5 status and count invariants and continues to accept v3/v4.
 The pair scorer also recomputes the diagnostic's probe-list digest from the
 frozen private task, so a same-length but different probe vector cannot satisfy
 the task binding. Receipt-output readers also reject duplicate JSON keys and
-nonfinite constants consistently in the pair owner and shadow replay.
+nonfinite constants consistently in the pair owner and shadow replay. The
+existing CPU pair scorer resolves source-cycle history records by ID and checks
+their digests; the remaining validation gap is to recompute the v5 candidate
+and its answer-key outcome summary independently.
 
 ### Abstention rendering in retrieved integer history (2026-12-03)
 

@@ -14,6 +14,8 @@ This study evaluates a count-only shadow proposal. It does not send the candidat
 
 The resident computes the v5 diagnostic while source rows are live and persists counts and digests, not relation values or raw prompt rows. A receipt-only replay therefore cannot independently reconstruct candidate answers. The study scorer must resolve the exact selected history records from the private history store, verify each record ID and digest against the frozen run, derive the candidate independently, and score it against the task's private answer key. If the exact source records or answer key cannot be resolved and verified, mark the pair unscorable; do not substitute data or infer from the owner's summary counts.
 
+The repository already has a read-only source-record path in the CPU pair scorer: `source-cycle/resident-cognition/history/records/<record_id>.json`. Reuse that custody model. Reopen each record by the ID bound in the frozen run, require its embedded ID and record digest to match the frozen selection, and reproject it for the exact task family and source model identity before extracting examples. Recompute each projected record's example count and digest and compare them with the run's history projection. Resolve the private objective task and answer key through the frozen task journal and commitment checks used by the existing CPU scorer.
+
 The scorer must keep source rows, answer keys, candidate relation values, candidate answer values, and raw model outputs in their existing private stores. Public/shareable reports contain only aggregate counts, denominators, digests, and explicit missingness. Preserve the original run receipts and tick records unchanged.
 
 ## Cohort structure
@@ -49,7 +51,7 @@ Treat the first cohort as descriptive. No candidate activation or resident respo
 
 ## Completion gate before freezing
 
-- Confirm the private source store exposes a read-only resolver for every selected record ID and that digest semantics match the owner.
+- Reuse the existing source-cycle history-record reader and confirm its record/example digest checks match the resident owner's projection.
 - Confirm the task scorer can access answer keys without exposing them to the model or cohort publisher.
 - Implement or identify an independent scorer that derives the candidate from source rows rather than trusting only the owner's aggregate.
 - Freeze the cohort generators, strata, seeds, overlap checks, output schema, and analysis thresholds; record source and scorer digests.
