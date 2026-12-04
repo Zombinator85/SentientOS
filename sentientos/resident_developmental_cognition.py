@@ -3265,6 +3265,10 @@ def _task_family_guidance_examples(examples: object, *, effect: Mapping[str, Any
                     and (type(example.get("observed_answer")) is not int
                         or type(example.get("evaluator_correct")) is not bool))):
             withheld.append(example)
+        elif (example.get("abstained") is not True
+                and (type(example.get("observed_answer")) is not int
+                    or type(example.get("evaluator_correct")) is not bool)):
+            withheld.append(example)
         elif example.get("abstained") is True:
             if (example.get("observed_answer") is None
                     and example.get("evaluator_correct") is None):
@@ -3281,7 +3285,8 @@ def _task_family_guidance_examples(examples: object, *, effect: Mapping[str, Any
         return guidance, prior_incorrect, prior_abstained, None
     def abstention_binding_invalid(item: Mapping[str, Any]) -> bool:
         if "abstained" not in item:
-            return False
+            return (type(item.get("observed_answer")) is not int
+                or type(item.get("evaluator_correct")) is not bool)
         marker = item.get("abstained")
         if type(marker) is not bool:
             return True
