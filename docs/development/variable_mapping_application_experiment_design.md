@@ -555,6 +555,13 @@ show that the 42-opportunity design cannot be justified from the pooled mean
 alone. The feasibility pilot must measure between-mapping variation and the
 14-probe task yield before another full source cohort is authorized.
 
+The observed four outcomes per mapping came from two two-probe prompts. The
+method-of-moments dispersion estimate cannot separate persistent mapping
+differences from within-prompt correlation. Extending its beta-binomial fit to
+42 opportunities therefore assumes exchangeable outcomes beyond the observed
+task shape; the all-18 calculation also assumes independent mapping draws.
+Those numbers are sensitivity analyses for planning, not forecasts.
+
 `work/variable_mapping_source_pilot.py` adds CPU tooling to freeze a staged
 first batch from a verified v3 cohort: source run 1 for each of the 18 mappings,
 or 54 model invocations across the three history conditions. Its answer-free scorer
