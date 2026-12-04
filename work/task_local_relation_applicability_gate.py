@@ -38,7 +38,9 @@ def assess_task_local_applicability(*,
     this function does not parse or validate evidence receipts. A caller must
     bind each pair list to its verified source record before invoking this
     function. Historical support and task-local anchors must be disjoint in
-    their input values. Duplicate task-anchor inputs fail closed.
+    their input values. Duplicate task-anchor inputs fail closed. A pass means
+    only that the candidate fits the available finite evidence; it is not a
+    proof that the relation applies to unseen query inputs.
     """
     body: dict[str, Any] = {
         "schema_version": "sentientos.task_local_relation_applicability:v1",
@@ -55,6 +57,7 @@ def assess_task_local_applicability(*,
             MIN_DISTINCT_TASK_ANCHOR_INPUTS),
         "maximum_relation_coefficient_absolute_value": (
             MAX_RELATION_COEFFICIENT_ABS),
+        "applicability_posture": "not_established",
         "shadow_only": True,
         "authority": False,
     }
@@ -108,5 +111,7 @@ def assess_task_local_applicability(*,
     elif anchor_fit_count != len(anchor_pairs):
         body["status"] = "not_projected_task_anchor_candidate_mismatch"
     else:
-        body["status"] = "candidate_applicability_supported_shadow_only"
+        body["status"] = "candidate_fits_available_evidence_shadow_only"
+        body["applicability_posture"] = (
+            "candidate_fit_to_available_evidence_only")
     return body
