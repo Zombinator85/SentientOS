@@ -9665,3 +9665,18 @@ policy v47 retains v46 and v45 for historical receipt validation. This can
 expose a relevant later passage to semantic ranking without increasing the
 embedder input count or changing stored records. Retrieval-quality impact
 remains unmeasured; no generative inference or GPU work was performed.
+
+### Query-anchored views for long canonical-memory queries
+
+Semantic ranking now applies the same overlapping, bounded 800-character
+window policy to long queries that it uses for long memory records. It selects
+the window with the greatest distinct retrieval-anchor coverage across the
+full bounded query; ties prefer the earliest window, with 200-character
+overlap. Queries of 800 characters or fewer are unchanged. This prevents
+semantic refinement from silently ignoring relevant anchors solely because
+they occur after the first 800 characters, while the lexical path continues to
+use the full query. Semantic-selection digest v3 binds the selected query
+excerpt and its window policy. Canonical-memory policy v48 retains v47 and
+earlier readers. The change affects semantic retrieval only; no records,
+prompts, model behavior, or GPU inference were changed. Retrieval-quality
+impact remains unmeasured.
