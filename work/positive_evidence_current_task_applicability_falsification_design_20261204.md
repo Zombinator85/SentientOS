@@ -90,9 +90,14 @@ or claim general safety, learning, causal effect, or production benefit.
 
 ## CPU preflight before any model window
 
-- Implement the gate as a pure, answer-key-blind decision over explicit
-  historical and anchor evidence; keep private key loading in the offline
-  scorer, downstream of the committed decision.
+- The first pure, count-only decision helper is
+  [`task_local_relation_applicability_gate.py`](task_local_relation_applicability_gate.py).
+  It accepts no query inputs, model outputs, or answer key. Its verification
+  flags are caller assertions: production of the input pair lists remains
+  contingent on an upstream receipt verifier, so the helper alone does not
+  establish evidence provenance or authorize runtime use.
+- Keep private key loading in an offline scorer downstream of the committed
+  gate decision.
 - Freeze the generator, minimum anchor count, change-point placement,
   anchor/query regions, task strata, sample denominator, arm order, stopping
   rules, and aggregate schema.
@@ -106,6 +111,9 @@ or claim general safety, learning, causal effect, or production benefit.
   synthetic CPU fixtures. Include the hidden-key negative control.
 - Freeze the analyzer before inference. Preserve every attempted slot; do
   not retry or replace. Keep raw values and model outputs in private stores.
+
+The helper is not yet wired to a cohort receipt reader and has not been
+validated against the synthetic cases below. No model inference has occurred.
 
 This draft supplies neither an execution authorization nor a sample-size
 claim. Any Hermes run is a separate future action after CPU preflight and an

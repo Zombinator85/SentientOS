@@ -1,0 +1,104 @@
+"""Answer-key-blind shadow gate for task-local relation applicability.
+
+The caller must first reconstruct and verify the historical and task-local
+evidence receipts, then pass only evaluator-correct integer pairs. This pure
+decision function has no interface for query inputs, answer keys, or model
+outputs; it returns counts and a status, never relation or answer values.
+It is experimental tooling and is not connected to resident response flow.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+
+MIN_DISTINCT_HISTORY_INPUTS = 3
+MIN_DISTINCT_TASK_ANCHOR_INPUTS = 3
+
+
+def _integer_pairs(value: object) -> list[tuple[int, int]] | None:
+    if (not isinstance(value, (list, tuple))
+            or any(not isinstance(pair, (list, tuple)) or len(pair) != 2
+                or type(pair[0]) is not int or type(pair[1]) is not int
+                for pair in value)):
+        return None
+    return [(pair[0], pair[1]) for pair in value]
+
+
+def assess_task_local_applicability(*,
+        candidate_relation: object,
+        history_positive_pairs: object,
+        history_evidence_verified: object,
+        task_anchor_pairs: object,
+        task_anchor_evidence_verified: object) -> dict[str, Any]:
+    """Return a count-only pass/withhold decision for one candidate relation.
+
+    The verification flags are assertions by the receipt-checking caller;
+    this function does not parse or validate evidence receipts. A caller must
+    bind each pair list to its verified source record before invoking this
+    function. Historical support and task-local anchors must be disjoint in
+    their input values. Duplicate task-anchor inputs fail closed.
+    """
+    body: dict[str, Any] = {
+        "schema_version": "sentientos.task_local_relation_applicability:v1",
+        "status": "not_projected_evidence_invalid",
+        "history_positive_count": None,
+        "history_distinct_input_count": None,
+        "history_fit_count": None,
+        "task_anchor_count": None,
+        "task_anchor_distinct_input_count": None,
+        "task_anchor_fit_count": None,
+        "required_history_distinct_input_count": (
+            MIN_DISTINCT_HISTORY_INPUTS),
+        "required_task_anchor_distinct_input_count": (
+            MIN_DISTINCT_TASK_ANCHOR_INPUTS),
+        "shadow_only": True,
+        "authority": False,
+    }
+    if history_evidence_verified is not True:
+        body["status"] = "not_projected_history_evidence_unverified"
+        return body
+    if task_anchor_evidence_verified is not True:
+        body["status"] = "not_projected_task_anchor_evidence_unverified"
+        return body
+    if (not isinstance(candidate_relation, (list, tuple))
+            or len(candidate_relation) != 2
+            or type(candidate_relation[0]) is not int
+            or type(candidate_relation[1]) is not int):
+        return body
+    history_pairs = _integer_pairs(history_positive_pairs)
+    anchor_pairs = _integer_pairs(task_anchor_pairs)
+    if history_pairs is None or anchor_pairs is None:
+        return body
+
+    multiplier, offset = candidate_relation
+    history_inputs = {probe for probe, _ in history_pairs}
+    anchor_inputs = [probe for probe, _ in anchor_pairs]
+    distinct_anchor_inputs = set(anchor_inputs)
+    history_fit_count = sum(answer == multiplier * probe + offset
+        for probe, answer in history_pairs)
+    anchor_fit_count = sum(answer == multiplier * probe + offset
+        for probe, answer in anchor_pairs)
+    body.update({
+        "history_positive_count": len(history_pairs),
+        "history_distinct_input_count": len(history_inputs),
+        "history_fit_count": history_fit_count,
+        "task_anchor_count": len(anchor_pairs),
+        "task_anchor_distinct_input_count": len(distinct_anchor_inputs),
+        "task_anchor_fit_count": anchor_fit_count,
+    })
+
+    if len(history_inputs) < MIN_DISTINCT_HISTORY_INPUTS:
+        body["status"] = "not_projected_history_support_insufficient"
+    elif history_fit_count != len(history_pairs):
+        body["status"] = "not_projected_candidate_history_mismatch"
+    elif history_inputs.intersection(distinct_anchor_inputs):
+        body["status"] = "not_projected_history_anchor_input_overlap"
+    elif len(anchor_inputs) != len(distinct_anchor_inputs):
+        body["status"] = "not_projected_task_anchor_duplicate_input"
+    elif len(distinct_anchor_inputs) < MIN_DISTINCT_TASK_ANCHOR_INPUTS:
+        body["status"] = "not_projected_task_anchor_support_insufficient"
+    elif anchor_fit_count != len(anchor_pairs):
+        body["status"] = "not_projected_task_anchor_candidate_mismatch"
+    else:
+        body["status"] = "candidate_applicability_supported_shadow_only"
+    return body
