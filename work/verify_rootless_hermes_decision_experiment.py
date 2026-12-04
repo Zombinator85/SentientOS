@@ -332,6 +332,62 @@ def verify(run_root: Path) -> dict[str, Any]:
             "scope": "recorded preflight arithmetic; not transfer performance",
         }
 
+    scored_transfer = None
+    if (isinstance(transfer, Mapping)
+            and transfer.get("status") == "completed_scored_intervention"):
+        conditions = transfer.get("conditions")
+        counts = transfer.get("condition_correct_counts")
+        required_probe_count = transfer.get("required_probe_count")
+        condition_order = ("history_present", "history_withheld", "history_restored")
+        if (required_probe_count is None and isinstance(conditions, list)
+                and conditions and isinstance(conditions[0], Mapping)):
+            required_probe_count = conditions[0].get("probe_count")
+        if (not isinstance(conditions, list) or len(conditions) != 3
+                or tuple(item.get("condition_id") for item in conditions
+                         if isinstance(item, Mapping)) != condition_order
+                or not isinstance(counts, list) or len(counts) != 3
+                or not all(type(count) is int and count >= 0 for count in counts)
+                or type(required_probe_count) is not int or required_probe_count < 1):
+            raise VerificationError("task_family_scored_intervention_shape_invalid")
+        observed_counts = []
+        for item in conditions:
+            count = item.get("correct_count")
+            probes = item.get("probe_count")
+            retrieved = item.get("retrieved_record_ids")
+            if (type(count) is not int or count < 0
+                    or type(probes) is not int or probes != required_probe_count
+                    or count > probes or not isinstance(retrieved, list)):
+                raise VerificationError("task_family_condition_score_invalid")
+            observed_counts.append(count)
+            history_record_id = transfer.get("acquisition_history_record_id")
+            expected_retrieved = (
+                isinstance(history_record_id, str) and history_record_id in retrieved)
+            if ("task_family_history_record_id_retrieved" in item
+                    and item.get("task_family_history_record_id_retrieved") is not expected_retrieved):
+                raise VerificationError("task_family_history_retrieval_mismatch")
+        if list(counts) != observed_counts:
+            raise VerificationError("task_family_condition_counts_mismatch")
+        history_delta = counts[0] - counts[1]
+        restoration_delta = counts[0] - counts[2]
+        if transfer.get("history_correct_probe_delta") != history_delta:
+            raise VerificationError("task_family_history_delta_mismatch")
+        if transfer.get("restoration_correct_probe_delta") != restoration_delta:
+            raise VerificationError("task_family_restoration_delta_mismatch")
+        if transfer.get("history_condition_difference_observed") is not (
+                history_delta != 0):
+            raise VerificationError("task_family_history_difference_mismatch")
+        if transfer.get("restoration_matches_present") is not (
+                counts[0] == counts[2]):
+            raise VerificationError("task_family_restoration_classification_mismatch")
+        scored_transfer = {
+            "condition_correct_counts": list(counts),
+            "probe_count_per_condition": required_probe_count,
+            "history_present_minus_withheld": history_delta,
+            "present_minus_restored": restoration_delta,
+            "restoration_correct_count_matches_present": counts[0] == counts[2],
+            "scope": "artifact-recorded scores; evaluator outputs not independently rescored",
+        }
+
     return {
         "status": "verified",
         "run_id": result.get("run_id"),
@@ -343,6 +399,7 @@ def verify(run_root: Path) -> dict[str, Any]:
         "history_restoration_replay": replay_measurement,
         "pre_action_proposal_alignment": proposal_measurement,
         "task_family_transfer_preflight": transfer_measurement,
+        "task_family_transfer_scoring": scored_transfer,
         "history_citation_bound": (
             recall.get("history_citation_bound") if isinstance(recall, Mapping) else None),
         "history_use_demonstrated": (
