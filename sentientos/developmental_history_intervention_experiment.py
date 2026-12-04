@@ -3575,7 +3575,14 @@ def summarize_objective_cohort(store: DevelopmentalExperimentStore,
         evaluation = run["objective_evaluation"]
         counts = evaluation["condition_correct_counts"]
         descriptor = protocol["objective_task_descriptor"]
-        this_probe_count = len(descriptor.get("probe_inputs", ()))
+        descriptor_probe_inputs = descriptor.get("probe_inputs")
+        if (not isinstance(descriptor_probe_inputs, list)
+                or not 2 <= len(descriptor_probe_inputs) <= 16
+                or any(type(value) is not int for value in descriptor_probe_inputs)
+                or len(set(descriptor_probe_inputs)) != len(descriptor_probe_inputs)):
+            raise DevelopmentalHistoryInterventionError(
+                "objective_cohort_task_invalid")
+        this_probe_count = len(descriptor_probe_inputs)
         if probe_count is None:
             probe_count = this_probe_count
         if this_probe_count <= 0 or this_probe_count != probe_count or any(
@@ -3613,10 +3620,7 @@ def summarize_objective_cohort(store: DevelopmentalExperimentStore,
                 raise DevelopmentalHistoryInterventionError(
                     "objective_cohort_calibration_scores_missing")
             probe_confidence: dict[str, list[tuple[int, bool] | None]] = {}
-            probe_inputs = descriptor.get("probe_inputs")
-            if not isinstance(probe_inputs, list) or len(probe_inputs) != this_probe_count:
-                raise DevelopmentalHistoryInterventionError(
-                    "objective_cohort_calibration_task_invalid")
+            probe_inputs = descriptor_probe_inputs
             for score_row in score_rows:
                 score = score_row.get("score")
                 results = score.get("probe_results") if isinstance(score, Mapping) else None
