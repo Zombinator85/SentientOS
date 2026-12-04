@@ -50,6 +50,7 @@ PAIR_COUNT = 18
 SOURCE_RUNS_PER_PAIR = 2
 SOURCE_SLOT_COUNT = PAIR_COUNT * SOURCE_RUNS_PER_PAIR
 STATUS_NAMES = (
+    "unscorable_source_record_unavailable",
     "insufficient_positive_support",
     "non_integer_affine_support",
     "conflicting_positive_support",
@@ -87,6 +88,10 @@ def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
     run_root = _require_private_directory(run_root)
     score_body = {key: value for key, value in score.items()
         if key != "score_digest"}
+    unusable_owner_score = (
+        score.get("source_history_score_binding")
+            == "not_projected_unusable_owner_score"
+        and score.get("score_status") == "invalid_answer")
     if (score.get("schema_version") !=
             "sentientos.variable_mapping_source_task_score:v1"
             or score.get("score_digest") != digest(score_body)
@@ -102,8 +107,9 @@ def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
             or not isinstance(score.get("objective_run_id"), str)
             or re.fullmatch(r"devexp-run-[0-9a-f]{24}",
                 score["objective_run_id"]) is None
-            or score.get("source_history_score_binding") !=
-                "verified_exact_source_run_score_to_history_binding"
+            or (score.get("source_history_score_binding") !=
+                    "verified_exact_source_run_score_to_history_binding"
+                and not unusable_owner_score)
             or score.get("probe_or_answer_values_retained") is not False
             or score.get("learning_established") is not False
             or score.get("authority") is not False):
@@ -201,6 +207,22 @@ def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
             or score.get("model_identity_digest") !=
                 identity_digest.removeprefix("sha256:")):
         raise ValueError("variable_mapping_candidate_source_identity_invalid")
+
+    if unusable_owner_score:
+        if any(score.get(field) is not None for field in (
+                "source_history_record_id", "source_history_record_digest",
+                "writeback_receipt_id", "writeback_receipt_digest")):
+            raise ValueError(
+                "variable_mapping_candidate_unusable_score_has_history_binding")
+        return {
+            "record_digest": None,
+            "score_digest": score["score_digest"],
+            "task_digest": score["task_digest"],
+            "source_run_index": score["source_run_index"],
+            "source_provenance_digest": source_provenance_digest,
+            "source_repository_revision": source_revision,
+            "history_projection_posture": "owner_score_unusable",
+        }, []
 
     record_id = score.get("source_history_record_id")
     record_digest = score.get("source_history_record_digest")
@@ -370,19 +392,27 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
     pair_reports: list[dict[str, Any]] = []
     statuses: Counter[str] = Counter()
     available = correct = 0
+    unscorable_pairs = {
+        pair_id for pair_id, rows in slot_digests.items()
+        if any(row.get("history_projection_posture")
+            == "owner_score_unusable" for row in rows)}
     for pair_id in sorted(roster_by_id):
         mapping = roster_by_id[pair_id]
-        candidate, fit_status, positive_count, distinct_count = _fit_candidate(
-            observations[pair_id])
-        if candidate is None:
-            status = fit_status
+        if pair_id in unscorable_pairs:
+            candidate = None
+            status = "unscorable_source_record_unavailable"
+            positive_count = 0
+            distinct_count = 0
         else:
-            available += 1
-            status = ("candidate_matches_task" if candidate == (
-                mapping.get("multiplier"), mapping.get("offset"))
-                else "candidate_differs_from_task")
-            if status == "candidate_matches_task":
-                correct += 1
+            candidate, status, positive_count, distinct_count = _fit_candidate(
+                observations[pair_id])
+            if candidate is not None:
+                available += 1
+                status = ("candidate_matches_task" if candidate == (
+                    mapping.get("multiplier"), mapping.get("offset"))
+                    else "candidate_differs_from_task")
+                if status == "candidate_matches_task":
+                    correct += 1
         statuses[status] += 1
         pair_reports.append({
             "pair_id": pair_id,
@@ -395,11 +425,15 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
             "source_score_digests": sorted(row["score_digest"]
                 for row in slot_digests[pair_id]),
             "source_record_digests": sorted(row["record_digest"]
+                for row in slot_digests[pair_id]
+                if isinstance(row.get("record_digest"), str)),
+            "unusable_source_score_count": sum(
+                row.get("history_projection_posture") == "owner_score_unusable"
                 for row in slot_digests[pair_id]),
             "private_mapping_retained": False,
         })
     body = {
-        "schema_version": "sentientos.variable_mapping_history_candidate_audit:v2",
+        "schema_version": "sentientos.variable_mapping_history_candidate_audit:v3",
         "cohort_plan_digest": next(iter(cohort_plan_digests)),
         "source_provenance_digest": next(iter(source_provenance_digests)),
         "source_repository_revision": next(iter(source_revisions)),
@@ -407,8 +441,12 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
         "roster_key_file_sha256": key_file_sha256,
         "pair_count": PAIR_COUNT,
         "source_task_count": SOURCE_SLOT_COUNT,
+        "unusable_source_score_count": sum(
+            row.get("history_projection_posture") == "owner_score_unusable"
+            for rows in slot_digests.values() for row in rows),
         "candidate_available_count": available,
         "candidate_unavailable_count": PAIR_COUNT - available,
+        "unscorable_pair_count": len(unscorable_pairs),
         "candidate_match_count": correct,
         "candidate_mismatch_count": available - correct,
         "candidate_availability_over_all_pairs": available / PAIR_COUNT,
