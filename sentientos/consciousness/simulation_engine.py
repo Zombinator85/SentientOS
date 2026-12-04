@@ -28,6 +28,7 @@ from sentientos.consciousness.cognitive_posture import (
     normalize_cognitive_posture,
     update_posture_history,
 )
+from sentientos.daemons.pulse_bus import apply_pulse_defaults
 from sentientos.glow.self_state import load as load_self_state, update as update_self_state
 from sentientos.integrity import covenant_autoalign
 
