@@ -9646,3 +9646,18 @@ answer-free per-status pair counts and explicit withheld-pair totals, exposing
 whether coverage is limited by missing relations, insufficient support, or
 relation mismatch. It rejects duplicate-key or nonfinite JSON and requires the
 independent scorer's owner-match flag and empty mismatch list to agree.
+
+### Query-anchored views for long canonical memories
+
+Semantic ranking previously embedded only the first 4,000 characters of a
+canonical-memory record. Longer records now use an overlapping, bounded
+4,000-character window with the greatest distinct query-anchor coverage; ties
+prefer the earliest window. Short records are unchanged. Correction-lineage
+aliases retain up to 1,000 characters within the same total view budget, while
+the current record excerpt is selected from up to 3,000 characters. The
+semantic-selection digest advances to v2 and binds the window policy, selected
+excerpt digests, and vectors. Canonical-memory retrieval policy v46 retains v45
+for historical receipt validation. This can expose a relevant later passage
+to semantic ranking without increasing the embedder input count or changing
+stored records. Retrieval-quality impact remains unmeasured; no generative
+inference or GPU work was performed.

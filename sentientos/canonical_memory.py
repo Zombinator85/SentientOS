@@ -28,6 +28,8 @@ MAX_SEMANTIC_MEMORY_CANDIDATES = (MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES
     + MAX_SEMANTIC_MEMORY_LEXICAL_OLDER_CANDIDATES
     + MAX_SEMANTIC_MEMORY_SAMPLED_OLDER_CANDIDATES)
 MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS = 1000
+MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS = 4000
+SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS = 1000
 CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
@@ -39,8 +41,20 @@ CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "standalone_past_event_recall_present_perfect_event_recall_"
     "present_perfect_message_question_filter_"
     "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
-    "preserve_query_punctuation_filter_event_questions:v45")
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_record_semantic_view:v46")
 LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions:v45",
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
     "collective_subject_past_questions_prior_message_recall_verb_forms_"
@@ -500,6 +514,22 @@ def _memory_retrieval_terms(text: str) -> set[str]:
     return terms
 
 
+def _semantic_memory_text_view(text: str, query_terms: set[str], *,
+        max_chars: int = MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS) -> str:
+    """Choose the bounded excerpt with the most query-anchor coverage."""
+    if len(text) <= max_chars:
+        return text
+    stride = max(1, max_chars - SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS)
+    last_start = len(text) - max_chars
+    starts = list(range(0, last_start + 1, stride))
+    if not starts or starts[-1] != last_start:
+        starts.append(last_start)
+    best_start = max(starts, key=lambda start: (
+        len(query_terms & _memory_retrieval_terms(
+            text[start:start + max_chars])), -start))
+    return text[best_start:best_start + max_chars]
+
+
 def _normalized_semantic_vector(value: object) -> tuple[float, ...] | None:
     if (not isinstance(value, (list, tuple)) or not value
             or len(value) > 1024
@@ -529,7 +559,7 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
         if not isinstance(retrieval_text, str) or not retrieval_text:
             retrieval_text = text
         if isinstance(memory_id, str) and isinstance(retrieval_text, str) and retrieval_text:
-            candidates.append((record, retrieval_text[:4000]))
+            candidates.append((record, retrieval_text))
     candidates.sort(key=lambda pair: (
         _memory_record_timestamp(pair[0]), str(pair[0].get("id", ""))),
         reverse=True)
@@ -558,9 +588,11 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
         for memory_id, text in candidate_id_text_pairs]
     if not candidates:
         return {}, None, None, _SEMANTIC_MEMORY_POSTURE_NO_CANDIDATES
+    semantic_texts = [_semantic_memory_text_view(text, query_terms)
+        for _, text in candidates]
     try:
         from semantic_embeddings import encode_semantic
-        encoded = encode_semantic([query[:4000], *(text for _, text in candidates)],
+        encoded = encode_semantic([query[:4000], *semantic_texts],
             model_id=model_id, revision=revision)
         identity_digest = getattr(encoded, "identity_digest", None)
         vectors_value = getattr(encoded, "vectors", None)
@@ -583,19 +615,23 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
             "record_digest": digest(dict(record)),
             "text_digest": digest({"text": text}),
             "vector_digest": digest(list(vector)),
-        } for (record, text), vector in zip(candidates, candidate_vectors)]
+        } for (record, _), text, vector in zip(candidates, semantic_texts,
+            candidate_vectors, strict=True)]
         selection_digest = digest({
-            "schema_version": "sentientos.canonical_memory_semantic_selection:v1",
+            "schema_version": "sentientos.canonical_memory_semantic_selection:v2",
             "embedder_identity_digest": identity_digest,
             "query_digest": digest({"query": query}),
             "query_vector_digest": digest(list(query_vector)),
+            "text_view_policy": "max_query_anchor_coverage_then_earliest_window",
+            "text_view_max_chars": MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS,
+            "text_view_overlap_chars": SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS,
             "candidates": candidate_bindings,
         })
     except Exception:
         return {}, None, None, _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
     scores = {str(record["id"]): sum(left * right for left, right in
         zip(query_vector, vector)) for (record, _), vector in
-        zip(candidates, candidate_vectors)}
+        zip(candidates, candidate_vectors, strict=True)}
     selected = {memory_id: score for memory_id, score in scores.items()
         if math.isfinite(score) and score >= SEMANTIC_MEMORY_MIN_COSINE_SIMILARITY}
     return selected, identity_digest, selection_digest, (
@@ -1243,10 +1279,13 @@ class CanonicalMemoryStore:
                             or not isinstance(current_text, str) or not current_text
                             or not aliases):
                         continue
-                    current = current_text[:4000]
+                    current = _semantic_memory_text_view(current_text, terms,
+                        max_chars=MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS
+                            - MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS)
                     alias_budget = min(
                         MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS,
-                        max(0, 4000 - len(current) - 1))
+                        max(0, MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS
+                            - len(current) - 1))
                     if alias_budget <= 0:
                         continue
                     chunks: list[str] = []
@@ -1261,7 +1300,8 @@ class CanonicalMemoryStore:
                             remaining -= len(chunk) + (1 if chunks else 0)
                     if chunks:
                         semantic_text_by_id[record_id] = (
-                            current + "\n" + "\n".join(chunks))[:4000]
+                            current + "\n" + "\n".join(chunks))[
+                                :MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS]
                 semantic_scores, semantic_identity_digest, semantic_selection_digest, \
                     semantic_retrieval_posture = _semantic_memory_scores(query, eligible,
                         model_id=semantic_model_id, revision=semantic_model_revision,
