@@ -41,8 +41,22 @@ def _canonical_digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("shadow_score_duplicate_json_key")
+        result[key] = value
+    return result
+
+
+def _reject_nonfinite(value: str) -> None:
+    raise ValueError("shadow_score_nonfinite_json_constant")
+
+
 def _read_score(path: Path) -> dict[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = json.loads(path.read_text(encoding="utf-8"),
+        object_pairs_hook=_unique_object, parse_constant=_reject_nonfinite)
     if not isinstance(value, dict):
         raise ValueError("shadow_score_object_required")
     score_schema = value.get("schema_version")
@@ -56,6 +70,7 @@ def _read_score(path: Path) -> dict[str, Any]:
             "raw_prompts_and_model_outputs_excluded"}}
     if (value.get("shadow_score_digest") != _canonical_digest(semantic)
             or value.get("owner_score_recomputed_match") is not True
+            or value.get("owner_score_mismatch_fields") != []
             or value.get("raw_prompts_and_model_outputs_excluded") is not True
             or value.get("independent_scorer_attested") is not False
             or value.get("authority") is not False

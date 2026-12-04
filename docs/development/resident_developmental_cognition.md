@@ -9624,4 +9624,5 @@ withheld outcomes, so unsupported abstention reasons or stray projection
 metadata cannot enter an aggregate as verified results. Audit v3 preserves
 answer-free per-status pair counts and explicit withheld-pair totals, exposing
 whether coverage is limited by missing relations, insufficient support, or
-relation mismatch.
+relation mismatch. It rejects duplicate-key or nonfinite JSON and requires the
+independent scorer's owner-match flag and empty mismatch list to agree.
