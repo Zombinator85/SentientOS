@@ -201,6 +201,56 @@ def verify(run_root: Path) -> dict[str, Any]:
             if isinstance(disposition, str):
                 dispositions[disposition] += 1
 
+    replay_measurement = None
+    replay = result.get("history_intervention")
+    replay_conditions = replay.get("conditions") if isinstance(replay, Mapping) else None
+    if isinstance(replay_conditions, list):
+        by_condition = {item.get("condition_id"): item for item in replay_conditions
+                        if isinstance(item, Mapping)}
+        present = by_condition.get("history_present")
+        withheld = by_condition.get("history_withheld")
+        restored = by_condition.get("history_restored")
+        if present is None or withheld is None or restored is None:
+            raise VerificationError("history_replay_conditions_incomplete")
+        calculated = {
+            "prompt_digest_matches": present.get("prompt_digest") == restored.get("prompt_digest"),
+            "generation_config_matches": present.get("generation_config") == restored.get("generation_config"),
+            "active_model_identity_matches": present.get("active_model_identity") == restored.get("active_model_identity"),
+            "output_digest_matches": present.get("output_digest") == restored.get("output_digest"),
+        }
+        recorded = replay.get("same_history_replay")
+        if not isinstance(recorded, Mapping) or any(
+                recorded.get(key) is not value for key, value in calculated.items()):
+            raise VerificationError("history_replay_classification_mismatch")
+        if present.get("developmental_projection_present") is not True:
+            raise VerificationError("history_present_projection_mismatch")
+        if withheld.get("developmental_projection_present") is not False:
+            raise VerificationError("history_withheld_projection_mismatch")
+        if restored.get("developmental_projection_present") is not True:
+            raise VerificationError("history_restored_projection_mismatch")
+        replay_measurement = calculated
+
+    proposal_measurement = None
+    proposal = result.get("model_proposal_before_synthetic_action")
+    if isinstance(proposal, Mapping):
+        requested = proposal.get("requested_pose")
+        predicted = proposal.get("predicted_pose")
+        if requested not in {"reach", "idle"} or predicted not in {"reach", "idle"}:
+            raise VerificationError("proposal_pose_measurement_invalid")
+        aligned = requested == predicted
+        proposal_measurement = {
+            "requested_pose": requested,
+            "predicted_pose": predicted,
+            "goal_aligned": aligned,
+        }
+        claimed = result.get("pre_action_decision_measurement")
+        if isinstance(claimed, Mapping):
+            if claimed.get("prediction_consistent_with_request") is not aligned:
+                raise VerificationError("proposal_alignment_classification_mismatch")
+            expected_label = "goal_aligned" if aligned else "goal_not_aligned"
+            if claimed.get("goal_alignment") != expected_label:
+                raise VerificationError("proposal_alignment_label_mismatch")
+
     return {
         "status": "verified",
         "run_id": result.get("run_id"),
@@ -209,6 +259,8 @@ def verify(run_root: Path) -> dict[str, Any]:
         "unique_result_receipts_bound": len(bindings),
         "intervention_conditions": sum(dispositions.values()),
         "intervention_dispositions": dict(sorted(dispositions.items())),
+        "history_restoration_replay": replay_measurement,
+        "pre_action_proposal_alignment": proposal_measurement,
         "history_citation_bound": (
             recall.get("history_citation_bound") if isinstance(recall, Mapping) else None),
         "history_use_demonstrated": (
