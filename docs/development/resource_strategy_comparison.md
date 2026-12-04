@@ -293,6 +293,12 @@ projection's source-suite score must not be reused as the held-out outcome.
 This design would establish at most a bounded, same-model, same-declared-family
 effect for the tested strategy and held-out tasks. Model-replacement transfer,
 causal generalization beyond that family, autonomous authority, and general
-developmental learning remain separate claims. The runner and independent scorer
-receipt path are not implemented yet, and the current score posture is not
-sufficient for this gate.
+developmental learning remain separate claims. The v6 evaluator already
+recomputes held-out scores from the frozen private task plan and binds them to
+the final invocation receipt with a deterministic score attestation. That
+attestation is reconstructed on reload; it is not a digital signature or an
+independent custody authority. The missing piece is the experiment runner that
+records the cognition-selected strategy, executes only its preregistered
+strategy mapping, and carries the choice through the existing scorer and
+resource-owner receipt chain. The current source-suite score alone is not
+sufficient evidence that cognition used a recommendation on a held-out task.
