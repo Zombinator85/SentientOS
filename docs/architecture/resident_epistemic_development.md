@@ -371,9 +371,10 @@ the policy identifies question-aware selection. Calls without a query retain
 the prior predicate ordering and identity. The controlled selector fixture
 exercises the owner projection method against an in-memory reconciliation: a
 matching host-resource claim survives a lower alphabetical claim, the no-query
-order remains stable, and the evidence-revision projection reader accepts both
-policy forms. Evidence-revision comparisons require the same projection policy
-and query digest across original, revised, and restored conditions. This
+order remains stable, and the evidence-revision projection reader accepts the
+current question-aware policy and all recorded predecessor policy IDs (v9–v16).
+Evidence-revision comparisons require the same projection policy and query
+digest across original, revised, and restored conditions. This
 remains lexical prioritization of non-authoritative claims, not verification
 that those claims are true or useful.
 
