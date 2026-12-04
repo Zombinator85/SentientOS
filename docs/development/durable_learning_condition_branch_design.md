@@ -121,12 +121,18 @@ derived only from the modular schema. Historical affine protocols and their
 digests remain unchanged. Static compilation has succeeded; a protocol
 instantiation, artifact round trip, and live-model comparison still need to be
 performed before making a transfer claim.
-The remaining v14 consumption audit must show that the verified projection
-selection is condition-specific, bound into the target prompt and invocation
-receipt, and absent from withheld-condition prompts; it must also confirm that
-affine source examples do not enter the modular prompt. Until this delivery
-lineage is verified, the modular task schema alone is only a second evaluator
-mechanism and does not implement cross-mechanism durable learning.
+The runner now supplies the verified projection and exclusion attestation only
+to the available-history condition; the prompt builder rejects either artifact
+for the withheld condition. It renders each prompt from that condition's
+registered delayed-task descriptor and optional strategy slot, without adding
+acquisition examples. Finalization rebuilds those exact prompts and checks each
+prompt digest, invocation gate, condition receipt inventory, and available-only
+projection digest. This implements the condition-specific delivery checks in
+code. The remaining v14 gate is to instantiate and independently verify a
+complete artifact set, including the actual modular prompt bytes and the
+answer-exclusion attestation. Until then, the modular task schema and delivery
+logic are implemented, but no cross-mechanism durable-learning result has been
+observed.
 
 The v14 result must remain descriptive. Different-mechanism task construction
 and successful scoring do not establish that a model learned the generic
