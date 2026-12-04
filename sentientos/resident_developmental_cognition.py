@@ -13096,7 +13096,7 @@ _IMPLICIT_CURRENT_CONDITION_QUESTION_MARKER = re.compile(
         r"(?:the|my|your|our|its|this|that)\b)",
     re.IGNORECASE)
 _PRESENT_TENSE_COMPARISON_QUESTION_MARKER = re.compile(
-    r"\b(?:how|what|where|which)\s+(?:is|are|do|does|has|have)\s+"
+    r"\b(?:how|what|where|which)\s+(?:is|are|am|do|does|has|have)\s+"
     r"(?:the|my|your|our|its|this|that|i|you|we|they|it|he|she)\b|"
     r"\b(?:how|what|where|which)['’]s\s+"
     r"(?:the|my|your|our|its|this|that|i|you|we|they|it|he|she)\b|"
@@ -13132,7 +13132,7 @@ def _asks_about_present_condition(question: str) -> bool:
             has_present_progressive_change_query(question)) or (
             _PRESENT_PERFECT_CHANGE_QUESTION_MARKER.search(question)
                 is not None)
-        return explicit_current or present_comparison
+        return present_comparison
     return (explicit_current or
         _IMPLICIT_CURRENT_CONDITION_QUESTION_MARKER.search(question) is not None
         or has_present_progressive_change_query(question)
