@@ -4,6 +4,14 @@ This pre-inference audit reports score-bound history projections and the
 independent-input-anchor gate for source and target task families. It cannot
 establish prompt delivery, model use, task correctness, learning, or causality.
 """
+#  _____  _             _
+# |  __ \| |           (_)
+# | |__) | |_   _  __ _ _ _ __   __ _
+# |  ___/| | | | |/ _` | | '_ \ / _` |
+# | |    | | |_| | (_| | | | | | (_| |
+# |_|    |_\__,_|\__, |_|_| |_|\__, |
+#                  __/ |         __/ |
+#                 |___/         |___/
 from __future__ import annotations
 
 import argparse
