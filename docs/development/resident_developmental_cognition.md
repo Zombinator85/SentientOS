@@ -9692,3 +9692,17 @@ digest v2; semantic retrieval reports policy v23, while v22 remains accepted
 for saved selections. The change leaves lexical ranking, candidate documents,
 and the number of embedding inputs unchanged. It improves which query text can
 reach semantic ranking; its effect on retrieval quality remains unmeasured.
+
+### Query-anchored views in epistemic and federated retrieval
+
+The shared query-window selector now also bounds semantic queries for
+unverified epistemic context and federated ordinary-chat history. Both paths
+derive anchor coverage from their full normalized query terms and use the
+same 800-character limit, 200-character overlap, and earliest-window tie
+break. Epistemic selection provenance v3 records the excerpt digest and policy;
+v1/v2 records remain readable, and semantic context policy v10 retains v9.
+Federated retrieval policy v5 binds the new selector through its implementation
+digest and query-set identity. Candidate-sampling bounds and corpus contents
+are unchanged; the deterministic older-sample phase now hashes the full
+question. Embedding input counts are unchanged. Retrieval-quality impact
+remains unmeasured; no inference or GPU work was performed.

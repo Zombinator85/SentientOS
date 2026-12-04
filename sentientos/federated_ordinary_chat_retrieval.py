@@ -20,6 +20,7 @@ from .resident_developmental_cognition import (
     _ordinary_chat_history_search_document,
     cognition_query_terms,
 )
+from .cognition_retrieval import query_anchor_text_view
 from .local_model_authority import digest_payload
 from . import resident_developmental_cognition as _resident
 
@@ -314,6 +315,12 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
             _created_at_order_key(row["record_projection"]["created_at"]),
             row["source_id"], row["record_id"])))
         terms = cognition_query_terms(question)
+        query_polarity = cognition_decision_polarity(
+            question, _HISTORY_DECISION_PREDICATE_TERMS)
+        ranking_terms = terms
+        if (terms & _HISTORY_DECISION_PREDICATE_TERMS
+                and query_polarity is not True):
+            ranking_terms = terms - _HISTORY_DECISION_NEGATION_TERMS
         recent = list(reversed(candidates[-192:]))
         older = list(candidates[:-192])
         older_lexical = [row for row in reversed(older)
@@ -328,8 +335,10 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
             not in older_lexical_keys]
         sample_count = min(64 - len(older_lexical), len(older_pool))
         question_text = question
+        semantic_query_text = query_anchor_text_view(question_text, ranking_terms,
+            term_extractor=cognition_query_terms)
         phase_seed = int.from_bytes(hashlib.sha256(json.dumps([
-            question_text[:4000], "federated:" + query_set_digest],
+            question_text, "federated:" + query_set_digest],
             ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             ).digest()[:8], "big")
         sample_phase = phase_seed % len(older_pool) if older_pool else 0
@@ -355,7 +364,7 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
             return None
         try:
             from semantic_embeddings import encode_semantic
-            embedded = encode_semantic([question_text[:4000]] +
+            embedded = encode_semantic([semantic_query_text] +
                 [text for _, text in included], model_id=semantic_model_id,
                 revision=semantic_model_revision)
         except Exception:
@@ -407,7 +416,7 @@ def make_federated_ordinary_chat_selectors(*, query_set: Mapping[str, Any],
         len(body).to_bytes(8, "big") + body for body in source_bodies
     )).hexdigest()
     lexical_policy_id = ORDINARY_CHAT_HISTORY_RETRIEVAL_POLICY_ID + ":federated_global:v4"
-    semantic_policy_id = ("ordinary_chat_global_semantic_rank:v4:" +
+    semantic_policy_id = ("ordinary_chat_global_semantic_rank:v5:" +
         (expected_identity_digest or "unavailable"))
     return {"lexical_selector": lexical_selector,
         "semantic_selector": semantic_selector,

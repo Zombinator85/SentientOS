@@ -9,6 +9,7 @@ from sentientos.private_file_custody import (
 )
 from sentientos.persistent_epistemic_state import (
     FALSE_AUTHORITY, EpistemicStateError, PersistentEpistemicStateOwner,
+    SEMANTIC_CONTEXT_SELECTION_POLICY,
     PropositionRelation, evidence_posture, make_cognitive_projection,
     make_evidence_binding, make_proposition, make_epistemic_update_candidate, _write_new,
     MeaningBearingEpistemicCognitiveProjection, semantic_packets_for_projection,
@@ -291,10 +292,9 @@ def test_pinned_semantic_context_ranking_applies_older_matching_correction(
     [packet] = semantic_packets_for_projection(projection)
     selection = packet["unverified_context_selection_provenance"]
     assert selection["schema_version"] == (
-        "sentientos.epistemic_context_selection_provenance:v2")
+        "sentientos.epistemic_context_selection_provenance:v3")
     assert selection["selection_policy"] == (
-        "pinned_cpu_semantic_sample_lexical_overlap_then_cosine_desc_floor_0_25_"
-        "then_recency_then_binding_id")
+        SEMANTIC_CONTEXT_SELECTION_POLICY)
     assert corrections[0].binding_id in selection["selected_binding_ids"]
     assert selection["candidate_count"] == len(corrections)
     assert selection["embedder_identity_digest"] == "sha256:" + "b" * 64
