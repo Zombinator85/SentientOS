@@ -95,6 +95,13 @@ writeback-receipt boundary and found snapshots matching the cohort's pinned
 history digest. The source-history checkpoint remains locally available; this
 is a custody/readiness check and does not allocate or run any source slot.
 
+Reprojecting the pinned checkpoint through the variable-mapping task-family
+reader found no examples under that family across its 64 verified history
+records. Consequently, none of the 36 frozen source-task probe sets overlaps
+an applicable variable-mapping history example. This check is scoped to the
+exact task-family reader used for retrieval; it does not assert that numeric
+inputs are globally unique across unrelated history families.
+
 ## Frozen scoring procedure
 
 For each task, the CPU scorer independently:
