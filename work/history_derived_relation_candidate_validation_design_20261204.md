@@ -20,6 +20,19 @@ The first implementation is [`score_history_derived_relation_candidate.py`](scor
 
 One completed fixed-mapping pair has now been replay-scored descriptively. Three verified positive examples with three distinct inputs yielded a history candidate that matched all 12 private task answers. Both original model arms scored 0/12, so the candidate would change all 12 wrong outputs to correct in each arm. This is one post-hoc task, not a model-behavior effect or transfer estimate. The answer-free report is `vector_check_response_v2_relation_reporting_history_candidate_shadow_score_20261204.json`, digest `sha256:cbb41d7448d0cfa6fe271843199b8d2dba0dd3bd03c8acec94ad7d1b275c1a16`.
 
+The receipt-replayed response outcomes for that transfer run sharpen the gap
+between candidate correctness and model use. With history present and restored,
+the model answered all 12 probes in each condition, but all 12 outputs equaled
+the input, none matched the source relation, and neither condition scored
+correct. With history withheld, it answered one probe, copied that input, and
+abstained on the other 11; it also scored 0/12. The source candidate was
+delivered in both history conditions. The answer-free replay report has
+SHA-256 `7a861340a41407a2365e0163c122739de6479aa4dc3e8b9daf6af21e87d09e9d`.
+This shows that the retained history changed answer frequency in this run but
+did not make the model apply the supported rule. A separate CPU prompt preview
+confirmed that the later writeback would carry the rejected-identity check;
+that preview was not an inference result.
+
 The matched direct rejected-rule check also has a completed score. Control and treatment each repeated the rejected rule on all 12 answerable probes; the treatment changed zero outcomes. Both interpretability gates were met, so this is an interpretable no-effect result for that prompt instruction, not evidence that history-derived feedback in general cannot help. The answer-free pair score is `vector_check_response_v2_relation_reporting_score_seed_768250528_20261202.json`, digest `sha256:d3d936b03e4425172bcdd700ce3de0ca7ffebc0799fd4625714e3e0fd889530d`.
 
 A six-pair CPU preflight was the initial preparation for the positive-evidence rederivation prompt; one overlapping task was excluded before inference. The larger completed 18-pair cohort supersedes it as the behavioral evidence. Across 216 probes per arm, the instruction arm had 51 correct answers versus 62 in control, with 25 repeated rejected predictions in each arm and no abstentions. The raw-answer result did not support an improvement from the prompt instruction. See [`positive_evidence_relation_rederivation_cohort_results_20261203.md`](positive_evidence_relation_rederivation_cohort_results_20261203.md).
