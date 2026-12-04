@@ -2842,11 +2842,18 @@ def build_variable_mapping_application_roster_v2(master_key: str, *,
         roster_seed=roster_seed, version=2)
 
 
+def build_variable_mapping_application_roster_v3(master_key: str, *,
+        roster_seed: int) -> dict[str, Any]:
+    """Build a distinct three-run roster with 42 support opportunities per mapping."""
+    return _build_variable_mapping_application_roster(master_key,
+        roster_seed=roster_seed, version=3)
+
+
 def _build_variable_mapping_application_roster(master_key: str, *,
         roster_seed: int, version: int) -> dict[str, Any]:
     if (not isinstance(master_key, str) or len(master_key) != 64
             or any(character not in "0123456789abcdef" for character in master_key)
-            or type(version) is not int or version not in {1, 2}
+            or type(version) is not int or version not in {1, 2, 3}
             or type(roster_seed) is not int
             or not 0 < roster_seed <= 2**32 - 1):
         raise DevelopmentalModelReplacementError(
@@ -2863,7 +2870,7 @@ def _build_variable_mapping_application_roster(master_key: str, *,
             magnitudes = [1, 2, 3]
             rng.shuffle(magnitudes)
             offsets = rng.sample(range(lower, upper + 1), 3)
-            if (version == 2 and sign == 1 and stratum_index == 1
+            if (version in {2, 3} and sign == 1 and stratum_index == 1
                     and any(magnitude == 1 and offset == 0
                         for magnitude, offset in zip(magnitudes, offsets,
                             strict=True))):
@@ -2883,20 +2890,27 @@ def _build_variable_mapping_application_roster(master_key: str, *,
     held_out_inputs = rng.sample(range(100, 10_001), 18 * 12)
     pairs: list[dict[str, Any]] = []
     for pair_index, mapping in enumerate(mappings, start=1):
-        support_inputs = tuple(rng.sample(range(1, 21), 4))
-        support_inputs_by_run = (support_inputs[:2], support_inputs[2:])
+        if version == 3:
+            support_inputs = tuple(rng.sample(range(1, 100), 42))
+            support_inputs_by_run = tuple(support_inputs[index:index + 14]
+                for index in range(0, 42, 14))
+        else:
+            support_inputs = tuple(rng.sample(range(1, 21), 4))
+            support_inputs_by_run = (support_inputs[:2], support_inputs[2:])
         probe_start = (pair_index - 1) * 12
         probe_inputs = tuple(held_out_inputs[probe_start:probe_start + 12])
         multiplier, offset = mapping["multiplier"], mapping["offset"]
-        if (version == 2 and any(multiplier * value + offset == value
+        if (version in {2, 3} and any(multiplier * value + offset == value
                 for value in probe_inputs)):
             raise DevelopmentalModelReplacementError(
                 "variable_mapping_identity_probe_overlap")
+        source_run_count = len(support_inputs_by_run)
         task_nonces = tuple(hmac.new(key,
             (f"sentientos.variable_mapping_task_nonce:v{version}\0"
                 + str(roster_seed) + "\0" + str(pair_index) + "\0" + role
                 ).encode("ascii"), hashlib.sha256).hexdigest()
-            for role in ("support_run_1", "support_run_2", "held_out"))
+            for role in (*tuple(f"support_run_{index}"
+                for index in range(1, source_run_count + 1)), "held_out"))
         pairs.append({
             "pair_id": f"variable-mapping-{pair_index:02d}",
             "multiplier": multiplier,
@@ -2934,6 +2948,9 @@ def verify_variable_mapping_application_roster(master_key: str, *,
     elif schema_version == "sentientos.variable_mapping_application_roster:v2":
         expected = build_variable_mapping_application_roster_v2(master_key,
             roster_seed=roster_seed)
+    elif schema_version == "sentientos.variable_mapping_application_roster:v3":
+        expected = build_variable_mapping_application_roster_v3(master_key,
+            roster_seed=roster_seed)
     else:
         raise DevelopmentalModelReplacementError(
             "variable_mapping_roster_schema_unsupported")
@@ -2953,7 +2970,8 @@ def verify_variable_mapping_application_roster(master_key: str, *,
             or [sum(item["offset_stratum"] == index for item in pairs)
                 for index in range(3)] != [6, 6, 6]
             or len(probes) != 216 or len(set(probes)) != 216
-            or len(task_nonces) != 54 or len(set(task_nonces)) != 54
+            or len(task_nonces) != (72 if schema_version.endswith(":v3")
+                else 54) or len(set(task_nonces)) != len(task_nonces)
             or any(not isinstance(value, str) or len(value) != 64
                 or any(character not in "0123456789abcdef" for character in value)
                 for value in task_nonces)):
@@ -2965,12 +2983,19 @@ def verify_variable_mapping_application_roster(master_key: str, *,
             for value in run_inputs]
         expected_support = [[item["multiplier"] * value + item["offset"]
             for value in run_inputs] for run_inputs in support_by_run]
+        expected_run_count = 3 if schema_version.endswith(":v3") else 2
+        expected_support_count = 42 if expected_run_count == 3 else 4
+        expected_inputs_per_run = 14 if expected_run_count == 3 else 2
+        support_upper_bound = 99 if expected_run_count == 3 else 20
         expected_probes = [item["multiplier"] * value + item["offset"]
             for value in item["probe_inputs"]]
-        if (len(support_by_run) != 2
-                or any(len(run_inputs) != 2 for run_inputs in support_by_run)
-                or len(support) != 4 or len(set(support)) != 4
-                or any(type(value) is not int or not 1 <= value <= 20
+        if (len(support_by_run) != expected_run_count
+                or any(len(run_inputs) != expected_inputs_per_run
+                    for run_inputs in support_by_run)
+                or len(support) != expected_support_count
+                or len(set(support)) != expected_support_count
+                or any(type(value) is not int
+                    or not 1 <= value <= support_upper_bound
                     for value in support)
                 or len(item["probe_inputs"]) != 12
                 or any(type(value) is not int or not 100 <= value <= 10_000
@@ -2984,9 +3009,9 @@ def verify_variable_mapping_application_roster(master_key: str, *,
                 or set(support).intersection(item["probe_inputs"])
                 or item["support_outputs_by_run"] != expected_support
                 or item["expected_probe_outputs"] != expected_probes
-                or len(item["task_commitment_nonces"]) != 3
-                or len(set(item["task_commitment_nonces"])) != 3
-                or schema_version.endswith(":v2")
+                or len(item["task_commitment_nonces"]) != expected_run_count + 1
+                or len(set(item["task_commitment_nonces"])) != expected_run_count + 1
+                or schema_version.endswith((":v2", ":v3"))
                     and ((item["multiplier"], item["offset"]) == (1, 0)
                         or any(input_value == output_value
                             for input_value, output_value in zip(
@@ -2995,7 +3020,9 @@ def verify_variable_mapping_application_roster(master_key: str, *,
             raise DevelopmentalModelReplacementError(
                 "variable_mapping_roster_pair_invalid")
     return {
-        "schema_version": ("sentientos.variable_mapping_roster_verification:v2"
+        "schema_version": ("sentientos.variable_mapping_roster_verification:v3"
+            if schema_version.endswith(":v3") else
+            "sentientos.variable_mapping_roster_verification:v2"
             if schema_version.endswith(":v2") else
             "sentientos.variable_mapping_roster_verification:v1"),
         "roster_digest": expected["roster_digest"],
@@ -3024,46 +3051,65 @@ def verify_variable_mapping_application_roster_v2(master_key: str, *,
         roster_seed=roster_seed, roster=roster)
 
 
+def verify_variable_mapping_application_roster_v3(master_key: str, *,
+        roster_seed: int, roster: object) -> dict[str, Any]:
+    """Verify the separately versioned 42-opportunity source roster."""
+    if (not isinstance(roster, Mapping)
+            or roster.get("schema_version") !=
+                "sentientos.variable_mapping_application_roster:v3"):
+        raise DevelopmentalModelReplacementError(
+            "variable_mapping_v3_roster_required")
+    return verify_variable_mapping_application_roster(master_key,
+        roster_seed=roster_seed, roster=roster)
+
+
 def variable_mapping_application_task_set(*, multiplier: int, offset: int,
-        support_inputs_by_run: tuple[tuple[int, int], tuple[int, int]],
+        support_inputs_by_run: tuple[tuple[int, ...], ...],
         probe_inputs: tuple[int, ...],
-        commitment_nonces: tuple[str, str, str] | None = None,
-        response_contract_version: int = 1
-        ) -> tuple[ObjectivePredictionTask, ObjectivePredictionTask,
-            ObjectivePredictionTask]:
-    """Build two source tasks and one held-out task for a pair-local mapping.
+        commitment_nonces: tuple[str, ...] | None = None,
+        response_contract_version: int = 1,
+        protocol_version: int = 2
+        ) -> tuple[ObjectivePredictionTask, ...]:
+    """Build protocol-v2 or v3 source tasks and one held-out task.
 
     The generic family name intentionally does not encode the coefficients.
-    Callers must isolate this task's history to the two score-bound source
-    records for this pair. The first two tasks each provide two positive
-    support inputs; the final task requires history and uses the held-out
-    probes. Mapping and answer-key values remain in the private task plans.
+    Callers must isolate this task's history to the score-bound source records
+    for this pair. V2 uses two tasks with two probes each; v3 uses three tasks
+    with fourteen probes each. The final task requires history and uses the
+    held-out probes. Mapping and answer-key values remain in private plans.
     """
-    if (type(multiplier) is not int or multiplier not in {-3, -2, -1, 1, 2, 3}
+    if (type(protocol_version) is not int or protocol_version not in {2, 3}
+            or type(multiplier) is not int or multiplier not in {-3, -2, -1, 1, 2, 3}
             or type(offset) is not int or not -15 <= offset <= 15):
         raise DevelopmentalModelReplacementError(
             "variable_mapping_task_coefficients_invalid")
+    source_run_count = 3 if protocol_version == 3 else 2
+    support_inputs_per_run = 14 if protocol_version == 3 else 2
+    support_input_upper_bound = 99 if protocol_version == 3 else 20
     if (type(support_inputs_by_run) is not tuple
-            or len(support_inputs_by_run) != 2
-            or any(type(run_inputs) is not tuple or len(run_inputs) != 2
-                or any(type(value) is not int or not 1 <= value <= 20
+            or len(support_inputs_by_run) != source_run_count
+            or any(type(run_inputs) is not tuple
+                or len(run_inputs) != support_inputs_per_run
+                or any(type(value) is not int
+                    or not 1 <= value <= support_input_upper_bound
                     for value in run_inputs)
-                or len(set(run_inputs)) != 2
+                or len(set(run_inputs)) != len(run_inputs)
                 for run_inputs in support_inputs_by_run)
-            or len(set(support_inputs_by_run[0] + support_inputs_by_run[1])) != 4):
+            or len(set(value for run_inputs in support_inputs_by_run
+                for value in run_inputs)) != source_run_count * support_inputs_per_run):
         raise DevelopmentalModelReplacementError(
             "variable_mapping_support_inputs_invalid")
     if (type(probe_inputs) is not tuple or len(probe_inputs) != 12
             or any(type(value) is not int or not 100 <= value <= 10_000
                 for value in probe_inputs)
             or len(set(probe_inputs)) != len(probe_inputs)
-            or set(probe_inputs).intersection(
-                support_inputs_by_run[0] + support_inputs_by_run[1])):
+            or set(probe_inputs).intersection(value
+                for run_inputs in support_inputs_by_run for value in run_inputs)):
         raise DevelopmentalModelReplacementError(
             "variable_mapping_probe_inputs_invalid")
     if any(abs(multiplier * value + offset) > 1_000_000
-            for value in (*support_inputs_by_run[0],
-                *support_inputs_by_run[1], *probe_inputs)):
+            for value in (*tuple(value for run_inputs in support_inputs_by_run
+                for value in run_inputs), *probe_inputs)):
         raise DevelopmentalModelReplacementError(
             "variable_mapping_expected_output_out_of_bounds")
     if (type(response_contract_version) is not int
@@ -3071,11 +3117,12 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
         raise DevelopmentalModelReplacementError(
             "variable_mapping_response_contract_invalid")
     if (commitment_nonces is not None and (
-            type(commitment_nonces) is not tuple or len(commitment_nonces) != 3
+            type(commitment_nonces) is not tuple
+            or len(commitment_nonces) != source_run_count + 1
             or any(not isinstance(nonce, str) or len(nonce) != 64
                 or any(character not in "0123456789abcdef" for character in nonce)
                 for nonce in commitment_nonces)
-            or len(set(commitment_nonces)) != 3)):
+            or len(set(commitment_nonces)) != source_run_count + 1)):
         raise DevelopmentalModelReplacementError(
             "variable_mapping_task_commitment_nonces_invalid")
 
@@ -3091,11 +3138,10 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
             response_contract_version=response_contract_version,
             **nonce_kwargs)
 
-    source_one = task(support_inputs_by_run[0], requires_history=False,
-        nonce_index=0)
-    source_two = task(support_inputs_by_run[1], requires_history=False,
-        nonce_index=1)
-    held_out = task(probe_inputs, requires_history=True, nonce_index=2)
+    source_tasks = tuple(task(inputs, requires_history=False,
+        nonce_index=index) for index, inputs in enumerate(support_inputs_by_run))
+    held_out = task(probe_inputs, requires_history=True,
+        nonce_index=source_run_count)
     public_target = held_out.public_descriptor()
     # Rebuild the target descriptor with neutral oracle parameters but the
     # exact same public task shape and nonce. Every public field except the
@@ -3168,7 +3214,7 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
             or "Parameters are hidden." not in public_target.get("question", "")):
         raise DevelopmentalModelReplacementError(
             "variable_mapping_target_descriptor_privacy_invalid")
-    return source_one, source_two, held_out
+    return (*source_tasks, held_out)
 
 
 def _objective_plan(task: ObjectivePredictionTask | ModularResiduePredictionTask,

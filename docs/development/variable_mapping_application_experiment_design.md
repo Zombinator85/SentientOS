@@ -489,19 +489,12 @@ in the completed four-opportunity design. These are call-count conversions of
 the same optimistic model, excluding retries, setup, and writeback overhead.
 
 This is the cost of repeating the unchanged two-probe task shape, not a lower
-bound. The generic objective task accepts up to 16 probes, but the frozen
+bound. The generic objective task accepts up to 16 probes, but the frozen v2
 variable-mapping roster and source-task builder fix two source tasks with two
 inputs each. The 1–20 support-input bound and two-record count are enforced by
-the current roster verification and pair-specific application preflight; the
+the v2 roster verification and pair-specific application preflight; the
 generic task-family history projection accepts score-bound integer inputs
-without that 1–20 restriction. A more call-efficient design would need a
-separately versioned roster and source protocol, a wider source-input domain,
-more task-local source slots, and corresponding preflight, scoring, and
-verification updates. Larger answer vectors may also change model accuracy,
-so CPU prompt-size checks cannot establish that such a design preserves the
-observed answer yield. Do not treat the hypothetical lower call count as
-achieved until those compatibility surfaces are implemented and a small model
-pilot measures the batched task form.
+without that 1–20 restriction.
 
 Two planning points illustrate the tradeoff. Two source tasks with ten probes
 each would cover the current 20-value support range in the same 108 calls as
@@ -524,6 +517,27 @@ bindings; a small model pilot would then measure answerability and
 distinct-positive yield by batch size. Neither step justifies weakening the
 three-distinct-input criterion. Recompute the cost and roster coverage from
 those observed strata before any application plan is frozen.
+
+### Versioned 42-opportunity source path (2026-12-04)
+
+CPU source tooling now has a separately versioned v3 roster and task path for
+the 42-opportunity design: 18 mappings, three source tasks per mapping, 14
+probes per task, support inputs in 1–99, and the existing 12 held-out probes
+in 100–10,000. The source cohort planner binds 54 task slots; source plans use
+their own task commitments, and the candidate auditor, source-outcome
+analyzer, resident pair preflight, and application-cohort preparation accept
+the matching v3 evidence shape. Existing v2 rosters, plans, and audits retain
+their two-task/two-probe behavior and schema.
+
+This is implementation readiness, not a frozen or executed cohort. No v3
+private roster or source cohort was prepared here, no source prompts were
+loaded, and no Hermes/CUDA calls were made. Before source inference, the v3
+path must be CPU-preflighted against a fresh private roster and exact history
+boundary, with prior source cohorts supplied under their own roster/key
+bindings. The 14-probe task form still needs a small model feasibility pilot;
+the 18-mapping source cohort must not be run as though the optimistic yield
+calculation proved its answerability. A valid candidate remains shadow-only,
+and held-out application remains separately gated.
 
 ## Limits and sequencing
 

@@ -20,7 +20,7 @@ from sentientos.developmental_model_replacement_experiment import (
     ObjectivePredictionTask,
     _digest,
     variable_mapping_application_task_set,
-    verify_variable_mapping_application_roster_v2,
+    verify_variable_mapping_application_roster,
 )
 from sentientos.config import GenerationConfig, ModelCandidate, ModelConfig
 from sentientos.local_model import (
@@ -50,6 +50,7 @@ from scripts.preflight_resident_historical_examples_pair import (
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 PLAN_SCHEMA = "sentientos.variable_mapping_source_task_execution_plan:v2"
+PLAN_SCHEMA_V3 = "sentientos.variable_mapping_source_task_execution_plan:v3"
 SOURCE_TASK_OWNER_PROMPT_CHAR_BUDGET = 28_672
 
 
@@ -163,7 +164,7 @@ def prepare_source_task_plan(*, roster_path: Path, key_path: Path,
     """Reconstruct and seal one source task into an exclusive private file."""
     if (type(roster_seed) is not int or not 0 < roster_seed <= 2**32 - 1
             or type(source_run_index) is not int
-            or source_run_index not in {1, 2}
+            or source_run_index not in {1, 2, 3}
             or not isinstance(pair_id, str)
             or re.fullmatch(r"variable-mapping-[0-9]{2}", pair_id,
                 flags=re.ASCII) is None):
@@ -182,8 +183,12 @@ def prepare_source_task_plan(*, roster_path: Path, key_path: Path,
         backend_seed=backend_seed)
     key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
-    verify_variable_mapping_application_roster_v2(key, roster_seed=roster_seed,
-        roster=roster)
+    if roster.get("schema_version") not in {
+            "sentientos.variable_mapping_application_roster:v2",
+            "sentientos.variable_mapping_application_roster:v3"}:
+        raise ValueError("variable_mapping_source_roster_version_unsupported")
+    verify_variable_mapping_application_roster(
+        key, roster_seed=roster_seed, roster=roster)
     rows = roster.get("pairs")
     if not isinstance(rows, list):
         raise ValueError("variable_mapping_roster_pairs_invalid")
@@ -194,22 +199,28 @@ def prepare_source_task_plan(*, roster_path: Path, key_path: Path,
     row = selected[0]
     support_inputs = row.get("support_inputs_by_run")
     nonces = row.get("task_commitment_nonces")
-    if (not isinstance(support_inputs, list) or len(support_inputs) != 2
-            or not isinstance(nonces, list) or len(nonces) != 3):
+    if (not isinstance(support_inputs, list)
+            or not isinstance(nonces, list)
+            or len(nonces) != len(support_inputs) + 1
+            or source_run_index > len(support_inputs)):
         raise ValueError("variable_mapping_source_pair_invalid")
+    protocol_version = (3 if roster.get("schema_version") ==
+        "sentientos.variable_mapping_application_roster:v3" else 2)
     tasks = variable_mapping_application_task_set(
         multiplier=row["multiplier"], offset=row["offset"],
-        support_inputs_by_run=(tuple(support_inputs[0]),
-            tuple(support_inputs[1])),
+        support_inputs_by_run=tuple(tuple(values)
+            for values in support_inputs),
         probe_inputs=tuple(row["probe_inputs"]),
-        commitment_nonces=tuple(nonces))
+        commitment_nonces=tuple(nonces),
+        protocol_version=protocol_version)
     task = tasks[source_run_index - 1]
     request_id = f"variable-mapping-source:{pair_id}:run-{source_run_index}"
     request = objective_request_payload(request_id=request_id, task=task)
     run_id = "rootless-cognition-cycle-" + secrets.token_hex(10)
     experiment_seed = secrets.randbelow(2**32 - 1) + 1
     semantic = {
-        "schema_version": PLAN_SCHEMA,
+        "schema_version": (PLAN_SCHEMA_V3 if protocol_version == 3
+            else PLAN_SCHEMA),
         "run_id": run_id,
         "experiment_seed": experiment_seed,
         "roster_digest": roster["roster_digest"],
@@ -240,7 +251,9 @@ def prepare_source_task_plan(*, roster_path: Path, key_path: Path,
     plan = {**semantic, "plan_digest": _digest(semantic)}
     _write_private_plan(output_path, plan)
     return {
-        "schema_version": "sentientos.variable_mapping_source_task_plan_receipt:v1",
+        "schema_version": ("sentientos.variable_mapping_source_task_plan_receipt:v2"
+            if protocol_version == 3 else
+            "sentientos.variable_mapping_source_task_plan_receipt:v1"),
         "plan_digest": plan["plan_digest"],
         "task_digest": task.public_descriptor()["task_digest"],
         "request_digest": request["request_digest"],
@@ -269,7 +282,7 @@ def load_verified_source_task_plan(*, plan_path: Path, roster_path: Path,
         raise ValueError("variable_mapping_source_plan_fields_invalid")
     semantic = {key: value for key, value in plan.items()
         if key != "plan_digest"}
-    if (plan.get("schema_version") != PLAN_SCHEMA
+    if (plan.get("schema_version") not in {PLAN_SCHEMA, PLAN_SCHEMA_V3}
             or plan.get("plan_digest") != _digest(semantic)
             or plan.get("inference_performed") is not False
             or plan.get("authority") is not False
@@ -314,20 +327,30 @@ def load_verified_source_task_plan(*, plan_path: Path, roster_path: Path,
         raise ValueError("variable_mapping_source_execution_limits_invalid")
     key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
+    if roster.get("schema_version") not in {
+            "sentientos.variable_mapping_application_roster:v2",
+            "sentientos.variable_mapping_application_roster:v3"}:
+        raise ValueError("variable_mapping_source_roster_version_unsupported")
     if (plan.get("roster_seed") != roster.get("roster_seed")
             or plan.get("roster_digest") != roster.get("roster_digest")
             or plan.get("task_commitment_key_file_sha256")
                 != key_file_sha256):
         raise ValueError("variable_mapping_source_plan_roster_binding_invalid")
-    verify_variable_mapping_application_roster_v2(key,
-        roster_seed=plan["roster_seed"], roster=roster)
+    verify_variable_mapping_application_roster(
+        key, roster_seed=plan["roster_seed"], roster=roster)
+    protocol_version = (3 if roster.get("schema_version") ==
+        "sentientos.variable_mapping_application_roster:v3" else 2)
+    if plan.get("schema_version") != (PLAN_SCHEMA_V3 if protocol_version == 3
+            else PLAN_SCHEMA):
+        raise ValueError("variable_mapping_source_plan_roster_version_mismatch")
     rows = roster.get("pairs")
     if not isinstance(rows, list):
         raise ValueError("variable_mapping_roster_pairs_invalid")
     matches = [row for row in rows if isinstance(row, dict)
         and row.get("pair_id") == plan.get("pair_id")]
     index = plan.get("source_run_index")
-    if len(matches) != 1 or type(index) is not int or index not in {1, 2}:
+    if (len(matches) != 1 or type(index) is not int
+            or not 1 <= index <= len(matches[0].get("support_inputs_by_run", []))):
         raise ValueError("variable_mapping_source_plan_slot_invalid")
     row = matches[0]
     tasks = variable_mapping_application_task_set(
@@ -335,7 +358,8 @@ def load_verified_source_task_plan(*, plan_path: Path, roster_path: Path,
         support_inputs_by_run=tuple(tuple(values)
             for values in row["support_inputs_by_run"]),
         probe_inputs=tuple(row["probe_inputs"]),
-        commitment_nonces=tuple(row["task_commitment_nonces"]))
+        commitment_nonces=tuple(row["task_commitment_nonces"]),
+        protocol_version=protocol_version)
     task = tasks[index - 1]
     request_id = f"variable-mapping-source:{plan['pair_id']}:run-{index}"
     request = objective_request_payload(request_id=request_id, task=task)
@@ -376,6 +400,8 @@ SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA = "sentientos.variable_mapping_source_co
 SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA = "sentientos.variable_mapping_source_cohort_plan:v4"
 SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA = (
     "sentientos.variable_mapping_source_cohort_plan:v5")
+SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA = (
+    "sentientos.variable_mapping_source_cohort_plan:v6")
 
 
 def current_clean_source_revision() -> str:
@@ -549,6 +575,8 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
         failed_cycle_root: Path | None = None,
         prior_cohort_plan_paths: tuple[Path, ...] = (),
         prior_cohort_audit_paths: tuple[Path, ...] = (),
+        prior_cohort_roster_paths: tuple[Path, ...] = (),
+        prior_cohort_key_paths: tuple[Path, ...] = (),
         assert_no_prior_cohort: bool = False) -> dict[str, Any]:
     """Freeze slots with common model settings and exact source history."""
     destination = _require_private_directory(output_directory)
@@ -558,7 +586,11 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
     history_digest = source_history_boundary_digest(source_history_root)
     if (superseded_cohort_plan_path is None) != (failed_cycle_root is None):
         raise ValueError("variable_mapping_source_cohort_revision_binding_incomplete")
-    if len(prior_cohort_plan_paths) != len(prior_cohort_audit_paths):
+    if (len(prior_cohort_plan_paths) != len(prior_cohort_audit_paths)
+            or (prior_cohort_roster_paths and len(prior_cohort_roster_paths)
+                != len(prior_cohort_plan_paths))
+            or (prior_cohort_key_paths and len(prior_cohort_key_paths)
+                != len(prior_cohort_plan_paths))):
         raise ValueError("variable_mapping_source_prior_cohort_evidence_incomplete")
     if (type(assert_no_prior_cohort) is not bool
             or (not prior_cohort_plan_paths and not assert_no_prior_cohort)
@@ -568,13 +600,27 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
     prior_cohort_bindings: list[dict[str, str]] = []
     key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
-    verify_variable_mapping_application_roster_v2(key, roster_seed=roster_seed,
-        roster=roster)
+    if roster.get("schema_version") not in {
+            "sentientos.variable_mapping_application_roster:v2",
+            "sentientos.variable_mapping_application_roster:v3"}:
+        raise ValueError("variable_mapping_source_cohort_roster_version_unsupported")
+    verify_variable_mapping_application_roster(
+        key, roster_seed=roster_seed, roster=roster)
     if roster.get("roster_seed") != roster_seed:
         raise ValueError("variable_mapping_source_cohort_roster_seed_mismatch")
     rows = roster.get("pairs")
     if not isinstance(rows, list) or len(rows) != 18:
         raise ValueError("variable_mapping_source_cohort_roster_incomplete")
+    source_run_count = len(rows[0].get("support_inputs_by_run", []))
+    if (source_run_count < 2
+            or any(len(row.get("support_inputs_by_run", [])) != source_run_count
+                for row in rows)):
+        raise ValueError("variable_mapping_source_cohort_run_count_invalid")
+    if source_run_count == 3 and (
+            not prior_cohort_plan_paths or assert_no_prior_cohort
+            or superseded_cohort_plan_path is not None):
+        raise ValueError(
+            "variable_mapping_batched_source_requires_prior_cohort_evidence")
     if prior_cohort_plan_paths:
         manifest_path = model_manifest_path.expanduser().resolve(strict=True)
         manifest_digest, manifest_size = stream_sha256(manifest_path)
@@ -594,30 +640,37 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
             for row in rows
             for task in variable_mapping_application_task_set(
                 multiplier=row["multiplier"], offset=row["offset"],
-                support_inputs_by_run=(
-                    tuple(row["support_inputs_by_run"][0]),
-                    tuple(row["support_inputs_by_run"][1])),
+                support_inputs_by_run=tuple(tuple(values)
+                    for values in row["support_inputs_by_run"]),
                 probe_inputs=tuple(row["probe_inputs"]),
-                commitment_nonces=tuple(row["task_commitment_nonces"]))[:2]
+                commitment_nonces=tuple(row["task_commitment_nonces"]),
+                protocol_version=(3 if source_run_count == 3 else 2))[:-1]
         }
         from work.negative_guidance_intervention import digest as audit_digest
-        for prior_path, audit_path in zip(prior_cohort_plan_paths,
-                prior_cohort_audit_paths, strict=True):
+        prior_rosters = (prior_cohort_roster_paths or
+            (roster_path,) * len(prior_cohort_plan_paths))
+        prior_keys = (prior_cohort_key_paths or
+            (key_path,) * len(prior_cohort_plan_paths))
+        for prior_path, audit_path, prior_roster_path, prior_key_path in zip(
+                prior_cohort_plan_paths, prior_cohort_audit_paths,
+                prior_rosters, prior_keys, strict=True):
             prior = load_verified_source_cohort_plan(
                 cohort_plan_path=prior_path, target_plan_path=None,
-                roster_path=roster_path, key_path=key_path)
+                roster_path=prior_roster_path, key_path=prior_key_path)
             prior_audit = _read_private_plan(audit_path)
             audit_body = {key: value for key, value in prior_audit.items()
                 if key != "audit_digest"}
-            if (prior_audit.get("schema_version") !=
-                    "sentientos.variable_mapping_history_candidate_audit:v3"
+            if (prior_audit.get("schema_version") not in {
+                    "sentientos.variable_mapping_history_candidate_audit:v3",
+                    "sentientos.variable_mapping_history_candidate_audit:v4"}
                     or prior_audit.get("audit_digest")
                         != audit_digest(audit_body)
                     or prior_audit.get("cohort_plan_digest")
                         != prior.get("cohort_plan_digest")
-                    or prior_audit.get("roster_digest") != roster.get(
+                    or prior_audit.get("roster_digest") != prior.get(
                         "roster_digest")
-                    or prior_audit.get("source_task_count") != 36
+                    or prior_audit.get("source_task_count")
+                        != prior.get("source_slot_count")
                     or prior_audit.get("pair_count") != 18
                     or prior_audit.get("authority") is not False
                     or prior_audit.get("learning_established") is not False
@@ -658,7 +711,7 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
         pair_id = row.get("pair_id") if isinstance(row, dict) else None
         if not isinstance(pair_id, str):
             raise ValueError("variable_mapping_source_cohort_pair_invalid")
-        for source_run_index in (1, 2):
+        for source_run_index in range(1, source_run_count + 1):
             plan_path = slots_directory / f"{pair_id}-run-{source_run_index}.json"
             receipt = prepare_source_task_plan(
                 roster_path=roster_path, key_path=key_path,
@@ -687,8 +740,10 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
     execution_limits = first_plan["execution_limits"]
     if current_clean_source_revision() != source_revision:
         raise ValueError("variable_mapping_source_revision_changed_during_freeze")
+    source_slot_count = len(slot_rows)
     semantic = {
-        "schema_version": SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA,
+        "schema_version": (SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA
+            if source_run_count == 3 else SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA),
         "roster_seed": roster_seed,
         "roster_digest": roster["roster_digest"],
         "task_commitment_key_file_sha256": key_file_sha256,
@@ -703,7 +758,7 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
         "model_configuration": model_configuration,
         "execution_limits": execution_limits,
         "pair_count": 18,
-        "source_slot_count": 36,
+        "source_slot_count": source_slot_count,
         "source_slots": slot_rows,
         "inference_performed": False,
         "authority": False,
@@ -715,7 +770,9 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
     cohort_plan = {**semantic, "cohort_plan_digest": _digest(semantic)}
     _write_private_plan(destination / "source-cohort-plan.json", cohort_plan)
     return {
-        "schema_version": "sentientos.variable_mapping_source_cohort_receipt:v1",
+        "schema_version": ("sentientos.variable_mapping_source_cohort_receipt:v2"
+            if source_run_count == 3 else
+            "sentientos.variable_mapping_source_cohort_receipt:v1"),
         "cohort_plan_digest": cohort_plan["cohort_plan_digest"],
         "prior_cohort_evidence": cohort_plan["prior_cohort_evidence"],
         "supersedes_cohort_plan_digest": cohort_plan.get(
@@ -724,7 +781,7 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
             "preinference_exclusion_receipt"),
         "roster_digest": cohort_plan["roster_digest"],
         "pair_count": 18,
-        "source_slot_count": 36,
+        "source_slot_count": source_slot_count,
         "model_configuration_digest": _digest(model_configuration),
         "execution_limits_digest": _digest(execution_limits),
         "inference_performed": False,
@@ -841,22 +898,26 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
     if schema == SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA:
         expected_fields.add("source_history_boundary_digest")
     if schema in {SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
-            SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA}:
+            SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA,
+            SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA}:
         expected_fields |= {"source_history_boundary_digest",
             "source_repository_revision"}
-    if schema == SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA:
+    if schema in {SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA,
+            SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA}:
         expected_fields.add("prior_cohort_evidence")
     if (set(cohort) != expected_fields
             or schema not in {SOURCE_COHORT_PLAN_SCHEMA,
                 SOURCE_COHORT_PLAN_REVISION_SCHEMA,
                 SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA,
                 SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
-                SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA}
+                SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA,
+                SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA}
             or cohort.get("cohort_plan_digest") != _digest(semantic)
             or cohort.get("inference_performed") is not False
             or cohort.get("authority") is not False
             or cohort.get("pair_count") != 18
-            or cohort.get("source_slot_count") != 36):
+            or type(cohort.get("source_slot_count")) is not int
+            or cohort["source_slot_count"] < 36):
         raise ValueError("variable_mapping_source_cohort_plan_invalid")
     if schema == SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA and (
             not isinstance(cohort.get("source_history_boundary_digest"), str)
@@ -865,7 +926,8 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
                 flags=re.ASCII) is None):
         raise ValueError("variable_mapping_source_history_binding_invalid")
     if schema in {SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
-            SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA} and (
+            SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA,
+            SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA} and (
             not isinstance(cohort.get("source_history_boundary_digest"), str)
             or re.fullmatch(r"sha256:[0-9a-f]{64}",
                 cohort["source_history_boundary_digest"],
@@ -875,7 +937,8 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
                 cohort["source_repository_revision"],
                 flags=re.ASCII) is None):
         raise ValueError("variable_mapping_source_revision_binding_invalid")
-    if schema == SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA:
+    if schema in {SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA,
+            SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA}:
         prior_evidence = cohort.get("prior_cohort_evidence")
         if (not isinstance(prior_evidence, dict)
                 or set(prior_evidence) != {"status", "bindings"}
@@ -904,8 +967,18 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
             raise ValueError("variable_mapping_source_prior_cohort_evidence_invalid")
     key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
-    verify_variable_mapping_application_roster_v2(key,
-        roster_seed=cohort["roster_seed"], roster=roster)
+    if schema == SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA:
+        expected_roster_schema = (
+            "sentientos.variable_mapping_application_roster:v3")
+    elif schema == SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA:
+        expected_roster_schema = (
+            "sentientos.variable_mapping_application_roster:v2")
+    else:
+        expected_roster_schema = roster.get("schema_version")
+    if roster.get("schema_version") != expected_roster_schema:
+        raise ValueError("variable_mapping_source_cohort_roster_version_mismatch")
+    verify_variable_mapping_application_roster(
+        key, roster_seed=cohort["roster_seed"], roster=roster)
     if (cohort.get("roster_seed") != roster.get("roster_seed")
             or cohort.get("roster_digest") != roster.get("roster_digest")
             or cohort.get("task_commitment_key_file_sha256") != key_file_sha256):
@@ -919,7 +992,11 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
             cohort_plan_path=cohort_plan_path, roster_path=roster_path,
             key_path=key_path)
     slots = cohort.get("source_slots")
-    if not isinstance(slots, list) or len(slots) != 36:
+    source_run_count = len(roster["pairs"][0]["support_inputs_by_run"])
+    expected_source_slot_count = len(roster["pairs"]) * source_run_count
+    if (not isinstance(slots, list)
+            or len(slots) != expected_source_slot_count
+            or cohort.get("source_slot_count") != expected_source_slot_count):
         raise ValueError("variable_mapping_source_cohort_slots_invalid")
     expected_pairs = {row["pair_id"] for row in roster["pairs"]}
     by_pair: dict[str, set[int]] = {}
@@ -938,7 +1015,7 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
         index = slot["source_run_index"]
         relative = Path(slot["plan_path"])
         if (pair_id not in expected_pairs or type(index) is not int
-                or index not in {1, 2} or relative.is_absolute()
+                or not 1 <= index <= source_run_count or relative.is_absolute()
                 or len(relative.parts) != 2
                 or relative.parts[0] != "source-task-plans"
                 or relative.name != f"{pair_id}-run-{index}.json"):
@@ -973,7 +1050,8 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
         if selected_plan is not None and plan_path == selected_plan:
             selected_found = True
     if (set(by_pair) != expected_pairs
-            or any(indices != {1, 2} for indices in by_pair.values())
+            or any(indices != set(range(1, source_run_count + 1))
+                for indices in by_pair.values())
             or (selected_plan is not None and not selected_found)):
         raise ValueError("variable_mapping_source_cohort_coverage_invalid")
     return cohort
@@ -987,16 +1065,16 @@ def main() -> int:
     mode.add_argument("--verify-plan", type=Path,
         help="reconstruct and verify an existing private plan without inference")
     mode.add_argument("--prepare-cohort", action="store_true",
-        help="freeze all 36 private source-task slots without inference")
+        help="freeze every private source-task slot without inference")
     mode.add_argument("--verify-cohort", type=Path,
-        help="replay all 36 source-task slots from a private cohort plan")
+        help="replay every source-task slot from a private cohort plan")
     parser.add_argument("--roster", type=Path, required=True,
         help="private evaluator roster outside the repository")
     parser.add_argument("--task-commitment-key", type=Path, required=True,
         help="private 64-hex roster key outside the repository")
     parser.add_argument("--roster-seed", type=int)
     parser.add_argument("--pair-id")
-    parser.add_argument("--source-run-index", type=int, choices=(1, 2))
+    parser.add_argument("--source-run-index", type=int, choices=(1, 2, 3))
     parser.add_argument("--output", type=Path,
         help="new private plan path outside the repository")
     parser.add_argument("--output-directory", type=Path,
@@ -1013,6 +1091,12 @@ def main() -> int:
     parser.add_argument("--prior-cohort-audit", type=Path, action="append",
         default=[], help="answer-free completed-source audit paired by order "
             "with --prior-cohort-plan")
+    parser.add_argument("--prior-cohort-roster", type=Path, action="append",
+        default=[], help="private roster paired by order with a prior cohort "
+            "when it differs from the current roster")
+    parser.add_argument("--prior-cohort-key", type=Path, action="append",
+        default=[], help="private key paired by order with a prior cohort "
+            "when it differs from the current key")
     parser.add_argument("--assert-no-prior-cohort", action="store_true",
         help="explicitly record that no prior source cohort exists")
     parser.add_argument("--model-name")
@@ -1055,6 +1139,14 @@ def main() -> int:
             if len(args.prior_cohort_plan) != len(args.prior_cohort_audit):
                 parser.error("each --prior-cohort-plan requires a paired "
                     "--prior-cohort-audit")
+            if ((args.prior_cohort_roster
+                    and len(args.prior_cohort_roster)
+                        != len(args.prior_cohort_plan))
+                    or (args.prior_cohort_key
+                        and len(args.prior_cohort_key)
+                            != len(args.prior_cohort_plan))):
+                parser.error("prior cohort rosters/keys must be paired by "
+                    "order with every prior cohort plan")
             if (not args.prior_cohort_plan
                     and not args.assert_no_prior_cohort):
                 parser.error("supply verified prior-cohort plan/audit pairs, "
@@ -1074,6 +1166,8 @@ def main() -> int:
                 failed_cycle_root=args.failed_cycle_root,
                 prior_cohort_plan_paths=tuple(args.prior_cohort_plan),
                 prior_cohort_audit_paths=tuple(args.prior_cohort_audit),
+                prior_cohort_roster_paths=tuple(args.prior_cohort_roster),
+                prior_cohort_key_paths=tuple(args.prior_cohort_key),
                 assert_no_prior_cohort=args.assert_no_prior_cohort)
         else:
             if (args.roster_seed is None or args.pair_id is None

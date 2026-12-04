@@ -22,7 +22,7 @@ def main() -> int:
         help="execute the registered one-shot source task")
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--cohort-plan", type=Path, required=True,
-        help="private frozen plan containing all 36 source-task slots")
+        help="private frozen plan containing every versioned source-task slot")
     parser.add_argument("--roster", type=Path, required=True)
     parser.add_argument("--key", type=Path, required=True)
     parser.add_argument("--prior-history-root", type=Path, required=True)

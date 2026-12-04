@@ -38,7 +38,7 @@ from sentientos.developmental_model_replacement_experiment import (
     VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
     ObjectivePredictionTask,
     derive_rootless_task_commitment_nonces,
-    verify_variable_mapping_application_roster_v2,
+    verify_variable_mapping_application_roster,
     variable_mapping_application_task_set,
     rootless_integer_affine_transfer_task_pair,
 )
@@ -356,7 +356,11 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         authority_map_observed_at: str | None = None) -> dict[str, Any]:
     variable_mapping_task = (
         task_family_id == VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY)
-    expected_nonce_count = 3 if variable_mapping_task else 2
+    expected_nonce_count = (
+        len(expected_support_source_task_digests) + 1
+        if variable_mapping_task
+            and isinstance(expected_support_source_task_digests, tuple)
+        else 3 if variable_mapping_task else 2)
     if (type(transfer_response_contract_version) is not int
             or transfer_response_contract_version not in {1, 2}
             or type(transfer_probe_count) is not int
@@ -419,10 +423,13 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                 or history_allowlist.get("source_receipt_digest") !=
                     receipt.get("receipt_digest")):
             raise ValueError("historical_examples_record_allowlist_source_mismatch")
+    expected_support_record_count = len(
+        expected_correct_support_examples_by_run or ())
     if variable_mapping_task and (history_allowlist is None
-            or len(history_allowlist["record_ids"]) != 2):
+            or len(history_allowlist["record_ids"])
+                != expected_support_record_count):
         raise ValueError(
-            "variable_mapping_pair_local_two_record_allowlist_required")
+            "variable_mapping_pair_local_support_record_count_mismatch")
     request = receipt.get("request")
     if not isinstance(request, Mapping):
         raise ValueError("historical_examples_source_receipt_request_missing")
@@ -551,8 +558,8 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                         != generated_task.specification()
                     or task_commitment_nonces is not None
                         and getattr(objective_task, "commitment_nonce", None)
-                            != task_commitment_nonces[
-                                2 if variable_mapping_task else 1])):
+                            != task_commitment_nonces[-1 if variable_mapping_task
+                                else 1])):
             raise ValueError("historical_examples_task_seed_binding_mismatch")
         task = objective_task if objective_task is not None else generated_task
         if getattr(task, "response_contract_version", 1) != \
@@ -578,14 +585,21 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                 / "sentientos/resident_developmental_cognition.py"),
             "task_commitment_nonce_pair_digest": _digest({
                 "schema_version": (
+                    "sentientos.variable_mapping_task_commitment_set:v2"
+                    if variable_mapping_task
+                        and len(task_commitment_nonces) == 4 else
                     "sentientos.variable_mapping_task_commitment_set:v1"
                     if variable_mapping_task else
                     "sentientos.matched_task_commitment_pair:v1"),
                 "task_generation_seed": seed,
                 "task_family_id": task_family_id,
-                **({"support_run_1_nonce": task_commitment_nonces[0],
-                    "support_run_2_nonce": task_commitment_nonces[1],
-                    "held_out_nonce": task_commitment_nonces[2]}
+                **({"support_run_nonces": list(task_commitment_nonces[:-1]),
+                    "held_out_nonce": task_commitment_nonces[-1]}
+                    if variable_mapping_task
+                        and len(task_commitment_nonces) == 4 else
+                    {"support_run_1_nonce": task_commitment_nonces[0],
+                        "support_run_2_nonce": task_commitment_nonces[1],
+                        "held_out_nonce": task_commitment_nonces[2]}
                     if variable_mapping_task else {
                         "acquisition_nonce": task_commitment_nonces[0],
                         "transfer_nonce": task_commitment_nonces[1]}),
@@ -1345,7 +1359,11 @@ def _variable_mapping_task_bindings(*, master_key: str,
         ) -> tuple[ObjectivePredictionTask,
             tuple[tuple[tuple[int, int], ...], ...],
             tuple[str, ...], str, tuple[str, ...]]:
-    verification = verify_variable_mapping_application_roster_v2(master_key,
+    if roster.get("schema_version") not in {
+            "sentientos.variable_mapping_application_roster:v2",
+            "sentientos.variable_mapping_application_roster:v3"}:
+        raise ValueError("variable_mapping_preflight_roster_version_unsupported")
+    verification = verify_variable_mapping_application_roster(master_key,
         roster_seed=roster_seed, roster=roster)
     pairs = roster.get("pairs")
     if not isinstance(pairs, list):
@@ -1367,20 +1385,23 @@ def _variable_mapping_task_bindings(*, master_key: str,
     support_inputs_by_run = tuple(tuple(values)
         for values in raw_support_inputs)
     commitment_nonces = tuple(raw_nonces)
+    protocol_version = (3 if roster.get("schema_version") ==
+        "sentientos.variable_mapping_application_roster:v3" else 2)
     tasks = variable_mapping_application_task_set(
         multiplier=row.get("multiplier"), offset=row.get("offset"),
         support_inputs_by_run=support_inputs_by_run,
         probe_inputs=tuple(raw_probe_inputs),
         commitment_nonces=commitment_nonces,
-        response_contract_version=response_contract_version)
+        response_contract_version=response_contract_version,
+        protocol_version=protocol_version)
     expected_support_examples_by_run = tuple(
         tuple((probe_input, answer) for probe_input, answer in zip(
             source_inputs, source_outputs, strict=True))
         for source_inputs, source_outputs in zip(
             raw_support_inputs, raw_support_outputs, strict=True))
     support_task_digests = tuple(task.public_descriptor()["task_digest"]
-        for task in tasks[:2])
-    return (tasks[2], expected_support_examples_by_run,
+        for task in tasks[:-1])
+    return (tasks[-1], expected_support_examples_by_run,
         commitment_nonces, verification["roster_digest"],
         support_task_digests)
 

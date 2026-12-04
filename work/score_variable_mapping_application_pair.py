@@ -14,7 +14,7 @@ from scripts.preflight_resident_historical_examples_pair import (
 )
 from sentientos.developmental_model_replacement_experiment import (
     VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
-    verify_variable_mapping_application_roster_v2,
+    verify_variable_mapping_application_roster,
 )
 from work.negative_guidance_intervention import digest
 from work.prepare_correct_subset_application_analysis import prepare as prepare_pair
@@ -103,7 +103,7 @@ def score(*, cohort_plan_path: Path, pair_id: str, preview_path: Path,
 
     master_key, key_file_sha256 = _read_private_variable_mapping_key(roster_key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
-    roster_check = verify_variable_mapping_application_roster_v2(master_key,
+    roster_check = verify_variable_mapping_application_roster(master_key,
         roster_seed=roster_seed, roster=roster)
     roster_pair = next((item for item in roster.get("pairs", [])
         if isinstance(item, dict) and item.get("pair_id") == pair_id), None)

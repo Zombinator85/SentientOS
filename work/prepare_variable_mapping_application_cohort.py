@@ -18,7 +18,7 @@ from scripts.preflight_resident_historical_examples_pair import (
     VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
 )
 from sentientos.developmental_model_replacement_experiment import (
-    verify_variable_mapping_application_roster_v2,
+    verify_variable_mapping_application_roster,
 )
 from work.negative_guidance_intervention import digest
 from work.prepare_correct_subset_application_analysis import prepare as prepare_pair
@@ -110,7 +110,7 @@ def _build_plan(*, audit_path: Path, report_paths: list[Path],
 
     master_key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
-    roster_check = verify_variable_mapping_application_roster_v2(master_key,
+    roster_check = verify_variable_mapping_application_roster(master_key,
         roster_seed=roster_seed, roster=roster)
     if (roster_check.get("inference_performed") is not False
             or roster_check.get("authority") is not False
@@ -195,13 +195,16 @@ def _build_plan(*, audit_path: Path, report_paths: list[Path],
 
         selected_ids = ablation.get("selected_record_ids")
         selected_digests = ablation.get("selected_record_digests")
-        if (not isinstance(selected_ids, list) or len(selected_ids) != 2
+        expected_support_record_count = len(
+            roster_by_id[pair_id].get("support_inputs_by_run", []))
+        if (not isinstance(selected_ids, list)
+                or len(selected_ids) != expected_support_record_count
                 or any(not isinstance(value, str)
                     or _RECORD_ID.fullmatch(value) is None
                     for value in selected_ids)
-                or len(set(selected_ids)) != 2
+                or len(set(selected_ids)) != expected_support_record_count
                 or not isinstance(selected_digests, list)
-                or len(selected_digests) != 2
+                or len(selected_digests) != expected_support_record_count
                 or any(not isinstance(value, str)
                     or _RECORD_DIGEST.fullmatch(value) is None
                     for value in selected_digests)

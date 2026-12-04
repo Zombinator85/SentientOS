@@ -22,7 +22,6 @@ from work.negative_guidance_intervention import digest
 
 CONDITIONS = ("history_present", "history_withheld", "history_restored")
 PAIR_COUNT = 18
-RUNS_PER_PAIR = 2
 MINIMUM_DISTINCT_POSITIVES = 3
 
 
@@ -99,7 +98,11 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
 
     paths = _score_paths(source_root, roster_digest=roster_digest,
         cohort_plan_digest=cohort_plan_digest)
-    if len(paths) != PAIR_COUNT * RUNS_PER_PAIR:
+    runs_per_pair = candidate.get("source_runs_per_pair", 2)
+    if (type(runs_per_pair) is not int or runs_per_pair < 2
+            or candidate.get("source_task_count")
+                != PAIR_COUNT * runs_per_pair
+            or len(paths) != PAIR_COUNT * runs_per_pair):
         raise ValueError("source_outcome_cohort_slot_count_invalid")
 
     condition_counts = {condition: Counter() for condition in CONDITIONS}
@@ -112,7 +115,7 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
     pair_support = candidate.get("pairs")
     if (not isinstance(pair_support, list) or len(pair_support) != PAIR_COUNT
             or candidate.get("pair_count") != PAIR_COUNT
-            or candidate.get("source_task_count") != PAIR_COUNT * RUNS_PER_PAIR):
+            or candidate.get("source_task_count") != PAIR_COUNT * runs_per_pair):
         raise ValueError("source_outcome_candidate_pair_count_invalid")
 
     for score_path in paths:
@@ -124,7 +127,8 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
         pair_id = score.get("pair_id")
         run_index = score.get("source_run_index")
         if (not isinstance(pair_id, str) or type(run_index) is not int
-                or run_index not in {1, 2} or (pair_id, run_index) in seen_slots):
+                or not 1 <= run_index <= runs_per_pair
+                or (pair_id, run_index) in seen_slots):
             raise ValueError("source_outcome_slot_identity_invalid")
         seen_slots.add((pair_id, run_index))
         score_digests.append(score["score_digest"])
@@ -192,8 +196,10 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
             if condition_score.get("correct_count") != observed_correct:
                 raise ValueError("source_outcome_correct_count_mismatch")
 
-    if (len(seen_slots) != PAIR_COUNT * RUNS_PER_PAIR
-            or len({pair_id for pair_id, _ in seen_slots}) != PAIR_COUNT
+    expected_slots = {(f"variable-mapping-{index:02d}", run_index)
+        for index in range(1, PAIR_COUNT + 1)
+        for run_index in range(1, runs_per_pair + 1)}
+    if (seen_slots != expected_slots
             or len(probe_counts) != 1):
         raise ValueError("source_outcome_roster_shape_invalid")
     audited_score_digests: list[str] = []
@@ -217,7 +223,9 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
         support_histogram[str(value)] += 1
 
     body = {
-        "schema_version": "sentientos.variable_mapping_source_outcome_diagnostic:v1",
+        "schema_version": ("sentientos.variable_mapping_source_outcome_diagnostic:v2"
+            if runs_per_pair == 3 else
+            "sentientos.variable_mapping_source_outcome_diagnostic:v1"),
         "roster_digest": roster_digest,
         "cohort_plan_digest": cohort_plan_digest,
         "candidate_audit_digest": candidate_digest,
@@ -226,7 +234,7 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
         "objective_run_digest_set_commitment": digest(sorted(run_digests)),
         "pair_count": PAIR_COUNT,
         "source_task_count": len(paths),
-        "source_runs_per_pair": RUNS_PER_PAIR,
+        "source_runs_per_pair": runs_per_pair,
         "probes_per_source_task": next(iter(probe_counts)),
         "probe_count_per_condition": sum(probe_counts) * len(paths),
         "source_task_status_counts": dict(sorted(run_statuses.items())),
@@ -243,7 +251,7 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
         "candidate_fit_minimum_distinct_positive_inputs":
             MINIMUM_DISTINCT_POSITIVES,
         "candidate_support_max_opportunities_per_pair":
-            RUNS_PER_PAIR * next(iter(probe_counts)),
+            runs_per_pair * next(iter(probe_counts)),
         "candidate_available_count": candidate.get("candidate_available_count"),
         "candidate_match_count": candidate.get("candidate_match_count"),
         "candidate_mismatch_count": candidate.get("candidate_mismatch_count"),

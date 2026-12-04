@@ -24,7 +24,6 @@ from work.rootless_history_boundary_campaign import (
 
 
 PAIR_COUNT = 18
-SOURCE_TASK_COUNT = 36
 STATUS_NAMES = (
     "unscorable_source_record_unavailable",
     "insufficient_positive_support",
@@ -65,11 +64,20 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 def _candidate_summary(value: dict[str, Any]) -> dict[str, Any]:
     body = {key: item for key, item in value.items() if key != "audit_digest"}
     pairs = value.get("pairs")
+    source_task_count = value.get("source_task_count")
+    if (type(source_task_count) is not int or source_task_count % PAIR_COUNT
+            or source_task_count < 2 * PAIR_COUNT):
+        raise ValueError("variable_mapping_source_yield_candidate_audit_invalid")
+    source_runs_per_pair = source_task_count // PAIR_COUNT
+    expected_schema = ("sentientos.variable_mapping_history_candidate_audit:v4"
+        if source_runs_per_pair == 3 else
+        "sentientos.variable_mapping_history_candidate_audit:v3")
     if (value.get("schema_version") !=
-            "sentientos.variable_mapping_history_candidate_audit:v3"
+            expected_schema
             or value.get("audit_digest") != digest(body)
             or value.get("pair_count") != PAIR_COUNT
-            or value.get("source_task_count") != SOURCE_TASK_COUNT
+            or (value.get("source_runs_per_pair") is not None
+                and value.get("source_runs_per_pair") != source_runs_per_pair)
             or value.get("inference_performed") is not False
             or value.get("learning_established") is not False
             or value.get("authority") is not False
@@ -117,7 +125,8 @@ def _candidate_summary(value: dict[str, Any]) -> dict[str, Any]:
         "source_repository_revision": value.get("source_repository_revision"),
         "candidate_audit_digest": value["audit_digest"],
         "pair_count": PAIR_COUNT,
-        "source_task_count": SOURCE_TASK_COUNT,
+        "source_task_count": source_task_count,
+        "source_runs_per_pair": source_runs_per_pair,
         "candidate_available_count": available,
         "candidate_match_count": matches,
         "candidate_mismatch_count": available - matches,
@@ -137,6 +146,10 @@ def build(*, same_roster_audit_paths: list[Path], distinct_roster_audit_path: Pa
         raise ValueError("variable_mapping_source_yield_same_roster_audit_count_invalid")
     same = [_candidate_summary(_read(path)) for path in same_roster_audit_paths]
     distinct = _candidate_summary(_read(distinct_roster_audit_path))
+    source_task_count = same[0]["source_task_count"]
+    if (same[1]["source_task_count"] != source_task_count
+            or distinct["source_task_count"] != source_task_count):
+        raise ValueError("variable_mapping_source_yield_source_count_mismatch")
     overlap = _read(overlap_audit_path)
     overlap_body = {key: value for key, value in overlap.items()
         if key != "audit_digest"}
@@ -155,8 +168,8 @@ def build(*, same_roster_audit_paths: list[Path], distinct_roster_audit_path: Pa
             or overlap.get("learning_established") is not False
             or overlap.get("source_answer_or_relation_values_retained") is not False
             or overlap.get("independent_new_task_evidence") is not False
-            or overlap.get("slot_count") != SOURCE_TASK_COUNT
-            or overlap.get("task_digest_equal_count") != SOURCE_TASK_COUNT
+            or overlap.get("slot_count") != source_task_count
+            or overlap.get("task_digest_equal_count") != source_task_count
             or overlap.get("plan_digest_equal_count") != 0
             or overlap.get("roster_digest") != same[0]["roster_digest"]
             or same[0]["roster_digest"] != same[1]["roster_digest"]
@@ -176,11 +189,12 @@ def build(*, same_roster_audit_paths: list[Path], distinct_roster_audit_path: Pa
         raise ValueError("variable_mapping_source_yield_overlap_binding_invalid")
 
     semantic = {
-        "schema_version":
-            "sentientos.variable_mapping_source_admission_yield_summary:v1",
+        "schema_version": ("sentientos.variable_mapping_source_admission_yield_summary:v2"
+            if same[0]["source_runs_per_pair"] == 3 else
+            "sentientos.variable_mapping_source_admission_yield_summary:v1"),
         "same_roster_source_attempts": same,
         "same_roster_overlap_audit_digest": overlap["audit_digest"],
-        "same_roster_task_digest_equal_count": SOURCE_TASK_COUNT,
+        "same_roster_task_digest_equal_count": source_task_count,
         "same_roster_plan_digest_equal_count": 0,
         "same_roster_independent_new_task_evidence": False,
         "distinct_roster_source_attempt": distinct,

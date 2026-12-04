@@ -28,7 +28,7 @@ from scripts.preflight_resident_historical_examples_pair import (
     _read_private_variable_mapping_roster,
 )
 from sentientos.developmental_model_replacement_experiment import (
-    verify_variable_mapping_application_roster_v2,
+    verify_variable_mapping_application_roster,
 )
 from sentientos.governed_local_model_invocation import validate_receipt
 from sentientos.resident_developmental_cognition import (
@@ -47,8 +47,6 @@ from work.rootless_history_boundary_campaign import (
 
 
 PAIR_COUNT = 18
-SOURCE_RUNS_PER_PAIR = 2
-SOURCE_SLOT_COUNT = PAIR_COUNT * SOURCE_RUNS_PER_PAIR
 STATUS_NAMES = (
     "unscorable_source_record_unavailable",
     "insufficient_positive_support",
@@ -336,19 +334,22 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
         cohort_plan_path: Path,
         plan_paths: list[Path], score_paths: list[Path],
         run_roots: list[Path]) -> dict[str, Any]:
-    if (len(plan_paths) != SOURCE_SLOT_COUNT
-            or len(score_paths) != SOURCE_SLOT_COUNT
-            or len(run_roots) != SOURCE_SLOT_COUNT):
-        raise ValueError("variable_mapping_candidate_source_slot_count_invalid")
     key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
-    checked = verify_variable_mapping_application_roster_v2(key,
+    checked = verify_variable_mapping_application_roster(key,
         roster_seed=roster_seed, roster=roster)
     pairs = roster.get("pairs")
     if (checked.get("pair_count") != PAIR_COUNT
             or checked.get("roster_digest") != roster.get("roster_digest")
             or not isinstance(pairs, list) or len(pairs) != PAIR_COUNT):
         raise ValueError("variable_mapping_candidate_roster_invalid")
+    source_runs_per_pair = len(pairs[0].get("support_inputs_by_run", []))
+    source_slot_count = PAIR_COUNT * source_runs_per_pair
+    if (source_runs_per_pair < 2
+            or len(plan_paths) != source_slot_count
+            or len(score_paths) != source_slot_count
+            or len(run_roots) != source_slot_count):
+        raise ValueError("variable_mapping_candidate_source_slot_count_invalid")
     cohort = load_verified_source_cohort_plan(
         cohort_plan_path=cohort_plan_path, target_plan_path=None,
         roster_path=roster_path, key_path=key_path)
@@ -396,7 +397,7 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
         source_revisions.add(evidence["source_repository_revision"])
         observations[pair_id].extend(examples)
         slot_digests[pair_id].append(evidence)
-    if (len(seen_slots) != SOURCE_SLOT_COUNT
+    if (len(seen_slots) != source_slot_count
             or len(cohort_plan_digests) != 1):
         raise ValueError("variable_mapping_candidate_source_cohort_incomplete")
     if (len(source_provenance_digests) != 1
@@ -447,14 +448,17 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
             "private_mapping_retained": False,
         })
     body = {
-        "schema_version": "sentientos.variable_mapping_history_candidate_audit:v3",
+        "schema_version": ("sentientos.variable_mapping_history_candidate_audit:v4"
+            if source_runs_per_pair == 3 else
+            "sentientos.variable_mapping_history_candidate_audit:v3"),
         "cohort_plan_digest": next(iter(cohort_plan_digests)),
         "source_provenance_digest": next(iter(source_provenance_digests)),
         "source_repository_revision": next(iter(source_revisions)),
         "roster_digest": roster["roster_digest"],
         "roster_key_file_sha256": key_file_sha256,
         "pair_count": PAIR_COUNT,
-        "source_task_count": SOURCE_SLOT_COUNT,
+        "source_task_count": source_slot_count,
+        "source_runs_per_pair": source_runs_per_pair,
         "unusable_source_score_count": sum(
             row.get("history_projection_posture") == "owner_score_unusable"
             for rows in slot_digests.values() for row in rows),
@@ -484,12 +488,12 @@ def main() -> int:
     parser.add_argument("--roster-key", type=Path, required=True)
     parser.add_argument("--roster-seed", type=int, required=True)
     parser.add_argument("--cohort-plan", type=Path, required=True)
-    parser.add_argument("--source-plans", type=Path, nargs=SOURCE_SLOT_COUNT,
+    parser.add_argument("--source-plans", type=Path, nargs="+",
         required=True)
-    parser.add_argument("--source-scores", type=Path, nargs=SOURCE_SLOT_COUNT,
+    parser.add_argument("--source-scores", type=Path, nargs="+",
         required=True)
     parser.add_argument("--source-run-roots", type=Path,
-        nargs=SOURCE_SLOT_COUNT, required=True)
+        nargs="+", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verify-existing", action="store_true")
     args = parser.parse_args()
