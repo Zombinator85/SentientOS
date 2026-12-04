@@ -32,10 +32,12 @@ _PAST_EVENT_QUESTION = re.compile(
 _PERFECT_EVENT_QUESTION = re.compile(
     r"\b(?:what|how|where|when|who|which|why)\b"
     r"(?:\s+\w+){0,3}\s+\b(?:have|has)\b"
+    r"(?:"
     r"(?:\s+\w+){1,4}\s+\b(?:been|become|begun|brought|built|"
     r"chosen|come|done|driven|eaten|found|gotten|gone|grown|heard|held|"
     r"kept|known|left|lost|made|met|paid|read|run|said|seen|sent|shown|"
-    r"spoken|stood|taken|told|thought|won|written|[a-z]{3,}ed)\b",
+    r"spoken|stood|taken|told|thought|won|written|[a-z]{3,}ed)\b"
+    r"|(?:\s+\w+){1,3}\s+\bbeen\s+[a-z]{3,}ing\b)",
     re.IGNORECASE)
 
 _PRESENT_CONDITION_CUE_ALTERNATIVES = (

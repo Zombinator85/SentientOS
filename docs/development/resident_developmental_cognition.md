@@ -9595,12 +9595,14 @@ did we go?” now receive historical ranking even when they lack a time phrase.
 Present-perfect event questions such as “What have we done?” also receive
 historical ranking. Questions that ask how something has changed remain on the
 comparison path and retain the fresh-evidence check for current claims.
+Present-perfect progressive event questions such as “What have we been
+discussing?” now receive historical ranking as well.
 The shared cue uses bounded past-event patterns; future and present-tense
 questions such as “What will happen?” and “What happens next?” do not match
 that rule. Canonical-memory policy v38 and question-relevant self-model policy
-v31 bound the prior selector. This update uses policies v39 and v32,
-respectively. Canonical-memory policy v40 also excludes present-perfect past
-questions, such as “What have I asked?”, from eligible factual recall records;
-v38 and v39 remain accepted for replay. Prior self-model policy IDs remain
-accepted as well. These changes affect retrieval and record eligibility only;
-they do not alter stored memory, prompts, or model behavior.
+v31 bound the prior selector. Canonical-memory policy v39 added present-perfect
+event recall, and v40 added question-record filtering. The progressive
+extension uses canonical-memory policy v41 and question-relevant self-model
+policy v33. Policies v38-v40 and prior self-model IDs remain accepted for
+replay. These changes affect retrieval and record eligibility only; they do
+not alter stored memory, prompts, or model behavior.
