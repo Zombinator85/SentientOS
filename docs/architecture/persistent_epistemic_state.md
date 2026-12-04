@@ -51,6 +51,12 @@ cross-proposition pointers on append and during full-store verification; a
 supersession marker therefore cannot silently suppress context without a
 custodied successor.
 
+The pointer alone does not remove evidence from an epistemic position or alter
+its support/contradiction posture. Active membership changes only through an
+attributable update event. A superseded, unintegrated context binding is omitted
+from the pending-context projection, where its pointer must resolve to the
+custodied successor.
+
 The evidence relation determines whether a binding supports or contradicts a proposition. `reliability_posture` supplies that direction only for `predictive_outcome`; for relations such as `contextualizes`, `undercuts`, or `reliability_evidence`, it cannot turn the binding into proposition support or contradiction.
 
 The v2 state schema introduced evidence-relation-based membership. New v3
