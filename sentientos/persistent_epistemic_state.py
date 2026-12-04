@@ -120,6 +120,31 @@ _OLDESTESTEST_LEXICAL_CONTEXT_SELECTION_POLICY = (
 _OLDESTESTESTEST_LEXICAL_CONTEXT_SELECTION_POLICY = (
     "unicode_morphology_short_anchor_query_token_overlap_then_recency_"
     "then_binding_id:v2")
+SEMANTIC_CONTEXT_SELECTION_POLICY_IDS = frozenset({
+    LEGACY_SEMANTIC_CONTEXT_SELECTION_POLICY,
+    SEMANTIC_CONTEXT_SELECTION_POLICY_V2,
+    _PREVIOUS_SEMANTIC_CONTEXT_SELECTION_POLICY,
+    _OLDER_SEMANTIC_CONTEXT_SELECTION_POLICY,
+    _OLDEST_SEMANTIC_CONTEXT_SELECTION_POLICY,
+    _OLDESTEST_SEMANTIC_CONTEXT_SELECTION_POLICY,
+    _OLDESTESTEST_SEMANTIC_CONTEXT_SELECTION_POLICY,
+    _OLDESTESTESTEST_SEMANTIC_CONTEXT_SELECTION_POLICY,
+    SEMANTIC_CONTEXT_SELECTION_POLICY,
+})
+LEXICAL_CONTEXT_SELECTION_POLICY_IDS = frozenset({
+    LEGACY_LEXICAL_CONTEXT_SELECTION_POLICY,
+    _PREVIOUS_LEXICAL_CONTEXT_SELECTION_POLICY,
+    _OLDER_LEXICAL_CONTEXT_SELECTION_POLICY,
+    _OLDEST_LEXICAL_CONTEXT_SELECTION_POLICY,
+    _OLDESTEST_LEXICAL_CONTEXT_SELECTION_POLICY,
+    _OLDESTESTEST_LEXICAL_CONTEXT_SELECTION_POLICY,
+    _OLDESTESTESTEST_LEXICAL_CONTEXT_SELECTION_POLICY,
+    LEXICAL_CONTEXT_SELECTION_POLICY,
+})
+ALL_CONTEXT_SELECTION_POLICY_IDS = (
+    SEMANTIC_CONTEXT_SELECTION_POLICY_IDS
+    | LEXICAL_CONTEXT_SELECTION_POLICY_IDS
+    | {"recency_then_binding_id"})
 MAX_COGNITIVE_PROJECTION_UPDATE_CANDIDATES_PER_STATE = 2
 _COGNITIVE_CORRECTION_REASONS = frozenset({
     "evidence_withdrawal", "contradiction_arrival",
@@ -1418,15 +1443,7 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                     if isinstance(selection_provenance, Mapping) else None)
                 semantic_provenance = provenance_schema == (
                     "sentientos.epistemic_context_selection_provenance:v2")
-                semantic_policies = {LEGACY_SEMANTIC_CONTEXT_SELECTION_POLICY,
-                    SEMANTIC_CONTEXT_SELECTION_POLICY_V2,
-                    _PREVIOUS_SEMANTIC_CONTEXT_SELECTION_POLICY,
-                    _OLDER_SEMANTIC_CONTEXT_SELECTION_POLICY,
-                    _OLDEST_SEMANTIC_CONTEXT_SELECTION_POLICY,
-                    _OLDESTEST_SEMANTIC_CONTEXT_SELECTION_POLICY,
-                    _OLDESTESTEST_SEMANTIC_CONTEXT_SELECTION_POLICY,
-                    _OLDESTESTESTEST_SEMANTIC_CONTEXT_SELECTION_POLICY,
-                    SEMANTIC_CONTEXT_SELECTION_POLICY}
+                semantic_policies = SEMANTIC_CONTEXT_SELECTION_POLICY_IDS
                 expected_provenance_keys = ({"schema_version", "selection_policy",
                     "query_digest", "selected_binding_ids", "embedder_identity_digest",
                     "candidate_count", "candidate_identity_digest"}
@@ -1437,16 +1454,8 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                         or provenance_schema not in {
                             "sentientos.epistemic_context_selection_provenance:v1",
                             "sentientos.epistemic_context_selection_provenance:v2"}
-                        or selection_provenance.get("selection_policy") not in {
-                            LEGACY_LEXICAL_CONTEXT_SELECTION_POLICY,
-                            _PREVIOUS_LEXICAL_CONTEXT_SELECTION_POLICY,
-                            _OLDER_LEXICAL_CONTEXT_SELECTION_POLICY,
-                            _OLDEST_LEXICAL_CONTEXT_SELECTION_POLICY,
-                            _OLDESTEST_LEXICAL_CONTEXT_SELECTION_POLICY,
-                            _OLDESTESTEST_LEXICAL_CONTEXT_SELECTION_POLICY,
-                            _OLDESTESTESTEST_LEXICAL_CONTEXT_SELECTION_POLICY,
-                            LEXICAL_CONTEXT_SELECTION_POLICY,
-                            "recency_then_binding_id", *semantic_policies}
+                        or selection_provenance.get("selection_policy") not in
+                            ALL_CONTEXT_SELECTION_POLICY_IDS
                         or (selection_provenance.get("query_digest") is not None
                             and (not isinstance(selection_provenance.get("query_digest"), str)
                                 or not re.fullmatch(r"sha256:[0-9a-f]{64}",
@@ -1466,15 +1475,8 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                             "selection_policy") in semantic_policies)
                         or tuple(selected_binding_ids) != tuple(
                             item.get("binding_id") for item in context_binding_rows)
-                        or (selection_provenance.get("selection_policy") in {
-                                LEGACY_LEXICAL_CONTEXT_SELECTION_POLICY,
-                                _PREVIOUS_LEXICAL_CONTEXT_SELECTION_POLICY,
-                                _OLDER_LEXICAL_CONTEXT_SELECTION_POLICY,
-                                _OLDEST_LEXICAL_CONTEXT_SELECTION_POLICY,
-                                _OLDESTEST_LEXICAL_CONTEXT_SELECTION_POLICY,
-                                _OLDESTESTEST_LEXICAL_CONTEXT_SELECTION_POLICY,
-                                _OLDESTESTESTEST_LEXICAL_CONTEXT_SELECTION_POLICY,
-                                LEXICAL_CONTEXT_SELECTION_POLICY}
+                        or (selection_provenance.get("selection_policy") in
+                                LEXICAL_CONTEXT_SELECTION_POLICY_IDS
                             and selection_provenance.get("query_digest") is None)):
                     raise EpistemicStateError(
                         "epistemic_semantic_unverified_context_selection_provenance_invalid")
