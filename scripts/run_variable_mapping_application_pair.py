@@ -26,7 +26,7 @@ def load_context(workspace: Path, run_id: str, external_digest: str) -> dict:
     )
     from sentientos.developmental_model_replacement_experiment import (
         VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
-        verify_variable_mapping_application_roster,
+        verify_variable_mapping_application_roster_v2,
     )
     from sentientos.governed_local_model_invocation import validate_receipt
     from work.negative_guidance_intervention import digest
@@ -125,7 +125,7 @@ def load_context(workspace: Path, run_id: str, external_digest: str) -> dict:
 
     master_key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
-    roster_check = verify_variable_mapping_application_roster(master_key,
+    roster_check = verify_variable_mapping_application_roster_v2(master_key,
         roster_seed=roster_seed, roster=roster)
     if (roster_check.get("inference_performed") is not False
             or roster_check.get("authority") is not False
@@ -280,7 +280,7 @@ def main() -> int:
         _read_private_variable_mapping_roster,
     )
     from sentientos.developmental_model_replacement_experiment import (
-        verify_variable_mapping_application_roster,
+        verify_variable_mapping_application_roster_v2,
     )
     from work.summarize_variable_mapping_application_cohort import _read
     cohort = _read(paths["cohort"])
@@ -291,7 +291,7 @@ def main() -> int:
         parser.error("saved pair analysis plan does not reconstruct")
     master_key, key_digest = _read_private_variable_mapping_key(paths["key"])
     roster = _read_private_variable_mapping_roster(paths["roster"])
-    roster_check = verify_variable_mapping_application_roster(master_key,
+    roster_check = verify_variable_mapping_application_roster_v2(master_key,
         roster_seed=args.roster_seed, roster=roster)
     if (key_digest != cohort.get("roster_key_file_sha256")
             or roster_check.get("roster_digest") != cohort.get("roster_digest")

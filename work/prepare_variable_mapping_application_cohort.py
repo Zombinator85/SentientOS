@@ -18,7 +18,7 @@ from scripts.preflight_resident_historical_examples_pair import (
     VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
 )
 from sentientos.developmental_model_replacement_experiment import (
-    verify_variable_mapping_application_roster,
+    verify_variable_mapping_application_roster_v2,
 )
 from work.negative_guidance_intervention import digest
 from work.prepare_correct_subset_application_analysis import prepare as prepare_pair
@@ -110,7 +110,7 @@ def _build_plan(*, audit_path: Path, report_paths: list[Path],
 
     master_key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
-    roster_check = verify_variable_mapping_application_roster(master_key,
+    roster_check = verify_variable_mapping_application_roster_v2(master_key,
         roster_seed=roster_seed, roster=roster)
     if (roster_check.get("inference_performed") is not False
             or roster_check.get("authority") is not False

@@ -2831,15 +2831,29 @@ def build_variable_mapping_application_roster(master_key: str, *,
     Callers must retain this object outside the repository and publish only a
     commitment digest plus bounded, answer-free diagnostics.
     """
+    return _build_variable_mapping_application_roster(master_key,
+        roster_seed=roster_seed, version=1)
+
+
+def build_variable_mapping_application_roster_v2(master_key: str, *,
+        roster_seed: int) -> dict[str, Any]:
+    """Build a balanced roster that excludes the exact identity mapping."""
+    return _build_variable_mapping_application_roster(master_key,
+        roster_seed=roster_seed, version=2)
+
+
+def _build_variable_mapping_application_roster(master_key: str, *,
+        roster_seed: int, version: int) -> dict[str, Any]:
     if (not isinstance(master_key, str) or len(master_key) != 64
             or any(character not in "0123456789abcdef" for character in master_key)
+            or type(version) is not int or version not in {1, 2}
             or type(roster_seed) is not int
             or not 0 < roster_seed <= 2**32 - 1):
         raise DevelopmentalModelReplacementError(
             "variable_mapping_roster_seed_or_key_invalid")
     key = bytes.fromhex(master_key)
     seed_material = hmac.new(key,
-        ("sentientos.variable_mapping_application_roster:v1\0"
+        (f"sentientos.variable_mapping_application_roster:v{version}\0"
             + str(roster_seed)).encode("ascii"), hashlib.sha256).digest()
     rng = random.Random(int.from_bytes(seed_material, "big"))
     offset_strata = ((-15, -6), (-5, 5), (6, 15))
@@ -2849,6 +2863,19 @@ def build_variable_mapping_application_roster(master_key: str, *,
             magnitudes = [1, 2, 3]
             rng.shuffle(magnitudes)
             offsets = rng.sample(range(lower, upper + 1), 3)
+            if (version == 2 and sign == 1 and stratum_index == 1
+                    and any(magnitude == 1 and offset == 0
+                        for magnitude, offset in zip(magnitudes, offsets,
+                            strict=True))):
+                for _ in range(128):
+                    offsets = rng.sample(range(lower, upper + 1), 3)
+                    if not any(magnitude == 1 and offset == 0
+                            for magnitude, offset in zip(magnitudes, offsets,
+                                strict=True)):
+                        break
+                else:
+                    raise DevelopmentalModelReplacementError(
+                        "variable_mapping_identity_exclusion_sampling_failed")
             mappings.extend({"multiplier": sign * magnitude,
                 "offset": offset, "offset_stratum": stratum_index}
                 for magnitude, offset in zip(magnitudes, offsets, strict=True))
@@ -2861,8 +2888,12 @@ def build_variable_mapping_application_roster(master_key: str, *,
         probe_start = (pair_index - 1) * 12
         probe_inputs = tuple(held_out_inputs[probe_start:probe_start + 12])
         multiplier, offset = mapping["multiplier"], mapping["offset"]
+        if (version == 2 and any(multiplier * value + offset == value
+                for value in probe_inputs)):
+            raise DevelopmentalModelReplacementError(
+                "variable_mapping_identity_probe_overlap")
         task_nonces = tuple(hmac.new(key,
-            ("sentientos.variable_mapping_task_nonce:v1\0"
+            (f"sentientos.variable_mapping_task_nonce:v{version}\0"
                 + str(roster_seed) + "\0" + str(pair_index) + "\0" + role
                 ).encode("ascii"), hashlib.sha256).hexdigest()
             for role in ("support_run_1", "support_run_2", "held_out"))
@@ -2882,7 +2913,7 @@ def build_variable_mapping_application_roster(master_key: str, *,
                 for value in probe_inputs],
         })
     roster = {
-        "schema_version": "sentientos.variable_mapping_application_roster:v1",
+        "schema_version": f"sentientos.variable_mapping_application_roster:v{version}",
         "roster_seed": roster_seed,
         "pair_count": len(pairs),
         "pair_count_by_slope_sign": {"negative": 9, "positive": 9},
@@ -2895,8 +2926,17 @@ def build_variable_mapping_application_roster(master_key: str, *,
 def verify_variable_mapping_application_roster(master_key: str, *,
         roster_seed: int, roster: object) -> dict[str, Any]:
     """Replay and exactly compare a private variable-mapping roster."""
-    expected = build_variable_mapping_application_roster(master_key,
-        roster_seed=roster_seed)
+    schema_version = (roster.get("schema_version")
+        if isinstance(roster, Mapping) else None)
+    if schema_version == "sentientos.variable_mapping_application_roster:v1":
+        expected = build_variable_mapping_application_roster(master_key,
+            roster_seed=roster_seed)
+    elif schema_version == "sentientos.variable_mapping_application_roster:v2":
+        expected = build_variable_mapping_application_roster_v2(master_key,
+            roster_seed=roster_seed)
+    else:
+        raise DevelopmentalModelReplacementError(
+            "variable_mapping_roster_schema_unsupported")
     if not isinstance(roster, Mapping) or dict(roster) != expected:
         raise DevelopmentalModelReplacementError(
             "variable_mapping_roster_reconstruction_mismatch")
@@ -2945,11 +2985,19 @@ def verify_variable_mapping_application_roster(master_key: str, *,
                 or item["support_outputs_by_run"] != expected_support
                 or item["expected_probe_outputs"] != expected_probes
                 or len(item["task_commitment_nonces"]) != 3
-                or len(set(item["task_commitment_nonces"])) != 3):
+                or len(set(item["task_commitment_nonces"])) != 3
+                or schema_version.endswith(":v2")
+                    and ((item["multiplier"], item["offset"]) == (1, 0)
+                        or any(input_value == output_value
+                            for input_value, output_value in zip(
+                                item["probe_inputs"],
+                                item["expected_probe_outputs"], strict=True)))):
             raise DevelopmentalModelReplacementError(
                 "variable_mapping_roster_pair_invalid")
     return {
-        "schema_version": "sentientos.variable_mapping_roster_verification:v1",
+        "schema_version": ("sentientos.variable_mapping_roster_verification:v2"
+            if schema_version.endswith(":v2") else
+            "sentientos.variable_mapping_roster_verification:v1"),
         "roster_digest": expected["roster_digest"],
         "pair_count": expected["pair_count"],
         "pair_count_by_slope_sign": dict(
@@ -2962,6 +3010,18 @@ def verify_variable_mapping_application_roster(master_key: str, *,
         "inference_performed": False,
         "authority": False,
     }
+
+
+def verify_variable_mapping_application_roster_v2(master_key: str, *,
+        roster_seed: int, roster: object) -> dict[str, Any]:
+    """Verify a new-experiment roster and require the non-identity v2 policy."""
+    if (not isinstance(roster, Mapping)
+            or roster.get("schema_version") !=
+                "sentientos.variable_mapping_application_roster:v2"):
+        raise DevelopmentalModelReplacementError(
+            "variable_mapping_v2_roster_required")
+    return verify_variable_mapping_application_roster(master_key,
+        roster_seed=roster_seed, roster=roster)
 
 
 def variable_mapping_application_task_set(*, multiplier: int, offset: int,

@@ -5,6 +5,14 @@ authorization, or evidence of a model effect. A fresh 18-pair fixed-mapping
 cohort has completed; the original 11-pair cohort remains incomplete and
 separate.
 
+The roster protocol is v2. It excludes the exact identity mapping
+`output = input` and rejects any held-out probe where the expected answer equals
+the probe, which could make the known identity-copy failure look like
+successful rule application. V1 roster reconstruction remains available for
+historical replay, but the variable-mapping source and application path now
+requires v2. The previously prepared unexecuted v1 source cohort must be
+reissued with a new v2 key and roster before any source execution.
+
 ## Motivation and question
 
 The fresh 18-pair fixed-mapping cohort scored 26 versus 29 correct answers
@@ -129,8 +137,12 @@ model inference has been performed for this design.
 The registered fixed-mapping application-pair path remains separate from this
 cohort. The CPU-only
 `scripts/create_variable_mapping_source_roster.py` utility creates a fresh
-private key and balanced 18-mapping roster without printing coefficients or
-answers. `scripts/prepare_variable_mapping_source_task.py --prepare-cohort`
+private key and balanced 18-mapping v2 roster without printing coefficients
+or answers. It resamples the positive-slope, middle-offset cell if its
+slope-one mapping would have a zero offset, preserving 18 distinct mappings
+while excluding the identity function. The v2 verifier checks this condition;
+the v1 reconstruction path remains available only for historical replay.
+`scripts/prepare_variable_mapping_source_task.py --prepare-cohort`
 then freezes all 36 source slots in one private manifest, and
 `--verify-cohort` replays every slot against the roster and key. Each slot pins
 the active model configuration digest, manifest, backend seed, GPU layer
@@ -149,7 +161,7 @@ tasks have been executed.
 
 ### Private source-cohort preparation (2026-12-03)
 
-A fresh-key private roster and 36-slot source cohort are now frozen under
+A fresh-key v1 private roster and 36-slot source cohort were frozen under
 cohort digest
 `sha256:b6e203643461d0cb31588c45930291fdba29a4dccabd99e2b5fc3558ac093917`.
 CPU replay verified all slots, and the resident wrapper's no-inference check
@@ -160,8 +172,13 @@ was recorded as an excluded setup attempt, and the frozen slot was reissued in
 the replacement cohort. No source calls have completed, so there are no
 score-verified source records and the held-out pair-admission gate remains
 closed. The roster, commitment key, slot plans, and failure details stay in
-private custody. Preparation and its no-inference checks do not authorize
-source execution or held-out inference. The WSL no-inference check was repeated
+private custody. The identity-mapping review found that v1 can assign
+`multiplier=1, offset=0`, where copying every probe is indistinguishable from
+correct rule application. The v1 cohort therefore remains preserved for
+provenance but cannot be used for new inference. Reissue the unexecuted source
+cohort with the v2 roster and a new commitment key. Preparation and its
+no-inference checks do not authorize source execution or held-out inference.
+The WSL no-inference check was repeated
 from a clean ext4 checkout pinned to the current construction revision
 `b5286b890c061ec1431c884bdafc92517178bbd3`. Its answer-free private report has
 SHA-256

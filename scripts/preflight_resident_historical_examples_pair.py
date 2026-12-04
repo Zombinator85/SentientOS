@@ -38,7 +38,7 @@ from sentientos.developmental_model_replacement_experiment import (
     VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
     ObjectivePredictionTask,
     derive_rootless_task_commitment_nonces,
-    verify_variable_mapping_application_roster,
+    verify_variable_mapping_application_roster_v2,
     variable_mapping_application_task_set,
     rootless_integer_affine_transfer_task_pair,
 )
@@ -1348,7 +1348,7 @@ def _variable_mapping_task_bindings(*, master_key: str,
             tuple[tuple[tuple[int, int], tuple[int, int]],
                 tuple[tuple[int, int], tuple[int, int]]],
             tuple[str, str, str], str, tuple[str, str]]:
-    verification = verify_variable_mapping_application_roster(master_key,
+    verification = verify_variable_mapping_application_roster_v2(master_key,
         roster_seed=roster_seed, roster=roster)
     pairs = roster.get("pairs")
     if not isinstance(pairs, list):

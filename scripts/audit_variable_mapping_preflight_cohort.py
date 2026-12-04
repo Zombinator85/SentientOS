@@ -18,7 +18,7 @@ from scripts.preflight_resident_historical_examples_pair import (
 )
 from sentientos.developmental_model_replacement_experiment import (
     VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
-    verify_variable_mapping_application_roster,
+    verify_variable_mapping_application_roster_v2,
 )
 from sentientos.developmental_history_intervention_experiment import (
     MAX_EXPERIMENT_ARTIFACT_BYTES,
@@ -73,7 +73,7 @@ def audit_variable_mapping_preflight_cohort(*, reports: list[Path],
     master_key, key_digest = _read_private_variable_mapping_key(
         task_commitment_key_file)
     roster = _read_private_variable_mapping_roster(roster_file)
-    roster_check = verify_variable_mapping_application_roster(master_key,
+    roster_check = verify_variable_mapping_application_roster_v2(master_key,
         roster_seed=roster_seed, roster=roster)
     rows = roster.get("pairs")
     if not isinstance(rows, list) or len(rows) != 18:

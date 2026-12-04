@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from sentientos.developmental_model_replacement_experiment import (
-    build_variable_mapping_application_roster,
+    build_variable_mapping_application_roster_v2,
 )
 from sentientos.windows_handle_custody import (
     read_explicit_file,
@@ -70,14 +70,14 @@ def create_private_roster(output_directory: Path) -> dict[str, Any]:
     key_raw = master_key.encode("ascii")
     _write_new_private_file(key_path, key_raw, max_bytes=64)
     roster_seed = secrets.randbelow(2**32 - 1) + 1
-    roster = build_variable_mapping_application_roster(master_key,
+    roster = build_variable_mapping_application_roster_v2(master_key,
         roster_seed=roster_seed)
     roster_raw = (json.dumps(roster, sort_keys=True, indent=2) + "\n").encode(
         "utf-8")
     _write_new_private_file(roster_path, roster_raw, max_bytes=256 * 1024)
     import hashlib
     return {
-        "schema_version": "sentientos.variable_mapping_private_roster_receipt:v1",
+        "schema_version": "sentientos.variable_mapping_private_roster_receipt:v2",
         "roster_seed": roster_seed,
         "roster_digest": roster["roster_digest"],
         "task_commitment_key_file_sha256": hashlib.sha256(key_raw).hexdigest(),

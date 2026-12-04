@@ -19,7 +19,7 @@ from sentientos.developmental_model_replacement_experiment import (
     ObjectivePredictionTask,
     _digest,
     variable_mapping_application_task_set,
-    verify_variable_mapping_application_roster,
+    verify_variable_mapping_application_roster_v2,
 )
 from sentientos.config import GenerationConfig, ModelCandidate, ModelConfig
 from sentientos.local_model import (
@@ -180,7 +180,7 @@ def prepare_source_task_plan(*, roster_path: Path, key_path: Path,
         backend_seed=backend_seed)
     key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
-    verify_variable_mapping_application_roster(key, roster_seed=roster_seed,
+    verify_variable_mapping_application_roster_v2(key, roster_seed=roster_seed,
         roster=roster)
     rows = roster.get("pairs")
     if not isinstance(rows, list):
@@ -317,7 +317,7 @@ def load_verified_source_task_plan(*, plan_path: Path, roster_path: Path,
             or plan.get("task_commitment_key_file_sha256")
                 != key_file_sha256):
         raise ValueError("variable_mapping_source_plan_roster_binding_invalid")
-    verify_variable_mapping_application_roster(key,
+    verify_variable_mapping_application_roster_v2(key,
         roster_seed=plan["roster_seed"], roster=roster)
     rows = roster.get("pairs")
     if not isinstance(rows, list):
@@ -501,7 +501,7 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
             roster_path=roster_path, key_path=key_path)
     key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
-    verify_variable_mapping_application_roster(key, roster_seed=roster_seed,
+    verify_variable_mapping_application_roster_v2(key, roster_seed=roster_seed,
         roster=roster)
     if roster.get("roster_seed") != roster_seed:
         raise ValueError("variable_mapping_source_cohort_roster_seed_mismatch")
@@ -694,7 +694,7 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
         raise ValueError("variable_mapping_source_cohort_plan_invalid")
     key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
-    verify_variable_mapping_application_roster(key,
+    verify_variable_mapping_application_roster_v2(key,
         roster_seed=cohort["roster_seed"], roster=roster)
     if (cohort.get("roster_seed") != roster.get("roster_seed")
             or cohort.get("roster_digest") != roster.get("roster_digest")
