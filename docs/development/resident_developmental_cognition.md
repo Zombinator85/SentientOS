@@ -9124,7 +9124,7 @@ calibration and uses the same small, fixed-family cohort. The [calibration
 diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_rule_followup_calibration_diagnostic_20261202.json)
 binds those totals to the 18 score digests.
 
-### Original correct-subset application cohort (paused at 11 pairs)
+### Original correct-subset application cohort (17 of 18 pairs complete)
 
 The paired comparison held the two-record history, retrieved correct-subset
 hypothesis, 12 fresh probes, model identity, generation settings, and response
@@ -9136,9 +9136,10 @@ released the model after each pair.
 The frozen procedure is documented in
 [`correct_subset_application_instruction_experiment_plan_20261202.md`](../../work/correct_subset_application_instruction_experiment_plan_20261202.md).
 
-Eleven valid task pairs produced 132 probes per arm. The current-prompt arm
-scored 17 correct, 70 incorrect, and 45 abstained. The application-instruction
-arm scored 27 correct, 71 incorrect, and 34 abstained, a descriptive net gain
+At the interim 11-pair checkpoint, 132 probes per arm had been scored. The
+current-prompt arm scored 17 correct, 70 incorrect, and 45 abstained. The
+application-instruction arm scored 27 correct, 71 incorrect, and 34 abstained,
+a descriptive net gain
 of 10 correct answers. The gain came from two tasks (+10 and +3), was offset
 by two tasks (-1 and -2), and the other seven tasks tied. These results are
 heterogeneous and remain a mechanism probe in one fixed task family; they do
@@ -9165,8 +9166,9 @@ checks the sanitized summary digest and reconciles per-pair transition margins,
 task-level directions, arm totals, and response coverage. Its updated answer-free
 [report](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_transition_analysis_20261202_v2.json)
 has digest `sha256:2f04fe5a3d0438b450b496f017b701e393be5df1a30fd3baff39e9b18e0d8207`.
-The +10 pooled correct-answer difference equals the largest single-pair delta
-(+10); removing that pair post hoc leaves zero aggregate difference. This
+At that interim checkpoint, the +10 pooled correct-answer difference equaled
+the largest single-pair delta (+10); removing that pair post hoc left zero
+aggregate difference. This
 sensitivity describes concentration in the current sample and is not an
 inferential result.
 The separate CPU-only
@@ -9178,8 +9180,8 @@ returned the same wrong answer and 39 returned different wrong answers. Same
 answer does not establish repetition of the rejected rule. The
 [sanitized verification report](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_receipt_replay_verification_20261202.json)
 binds the counts and source digests without retaining answers, prompts, outputs,
-or private paths. Seven ready pairs remain unrun, so the cohort is incomplete;
-the report establishes neither a causal effect nor learning.
+or private paths. At that December 2 snapshot, seven verified slots remained
+ready; the report establishes neither a causal effect nor learning.
 
 Seed 768250622 and seed 768250633 were excluded before inference because
 held-out probes overlapped history. Seed 768250632 completed inference but was
@@ -9187,11 +9189,46 @@ unscorable because its response vector did not match the frozen 12-probe
 length; its model output is excluded from the public record. The cohort paused
 at the operator's request to return the GPU for their use, with seven valid
 pairs remaining toward the planned target of 18. Seed 768250634 had only an
-unbound CPU preview and was not run. The [partial series summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_partial_series_summary_seed_768250620-631_20261202.json)
+unbound CPU preview at that point; it was later included in the verified-ready
+set. The [partial series summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_partial_series_summary_seed_768250620-631_20261202.json)
 binds the aggregate to all 11 receipt-bound per-pair scores and records the
-attrition. The [first frozen preview](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_prompt_preview_seed_768250620_20261202_run_v1.json)
+attrition at that snapshot. The [first frozen preview](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_prompt_preview_seed_768250620_20261202_run_v1.json)
 and [score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_pair_score_seed_768250620_20261202_run_v1.json)
 retain the initial pair's prompt and outcome digests.
+
+The later run roots show that six of the seven ready plans completed. A CPU
+receipt replay using the exact recorded clean source revision reproduced all
+six saved score cores. The replay used revision `bbd8d15d9a7ada7e729a3f251682aa5380aca152`
+and content fingerprint
+`e7551b385981c89584b01913be65d041dd673b7024f2d84c5debbba99359f701`; all
+six replayed score digests matched their saved run scores. No model was loaded
+for this replay.
+
+Across the 17 completed pairs, the current-prompt arm scored 25 correct, 112
+incorrect, and 67 abstained across 204 probes. The application-instruction arm
+scored 48 correct, 122 incorrect, and 34 abstained. This is a descriptive net
+difference of 23 correct answers, alongside 33 more answers and 10 more
+incorrect answers. Of 67 current-prompt abstentions, 10 became correct answers,
+23 became incorrect answers, and 34 remained abstentions. Of 112 current-prompt
+errors, 17 became correct and 95 stayed incorrect; 4 of 25 current-prompt
+correct answers regressed. Five task pairs favored the instruction, two favored
+the current prompt, and ten tied. The largest pair delta was +10; removing it
+post hoc leaves +13. These remain descriptive results from one fixed task
+family, not evidence of a stable effect or learning.
+
+The final ready plan failed at registration with
+`correct_subset_application_registration_invalid`. Its cycle failure record
+contains no receipt bound to that pair plan and no pair run or score record.
+That run slot was not retried. The original cohort therefore has 17 completed
+pairs, one unresolved slot, and no currently verified ready slot. The
+[answer-free extension report](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_original_cohort_extension_20261204.json)
+binds the six replayed score and receipt digest bundles, updated transition
+counts, prior replay reports, source revision, and failed-slot record without
+retaining task answers, prompts, model outputs, or private paths. Its digest is
+`sha256:33e66f3d1eb9b47420d20cae683b4f0f15aa04b2ffdf293d304d9224a9abad8e`.
+The [extension builder](../../work/extend_correct_subset_application_cohort.py)
+reconstructs these aggregate counts from the prior answer-free reports and the
+six CPU-replayed score artifacts.
 
 A follow-up design draft varies the affine mapping across task pairs while
 keeping the paired prompt contrast fixed. It remains unfrozen and must be
@@ -9213,7 +9250,7 @@ correction; the instruction remains experimental.
 The [full cohort report](../../work/correct_subset_application_full_cohort_results_20261203.md)
 and [aggregate-only receipt replay](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_receipt_replay_verification_20261203_v2.json)
 preserve the result. This cohort is separate from, and not pooled with, the
-original incomplete 11-pair cohort. The replay tool is
+original incomplete 17-pair cohort. The replay tool is
 [`verify_correct_subset_application_frozen_cohort_v2.py`](../../work/verify_correct_subset_application_frozen_cohort_v2.py).
 
 ### Historical observation digest compatibility (2026-12-02)

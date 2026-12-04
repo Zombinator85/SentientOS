@@ -1,0 +1,87 @@
+{
+  "added_analysis_plan_digest_bundle_digest": "sha256:6e6cbb9a307acc85b392f772d2b5396b14d5810ff6b39cef8edf8920a564fe29",
+  "added_pair_preview_digest_bundle_digest": "sha256:6573c8fc452a0e822717bc59cd6cfd9f6694a8eb6e11256e0e23c497564d423a",
+  "added_pair_run_source_content_digest": "e7551b385981c89584b01913be65d041dd673b7024f2d84c5debbba99359f701",
+  "added_pair_run_source_revision": "bbd8d15d9a7ada7e729a3f251682aa5380aca152",
+  "added_pair_score_replay_match_count": 6,
+  "added_pair_score_replay_mismatch_count": 0,
+  "added_receipt_digest_bundle_digest": "sha256:c75b87951e1f63be977bf4a4f6fb08f3fcd026bef6cf2029e0b66eee442823d5",
+  "added_receipt_replayed_pair_count": 6,
+  "added_score_digest_bundle_digest": "sha256:6bfffb348c62313e98d0f080ebde4ccca405c3ae4fff30fcc2bb2ef18d9716c0",
+  "answer_values_excluded": true,
+  "answered_counts_by_arm": {
+    "application_instruction_omitted": 137,
+    "application_instruction_present": 170
+  },
+  "authority": false,
+  "causal_effect_established": false,
+  "cohort_complete": false,
+  "completed_pair_count": 17,
+  "extension_digest": "sha256:33e66f3d1eb9b47420d20cae683b4f0f15aa04b2ffdf293d304d9224a9abad8e",
+  "failed_pair_count": 1,
+  "failed_slot": {
+    "analysis_plan_digest": "sha256:333568ffd242c841561d0500df449158849452f239f7e010a40bc3a8a3096170",
+    "failure_code": "correct_subset_application_registration_invalid",
+    "failure_record_sha256": "0b97383887896d23c168888a66c2f6db409bd10cac7123db4e10bff0b4a10d66",
+    "failure_stage": "correct_subset_application_execution",
+    "pair_bound_receipt_count": 0,
+    "pair_run_record_present": false,
+    "pair_score_present": false,
+    "recovery_or_retry_performed": false
+  },
+  "gpu_used_during_receipt_replay": false,
+  "inference_performed_during_added_pairs": true,
+  "inference_performed_during_receipt_replay": false,
+  "learning_established": false,
+  "omitted_to_present_outcome_transitions": {
+    "abstained": {
+      "abstained": 34,
+      "correct": 10,
+      "incorrect": 23
+    },
+    "correct": {
+      "abstained": 0,
+      "correct": 21,
+      "incorrect": 4
+    },
+    "incorrect": {
+      "abstained": 0,
+      "correct": 17,
+      "incorrect": 95
+    }
+  },
+  "outcomes_by_arm": {
+    "application_instruction_omitted": {
+      "abstained": 67,
+      "correct": 25,
+      "incorrect": 112
+    },
+    "application_instruction_present": {
+      "abstained": 34,
+      "correct": 48,
+      "incorrect": 122
+    }
+  },
+  "pair_correct_delta_distribution": {
+    "delta_after_removing_largest_positive_pair": 13,
+    "delta_sum": 23,
+    "inferential_claim": false,
+    "largest_positive_pair_delta": 10,
+    "negative_pair_count": 2,
+    "pair_count": 17,
+    "positive_pair_count": 5,
+    "selection_posture": "post_hoc_descriptive_only",
+    "zero_pair_count": 10
+  },
+  "planned_valid_pair_target": 18,
+  "present_minus_omitted_correct_count": 23,
+  "prior_interim_summary_digest": "sha256:4977b33db0e03937a1ee7f78e20e13284f665da10c67cc52df8a4f165da2f51b",
+  "prior_receipt_replay_verification_digest": "sha256:d92afe8b3568c84710277993d93eb699169784c49f5f29a95cdf2ec15d560eda",
+  "prior_transition_analysis_digest": "sha256:2f04fe5a3d0438b450b496f017b701e393be5df1a30fd3baff39e9b18e0d8207",
+  "private_paths_retained": false,
+  "raw_prompts_and_model_outputs_excluded": true,
+  "schema_version": "sentientos.correct_subset_application_original_cohort_extension:v1",
+  "unresolved_pair_count": 1,
+  "valid_probe_count_per_arm": 204,
+  "verified_ready_unrun_pair_count": 0
+}
