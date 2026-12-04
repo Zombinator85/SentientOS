@@ -216,6 +216,37 @@ lock paths, and verify sharing, ACL, crash-release, and restart behavior on
 every supported Windows version. The process-level proof gates and Windows
 tests remain required before implementation or activation.
 
+## Current runtime integration audit (2026-12-04)
+
+The inspected source revision was `2674e293abf8a24222c8c0c27b8f81c38396f520`.
+
+The current source has no process-lifetime daemon lease. Its existing locks
+have narrower scopes:
+
+- `MaintenanceResidentRuntimeAdoptionController._transition_lock` in
+  `sentientos/maintenance_resident_runtime_adoption.py` protects one transition
+  request. It is not held while the daemon performs ordinary cognition or
+  maintenance.
+- `ResidentParentSupervisionOwner._acquire_owner_lock` in
+  `sentientos/maintenance_resident_parent_supervision.py` prevents duplicate
+  parent supervisors; it does not fence the supervised daemon's work.
+- `sentientosd.RuntimeMaintenanceSurfaces._registered_invocation_receipt_process_lock`
+  serializes receipt-file updates, not runtime effects.
+- `ResidentCognitionQuiescenceGate` in
+  `sentientos/resident_cognitive_model_transition_experiment.py` quiesces the
+  developmental cognition owner for model transition. It is not a whole-daemon
+  maintenance lease.
+
+The natural daemon boundary is `sentientosd.run_loop`: it validates resident
+launch custody before boot and before maintenance-capable owner construction,
+then dispatches cognition and maintenance through the runtime surfaces. A
+future process lease would need to be acquired before this startup path can
+initialize an effect-capable owner and held for the daemon's full lifetime.
+The transition path would then need a coordinated lease-transfer protocol,
+while the parent supervisor retains its separate singleton lock. This source
+audit identifies integration points; it does not demonstrate guard coverage
+for every effect adapter and therefore is not implementation approval.
+
 ## Current boundary
 
 This note does not authorize implementation, activation, parent installation,
