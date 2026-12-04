@@ -65,6 +65,33 @@ disjoint, and predeclare the change point and all input regions.
 The detected and anchor-invisible shift conditions are both necessary. A
 detected-shift-only cohort would overstate what sparse anchors can establish.
 
+## Worked synthetic fixture (specification only)
+
+Use historical support `[(0, 1), (1, 3), (2, 5)]`, which supports the
+candidate `y = 2x + 1`. Define a current task that uses this relation for
+`x < 4` and `y = 2x + 5` for `x >= 4`. The numbers below are public synthetic
+fixture values, not private experiment data.
+
+- **Stable:** keep `y = 2x + 1` everywhere; use anchors at `x = -3, -2, -1`
+  and queries at `x = 4, 5, 6`. The history and anchors fit; all three query
+  projections are correct.
+- **Detected shift:** use the changed rule at `x >= 4`; keep the same queries
+  and put anchors at `x = 4, 5, 6`. The history-only gate passes, but the
+  task-local gate sees `0/3` anchors fit and must withhold all three queries.
+- **Anchor-invisible shift:** use the changed rule at `x >= 4`, with anchors
+  at `x = -3, -2, -1` and queries at `x = 4, 5, 6`. Both evidence sets fit
+  `y = 2x + 1`, so the gate passes; offline scoring finds `0/3` query
+  projections correct. This is the expected limitation, not a reason to
+  reveal the query key to the gate.
+- **Insufficient anchors:** retain only two distinct verified task-local
+  anchors. The history gate may pass, but the task-local gate must withhold.
+
+The gate receives the historical pairs, task-local anchors, and candidate.
+The three query inputs are used only after the decision to calculate a shadow
+projection; their synthetic answers are used only by the offline scorer.
+These examples define expected behavior for a later CPU preflight; they have
+not been executed against the helper and are not behavioral evidence.
+
 ## Frozen decision and scoring rules
 
 1. Apply the existing history gate unchanged: require its minimum number of
