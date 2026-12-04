@@ -17,6 +17,18 @@ identifies this as the next falsification target.
 This design is separate from completed cohorts. It neither changes resident
 behavior nor sends projected answers back to the model.
 
+The completed positive-evidence prompt check did not improve raw correctness:
+it had 51 correct answers versus 62 in control across 216 probes, with 25
+repeats of the rejected prediction in both arms. The separate shadow gate
+projected 540/540 selected probes correctly across its two validation cohorts,
+with 324 of 864 total probes withheld. This was limited to one stationary
+task family and two fixed positive-support sets. This design targets the
+remaining gap in that evidence: whether the candidate still fits the task
+that is being answered. See the
+[`history-derived candidate validation design`](history_derived_relation_candidate_validation_design_20261204.md)
+for the distinction between model prompting, candidate correctness, and
+current-task applicability.
+
 ## Question and evidence boundary
 
 Can task-local examples generated from a private deterministic task oracle
