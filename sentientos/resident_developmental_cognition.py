@@ -38,6 +38,8 @@ from .governed_local_model_invocation import (
     validate_receipt,
 )
 from .canonical_memory import (
+    CANONICAL_MEMORY_CONTEXT_RETRIEVAL_POSTURES,
+    CANONICAL_MEMORY_CONTEXT_SELECTION_POSTURES,
     CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS,
     SEMANTIC_MEMORY_RETRIEVAL_POSTURES,
     MAX_CHAT_CANONICAL_MEMORIES, MAX_MEMORY_CORRECTION_TARGETS,
@@ -21702,8 +21704,10 @@ class ResidentDevelopmentalCognitionOwner:
                     or len(canonical_memory_context["source_snapshot_digest"]) != 64
                     or any(character not in "0123456789abcdef"
                         for character in canonical_memory_context["source_snapshot_digest"])
-                    or not isinstance(canonical_memory_context.get("retrieval_posture"), str)
-                    or not isinstance(canonical_memory_context.get("selection_posture"), str)
+                    or canonical_memory_context.get("retrieval_posture") not in
+                        CANONICAL_MEMORY_CONTEXT_RETRIEVAL_POSTURES
+                    or canonical_memory_context.get("selection_posture") not in
+                        CANONICAL_MEMORY_CONTEXT_SELECTION_POSTURES
                     or canonical_memory_context.get("read_only") is not True
                     or canonical_memory_context.get("historical_only") is not True
                     or canonical_memory_context.get("current_truth") is not False

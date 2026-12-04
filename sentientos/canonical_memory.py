@@ -115,6 +115,23 @@ SEMANTIC_MEMORY_RETRIEVAL_POSTURES = frozenset({
     _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE,
     _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE_LEXICAL_FALLBACK,
 })
+CANONICAL_MEMORY_CONTEXT_RETRIEVAL_POSTURES = frozenset({
+    "complete", "verified_record_limit_reached",
+    "directory_missing", "custody_unavailable",
+    "safe_directory_read_unsupported", "directory_custody_invalid",
+    "directory_entry_bound_exceeded", "memory_record_bound_exceeded",
+    "memory_total_byte_bound_exceeded", "partial_malformed_records",
+    "partial_record_filename_identity_mismatch", "partial_text_digest_mismatch",
+    "partial_invalid_records", "partial_duplicate_identity_conflict",
+    "partial_duplicate_records", "partial_source_verification",
+    "partial_source_verification_budget",
+})
+CANONICAL_MEMORY_CONTEXT_SELECTION_POSTURES = frozenset({
+    "all_matching_records_selected", "matching_records_omitted",
+})
+CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION = "partial_source_verification"
+CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION_BUDGET = (
+    "partial_source_verification_budget")
 _MEMORY_ID_PATTERN = re.compile(r"^memory-[0-9a-f]{24}$")
 _MEMORY_RETRIEVAL_STOP_WORDS = frozenset((
     "a", "about", "after", "again", "all", "am", "an", "and", "any", "are",

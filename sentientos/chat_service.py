@@ -70,6 +70,8 @@ from .conversation_session import (
     ordinary_chat_developmental_history_prompt_block_digest,
 )
 from .canonical_memory import (AdmittedRetentionWriter, CanonicalMemoryStore, CANDIDATE_TYPE,
+    CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION,
+    CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION_BUDGET,
     ExplicitRetentionAdmissionGate, MAX_CHAT_CANONICAL_MEMORIES,
     MAX_MEMORY_CORRECTION_TARGETS, MAX_MEMORY_TOTAL_BYTES,
     MemorySourceVerificationDeferred, retention_request_id,
@@ -3187,9 +3189,10 @@ class PersistentConversationService:
                 "inspected_candidates_deferred"}
             or filtered_count > 0)
         retrieval_posture = (
-            "partial_source_verification_budget"
+            CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION_BUDGET
             if validation_posture == "inspected_candidates_deferred" else
-            "partial_source_verification" if source_verification_incomplete else
+            CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION
+            if source_verification_incomplete else
             str(retrieved.get("retrieval_posture", "unknown")))
         selection_omitted = (len(selected) < len(retrieved["memories"])
             or retrieved.get("selection_posture") == "matching_records_omitted"
@@ -3285,9 +3288,11 @@ class PersistentConversationService:
         selection_posture = ("matching_records_omitted" if selection_omitted
             else str(retrieved.get("selection_posture", "unknown")))
         retrieval_posture = (
-            "partial_source_verification_budget" if record_validation_posture
+            CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION_BUDGET
+            if record_validation_posture
                 == "inspected_candidates_deferred" else
-            "partial_source_verification" if record_validation_posture
+            CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION
+            if record_validation_posture
                 == "inspected_candidates_rejected"
             else str(retrieved.get("retrieval_posture", "unknown")))
         semantic = {
