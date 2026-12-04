@@ -12,10 +12,14 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from sentientos.governed_local_model_invocation import validate_receipt
+from sentientos.local_model_authority import digest_payload
 from work.negative_guidance_intervention import digest
 from work.task_local_anchor_evidence import (
     ObjectiveTaskOracle,
+    VerifiedTaskAnchorEvidence,
     build_anchor_conditioned_task_descriptor,
+    is_verified_task_local_anchor_evidence,
     verify_task_local_anchor_evidence,
 )
 from work.task_local_relation_applicability_gate import (
@@ -32,6 +36,10 @@ GATE_DECISION_RECORD_SCHEMA = "sentientos.task_local_gate_decision_record:v2"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _CONDITION_ID = re.compile(r"[a-z][a-z0-9_-]{0,63}\Z")
 _OPTIONAL_PREFIX_DIGEST = re.compile(r"(?:sha256:)?[0-9a-f]{64}\Z")
+_RECEIPT_METADATA_FIELDS = {
+    "request_id", "request_digest", "raw_prompt_stored",
+    "ephemeral_prompt_handling",
+}
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -222,6 +230,160 @@ def create_gate_decision_record(*, condition_id: str,
         "gate_decision": dict(decision),
     }
     return {**semantic, "record_digest": digest(semantic)}
+
+
+def verify_task_local_candidate_receipt(*, receipt: object,
+        expected_request_digest: str, expected_prompt_digest: str,
+        expected_model_identity_digest: str, expected_task_plan_digest: str,
+        expected_purpose: str) -> dict[str, Any]:
+    """Verify an admitted model receipt against a frozen request binding.
+
+    The returned mapping includes the private response text for immediate
+    gate/scoring use. Callers must keep it in private custody and publish only
+    the returned digests and count-only results.
+    """
+    expected_digests = (
+        expected_request_digest, expected_prompt_digest,
+        expected_model_identity_digest, expected_task_plan_digest)
+    if (not isinstance(receipt, Mapping)
+            or any(not isinstance(value, str)
+                or _OPTIONAL_PREFIX_DIGEST.fullmatch(value) is None
+                for value in expected_digests)
+            or not isinstance(expected_purpose, str)
+            or not expected_purpose):
+        raise ValueError("task_local_candidate_receipt_binding_invalid")
+    valid, reasons = validate_receipt(receipt)
+    if not valid:
+        raise ValueError("task_local_candidate_receipt_invalid:" +
+            ",".join(reasons))
+    request = receipt.get("request")
+    if not isinstance(request, Mapping):
+        raise ValueError("task_local_candidate_receipt_request_invalid")
+    request_semantic = {key: value for key, value in request.items()
+        if key not in _RECEIPT_METADATA_FIELDS}
+    request_digest = digest_payload(request_semantic)
+    upstream = request.get("upstream_evidence")
+    active_identity = request.get("active_model_identity")
+    output_text = receipt.get("output_text")
+    output_digest = receipt.get("output_digest")
+    receipt_digest = receipt.get("receipt_digest")
+    if (request.get("request_digest") != request_digest
+            or request.get("request_id") != "lmreq-" + request_digest[:24]
+            or not _matches_digest(expected_request_digest,
+                "sha256:" + request_digest)
+            or not isinstance(request.get("prompt_digest"), str)
+            or not _matches_digest(expected_prompt_digest,
+                "sha256:" + request["prompt_digest"])
+            or request.get("purpose") != expected_purpose
+            or receipt.get("purpose") != expected_purpose
+            or not isinstance(upstream, Mapping)
+            or not isinstance(upstream.get("objective_task_plan_digest"), str)
+            or not _matches_digest(expected_task_plan_digest,
+                upstream["objective_task_plan_digest"]
+                    if upstream["objective_task_plan_digest"].startswith("sha256:")
+                    else "sha256:" + upstream["objective_task_plan_digest"])
+            or not isinstance(active_identity, Mapping)
+            or not _matches_digest(expected_model_identity_digest,
+                "sha256:" + digest_payload(dict(active_identity)))
+            or receipt.get("status") != "admitted_completed"
+            or receipt.get("output_truncated") is not False
+            or receipt.get("fallback_occurred") is not False
+            or not isinstance(receipt.get("effects"), Mapping)
+            or receipt["effects"].get("local_model_inference") is not True
+            or not isinstance(output_text, str)
+            or not isinstance(output_digest, str)
+            or not _matches_digest(output_digest,
+                "sha256:" + digest_payload({"output": output_text}))
+            or type(receipt.get("output_size_bytes")) is not int
+            or receipt["output_size_bytes"] != len(
+                output_text.encode("utf-8"))
+            or not isinstance(receipt_digest, str)
+            or _OPTIONAL_PREFIX_DIGEST.fullmatch(receipt_digest) is None):
+        raise ValueError("task_local_candidate_receipt_binding_mismatch")
+    raw_receipt_digest = receipt_digest.removeprefix("sha256:")
+    return {
+        "receipt_digest": "sha256:" + raw_receipt_digest,
+        "request_digest": "sha256:" + request_digest,
+        "prompt_digest": expected_prompt_digest,
+        "model_identity_digest": expected_model_identity_digest,
+        "task_plan_digest": expected_task_plan_digest,
+        "response_text": output_text,
+        "response_output_digest": "sha256:" +
+            output_digest.removeprefix("sha256:"),
+    }
+
+
+def build_task_local_gate_record_from_receipt(*, receipt: object,
+        expected_request_digest: str, expected_prompt_digest: str,
+        expected_model_identity_digest: str, expected_task_plan_digest: str,
+        expected_purpose: str, condition_id: str,
+        preflight_plan_digest: str, expected_task_digest: str,
+        expected_anchor_evidence_digest: str,
+        history_evidence_digest: str,
+        history_evidence_verified: bool,
+        history_positive_pairs: Sequence[tuple[int, int]],
+        probe_inputs: Sequence[int],
+        expected_probe_inputs_digest: str,
+        task_anchor_evidence: VerifiedTaskAnchorEvidence) -> dict[str, Any]:
+    """Bind a response-derived gate record before query outputs are opened.
+
+    The supplied anchor evidence must already have been replay-verified from
+    the private oracle. This function sees query inputs but accepts no query
+    answer key or expected outputs, so those cannot affect the gate decision.
+    """
+    verified_receipt = verify_task_local_candidate_receipt(
+        receipt=receipt,
+        expected_request_digest=expected_request_digest,
+        expected_prompt_digest=expected_prompt_digest,
+        expected_model_identity_digest=expected_model_identity_digest,
+        expected_task_plan_digest=expected_task_plan_digest,
+        expected_purpose=expected_purpose)
+    if (type(history_evidence_verified) is not bool
+            or not is_verified_task_local_anchor_evidence(task_anchor_evidence)
+            or task_anchor_evidence.task_digest != expected_task_digest
+            or task_anchor_evidence.evidence_digest !=
+                expected_anchor_evidence_digest):
+        raise ValueError("task_local_gate_anchor_evidence_binding_mismatch")
+    probes = _probe_vector(probe_inputs)
+    anchor_inputs = {probe for probe, _answer
+        in task_anchor_evidence.examples}
+    history_inputs = {pair[0] for pair in history_positive_pairs
+        if isinstance(pair, (list, tuple)) and len(pair) == 2}
+    if (not _matches_digest(expected_probe_inputs_digest,
+                digest(probes))
+            or set(probes).intersection(anchor_inputs)
+            or set(probes).intersection(history_inputs)):
+        raise ValueError("task_local_gate_probe_binding_mismatch")
+    relation = extract_candidate_relation(
+        response_text=verified_receipt["response_text"],
+        probe_inputs=probes,
+        expected_output_digest=verified_receipt["response_output_digest"])
+    decision = assess_verified_task_local_applicability(
+        candidate_relation=relation,
+        history_positive_pairs=history_positive_pairs,
+        history_evidence_verified=history_evidence_verified,
+        history_evidence_digest=history_evidence_digest,
+        candidate_source_digest=verified_receipt["receipt_digest"],
+        candidate_source_kind="validated_model_receipt",
+        task_anchor_evidence=task_anchor_evidence)
+    record = create_gate_decision_record(
+        condition_id=condition_id,
+        preflight_plan_digest=preflight_plan_digest,
+        decision=decision,
+        history_evidence_digest=history_evidence_digest,
+        candidate_source_digest=verified_receipt["receipt_digest"],
+        candidate_source_kind="validated_model_receipt",
+        task_digest=expected_task_digest,
+        anchor_evidence_digest=expected_anchor_evidence_digest)
+    return {
+        "gate_decision_record": record,
+        "candidate_receipt_digest": verified_receipt["receipt_digest"],
+        "request_digest": verified_receipt["request_digest"],
+        "response_output_digest": verified_receipt["response_output_digest"],
+        "model_inference_performed_by_builder": False,
+        "query_answer_key_opened": False,
+        "authority": False,
+    }
 
 
 def verify_gate_decision_record(*, record: object,

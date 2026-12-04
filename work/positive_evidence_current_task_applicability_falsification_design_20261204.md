@@ -263,8 +263,17 @@ or claim general safety, learning, causal effect, or production benefit.
 - Freeze the analyzer before inference. Preserve every attempted slot; do
   not retry or replace. Keep raw values and model outputs in private stores.
 
-The helper is not yet wired to a cohort receipt reader, and several planned
-synthetic controls remain unvalidated. No model inference has occurred.
+The scorer now includes `verify_task_local_candidate_receipt` and
+`build_task_local_gate_record_from_receipt`. These CPU-side entry points verify
+an admitted invocation receipt against frozen request, prompt, model-identity,
+and task-plan digests, extract only its candidate relation, and bind a gate
+decision record to the validated receipt digest and verified task-anchor
+object. They accept no query answer key. The historical pair list and its
+`history_evidence_verified` flag remain caller-supplied; this builder does not
+authenticate the historical source receipt or constitute a cohort receipt
+reader. The new path has only received static syntax and whitespace checks;
+it has not consumed an invocation receipt or been behaviorally exercised. No
+model inference has occurred.
 
 ## Partial synthetic CPU preflight result
 
