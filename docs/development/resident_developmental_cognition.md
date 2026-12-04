@@ -9576,12 +9576,13 @@ a present-state check unless the question also contains a present-tense clause.
 This changes question-shape detection only; no memory, prompt, or model
 inference was changed.
 
-### Keep prospective “before” instructions out of historical retrieval
+### Require retrospective context for “before” retrieval
 
-The standalone word “before” no longer makes a planning question historical.
-Questions such as “What should I do before the meeting?” retain ordinary
-query ranking; explicit before/after comparisons and questions about past
-events before a reference still receive historical or comparison ranking.
-Canonical-memory policy v35 and question-relevant self-model policy v28 bind
-the distinction, while readers retain compatibility with v34 and v27. This
-changes retrieval scope only; no memory, prompt, or model inference was changed.
+The standalone word “before” no longer makes a query historical. Questions
+such as “What should I do before the meeting?” and “What happens before the
+meeting?” retain ordinary query ranking. Explicit before/after comparisons and
+past-event wording such as “What happened before the meeting?” still receive
+historical or comparison ranking. Canonical-memory policy v36 and
+question-relevant self-model policy v29 bind the distinction, while readers
+retain compatibility with v35 and v28. This changes retrieval scope only; no
+memory, prompt, or model inference was changed.
