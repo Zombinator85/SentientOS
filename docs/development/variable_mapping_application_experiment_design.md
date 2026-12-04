@@ -539,6 +539,21 @@ the 18-mapping source cohort must not be run as though the optimistic yield
 calculation proved its answerability. A valid candidate remains shadow-only,
 and held-out application remains separately gated.
 
+The answer-free [mapping-yield sensitivity analysis](../../artifacts/experiments/variable_mapping_source_yield_heterogeneity_20261204.json)
+shows why the IID sizing figure needs a pilot. Across all 18 mapping slots,
+the observed four-opportunity support counts were 0 for ten mappings (including
+the unscorable mapping treated as zero), 1 for six, 3 for one, and 4 for one.
+The across-mapping count variance was 1.20, versus 0.59 under a binomial model
+at the observed 18.1% correct-example rate. A method-of-moments beta-binomial
+sensitivity fit gives an intraclass-correlation estimate of 0.34; under that
+stylized model the probability that all 18 mappings clear three positives in
+42 opportunities falls from 80.3% under IID to 0.0014%. This is not a forecast:
+it extrapolates a noisy dispersion estimate from only four opportunities per
+mapping, and the unscorable slot is conservatively zeroed. The result does
+show that the 42-opportunity design cannot be justified from the pooled mean
+alone. The feasibility pilot must measure between-mapping variation and the
+14-probe task yield before another full source cohort is authorized.
+
 The CPU-only `work/audit_variable_mapping_source_cohort_overlap.py` utility
 reconstructs two cohort manifests, verifies their paired candidate audits,
 and emits the overlap digest used by the admission-yield summary. It retains
