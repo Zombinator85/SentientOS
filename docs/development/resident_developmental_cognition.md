@@ -9388,9 +9388,12 @@ The pair scorer also recomputes the diagnostic's probe-list digest from the
 frozen private task, so a same-length but different probe vector cannot satisfy
 the task binding. Receipt-output readers also reject duplicate JSON keys and
 nonfinite constants consistently in the pair owner and shadow replay. The
-existing CPU pair scorer resolves source-cycle history records by ID and checks
-their digests; the remaining validation gap is to recompute the v5 candidate
-and its answer-key outcome summary independently.
+new CPU-only [history-candidate scorer](../../work/score_history_derived_relation_candidate.py)
+reopens score-bound history records and independently fits the candidate,
+checks its outputs against the private task key, and compares aggregate
+counterfactuals with both raw answer vectors. It stores counts and digests only.
+Because the earlier pair plan did not preregister candidate correctness, its
+first completed-pair replay is explicitly post-hoc and descriptive.
 
 ### Abstention rendering in retrieved integer history (2026-12-03)
 
@@ -9785,10 +9788,14 @@ or GPU work was performed.
 A separate [validation design draft](../../work/history_derived_relation_candidate_validation_design_20261204.md)
 sets out how to measure candidate correctness independently of a model-reported
 relation, with fixed-mapping and variable-mapping strata, fresh probes, and
-negative controls. It calls out an execution dependency: the resident's saved
-v5 diagnostic intentionally contains counts and digests rather than source rows
-or candidate values, so a receipt-only replay cannot establish candidate
-accuracy. A frozen scorer must resolve and verify the exact private history
-records and task answer key, then independently derive and score the candidate.
-The draft does not authorize inference, modify response behavior, or claim an
-efficacy result; no Hermes or GPU work was performed.
+negative controls. One completed fixed-mapping pair was replay-scored after
+the fact: three verified positive examples supported a candidate that scored
+12/12 against the task key; both model arms scored 0/12, and the candidate
+would turn all 12 wrong answers into correct answers in each arm. This is one
+descriptive task and does not establish transfer or a behavioral effect. The
+answer-free report digest is
+`sha256:cbb41d7448d0cfa6fe271843199b8d2dba0dd3bd03c8acec94ad7d1b275c1a16`.
+Prompt reconstruction under current source exceeded the historical prompt
+budget, so the scorer instead verifies the saved pair plan, task commitment,
+receipts, and source-record/example digests directly. No Hermes or GPU work was
+performed.

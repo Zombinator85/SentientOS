@@ -16,6 +16,10 @@ The resident computes the v5 diagnostic while source rows are live and persists 
 
 The repository already has a read-only source-record path in the CPU pair scorer: `source-cycle/resident-cognition/history/records/<record_id>.json`. Reuse that custody model. Reopen each record by the ID bound in the frozen run, require its embedded ID and record digest to match the frozen selection, and reproject it for the exact task family and source model identity before extracting examples. Recompute each projected record's example count and digest and compare them with the run's history projection. Resolve the private objective task and answer key through the frozen task journal and commitment checks used by the existing CPU scorer.
 
+The first implementation is [`score_history_derived_relation_candidate.py`](score_history_derived_relation_candidate.py). It validates the saved pair plan and score digests, run preregistration, both governed receipts, private task commitment, source record IDs/digests, and exact score-bound example digests before independently fitting and scoring the candidate. It writes counts and digests only. It labels its output `exploratory_posthoc_shadow_score` because the original vector-check pair plan did not preregister candidate accuracy. It validates the archived prompt digests and receipts rather than rebuilding the historical prompts: a replay through current prompt composition hit `cognition_input_budget_exceeded`, so that route cannot reproduce this older prompt under today's source.
+
+One completed fixed-mapping pair has now been replay-scored descriptively. Three verified positive examples with three distinct inputs yielded a history candidate that matched all 12 private task answers. Both original model arms scored 0/12, so the candidate would change all 12 wrong outputs to correct in each arm. This is one post-hoc task, not a model-behavior effect or transfer estimate. The answer-free report is `vector_check_response_v2_relation_reporting_history_candidate_shadow_score_20261204.json`, digest `sha256:cbb41d7448d0cfa6fe271843199b8d2dba0dd3bd03c8acec94ad7d1b275c1a16`.
+
 The scorer must keep source rows, answer keys, candidate relation values, candidate answer values, and raw model outputs in their existing private stores. Public/shareable reports contain only aggregate counts, denominators, digests, and explicit missingness. Preserve the original run receipts and tick records unchanged.
 
 ## Cohort structure
@@ -53,6 +57,6 @@ Treat the first cohort as descriptive. No candidate activation or resident respo
 
 - Reuse the existing source-cycle history-record reader and confirm its record/example digest checks match the resident owner's projection.
 - Confirm the task scorer can access answer keys without exposing them to the model or cohort publisher.
-- Implement or identify an independent scorer that derives the candidate from source rows rather than trusting only the owner's aggregate.
+- Extend the scorer to a separately frozen cohort; retain fixed-mapping and variable-mapping strata and negative controls, and independently derive candidates from source rows rather than trusting only the owner's aggregate.
 - Freeze the cohort generators, strata, seeds, overlap checks, output schema, and analysis thresholds; record source and scorer digests.
 - Only then publish a frozen plan. This design draft itself is not a run authorization and contains no task seeds, private data, or model-specific execution request.
