@@ -639,11 +639,23 @@ def evidence_posture(bindings: Sequence[EvidenceBinding], *,
         group_key = ("dependency_group", binding.dependency_group) \
             if binding.dependency_group is not None else source_key
         join(source_key, group_key)
-    for binding in (bindings if dependency_catalog is None
-            else dependency_catalog):
-        binding_key = ("binding", binding.binding_id)
+    catalog = bindings if dependency_catalog is None else dependency_catalog
+    by_binding_id = {binding.binding_id: binding for binding in catalog}
+    pending = [binding.binding_id for binding in active]
+    visited: set[str] = set()
+    while pending:
+        binding_id = pending.pop()
+        if binding_id in visited:
+            continue
+        visited.add(binding_id)
+        binding = by_binding_id.get(binding_id)
+        if binding is None:
+            continue
+        binding_key = ("binding", binding_id)
         for upstream_id in binding.upstream_binding_ids:
             join(binding_key, ("binding", upstream_id))
+            if upstream_id in by_binding_id:
+                pending.append(upstream_id)
     independent = {find(key) for key in source_keys}
     return {"posture": posture, "dependency_unresolved": unresolved,
             "insufficient_independent_evidence": len(independent) < 2, "record_count": len(bindings),

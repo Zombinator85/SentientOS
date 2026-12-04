@@ -102,6 +102,13 @@ stale, and unknown bindings do not satisfy that corroboration threshold. A
 positive stance with insufficient current corroboration remains available for
 review but cannot silently qualify a tagged goal.
 
+Corroboration grouping follows upstream binding links from active evidence
+through the retained dependency catalog. Unrelated historical records do not
+enter the grouping graph; withdrawn records remain relevant when active
+evidence names them as ancestors. Missing ancestors still share their exact
+binding identity, conservatively preventing duplicate descendants from being
+counted as independent.
+
 Version 8 semantic projections also carry verified, digest-bound proposition
 relations when both endpoints have eligible prior positions and at least one
 endpoint is selected. The relation is repeated in each selected endpoint's
