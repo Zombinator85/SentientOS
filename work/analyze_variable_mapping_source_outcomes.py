@@ -181,6 +181,8 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
                 if type(correct) is bool and type(answer) is int:
                     kind = "correct" if correct else "incorrect"
                     observed_correct += correct
+                    if not correct and answer == probe.get("probe_input"):
+                        condition_counts[condition]["wrong_copied_input"] += 1
                 elif (correct is None and answer is None
                         and probe.get("abstained") is True):
                     kind = "abstained"
@@ -231,6 +233,9 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
         "condition_outcome_counts": {
             condition: {key: condition_counts[condition][key]
                 for key in ("correct", "incorrect", "abstained", "unscorable")}
+            for condition in CONDITIONS},
+        "wrong_answer_equal_to_probe_input_counts": {
+            condition: condition_counts[condition]["wrong_copied_input"]
             for condition in CONDITIONS},
         "score_bound_history_projection_runs": history_binding_count,
         "positive_distinct_input_count_histogram_scored_pairs":

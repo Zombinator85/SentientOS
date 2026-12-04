@@ -43,7 +43,7 @@
   },
   "probe_count_per_condition": 72,
   "probes_per_source_task": 2,
-  "report_digest": "sha256:4fe6dba957a4579ec5e0258f8e5ebdd5345a04283b0cedf52d7720c903498f7f",
+  "report_digest": "sha256:d51f264adb61e33727ff57b995d2ea2826f135e5e6eb0ba6f27ae9a3e713a16f",
   "roster_digest": "sha256:e8b786a9e89058086f1e0dfc12fa48b4a97a462374ee183877ffc8def828c084",
   "schema_version": "sentientos.variable_mapping_source_outcome_diagnostic:v1",
   "score_bound_history_projection_runs": 35,
@@ -56,5 +56,10 @@
     "invalid_answer": 1,
     "selective": 7
   },
-  "source_yield_summary_digest": "sha256:470d770aeb50c08a204a472d8ddda5621407b3470cda1061274f6b1fe860d29f"
+  "source_yield_summary_digest": "sha256:470d770aeb50c08a204a472d8ddda5621407b3470cda1061274f6b1fe860d29f",
+  "wrong_answer_equal_to_probe_input_counts": {
+    "history_present": 1,
+    "history_restored": 1,
+    "history_withheld": 0
+  }
 }

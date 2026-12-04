@@ -449,7 +449,13 @@ This localizes the gate failure to low task-answer yield plus a sparse support
 budget, not candidate mismatches. The [answer-free outcome diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/variable_mapping_source_outcome_diagnostic_20261204.json)
 binds the score and objective-run digest sets to the prior source audit; its
 digest is
-`sha256:4fe6dba957a4579ec5e0258f8e5ebdd5345a04283b0cedf52d7720c903498f7f`.
+`sha256:d51f264adb61e33727ff57b995d2ea2826f135e5e6eb0ba6f27ae9a3e713a16f`.
+
+As a post-hoc error code, only one of the 50 wrong numeric answers in
+`history_present` equaled its probe input; none of the 54 wrong answers in
+`history_withheld` did. This source task did not recreate the earlier
+all-input-copy failure as its dominant error pattern. The present and
+restored conditions repeat the same tasks, so their counts are not independent.
 
 Do not lower the three-input fit gate after seeing this yield. Before another
 full source cohort, freeze a task-form feasibility check that establishes a
