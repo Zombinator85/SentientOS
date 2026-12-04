@@ -578,6 +578,20 @@ def run() -> dict[str, Any]:
                 or proposal.get("requested_pose") not in {"reach", "idle"}
                 or proposal.get("predicted_pose") not in {"reach", "idle"}):
             raise RootlessExperimentalError("pre_action_cognition_proposal_invalid")
+        # Record goal alignment without using it to admit, discard, or repeat a
+        # model trial. The requested pose is judged against the explicit task
+        # goal; the prediction comparison only checks internal consistency.
+        pre_action_decision_measurement = {
+            "goal_alignment": ("goal_aligned"
+                if proposal["requested_pose"] == "reach"
+                else "goal_not_aligned"),
+            "prediction_consistent_with_request": (
+                proposal["predicted_pose"] == proposal["requested_pose"]),
+            "scoring_posture": (
+                "single_model_proposal_descriptive_only_no_trial_exclusion"),
+            "action_authority": False,
+            "causal_or_learning_claim_made": False,
+        }
         snapshot, evidence, proprioception = _embodied_source(
             requested_pose=proposal["requested_pose"],
             predicted_pose=proposal["predicted_pose"])
@@ -779,6 +793,7 @@ def run() -> dict[str, Any]:
                 "action_authority": False,
                 "executor_posture": "separate_synthetic_fixture_only",
             },
+            "pre_action_decision_measurement": pre_action_decision_measurement,
             "source_evidence": evidence,
             "initial_tick": {"status": first.status,
                 "cognition_observation_ids": list(first.cognition_observation_ids),
