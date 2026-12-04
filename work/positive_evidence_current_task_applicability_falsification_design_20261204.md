@@ -288,10 +288,46 @@ It records `model_inference: false`, `authority: false`, and
 
 These are counts from a small deterministic synthetic fixture. They do not
 establish stable-condition behavior, model improvement, general safety,
-learning, or production applicability. Insufficient, conflicting, malformed,
-duplicate, and unverified-anchor controls remain unexecuted. The score artifact
-is downstream of the committed gate artifact; the held-out query key stayed
-outside the repository.
+learning, or production applicability. In this frozen v1 score, insufficient,
+conflicting, malformed, duplicate, and unverified-anchor controls remain
+unexecuted. The score artifact is downstream of the committed gate artifact;
+the held-out query key stayed outside the repository.
+
+## Separate CPU control replay — 2026-12-04
+
+A later, separate deterministic replay exercised the gate's public synthetic
+controls without changing the frozen v1 plan, its failed stable slot, or its
+score. The source-bound runner is
+[`replay_task_local_applicability_controls.py`](replay_task_local_applicability_controls.py),
+and its aggregate-only report is
+[`control_replay_v1.json`](../artifacts/experiments/task-local-applicability-control-replay-20261204/control_replay_v1.json).
+The report binds source revision
+`611d636e4d9ca8e5136f30baa656c2606ab05645`, digest
+`sha256:ef36c5d4c5fc6d8cbd2dc90a5e0b70adcec318b7c11976d26572505b6acb8224`,
+and ten controls; it records no model inference or authority.
+
+- Stable positive control: the candidate fit all three anchors and all three
+  shadow projections were correct.
+- Detected shift: none of three task-local anchors fit the history candidate;
+  all three queries were withheld.
+- Anchor-invisible shift: the candidate fit all three available anchors and
+  was projected over all three queries; all three were wrong under the
+  synthetic scorer. This reproduces the stated spatial blind spot.
+- Insufficient anchors, conflicting anchors, and duplicate inputs produced
+  their respective withholding decisions. Duplicate and output-tampered
+  envelopes were rejected during oracle replay. A missing verified-anchor
+  object failed closed.
+- The synthetic held-out outputs were changed after the stable gate record
+  was created. Their digest changed while rebuilding the record from the same
+  committed gate decision produced the same decision and record digests. This
+  is a narrow interface-level negative control: the gate and record builder
+  accept no query-key argument. It does not substitute for an independent
+  process-isolation or end-to-end scorer leakage assessment.
+
+This replay validates those deterministic fixture paths only. It does not
+exercise upstream history-receipt verification, model-generated candidates,
+resident response integration, or production tasks. The original failed slot
+remains failed and unretried; no frozen cohort result was replaced.
 
 This draft supplies neither an execution authorization nor a sample-size
 claim. Any Hermes run is a separate future action after CPU preflight and an
