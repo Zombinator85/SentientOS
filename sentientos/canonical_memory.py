@@ -31,9 +31,9 @@ MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS = 1000
 CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
-    "collective_subject_past_questions_prior_message_exclusion_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
     "irregular_s_anchor_exceptions_"
-    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v22")
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v23")
 SEMANTIC_MEMORY_MIN_COSINE_SIMILARITY = 0.25
 SEMANTIC_MEMORY_MIN_LEXICAL_COVERAGE = 0.5
 _MEMORY_ID_PATTERN = re.compile(r"^memory-[0-9a-f]{24}$")
@@ -453,11 +453,21 @@ def _is_prior_message_recall_question(text: str) -> bool:
     """Do not retrieve an earlier question as evidence for the fact it requested."""
     normalized = " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
     return any(re.search(pattern, normalized) is not None for pattern in (
-        r"\bwhat did (?:i|we|you|the [a-z0-9]+) "
-            r"(?:say|tell|write|call|name)\b",
-        r"\bwhat did (?:i|we|you) ask\b",
+        r"\b(?:what|which|where|when|how|who) did "
+            r"(?:i|we|you|the [a-z0-9]+) "
+            r"(?:say|tell|write|ask|call|name|mention|choose|pick|select|"
+            r"decide|build|work|do|make)\b",
+        r"\b(?:what|which|who) (?:[a-z0-9]+ ){0,2}did "
+            r"(?:i|we|you) (?:say|tell|write|ask|call|name|mention|"
+            r"choose|pick|select|decide|build|work|do|make)\b",
+        r"\b(?:what|which) (?:was|were) (?:i|we|you) "
+            r"(?:saying|telling|writing|asking|calling|naming|mentioning|"
+            r"choosing|picking|selecting|deciding|building|working|doing|"
+            r"making)\b",
         r"\bwhat was written\b",
         r"\bwhat was (?:my|our) "
+            r"(?:first|previous|last) (?:message|question|request)\b",
+        r"\b(?:what|which) (?:was|were) (?:my|our) "
             r"(?:first|previous|last) (?:message|question|request)\b",
     ))
 
