@@ -9575,3 +9575,13 @@ unqualified current claim still requires fresh cited evidence. A word like
 a present-state check unless the question also contains a present-tense clause.
 This changes question-shape detection only; no memory, prompt, or model
 inference was changed.
+
+### Keep prospective “before” instructions out of historical retrieval
+
+The standalone word “before” no longer makes a planning question historical.
+Questions such as “What should I do before the meeting?” retain ordinary
+query ranking; explicit before/after comparisons and questions about past
+events before a reference still receive historical or comparison ranking.
+Canonical-memory policy v35 and question-relevant self-model policy v28 bind
+the distinction, while readers retain compatibility with v34 and v27. This
+changes retrieval scope only; no memory, prompt, or model inference was changed.

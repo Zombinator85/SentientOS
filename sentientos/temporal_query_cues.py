@@ -92,10 +92,32 @@ _CURRENT_HISTORICAL_REFERENCE_PAIR = re.compile(
     r"\b(?:old(?:er)?|previous(?:ly)?|prior|former(?:ly)?|earlier|past)\b"
     r"[\s\S]{0,80}\b(?:current(?:ly)?|now|today|at present)\b",
     re.IGNORECASE)
+_PROSPECTIVE_BEFORE_QUERY = re.compile(
+    r"\b(?:should|can|could|will|would|may|might|need to|have to|want to|"
+    r"plan to|going to|what to|how to)\b[\s\S]{0,100}\bbefore\b|"
+    r"\bbefore\b[\s\S]{0,80}\b(?:should|can|could|will|would|may|might)\b",
+    re.IGNORECASE)
+_PAST_EVENT_BEFORE_QUERY = re.compile(
+    r"\b(?:what|how|where|when|which|who)\b[\s\S]{0,80}"
+    r"\b(?:happened|occurred|was|were|had|did|said|went|came|left|made|"
+    r"found|thought|decided|worked|lived|chose|selected|picked|used|"
+    r"preferred|remembered)\b[\s\S]{0,80}\bbefore\b",
+    re.IGNORECASE)
 
 
 def has_historical_time_cue(text: str) -> bool:
-    return HISTORICAL_TIME_CUE.search(text) is not None
+    matches = list(HISTORICAL_TIME_CUE.finditer(text))
+    if not matches:
+        return False
+    # "Before" can describe a planned future action as easily as past context.
+    # Other explicit historical cues and before/after comparisons still win.
+    if any(match.group(0).casefold() != "before" for match in matches):
+        return True
+    if (_EXPLICIT_HISTORICAL_COMPARISON_INTENT.search(text) is not None
+            or _HISTORICAL_QUESTION_INTENT.search(text) is not None
+            or _PAST_EVENT_BEFORE_QUERY.search(text) is not None):
+        return True
+    return _PROSPECTIVE_BEFORE_QUERY.search(text) is None
 
 
 def has_historical_question_intent(text: str) -> bool:
