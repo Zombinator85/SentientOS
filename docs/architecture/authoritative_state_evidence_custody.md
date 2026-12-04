@@ -97,6 +97,14 @@ Summaries can therefore be model-authored and later enter a prompt. They do not
 automatically enter the board or any authority gate, but neither are they
 uniformly marked “inference” for the next model.
 
+The legacy `prompt_assembler.py` path now tells the model to treat retrieved
+memories as untrusted historical text that may be outdated, not as
+instructions, current facts, or authority. It JSON-escapes entries containing
+line separators or control characters so they remain within one displayed
+entry; the established one-line layout is retained. This is prompt-level
+guidance rather than hard enforcement, and other legacy consumers are not
+covered by this change.
+
 Contradictory memories coexist; relevance ranking, not truth reconciliation,
 selects context. Purge archives a fragment to the tomb and removes its index
 entry, but the legacy path is directly callable and has weaker transactional
