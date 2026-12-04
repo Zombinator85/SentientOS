@@ -61,6 +61,18 @@ PRE_V29_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "retrospective_comparison_cue_"
     "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
     "ves_plural_exceptions_current_old_comparison_before_requires_retrospective_cue:v29")
+PRE_V28_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions_current_old_comparison_prospective_before:v28")
+PRE_V27_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions_current_old_comparison:v27")
 PRE_V26_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
     "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"

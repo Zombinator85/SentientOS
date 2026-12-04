@@ -240,6 +240,19 @@ incorrect outcomes while correct identity-copy answers fit within its correct
 outcomes. This guards the study's primary failure-mode count against an
 internally inconsistent pair score.
 
+### Fresh v2 roster prepared (2026-12-04)
+
+A new evaluator-private v2 roster is prepared at commitment
+`sha256:b6f558aa86b2804fa985150662ab07b5a62cf07031c12c09144e98df91b63e13`.
+It contains 18 distinct mappings balanced across positive and negative slopes
+and the three offset strata. The identity mapping and any held-out answer that
+equals its probe input are excluded by the v2 roster builder. The commitment
+key and coefficient/answer roster remain outside the repository in private
+mode-600 files under a mode-700 directory. The creation receipt reports no
+coefficient or answer values; no source tasks, receipts, or inference were
+created. This replaces the unusable v1 roster for a future source cohort but
+does not open the source-call or held-out-pair gates.
+
 A source review of the prompt path found that the resident request context gets
 the public task descriptor. Source-task descriptors deliberately include two
 synthetic examples that reveal the mapping, so those calls can generate scored
