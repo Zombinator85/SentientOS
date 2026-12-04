@@ -4,7 +4,8 @@ The caller must first reconstruct and verify the historical and task-local
 evidence receipts, then pass only evaluator-correct integer pairs. This pure
 decision function has no interface for query inputs, answer keys, or model
 outputs; it returns counts and a status, never relation or answer values.
-It is experimental tooling and is not connected to resident response flow.
+It applies the same absolute coefficient bound as the resident parser. It is
+experimental tooling and is not connected to resident response flow.
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from typing import Any
 
 MIN_DISTINCT_HISTORY_INPUTS = 3
 MIN_DISTINCT_TASK_ANCHOR_INPUTS = 3
+MAX_RELATION_COEFFICIENT_ABS = 1_000_000
 
 
 def _integer_pairs(value: object) -> list[tuple[int, int]] | None:
@@ -51,6 +53,8 @@ def assess_task_local_applicability(*,
             MIN_DISTINCT_HISTORY_INPUTS),
         "required_task_anchor_distinct_input_count": (
             MIN_DISTINCT_TASK_ANCHOR_INPUTS),
+        "maximum_relation_coefficient_absolute_value": (
+            MAX_RELATION_COEFFICIENT_ABS),
         "shadow_only": True,
         "authority": False,
     }
@@ -64,6 +68,10 @@ def assess_task_local_applicability(*,
             or len(candidate_relation) != 2
             or type(candidate_relation[0]) is not int
             or type(candidate_relation[1]) is not int):
+        return body
+    if any(abs(coefficient) > MAX_RELATION_COEFFICIENT_ABS
+            for coefficient in candidate_relation):
+        body["status"] = "not_projected_candidate_relation_out_of_bounds"
         return body
     history_pairs = _integer_pairs(history_positive_pairs)
     anchor_pairs = _integer_pairs(task_anchor_pairs)
