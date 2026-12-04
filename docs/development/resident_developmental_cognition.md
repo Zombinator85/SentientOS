@@ -9533,7 +9533,11 @@ self-model policy v24 retain compatibility with v30 and v23, respectively.
 Direct past-tense questions such as "What was my role?" now receive historical
 ranking without being promoted to a past/current comparison. Canonical-memory
 policy v32 and question-relevant self-model policy v25 retain compatibility
-with v31 and v24, respectively.
+with v31 and v24, respectively. Mixed temporal ranking now also requires an
+explicit current-time adverb such as "now" or "today", so a time adjective in
+a historical topic cannot supply the current side. Canonical-memory policy v33
+and question-relevant self-model policy v26 retain compatibility with v32 and
+v25, respectively.
 No memory record, prompt, or model inference was changed.
 
 ### Apply present-evidence checks to progressive and perfect change questions (2026-12-03)

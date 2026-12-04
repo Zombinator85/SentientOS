@@ -83,6 +83,9 @@ _PRESENT_CONDITION_QUESTION_CLAUSE = re.compile(
     r"\b(?:is|are|am|do|does|has|have)\s+"
     r"(?:the|my|your|our|its|this|that|i|you|we|they|it|he|she)\b",
     re.IGNORECASE)
+_CURRENT_TIME_ADVERB = re.compile(
+    r"\b(?:currently|now|today|still|right now|at present)\b",
+    re.IGNORECASE)
 
 
 def has_historical_time_cue(text: str) -> bool:
@@ -130,7 +133,7 @@ def has_temporal_comparison_intent(text: str) -> bool:
     """Recognize explicit historical comparisons and ongoing change trajectories."""
     has_current_clause = (
         _PRESENT_CONDITION_QUESTION_CLAUSE.search(text) is not None)
-    mixed_temporal_query = (has_current_time_cue(text)
+    mixed_temporal_query = (_CURRENT_TIME_ADVERB.search(text) is not None
         and has_historical_time_cue(text) and has_current_clause)
     return (has_historical_comparison_intent(text)
         or has_present_progressive_change_query(text)
