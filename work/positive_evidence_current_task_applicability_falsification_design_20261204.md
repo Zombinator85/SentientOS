@@ -180,6 +180,13 @@ or claim general safety, learning, causal effect, or production benefit.
   `PiecewiseShiftObjectiveTask` synthetic oracle, so it can produce stable and
   shifted anchors. Cohort freezing, condition construction, and scoring remain
   separate work.
+- [`score_task_local_applicability_response.py`](score_task_local_applicability_response.py)
+  extracts only the candidate relation for gate evaluation. Its scoring entry
+  point checks the frozen gate and source digests, replays the gate without
+  query labels, and only then consults task outputs. It reports raw-model and
+  shadow-projection outcomes separately by predeclared query region, retaining
+  counts and digests rather than answer values. The caller still owns
+  inference-receipt and historical-receipt validation.
 - Keep private key loading in an offline scorer downstream of the committed
   gate decision.
 - Freeze the generator, minimum anchor count, change-point placement,

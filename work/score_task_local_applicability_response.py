@@ -1,0 +1,312 @@
+"""Score a task-local applicability response after its gate is committed.
+
+Candidate extraction is answer-key-blind. The scoring entry point verifies the
+frozen gate receipt before consulting the private task oracle for held-out
+answers. It stores only counts and digests, never model answers or key values.
+This is experimental tooling; it does not invoke models or enter resident flow.
+"""
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from work.negative_guidance_intervention import digest
+from work.task_local_anchor_evidence import (
+    ObjectiveTaskOracle,
+    build_anchor_conditioned_task_descriptor,
+    verify_task_local_anchor_evidence,
+)
+from work.task_local_relation_applicability_gate import (
+    assess_verified_task_local_applicability,
+    verify_frozen_task_local_decision,
+)
+
+
+MAX_RESPONSE_BYTES = 4096
+MAX_QUERY_COUNT = 16
+MAX_VALUE_ABS = 1_000_000
+GATE_PASS_STATUS = "candidate_fits_available_evidence_shadow_only"
+_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_OPTIONAL_PREFIX_DIGEST = re.compile(r"(?:sha256:)?[0-9a-f]{64}\Z")
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("task_local_response_duplicate_json_key")
+        result[key] = value
+    return result
+
+
+def _reject_constant(value: str) -> None:
+    raise ValueError("task_local_response_nonfinite_json_value")
+
+
+def _reject_float(_value: str) -> None:
+    raise ValueError("task_local_response_float_invalid")
+
+
+def _probe_vector(value: object) -> list[int]:
+    if (not isinstance(value, (list, tuple))
+            or not 1 <= len(value) <= MAX_QUERY_COUNT
+            or any(type(probe) is not int or abs(probe) > MAX_VALUE_ABS
+                for probe in value)
+            or len(set(value)) != len(value)):
+        raise ValueError("task_local_scoring_probe_set_invalid")
+    return list(value)
+
+
+def _matches_digest(value: object, computed: str) -> bool:
+    return (isinstance(value, str)
+        and _OPTIONAL_PREFIX_DIGEST.fullmatch(value) is not None
+        and value in {computed, computed.removeprefix("sha256:")})
+
+
+def _response_digest(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("task_local_response_size_or_type_invalid")
+    try:
+        return digest({"output": value})
+    except (UnicodeEncodeError, TypeError, ValueError) as exc:
+        raise ValueError("task_local_response_encoding_invalid") from exc
+
+
+def _parse_response(response_text: object, *, probe_inputs: Sequence[int]
+        ) -> tuple[tuple[int, int] | None, tuple[int | None, ...]]:
+    if not isinstance(response_text, str):
+        raise ValueError("task_local_response_size_or_type_invalid")
+    try:
+        response_size = len(response_text.encode("utf-8"))
+    except UnicodeEncodeError as exc:
+        raise ValueError("task_local_response_encoding_invalid") from exc
+    if response_size > MAX_RESPONSE_BYTES:
+        raise ValueError("task_local_response_size_or_type_invalid")
+    try:
+        parsed = json.loads(response_text, object_pairs_hook=_unique_object,
+            parse_constant=_reject_constant,
+            parse_float=_reject_float)
+    except (json.JSONDecodeError, TypeError, RecursionError) as exc:
+        raise ValueError("task_local_response_json_invalid") from exc
+    if not isinstance(parsed, dict) or set(parsed) != {
+            "answers", "inferred_relation"}:
+        raise ValueError("task_local_response_shape_invalid")
+    answers = parsed.get("answers")
+    if (not isinstance(answers, list) or len(answers) != len(probe_inputs)
+            or any(type(value) is not int and value is not None
+                for value in answers)
+            or any(type(value) is int and abs(value) > MAX_VALUE_ABS
+                for value in answers)):
+        raise ValueError("task_local_response_answers_invalid")
+    relation_value = parsed.get("inferred_relation")
+    if relation_value is None:
+        relation = None
+    elif (isinstance(relation_value, dict)
+            and set(relation_value) == {"multiplier", "offset"}
+            and type(relation_value.get("multiplier")) is int
+            and type(relation_value.get("offset")) is int
+            and abs(relation_value["multiplier"]) <= MAX_VALUE_ABS
+            and abs(relation_value["offset"]) <= MAX_VALUE_ABS):
+        relation = (relation_value["multiplier"], relation_value["offset"])
+    else:
+        raise ValueError("task_local_response_relation_invalid")
+    return relation, tuple(answers)
+
+
+def extract_candidate_relation(*, response_text: object,
+        probe_inputs: Sequence[int], expected_output_digest: str
+        ) -> tuple[int, int] | None:
+    """Extract only the candidate relation for pre-scoring gate evaluation."""
+    if (not isinstance(response_text, str)
+            or not _matches_digest(expected_output_digest,
+                _response_digest(response_text))):
+        raise ValueError("task_local_response_output_digest_invalid")
+    probes = _probe_vector(probe_inputs)
+    try:
+        relation, _answers = _parse_response(response_text,
+            probe_inputs=probes)
+    except ValueError:
+        return None
+    return relation
+
+
+def _oracle_output(task: ObjectiveTaskOracle, probe: int) -> int:
+    output_for = getattr(task, "output_for", None)
+    if callable(output_for):
+        value = output_for(probe)
+    else:
+        specification = task.specification()
+        multiplier, offset = specification.get("multiplier"), specification.get("offset")
+        if type(multiplier) is not int or type(offset) is not int:
+            raise ValueError("task_local_scoring_oracle_invalid")
+        value = multiplier * probe + offset
+    if type(value) is not int or abs(value) > MAX_VALUE_ABS:
+        raise ValueError("task_local_scoring_output_invalid")
+    return value
+
+
+def _query_regions(probes: Sequence[int], regions: Mapping[str, Sequence[int]]
+        ) -> dict[str, tuple[int, ...]]:
+    if not isinstance(regions, Mapping) or not regions:
+        raise ValueError("task_local_scoring_query_regions_invalid")
+    normalized: dict[str, tuple[int, ...]] = {}
+    seen: set[int] = set()
+    for name, values in regions.items():
+        if (not isinstance(name, str) or not name or len(name) > 64
+                or not isinstance(values, (list, tuple))
+                or any(type(value) is not int for value in values)
+                or len(set(values)) != len(values)
+                or seen.intersection(values)):
+            raise ValueError("task_local_scoring_query_regions_invalid")
+        normalized[name] = tuple(values)
+        seen.update(values)
+    if seen != set(probes):
+        raise ValueError("task_local_scoring_query_regions_incomplete")
+    return normalized
+
+
+def _outcome_counts(answers: Sequence[int | None], expected: Sequence[int]
+        ) -> dict[str, int]:
+    counts = {"correct": 0, "wrong": 0, "abstained": 0}
+    for answer, target in zip(answers, expected, strict=True):
+        if answer is None:
+            counts["abstained"] += 1
+        elif answer == target:
+            counts["correct"] += 1
+        else:
+            counts["wrong"] += 1
+    return counts
+
+
+def score_after_gate_commit(*, response_text: object,
+        response_output_digest: str,
+        candidate_receipt_digest: str,
+        gate_decision: object,
+        expected_gate_decision_digest: str,
+        history_evidence_digest: str,
+        expected_task_digest: str,
+        expected_anchor_evidence_digest: str,
+        expected_task_descriptor_digest: str,
+        expected_task_prompt_component_digest: str,
+        expected_query_regions_digest: str,
+        task: ObjectiveTaskOracle,
+        anchor_envelope: Mapping[str, Any],
+        history_positive_pairs: Sequence[tuple[int, int]],
+        query_regions: Mapping[str, Sequence[int]]) -> dict[str, Any]:
+    """Verify the pre-scoring gate receipt, then score raw and shadow answers.
+
+    The caller must first validate the model receipt and history receipts, and
+    freeze all expected digests. This function deliberately verifies the gate
+    decision against those digests before rebuilding the descriptor or
+    consulting query outputs.
+    """
+    verify_frozen_task_local_decision(
+        decision=gate_decision,
+        expected_decision_digest=expected_gate_decision_digest,
+        expected_history_evidence_digest=history_evidence_digest,
+        expected_candidate_receipt_digest=candidate_receipt_digest,
+        expected_task_digest=expected_task_digest,
+        expected_anchor_evidence_digest=expected_anchor_evidence_digest)
+
+    task_descriptor = build_anchor_conditioned_task_descriptor(task=task,
+        envelope=anchor_envelope,
+        history_positive_pairs=history_positive_pairs)
+    task_digest = task_descriptor["task_digest"]
+    anchor_digest = task_descriptor["anchor_evidence_digest"]
+    if (task_digest != expected_task_digest
+            or anchor_digest != expected_anchor_evidence_digest
+            or task_descriptor["descriptor_digest"] !=
+                expected_task_descriptor_digest
+            or task_descriptor["task_prompt_component_digest"] !=
+                expected_task_prompt_component_digest):
+        raise ValueError("task_local_scoring_frozen_descriptor_mismatch")
+
+    if (not isinstance(response_text, str)
+            or not _matches_digest(response_output_digest,
+                _response_digest(response_text))):
+        raise ValueError("task_local_scoring_response_digest_mismatch")
+    probes = task_descriptor["probe_inputs"]
+    probes = _probe_vector(probes)
+    regions = _query_regions(probes, query_regions)
+    regions_digest = digest({name: list(values)
+        for name, values in regions.items()})
+    if (not isinstance(expected_query_regions_digest, str)
+            or _DIGEST.fullmatch(expected_query_regions_digest) is None
+            or regions_digest != expected_query_regions_digest):
+        raise ValueError("task_local_scoring_frozen_regions_mismatch")
+
+    candidate_relation = extract_candidate_relation(
+        response_text=response_text, probe_inputs=probes,
+        expected_output_digest=response_output_digest)
+    task_anchor_evidence = verify_task_local_anchor_evidence(
+        envelope=anchor_envelope, task=task,
+        history_positive_pairs=history_positive_pairs)
+    replayed_decision = assess_verified_task_local_applicability(
+        candidate_relation=candidate_relation,
+        history_positive_pairs=history_positive_pairs,
+        history_evidence_verified=True,
+        history_evidence_digest=history_evidence_digest,
+        candidate_receipt_digest=candidate_receipt_digest,
+        task_anchor_evidence=task_anchor_evidence)
+    if dict(gate_decision) != replayed_decision:
+        raise ValueError("task_local_scoring_gate_replay_mismatch")
+
+    try:
+        _candidate_relation, raw_answers = _parse_response(response_text,
+            probe_inputs=probes)
+        response_status = "parsed"
+    except ValueError:
+        candidate_relation, raw_answers = None, tuple(None for _ in probes)
+        response_status = "invalid_response"
+
+    expected_answers = tuple(_oracle_output(task, probe) for probe in probes)
+    raw_counts = _outcome_counts(raw_answers, expected_answers)
+    raw_by_region = {
+        name: _outcome_counts(
+            tuple(raw_answers[probes.index(probe)] for probe in region),
+            tuple(expected_answers[probes.index(probe)] for probe in region))
+        for name, region in regions.items()}
+
+    gate_passed = gate_decision.get("status") == GATE_PASS_STATUS
+    if gate_passed:
+        if candidate_relation is None:
+            raise ValueError("task_local_scoring_gate_candidate_missing")
+        multiplier, offset = candidate_relation
+        projected = tuple(multiplier * probe + offset for probe in probes)
+        projected_counts = _outcome_counts(projected, expected_answers)
+        projected_by_region = {
+            name: _outcome_counts(
+                tuple(projected[probes.index(probe)] for probe in region),
+                tuple(expected_answers[probes.index(probe)] for probe in region))
+            for name, region in regions.items()}
+        withheld_count = 0
+    else:
+        projected_counts = None
+        projected_by_region = None
+        withheld_count = len(probes)
+
+    semantic = {
+        "schema_version": "sentientos.task_local_applicability_score:v1",
+        "task_digest": task_digest,
+        "anchor_evidence_digest": anchor_digest,
+        "history_evidence_digest": history_evidence_digest,
+        "candidate_receipt_digest": candidate_receipt_digest,
+        "gate_decision_digest": expected_gate_decision_digest,
+        "gate_status": gate_decision["status"],
+        "response_output_digest": response_output_digest,
+        "query_regions_digest": expected_query_regions_digest,
+        "response_status": response_status,
+        "query_count": len(probes),
+        "raw_model_outcomes": raw_counts,
+        "raw_model_outcomes_by_region": raw_by_region,
+        "shadow_projection_outcomes": projected_counts,
+        "shadow_projection_outcomes_by_region": projected_by_region,
+        "projected_count": len(probes) if gate_passed else 0,
+        "withheld_count": withheld_count,
+        "projection_posture": (
+            "shadow_only" if gate_passed else "withheld_by_task_local_gate"),
+        "authority": False,
+    }
+    return {**semantic, "score_digest": digest(semantic)}
