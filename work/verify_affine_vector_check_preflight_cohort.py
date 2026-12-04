@@ -88,8 +88,10 @@ def verify_cohort(*, previews: list[Path], plans: list[Path],
                 or arm_order_seed in arm_order_seeds
                 or not isinstance(values, (list, tuple))
                 or not values or any(type(value) is not int for value in values)
+                or len(values) != len(set(values))
                 or not isinstance(bindings, list) or len(bindings) != len(values)
                 or any(not isinstance(value, str) for value in bindings)
+                or len(bindings) != len(set(bindings))
                 or set(values) & probe_values
                 or set(bindings) & probe_bindings):
             raise ValueError("vector_check_preflight_task_or_probe_reuse")
