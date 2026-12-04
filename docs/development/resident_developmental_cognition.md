@@ -9530,6 +9530,10 @@ self-model retrieval can include linked past/current claims. A historical cue
 and a current-topic word alone do not form a comparison; a present-tense query
 clause must also be present. Canonical-memory policy v31 and question-relevant
 self-model policy v24 retain compatibility with v30 and v23, respectively.
+Direct past-tense questions such as "What was my role?" now receive historical
+ranking without being promoted to a past/current comparison. Canonical-memory
+policy v32 and question-relevant self-model policy v25 retain compatibility
+with v31 and v24, respectively.
 No memory record, prompt, or model inference was changed.
 
 ### Apply present-evidence checks to progressive and perfect change questions (2026-12-03)

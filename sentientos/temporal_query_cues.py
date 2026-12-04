@@ -16,6 +16,10 @@ HISTORICAL_TIME_CUE_SOURCE = (
 )
 HISTORICAL_TIME_CUE = re.compile(
     rf"\b{HISTORICAL_TIME_CUE_SOURCE}\b", re.IGNORECASE)
+_HISTORICAL_QUESTION_INTENT = re.compile(
+    r"\b(?:what|how|where|when|who|which|why)\b"
+    r"(?:\s+\w+){0,3}\s+\b(?:did|was|were|had)\b",
+    re.IGNORECASE)
 
 _PRESENT_CONDITION_CUE_ALTERNATIVES = (
     r"current(?:ly)?|now|today|still|right now|at present")
@@ -83,6 +87,11 @@ _PRESENT_CONDITION_QUESTION_CLAUSE = re.compile(
 
 def has_historical_time_cue(text: str) -> bool:
     return HISTORICAL_TIME_CUE.search(text) is not None
+
+
+def has_historical_question_intent(text: str) -> bool:
+    """Recognize direct questions framed in the past tense."""
+    return _HISTORICAL_QUESTION_INTENT.search(text) is not None
 
 
 def has_current_time_cue(text: str) -> bool:
