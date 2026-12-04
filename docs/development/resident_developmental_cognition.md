@@ -9037,6 +9037,13 @@ other-error, and abstention outcomes, including whether the control arm
 presented any repetition opportunity. These small cohorts do not justify
 changing the live prompt or claiming a general effect.
 
+The answer-pattern diagnostic now verifies its score-report digest and binds
+each reopened receipt, request, and recomputed objective score to the values
+recorded by the validated pair score. Duplicate arm receipts and changed
+payloads fail closed, so a receipt changed between scoring and diagnostic
+generation cannot silently produce a detached answer-pattern report. This is
+artifact-integrity hardening only; it adds no inference or learning claim.
+
 ### Correct-subset rule independent-key replication
 
 To follow up the earlier ten-pair pilot, I ran two fresh blocks with a new

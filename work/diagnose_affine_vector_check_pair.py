@@ -9,8 +9,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sentientos.developmental_model_replacement_experiment import _objective_score
+from sentientos.governed_local_model_invocation import validate_receipt
 from work.score_affine_vector_check_pair import (
-    CONTROL, TREATMENT, OUTCOMES, classify, prepare, score_run,
+    CONTROL, TREATMENT, OUTCOMES, classify, digest, prepare, score_run,
 )
 from work.summarize_rootless_history_campaign_calibration import _read_json
 from work.rootless_history_boundary_campaign import _persist_or_verify, _require_output_outside
@@ -40,7 +41,18 @@ def diagnose(prepared: tuple, run_root: Path, score_report: dict, *,
         schema_version: str = "v2") -> dict:
     if type(schema_version) is not str or schema_version not in {"v1", "v2"}:
         raise ValueError("answer pattern diagnostic schema version invalid")
-    _, preview, task, expected, rejected = prepared
+    plan, preview, task, expected, rejected = prepared
+    if not isinstance(score_report, dict):
+        raise ValueError("answer pattern score report invalid")
+    score_body = {key: value for key, value in score_report.items()
+        if key != "score_digest"}
+    if (score_report.get("score_digest") != digest(score_body)
+            or score_report.get("run_id") != run_root.name
+            or score_report.get("analysis_plan_digest") !=
+                plan["analysis_plan_digest"]
+            or score_report.get("probe_count") != len(expected)
+            or not isinstance(score_report.get("by_arm"), dict)):
+        raise ValueError("answer pattern score report binding invalid")
     probes = task.specification()["probe_inputs"]
     arms = {CONTROL: {}, TREATMENT: {}}
     predictions: dict[str, list[int | None]] = {}
@@ -49,13 +61,30 @@ def diagnose(prepared: tuple, run_root: Path, score_report: dict, *,
     for path in sorted((run_root / "inference-custody/receipts").glob("*.json")):
         receipt = _read_json(path)
         request = receipt["request"]
+        linkage = request.get("linkage") or {}
+        session = linkage.get("rootless_experimental_session") or {}
         arm = prompt_digests.get(request.get("prompt_digest"))
+        if session.get("run_id") != run_root.name:
+            if arm in arms:
+                raise ValueError(
+                    "answer pattern frozen prompt receipt is bound to another run")
+            continue  # A seeded checkpoint can contain other runs' receipts.
         if arm not in arms:
-            continue
+            raise ValueError("answer pattern run contains an unexpected receipt")
+        if arm in predictions:
+            raise ValueError("answer pattern arm has multiple receipts")
+        valid, _reasons = validate_receipt(receipt)
+        arm_score = score_report["by_arm"].get(arm)
+        if (not valid or not isinstance(arm_score, dict)
+                or receipt.get("receipt_digest") != arm_score.get("receipt_digest")
+                or request.get("request_digest") != arm_score.get("request_digest")):
+            raise ValueError("answer pattern receipt differs from validated score")
         objective = _objective_score({"task": task.specification(),
             "task_descriptor": task.public_descriptor(),
             "plan_digest": request["upstream_evidence"]["objective_task_plan_digest"]},
             receipt["output_text"], receipt["output_digest"])
+        if objective.get("score_digest") != arm_score.get("objective_score_digest"):
+            raise ValueError("answer pattern objective score differs from validated score")
         rows = objective["probe_results"]
         if len(rows) != score_report["probe_count"]:
             raise ValueError("answer pattern row count differs from frozen probe count")
