@@ -9581,8 +9581,9 @@ inference was changed.
 The standalone word “before” no longer makes a query historical. Questions
 such as “What should I do before the meeting?” and “What happens before the
 meeting?” retain ordinary query ranking. Explicit before/after comparisons and
-past-event wording such as “What happened before the meeting?” still receive
-historical or comparison ranking. Canonical-memory policy v36 and
-question-relevant self-model policy v29 bind the distinction, while readers
-retain compatibility with v35 and v28. This changes retrieval scope only; no
-memory, prompt, or model inference was changed.
+past-event wording such as “What happened before the meeting?”, “What launched
+before the demo?”, or “Did I send that before?” still receives historical or
+comparison ranking.
+Canonical-memory policy v37 and question-relevant self-model policy v30 bind
+the distinction, while readers retain compatibility with v36 and v29. This
+changes retrieval scope only; no memory, prompt, or model inference was changed.

@@ -93,10 +93,20 @@ _CURRENT_HISTORICAL_REFERENCE_PAIR = re.compile(
     r"[\s\S]{0,80}\b(?:current(?:ly)?|now|today|at present)\b",
     re.IGNORECASE)
 _PAST_EVENT_BEFORE_QUERY = re.compile(
-    r"\b(?:what|how|where|when|which|who)\b[\s\S]{0,80}"
+    r"(?:\b(?:what|how|where|when|which|who)\b"
+    r"(?:(?!\b(?:is|are|do|does|will|can|could|should|may|might|gets?)\b)"
+    r"[\s\S]){0,80}|"
+    r"\b(?:i|we|you|they|he|she)\b"
+    r"(?:(?!\b(?:am|is|are|do|does|will|can|could|should|may|might|gets?)\b)"
+    r"[\s\S]){0,80})"
     r"\b(?:happened|occurred|was|were|had|did|said|went|came|left|made|"
     r"found|thought|decided|worked|lived|chose|selected|picked|used|"
-    r"preferred|remembered)\b[\s\S]{0,80}\bbefore\b",
+    r"preferred|remembered|sent|wrote|read|bought|built|brought|"
+    r"kept|lost|met|paid|ran|sold|stood|told|took|won|"
+    r"[a-z]{3,}ed)\b[\s\S]{0,80}\bbefore\b",
+    re.IGNORECASE)
+_PAST_AUXILIARY_BEFORE_QUERY = re.compile(
+    r"\b(?:did|was|were|had)\b[\s\S]{0,100}\bbefore\b",
     re.IGNORECASE)
 
 
@@ -110,7 +120,8 @@ def has_historical_time_cue(text: str) -> bool:
         return True
     if (_EXPLICIT_HISTORICAL_COMPARISON_INTENT.search(text) is not None
             or _HISTORICAL_QUESTION_INTENT.search(text) is not None
-            or _PAST_EVENT_BEFORE_QUERY.search(text) is not None):
+            or _PAST_EVENT_BEFORE_QUERY.search(text) is not None
+            or _PAST_AUXILIARY_BEFORE_QUERY.search(text) is not None):
         return True
     return False
 
