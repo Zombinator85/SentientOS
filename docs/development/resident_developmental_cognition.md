@@ -9528,9 +9528,10 @@ No memory record, prompt, or model inference was changed.
 
 Present-tense questions such as "What is changing?" and "How is my role
 shifting?" and present-perfect questions such as "How has my thinking
-evolved?" now enter the same fresh-evidence check as other present-condition
-questions. Progressive and present-perfect forms also preserve the current
-side of mixed questions such as "How is it changing since last year?" The
-historical side remains available for comparison, while an unqualified current
-claim still requires fresh cited evidence. This changes question-shape
-detection only; no memory, prompt, or model inference was changed.
+evolved?" or "Have I changed?" now enter the same fresh-evidence check as
+other present-condition questions. Progressive and present-perfect forms also
+preserve the current side of mixed questions such as "How is it changing since
+last year?" The historical side remains available for comparison, while an
+unqualified current claim still requires fresh cited evidence. This changes
+question-shape detection only; no memory, prompt, or model inference was
+changed.

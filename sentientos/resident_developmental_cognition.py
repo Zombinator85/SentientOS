@@ -13117,6 +13117,9 @@ _PRESENT_PERFECT_CHANGE_QUESTION_MARKER = re.compile(
     r"(?:(?:my|your|our|the|this|that|it|they|we|i)\s+)?"
     r"(?:[\w'-]+\s+){0,3}"
     r"(?:changed|evolved|transitioned|shifted|"
+    r"been\s+(?:changing|evolving|transitioning|shifting))\b|"
+    r"\b(?:has|have)\s+(?:i|you|we|they|it|he|she)\s+"
+    r"(?:changed|evolved|transitioned|shifted|"
     r"been\s+(?:changing|evolving|transitioning|shifting))\b",
     re.IGNORECASE)
 
