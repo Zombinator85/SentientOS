@@ -97,7 +97,11 @@ read-only to downstream modules unless explicitly opened for bounded updates.
   cannot mutate the arbitrator's retained state through shared objects.
   Caller-supplied cognitive posture metadata is normalized by the shared
   bounded posture validator; unknown values do not replace pressure-derived
-  posture telemetry.
+  posture telemetry. The integration layer passes a resolved focus to the
+  sentience kernel in the same cycle. That focus informs idle/active goal
+  gating and the emitted attention hint without waiting for a later self-state
+  read. Direct kernel callers may omit the optional hint to retain the stored
+  self-state behavior.
 - **Sentience Kernel** (`sentientos/consciousness/sentience_kernel.py`):
   Implements bounded goal-selection logic using validated inputs from the Pulse
   Bus and self-model. If the emitter returns a record, the kernel requires a

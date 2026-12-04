@@ -189,13 +189,26 @@ class GoalSelectionKernel:
         *,
         pressure_snapshot: Mapping[str, object] | None = None,
         cognitive_posture: str | None = None,
+        attention_hint: str | None = None,
     ) -> Dict[str, object]:
+        if attention_hint is not None and (
+            not isinstance(attention_hint, str) or len(attention_hint) > 2048
+        ):
+            raise ValueError("attention_hint_invalid")
         covenant_autoalign.autoalign_before_cycle()
         self._last_cycle = datetime.now(timezone.utc)
         glow_state = load_self_state(path=self._self_path)
         stored_attention = glow_state.get("attention_hint")
-        attention_hint = stored_attention if isinstance(stored_attention, str) else None
-        should_generate, trigger = self._should_generate_goal(glow_state, pressure_snapshot=pressure_snapshot)
+        effective_attention_hint = (
+            attention_hint if attention_hint is not None
+            else stored_attention if isinstance(stored_attention, str) else None
+        )
+        decision_state = dict(glow_state)
+        if attention_hint is not None:
+            decision_state["last_focus"] = attention_hint
+        should_generate, trigger = self._should_generate_goal(
+            decision_state, pressure_snapshot=pressure_snapshot
+        )
         report: Dict[str, object] = {
             "timestamp": self._last_cycle.isoformat(),
             "generated": False,
@@ -208,12 +221,14 @@ class GoalSelectionKernel:
             posture_value = derive_cognitive_posture(pressure_snapshot).value
         if posture_value is not None:
             report["cognitive_posture"] = posture_value
+        if effective_attention_hint is not None:
+            report["attention_hint"] = effective_attention_hint
 
         if not should_generate:
             self._update_self_model(
                 goal=None,
                 result=trigger,
-                attention_hint=attention_hint,
+                attention_hint=effective_attention_hint,
                 novelty_score=_safe_float(glow_state.get("novelty_score", 0.0), 0.0),
             )
             return report
@@ -239,8 +254,7 @@ class GoalSelectionKernel:
             report["reason"] = "misaligned"
             return report
 
-        last_focus = glow_state.get("last_focus")
-        attention_hint = last_focus if isinstance(last_focus, str) else None
+        attention_hint = effective_attention_hint
         emitted = False
         try:
             publication = self.emit_goal_event(goal, attention_hint)

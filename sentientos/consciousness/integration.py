@@ -151,6 +151,8 @@ def _maybe_run_arbitrator(context: Mapping[str, object]) -> Optional[Dict[str, o
             run_cycle(context=context)
         else:
             arbitrator.run_cycle()
+    elif callable(getattr(arbitrator, "choose_focus", None)):
+        arbitrator.choose_focus()
     telemetry = arbitrator.telemetry_snapshot() if hasattr(arbitrator, "telemetry_snapshot") else None
     return dict(telemetry) if isinstance(telemetry, Mapping) else None
 
@@ -174,6 +176,10 @@ def _maybe_run_kernel(context: Mapping[str, object]) -> Optional[Dict[str, objec
                 kwargs["pressure_snapshot"] = context.get("pressure_snapshot")
             if _supports_kwarg(run_cycle, "cognitive_posture"):
                 kwargs["cognitive_posture"] = context.get("cognitive_posture")
+            resolved_attention_hint = context.get("resolved_attention_hint")
+            if (_supports_kwarg(run_cycle, "attention_hint")
+                    and isinstance(resolved_attention_hint, str)):
+                kwargs["attention_hint"] = resolved_attention_hint
             report = run_cycle(**kwargs) if kwargs else kernel.run_cycle()
         else:
             report = kernel.run_cycle()
@@ -337,6 +343,9 @@ def run_cognitive_cycle(context: Mapping[str, object]) -> Dict[str, object]:
                 return heartbeat
 
             pulse_updates = _maybe_run_arbitrator(cycle_context)
+            if (isinstance(pulse_updates, Mapping)
+                    and isinstance(pulse_updates.get("last_focus"), str)):
+                cycle_context["resolved_attention_hint"] = pulse_updates["last_focus"]
 
             heartbeat = _heartbeat_or_interrupt()
             if heartbeat:
