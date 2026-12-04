@@ -1357,9 +1357,7 @@ def _load_variable_mapping_source_task_execution_context(
         raise RootlessExperimentalError(
             "variable_mapping_source_task_prior_history_unreadable") from exc
     if (actual_history_boundary_digest != cohort_plan.get(
-            "source_history_boundary_digest")
-            or HISTORY_SEED_EVIDENCE.get("source_boundary_digest") !=
-                actual_history_boundary_digest.removeprefix("sha256:")):
+            "source_history_boundary_digest")):
         raise RootlessExperimentalError(
             "variable_mapping_source_task_history_checkpoint_mismatch")
     for record in prior_records:
@@ -7661,6 +7659,14 @@ def run() -> dict[str, Any]:
         HISTORY_SEED_EVIDENCE = _seed_resident_developmental_history(
             history_root, state_root, campaign_prior_admission_boundary,
             campaign_prior_recovery_boundary)
+    if (pair_execution_context is not None
+            and pair_execution_context.get("mode")
+                == "variable_mapping_source_task"
+            and HISTORY_SEED_EVIDENCE.get("source_boundary_digest")
+                != pair_execution_context[
+                    "source_history_boundary_digest"].removeprefix("sha256:")):
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_seed_checkpoint_mismatch")
     if campaign_plan is not None:
         prior_history_raw = os.environ.get(
             "SENTIENTOS_ROOTLESS_PRIOR_HISTORY_ROOT")
