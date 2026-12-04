@@ -9526,9 +9526,10 @@ change intent before triggering historical retrieval; explicit compare,
 contrast, and before/after queries retain historical scope. A bare progressive
 verb does not make a query historical. Direct present-progressive questions
 such as "How is my role changing?" use a separate trajectory cue so memory and
-self-model retrieval can include linked past/current claims. Canonical-memory
-policy v30 and question-relevant self-model policy v23 retain compatibility
-with v29 and v22, respectively.
+self-model retrieval can include linked past/current claims. A historical cue
+and a current-topic word alone do not form a comparison; a present-tense query
+clause must also be present. Canonical-memory policy v31 and question-relevant
+self-model policy v24 retain compatibility with v30 and v23, respectively.
 No memory record, prompt, or model inference was changed.
 
 ### Apply present-evidence checks to progressive and perfect change questions (2026-12-03)

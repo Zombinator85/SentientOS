@@ -47,6 +47,12 @@ QUESTION_RELEVANT_PROJECTION_POLICY = (
     "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
     "retrospective_comparison_cue_"
     "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions:v24")
+PRE_V23_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
     "ves_plural_exceptions:v23")
 PRE_V22_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
@@ -111,6 +117,7 @@ OLDESTESTEST_QUESTION_RELEVANT_PROJECTION_POLICY = (
     "then_claim_id_invariant_s_and_is_nouns:v9")
 QUESTION_RELEVANT_PROJECTION_POLICY_IDS = frozenset({
     QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V23_QUESTION_RELEVANT_PROJECTION_POLICY,
     PRE_V22_QUESTION_RELEVANT_PROJECTION_POLICY,
     PRE_V21_QUESTION_RELEVANT_PROJECTION_POLICY,
     PRE_V20_QUESTION_RELEVANT_PROJECTION_POLICY,
@@ -413,8 +420,7 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
     current_intent = has_current_time_cue(query_text)
     historical_intent = has_historical_time_cue(query_text)
     comparison_intent = has_temporal_comparison_intent(query_text)
-    temporal_intent = ("comparison" if comparison_intent
-            or current_intent and historical_intent else
+    temporal_intent = ("comparison" if comparison_intent else
         "current" if current_intent else
         "historical" if historical_intent else None)
     field_weights = (("predicate", 3), ("value", 2), ("temporal_scope", 2),
@@ -1810,6 +1816,7 @@ __all__ = ["CONFIG_SCHEMA", "FALSE_AUTHORITY", "CognitiveSelfModelProjection",
            "LongitudinalSelfModelError", "LongitudinalSelfModelOwner", "LongitudinalSelfModelRuntimeConfig",
            "QUESTION_RELEVANT_PROJECTION_POLICY",
            "QUESTION_RELEVANT_PROJECTION_POLICY_IDS",
+           "PRE_V23_QUESTION_RELEVANT_PROJECTION_POLICY",
            "PRE_V22_QUESTION_RELEVANT_PROJECTION_POLICY",
            "PRE_V21_QUESTION_RELEVANT_PROJECTION_POLICY",
            "PRE_V20_QUESTION_RELEVANT_PROJECTION_POLICY",
