@@ -9853,6 +9853,30 @@ def verify_durable_learning_strategy_projection(protocol: Mapping[str, Any], *,
         raise ValueError("durable_learning_strategy_projection_writeback_unverified")
     record = matches[0][0]
     candidate = record.candidate
+    if schema_version == "sentientos.durable_learning_strategy_projection:v3":
+        candidate_facts = (candidate.get("selected_facts", ())
+            if isinstance(candidate, Mapping) else ())
+        candidate_fact_ids = [fact.get("fact_id") for fact in candidate_facts
+            if isinstance(fact, Mapping)] if isinstance(candidate_facts,
+                (list, tuple)) else []
+        if (not isinstance(candidate_facts, (list, tuple))
+                or candidate_fact_ids != selected_fact_ids
+                or len(candidate_fact_ids) != len(candidate_facts)):
+            raise ValueError(
+                "durable_learning_strategy_projection_selected_fact_lineage_invalid")
+        candidate_facts_by_id = {fact["fact_id"]: fact
+            for fact in candidate_facts}
+        fact_bindings_by_id = {row["fact_id"]: row
+            for row in projection["source_fact_task_bindings"]}
+        for fact_id in selected_fact_ids:
+            fact = candidate_facts_by_id[fact_id]
+            payload = fact.get("payload")
+            binding = fact_bindings_by_id.get(fact_id)
+            if (not isinstance(payload, Mapping) or binding is None
+                    or payload.get("task_digest") != binding["task_digest"]
+                    or payload.get("role") != binding["role"]):
+                raise ValueError(
+                    "durable_learning_strategy_projection_selected_fact_task_mismatch")
     provenance = (candidate.get("transformation_provenance")
         if isinstance(candidate, Mapping) else None)
     lesson = (provenance.get("lesson_candidate")
