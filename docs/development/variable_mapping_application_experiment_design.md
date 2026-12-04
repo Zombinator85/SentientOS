@@ -324,6 +324,12 @@ The private answer-free report is
 `variable-mapping-source-cohort-20261204-v3/source-history-seed-rehearsal_20261203_v1.json`
 with SHA-256
 `bbba83a28d8eb08537b679a17cb0b2e6ce0c360f75ea6e678fcc6236abdcdccc`.
+The wrapper now applies an explicit `--backend-seed` before importing the
+seed-bound runtime module. Repeating the rehearsal with the backend-seed
+environment variable absent succeeded; its answer-free private report is
+`variable-mapping-source-cohort-20261204-v3/source-history-seed-rehearsal_20261203_v2.json`
+with SHA-256
+`7f664a081e9f59f93f5a80acbb146f9123812cd2dd441aefbe7a08569bf9b647`.
 No model or device was accessed and no inference was performed. Before opening
 a GPU window, confirm the running Ollama service uses the preserved model
 store and exact model name.

@@ -10,13 +10,6 @@ import sys
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
-from scripts.prepare_variable_mapping_source_task import (
-    active_model_configuration_digest,
-    load_verified_source_cohort_plan,
-    load_verified_source_task_plan,
-)
-from sentientos.local_model_authority import stream_sha256
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -45,6 +38,18 @@ def main() -> int:
     parser.add_argument("--gpu-layers", type=int, default=int(os.environ.get(
         "SENTIENTOS_HERMES_GPU_LAYERS", "32")))
     args = parser.parse_args()
+    if not 0 <= args.backend_seed <= 2**31 - 1:
+        parser.error("--backend-seed must be between 0 and 2147483647")
+    # The prepared source-task module binds this value at import time. Apply the
+    # explicit CLI setting before importing it so the manifest digest and the
+    # runner configuration are derived from the same frozen seed.
+    os.environ["SENTIENTOS_HERMES_BACKEND_SEED"] = str(args.backend_seed)
+    from scripts.prepare_variable_mapping_source_task import (
+        active_model_configuration_digest,
+        load_verified_source_cohort_plan,
+        load_verified_source_task_plan,
+    )
+    from sentientos.local_model_authority import stream_sha256
 
     plan_path = args.plan.expanduser().resolve(strict=True)
     cohort_plan_path = args.cohort_plan.expanduser().resolve(strict=True)
