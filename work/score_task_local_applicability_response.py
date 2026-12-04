@@ -20,7 +20,6 @@ from work.task_local_anchor_evidence import (
 )
 from work.task_local_relation_applicability_gate import (
     assess_verified_task_local_applicability,
-    verify_frozen_task_local_decision,
 )
 
 
@@ -28,7 +27,9 @@ MAX_RESPONSE_BYTES = 4096
 MAX_QUERY_COUNT = 16
 MAX_VALUE_ABS = 1_000_000
 GATE_PASS_STATUS = "candidate_fits_available_evidence_shadow_only"
+GATE_DECISION_RECORD_SCHEMA = "sentientos.task_local_gate_decision_record:v1"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_CONDITION_ID = re.compile(r"[a-z][a-z0-9_-]{0,63}\Z")
 _OPTIONAL_PREFIX_DIGEST = re.compile(r"(?:sha256:)?[0-9a-f]{64}\Z")
 
 
@@ -180,11 +181,101 @@ def _outcome_counts(answers: Sequence[int | None], expected: Sequence[int]
     return counts
 
 
+def create_gate_decision_record(*, condition_id: str,
+        preflight_plan_digest: str, decision: Mapping[str, Any],
+        history_evidence_digest: str, candidate_receipt_digest: str,
+        task_digest: str, anchor_evidence_digest: str) -> dict[str, Any]:
+    """Bind an answer-key-blind decision to one frozen condition and sources."""
+    expected_digests = (
+        preflight_plan_digest, history_evidence_digest,
+        candidate_receipt_digest, task_digest, anchor_evidence_digest)
+    if (not isinstance(condition_id, str)
+            or _CONDITION_ID.fullmatch(condition_id) is None
+            or any(not isinstance(value, str) or _DIGEST.fullmatch(value) is None
+                for value in expected_digests)
+            or not isinstance(decision, Mapping)):
+        raise ValueError("task_local_gate_record_input_invalid")
+    decision_digest = decision.get("gate_decision_digest")
+    verify_frozen_task_local_decision(
+        decision=decision,
+        expected_decision_digest=decision_digest,
+        expected_history_evidence_digest=history_evidence_digest,
+        expected_candidate_receipt_digest=candidate_receipt_digest,
+        expected_task_digest=task_digest,
+        expected_anchor_evidence_digest=anchor_evidence_digest)
+    semantic = {
+        "schema_version": GATE_DECISION_RECORD_SCHEMA,
+        "condition_id": condition_id,
+        "preflight_plan_digest": preflight_plan_digest,
+        "history_evidence_digest": history_evidence_digest,
+        "candidate_receipt_digest": candidate_receipt_digest,
+        "task_digest": task_digest,
+        "anchor_evidence_digest": anchor_evidence_digest,
+        "gate_decision_digest": decision_digest,
+        "gate_decision": dict(decision),
+    }
+    return {**semantic, "record_digest": digest(semantic)}
+
+
+def verify_gate_decision_record(*, record: object,
+        expected_record_digest: str,
+        expected_condition_id: str,
+        expected_preflight_plan_digest: str,
+        history_evidence_digest: str,
+        candidate_receipt_digest: str,
+        task_digest: str,
+        anchor_evidence_digest: str) -> dict[str, Any]:
+    """Verify the exact pre-scoring decision record against frozen bindings."""
+    if (not isinstance(record, Mapping)
+            or not isinstance(expected_record_digest, str)
+            or _DIGEST.fullmatch(expected_record_digest) is None
+            or not isinstance(expected_condition_id, str)
+            or _CONDITION_ID.fullmatch(expected_condition_id) is None):
+        raise ValueError("task_local_gate_record_invalid")
+    semantic = {key: value for key, value in record.items()
+        if key != "record_digest"}
+    expected_fields = {
+        "schema_version", "condition_id", "preflight_plan_digest",
+        "history_evidence_digest", "candidate_receipt_digest",
+        "task_digest", "anchor_evidence_digest", "gate_decision_digest",
+        "gate_decision",
+    }
+    expected_bindings = {
+        "schema_version": GATE_DECISION_RECORD_SCHEMA,
+        "condition_id": expected_condition_id,
+        "preflight_plan_digest": expected_preflight_plan_digest,
+        "history_evidence_digest": history_evidence_digest,
+        "candidate_receipt_digest": candidate_receipt_digest,
+        "task_digest": task_digest,
+        "anchor_evidence_digest": anchor_evidence_digest,
+    }
+    if (not isinstance(expected_preflight_plan_digest, str)
+            or _DIGEST.fullmatch(expected_preflight_plan_digest) is None
+            or set(record) != expected_fields | {"record_digest"}
+            or record.get("record_digest") != expected_record_digest
+            or any(record.get(key) != value
+                for key, value in expected_bindings.items())
+            or digest(semantic) != expected_record_digest
+            or not isinstance(record.get("gate_decision"), Mapping)):
+        raise ValueError("task_local_gate_record_binding_mismatch")
+    decision = record["gate_decision"]
+    verify_frozen_task_local_decision(
+        decision=decision,
+        expected_decision_digest=record["gate_decision_digest"],
+        expected_history_evidence_digest=history_evidence_digest,
+        expected_candidate_receipt_digest=candidate_receipt_digest,
+        expected_task_digest=task_digest,
+        expected_anchor_evidence_digest=anchor_evidence_digest)
+    return dict(decision)
+
+
 def score_after_gate_commit(*, response_text: object,
         response_output_digest: str,
         candidate_receipt_digest: str,
-        gate_decision: object,
-        expected_gate_decision_digest: str,
+        gate_decision_record: object,
+        expected_gate_decision_record_digest: str,
+        expected_condition_id: str,
+        preflight_plan_digest: str,
         history_evidence_digest: str,
         expected_task_digest: str,
         expected_anchor_evidence_digest: str,
@@ -202,13 +293,16 @@ def score_after_gate_commit(*, response_text: object,
     decision against those digests before rebuilding the descriptor or
     consulting query outputs.
     """
-    verify_frozen_task_local_decision(
-        decision=gate_decision,
-        expected_decision_digest=expected_gate_decision_digest,
-        expected_history_evidence_digest=history_evidence_digest,
-        expected_candidate_receipt_digest=candidate_receipt_digest,
-        expected_task_digest=expected_task_digest,
-        expected_anchor_evidence_digest=expected_anchor_evidence_digest)
+    gate_decision = verify_gate_decision_record(
+        record=gate_decision_record,
+        expected_record_digest=expected_gate_decision_record_digest,
+        expected_condition_id=expected_condition_id,
+        expected_preflight_plan_digest=preflight_plan_digest,
+        history_evidence_digest=history_evidence_digest,
+        candidate_receipt_digest=candidate_receipt_digest,
+        task_digest=expected_task_digest,
+        anchor_evidence_digest=expected_anchor_evidence_digest)
+    expected_gate_decision_digest = gate_decision["gate_decision_digest"]
 
     task_descriptor = build_anchor_conditioned_task_descriptor(task=task,
         envelope=anchor_envelope,
@@ -250,7 +344,7 @@ def score_after_gate_commit(*, response_text: object,
         history_evidence_digest=history_evidence_digest,
         candidate_receipt_digest=candidate_receipt_digest,
         task_anchor_evidence=task_anchor_evidence)
-    if dict(gate_decision) != replayed_decision:
+    if gate_decision != replayed_decision:
         raise ValueError("task_local_scoring_gate_replay_mismatch")
 
     try:
@@ -294,6 +388,9 @@ def score_after_gate_commit(*, response_text: object,
         "history_evidence_digest": history_evidence_digest,
         "candidate_receipt_digest": candidate_receipt_digest,
         "gate_decision_digest": expected_gate_decision_digest,
+        "gate_decision_record_digest": expected_gate_decision_record_digest,
+        "preflight_plan_digest": preflight_plan_digest,
+        "condition_id": expected_condition_id,
         "gate_status": gate_decision["status"],
         "response_output_digest": response_output_digest,
         "query_regions_digest": expected_query_regions_digest,

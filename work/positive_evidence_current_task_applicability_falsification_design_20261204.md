@@ -182,8 +182,11 @@ or claim general safety, learning, causal effect, or production benefit.
   separate work.
 - [`score_task_local_applicability_response.py`](score_task_local_applicability_response.py)
   extracts only the candidate relation for gate evaluation. Its scoring entry
-  point checks the frozen gate and source digests, replays the gate without
-  query labels, and only then consults task outputs. It reports raw-model and
+  point checks a content-addressed gate-decision record against the preflight
+  plan and source digests, replays the gate without query labels, and only then
+  consults task outputs. `create_gate_decision_record` binds the decision to
+  its condition and preflight plan; the caller must persist that record and
+  freeze its digest before scoring. The scorer reports raw-model and
   shadow-projection outcomes separately by predeclared query region, retaining
   counts and digests rather than answer values. The caller still owns
   inference-receipt and historical-receipt validation.
