@@ -9374,6 +9374,17 @@ retain projected values, rewrite the response, or treat the support check as
 proof of global correctness. Tick-status validation checks the new gate states
 and count relationships while continuing to accept historical v3 diagnostics.
 
+The v5 diagnostic adds an independent candidate derived from verified positive
+history itself. It requires at least three distinct support inputs and one
+integer-affine relation that fits every positive row. It records whether that
+candidate matches the model's reported relation and, when the answer vector is
+valid, how many outputs or abstentions differ under the history-derived
+projection. This candidate can be measured even when the model omits its own
+relation report. It remains a count-only shadow observation; it does not
+replace the response, use the current task answer key, or establish that a
+history relation transfers to every task sharing a family label. Persisted-tick
+validation checks v5 status and count invariants and continues to accept v3/v4.
+
 ### Abstention rendering in retrieved integer history (2026-12-03)
 
 Ordinary-chat history rendering now accepts valid abstention rows with

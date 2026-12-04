@@ -11154,6 +11154,7 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
             "task_family_positive_example_fit_history_invalid")
     positive_count = fit_count = 0
     positive_inputs: list[int] = []
+    positive_pairs: list[tuple[int, int]] = []
     for packet, record in zip(history, projected_records, strict=True):
         if not isinstance(packet, Mapping) or not isinstance(record, Mapping):
             raise ResidentDevelopmentalCognitionError(
@@ -11194,6 +11195,7 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
                         "task_family_positive_example_fit_row_invalid")
                 row_positive_count += 1
                 positive_inputs.append(probe)
+                positive_pairs.append((probe, observed))
                 if inferred_relation is not None and observed == (
                         inferred_relation["multiplier"] * probe
                         + inferred_relation["offset"]):
@@ -11219,6 +11221,34 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
     else:
         below_support_range_count = within_support_range_count = None
         above_support_range_count = support_range_digest = None
+    history_relation: tuple[int, int] | None = None
+    history_relation_status = "not_projected_positive_support_insufficient"
+    distinct_support_inputs = sorted(set(positive_inputs))
+    if len(distinct_support_inputs) >= 3:
+        ordered_positive_pairs = sorted(set(positive_pairs))
+        first_input = distinct_support_inputs[0]
+        second_input = distinct_support_inputs[1]
+        first_output = next(output for probe, output in ordered_positive_pairs
+            if probe == first_input)
+        second_output = next(output for probe, output in ordered_positive_pairs
+            if probe == second_input)
+        input_delta = second_input - first_input
+        output_delta = second_output - first_output
+        if output_delta % input_delta:
+            history_relation_status = "not_projected_non_integer_affine_support"
+        else:
+            history_multiplier = output_delta // input_delta
+            history_offset = first_output - history_multiplier * first_input
+            if all(output == history_multiplier * probe + history_offset
+                    for probe, output in positive_pairs):
+                history_relation = (history_multiplier, history_offset)
+                history_relation_status = "projected_shadow_only"
+            else:
+                history_relation_status = "not_projected_conflicting_positive_support"
+    history_relation_matches_report = (
+        None if history_relation is None or inferred_relation is None else
+        history_relation == (inferred_relation["multiplier"],
+            inferred_relation["offset"]))
     if inferred_relation is None:
         shadow_projection_status = "not_projected_relation_missing"
     elif len(set(positive_inputs)) < 3:
@@ -11244,8 +11274,25 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
         shadow_projection_candidate_count = 0
         shadow_projection_change_count = None
         shadow_projection_abstention_replacement_count = None
+    if history_relation is not None:
+        history_projected_answers = [history_relation[0] * probe + history_relation[1]
+            for probe in task_probe_inputs]
+        history_projection_candidate_count = len(history_projected_answers)
+        if model_answer_vector_valid:
+            history_projection_change_count = sum(answer != projected
+                for answer, projected in zip(model_answers,
+                    history_projected_answers, strict=True))
+            history_projection_abstention_replacement_count = sum(
+                answer is None for answer in model_answers)
+        else:
+            history_projection_change_count = None
+            history_projection_abstention_replacement_count = None
+    else:
+        history_projection_candidate_count = 0
+        history_projection_change_count = None
+        history_projection_abstention_replacement_count = None
     body = {
-        "schema_version": "sentientos.task_family_positive_example_relation_fit:v4",
+        "schema_version": "sentientos.task_family_positive_example_relation_fit:v5",
         "request_digest": request_digest,
         "output_digest": output_digest,
         "history_projection_digest": projection["projection_digest"],
@@ -11269,6 +11316,17 @@ def _task_family_positive_example_relation_fit(*, context: Mapping[str, Any],
         "shadow_projection_would_replace_abstention_count": (
             shadow_projection_abstention_replacement_count),
         "shadow_projection_posture": "shadow_only_not_used_for_model_response",
+        "history_derived_projection_status": history_relation_status,
+        "history_derived_relation_matches_model_report": (
+            history_relation_matches_report),
+        "history_derived_projection_candidate_count": (
+            history_projection_candidate_count),
+        "history_derived_projection_would_change_answer_count": (
+            history_projection_change_count),
+        "history_derived_projection_would_replace_abstention_count": (
+            history_projection_abstention_replacement_count),
+        "history_derived_projection_posture": (
+            "verified_positive_history_shadow_only_not_used_for_model_response"),
         "scoring_posture": (
             "owner_computed_while_verified_source_rows_were_live"),
         "raw_prompt_rows_retained": False,
@@ -11352,7 +11410,8 @@ def _validate_persisted_source_relation_diagnostics(
         "objective_source_example_relation_fit": {
             "schema_version": {
                 "sentientos.task_family_positive_example_relation_fit:v3",
-                "sentientos.task_family_positive_example_relation_fit:v4"},
+                "sentientos.task_family_positive_example_relation_fit:v4",
+                "sentientos.task_family_positive_example_relation_fit:v5"},
             "fields": {
                 "schema_version", "request_digest", "output_digest",
                 "history_projection_digest", "selected_record_count",
@@ -11371,6 +11430,14 @@ def _validate_persisted_source_relation_diagnostics(
                 "shadow_projection_would_change_answer_count",
                 "shadow_projection_would_replace_abstention_count",
                 "shadow_projection_posture",
+            },
+            "v5_fields": {
+                "history_derived_projection_status",
+                "history_derived_relation_matches_model_report",
+                "history_derived_projection_candidate_count",
+                "history_derived_projection_would_change_answer_count",
+                "history_derived_projection_would_replace_abstention_count",
+                "history_derived_projection_posture",
             },
         },
         "objective_source_example_answer_relation_consistency": {
@@ -11397,9 +11464,14 @@ def _validate_persisted_source_relation_diagnostics(
             if isinstance(diagnostic, Mapping) else None)
         expected_diagnostic_fields = set(contract["fields"])
         if (field == "objective_source_example_relation_fit"
-                and diagnostic_schema ==
-                    "sentientos.task_family_positive_example_relation_fit:v4"):
+                and diagnostic_schema in {
+                    "sentientos.task_family_positive_example_relation_fit:v4",
+                    "sentientos.task_family_positive_example_relation_fit:v5"}):
             expected_diagnostic_fields.update(contract["v4_fields"])
+        if (field == "objective_source_example_relation_fit"
+                and diagnostic_schema ==
+                    "sentientos.task_family_positive_example_relation_fit:v5"):
+            expected_diagnostic_fields.update(contract["v5_fields"])
         if (not isinstance(diagnostic, Mapping)
                 or set(diagnostic) != expected_diagnostic_fields
                 or diagnostic_schema not in (
@@ -11435,7 +11507,8 @@ def _validate_persisted_source_relation_diagnostics(
                 "composition_tick_relation_diagnostic_probe_binding_invalid")
         if diagnostic["schema_version"] in {
                 "sentientos.task_family_positive_example_relation_fit:v3",
-                "sentientos.task_family_positive_example_relation_fit:v4"}:
+                "sentientos.task_family_positive_example_relation_fit:v4",
+                "sentientos.task_family_positive_example_relation_fit:v5"}:
             positive_count = diagnostic.get("score_verified_positive_example_count")
             distinct_count = diagnostic.get("verified_positive_distinct_input_count")
             relation_present = diagnostic.get("reported_relation_present")
@@ -11479,7 +11552,9 @@ def _validate_persisted_source_relation_diagnostics(
                 raise ResidentDevelopmentalCognitionError(
                     "composition_tick_relation_fit_range_invalid")
             if diagnostic["schema_version"] == (
-                    "sentientos.task_family_positive_example_relation_fit:v4"):
+                    "sentientos.task_family_positive_example_relation_fit:v4") or (
+                    diagnostic["schema_version"] ==
+                        "sentientos.task_family_positive_example_relation_fit:v5"):
                 projection_status = diagnostic.get("shadow_projection_status")
                 projection_count = diagnostic.get(
                     "shadow_projection_candidate_count")
@@ -11528,6 +11603,56 @@ def _validate_persisted_source_relation_diagnostics(
                                 or fit_count == positive_count))):
                     raise ResidentDevelopmentalCognitionError(
                         "composition_tick_relation_fit_shadow_projection_invalid")
+            if diagnostic["schema_version"] == (
+                    "sentientos.task_family_positive_example_relation_fit:v5"):
+                history_projection_status = diagnostic.get(
+                    "history_derived_projection_status")
+                history_projection_count = diagnostic.get(
+                    "history_derived_projection_candidate_count")
+                history_relation_match = diagnostic.get(
+                    "history_derived_relation_matches_model_report")
+                history_change_count = diagnostic.get(
+                    "history_derived_projection_would_change_answer_count")
+                history_abstention_count = diagnostic.get(
+                    "history_derived_projection_would_replace_abstention_count")
+                if (history_projection_status not in {
+                        "not_projected_positive_support_insufficient",
+                        "not_projected_non_integer_affine_support",
+                        "not_projected_conflicting_positive_support",
+                        "projected_shadow_only"}
+                        or type(history_projection_count) is not int
+                        or diagnostic.get("history_derived_projection_posture") !=
+                            "verified_positive_history_shadow_only_not_used_for_model_response"):
+                    raise ResidentDevelopmentalCognitionError(
+                        "composition_tick_history_derived_projection_invalid")
+                if history_projection_status == "projected_shadow_only":
+                    if (distinct_count < 3 or history_projection_count != task_count
+                            or (relation_present and type(history_relation_match) is not bool)
+                            or (not relation_present and history_relation_match is not None)
+                            or (answer_vector_valid and (
+                                type(history_change_count) is not int
+                                or not 0 <= history_change_count <= task_count
+                                or type(history_abstention_count) is not int
+                                or not 0 <= history_abstention_count
+                                    <= history_change_count))
+                            or (not answer_vector_valid
+                                and (history_change_count is not None
+                                    or history_abstention_count is not None))):
+                        raise ResidentDevelopmentalCognitionError(
+                            "composition_tick_history_derived_projection_invalid")
+                elif (history_projection_count != 0
+                        or history_relation_match is not None
+                        or history_change_count is not None
+                        or history_abstention_count is not None
+                        or (history_projection_status ==
+                            "not_projected_positive_support_insufficient"
+                            and distinct_count >= 3)
+                        or (history_projection_status in {
+                            "not_projected_non_integer_affine_support",
+                            "not_projected_conflicting_positive_support"}
+                            and distinct_count < 3)):
+                    raise ResidentDevelopmentalCognitionError(
+                        "composition_tick_history_derived_projection_invalid")
         else:
             answered = diagnostic.get("answered_count")
             abstained = diagnostic.get("abstained_count")

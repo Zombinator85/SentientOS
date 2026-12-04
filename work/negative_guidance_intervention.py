@@ -21,6 +21,31 @@ SCHEMA_VERSION = "sentientos.negative_guidance_intervention_protocol:v1"
 PREVIEW_SCHEMA = "sentientos.objective_negative_guidance_prompt_pair_preview:v1"
 ARMS = ("negative_guidance_present", "negative_guidance_omitted")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+SOURCE_RELATION_FIT_V3 = "sentientos.task_family_positive_example_relation_fit:v3"
+SOURCE_RELATION_FIT_V4 = "sentientos.task_family_positive_example_relation_fit:v4"
+SOURCE_RELATION_FIT_V5 = "sentientos.task_family_positive_example_relation_fit:v5"
+SOURCE_RELATION_FIT_V2 = "sentientos.task_family_positive_example_relation_fit:v2"
+SOURCE_RELATION_FIT_RANGE_SCHEMAS = {
+    SOURCE_RELATION_FIT_V2, SOURCE_RELATION_FIT_V3,
+    SOURCE_RELATION_FIT_V4, SOURCE_RELATION_FIT_V5}
+SOURCE_RELATION_FIT_DISTINCT_SCHEMAS = {
+    SOURCE_RELATION_FIT_V3, SOURCE_RELATION_FIT_V4, SOURCE_RELATION_FIT_V5}
+SOURCE_RELATION_FIT_SHADOW_SCHEMAS = {SOURCE_RELATION_FIT_V4, SOURCE_RELATION_FIT_V5}
+shadow_v4_fields = {
+    "shadow_projection_status", "shadow_projection_candidate_count",
+    "shadow_projection_model_answer_vector_valid",
+    "shadow_projection_would_change_answer_count",
+    "shadow_projection_would_replace_abstention_count",
+    "shadow_projection_posture",
+}
+history_v5_fields = {
+    "history_derived_projection_status",
+    "history_derived_relation_matches_model_report",
+    "history_derived_projection_candidate_count",
+    "history_derived_projection_would_change_answer_count",
+    "history_derived_projection_would_replace_abstention_count",
+    "history_derived_projection_posture",
+}
 
 
 class NegativeGuidanceInterventionError(ValueError):
@@ -718,7 +743,8 @@ def _private_answer_key(*, task: Any, protocol: Mapping[str, Any]
 
 
 def _verify_source_example_relation_fit(*, diagnostic: Mapping[str, Any],
-        receipt: Mapping[str, Any], protocol: Mapping[str, Any]
+        receipt: Mapping[str, Any], protocol: Mapping[str, Any],
+        task_probe_inputs: Sequence[int]
         ) -> dict[str, Any]:
     body = {key: value for key, value in diagnostic.items()
         if key != "diagnostic_digest"}
@@ -747,6 +773,10 @@ def _verify_source_example_relation_fit(*, diagnostic: Mapping[str, Any],
         decoded = None
     relation = (decoded.get("inferred_relation")
         if isinstance(decoded, Mapping) else None)
+    model_answers = decoded.get("answers") if isinstance(decoded, Mapping) else None
+    model_answer_vector_valid = (isinstance(model_answers, (list, tuple))
+        and len(model_answers) == len(task_probe_inputs)
+        and all(value is None or type(value) is int for value in model_answers))
     fit_count = diagnostic.get("reported_relation_fit_count")
     relation_present = diagnostic.get("reported_relation_present")
     legacy_fields = {"schema_version", "request_digest", "output_digest",
@@ -760,14 +790,34 @@ def _verify_source_example_relation_fit(*, diagnostic: Mapping[str, Any],
         "verified_positive_input_range_digest", "probe_below_support_range_count",
         "probe_within_support_range_count", "probe_above_support_range_count"}
     diagnostic_schema = diagnostic.get("schema_version")
-    is_range_v2 = diagnostic_schema == (
-        "sentientos.task_family_positive_example_relation_fit:v2")
-    is_range_v3 = diagnostic_schema == (
-        "sentientos.task_family_positive_example_relation_fit:v3")
-    expected_fields = legacy_fields | (range_fields if is_range_v2 or is_range_v3 else set())
+    is_range_v2 = diagnostic_schema == SOURCE_RELATION_FIT_V2
+    is_range_v3 = diagnostic_schema in SOURCE_RELATION_FIT_DISTINCT_SCHEMAS
+    is_shadow_v4 = diagnostic_schema in SOURCE_RELATION_FIT_SHADOW_SCHEMAS
+    is_history_v5 = diagnostic_schema == SOURCE_RELATION_FIT_V5
+    shadow_v4_fields = {
+        "shadow_projection_status", "shadow_projection_candidate_count",
+        "shadow_projection_model_answer_vector_valid",
+        "shadow_projection_would_change_answer_count",
+        "shadow_projection_would_replace_abstention_count",
+        "shadow_projection_posture",
+    }
+    history_v5_fields = {
+        "history_derived_projection_status",
+        "history_derived_relation_matches_model_report",
+        "history_derived_projection_candidate_count",
+        "history_derived_projection_would_change_answer_count",
+        "history_derived_projection_would_replace_abstention_count",
+        "history_derived_projection_posture",
+    }
+    expected_fields = legacy_fields | (
+        range_fields if is_range_v2 or is_range_v3 else set())
     distinct_input_fields = {"verified_positive_distinct_input_count"}
     if is_range_v3:
         expected_fields |= distinct_input_fields
+    if is_shadow_v4:
+        expected_fields |= shadow_v4_fields
+    if is_history_v5:
+        expected_fields |= history_v5_fields
     range_counts = [diagnostic.get(key) for key in (
         "probe_below_support_range_count", "probe_within_support_range_count",
         "probe_above_support_range_count")]
@@ -783,8 +833,11 @@ def _verify_source_example_relation_fit(*, diagnostic: Mapping[str, Any],
     if (set(diagnostic) != expected_fields
             or diagnostic_schema not in {
                 "sentientos.task_family_positive_example_relation_fit:v1",
-                "sentientos.task_family_positive_example_relation_fit:v2",
-                "sentientos.task_family_positive_example_relation_fit:v3"}
+                SOURCE_RELATION_FIT_V2, SOURCE_RELATION_FIT_V3,
+                SOURCE_RELATION_FIT_V4, SOURCE_RELATION_FIT_V5}
+            or not isinstance(task_probe_inputs, (list, tuple))
+            or not task_probe_inputs
+            or any(type(value) is not int for value in task_probe_inputs)
             or not isinstance(request, Mapping)
             or diagnostic.get("request_digest") != request.get("request_digest")
             or diagnostic.get("output_digest") != receipt.get("output_digest")
@@ -828,12 +881,19 @@ def _verify_source_example_relation_fit(*, diagnostic: Mapping[str, Any],
                 "owner_computed_while_verified_source_rows_were_live"
             or type(relation_present) is not bool
             or relation_present != (relation is not None)
+            or (relation_present and (not isinstance(relation, Mapping)
+                or set(relation) != {"multiplier", "offset"}
+                or type(relation.get("multiplier")) is not int
+                or type(relation.get("offset")) is not int
+                or abs(relation["multiplier"]) > 1_000_000
+                or abs(relation["offset"]) > 1_000_000))
             or (relation_present and (type(fit_count) is not int
                 or not 0 <= fit_count <= positive_count))
             or (not relation_present and fit_count is not None)
             or ((is_range_v2 or is_range_v3) and (
                 type(diagnostic.get("task_probe_input_count")) is not int
                 or diagnostic["task_probe_input_count"] <= 0
+                or diagnostic["task_probe_input_count"] != len(task_probe_inputs)
                 or diagnostic.get("task_probe_input_count") != projection.get(
                     "task_probe_input_count")
                 or diagnostic.get("task_probe_input_digest") != projection.get(
@@ -858,6 +918,15 @@ def _verify_source_example_relation_fit(*, diagnostic: Mapping[str, Any],
                     "verified_positive_distinct_input_count"] != 0)
                 or (positive_count > 0 and diagnostic[
                     "verified_positive_distinct_input_count"] < 1)))
+            or (is_shadow_v4 and (
+                type(diagnostic.get("shadow_projection_model_answer_vector_valid"))
+                    is not bool
+                or diagnostic.get("shadow_projection_model_answer_vector_valid")
+                    != model_answer_vector_valid
+                or diagnostic.get("shadow_projection_posture")
+                    != "shadow_only_not_used_for_model_response"))
+            or (is_history_v5 and diagnostic.get("history_derived_projection_posture")
+                != "verified_positive_history_shadow_only_not_used_for_model_response")
             or diagnostic.get("raw_prompt_rows_retained") is not False
             or diagnostic.get("relation_values_retained") is not False
             or diagnostic.get("authority") is not False
@@ -865,6 +934,118 @@ def _verify_source_example_relation_fit(*, diagnostic: Mapping[str, Any],
             or diagnostic.get("diagnostic_digest") != digest(body)):
         raise NegativeGuidanceInterventionError(
             "negative_guidance_source_example_relation_fit_invalid")
+    if is_shadow_v4:
+        shadow_status = diagnostic.get("shadow_projection_status")
+        expected_shadow_status = ("not_projected_relation_missing"
+            if not relation_present else
+            "not_projected_positive_support_insufficient"
+            if diagnostic["verified_positive_distinct_input_count"] < 3 else
+            "not_projected_relation_mismatch"
+            if fit_count != positive_count else "projected_shadow_only")
+        shadow_projected = shadow_status == "projected_shadow_only"
+        if (shadow_status != expected_shadow_status
+                or type(diagnostic.get("shadow_projection_candidate_count")) is not int
+                or diagnostic.get("shadow_projection_candidate_count")
+                    != (len(task_probe_inputs) if shadow_projected else 0)):
+            raise NegativeGuidanceInterventionError(
+                "negative_guidance_shadow_projection_diagnostic_invalid")
+        if shadow_projected:
+            multiplier, offset = relation["multiplier"], relation["offset"]
+            projected = [multiplier * probe + offset for probe in task_probe_inputs]
+            expected_change_count = (sum(answer != prediction
+                for answer, prediction in zip(model_answers, projected, strict=True))
+                if model_answer_vector_valid else None)
+            expected_abstention_count = (sum(answer is None for answer in model_answers)
+                if model_answer_vector_valid else None)
+        else:
+            expected_change_count = expected_abstention_count = None
+        change_count = diagnostic.get("shadow_projection_would_change_answer_count")
+        abstention_count = diagnostic.get(
+            "shadow_projection_would_replace_abstention_count")
+        if ((expected_change_count is None and change_count is not None)
+                or (expected_change_count is not None
+                    and (type(change_count) is not int
+                        or change_count != expected_change_count))
+                or (expected_abstention_count is None and abstention_count is not None)
+                or (expected_abstention_count is not None
+                    and (type(abstention_count) is not int
+                        or abstention_count != expected_abstention_count))):
+            raise NegativeGuidanceInterventionError(
+                "negative_guidance_shadow_projection_diagnostic_invalid")
+    if is_history_v5:
+        history_status = diagnostic.get("history_derived_projection_status")
+        history_projected = history_status == "projected_shadow_only"
+        history_count = diagnostic.get("history_derived_projection_candidate_count")
+        history_relation_match = diagnostic.get(
+            "history_derived_relation_matches_model_report")
+        history_change_count = diagnostic.get(
+            "history_derived_projection_would_change_answer_count")
+        history_abstention_count = diagnostic.get(
+            "history_derived_projection_would_replace_abstention_count")
+        distinct_count = diagnostic["verified_positive_distinct_input_count"]
+        if (history_status not in {
+                "not_projected_positive_support_insufficient",
+                "not_projected_non_integer_affine_support",
+                "not_projected_conflicting_positive_support",
+                "projected_shadow_only"}
+                or type(history_count) is not int
+                or history_count != (len(task_probe_inputs) if history_projected else 0)
+                or (history_projected and distinct_count < 3)
+                or (not history_projected and distinct_count >= 3
+                    and history_status ==
+                        "not_projected_positive_support_insufficient")
+                or (not history_projected and distinct_count < 3
+                    and history_status in {
+                        "not_projected_non_integer_affine_support",
+                        "not_projected_conflicting_positive_support"})
+                or (not history_projected and (history_relation_match is not None
+                    or history_change_count is not None
+                    or history_abstention_count is not None))):
+            raise NegativeGuidanceInterventionError(
+                "negative_guidance_history_derived_projection_invalid")
+        if history_projected and history_relation_match is True:
+            if (not relation_present
+                    or diagnostic.get("shadow_projection_status")
+                        != "projected_shadow_only"):
+                raise NegativeGuidanceInterventionError(
+                    "negative_guidance_history_derived_projection_invalid")
+            multiplier, offset = relation["multiplier"], relation["offset"]
+            projected = [multiplier * probe + offset for probe in task_probe_inputs]
+            expected_change_count = (sum(answer != prediction
+                for answer, prediction in zip(model_answers, projected, strict=True))
+                if model_answer_vector_valid else None)
+            expected_abstention_count = (sum(answer is None for answer in model_answers)
+                if model_answer_vector_valid else None)
+            if ((expected_change_count is None and history_change_count is not None)
+                    or (expected_change_count is not None
+                        and (type(history_change_count) is not int
+                            or history_change_count != expected_change_count))
+                    or (expected_abstention_count is None
+                        and history_abstention_count is not None)
+                    or (expected_abstention_count is not None
+                        and (type(history_abstention_count) is not int
+                            or history_abstention_count != expected_abstention_count))):
+                raise NegativeGuidanceInterventionError(
+                    "negative_guidance_history_derived_projection_invalid")
+        elif history_projected:
+            if (history_relation_match is None and relation_present
+                    or history_relation_match is not None
+                        and type(history_relation_match) is not bool
+                    or (history_relation_match is False and not relation_present)
+                    or (history_relation_match is False
+                        and diagnostic.get("shadow_projection_status")
+                            != "not_projected_relation_mismatch")
+                    or (model_answer_vector_valid and (
+                        type(history_change_count) is not int
+                        or not 0 <= history_change_count <= len(task_probe_inputs)
+                        or type(history_abstention_count) is not int
+                        or not 0 <= history_abstention_count
+                            <= history_change_count))
+                    or (not model_answer_vector_valid
+                        and (history_change_count is not None
+                            or history_abstention_count is not None))):
+                raise NegativeGuidanceInterventionError(
+                    "negative_guidance_history_derived_projection_invalid")
     return dict(diagnostic)
 
 
@@ -886,8 +1067,7 @@ def _supported_relation_projection_diagnostics(*, probes: list[int],
             if isinstance(fit, Mapping) else None)
         if not isinstance(fit, Mapping):
             status = "source_fit_diagnostic_unavailable"
-        elif fit.get("schema_version") != (
-                "sentientos.task_family_positive_example_relation_fit:v3"):
+        elif fit.get("schema_version") not in SOURCE_RELATION_FIT_DISTINCT_SCHEMAS:
             status = "distinct_positive_support_count_unavailable"
         elif relation is None:
             status = "relation_not_reported"
@@ -1097,13 +1277,14 @@ def score_negative_guidance_pair(*, protocol: Mapping[str, Any], task: Any,
         if set(source_example_relation_fit_by_arm) != set(ARMS):
             raise NegativeGuidanceInterventionError(
                 "negative_guidance_source_example_relation_fit_arms_invalid")
+        task_probe_inputs = task.public_descriptor().get("probe_inputs")
         verified_fit = {arm: _verify_source_example_relation_fit(
             diagnostic=source_example_relation_fit_by_arm[arm],
-            receipt=receipts_by_arm[arm], protocol=protocol) for arm in ARMS}
+            receipt=receipts_by_arm[arm], protocol=protocol,
+            task_probe_inputs=task_probe_inputs) for arm in ARMS}
     supported_relation_projection = None
     if (verified_fit is not None and evidence_reporting
-            and all(fit.get("schema_version") ==
-                "sentientos.task_family_positive_example_relation_fit:v3"
+            and all(fit.get("schema_version") in SOURCE_RELATION_FIT_DISTINCT_SCHEMAS
                 for fit in verified_fit.values())):
         task_descriptor = task.public_descriptor()
         task_specification = task.specification()
@@ -1168,10 +1349,17 @@ def score_negative_guidance_pair(*, protocol: Mapping[str, Any], task: Any,
     else:
         probability = {"numerator": 1, "denominator": 1}
     semantic = {
-        "schema_version": ("sentientos.negative_guidance_intervention_score:v4"
+        "schema_version": ("sentientos.negative_guidance_intervention_score:v6"
             if verified_fit is not None and all(
-                fit.get("schema_version") ==
-                    "sentientos.task_family_positive_example_relation_fit:v3"
+                fit.get("schema_version") == SOURCE_RELATION_FIT_V5
+                for fit in verified_fit.values()) else
+            "sentientos.negative_guidance_intervention_score:v5"
+            if verified_fit is not None and all(
+                fit.get("schema_version") == SOURCE_RELATION_FIT_V4
+                for fit in verified_fit.values()) else
+            "sentientos.negative_guidance_intervention_score:v4"
+            if verified_fit is not None and all(
+                fit.get("schema_version") == SOURCE_RELATION_FIT_V3
                 for fit in verified_fit.values()) else
             "sentientos.negative_guidance_intervention_score:v2"
             if evidence_reporting else
@@ -1215,9 +1403,13 @@ def score_negative_guidance_pair(*, protocol: Mapping[str, Any], task: Any,
                     "probe_within_support_range_count",
                     "probe_above_support_range_count",
                     "verified_positive_distinct_input_count")}
-                    if verified_fit[arm].get("schema_version") ==
-                        "sentientos.task_family_positive_example_relation_fit:v3"
-                    else {}),
+                    if verified_fit[arm].get("schema_version") in
+                        SOURCE_RELATION_FIT_DISTINCT_SCHEMAS else {}),
+                **({key: verified_fit[arm][key] for key in shadow_v4_fields
+                    | (history_v5_fields if verified_fit[arm].get(
+                        "schema_version") == SOURCE_RELATION_FIT_V5 else set())}
+                    if verified_fit[arm].get("schema_version") in
+                        SOURCE_RELATION_FIT_SHADOW_SCHEMAS else {}),
                 "raw_prompt_rows_retained": False,
                 "relation_values_retained": False}
             for arm in ARMS}} if verified_fit is not None else {}),
@@ -1420,7 +1612,9 @@ class NegativeGuidancePairJournal:
                     "negative_guidance_journal_source_fit_invalid")
             _verify_source_example_relation_fit(
                 diagnostic=source_example_relation_fit,
-                receipt=receipt, protocol=protocol)
+                receipt=receipt, protocol=protocol,
+                task_probe_inputs=self._private_task_and_key(protocol)[0]
+                    .public_descriptor().get("probe_inputs"))
         return {"status": "completed", "claim": claim,
             "receipt": dict(receipt),
             "receipt_binding": dict(binding),
@@ -1509,7 +1703,9 @@ class NegativeGuidancePairJournal:
         if source_example_relation_fit is not None:
             _verify_source_example_relation_fit(
                 diagnostic=source_example_relation_fit,
-                receipt=receipt, protocol=protocol)
+                receipt=receipt, protocol=protocol,
+                task_probe_inputs=self._private_task_and_key(protocol)[0]
+                    .public_descriptor().get("probe_inputs"))
         claim_path = self._event_path(protocol_digest, arm, "claim")
         claim_value = self._store._read_json(claim_path)
         semantic = {"schema_version":

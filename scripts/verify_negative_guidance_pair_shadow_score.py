@@ -23,6 +23,11 @@ from work.historical_examples_intervention import HistoricalExamplesPairJournal
 from work.negative_guidance_intervention import (
     ARMS,
     NegativeGuidancePairJournal,
+    SOURCE_RELATION_FIT_V2,
+    SOURCE_RELATION_FIT_V3,
+    SOURCE_RELATION_FIT_V4,
+    SOURCE_RELATION_FIT_V5,
+    SOURCE_RELATION_FIT_DISTINCT_SCHEMAS,
     _verify_source_example_relation_fit,
 )
 
@@ -175,8 +180,7 @@ def _supported_relation_projection_diagnostics(*, probes: list[int],
             if isinstance(fit, Mapping) else None)
         if not isinstance(fit, Mapping):
             status = "source_fit_diagnostic_unavailable"
-        elif fit.get("schema_version") != (
-                "sentientos.task_family_positive_example_relation_fit:v3"):
+        elif fit.get("schema_version") not in SOURCE_RELATION_FIT_DISTINCT_SCHEMAS:
             status = "distinct_positive_support_count_unavailable"
         elif relation is None:
             status = "relation_not_reported"
@@ -288,7 +292,7 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
         if source_fit is not None:
             verified_source_fit = _verify_source_example_relation_fit(
                 diagnostic=source_fit, receipt=state["receipt"],
-                protocol=protocol)
+                protocol=protocol, task_probe_inputs=probes)
             source_relation_fit_by_arm[arm] = verified_source_fit
     if source_relation_fit_by_arm and set(source_relation_fit_by_arm) != set(ARMS):
         raise ValueError("shadow_score_source_example_relation_fit_pair_incomplete")
@@ -309,8 +313,7 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
     supported_relation_projection = None
     if (set(source_relation_fit_by_arm) == set(ARMS)
             and evidence_reporting
-            and all(fit.get("schema_version") ==
-                "sentientos.task_family_positive_example_relation_fit:v3"
+            and all(fit.get("schema_version") in SOURCE_RELATION_FIT_DISTINCT_SCHEMAS
                 for fit in source_relation_fit_by_arm.values())):
         supported_relation_projection = _supported_relation_projection_diagnostics(
             probes=probes,
@@ -319,15 +322,21 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
             source_relation_fit_by_arm=source_relation_fit_by_arm,
             reported_relations=reported_relations)
     shadow = {"schema_version": (
+            "sentientos.negative_guidance_shadow_score:v7"
+            if set(source_relation_fit_by_arm) == set(ARMS)
+                and all(fit.get("schema_version") == SOURCE_RELATION_FIT_V5
+                    for fit in source_relation_fit_by_arm.values()) else
+            "sentientos.negative_guidance_shadow_score:v6"
+            if set(source_relation_fit_by_arm) == set(ARMS)
+                and all(fit.get("schema_version") == SOURCE_RELATION_FIT_V4
+                    for fit in source_relation_fit_by_arm.values()) else
             "sentientos.negative_guidance_shadow_score:v5"
             if set(source_relation_fit_by_arm) == set(ARMS)
-                and all(fit.get("schema_version") ==
-                    "sentientos.task_family_positive_example_relation_fit:v3"
+                and all(fit.get("schema_version") == SOURCE_RELATION_FIT_V3
                     for fit in source_relation_fit_by_arm.values()) else
             "sentientos.negative_guidance_shadow_score:v4"
             if set(source_relation_fit_by_arm) == set(ARMS)
-                and all(fit.get("schema_version") ==
-                    "sentientos.task_family_positive_example_relation_fit:v2"
+                and all(fit.get("schema_version") == SOURCE_RELATION_FIT_V2
                     for fit in source_relation_fit_by_arm.values()) else
             "sentientos.negative_guidance_shadow_score:v3"
             if set(source_relation_fit_by_arm) == set(ARMS) else
@@ -366,9 +375,25 @@ def shadow_score(*, journal_root: Path, protocol_digest: str) -> dict[str, Any]:
                     "probe_within_support_range_count",
                     "probe_above_support_range_count",
                     "verified_positive_distinct_input_count")}
-                    if source_relation_fit_by_arm[arm].get("schema_version") ==
-                        "sentientos.task_family_positive_example_relation_fit:v3"
+                    if source_relation_fit_by_arm[arm].get("schema_version") in
+                        SOURCE_RELATION_FIT_DISTINCT_SCHEMAS
                     else {}),
+                **({key: source_relation_fit_by_arm[arm][key] for key in (
+                    "shadow_projection_status",
+                    "shadow_projection_candidate_count",
+                    "shadow_projection_model_answer_vector_valid",
+                    "shadow_projection_would_change_answer_count",
+                    "shadow_projection_would_replace_abstention_count",
+                    "shadow_projection_posture",
+                    "history_derived_projection_status",
+                    "history_derived_relation_matches_model_report",
+                    "history_derived_projection_candidate_count",
+                    "history_derived_projection_would_change_answer_count",
+                    "history_derived_projection_would_replace_abstention_count",
+                    "history_derived_projection_posture")
+                    if key in source_relation_fit_by_arm[arm]}
+                    if source_relation_fit_by_arm[arm].get("schema_version") in {
+                        SOURCE_RELATION_FIT_V4, SOURCE_RELATION_FIT_V5} else {}),
                 "raw_prompt_rows_retained": False,
                 "relation_values_retained": False}
             for arm in ARMS}}
