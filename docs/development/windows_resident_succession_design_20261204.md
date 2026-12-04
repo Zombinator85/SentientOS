@@ -122,6 +122,47 @@ Do not treat inherited handles, PID plus creation time, Job Object membership,
 or a durable `CUSTODY_TRANSFERRED` row as that proof by themselves. This is a
 design boundary, not an implementation authorization.
 
+## What documented Windows primitives establish
+
+The API documentation narrows the design, but does not supply the missing
+custody protocol:
+
+- [`CreateProcessW`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw)
+  normally returns after creating a runnable process. The
+  `CREATE_SUSPENDED` flag keeps its primary thread from running until
+  `ResumeThread`; this can stage a child while the supervisor validates
+  identity and containment. It does not make the child ready or authorize its
+  effects.
+- [`STARTUPINFOEX` with
+  `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`](https://learn.microsoft.com/en-us/windows/win32/procthread/creating-processes)
+  can restrict which
+  inheritable handles reach the child. Inheritance duplicates access to
+  handles; it does not transfer ownership of a mutex or prove exclusive
+  authority.
+- [Windows mutex ownership](https://learn.microsoft.com/en-us/windows/win32/sync/mutex-objects)
+  belongs to the thread that acquired it. If that
+  thread terminates, the mutex becomes abandoned; the next waiter receives
+  `WAIT_ABANDONED`, which signals that protected state may be indeterminate.
+  A mutex therefore cannot be treated as a clean predecessor-to-successor
+  ownership token without a recovery protocol for abandonment.
+- [Job Object membership](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+  can contain process trees and can be configured so
+  closing the last job handle terminates associated processes. This may help
+  contain a child when its supervisor disappears, but it is not an effect
+  permission mechanism. The design must prove the handle topology and define
+  behavior for nested jobs, breakaway, supervisor crash, and intentional
+  shutdown on every supported Windows version.
+- [A process object](https://learn.microsoft.com/en-us/windows/win32/procthread/terminating-a-process)
+  remains valid while another process holds an open handle
+  after the process exits. Retaining that handle supports liveness and exit
+  checks; it does not by itself establish that the process was the only one
+  authorized to act.
+
+These facts support a staged, fail-closed child launch and reject a simple
+“inherit the lock” solution. They do not yet resolve crash-safe single-owner
+custody. The implementation gate remains closed pending a process-level design
+and Windows verification.
+
 ## Current boundary
 
 This note does not authorize implementation, activation, parent installation,
