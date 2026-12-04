@@ -27,7 +27,8 @@ from sentientos.local_model import (
     candidate_configuration_payload,
 )
 from sentientos.resident_developmental_cognition import objective_request_payload
-from sentientos.local_model_authority import stream_sha256
+from sentientos.local_model_authority import digest_payload, stream_sha256
+from sentientos.resident_developmental_writeback import DevelopmentalHistoryStore
 from sentientos.resident_developmental_cognition import (
     MAX_RESIDENT_COGNITION_TIMEOUT_SECONDS,
 )
@@ -370,6 +371,7 @@ def verify_source_task_plan(*, plan_path: Path, roster_path: Path,
 
 SOURCE_COHORT_PLAN_SCHEMA = "sentientos.variable_mapping_source_cohort_plan:v1"
 SOURCE_COHORT_PLAN_REVISION_SCHEMA = "sentientos.variable_mapping_source_cohort_plan:v2"
+SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA = "sentientos.variable_mapping_source_cohort_plan:v3"
 
 
 def _require_private_directory(path: Path) -> Path:
@@ -383,6 +385,42 @@ def _require_private_directory(path: Path) -> Path:
     elif resolved.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
         raise ValueError("variable_mapping_source_cohort_directory_not_private")
     return resolved
+
+
+def source_history_boundary_digest(history_root: Path) -> str:
+    """Commit to the exact verified history records and writeback receipts."""
+    resolved = _require_private_directory(history_root.expanduser())
+    if (resolved.name != "history"
+            or resolved.parent.name != "resident-cognition"
+            or re.fullmatch(r"rootless-cognition-cycle-[0-9a-f]{20}",
+                resolved.parent.parent.name, flags=re.ASCII) is None):
+        raise ValueError("variable_mapping_source_history_root_invalid")
+    store = DevelopmentalHistoryStore(resolved)
+    records = tuple(sorted(store.records(), key=lambda item: item.record_id))
+    receipts = tuple(sorted(store.receipts(), key=lambda item: item.receipt_id))
+    records_by_id = {item.record_id: item for item in records}
+    receipts_by_id = {item.receipt_id: item for item in receipts}
+    receipt_record_ids = {item.record_id for item in receipts}
+    if len(records_by_id) != len(records):
+        raise ValueError("variable_mapping_source_history_record_duplicate")
+    if (len(receipts_by_id) != len(receipts)
+            or len(receipt_record_ids) != len(receipts)):
+        raise ValueError("variable_mapping_source_history_receipt_duplicate")
+    for receipt in receipts:
+        record = records_by_id.get(receipt.record_id)
+        if record is None or record.record_digest != receipt.record_digest:
+            raise ValueError("variable_mapping_source_history_receipt_unbound")
+    if set(records_by_id) - receipt_record_ids:
+        raise ValueError("variable_mapping_source_history_receipt_missing")
+    boundary = {
+        "records": [{"record_id": item.record_id,
+            "record_digest": item.record_digest} for item in records],
+        "receipts": [{"receipt_id": item.receipt_id,
+            "receipt_digest": item.receipt_digest,
+            "record_id": item.record_id,
+            "record_digest": item.record_digest} for item in receipts],
+    }
+    return "sha256:" + digest_payload(boundary)
 
 
 def _prepare_preinference_exclusion(*, destination: Path,
@@ -484,12 +522,14 @@ def _prepare_preinference_exclusion(*, destination: Path,
 def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
         roster_seed: int, output_directory: Path, model_name: str,
         model_manifest_path: Path, backend_seed: int,
-        gpu_layers: int, superseded_cohort_plan_path: Path | None = None,
+        gpu_layers: int, source_history_root: Path,
+        superseded_cohort_plan_path: Path | None = None,
         failed_cycle_root: Path | None = None) -> dict[str, Any]:
-    """Freeze all 36 source slots and their common model settings privately."""
+    """Freeze slots with common model settings and exact source history."""
     destination = _require_private_directory(output_directory)
     if any(destination.iterdir()):
         raise ValueError("variable_mapping_source_cohort_output_not_empty")
+    history_digest = source_history_boundary_digest(source_history_root)
     if (superseded_cohort_plan_path is None) != (failed_cycle_root is None):
         raise ValueError("variable_mapping_source_cohort_revision_binding_incomplete")
     exclusion_reference = None
@@ -545,11 +585,11 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
     model_configuration = first_plan["model_configuration"]
     execution_limits = first_plan["execution_limits"]
     semantic = {
-        "schema_version": (SOURCE_COHORT_PLAN_REVISION_SCHEMA
-            if exclusion_reference is not None else SOURCE_COHORT_PLAN_SCHEMA),
+        "schema_version": SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA,
         "roster_seed": roster_seed,
         "roster_digest": roster["roster_digest"],
         "task_commitment_key_file_sha256": key_file_sha256,
+        "source_history_boundary_digest": history_digest,
         "model_configuration": model_configuration,
         "execution_limits": execution_limits,
         "pair_count": 18,
@@ -680,18 +720,29 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
     semantic = {key: value for key, value in cohort.items()
         if key != "cohort_plan_digest"}
     schema = cohort.get("schema_version")
-    if schema == SOURCE_COHORT_PLAN_REVISION_SCHEMA:
+    if schema == SOURCE_COHORT_PLAN_REVISION_SCHEMA or (
+            schema == SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA
+            and "preinference_exclusion_receipt" in cohort):
         expected_fields |= {"supersedes_cohort_plan_digest",
             "preinference_exclusion_receipt"}
+    if schema == SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA:
+        expected_fields.add("source_history_boundary_digest")
     if (set(cohort) != expected_fields
             or schema not in {SOURCE_COHORT_PLAN_SCHEMA,
-                SOURCE_COHORT_PLAN_REVISION_SCHEMA}
+                SOURCE_COHORT_PLAN_REVISION_SCHEMA,
+                SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA}
             or cohort.get("cohort_plan_digest") != _digest(semantic)
             or cohort.get("inference_performed") is not False
             or cohort.get("authority") is not False
             or cohort.get("pair_count") != 18
             or cohort.get("source_slot_count") != 36):
         raise ValueError("variable_mapping_source_cohort_plan_invalid")
+    if schema == SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA and (
+            not isinstance(cohort.get("source_history_boundary_digest"), str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                cohort["source_history_boundary_digest"],
+                flags=re.ASCII) is None):
+        raise ValueError("variable_mapping_source_history_binding_invalid")
     key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
     verify_variable_mapping_application_roster_v2(key,
@@ -700,7 +751,9 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
             or cohort.get("roster_digest") != roster.get("roster_digest")
             or cohort.get("task_commitment_key_file_sha256") != key_file_sha256):
         raise ValueError("variable_mapping_source_cohort_roster_binding_invalid")
-    if schema == SOURCE_COHORT_PLAN_REVISION_SCHEMA:
+    if (schema == SOURCE_COHORT_PLAN_REVISION_SCHEMA
+            or (schema == SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA
+                and "preinference_exclusion_receipt" in cohort)):
         _verify_preinference_exclusion(cohort=cohort,
             cohort_plan_path=cohort_plan_path, roster_path=roster_path,
             key_path=key_path)
@@ -787,6 +840,8 @@ def main() -> int:
         help="new private plan path outside the repository")
     parser.add_argument("--output-directory", type=Path,
         help="existing empty private directory for the complete source cohort")
+    parser.add_argument("--source-history-root", type=Path,
+        help="exact private history checkpoint shared by every source slot")
     parser.add_argument("--superseded-cohort-plan", type=Path,
         help="prior private cohort plan whose slot had a verified pre-inference failure")
     parser.add_argument("--failed-cycle-root", type=Path,
@@ -815,10 +870,12 @@ def main() -> int:
             }
         elif args.prepare_cohort:
             if (args.roster_seed is None or args.output_directory is None
+                    or args.source_history_root is None
                     or args.model_name is None or args.model_manifest is None
                     or args.backend_seed is None or args.gpu_layers is None):
                 parser.error("--prepare-cohort requires --roster-seed, "
-                    "--output-directory, and pinned model settings")
+                    "--output-directory, --source-history-root, and pinned "
+                    "model settings")
             if ((args.superseded_cohort_plan is None)
                     != (args.failed_cycle_root is None)):
                 parser.error("--superseded-cohort-plan and --failed-cycle-root "
@@ -830,6 +887,7 @@ def main() -> int:
                 model_name=args.model_name,
                 model_manifest_path=args.model_manifest,
                 backend_seed=args.backend_seed, gpu_layers=args.gpu_layers,
+                source_history_root=args.source_history_root,
                 superseded_cohort_plan_path=args.superseded_cohort_plan,
                 failed_cycle_root=args.failed_cycle_root)
         else:

@@ -1266,9 +1266,11 @@ def _load_variable_mapping_source_task_execution_context(
         raise RootlessExperimentalError(
             "variable_mapping_source_task_environment_incomplete")
     from scripts.prepare_variable_mapping_source_task import (
+        SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA,
         active_model_configuration_digest,
         load_verified_source_cohort_plan,
         load_verified_source_task_plan,
+        source_history_boundary_digest,
     )
     from scripts.preflight_resident_historical_examples_pair import (
         VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
@@ -1288,6 +1290,10 @@ def _load_variable_mapping_source_task_execution_context(
     except (OSError, KeyError, TypeError, ValueError, RuntimeError) as exc:
         raise RootlessExperimentalError(
             "variable_mapping_source_task_plan_replay_failed") from exc
+    if cohort_plan.get("schema_version") != (
+            SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA):
+        raise RootlessExperimentalError(
+            "variable_mapping_source_cohort_history_unbound")
     model_configuration = plan.get("model_configuration")
     execution_limits = plan.get("execution_limits")
     try:
@@ -1345,9 +1351,17 @@ def _load_variable_mapping_source_task_execution_context(
             "variable_mapping_source_task_prior_history_mismatch")
     try:
         prior_records = DevelopmentalHistoryStore(prior_history_root).records()
+        actual_history_boundary_digest = source_history_boundary_digest(
+            prior_history_root)
     except (OSError, RuntimeError, ValueError) as exc:
         raise RootlessExperimentalError(
             "variable_mapping_source_task_prior_history_unreadable") from exc
+    if (actual_history_boundary_digest != cohort_plan.get(
+            "source_history_boundary_digest")
+            or HISTORY_SEED_EVIDENCE.get("source_boundary_digest") !=
+                actual_history_boundary_digest.removeprefix("sha256:")):
+        raise RootlessExperimentalError(
+            "variable_mapping_source_task_history_checkpoint_mismatch")
     for record in prior_records:
         candidate = getattr(record, "candidate", None)
         facts = candidate.get("selected_facts") if isinstance(candidate, Mapping) else None
@@ -1364,6 +1378,7 @@ def _load_variable_mapping_source_task_execution_context(
         "objective_task": task, "request": dict(plan["request"]),
         "cohort_plan": cohort_plan,
         "cohort_plan_digest": cohort_plan["cohort_plan_digest"],
+        "source_history_boundary_digest": actual_history_boundary_digest,
         "prior_history_root": prior_history_root,
         "source_timeout_seconds": execution_limits[
             "inference_timeout_seconds"],
@@ -1392,6 +1407,8 @@ def _check_variable_mapping_source_task_without_inference(
         "run_id": RUN_ID,
         "plan_digest": context["plan"]["plan_digest"],
         "cohort_plan_digest": context["cohort_plan_digest"],
+        "source_history_boundary_digest": context[
+            "source_history_boundary_digest"],
         "task_digest": context["plan"]["task_descriptor"]["task_digest"],
         "request_digest": context["request"]["request_digest"],
         "model_configuration_digest": digest_payload(

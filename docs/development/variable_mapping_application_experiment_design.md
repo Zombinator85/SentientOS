@@ -267,6 +267,16 @@ no score-bound source receipt exists yet, so the held-out pair preflight remains
 closed. The 36 source calls are the next evidence-producing step and remain
 paused while the GPU is reserved for the operator.
 
+Before any source call, the cohort must also bind one exact prior-history
+checkpoint. The earlier v1 manifest pinned tasks and model settings but left
+`--prior-history-root` as a per-run input, allowing the 36 calls to seed from
+different histories. No slots or receipts exist, so that manifest remains
+valid provenance but is no longer runnable. The v3 cohort format now commits
+to the digest of the checkpoint's verified history records and writeback
+receipts; the resident no-inference check compares the selected root to that
+commitment. Reissue the 36-slot manifest against the intended private history
+root before the next GPU window.
+
 The resident runner's no-inference check also accepted one selected source slot
 against the complete cohort and current construction source revision
 `45afec590e87a5b41876254cccd922c2f28fef1b`. It reported
