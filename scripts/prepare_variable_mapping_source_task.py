@@ -374,6 +374,8 @@ SOURCE_COHORT_PLAN_SCHEMA = "sentientos.variable_mapping_source_cohort_plan:v1"
 SOURCE_COHORT_PLAN_REVISION_SCHEMA = "sentientos.variable_mapping_source_cohort_plan:v2"
 SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA = "sentientos.variable_mapping_source_cohort_plan:v3"
 SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA = "sentientos.variable_mapping_source_cohort_plan:v4"
+SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA = (
+    "sentientos.variable_mapping_source_cohort_plan:v5")
 
 
 def current_clean_source_revision() -> str:
@@ -546,7 +548,8 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
         superseded_cohort_plan_path: Path | None = None,
         failed_cycle_root: Path | None = None,
         prior_cohort_plan_paths: tuple[Path, ...] = (),
-        prior_cohort_audit_paths: tuple[Path, ...] = ()) -> dict[str, Any]:
+        prior_cohort_audit_paths: tuple[Path, ...] = (),
+        assert_no_prior_cohort: bool = False) -> dict[str, Any]:
     """Freeze slots with common model settings and exact source history."""
     destination = _require_private_directory(output_directory)
     if any(destination.iterdir()):
@@ -557,7 +560,12 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
         raise ValueError("variable_mapping_source_cohort_revision_binding_incomplete")
     if len(prior_cohort_plan_paths) != len(prior_cohort_audit_paths):
         raise ValueError("variable_mapping_source_prior_cohort_evidence_incomplete")
+    if (type(assert_no_prior_cohort) is not bool
+            or (not prior_cohort_plan_paths and not assert_no_prior_cohort)
+            or (prior_cohort_plan_paths and assert_no_prior_cohort)):
+        raise ValueError("variable_mapping_source_prior_cohort_disposition_required")
     exclusion_reference = None
+    prior_cohort_bindings: list[dict[str, str]] = []
     key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
     verify_variable_mapping_application_roster_v2(key, roster_seed=roster_seed,
@@ -618,6 +626,15 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
                             is not False):
                 raise ValueError(
                     "variable_mapping_source_prior_cohort_audit_invalid")
+            if any(binding["cohort_plan_digest"]
+                    == prior["cohort_plan_digest"]
+                    for binding in prior_cohort_bindings):
+                raise ValueError(
+                    "variable_mapping_source_prior_cohort_evidence_duplicate")
+            prior_cohort_bindings.append({
+                "cohort_plan_digest": prior["cohort_plan_digest"],
+                "audit_digest": prior_audit["audit_digest"],
+            })
             if (prior.get("source_history_boundary_digest") == history_digest
                     and prior.get("model_configuration")
                         == target_model_configuration
@@ -671,12 +688,18 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
     if current_clean_source_revision() != source_revision:
         raise ValueError("variable_mapping_source_revision_changed_during_freeze")
     semantic = {
-        "schema_version": SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
+        "schema_version": SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA,
         "roster_seed": roster_seed,
         "roster_digest": roster["roster_digest"],
         "task_commitment_key_file_sha256": key_file_sha256,
         "source_history_boundary_digest": history_digest,
         "source_repository_revision": source_revision,
+        "prior_cohort_evidence": {
+            "status": ("verified_prior_cohort_audits" if prior_cohort_bindings
+                else "operator_asserted_no_prior_cohort"),
+            "bindings": sorted(prior_cohort_bindings,
+                key=lambda row: row["cohort_plan_digest"]),
+        },
         "model_configuration": model_configuration,
         "execution_limits": execution_limits,
         "pair_count": 18,
@@ -694,6 +717,7 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
     return {
         "schema_version": "sentientos.variable_mapping_source_cohort_receipt:v1",
         "cohort_plan_digest": cohort_plan["cohort_plan_digest"],
+        "prior_cohort_evidence": cohort_plan["prior_cohort_evidence"],
         "supersedes_cohort_plan_digest": cohort_plan.get(
             "supersedes_cohort_plan_digest"),
         "preinference_exclusion_receipt": cohort_plan.get(
@@ -809,20 +833,25 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
     schema = cohort.get("schema_version")
     if schema == SOURCE_COHORT_PLAN_REVISION_SCHEMA or (
             schema in {SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA,
-                SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA}
+                SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
+                SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA}
             and "preinference_exclusion_receipt" in cohort):
         expected_fields |= {"supersedes_cohort_plan_digest",
             "preinference_exclusion_receipt"}
     if schema == SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA:
         expected_fields.add("source_history_boundary_digest")
-    if schema == SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA:
+    if schema in {SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
+            SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA}:
         expected_fields |= {"source_history_boundary_digest",
             "source_repository_revision"}
+    if schema == SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA:
+        expected_fields.add("prior_cohort_evidence")
     if (set(cohort) != expected_fields
             or schema not in {SOURCE_COHORT_PLAN_SCHEMA,
                 SOURCE_COHORT_PLAN_REVISION_SCHEMA,
                 SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA,
-                SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA}
+                SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
+                SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA}
             or cohort.get("cohort_plan_digest") != _digest(semantic)
             or cohort.get("inference_performed") is not False
             or cohort.get("authority") is not False
@@ -835,7 +864,8 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
                 cohort["source_history_boundary_digest"],
                 flags=re.ASCII) is None):
         raise ValueError("variable_mapping_source_history_binding_invalid")
-    if schema == SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA and (
+    if schema in {SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
+            SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA} and (
             not isinstance(cohort.get("source_history_boundary_digest"), str)
             or re.fullmatch(r"sha256:[0-9a-f]{64}",
                 cohort["source_history_boundary_digest"],
@@ -845,6 +875,33 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
                 cohort["source_repository_revision"],
                 flags=re.ASCII) is None):
         raise ValueError("variable_mapping_source_revision_binding_invalid")
+    if schema == SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA:
+        prior_evidence = cohort.get("prior_cohort_evidence")
+        if (not isinstance(prior_evidence, dict)
+                or set(prior_evidence) != {"status", "bindings"}
+                or not isinstance(prior_evidence.get("bindings"), list)):
+            raise ValueError("variable_mapping_source_prior_cohort_evidence_invalid")
+        bindings = prior_evidence["bindings"]
+        if prior_evidence.get("status") == "operator_asserted_no_prior_cohort":
+            if bindings:
+                raise ValueError("variable_mapping_source_prior_cohort_evidence_invalid")
+        elif prior_evidence.get("status") == "verified_prior_cohort_audits":
+            plan_digests = [row.get("cohort_plan_digest")
+                for row in bindings if isinstance(row, dict)]
+            if (len(plan_digests) != len(bindings) or not bindings
+                    or any(set(row) != {"cohort_plan_digest", "audit_digest"}
+                        or not isinstance(row.get("cohort_plan_digest"), str)
+                        or re.fullmatch(r"[0-9a-f]{64}",
+                            row["cohort_plan_digest"], flags=re.ASCII) is None
+                        or not isinstance(row.get("audit_digest"), str)
+                        or re.fullmatch(r"[0-9a-f]{64}",
+                            row["audit_digest"], flags=re.ASCII) is None
+                        for row in bindings)
+                    or len(set(plan_digests)) != len(plan_digests)
+                    or plan_digests != sorted(plan_digests)):
+                raise ValueError("variable_mapping_source_prior_cohort_evidence_invalid")
+        else:
+            raise ValueError("variable_mapping_source_prior_cohort_evidence_invalid")
     key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
     roster = _read_private_variable_mapping_roster(roster_path)
     verify_variable_mapping_application_roster_v2(key,
@@ -855,7 +912,8 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
         raise ValueError("variable_mapping_source_cohort_roster_binding_invalid")
     if (schema == SOURCE_COHORT_PLAN_REVISION_SCHEMA
             or (schema in {SOURCE_COHORT_PLAN_HISTORY_BOUND_SCHEMA,
-                SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA}
+                SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
+                SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA}
                 and "preinference_exclusion_receipt" in cohort)):
         _verify_preinference_exclusion(cohort=cohort,
             cohort_plan_path=cohort_plan_path, roster_path=roster_path,
@@ -955,12 +1013,16 @@ def main() -> int:
     parser.add_argument("--prior-cohort-audit", type=Path, action="append",
         default=[], help="answer-free completed-source audit paired by order "
             "with --prior-cohort-plan")
+    parser.add_argument("--assert-no-prior-cohort", action="store_true",
+        help="explicitly record that no prior source cohort exists")
     parser.add_argument("--model-name")
     parser.add_argument("--model-manifest", type=Path)
     parser.add_argument("--backend-seed", type=int)
     parser.add_argument("--gpu-layers", type=int)
     args = parser.parse_args()
     try:
+        if args.assert_no_prior_cohort and not args.prepare_cohort:
+            parser.error("--assert-no-prior-cohort requires --prepare-cohort")
         if args.verify_plan is not None:
             report = verify_source_task_plan(plan_path=args.verify_plan,
                 roster_path=args.roster, key_path=args.task_commitment_key)
@@ -974,6 +1036,7 @@ def main() -> int:
                 "pair_count": cohort["pair_count"],
                 "source_slot_count": cohort["source_slot_count"],
                 "cohort_reconstructed": True,
+                "prior_cohort_evidence": cohort.get("prior_cohort_evidence"),
                 "inference_performed": False,
                 "authority": False,
             }
@@ -992,6 +1055,13 @@ def main() -> int:
             if len(args.prior_cohort_plan) != len(args.prior_cohort_audit):
                 parser.error("each --prior-cohort-plan requires a paired "
                     "--prior-cohort-audit")
+            if (not args.prior_cohort_plan
+                    and not args.assert_no_prior_cohort):
+                parser.error("supply verified prior-cohort plan/audit pairs, "
+                    "or explicitly pass --assert-no-prior-cohort")
+            if args.prior_cohort_plan and args.assert_no_prior_cohort:
+                parser.error("--assert-no-prior-cohort cannot be combined "
+                    "with prior-cohort evidence")
             report = prepare_source_cohort_plan(
                 roster_path=args.roster, key_path=args.task_commitment_key,
                 roster_seed=args.roster_seed,
@@ -1003,7 +1073,8 @@ def main() -> int:
                 superseded_cohort_plan_path=args.superseded_cohort_plan,
                 failed_cycle_root=args.failed_cycle_root,
                 prior_cohort_plan_paths=tuple(args.prior_cohort_plan),
-                prior_cohort_audit_paths=tuple(args.prior_cohort_audit))
+                prior_cohort_audit_paths=tuple(args.prior_cohort_audit),
+                assert_no_prior_cohort=args.assert_no_prior_cohort)
         else:
             if (args.roster_seed is None or args.pair_id is None
                     or args.source_run_index is None or args.output is None

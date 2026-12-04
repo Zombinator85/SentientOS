@@ -156,6 +156,15 @@ then freezes all 36 source slots in one private manifest, and
 the active model configuration digest, manifest, backend seed, GPU layer
 count, inference timeout, and owner prompt budget.
 
+Source-cohort freeze now requires an explicit prior-cohort disposition. Supply
+each known prior plan with its answer-free source audit, or pass
+`--assert-no-prior-cohort` when none exists. The v5 cohort plan records the
+verified prior plan/audit digests or the explicit empty-inventory assertion;
+the source runner accepts that schema only after the normal cohort, source,
+history, and model bindings verify. This prevents an omitted optional argument
+from silently skipping duplicate-task protection, while retaining v1-v4 plans
+for historical replay.
+
 The `scripts/run_variable_mapping_source_task.py` wrapper now verifies the
 whole cohort and selected slot before launch, requires an explicit
 GPU-availability token for its cycle ID, and supports a no-inference check
