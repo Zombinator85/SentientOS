@@ -2022,7 +2022,8 @@ class ResidentEpistemicDevelopmentRuntime:
             # epistemic stance.
             return EpistemicDevelopmentFeedback("evidence_appended",
                 proposition_id, 1, len(newly_active), 0, 0, (), (), (), ())
-        posture = evidence_posture(bindings)
+        posture = evidence_posture(bindings,
+            dependency_catalog=all_records)
         stance = {"support_only": "provisionally_supported",
             "contradiction_only": "provisionally_contradicted", "mixed": "contested",
             "all_evidence_stale": "suspended"}.get(str(posture["posture"]))
@@ -2160,7 +2161,8 @@ class ResidentEpistemicDevelopmentRuntime:
         active_bindings = tuple(binding_by_id[item] for item in active_ids)
         if len(active_bindings) > MAX_ACTIVE_EVIDENCE:
             raise EpistemicDevelopmentError("active_evidence_bound_exceeded")
-        posture = evidence_posture(active_bindings)
+        posture = evidence_posture(active_bindings,
+            dependency_catalog=tuple(binding_by_id.values()))
         stance = {"support_only": "provisionally_supported",
             "contradiction_only": "provisionally_contradicted",
             "mixed": "contested", "all_evidence_stale": "suspended"}.get(
@@ -2445,7 +2447,9 @@ class ResidentEpistemicDevelopmentRuntime:
                 # not rewrite an unchanged epistemic posture because context
                 # was appended.
                 continue
-            posture = evidence_posture(bindings)
+            all_records = self.owner.bindings(proposition_id)
+            posture = evidence_posture(bindings,
+                dependency_catalog=all_records)
             posture_name = posture["posture"]
             stance = {"support_only": "provisionally_supported", "contradiction_only": "provisionally_contradicted",
                 "mixed": "contested", "all_evidence_stale": "suspended"}.get(str(posture_name))
@@ -2469,7 +2473,7 @@ class ResidentEpistemicDevelopmentRuntime:
                 if not prior or item.binding_id not in prior_active_ids}
             reason = ("source_reliability_revision" if self._freshness_revision(
                 proposition_id, bindings, tuple(prior_active_ids),
-                self.owner.bindings(proposition_id)) else
+                all_records) else
                 "contradiction_arrival" if "contradicts" in new_relations else "new_evidence")
             rules = sorted(rule.rule_id for rule in self.config.rules if rule.proposition_id == proposition_id)
             candidate = make_epistemic_update_candidate(proposition_id=proposition_id,

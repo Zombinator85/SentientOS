@@ -45,14 +45,13 @@ A proposition identity hashes a bounded semantic key: schema, namespace, subject
 
 Evidence bindings retain exact source identity and digest, schema/class, observation time, relation, freshness, reliability posture, withdrawal, and one of `same_source_derivation`, `shared_upstream_evidence`, `repeated_observation`, `independently_sourced_observation`, `duplicate_alias`, or `unknown_dependency`. Mechanical posture reports absence, support, contradiction, mixed evidence, staleness, withdrawal, and dependency limitations. It is not a vote or truth oracle.
 
-When an independently sourced binding has no explicit dependency group, the
-corroboration count groups by source class, schema, and artifact ID. Repeated
-bindings from the same source therefore remain one source for the two-source
-planning threshold even if they carry different group labels. An explicit
-dependency group joins distinct source identities that share an upstream basis,
-and exact upstream-binding links join dependent records through the lineage
-present in the evidence set. These equivalences combine transitively before
-counting sources.
+Corroboration counts active, current directional bindings. When an independently
+sourced binding has no explicit dependency group, its source class, schema, and
+artifact ID identify its fallback group. Repeated bindings from the same source
+remain one source even if they carry different group labels. Explicit dependency
+groups and exact upstream-binding links join dependent sources transitively.
+The upstream graph can pass through retained inactive bindings; those records
+identify shared provenance without contributing evidence to the current posture.
 
 An evidence binding's optional `superseded_by` pointer must resolve to another
 stored binding for the same proposition. The owner rejects dangling or

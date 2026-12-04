@@ -588,7 +588,9 @@ def _legacy_binding_contradicts_position(binding: EvidenceBinding) -> bool:
         or binding.reliability_posture == "contradicts")
 
 
-def evidence_posture(bindings: Sequence[EvidenceBinding]) -> Mapping[str, Any]:
+def evidence_posture(bindings: Sequence[EvidenceBinding], *,
+        dependency_catalog: Sequence[EvidenceBinding] | None = None
+        ) -> Mapping[str, Any]:
     """Summarize stance evidence; corroboration counts only current bindings."""
     active = [b for b in bindings if not b.withdrawn]
     support = [b for b in active if _binding_supports_position(b)]
@@ -637,7 +639,8 @@ def evidence_posture(bindings: Sequence[EvidenceBinding]) -> Mapping[str, Any]:
         group_key = ("dependency_group", binding.dependency_group) \
             if binding.dependency_group is not None else source_key
         join(source_key, group_key)
-    for binding in bindings:
+    for binding in (bindings if dependency_catalog is None
+            else dependency_catalog):
         binding_key = ("binding", binding.binding_id)
         for upstream_id in binding.upstream_binding_ids:
             join(binding_key, ("binding", upstream_id))
@@ -1741,8 +1744,10 @@ def semantic_packets_for_projection(projection: EpistemicCognitiveProjection) ->
             "proposition": dict(proposition), "state": dict(state),
             "statement_posture": "display_wording_not_proposition_identity",
             "active_evidence_bindings": [dict(item) for item in bindings],
-            "evidence_posture": dict(evidence_posture(tuple(
-                _normalize_binding_record(item) for item in bindings))),
+            "evidence_posture": dict(evidence_posture(
+                tuple(_normalize_binding_record(item) for item in bindings),
+                dependency_catalog=tuple(_normalize_binding_record(item)
+                    for item in (*bindings, *removed)))),
             "supporting_evidence": [item["binding_id"] for item in bindings
                 if item["binding_id"] in support_ids],
             "contradicting_evidence": [item["binding_id"] for item in bindings
@@ -3160,7 +3165,8 @@ class PersistentEpistemicStateOwner:
         if any(known[binding_id].withdrawn for binding_id in active_set):
             raise EpistemicStateError("epistemic_withdrawn_evidence_active")
         selected=[known[x] for x in active_binding_ids]
-        posture=evidence_posture(selected); support=tuple(sorted(b.binding_id for b in selected if _binding_supports_position(b))); contradiction=tuple(sorted(b.binding_id for b in selected if _binding_contradicts_position(b)))
+        posture=evidence_posture(selected,
+            dependency_catalog=tuple(known.values())); support=tuple(sorted(b.binding_id for b in selected if _binding_supports_position(b))); contradiction=tuple(sorted(b.binding_id for b in selected if _binding_contradicts_position(b)))
         generation=(prior.generation+1 if prior else 0)
         active_freshness = {b.freshness for b in selected
             if not b.withdrawn and (_binding_supports_position(b)
