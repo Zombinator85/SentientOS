@@ -197,6 +197,36 @@ support inputs under a separately versioned extension protocol; new run IDs or
 seeds over the existing roster do not create new evidence. Keep the
 unscorable mapping in the denominator and do not pool repeated task digests.
 
+## CPU-only source-extension cost sensitivity — 2026-12-04
+
+The answer-free source outcome diagnostic records 13/72 correct opportunities
+when the one unscorable mapping is retained as zero, with only 2/18 candidate
+gates reached. The reproducible calculation is
+[`analyze_variable_mapping_support_extension.py`](analyze_variable_mapping_support_extension.py);
+its report is
+[`variable-mapping-support-extension-sensitivity-20261204.json`](../artifacts/experiments/variable-mapping-support-extension-sensitivity-20261204.json).
+At 42 opportunities per mapping, an IID calculation using the observed rate
+gives a 98.79% chance of reaching three positives per mapping, while the
+beta-binomial sensitivity at the unstable method-of-moments correlation
+estimate (0.343) gives 53.73% per mapping and 9.67 expected eligible mappings
+out of 18. The 0.00139% all-18 figure additionally assumes independent draws
+from a common mapping distribution. None of these is a forecast: the observed
+cohort had only four opportunities per mapping across two prompts, and its
+dispersion cannot separate mapping effects from prompt clustering.
+
+For a future source-only extension, the cost scenario uses three fresh
+14-probe tasks per mapping with one `history_present` invocation per task: 54
+model calls total. At the existing 180-second per-call timeout, the arithmetic
+upper bound is 162 minutes, excluding model load, writeback, and other
+overhead. This one-condition design targets candidate support yield; it does
+not estimate a history-present versus withheld causal effect, which has
+separate completed cohorts. Freeze every mapping/task slot and fresh input
+vector before inference, keep the all-18 denominator, and never stop or replace
+slots based on observed correct counts. The old v3 pilot helper is not usable
+for this extension because its cohort revision was superseded. This is only a
+cost and yield sensitivity: no new cohort has been frozen, and no inference is
+authorized or performed.
+
 Reprojecting the pinned checkpoint through the variable-mapping task-family
 reader found no examples under that family across its 64 verified history
 records. Consequently, none of the 36 frozen source-task probe sets overlaps
