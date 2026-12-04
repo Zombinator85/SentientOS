@@ -49,8 +49,20 @@ CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "present_perfect_message_question_filter_"
     "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
     "preserve_query_punctuation_filter_event_questions_"
-    "query_anchored_long_query_and_long_record_semantic_views_and_token_preflight:v49")
+    "query_anchored_long_query_and_long_record_semantic_views_query_view_aligned_correction_candidate_anchors_and_token_preflight:v50")
 LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_query_and_long_record_semantic_views_and_token_preflight:v49",
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
     "collective_subject_past_questions_prior_message_recall_verb_forms_"
@@ -579,6 +591,7 @@ def _normalized_semantic_vector(value: object) -> tuple[float, ...] | None:
 
 def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
         model_id: str, revision: str,
+        semantic_query_text: str | None = None,
         retrieval_text_by_id: Mapping[str, str] | None = None,
         ) -> tuple[dict[str, float], str | None, str | None, str]:
     """Score a bounded recent memory slice with an optional pinned CPU embedder."""
@@ -602,7 +615,12 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
     recent = candidates[:MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES]
     older = candidates[MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES:]
     query_terms = _memory_retrieval_terms(query)
-    semantic_query_text = _semantic_memory_text_view(query, query_terms)
+    if semantic_query_text is None:
+        semantic_query_text = _semantic_memory_text_view(query, query_terms)
+    if (not isinstance(semantic_query_text, str)
+            or not semantic_query_text
+            or len(semantic_query_text) > MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS):
+        return {}, None, None, _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
     semantic_query_terms = _memory_retrieval_terms(semantic_query_text)
     lexical_older = [pair for pair in older
         if query_terms & _memory_retrieval_terms(pair[1])][
@@ -657,7 +675,7 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
         } for (record, _), text, vector in zip(candidates, semantic_texts,
             candidate_vectors, strict=True)]
         selection_digest = digest({
-            "schema_version": "sentientos.canonical_memory_semantic_selection:v4",
+            "schema_version": "sentientos.canonical_memory_semantic_selection:v5",
             "embedder_identity_digest": identity_digest,
             "query_digest": digest({"query": query}),
             "query_text_view_digest": digest({"text": semantic_query_text}),
@@ -1314,6 +1332,9 @@ class CanonicalMemoryStore:
                 semantic_retrieval_posture = _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
                 semantic_scores: dict[str, float] = {}
             else:
+                semantic_query_text = _semantic_memory_text_view(query, terms)
+                semantic_query_terms = _memory_retrieval_terms(
+                    semantic_query_text)
                 semantic_text_by_id: dict[str, str] = {}
                 for record in eligible:
                     record_id = record.get("id")
@@ -1324,8 +1345,7 @@ class CanonicalMemoryStore:
                             or not aliases):
                         continue
                     current = _semantic_memory_text_view(current_text,
-                        _memory_retrieval_terms(query[
-                            :MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS]),
+                        semantic_query_terms,
                         max_chars=MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS
                             - min(MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS,
                                 MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS // 4))
@@ -1352,6 +1372,7 @@ class CanonicalMemoryStore:
                 semantic_scores, semantic_identity_digest, semantic_selection_digest, \
                     semantic_retrieval_posture = _semantic_memory_scores(query, eligible,
                         model_id=semantic_model_id, revision=semantic_model_revision,
+                        semantic_query_text=semantic_query_text,
                         retrieval_text_by_id=semantic_text_by_id)
             semantic_ranked = []
             for record in eligible:

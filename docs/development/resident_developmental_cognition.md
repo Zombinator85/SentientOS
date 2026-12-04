@@ -9691,6 +9691,19 @@ retrieval only; no records or prompts changed, and no generative inference or
 GPU execution was performed. Retrieval-quality
 impact remains unmeasured.
 
+### Align correction excerpts with the semantic query view
+
+The correction-alias path now selects its current-memory excerpt using
+retrieval anchors from the same bounded semantic query view used to score
+candidates. It previously derived those anchors from only the first 800 query
+characters, so a long query could select a later query window while its
+correction candidate still represented the beginning of the query. The v5
+semantic-selection digest binds the changed excerpt. Canonical-memory policy
+v50 retains v49 and earlier IDs for historical validation. This affects
+semantic correction retrieval for long queries; lexical ranking still uses
+the full query. No model inference or GPU execution was performed, and
+retrieval-quality impact remains unmeasured.
+
 ### Query-anchored views in resident developmental-history retrieval
 
 Resident semantic history retrieval now uses the same bounded query-window
