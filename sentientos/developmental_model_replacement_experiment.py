@@ -3097,6 +3097,24 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
         nonce_index=1)
     held_out = task(probe_inputs, requires_history=True, nonce_index=2)
     public_target = held_out.public_descriptor()
+    # Rebuild the target descriptor with neutral oracle parameters but the
+    # exact same public task shape and nonce. Every public field except the
+    # salted commitment must be independent of the private mapping.
+    neutral_target = ObjectivePredictionTask(multiplier=0, offset=0,
+        probe_input=held_out.probe_input,
+        additional_probe_inputs=held_out.additional_probe_inputs,
+        task_family_id=held_out.task_family_id,
+        requires_task_family_history=held_out.requires_task_family_history,
+        commitment_nonce=held_out.commitment_nonce,
+        family_contract_version=held_out.family_contract_version,
+        history_task_family_ids=held_out.history_task_family_ids,
+        history_prompt_identity_policy=held_out.history_prompt_identity_policy,
+        response_contract_version=held_out.response_contract_version)
+    neutral_public_target = neutral_target.public_descriptor()
+    public_target_without_commitment = {key: value for key, value
+        in public_target.items() if key != "task_digest"}
+    neutral_target_without_commitment = {key: value for key, value
+        in neutral_public_target.items() if key != "task_digest"}
     private_target_fields = {
         "multiplier", "offset", "expected_probe_outputs", "answer_key",
         "support_outputs_by_run", "synthetic_training_observations",
@@ -3116,6 +3134,10 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
             or public_target.get("task_family_id")
                 != VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY
             or public_target.get("probe_inputs") != list(probe_inputs)
+            or public_target_without_commitment
+                != neutral_target_without_commitment
+            or public_target.get("task_digest")
+                == neutral_public_target.get("task_digest")
             or contains_private_target_field(public_target)
             or "Parameters are hidden." not in public_target.get("question", "")):
         raise DevelopmentalModelReplacementError(

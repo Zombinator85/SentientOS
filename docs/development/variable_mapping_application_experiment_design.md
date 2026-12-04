@@ -134,6 +134,14 @@ order, and binds the cohort to common model and generation settings. Score
 receipt creation and then this complete preflight remain prerequisites; no
 model inference has been performed for this design.
 
+The held-out task constructor now also rebuilds its public descriptor with a
+neutral `multiplier=0, offset=0` task that shares the exact probes, family,
+response contract, and commitment nonce. Every public field except the salted
+task digest must match, and the digests must differ. This makes any future
+oracle-dependent descriptor field or wording fail closed before admission;
+the full owner prompt still requires its separate reconstruction and
+single-field contrast checks.
+
 The registered fixed-mapping application-pair path remains separate from this
 cohort. The CPU-only
 `scripts/create_variable_mapping_source_roster.py` utility creates a fresh
