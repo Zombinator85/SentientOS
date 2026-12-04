@@ -19,17 +19,19 @@ behavior nor sends projected answers back to the model.
 
 ## Question and evidence boundary
 
-Can independently verified, task-local anchor examples detect a regime shift
-and block a history-derived candidate before it is projected over held-out
-queries?
+Can task-local examples generated from a private deterministic task oracle
+detect a regime shift and block a history-derived candidate before it is
+projected over held-out queries?
 
 At decision time, the gate may receive only:
 
 - the candidate integer-affine relation;
 - the receipt-bound historical positive examples already admitted by the
   existing history gate; and
-- disjoint, task-local anchor input/output examples with their independent
-  correctness receipts.
+- disjoint, task-local anchor input/output examples replayed against the
+  current task's salted commitment. For this synthetic preflight, the
+  deterministic oracle is the answer source; it is independent of the
+  candidate fit calculation but is not an external correctness receipt.
 
 The gate must not receive held-out query answers, query correctness labels,
 or the private answer key. Query inputs may be included in the projection
@@ -49,11 +51,11 @@ fixed-mapping, non-history tasks expose two oracle-derived
 mapping while the prompt digest binds the delivered descriptor. Those two
 examples are not independent regime-shift evidence: the task contract is
 fixed-mapping, it does not exercise the history-conditioned candidate path,
-and the descriptor supplies only two points. This study therefore needs a
-separate, task-plan-bound anchor set with at least three distinct inputs and
-an explicit shifted-task generator. No such producer currently feeds the
-history-conditioned relation gate, so the helper remains disconnected from
-resident response flow.
+and the descriptor supplies only two points. The experimental helper now
+provides a separate task-commitment-bound anchor set with at least three
+distinct inputs, a shifted-task fixture, and an anchor-conditioned prompt
+descriptor. No frozen cohort/receipt reader consumes it yet, and it remains
+disconnected from resident response flow.
 
 ## Identifiability limit
 
@@ -110,9 +112,10 @@ fixture values, not private experiment data.
 - **Stable:** keep `y = 2x + 1` everywhere; use anchors at `x = -3, -2, -1`
   and queries at `x = 4, 5, 6`. The history and anchors fit; all three query
   projections are correct.
-- **Detected shift:** use the changed rule at `x >= 4`; keep the same queries
-  and put anchors at `x = 4, 5, 6`. The history-only gate passes, but the
-  task-local gate sees `0/3` anchors fit and must withhold all three queries.
+- **Detected shift:** use the changed rule at `x >= 4`; put anchors at
+  `x = 4, 5, 6` and disjoint queries at `x = 7, 8, 9`. The history-only gate
+  passes, but the task-local gate sees `0/3` anchors fit and must withhold all
+  three queries.
 - **Anchor-invisible shift:** use the changed rule at `x >= 4`, with anchors
   at `x = -3, -2, -1` and queries at `x = 4, 5, 6`. Both evidence sets fit
   `y = 2x + 1`, so the gate passes; offline scoring finds `0/3` query
@@ -171,7 +174,7 @@ or claim general safety, learning, causal effect, or production benefit.
   a small verified-anchor object for the count gate. It also creates a
   digest-bound model-visible descriptor containing those exact history and
   anchor examples, with query inputs but no held-out answers or private mapping.
-  The prompt and descriptor digests can be reconstructed with
+  The task-prompt-component and descriptor digests can be reconstructed with
   `verify_anchor_conditioned_task_descriptor` before an invocation. It supports
   both `ObjectivePredictionTask` and the
   `PiecewiseShiftObjectiveTask` synthetic oracle, so it can produce stable and
@@ -183,10 +186,10 @@ or claim general safety, learning, causal effect, or production benefit.
   anchor/query regions, task strata, sample denominator, arm order, stopping
   rules, and aggregate schema.
 - Bind source revision, model manifest, prompt digest, historical allowlist,
-  anchor receipts, query commitments, and scorer digest.
+  anchor envelope, query commitments, and scorer digest.
 - Demonstrate value and identifier disjointness across historical support,
-  anchors, and queries. Confirm the task-local anchor receipt is independent
-  of the candidate fit computation.
+  anchors, and queries. Confirm the task-local anchor envelope is generated
+  from the oracle before and independently of the candidate fit computation.
 - Exercise stable, detected-shift, anchor-invisible-shift, insufficient,
   conflicting, malformed, duplicate, and unverified-anchor cases on
   synthetic CPU fixtures. Include the hidden-key negative control.

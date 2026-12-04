@@ -319,7 +319,7 @@ def build_anchor_conditioned_task_descriptor(*, task: ObjectiveTaskOracle,
                 "multiplier", "offset", "expected_probe_outputs",
                 "answer_key", "held_out_answers"))):
         raise ValueError("task_anchor_condition_descriptor_privacy_invalid")
-    semantic["prompt_digest"] = digest({
+    semantic["task_prompt_component_digest"] = digest({
         "task_digest": semantic["task_digest"],
         "anchor_evidence_digest": semantic["anchor_evidence_digest"],
         "question": question,
