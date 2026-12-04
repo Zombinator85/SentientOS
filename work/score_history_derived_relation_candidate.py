@@ -36,6 +36,38 @@ from scripts.verify_negative_guidance_pair_shadow_score import _answer_key, _str
 OUTCOMES = ("correct", "wrong", "abstained")
 
 
+def classify_positive_support(positive_pairs: list[tuple[int, int]]) -> tuple[
+        tuple[int, int] | None, str, int, int]:
+    """Fit one integer-affine candidate and retain explicit withheld reasons."""
+    if (not isinstance(positive_pairs, list)
+            or any(not isinstance(pair, (tuple, list)) or len(pair) != 2
+                or type(pair[0]) is not int or type(pair[1]) is not int
+                for pair in positive_pairs)):
+        raise ValueError("history_candidate_positive_support_invalid")
+    normalized_pairs = [(pair[0], pair[1]) for pair in positive_pairs]
+    distinct_inputs = sorted({probe for probe, _ in normalized_pairs})
+    positive_count = len(normalized_pairs)
+    if len(distinct_inputs) < 3:
+        return (None, "not_projected_positive_support_insufficient",
+            positive_count, len(distinct_inputs))
+    ordered_pairs = sorted(set(normalized_pairs))
+    x1, x2 = distinct_inputs[:2]
+    y1 = next(answer for probe, answer in ordered_pairs if probe == x1)
+    y2 = next(answer for probe, answer in ordered_pairs if probe == x2)
+    dx, dy = x2 - x1, y2 - y1
+    if dy % dx:
+        return (None, "not_projected_non_integer_affine_support",
+            positive_count, len(distinct_inputs))
+    multiplier = dy // dx
+    offset = y1 - multiplier * x1
+    if not all(answer == multiplier * probe + offset
+            for probe, answer in normalized_pairs):
+        return (None, "not_projected_conflicting_positive_support",
+            positive_count, len(distinct_inputs))
+    return ((multiplier, offset), "projected_shadow_only", positive_count,
+        len(distinct_inputs))
+
+
 def _history_candidate(*, source: Path, preview: Mapping[str, Any],
         identity: Mapping[str, Any], projection_records: list[Mapping[str, Any]]) -> tuple[
             tuple[int, int] | None, str, int, int, list[dict[str, Any]]]:
@@ -109,21 +141,9 @@ def _history_candidate(*, source: Path, preview: Mapping[str, Any],
             elif outcome is not False and outcome is not None:
                 raise ValueError("history_candidate_evaluator_outcome_invalid")
 
-    support_inputs = sorted({probe for probe, _ in positive_pairs})
-    if len(support_inputs) < 3:
-        return None, "not_projected_positive_support_insufficient", len(positive_pairs), len(support_inputs), selected
-    ordered_pairs = sorted(set(positive_pairs))
-    x1, x2 = support_inputs[:2]
-    y1 = next(y for x, y in ordered_pairs if x == x1)
-    y2 = next(y for x, y in ordered_pairs if x == x2)
-    dx, dy = x2 - x1, y2 - y1
-    if dy % dx:
-        return None, "not_projected_non_integer_affine_support", len(positive_pairs), len(support_inputs), selected
-    multiplier = dy // dx
-    offset = y1 - multiplier * x1
-    if not all(y == multiplier * x + offset for x, y in positive_pairs):
-        return None, "not_projected_conflicting_positive_support", len(positive_pairs), len(support_inputs), selected
-    return (multiplier, offset), "projected_shadow_only", len(positive_pairs), len(support_inputs), selected
+    candidate, status, positive_count, distinct_count = (
+        classify_positive_support(positive_pairs))
+    return candidate, status, positive_count, distinct_count, selected
 
 
 def _verify_digest_object(value: Mapping[str, Any], digest_field: str,

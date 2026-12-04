@@ -1,0 +1,386 @@
+"""Audit candidate availability and match rate across all frozen mappings.
+
+CPU-only, answer-free companion analysis for the 18-pair variable-mapping
+cohort. It consumes the two frozen source-task slots for each mapping before
+the held-out candidate-match admission gate. Private task answers and relation
+values are never written to the report.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+from typing import Any, Mapping
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.prepare_variable_mapping_source_task import (
+    load_verified_source_task_plan,
+    load_verified_source_cohort_plan,
+    _require_private_directory,
+)
+from scripts.preflight_resident_historical_examples_pair import (
+    VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
+    _read_private_variable_mapping_key,
+    _read_private_variable_mapping_roster,
+)
+from sentientos.developmental_model_replacement_experiment import (
+    verify_variable_mapping_application_roster_v2,
+)
+from sentientos.resident_developmental_cognition import (
+    _task_family_history_examples,
+    _task_family_model_applicability,
+    audit_task_family_history_projection,
+)
+from work.negative_guidance_intervention import digest
+from work.score_history_derived_relation_candidate import (
+    classify_positive_support,
+)
+from work.rootless_history_boundary_campaign import (
+    _persist_or_verify,
+    _require_output_outside,
+)
+
+
+PAIR_COUNT = 18
+SOURCE_RUNS_PER_PAIR = 2
+SOURCE_SLOT_COUNT = PAIR_COUNT * SOURCE_RUNS_PER_PAIR
+STATUS_NAMES = (
+    "insufficient_positive_support",
+    "non_integer_affine_support",
+    "conflicting_positive_support",
+    "candidate_matches_task",
+    "candidate_differs_from_task",
+)
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    raw = path.read_bytes()
+    if len(raw) > 16 * 1024 * 1024:
+        raise ValueError("variable_mapping_candidate_input_too_large")
+
+    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("variable_mapping_candidate_duplicate_json_key")
+            result[key] = value
+        return result
+
+    try:
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
+            parse_constant=lambda item: (_ for _ in ()).throw(
+                ValueError("variable_mapping_candidate_json_constant:" + item)))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("variable_mapping_candidate_json_invalid") from exc
+    if not isinstance(value, dict):
+        raise ValueError("variable_mapping_candidate_object_required")
+    return value
+
+
+def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
+        task: Any, run_root: Path) -> tuple[dict[str, Any], list[tuple[int, int]]]:
+    run_root = _require_private_directory(run_root)
+    score_body = {key: value for key, value in score.items()
+        if key != "score_digest"}
+    if (score.get("schema_version") !=
+            "sentientos.variable_mapping_source_task_score:v1"
+            or score.get("score_digest") != digest(score_body)
+            or score.get("plan_digest") != plan.get("plan_digest")
+            or score.get("cohort_plan_digest") is None
+            or score.get("roster_digest") != plan.get("roster_digest")
+            or score.get("pair_id") != plan.get("pair_id")
+            or score.get("source_run_index") != plan.get("source_run_index")
+            or score.get("task_digest") != task.public_descriptor().get(
+                "task_digest")
+            or score.get("request_digest") != plan.get("request", {}).get(
+                "request_digest")
+            or not isinstance(score.get("objective_run_id"), str)
+            or re.fullmatch(r"devexp-run-[0-9a-f]{24}",
+                score["objective_run_id"]) is None
+            or score.get("source_history_score_binding") !=
+                "verified_exact_source_run_score_to_history_binding"
+            or score.get("probe_or_answer_values_retained") is not False
+            or score.get("learning_established") is not False
+            or score.get("authority") is not False):
+        raise ValueError("variable_mapping_candidate_source_score_binding_invalid")
+
+    source_run = _read_json(run_root / "variable-mapping-source-task-run.json")
+    run_body = {key: value for key, value in source_run.items()
+        if key != "run_report_digest"}
+    if (source_run.get("schema_version") !=
+            "sentientos.variable_mapping_source_task_run:v1"
+            or source_run.get("status") != "completed_scored_source_task"
+            or source_run.get("run_id") != plan.get("run_id")
+            or source_run.get("plan_digest") != plan.get("plan_digest")
+            or source_run.get("cohort_plan_digest") != score.get(
+                "cohort_plan_digest")
+            or source_run.get("score_digest") != score.get("score_digest")
+            or source_run.get("source_history_record_id") != score.get(
+                "source_history_record_id")
+            or source_run.get("source_history_record_digest") != score.get(
+                "source_history_record_digest")
+            or source_run.get("run_report_digest") != digest(run_body)
+            or source_run.get("source_provenance_stable_for_run") is not True
+            or source_run.get("authority") is not False):
+        raise ValueError("variable_mapping_candidate_source_run_binding_invalid")
+
+    cycle_result = _read_json(run_root / "cycle-result.json")
+    identity = cycle_result.get("active_model_identity")
+    identity_digest = (digest({"identity": identity})
+        if isinstance(identity, Mapping) else None)
+    if (not isinstance(identity, Mapping) or not identity
+            or score.get("model_identity_digest") !=
+                identity_digest.removeprefix("sha256:")):
+        raise ValueError("variable_mapping_candidate_source_identity_invalid")
+
+    record_id = score.get("source_history_record_id")
+    record_digest = score.get("source_history_record_digest")
+    if (not isinstance(record_id, str) or not record_id.startswith("devrec-")
+            or not isinstance(record_digest, str)
+            or not record_digest.startswith("sha256:")):
+        raise ValueError("variable_mapping_candidate_source_record_binding_invalid")
+    record_path = (run_root / "resident-cognition" / "history" / "records"
+        / (record_id + ".json"))
+    if record_path.is_symlink() or not record_path.is_file():
+        raise ValueError("variable_mapping_candidate_source_record_missing")
+    record = _read_json(record_path)
+    if (record.get("record_id") != record_id
+            or record.get("record_digest") != record_digest
+            or not isinstance(record.get("candidate"), Mapping)):
+        raise ValueError("variable_mapping_candidate_source_record_digest_mismatch")
+
+    audit = audit_task_family_history_projection(record["candidate"],
+        task_family_id=VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
+        target_model_identity=identity,
+        source_run_id=score.get("objective_run_id"))
+    projection = audit.get("source_run_score_projection")
+    expected_counts = {
+        "example_count": score.get("probe_count"),
+        "correct_example_count": score.get("correct_example_count"),
+        "incorrect_example_count": score.get("incorrect_example_count"),
+        "abstained_example_count": score.get("abstained_example_count"),
+        "outcome_unknown_count": 0,
+    }
+    actual_counts = ({key: projection.get(key) for key in expected_counts}
+        if isinstance(projection, Mapping) else {})
+    source_score_digest = score.get("history_present_score_digest")
+    if (not isinstance(projection, Mapping)
+            or projection.get("projectable_experience_count") != 1
+            or actual_counts != expected_counts
+            or projection.get("source_score_digests") != [source_score_digest]
+            or audit.get("history_quarantined") is not False):
+        raise ValueError("variable_mapping_candidate_source_projection_mismatch")
+
+    experiences = _task_family_history_examples(record["candidate"],
+        task_family_id=VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY)
+    matching = [item for item in experiences
+        if isinstance(item, Mapping)
+        and item.get("source_run_id") == score.get("objective_run_id")]
+    if len(matching) != 1:
+        raise ValueError("variable_mapping_candidate_source_experience_count_invalid")
+    experience = matching[0]
+    applicability = _task_family_model_applicability(experience,
+        target_model_identity=identity)
+    examples = experience.get("examples")
+    if (applicability.get("model_identity_relation") !=
+            "same_active_model_identity"
+            or experience.get("source_task_digest") != score.get("task_digest")
+            or experience.get("source_score_digest") != source_score_digest
+            or not isinstance(examples, list)):
+        raise ValueError("variable_mapping_candidate_source_evidence_invalid")
+    positive_pairs: list[tuple[int, int]] = []
+    for example in examples:
+        if not isinstance(example, Mapping):
+            raise ValueError("variable_mapping_candidate_source_example_invalid")
+        if example.get("evaluator_correct") is True:
+            probe, answer = example.get("probe_input"), example.get(
+                "observed_answer")
+            if type(probe) is not int or type(answer) is not int:
+                raise ValueError("variable_mapping_candidate_positive_example_invalid")
+            positive_pairs.append((probe, answer))
+        elif example.get("evaluator_correct") not in {False, None}:
+            raise ValueError("variable_mapping_candidate_source_outcome_invalid")
+    return {"record_digest": record_digest,
+        "score_digest": score["score_digest"],
+        "task_digest": score["task_digest"],
+        "source_run_index": score["source_run_index"]}, positive_pairs
+
+
+def _fit_candidate(positive_pairs: list[tuple[int, int]]) -> tuple[
+        tuple[int, int] | None, str, int, int]:
+    candidate, status, positive_count, distinct_count = (
+        classify_positive_support(positive_pairs))
+    normalized_status = {
+        "not_projected_positive_support_insufficient":
+            "insufficient_positive_support",
+        "not_projected_non_integer_affine_support":
+            "non_integer_affine_support",
+        "not_projected_conflicting_positive_support":
+            "conflicting_positive_support",
+        "projected_shadow_only": "consistent_candidate",
+    }.get(status)
+    if normalized_status is None:
+        raise ValueError("variable_mapping_candidate_fit_status_invalid")
+    return candidate, normalized_status, positive_count, distinct_count
+
+
+def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
+        cohort_plan_path: Path,
+        plan_paths: list[Path], score_paths: list[Path],
+        run_roots: list[Path]) -> dict[str, Any]:
+    if (len(plan_paths) != SOURCE_SLOT_COUNT
+            or len(score_paths) != SOURCE_SLOT_COUNT
+            or len(run_roots) != SOURCE_SLOT_COUNT):
+        raise ValueError("variable_mapping_candidate_source_slot_count_invalid")
+    key, key_file_sha256 = _read_private_variable_mapping_key(key_path)
+    roster = _read_private_variable_mapping_roster(roster_path)
+    checked = verify_variable_mapping_application_roster_v2(key,
+        roster_seed=roster_seed, roster=roster)
+    pairs = roster.get("pairs")
+    if (checked.get("pair_count") != PAIR_COUNT
+            or checked.get("roster_digest") != roster.get("roster_digest")
+            or not isinstance(pairs, list) or len(pairs) != PAIR_COUNT):
+        raise ValueError("variable_mapping_candidate_roster_invalid")
+    cohort = load_verified_source_cohort_plan(
+        cohort_plan_path=cohort_plan_path, target_plan_path=None,
+        roster_path=roster_path, key_path=key_path)
+    expected_plan_paths = {
+        (cohort_plan_path.parent / slot["plan_path"]).resolve(strict=True)
+        for slot in cohort["source_slots"]}
+    if expected_plan_paths != {path.resolve(strict=True) for path in plan_paths}:
+        raise ValueError("variable_mapping_candidate_plan_set_mismatch")
+    roster_by_id = {item.get("pair_id"): item for item in pairs
+        if isinstance(item, Mapping)}
+    if len(roster_by_id) != PAIR_COUNT:
+        raise ValueError("variable_mapping_candidate_roster_pair_ids_invalid")
+
+    observations: dict[str, list[tuple[int, int]]] = {
+        pair_id: [] for pair_id in roster_by_id}
+    slot_digests: dict[str, list[dict[str, Any]]] = {
+        pair_id: [] for pair_id in roster_by_id}
+    seen_slots: set[tuple[str, int]] = set()
+    cohort_plan_digests: set[str] = set()
+    for plan_path, score_path, run_root in zip(
+            plan_paths, score_paths, run_roots, strict=True):
+        resolved_run_root = run_root.resolve(strict=True)
+        expected_score_path = (resolved_run_root
+            / "variable-mapping-source-task-score.json")
+        if (not resolved_run_root.is_dir()
+                or score_path.resolve(strict=True) != expected_score_path):
+            raise ValueError("variable_mapping_candidate_score_path_not_bound_to_run")
+        plan, task = load_verified_source_task_plan(plan_path=plan_path,
+            roster_path=roster_path, key_path=key_path)
+        score = _read_json(score_path)
+        evidence, examples = _verify_score(score, plan=plan, task=task,
+            run_root=run_root)
+        if score.get("cohort_plan_digest") != cohort.get("cohort_plan_digest"):
+            raise ValueError("variable_mapping_candidate_cohort_digest_mismatch")
+        pair_id = plan["pair_id"]
+        run_index = plan["source_run_index"]
+        slot = (pair_id, run_index)
+        if slot in seen_slots or pair_id not in observations:
+            raise ValueError("variable_mapping_candidate_source_slot_reused")
+        seen_slots.add(slot)
+        cohort_plan_digests.add(score["cohort_plan_digest"])
+        observations[pair_id].extend(examples)
+        slot_digests[pair_id].append(evidence)
+    if (len(seen_slots) != SOURCE_SLOT_COUNT
+            or len(cohort_plan_digests) != 1):
+        raise ValueError("variable_mapping_candidate_source_cohort_incomplete")
+
+    pair_reports: list[dict[str, Any]] = []
+    statuses: Counter[str] = Counter()
+    available = correct = 0
+    for pair_id in sorted(roster_by_id):
+        mapping = roster_by_id[pair_id]
+        candidate, fit_status, positive_count, distinct_count = _fit_candidate(
+            observations[pair_id])
+        if candidate is None:
+            status = fit_status
+        else:
+            available += 1
+            status = ("candidate_matches_task" if candidate == (
+                mapping.get("multiplier"), mapping.get("offset"))
+                else "candidate_differs_from_task")
+            if status == "candidate_matches_task":
+                correct += 1
+        statuses[status] += 1
+        pair_reports.append({
+            "pair_id": pair_id,
+            "candidate_status": status,
+            "candidate_available": candidate is not None,
+            "candidate_matches_private_task": status == "candidate_matches_task",
+            "verified_positive_example_count": positive_count,
+            "verified_positive_distinct_input_count": distinct_count,
+            "source_run_count": len(slot_digests[pair_id]),
+            "source_score_digests": sorted(row["score_digest"]
+                for row in slot_digests[pair_id]),
+            "source_record_digests": sorted(row["record_digest"]
+                for row in slot_digests[pair_id]),
+            "private_mapping_retained": False,
+        })
+    body = {
+        "schema_version": "sentientos.variable_mapping_history_candidate_audit:v1",
+        "cohort_plan_digest": next(iter(cohort_plan_digests)),
+        "roster_digest": roster["roster_digest"],
+        "roster_key_file_sha256": key_file_sha256,
+        "pair_count": PAIR_COUNT,
+        "source_task_count": SOURCE_SLOT_COUNT,
+        "candidate_available_count": available,
+        "candidate_unavailable_count": PAIR_COUNT - available,
+        "candidate_match_count": correct,
+        "candidate_mismatch_count": available - correct,
+        "candidate_availability_over_all_pairs": available / PAIR_COUNT,
+        "candidate_accuracy_among_available": (
+            correct / available if available else None),
+        "status_counts": {name: statuses[name] for name in STATUS_NAMES},
+        "pairs": pair_reports,
+        "relation_values_probe_values_and_answers_retained": False,
+        "inference_performed": False,
+        "learning_established": False,
+        "authority": False,
+        "application_cohort_gate_changed": False,
+    }
+    return {**body, "audit_digest": digest(body)}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--roster", type=Path, required=True)
+    parser.add_argument("--roster-key", type=Path, required=True)
+    parser.add_argument("--roster-seed", type=int, required=True)
+    parser.add_argument("--cohort-plan", type=Path, required=True)
+    parser.add_argument("--source-plans", type=Path, nargs=SOURCE_SLOT_COUNT,
+        required=True)
+    parser.add_argument("--source-scores", type=Path, nargs=SOURCE_SLOT_COUNT,
+        required=True)
+    parser.add_argument("--source-run-roots", type=Path,
+        nargs=SOURCE_SLOT_COUNT, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--verify-existing", action="store_true")
+    args = parser.parse_args()
+    inputs = [args.roster, args.roster_key, args.cohort_plan,
+        *args.source_plans,
+        *args.source_scores, *args.source_run_roots]
+    _require_output_outside(args.output,
+        [path.resolve(strict=True) if path.is_dir()
+            else path.resolve(strict=True).parent for path in inputs])
+    _require_private_directory(args.output.parent.resolve(strict=True))
+    report = audit(roster_path=args.roster.resolve(strict=True),
+        key_path=args.roster_key.resolve(strict=True),
+        roster_seed=args.roster_seed,
+        cohort_plan_path=args.cohort_plan.resolve(strict=True),
+        plan_paths=[path.resolve(strict=True) for path in args.source_plans],
+        score_paths=[path.resolve(strict=True) for path in args.source_scores],
+        run_roots=[path.resolve(strict=True) for path in args.source_run_roots])
+    print(_persist_or_verify(report, args.output,
+        verify_existing=args.verify_existing))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -56,11 +56,22 @@ the existing admission rule or substitute candidate-mismatched pairs into
 the application cohort. The existing application result remains conditional;
 the companion audit answers the candidate-reliability question.
 
+The CPU-only companion auditor is
+[`audit_variable_mapping_history_candidates.py`](audit_variable_mapping_history_candidates.py).
+It reconstructs the complete 36-slot cohort from its frozen plan and private
+roster, verifies each task plan, source score, run report, model identity, and
+score-bound history record, then combines only evaluator-correct examples
+across each pair's two source runs. Its per-pair result retains a bounded
+status, support counts, and evidence digests; it never writes the fitted
+relation, inputs, or answers. Insufficient support, non-integer fits, and
+conflicting fits remain separate statuses. A consistent fit is compared with
+the private mapping only inside the private audit process. The existing
+held-out preflight and its candidate-match admission gate are unchanged.
+
 The current v3 source-cohort artifacts contain 36 frozen source-task plans but
 no completed source receipts, so neither the companion audit nor the
-held-out-pair preflight can run yet. No inference is needed to implement or
-review the audit logic; execution of the source tasks remains a separate GPU
-window.
+held-out-pair preflight can run yet. The auditor can be reviewed on CPU now;
+execution of the source tasks remains a separate GPU window.
 
 ## Frozen scoring procedure
 
