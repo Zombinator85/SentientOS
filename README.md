@@ -223,6 +223,15 @@ generalization; following a reported rule does not establish that the rule is
 correct. See the [detailed cognition record](docs/development/resident_developmental_cognition.md)
 for cohort boundaries, scoring, and source artifacts.
 
+In the independent v19 replication, all 12 history-present/restored transfer
+answers copied their probe inputs and were wrong; with history withheld, the
+model abstained on 11 probes and copied the one it answered. This contrasts
+with the earlier task draw, where the retained rule matched all 12 answers in
+each history-present/restored condition. A CPU replay found the failed record
+among 64 stored records and fit its answer-check instruction into the prompt
+budget. That verifies retrieval and prompt construction only; whether the
+feedback changes answers remains unmeasured.
+
 A CPU-only semantic-history audit scored 4,260 candidate similarities across
 60 frozen queries and 71 archived records. At the unchanged 0.25 floor, at
 least one candidate crossed the floor for every paraphrased-experience and
