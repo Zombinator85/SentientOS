@@ -11380,6 +11380,7 @@ def _validate_persisted_source_relation_diagnostics(
                     or type(positive_count) is not int or positive_count < 0
                     or type(distinct_count) is not int
                     or not 0 <= distinct_count <= positive_count
+                    or (positive_count > 0 and distinct_count == 0)
                     or type(relation_present) is not bool
                     or diagnostic.get("raw_prompt_rows_retained") is not False
                     or diagnostic.get("scoring_posture") !=

@@ -9606,3 +9606,11 @@ extension uses canonical-memory policy v41 and question-relevant self-model
 policy v33. Policies v38-v40 and prior self-model IDs remain accepted for
 replay. These changes affect retrieval and record eligibility only; they do
 not alter stored memory, prompts, or model behavior.
+
+### Reject impossible positive-example diagnostic counts (2026-12-03)
+
+The persisted relation-fit diagnostic reader now rejects a summary with one or
+more verified positive examples but zero distinct positive inputs. The live
+diagnostic computes both counts from the same rows, so this combination cannot
+be emitted by the scorer. This closes a malformed-record acceptance gap; it
+does not change inference, prompts, or the experiment-only shadow gate.
