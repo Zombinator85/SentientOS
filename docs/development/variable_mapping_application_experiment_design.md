@@ -463,6 +463,38 @@ realistic path to enough correct, distinct examples; if probe opportunities
 are increased, size them from that observed yield and account for the added
 inference cost. The held-out application gate remains closed.
 
+### Optimistic probe-yield scale check
+
+The distinct source attempt produced 13 correct probes among 72
+`history_present` opportunities (18.1%), counting the two unscorable probe
+outcomes as unavailable support. As an explicitly optimistic sizing
+calculation, treating every new probe as an independent Bernoulli opportunity
+with that same end-to-end yield gives only a 2.0% chance of reaching three
+correct examples from four probes for one mapping. Under that model, one
+mapping needs 23 opportunities for an 80% chance of three positives, 28 for
+90%, and 33 for 95%. If all 18 mappings must independently clear the gate,
+42 opportunities per mapping (756 total) are needed for an 80% chance that
+every mapping does so. These values are calculations from the aggregate observed rate, not a
+forecast: probe outcomes may cluster by mapping, the rate is based on one
+source cohort, and positive examples must also have distinct inputs. Candidate
+correctness, task applicability, and held-out model behavior are not included
+in these probabilities.
+
+At the frozen design's two probes per source task and three condition calls
+per task, 23, 28, and 33 opportunities round up to 12, 14, and 17 source tasks
+per mapping: 648, 756, and 918 inference calls across 18 mappings. The 42
+opportunities per mapping needed for the optimistic 80% all-roster chance
+would mean 21 source tasks per mapping and 1,134 calls, compared with 108 calls
+in the completed four-opportunity design. These are call-count conversions of
+the same optimistic model, excluding retries, setup, and writeback overhead.
+
+The scale check argues for a small, separately frozen task-form feasibility
+pilot with an explicit stop rule before considering another full cohort. It
+does not justify spending hundreds of inference calls or weakening the
+three-distinct-input criterion. A pilot should report per-mapping answerability
+and distinct-positive yield, then recompute the cost and roster coverage from
+those observed strata before any application plan is frozen.
+
 ## Limits and sequencing
 
 Even a consistently positive result would support application across the
