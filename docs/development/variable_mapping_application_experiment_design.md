@@ -240,7 +240,7 @@ incorrect outcomes while correct identity-copy answers fit within its correct
 outcomes. This guards the study's primary failure-mode count against an
 internally inconsistent pair score.
 
-### Fresh v2 roster prepared (2026-12-04)
+### Fresh v2 roster prepared (2026-12-03)
 
 A new evaluator-private v2 roster is prepared at commitment
 `sha256:b6f558aa86b2804fa985150662ab07b5a62cf07031c12c09144e98df91b63e13`.
