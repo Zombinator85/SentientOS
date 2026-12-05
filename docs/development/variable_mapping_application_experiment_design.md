@@ -634,3 +634,10 @@ retried. The answer-free ledger audit records 1 terminal failure and 53
 unallocated slots. The executor now requires the private Windows-Git wrapper
 directory and prepends it to the task process path. The next plan must bind
 both incomplete execution audits and use fresh task commitments.
+
+A third launch stopped at startup because the executor resolved the virtualenv
+Python symlink to system Python, which lacked `psutil`. Ollama did not load the
+model. That slot is terminal and was not retried; its answer-free audit records
+1 terminal failure and 53 unallocated slots. The executor now preserves the
+virtualenv launcher path. The next plan must bind all three incomplete audits
+and use fresh commitments.

@@ -129,9 +129,12 @@ def test_schedule_runner_stops_after_first_failed_slot(tmp_path: Path,
     workspace = root / "workspace"
     manifest_dir = root / "manifest"
     git_wrapper_dir = root / "git-wrapper"
+    python_env_dir = root / "python-env"
+    python_bin_dir = root / "python-env" / "bin"
     pilot = root / "pilot"
     for directory in (plan_dir, task_dir, roster_dir, history, workspace,
-            manifest_dir, git_wrapper_dir, pilot):
+            manifest_dir, git_wrapper_dir, python_env_dir, python_bin_dir,
+            pilot):
         directory.mkdir(mode=0o700)
         directory.chmod(0o700)
     cohort_path = plan_dir / "source-cohort-plan.json"
@@ -145,6 +148,8 @@ def test_schedule_runner_stops_after_first_failed_slot(tmp_path: Path,
     wrapper_path = git_wrapper_dir / "git"
     wrapper_path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     wrapper_path.chmod(0o700)
+    python_launcher = python_bin_dir / "python"
+    python_launcher.symlink_to(Path(sys.executable))
     schedule = {
         "schedule_digest": "sha256:" + "a" * 64,
         "cohort_plan_digest": "sha256:" + "e" * 64,
@@ -208,7 +213,7 @@ def test_schedule_runner_stops_after_first_failed_slot(tmp_path: Path,
         schedule_path=schedule_path, history_root=history,
         model_manifest=manifest_path, model_name="pinned-model",
         backend_seed=42, gpu_layers=32, workspace=workspace,
-        python_executable=Path(sys.executable), ledger_path=ledger_path,
+        python_executable=python_launcher, ledger_path=ledger_path,
         logs_directory=logs_directory,
         git_wrapper_directory=git_wrapper_dir)
 
@@ -217,6 +222,7 @@ def test_schedule_runner_stops_after_first_failed_slot(tmp_path: Path,
     assert result["terminal_failures"] == 1
     assert result["slots_unallocated"] == 1
     assert len(calls) == 1
+    assert calls[0]["command"][0] == str(python_launcher)
     assert calls[0]["env"]["SENTIENTOS_HERMES_GPU_AVAILABLE_FOR_CYCLE"] == "run-1"
     assert calls[0]["env"]["PATH"].startswith(str(git_wrapper_dir))
     monkeypatch.setattr(execution_audit, "build_schedule",

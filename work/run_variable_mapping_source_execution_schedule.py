@@ -115,7 +115,12 @@ def execute(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
     history_root = history_root.resolve(strict=True)
     model_manifest = model_manifest.resolve(strict=True)
     workspace = workspace.resolve(strict=True)
-    python_executable = python_executable.resolve(strict=True)
+    # Preserve a virtualenv's launcher path. Resolving its symlink can bypass
+    # pyvenv.cfg and run system Python without the pinned dependencies.
+    python_executable = Path(os.path.abspath(python_executable))
+    if (not python_executable.is_file()
+            or REPO == python_executable or REPO in python_executable.parents):
+        raise ValueError("variable_mapping_execution_python_invalid")
     git_wrapper_directory = git_wrapper_directory.resolve(strict=True)
     ledger_path = ledger_path.resolve(strict=False)
     logs_directory = logs_directory.resolve(strict=False)
