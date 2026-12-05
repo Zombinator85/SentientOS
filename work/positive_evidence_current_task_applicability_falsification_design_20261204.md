@@ -91,6 +91,16 @@ stationary mapping for the bound task family. A family label or finite
 history-fit count alone cannot supply that guarantee. Without either source,
 the general-purpose posture must remain withheld/unknown.
 
+Span coverage does not remove the identifiability problem. Three anchors can
+fit one affine rule exactly while an unobserved change at an interior query
+produces a different correct answer. The constructed
+[`anchor-span hidden-regime counterexample`](../artifacts/experiments/task-local-anchor-span-hidden-regime-counterexample-20261205/STATUS.md)
+demonstrates this directly: the anchors and all query bounds pass, but 2 of 12
+projections are wrong. Thus anchors spanning a query establish coverage only;
+they do not establish relation invariance throughout the span. Any stronger
+claim requires an explicit task contract or other evidence that rules out
+interior changes.
+
 ## Conditions
 
 Use the same frozen historical support and minimum support threshold across
