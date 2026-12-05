@@ -789,6 +789,7 @@ def test_windows_resident_tick_recovers_and_applies_history_after_restart(
     from tests.test_resident_developmental_cognition import owner as make_cognition_owner
     from tests.test_resident_developmental_cognition import snapshot
 
+    _make_current_user_private(tmp_path, directory=True)
     with TemporaryDirectory(prefix=".resident-cognition-loop-", dir=tmp_path) as temporary_root:
         root = Path(temporary_root)
         _make_current_user_private(root, directory=True)
@@ -850,6 +851,7 @@ def test_windows_history_comparison_recovers_protocol_and_outcome_run(tmp_path: 
     from tests.test_resident_developmental_cognition import owner as make_cognition_owner
     from tests.test_resident_developmental_cognition import snapshot
 
+    _make_current_user_private(tmp_path, directory=True)
     with TemporaryDirectory(prefix=".resident-cognition-comparison-", dir=tmp_path) as temporary_root:
         root = Path(temporary_root)
         _make_current_user_private(root, directory=True)
@@ -894,6 +896,7 @@ def test_windows_objective_transfer_recovers_plan_scores_and_run(tmp_path: Path)
         objective_task_for_request, stage_objective_request,
     )
 
+    _make_current_user_private(tmp_path, directory=True)
     with TemporaryDirectory(prefix=".resident-cognition-objective-", dir=tmp_path) as temporary_root:
         root = Path(temporary_root)
         _make_current_user_private(root, directory=True)
