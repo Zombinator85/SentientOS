@@ -9865,4 +9865,4 @@ digest is
 The report publishes aggregate counts only; private mapping identities, task
 keys, probes, answer vectors, and held-out evaluation materials remain outside
 the resident-accessible source tree. The full design and limitations are in
-[the validation design](../../work/history_derived_relation_candidate_validation_design_20261204.md).
+`work/history_derived_relation_candidate_validation_design_20261204.md`.
