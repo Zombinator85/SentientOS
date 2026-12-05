@@ -56,6 +56,12 @@ digest normalization mismatches and an incorrect metadata lookup. No result
 was emitted by either pass. The corrected scorer then verified the full receipt
 roster and produced the sanitized [v6 score](result_v6.json).
 
+The frozen v6 plan is bound to source commit
+`2a51cd0b9b072cb02549b72011948c1565c7b66f`, retained by tag
+`task-local-anchor-v6-plan-source`. The successful scoring implementation is
+bound to commit `cef56062383ae6f12a105aeaa5345f2d025d7345`, retained by tag
+`task-local-anchor-v6-scorer`; the score also records the scorer file digest.
+
 Across 216 target probes per arm, the control abstained on all 216. The
 task-anchor treatment produced 24 correct answers, 24 wrong answers, and 168
 abstentions. Paired probe outcomes were 168 abstain-to-abstain, 24
