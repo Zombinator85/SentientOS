@@ -48,6 +48,47 @@ _RECEIPT_METADATA_FIELDS = {
 }
 
 
+def summarize_anchor_span_coverage(*, anchor_pairs: object,
+        query_inputs: object) -> dict[str, Any]:
+    """Count queries inside the verified anchors' closed input interval.
+
+    This is a necessary condition for interpolation in one-dimensional input
+    space, not evidence that no hidden regime change lies between anchors.
+    """
+    if (not isinstance(anchor_pairs, (list, tuple)) or not anchor_pairs
+            or any(not isinstance(pair, (list, tuple)) or len(pair) != 2
+                or type(pair[0]) is not int or type(pair[1]) is not int
+                for pair in anchor_pairs)
+            or not isinstance(query_inputs, Sequence)
+            or isinstance(query_inputs, (str, bytes))
+            or not query_inputs
+            or any(type(value) is not int for value in query_inputs)
+            or len(set(query_inputs)) != len(query_inputs)):
+        raise ValueError("task_local_query_coverage_input_invalid")
+    anchor_inputs = [pair[0] for pair in anchor_pairs]
+    if len(set(anchor_inputs)) != len(anchor_inputs):
+        raise ValueError("task_local_query_coverage_duplicate_anchor_input")
+    lower, upper = min(anchor_inputs), max(anchor_inputs)
+    inside = sum(lower <= value <= upper for value in query_inputs)
+    outside = len(query_inputs) - inside
+    semantic = {
+        "schema_version": "sentientos.task_local_query_coverage:v1",
+        "query_count": len(query_inputs),
+        "query_input_digest": digest({"query_inputs": list(query_inputs)}),
+        "anchor_count": len(anchor_pairs),
+        "anchor_input_digest": digest({"anchor_inputs": anchor_inputs}),
+        "inside_anchor_span_count": inside,
+        "outside_anchor_span_count": outside,
+        "all_queries_inside_anchor_span": outside == 0,
+        "coverage_posture": (
+            "within_observed_anchor_span_only" if outside == 0 else
+            "query_extrapolates_beyond_observed_anchor_span"),
+        "hidden_change_between_anchors_ruled_out": False,
+        "authority": False,
+    }
+    return {**semantic, "coverage_digest": digest(semantic)}
+
+
 @dataclass(frozen=True)
 class VerifiedTaskLocalCondition:
     """One condition reconstructed from the source-verified public plan."""
@@ -620,7 +661,8 @@ def score_after_gate_commit(*, response_text: object,
         task: ObjectiveTaskOracle,
         anchor_envelope: Mapping[str, Any],
         history_positive_pairs: Sequence[tuple[int, int]],
-        query_regions: Mapping[str, Sequence[int]]) -> dict[str, Any]:
+        query_regions: Mapping[str, Sequence[int]],
+        require_query_span_coverage: bool = False) -> dict[str, Any]:
     """Verify the pre-scoring gate receipt, then score raw and shadow answers.
 
     The caller must first validate the model receipt and history receipts, and
@@ -673,6 +715,11 @@ def score_after_gate_commit(*, response_text: object,
     task_anchor_evidence = verify_task_local_anchor_evidence(
         envelope=anchor_envelope, task=task,
         history_positive_pairs=history_positive_pairs)
+    if type(require_query_span_coverage) is not bool:
+        raise ValueError("task_local_spatial_coverage_policy_invalid")
+    query_coverage = (summarize_anchor_span_coverage(
+        anchor_pairs=task_anchor_evidence.examples, query_inputs=probes)
+        if require_query_span_coverage else None)
     replayed_decision = assess_verified_task_local_applicability(
         candidate_relation=candidate_relation,
         history_positive_pairs=history_positive_pairs,
@@ -701,7 +748,9 @@ def score_after_gate_commit(*, response_text: object,
         for name, region in regions.items()}
 
     gate_passed = gate_decision.get("status") == GATE_PASS_STATUS
-    if gate_passed:
+    projection_allowed = (gate_passed and (query_coverage is None or
+        query_coverage["all_queries_inside_anchor_span"]))
+    if projection_allowed:
         if candidate_relation is None:
             raise ValueError("task_local_scoring_gate_candidate_missing")
         multiplier, offset = candidate_relation
@@ -712,14 +761,15 @@ def score_after_gate_commit(*, response_text: object,
                 tuple(projected[probes.index(probe)] for probe in region),
                 tuple(expected_answers[probes.index(probe)] for probe in region))
             for name, region in regions.items()}
-        withheld_count = 0
     else:
         projected_counts = None
         projected_by_region = None
-        withheld_count = len(probes)
 
     semantic = {
-        "schema_version": "sentientos.task_local_applicability_score:v1",
+        "schema_version": (
+            "sentientos.task_local_applicability_score:v2"
+            if require_query_span_coverage else
+            "sentientos.task_local_applicability_score:v1"),
         "task_digest": task_digest,
         "anchor_evidence_digest": anchor_digest,
         "history_evidence_digest": history_evidence_digest,
@@ -737,10 +787,16 @@ def score_after_gate_commit(*, response_text: object,
         "raw_model_outcomes_by_region": raw_by_region,
         "shadow_projection_outcomes": projected_counts,
         "shadow_projection_outcomes_by_region": projected_by_region,
-        "projected_count": len(probes) if gate_passed else 0,
-        "withheld_count": withheld_count,
+        "projected_count": len(probes) if projection_allowed else 0,
+        "withheld_count": (len(probes) if not projection_allowed else 0),
         "projection_posture": (
-            "shadow_only" if gate_passed else "withheld_by_task_local_gate"),
+            "shadow_only" if projection_allowed and query_coverage is None else
+            "shadow_only_within_anchor_span" if projection_allowed else
+            "withheld_by_query_spatial_coverage" if gate_passed else
+            "withheld_by_task_local_gate"),
         "authority": False,
     }
+    if require_query_span_coverage:
+        semantic["query_spatial_coverage"] = query_coverage
+        semantic["query_spatial_coverage_required"] = True
     return {**semantic, "score_digest": digest(semantic)}

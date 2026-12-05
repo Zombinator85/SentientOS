@@ -433,3 +433,52 @@ by the gate process.
 This draft supplies neither an execution authorization nor a sample-size
 claim. Any Hermes run is a separate future action after CPU preflight and an
 available GPU window.
+
+## Optional spatial coverage constraint — 2026-12-05
+
+The receipt-bound scorer now supports an opt-in count-only constraint:
+`require_query_span_coverage=True` requires every query input to lie inside
+the closed interval from the smallest to largest verified task-local anchor
+input. If any query extrapolates beyond that interval, the scorer withholds
+the entire projected vector even when the finite-evidence gate passes. The
+default is false, preserving the frozen v1 scoring behavior. A future cohort
+must freeze the policy explicitly before inference.
+
+This is a necessary coverage check for interpolation in one-dimensional input
+space, not proof of applicability. A hidden regime change can still lie
+between anchors, so the count-only summary records
+`hidden_change_between_anchors_ruled_out: false`. It affects only offline
+shadow scoring; resident response flow and historical gate decisions remain
+unchanged. The frozen v1 plan and score are preserved and have not been
+rescored. In that fixture, stable and anchor-invisible queries both sit
+outside their anchor spans; enabling this constraint would withhold both
+vectors, while detected-shift withholding already occurs at the anchor-fit
+gate. No model-facing cohort has yet measured the accuracy or coverage
+tradeoff.
+
+## Proposed Hermes comparison — not frozen
+
+The next behavioral question is whether task-local examples improve the raw
+model answers on the current task. Use paired prompts for each fresh task:
+both arms receive the same historical examples, 12 query inputs, response
+format, model, and generation settings; only the treatment arm receives three
+verified current-task anchors. Keep three strata separate:
+
+1. **Stable:** anchors and queries follow the same relation as history, with
+   anchors spanning the query range.
+2. **Detected shift:** history follows the old relation, while anchors and
+   queries follow the changed relation; anchors span the query range.
+3. **Anchor-invisible shift:** anchors remain in the old regime while queries
+   lie beyond the predeclared change point and outside the anchor span.
+
+An initial 18-pair allocation (six per stratum) would use 36 model calls and
+216 query slots per arm. It is a descriptive cohort, not a powered or
+inferential study. Primary outcomes are paired raw correct counts and
+abstentions. Report relation-report accuracy, relation-consistent answers,
+gate passes, spatially eligible coverage, projected correctness, and
+withholding separately. Do not treat projected answers as model answers, and
+do not use held-out query outputs in prompts, gate inputs, or stopping rules.
+Preserve each attempted pair without retries. Exact task seeds, query vectors,
+model identity/options, prompt digests, roster, and scoring bindings still need
+to be frozen in a new preflight before any Hermes call; the previous CPU
+fixtures and historical score are not substitutes for that preflight.
