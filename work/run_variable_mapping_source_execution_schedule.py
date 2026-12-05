@@ -69,7 +69,7 @@ def _read_schedule(path: Path, *, max_bytes: int) -> bytes:
 def _validate_paths(*, cohort_plan_path: Path, roster_path: Path,
         key_path: Path, schedule_path: Path, history_root: Path,
         model_manifest: Path, workspace: Path, ledger_path: Path,
-        logs_directory: Path) -> None:
+        logs_directory: Path, git_wrapper_directory: Path) -> None:
     for path in (cohort_plan_path, roster_path, key_path, schedule_path,
             history_root, model_manifest, workspace):
         resolved = path.resolve(strict=True)
@@ -77,7 +77,7 @@ def _validate_paths(*, cohort_plan_path: Path, roster_path: Path,
             raise ValueError("variable_mapping_execution_input_inside_repository")
     for directory in (cohort_plan_path.parent, roster_path.parent,
             key_path.parent, schedule_path.parent, history_root,
-            workspace, model_manifest.parent):
+            workspace, model_manifest.parent, git_wrapper_directory):
         _require_private_directory(directory)
     for path in (ledger_path, logs_directory):
         resolved = path.resolve(strict=False)
@@ -87,6 +87,11 @@ def _validate_paths(*, cohort_plan_path: Path, roster_path: Path,
         raise ValueError("variable_mapping_execution_ledger_already_exists")
     if logs_directory.exists() or logs_directory.is_symlink():
         raise ValueError("variable_mapping_execution_logs_already_exist")
+    wrapper = git_wrapper_directory / "git"
+    if (wrapper.is_symlink() or not wrapper.is_file()
+            or wrapper.stat().st_mode & 0o077
+            or not os.access(wrapper, os.X_OK)):
+        raise ValueError("variable_mapping_execution_git_wrapper_invalid")
     _require_private_directory(ledger_path.parent)
     _require_private_directory(logs_directory.parent)
 
@@ -95,12 +100,13 @@ def execute(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
         schedule_path: Path, history_root: Path, model_manifest: Path,
         model_name: str, backend_seed: int, gpu_layers: int,
         workspace: Path, python_executable: Path, ledger_path: Path,
-        logs_directory: Path) -> dict[str, Any]:
+        logs_directory: Path,
+        git_wrapper_directory: Path) -> dict[str, Any]:
     """Run all scheduled slots in order, stopping at the first failure."""
     if any(path.is_symlink() for path in (
             cohort_plan_path, roster_path, key_path, schedule_path,
             history_root, model_manifest, workspace, ledger_path,
-            logs_directory)):
+            logs_directory, git_wrapper_directory)):
         raise ValueError("variable_mapping_execution_path_symlink_invalid")
     cohort_plan_path = cohort_plan_path.resolve(strict=True)
     roster_path = roster_path.resolve(strict=True)
@@ -110,13 +116,15 @@ def execute(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
     model_manifest = model_manifest.resolve(strict=True)
     workspace = workspace.resolve(strict=True)
     python_executable = python_executable.resolve(strict=True)
+    git_wrapper_directory = git_wrapper_directory.resolve(strict=True)
     ledger_path = ledger_path.resolve(strict=False)
     logs_directory = logs_directory.resolve(strict=False)
     _validate_paths(cohort_plan_path=cohort_plan_path,
         roster_path=roster_path, key_path=key_path, schedule_path=schedule_path,
         history_root=history_root, model_manifest=model_manifest,
         workspace=workspace, ledger_path=ledger_path,
-        logs_directory=logs_directory)
+        logs_directory=logs_directory,
+        git_wrapper_directory=git_wrapper_directory)
 
     cohort = load_verified_source_cohort_plan(
         cohort_plan_path=cohort_plan_path, target_plan_path=None,
@@ -194,6 +202,8 @@ def execute(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
         log_path = logs_directory / (slot["run_id"] + ".log")
         env = {
             **os.environ,
+            "PATH": str(git_wrapper_directory) + os.pathsep
+                + os.environ.get("PATH", ""),
             "SENTIENTOS_HERMES_GPU_AVAILABLE_FOR_CYCLE": slot["run_id"],
         }
         command = [str(python_executable), str(runner_script), "--run",
@@ -257,7 +267,7 @@ def execute(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
         "slots_unallocated": len(slots) - started,
         "ledger_digest": "sha256:" + hashlib.sha256(
             ledger_path.read_bytes()).hexdigest(),
-        "model_inference_attempted": started > 0,
+        "slot_execution_started": started > 0,
         "authority": False,
     }
 
@@ -276,6 +286,8 @@ def main() -> int:
     parser.add_argument("--workspace", type=Path, required=True)
     parser.add_argument("--python", type=Path, required=True,
         help="interpreter containing the pinned cognition runtime dependencies")
+    parser.add_argument("--git-wrapper-directory", type=Path, required=True,
+        help="private directory containing the repository-compatible git wrapper")
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--logs-directory", type=Path, required=True)
     args = parser.parse_args()
@@ -287,7 +299,8 @@ def main() -> int:
             model_manifest=args.model_manifest, model_name=args.model_name,
             backend_seed=args.backend_seed, gpu_layers=args.gpu_layers,
             workspace=args.workspace, python_executable=args.python,
-            ledger_path=args.ledger, logs_directory=args.logs_directory)
+            ledger_path=args.ledger, logs_directory=args.logs_directory,
+            git_wrapper_directory=args.git_wrapper_directory)
     except (OSError, KeyError, TypeError, ValueError) as exc:
         parser.exit(2, f"blocked: {exc}\n")
     print(json.dumps(result, sort_keys=True))

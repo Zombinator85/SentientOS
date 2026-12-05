@@ -624,3 +624,13 @@ bind this distinct execution-audit schema without claiming that the cohort was
 completed or that learning was established. A serial executor now consumes a
 verified schedule, writes a private append-only ledger and per-slot logs, and
 stops on the first failed slot; an existing ledger cannot be resumed.
+
+### Pre-inference executor environment failure (2026-12-05)
+
+A successor schedule started one slot, then blocked in native WSL `git diff`
+while inspecting this Windows-backed worktree. Ollama never loaded a model.
+The slot was terminated and recorded as a terminal failure; its task was not
+retried. The answer-free ledger audit records 1 terminal failure and 53
+unallocated slots. The executor now requires the private Windows-Git wrapper
+directory and prepends it to the task process path. The next plan must bind
+both incomplete execution audits and use fresh task commitments.

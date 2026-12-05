@@ -128,9 +128,10 @@ def test_schedule_runner_stops_after_first_failed_slot(tmp_path: Path,
     history = root / "history"
     workspace = root / "workspace"
     manifest_dir = root / "manifest"
+    git_wrapper_dir = root / "git-wrapper"
     pilot = root / "pilot"
     for directory in (plan_dir, task_dir, roster_dir, history, workspace,
-            manifest_dir, pilot):
+            manifest_dir, git_wrapper_dir, pilot):
         directory.mkdir(mode=0o700)
         directory.chmod(0o700)
     cohort_path = plan_dir / "source-cohort-plan.json"
@@ -141,6 +142,9 @@ def test_schedule_runner_stops_after_first_failed_slot(tmp_path: Path,
     for path in (cohort_path, roster_path, key_path, manifest_path):
         path.write_text("{}", encoding="utf-8")
         path.chmod(0o600)
+    wrapper_path = git_wrapper_dir / "git"
+    wrapper_path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    wrapper_path.chmod(0o700)
     schedule = {
         "schedule_digest": "sha256:" + "a" * 64,
         "cohort_plan_digest": "sha256:" + "e" * 64,
@@ -205,7 +209,8 @@ def test_schedule_runner_stops_after_first_failed_slot(tmp_path: Path,
         model_manifest=manifest_path, model_name="pinned-model",
         backend_seed=42, gpu_layers=32, workspace=workspace,
         python_executable=Path(sys.executable), ledger_path=ledger_path,
-        logs_directory=logs_directory)
+        logs_directory=logs_directory,
+        git_wrapper_directory=git_wrapper_dir)
 
     assert result["slots_started"] == 1
     assert result["slots_completed"] == 0
@@ -213,6 +218,7 @@ def test_schedule_runner_stops_after_first_failed_slot(tmp_path: Path,
     assert result["slots_unallocated"] == 1
     assert len(calls) == 1
     assert calls[0]["env"]["SENTIENTOS_HERMES_GPU_AVAILABLE_FOR_CYCLE"] == "run-1"
+    assert calls[0]["env"]["PATH"].startswith(str(git_wrapper_dir))
     monkeypatch.setattr(execution_audit, "build_schedule",
         lambda **_kwargs: schedule)
     import scripts.prepare_variable_mapping_source_task as plan_module
