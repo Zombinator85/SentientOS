@@ -22,7 +22,8 @@ v2's key was touched during a preflight check, and v3 named the Windows Ollama
 endpoint, which the runner rejected before inference. The fresh v4 plan was
 bound to source commit `ddc49453a24a03afaa48f22f356e273b31933a52`, validated
 by both runner and scorer without opening its key, and executed on the WSL
-Ollama 0.40.16 endpoint used by v6.
+Ollama 0.40.16 endpoint used by v6. Its plan digest is
+`sha256:f3b40d50a8f725d310fcd854df745123019662a5c578755b3555608f9f06884f`.
 
 The one-shot v4 cohort completed all 36 calls with verified receipts and no
 retries. The scorer opened the private key only after receipt verification and
@@ -31,7 +32,10 @@ the anchor-only baseline had 14 correct, 48 wrong, and 154 abstained answers.
 The arithmetic-procedure treatment had 0 correct, 3 wrong, and 213 abstained
 answers. Paired outcomes were 154 abstain-to-abstain, 47 wrong-to-abstain, 1
 wrong-to-wrong, 12 correct-to-abstain, and 2 correct-to-wrong. Neither arm
-returned the exact current-task relation on any of its 18 tasks.
+returned the exact current-task relation on any of its 18 tasks. A post-score
+receipt audit found 11 null and 7 nonmatching relations in the baseline, versus
+15 null and 3 nonmatching relations with the procedure; neither arm supplied
+answers when its relation was null.
 
 This is a selective-withholding result, not an accuracy gain: the procedure
 greatly reduced wrong answers by abstaining more, but it also removed every
