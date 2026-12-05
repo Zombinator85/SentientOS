@@ -2,6 +2,7 @@
   "spec_id": "federated_governance",
   "title": "Federated governance digest + quorum gating model",
   "bounded": true,
+  "configuration_note": "Abstract high-impact gate. Source and quorum votes require trust, quorum eligibility, digest compatibility, and expected epoch. Protocol, replay, equivocation, and shadow/advisory policy effects are outside this model.",
   "peers": ["node-01", "node-02", "node-03"],
   "quorum_requirements": {
     "low": 1,
@@ -10,8 +11,8 @@
   },
   "required_properties": [
     "fed_high_impact_requires_quorum",
-    "fed_digest_mismatch_blocks_required",
-    "fed_local_posture_dominates_quorum",
+    "fed_digest_mismatch_excludes_source_vote",
+    "fed_source_peer_requires_eligibility",
     "fed_incompatible_peers_cannot_satisfy_quorum"
   ]
 }

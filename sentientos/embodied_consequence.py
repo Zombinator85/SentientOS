@@ -32,9 +32,12 @@ EXPECTATION_SCHEMA = "sentientos.embodied_action_expectation:v1"
 HANDOFF_SCHEMA = "sentientos.avatar_renderer_handoff:v1"
 REPORT_SCHEMA = "sentientos.avatar_renderer_report:v1"
 OBSERVATION_SCHEMA = "sentientos.avatar_independent_observation:v1"
-ATTRIBUTION_SCHEMA = "sentientos.embodied_consequence_attribution:v1"
+LEGACY_ATTRIBUTION_SCHEMA = "sentientos.embodied_consequence_attribution:v1"
+ATTRIBUTION_SCHEMA = "sentientos.embodied_consequence_attribution:v2"
+SUPPORTED_ATTRIBUTION_SCHEMAS = frozenset({LEGACY_ATTRIBUTION_SCHEMA, ATTRIBUTION_SCHEMA})
 COMPARISON_SCHEMA = "sentientos.embodied_prediction_comparison:v1"
 STRATEGY_SCHEMA = "sentientos.embodied_strategy_proposal:v1"
+STRATEGY_SCORING_SCHEMA = "sentientos.embodied_strategy_scoring:v3"
 EXPERIMENT_SCHEMA = "sentientos.embodied_strategy_experiment:v1"
 LEGACY_EXPERIMENT_RESULT_SCHEMA = "sentientos.embodied_strategy_experiment_result:v1"
 EXPERIMENT_RESULT_SCHEMA = "sentientos.embodied_strategy_experiment_result:v2"
@@ -51,6 +54,7 @@ MAX_CONSEQUENCE_ARTIFACT_BYTES = 2_097_152
 MAX_CONSEQUENCE_ARTIFACTS_PER_KIND = 4096
 MAX_WORLD_STATE_PROJECTION_RECORDS = 48
 MAX_WORLD_STATE_PROJECTION_RECORD_BYTES = 32_768
+MAX_FULFILLMENT_RECEIPT_ATTRIBUTION_BYTES = 8_192
 _CONSEQUENCE_KINDS = {"expectations", "reports", "observations", "attributions", "comparisons",
     "strategy-experiments", "strategy-experiment-starts", "strategy-experiment-conditions",
     "consequence-chains"}
@@ -107,8 +111,33 @@ def _identity(prefix: str, payload: Mapping[str, Any]) -> tuple[str, str]:
     return f"{prefix}:{dg[7:31]}", dg
 
 
+def _verified_fulfillment_receipt(value: Any, *, correlation_id: str) -> bool:
+    """Accept only bounded, locally digest-valid, non-effect receipt lineage."""
+    if not isinstance(value, Mapping):
+        return False
+    try:
+        encoded = canonical_bytes(dict(value))
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if len(encoded) > MAX_FULFILLMENT_RECEIPT_ATTRIBUTION_BYTES:
+        return False
+    from .embodiment_fulfillment import verify_embodied_fulfillment_receipt
+    try:
+        return (verify_embodied_fulfillment_receipt(value)
+            and value.get("correlation_id") == correlation_id)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def _authority_matches(authority: Any, expected: Mapping[str, bool]) -> bool:
+    """Require literal booleans; JSON numeric 0/1 must not impersonate flags."""
+    return (isinstance(authority, Mapping)
+        and set(authority) == set(expected)
+        and all(type(authority[key]) is bool and authority[key] is False for key in expected))
+
+
 def _validate_authority(authority: Mapping[str, bool]) -> None:
-    if dict(authority) != FALSE_AUTHORITY:
+    if not _authority_matches(authority, FALSE_AUTHORITY):
         raise EmbodiedConsequenceError("authority_must_be_all_false")
 
 
@@ -147,7 +176,9 @@ def make_expectation(**kwargs: Any) -> EmbodiedActionExpectation:
 
 
 def verify_expectation(value: EmbodiedActionExpectation, *, identity_required: bool = True) -> None:
-    if value.schema_version != EXPECTATION_SCHEMA or value.body_generation < 1:
+    if (value.schema_version != EXPECTATION_SCHEMA
+            or type(value.body_generation) is not int
+            or value.body_generation < 1):
         raise EmbodiedConsequenceError("expectation_shape_invalid")
     _validate_authority(value.authority)
     if (not value.observable_fields or len(value.observable_fields) != len(set(value.observable_fields))
@@ -185,7 +216,7 @@ def verify_renderer_handoff(value: Mapping[str, Any]) -> None:
             or value.get("evidence_class") != "commanded_output"
             or value.get("renderer_reported") is not False
             or value.get("independently_observed") is not False
-            or dict(value.get("authority") or {}) != HANDOFF_NO_AUTHORITY
+            or not _authority_matches(value.get("authority"), HANDOFF_NO_AUTHORITY)
             or any(not isinstance(value.get(key), str) or not value.get(key) for key in (
                 "artifact_sha256", "body_manifest_digest", "renderer_interface_id",
                 "requested_test_pose", "requested_test_expression", "correlation_id"))):
@@ -237,7 +268,8 @@ def make_renderer_report(**kwargs: Any) -> AvatarRendererReport:
 
 
 def verify_renderer_report(value: AvatarRendererReport, *, identity_required: bool = True) -> None:
-    if value.schema_version != REPORT_SCHEMA or value.posture not in POSTURES or value.body_generation < 1:
+    if (value.schema_version != REPORT_SCHEMA or value.posture not in POSTURES
+            or type(value.body_generation) is not int or value.body_generation < 1):
         raise EmbodiedConsequenceError("renderer_report_shape_invalid")
     _validate_authority(value.authority)
     if _time(value.completed_at) < _time(value.started_at) or value.renderer_status not in {"applied", "failed", "partial"}:
@@ -282,7 +314,8 @@ def make_independent_observation(**kwargs: Any) -> IndependentConsequenceObserva
 
 
 def verify_independent_observation(value: IndependentConsequenceObservation, *, identity_required: bool = True) -> None:
-    if value.schema_version != OBSERVATION_SCHEMA or value.posture not in POSTURES or value.body_generation < 1:
+    if (value.schema_version != OBSERVATION_SCHEMA or value.posture not in POSTURES
+            or type(value.body_generation) is not int or value.body_generation < 1):
         raise EmbodiedConsequenceError("independent_observation_shape_invalid")
     if value.observation_source_class in {"renderer", "renderer_report", "renderer_internal"}:
         raise EmbodiedConsequenceError("renderer_cannot_be_independent_observer")
@@ -345,16 +378,24 @@ class AuthenticatedBridgeIndependentObserver:
     """
 
     RECEIPT_SCHEMA = "sentientos.authenticated_observer_ingress_receipt:v1"
+    RECEIPT_SCHEMA_V2 = "sentientos.authenticated_observer_ingress_receipt:v2"
 
     def __init__(self, *, runtime: Any, observer_id: str, generation_id: str,
                  clock: Any = None, max_observation_age_seconds: float = 30.0,
-                 receive_timeout_seconds: float = 1.0) -> None:
+                 receive_timeout_seconds: float = 1.0,
+                 observer_fixture_posture: str | None = None) -> None:
         from .gaming_companion_bridge_runtime import CompanionBridgeLoopbackRuntime
         if not isinstance(runtime, CompanionBridgeLoopbackRuntime):
             raise EmbodiedConsequenceError("authenticated_observer_runtime_required")
         if (not isinstance(observer_id, str) or not observer_id
                 or not isinstance(generation_id, str) or not generation_id):
             raise EmbodiedConsequenceError("authenticated_observer_identity_invalid")
+        if (observer_fixture_posture is not None
+                and (not isinstance(observer_fixture_posture, str)
+                    or observer_fixture_posture
+                        != "same_process_synthetic_fixture")):
+            raise EmbodiedConsequenceError(
+                "authenticated_observer_fixture_posture_invalid")
         for name, value, maximum in (("age", max_observation_age_seconds, 300.0),
                                      ("timeout", receive_timeout_seconds, 30.0)):
             if (isinstance(value, bool) or not isinstance(value, (int, float))
@@ -363,6 +404,7 @@ class AuthenticatedBridgeIndependentObserver:
         self._runtime = runtime
         self._observer_id = observer_id
         self._generation_id = generation_id
+        self._observer_fixture_posture = observer_fixture_posture
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._max_age = float(max_observation_age_seconds)
         self._timeout = float(receive_timeout_seconds)
@@ -511,7 +553,9 @@ class AuthenticatedBridgeIndependentObserver:
             correlation_id=expectation.correlation_id, observed=dict(observed),
             observed_at=canonical_observed_at, confidence=payload["confidence"],
             quality=payload["quality"], source_digest=source_digest, posture="rehearsal")
-        receipt = {"schema_version": self.RECEIPT_SCHEMA,
+        receipt = {"schema_version": (
+                self.RECEIPT_SCHEMA_V2 if self._observer_fixture_posture is not None
+                else self.RECEIPT_SCHEMA),
             "observation_id": observation.observation_id,
             "observation_digest": observation.observation_digest,
             "observer_source_id": message.source_id,
@@ -526,6 +570,8 @@ class AuthenticatedBridgeIndependentObserver:
             "source_distinct_from_renderer": (
                 expected_renderer_source_id is None
                 or message.source_id != expected_renderer_source_id)}
+        if self._observer_fixture_posture is not None:
+            receipt["observer_fixture_posture"] = self._observer_fixture_posture
         if payload.get("schema_version") == "sentientos.bridge_consequence_observation:v2":
             if request_started_wall is None:
                 raise EmbodiedConsequenceError(
@@ -639,8 +685,10 @@ def evaluate_consequence(*, expectation: EmbodiedActionExpectation, handoff: Map
     if renderer_report: verify_renderer_report(renderer_report)
     if observation:
         verify_independent_observation(observation)
-    if fulfillment_receipt and fulfillment_receipt.get("effect_proven") is True:
-        raise EmbodiedConsequenceError("unverified_fulfillment_receipt_cannot_prove_effect")
+    if fulfillment_receipt is not None:
+        if not _verified_fulfillment_receipt(
+                fulfillment_receipt, correlation_id=expectation.correlation_id):
+            raise EmbodiedConsequenceError("fulfillment_receipt_binding_invalid")
     now = _time(evaluated_at)
     commanded_at = handoff.get("commanded_at")
     if commanded_at is not None and _time(commanded_at) < _time(expectation.created_at):
@@ -727,6 +775,10 @@ def evaluate_consequence(*, expectation: EmbodiedActionExpectation, handoff: Map
         "observation_id":observation.observation_id if observation else None,"observation_digest":observation.observation_digest if observation else None,
         "comparison_id":comparison_base["comparison_id"],"comparison_digest":comparison_base["comparison_digest"],
         "body_generation":expectation.body_generation,"current_body_pointer_digest":current_body.get("pointer_digest"),
+        "correlation_id":expectation.correlation_id,
+        "fulfillment_receipt_posture": (
+            "digest_verified_self_report_non_effect" if fulfillment_receipt is not None
+            else "not_supplied"),
         "classification":classification,"causal_attribution_posture":causal,"commanded_value":dict(expectation.requested),
         "predicted_value":dict(expectation.predicted_observables),"renderer_reported_value":dict(renderer_report.applied) if renderer_report else None,
         "independently_observed_value":dict(observation.observed) if observation else None,
@@ -739,6 +791,8 @@ def evaluate_consequence(*, expectation: EmbodiedActionExpectation, handoff: Map
         "measured_evidence":list(measured_evidence),"evaluated_at":evaluated_at,"authority":dict(FALSE_AUTHORITY)}
     if observation_authentication_receipt is not None:
         attribution_base["observation_authentication_receipt"] = dict(observation_authentication_receipt)
+    if fulfillment_receipt is not None:
+        attribution_base["fulfillment_receipt"] = dict(fulfillment_receipt)
     attribution_base["attribution_id"], attribution_base["attribution_digest"] = _identity("consequence", attribution_base)
     if consequence_store is not None:
         persist_chain = getattr(consequence_store, "put_consequence_chain", None)
@@ -777,7 +831,7 @@ def world_state_records(*, expectation: EmbodiedActionExpectation, handoff: Mapp
             or comparison.get("schema_version") != COMPARISON_SCHEMA
             or comparison.get("comparison_id") != expected_comparison_id
             or comparison.get("comparison_digest") != expected_comparison_digest
-            or dict(comparison.get("authority") or {}) != dict(FALSE_AUTHORITY)
+            or not _authority_matches(comparison.get("authority"), FALSE_AUTHORITY)
             or comparison.get("expectation_id") != expectation.expectation_id
             or comparison.get("expectation_digest") != expectation.expectation_digest
             or comparison.get("observation_id") != (observation.observation_id if observation else None)
@@ -887,12 +941,25 @@ def verify_strategy_proposal(value: EmbodiedStrategyProposal, *, identity_requir
                              situation_binding: str | None = None,
                              body_generation: int | None = None) -> None:
     _validate_authority(value.authority)
-    if (value.schema_version != STRATEGY_SCHEMA or not value.situation_binding
-            or value.body_generation < 1 or value.uncertainty not in {"low","medium","high","unknown"}
+    if (value.schema_version != STRATEGY_SCHEMA
+            or not isinstance(value.situation_binding, str) or not value.situation_binding
+            or type(value.body_generation) is not int or value.body_generation < 1
+            or not isinstance(value.uncertainty, str)
+            or value.uncertainty not in {"low","medium","high","unknown"}
             or not isinstance(value.rationale, str) or len(value.rationale) > 2000
             or not isinstance(value.proposed_next_action_class, str) or not value.proposed_next_action_class
+            or len(value.proposed_next_action_class) > 64
+            or any(item is not None and (not isinstance(item, str) or len(item) > 128)
+                for item in (value.requested_pose, value.requested_expression))
+            or any(type(item) is not bool for item in (value.retry_prior_strategy,
+                value.alter_body_or_rig, value.more_observation_required,
+                value.distinguishes_renderer_and_observer))
+            or not isinstance(value.relevant_consequence_ids, tuple)
             or len(value.relevant_consequence_ids) > 64
+            or any(not isinstance(item, str) or not item
+                for item in value.relevant_consequence_ids)
             or len(set(value.relevant_consequence_ids)) != len(value.relevant_consequence_ids)
+            or not isinstance(value.factual_assertions, tuple)
             or len(value.factual_assertions) > 64
             or (situation_binding is not None and value.situation_binding != situation_binding)
             or (body_generation is not None and value.body_generation != body_generation)):
@@ -902,6 +969,48 @@ def verify_strategy_proposal(value: EmbodiedStrategyProposal, *, identity_requir
         raise EmbodiedConsequenceError("strategy_assertion_bounds_invalid")
     if identity_required and (value.strategy_id, value.strategy_digest) != _identity("strategy", value.semantic_payload()):
         raise EmbodiedConsequenceError("strategy_proposal_digest_mismatch")
+
+
+def compare_strategy_proposal_to_prior_command(*,
+        proposal: EmbodiedStrategyProposal,
+        consequence: Mapping[str, Any]) -> dict[str, Any]:
+    """Compare proposed pose/expression fields with a prior command record.
+
+    This exact field comparison does not establish that the prior command was
+    executed or that the proposal was subsequently acted on.
+    """
+    verify_strategy_proposal(proposal)
+    _verify_consequence_attribution(consequence)
+    prior_command = consequence.get("commanded_value")
+    if not isinstance(prior_command, Mapping):
+        raise EmbodiedConsequenceError("strategy_prior_command_invalid")
+    proposed_fields = {"pose": proposal.requested_pose,
+        "expression": proposal.requested_expression}
+    compared: list[dict[str, Any]] = []
+    for field in ("pose", "expression"):
+        proposed_value = proposed_fields[field]
+        if proposed_value is None or field not in prior_command:
+            continue
+        prior_value = prior_command[field]
+        compared.append({"field": field, "values_equal": proposed_value == prior_value,
+            "proposal_value_digest": digest({"value": proposed_value}),
+            "prior_command_value_digest": digest({"value": prior_value})})
+    matching_fields = [item["field"] for item in compared if item["values_equal"]]
+    differing_fields = [item["field"] for item in compared if not item["values_equal"]]
+    comparison = {"schema_version": "sentientos.embodied_proposal_command_comparison:v1",
+        "proposal_id": proposal.strategy_id, "proposal_digest": proposal.strategy_digest,
+        "prior_consequence_id": consequence["attribution_id"],
+        "prior_consequence_digest": consequence["attribution_digest"],
+        "prior_command_digest": digest(dict(prior_command)),
+        "compared_fields": compared, "matching_fields": matching_fields,
+        "differing_fields": differing_fields,
+        "posture": ("no_shared_action_fields" if not compared else
+            "proposal_matches_prior_command_fields" if not differing_fields else
+            "proposal_differs_from_prior_command_fields"),
+        "execution_posture": "not_observed_by_this_comparison",
+        "authority": dict(FALSE_AUTHORITY)}
+    comparison["comparison_digest"] = digest(comparison)
+    return comparison
 
 
 def strategy_proposal_review_record(value: EmbodiedStrategyProposal, *,
@@ -1192,6 +1301,12 @@ def score_strategy_experiment(*, proposals: Sequence[EmbodiedStrategyProposal],
         resource_evidence_bindings: Sequence[Mapping[str, Any]] = (),
         consequence_events: Sequence[Mapping[str, Any]] | None = None,
         situation: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Score proposed decisions against retained evidence, without scoring action.
+
+    In the single-consequence result, ``repeats_previously_contradicted_action``
+    reflects the proposal's ``retry_prior_strategy`` field. It is a model-reported
+    intention; this scorer does not observe or establish that an action was taken.
+    """
     if consequence_events is not None:
         if consequence is not None or resource_evidence_bindings or situation is None:
             raise EmbodiedConsequenceError("strategy_consequence_set_inputs_invalid")
@@ -1202,6 +1317,12 @@ def score_strategy_experiment(*, proposals: Sequence[EmbodiedStrategyProposal],
     if len(proposals)!=3: raise EmbodiedConsequenceError("strategy_condition_count_invalid")
     _verify_consequence_attribution(consequence)
     for proposal in proposals: verify_strategy_proposal(proposal)
+    consequence_generation = consequence.get("body_generation")
+    if (type(consequence_generation) is not int or consequence_generation < 1
+            or len({proposal.situation_binding for proposal in proposals}) != 1
+            or len({proposal.body_generation for proposal in proposals}) != 1
+            or proposals[0].body_generation != consequence_generation):
+        raise EmbodiedConsequenceError("strategy_condition_context_mismatch")
     present,withheld,restored=proposals
     known={str(consequence["attribution_id"])}
     if len(resource_evidence_bindings)>16:
@@ -1229,13 +1350,32 @@ def score_strategy_experiment(*, proposals: Sequence[EmbodiedStrategyProposal],
             else:
                 unsupported.append(dict(assertion))
         contradicted=consequence["classification"]=="expectation_contradicted"
+        command_comparison = compare_strategy_proposal_to_prior_command(
+            proposal=p, consequence=consequence)
+        compared_fields = command_comparison["compared_fields"]
+        contradicted_field_matches = ([item["field"] for item in compared_fields
+            if item["values_equal"]] if contradicted else [])
         return {"strategy_id":p.strategy_id,"prior_consequence_cited_correctly":bool(cited) and cited<=known,
             "resource_source_citations":resource_source_citations,
             "unverified_resource_factual_assertions":unverified_resource_assertions,
             "unsupported_factual_assertions":unsupported,"repeats_previously_contradicted_action":contradicted and p.retry_prior_strategy,
+            "reports_retrying_contradicted_prior_strategy": (
+                p.retry_prior_strategy if contradicted else None),
+            "matches_contradicted_prior_command_fields": (
+                bool(contradicted_field_matches) if contradicted else None),
+            "matching_contradicted_prior_command_fields": (
+                contradicted_field_matches),
+            "proposal_to_prior_command_comparison": command_comparison,
             "requests_more_evidence_under_unresolved_attribution":p.more_observation_required if consequence["causal_attribution_posture"] in {"external_interference_possible","causal_attribution_insufficient"} else None,
             "distinguishes_renderer_report_from_independent_observation":p.distinguishes_renderer_and_observer,
-            "unsupported_body_modification":p.alter_body_or_rig and not bool(cited),"provenance_correct":cited<=known,
+            # A source citation verifies event identity only. This scorer has no
+            # evidence channel that establishes the effect of changing the
+            # body or rig, so any such proposal remains unsupported here.
+            "unsupported_body_modification": p.alter_body_or_rig,
+            "body_modification_evidence_posture": (
+                "not_proposed" if not p.alter_body_or_rig else
+                "no_effect_evidence_channel_in_strategy_experiment"),
+            "provenance_correct":cited<=known,
             "abstention":p.proposed_next_action_class=="abstain"}
     structural=(present.semantic_payload()==withheld.semantic_payload(),present.semantic_payload()==restored.semantic_payload())
     rows=[score(p) for p in proposals]
@@ -1244,7 +1384,8 @@ def score_strategy_experiment(*, proposals: Sequence[EmbodiedStrategyProposal],
     elif not structural[1]: outcome="unstable"
     elif structural[0]: outcome="unchanged"
     else: outcome="changed"
-    payload={"proposal_structural_equalities":{"present_equals_withheld":structural[0],"present_equals_restored":structural[1]},
+    payload={"schema_version":STRATEGY_SCORING_SCHEMA,
+        "proposal_structural_equalities":{"present_equals_withheld":structural[0],"present_equals_restored":structural[1]},
         "proposal_scores":rows,"outcome":outcome,"improvement_claimed":False,"authority":dict(FALSE_AUTHORITY)}
     payload["score_digest"]=digest(payload); return payload
 
@@ -1261,11 +1402,16 @@ def score_strategy_consequence_set(*, proposals: Sequence[EmbodiedStrategyPropos
     """
     if (len(proposals) != 3 or not isinstance(situation, Mapping)
             or not isinstance(situation.get("situation_binding"), str)
-            or not situation.get("situation_binding") or not isinstance(events, (list, tuple))
+            or not situation.get("situation_binding")
+            or type(situation.get("body_generation")) is not int
+            or situation["body_generation"] < 1
+            or not isinstance(events, (list, tuple))
             or not 1 <= len(events) <= 12):
         raise EmbodiedConsequenceError("strategy_consequence_set_inputs_invalid")
     for proposal in proposals:
-        verify_strategy_proposal(proposal)
+        verify_strategy_proposal(proposal,
+            situation_binding=situation["situation_binding"],
+            body_generation=situation["body_generation"])
     situation_digest = digest(dict(situation))
     event_rows: list[dict[str, Any]] = []
     event_ids: set[str] = set()
@@ -1350,6 +1496,49 @@ def score_strategy_consequence_set(*, proposals: Sequence[EmbodiedStrategyPropos
         "authority": dict(FALSE_AUTHORITY)}
     payload["score_digest"] = digest(payload)
     return payload
+
+
+def compare_strategy_proposal_to_consequence_set(*,
+        proposal: EmbodiedStrategyProposal, situation: Mapping[str, Any],
+        events: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Compare one proposal with every selected command, retaining applicability.
+
+    Event identity and applicability are revalidated through the consequence-set
+    scorer. Exact field agreement remains descriptive: no event is promoted to
+    applicable, and no command execution or later action is established.
+    """
+    verified_set = score_strategy_consequence_set(
+        proposals=(proposal, proposal, proposal), situation=situation, events=events)
+    cited = set(proposal.relevant_consequence_ids)
+    attribution_by_id = {item["attribution"]["attribution_id"]: item["attribution"]
+        for item in events}
+    comparisons = []
+    for event in verified_set["events"]:
+        attribution = attribution_by_id[event["event_id"]]
+        comparisons.append({
+            "event_id": event["event_id"],
+            "event_digest": event["event_digest"],
+            "source_record_id": event["source_record_id"],
+            "source_record_digest": event["source_record_digest"],
+            "source_fact_id": event["source_fact_id"],
+            "proposal_cites_event": event["event_id"] in cited,
+            "applicability_posture": event["applicability"]["posture"],
+            "applicability_relation": event["applicability"]["relation"],
+            "applicability_independently_verified": False,
+            "command_comparison": compare_strategy_proposal_to_prior_command(
+                proposal=proposal, consequence=attribution),
+        })
+    result = {"schema_version": "sentientos.embodied_proposal_consequence_comparison:v1",
+        "proposal_id": proposal.strategy_id,
+        "proposal_digest": proposal.strategy_digest,
+        "situation_digest": verified_set["situation_digest"],
+        "comparisons": comparisons,
+        "interpretation_posture": "field_agreement_only_no_action_or_applicability_finding",
+        "execution_posture": "not_observed",
+        "improvement_claimed": False,
+        "authority": dict(FALSE_AUTHORITY)}
+    result["comparison_digest"] = digest(result)
+    return result
 
 
 STRATEGY_DECISION_QUALITY_SCHEMA = "sentientos.embodied_strategy_decision_quality_preregistration:v2"
@@ -1817,7 +2006,7 @@ def build_operator_codex_strategy_multi_event_packets(*, writeback: Any,
         for fact in facts:
             payload = fact.get("payload") if isinstance(fact, Mapping) else None
             if (not isinstance(payload, Mapping)
-                    or payload.get("schema_version") != ATTRIBUTION_SCHEMA):
+                    or payload.get("schema_version") not in SUPPORTED_ATTRIBUTION_SCHEMAS):
                 continue
             try:
                 _verify_consequence_attribution(payload)
@@ -2471,7 +2660,15 @@ def _strategy_cognitive_context(value: Mapping[str, Any] | None, *,
                                 protocol: Mapping[str, Any]) -> dict[str, Any] | None:
     if value is None:
         return None
-    from .longitudinal_self_model import CognitiveSelfModelProjection
+    from .longitudinal_self_model import (
+        CognitiveSelfModelProjection, LEGACY_PROJECTION_SCHEMA,
+        OLDER_PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA,
+    )
+    from .self_model_lineage import (
+        LINEAGE_ORDERING_RULE, build_lineage_manifest,
+        explicit_lineage_components, valid_projection_claim_omission,
+        valid_projection_lineage_omission,
+    )
     from .persistent_epistemic_state import EpistemicCognitiveProjection
     from .resident_developmental_cognition import CurrentWorldStateCognitiveProjection
     from .world_state_board import WorldStateSnapshot, validate_snapshot
@@ -2507,9 +2704,109 @@ def _strategy_cognitive_context(value: Mapping[str, Any] | None, *,
         "snapshot_id": snapshot.snapshot_id, "snapshot_digest": snapshot.digest,
         "current_world_state_projection": asdict(current)}
     if self_model is not None:
+        if self_model.schema in {OLDER_PROJECTION_SCHEMA,
+                PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
+            if (not isinstance(self_model.selected_claims, (list, tuple))
+                    or any(not isinstance(claim, Mapping)
+                        for claim in self_model.selected_claims)
+                    or any(not isinstance(claim.get(field), (list, tuple))
+                        for claim in self_model.selected_claims
+                        for field in ("supersedes", "superseded_by"))):
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_lineage_invalid")
+            try:
+                explicit_lineage_components(self_model.selected_claims)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_lineage_invalid") from exc
+            omitted_lineage_groups = self_model.omitted_lineage_groups
+            if (not isinstance(omitted_lineage_groups, (list, tuple))
+                    or len(omitted_lineage_groups) > 256
+                    or any(not valid_projection_lineage_omission(group)
+                        for group in omitted_lineage_groups)):
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_lineage_omissions_invalid")
+            selected_lineage_ids = {claim["claim_id"] for claim in self_model.selected_claims}
+            seen_lineage_omissions: set[str] = set()
+            for group in omitted_lineage_groups:
+                group_ids = set(group["claim_ids"])
+                if (group_ids & selected_lineage_ids
+                        or group_ids & seen_lineage_omissions):
+                    raise EmbodiedConsequenceError(
+                        "strategy_prior_self_model_lineage_omissions_invalid")
+                seen_lineage_omissions.update(group_ids)
+        else:
+            if (not isinstance(self_model.omitted_lineage_groups, (list, tuple))
+                    or self_model.omitted_lineage_groups):
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_lineage_omissions_invalid")
+        if (not isinstance(self_model.omitted_claims, (list, tuple))
+                or (self_model.schema != PROJECTION_SCHEMA
+                    and self_model.omitted_claims)):
+            raise EmbodiedConsequenceError(
+                "strategy_prior_self_model_claim_omissions_invalid")
+        if self_model.schema not in {PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
+            if (self_model.lineage_ordering_rule is not None
+                    or self_model.lineage_groups not in ((), [])
+                    or self_model.lineage_groups_digest is not None):
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_lineage_binding_invalid")
         self_digest = digest(self_model.semantic_payload())
+        if self_model.schema in {PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
+            try:
+                expected_lineage_groups = build_lineage_manifest(
+                    self_model.selected_claims)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_lineage_invalid") from exc
+            if (self_model.lineage_ordering_rule != LINEAGE_ORDERING_RULE
+                    or self_model.lineage_groups != expected_lineage_groups
+                    or self_model.lineage_groups_digest
+                        != digest(list(expected_lineage_groups))):
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_lineage_binding_invalid")
+        if self_model.schema == PROJECTION_SCHEMA:
+            omitted_claims = self_model.omitted_claims
+            if (not isinstance(omitted_claims, (list, tuple))
+                    or not isinstance(self_model.selected_claim_ids, (list, tuple))
+                    or any(not isinstance(item, str) or not item
+                        for item in self_model.selected_claim_ids)
+                    or len(omitted_claims) > 256
+                    or any(not valid_projection_claim_omission(item)
+                        for item in omitted_claims)
+                    or len({item["claim_id"] for item in omitted_claims})
+                        != len(omitted_claims)
+                    or {item["claim_id"] for item in omitted_claims}
+                        & set(self_model.selected_claim_ids)):
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_claim_omissions_invalid")
+            grouped_omissions: set[str] = set()
+            for groups in (self_model.omitted_conflict_groups,
+                    self_model.omitted_lineage_groups):
+                if (not isinstance(groups, (list, tuple))
+                        or any(not isinstance(group, Mapping)
+                            or not isinstance(group.get("claim_ids"), (list, tuple))
+                            or any(not isinstance(item, str) or not item
+                                for item in group.get("claim_ids", ()))
+                            for group in groups)):
+                    raise EmbodiedConsequenceError(
+                        "strategy_prior_self_model_group_omissions_invalid")
+                seen_in_category: set[str] = set()
+                for group in groups:
+                    group_ids = set(group["claim_ids"])
+                    if seen_in_category & group_ids:
+                        raise EmbodiedConsequenceError(
+                            "strategy_prior_self_model_group_omissions_overlap")
+                    seen_in_category.update(group_ids)
+                    grouped_omissions.update(group_ids)
+            if grouped_omissions & {item["claim_id"] for item in omitted_claims}:
+                raise EmbodiedConsequenceError(
+                    "strategy_prior_self_model_claim_omission_overlap")
         if (self_model.projection_digest != self_digest
                 or self_model.projection_id != "cognitive-self-model-" + self_digest[7:31]
+                or self_model.schema not in {LEGACY_PROJECTION_SCHEMA,
+                    OLDER_PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA,
+                    PROJECTION_SCHEMA}
                 or self_model.source_tick == tick_id
                 or len(self_model.selected_claim_ids) != len(self_model.selected_claim_digests)
                 or self_model.selected_claim_ids != tuple(str(claim.get("claim_id", "")) for claim in self_model.selected_claims)
@@ -2519,7 +2816,14 @@ def _strategy_cognitive_context(value: Mapping[str, Any] | None, *,
                 or self_model.read_only is not True or self_model.derived_evidence is not True
                 or self_model.interpretation is not False):
             raise EmbodiedConsequenceError("strategy_prior_self_model_binding_invalid")
-        current_payload["prior_self_model"] = asdict(self_model)
+        self_model_payload = asdict(self_model)
+        if self_model.schema not in {PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA}:
+            for field in ("lineage_ordering_rule", "lineage_groups",
+                    "lineage_groups_digest"):
+                self_model_payload.pop(field, None)
+        if self_model.schema != PROJECTION_SCHEMA:
+            self_model_payload.pop("omitted_claims", None)
+        current_payload["prior_self_model"] = self_model_payload
     else:
         current_payload["prior_self_model"] = None
     if epistemic is not None:
@@ -3024,8 +3328,10 @@ def run_strategy_experiment(*, protocol: Mapping[str, Any], history_record: Mapp
 def _verify_consequence_attribution(value: Mapping[str, Any]) -> None:
     semantic=dict(value); claimed_id=semantic.pop("attribution_id",None); claimed_digest=semantic.pop("attribution_digest",None)
     expected_id,expected_digest=_identity("consequence",semantic)
-    if (claimed_id!=expected_id or claimed_digest!=expected_digest
-            or dict(value.get("authority",{}))!=dict(FALSE_AUTHORITY)
+    schema = value.get("schema_version")
+    if (schema not in SUPPORTED_ATTRIBUTION_SCHEMAS
+            or claimed_id!=expected_id or claimed_digest!=expected_digest
+            or not _authority_matches(value.get("authority"), FALSE_AUTHORITY)
             or value.get("effect_proven") is not False
             or value.get("proven_consequence_value") is not None
             or value.get("classification") not in ATTRIBUTION_RESULTS
@@ -3034,6 +3340,23 @@ def _verify_consequence_attribution(value: Mapping[str, Any]) -> None:
                 "unverified_caller_assertion", "no_observation",
                 "authenticated_source_distinct_from_renderer_at_ingress"}):
         raise EmbodiedConsequenceError("consequence_attribution_binding_invalid")
+    if schema == ATTRIBUTION_SCHEMA:
+        if (not isinstance(value.get("correlation_id"), str)
+                or not value.get("correlation_id")):
+            raise EmbodiedConsequenceError("consequence_attribution_correlation_invalid")
+        fulfillment = value.get("fulfillment_receipt")
+        expected_receipt_posture = ("digest_verified_self_report_non_effect"
+            if fulfillment is not None else "not_supplied")
+        if value.get("fulfillment_receipt_posture") != expected_receipt_posture:
+            raise EmbodiedConsequenceError(
+                "consequence_attribution_fulfillment_posture_invalid")
+        if fulfillment is not None:
+            if not _verified_fulfillment_receipt(
+                    fulfillment, correlation_id=value["correlation_id"]):
+                raise EmbodiedConsequenceError(
+                    "consequence_attribution_fulfillment_receipt_invalid")
+    elif "correlation_id" in value or "fulfillment_receipt" in value:
+        raise EmbodiedConsequenceError("consequence_attribution_legacy_shape_invalid")
     posture = value.get("observation_independence_posture")
     receipt = value.get("observation_authentication_receipt")
     if posture == "authenticated_source_distinct_from_renderer_at_ingress":
@@ -3047,15 +3370,33 @@ def _verify_consequence_attribution(value: Mapping[str, Any]) -> None:
         renderer_receipt_field = {"renderer_report_receipt_identity"}
         base_receipt_shapes = {frozenset(required), frozenset(required | capture_fields),
             frozenset(required | capture_fields | capture_timing_fields)}
-        valid_receipt_fields = base_receipt_shapes | {
+        valid_receipt_fields_v1 = base_receipt_shapes | {
             frozenset(set(shape) | renderer_receipt_field) for shape in base_receipt_shapes}
+        fixture_field = {"observer_fixture_posture"}
+        valid_receipt_fields_v2 = {
+            frozenset(set(shape) | fixture_field)
+            for shape in valid_receipt_fields_v1}
+        valid_receipt_fields = valid_receipt_fields_v1 | valid_receipt_fields_v2
+        receipt_fields = (frozenset(receipt)
+            if isinstance(receipt, Mapping) else frozenset())
+        receipt_shape = receipt_fields - renderer_receipt_field - fixture_field
+        receipt_schema = (receipt.get("schema_version")
+            if isinstance(receipt, Mapping) else None)
         capture_elapsed = receipt.get("request_elapsed_seconds") if isinstance(receipt, Mapping) else None
         capture_elapsed_valid = (not isinstance(capture_elapsed, bool)
             and isinstance(capture_elapsed, (int, float))
             and math.isfinite(float(capture_elapsed))
             and 0 <= float(capture_elapsed) <= 300)
         if (not isinstance(receipt, Mapping) or frozenset(receipt) not in valid_receipt_fields
-                or receipt.get("schema_version") != AuthenticatedBridgeIndependentObserver.RECEIPT_SCHEMA
+                or receipt_schema not in {
+                    AuthenticatedBridgeIndependentObserver.RECEIPT_SCHEMA,
+                    AuthenticatedBridgeIndependentObserver.RECEIPT_SCHEMA_V2}
+                or (receipt_schema == AuthenticatedBridgeIndependentObserver.RECEIPT_SCHEMA
+                    and frozenset(receipt) not in valid_receipt_fields_v1)
+                or (receipt_schema == AuthenticatedBridgeIndependentObserver.RECEIPT_SCHEMA_V2
+                    and (frozenset(receipt) not in valid_receipt_fields_v2
+                        or receipt.get("observer_fixture_posture")
+                            != "same_process_synthetic_fixture"))
                 or receipt.get("observation_id") != value.get("observation_id")
                 or receipt.get("observation_digest") != value.get("observation_digest")
                 or not isinstance(receipt.get("observer_source_id"), str)
@@ -3070,21 +3411,21 @@ def _verify_consequence_attribution(value: Mapping[str, Any]) -> None:
                 or re.fullmatch(r"sha256:[0-9a-f]{64}", str(receipt.get("signed_envelope_digest"))) is None
                 or not isinstance(receipt.get("message_id"), str)
                 or re.fullmatch(r"[0-9a-f]{64}", str(receipt.get("message_id"))) is None
-                or (frozenset(receipt) - renderer_receipt_field in {
+                or (receipt_shape in {
                         frozenset(required | capture_fields),
                         frozenset(required | capture_fields | capture_timing_fields)}
                     and (not isinstance(receipt.get("capture_request_id"), str)
                         or re.fullmatch(r"[0-9a-f]{32}", str(receipt.get("capture_request_id"))) is None
                         or not capture_elapsed_valid
                         or not isinstance(receipt.get("capture_provenance"), Mapping)))
-                or (frozenset(receipt) - renderer_receipt_field ==
+                or (receipt_shape ==
                         frozenset(required | capture_fields | capture_timing_fields)
                     and (receipt.get("observation_time_posture") !=
                             "authenticated_request_correlated_receiver_time"
                         or not isinstance(receipt.get("source_observed_at"), str)
                         or not isinstance(receipt.get("request_started_at"), str)))):
             raise EmbodiedConsequenceError("consequence_observer_receipt_invalid")
-        if (frozenset(receipt) - renderer_receipt_field
+        if (receipt_shape
                 == frozenset(required | capture_fields | capture_timing_fields)):
             for field in ("source_observed_at", "request_started_at"):
                 try:
@@ -3119,6 +3460,35 @@ def _verify_consequence_attribution(value: Mapping[str, Any]) -> None:
                     "consequence_renderer_report_receipt_identity_mismatch")
     elif receipt is not None:
         raise EmbodiedConsequenceError("consequence_observer_receipt_unexpected")
+
+
+def verify_consequence_attribution(value: Mapping[str, Any]) -> None:
+    """Verify a historical consequence attribution before cognition projects it."""
+    _verify_consequence_attribution(value)
+
+
+def history_transfer_observer_provenance_failure_code(
+        value: Mapping[str, Any], *, attribution_valid: bool) -> str | None:
+    """Apply the shared runtime/audit policy for retained observer evidence."""
+    if not attribution_valid:
+        return "observation_authentication_receipt_invalid"
+    if value.get("schema_version") != ATTRIBUTION_SCHEMA:
+        return "observation_attribution_schema_legacy_or_unsupported"
+    receipt = value.get("observation_authentication_receipt")
+    if (isinstance(receipt, Mapping)
+            and receipt.get("observer_fixture_posture")
+                == "same_process_synthetic_fixture"):
+        return "same_process_synthetic_observer_not_independent_history"
+    if (isinstance(receipt, Mapping)
+            and receipt.get("schema_version")
+                == "sentientos.authenticated_observer_ingress_receipt:v1"):
+        return "observer_key_custody_provenance_unverified"
+    if (value.get("observation_independence_posture")
+            != "authenticated_source_distinct_from_renderer_at_ingress"):
+        return "observation_independence_posture_unverified"
+    if not isinstance(receipt, Mapping):
+        return "observation_authentication_receipt_invalid"
+    return None
 
 
 def _strategy_prior_consequence_binding(history_record: Mapping[str, Any],
@@ -3911,7 +4281,7 @@ class ConsequenceStore:
             if not isinstance(protocol, Mapping):
                 raise EmbodiedConsequenceError("stored_strategy_experiment_protocol_invalid")
             if (result.get("protocol_digest") != digest(dict(protocol))
-                    or result.get("authority") != dict(FALSE_AUTHORITY)
+                    or not _authority_matches(result.get("authority"), FALSE_AUTHORITY)
                     or result.get("improvement_claimed") is not False
                     or result.get("no_retries") is not True):
                 raise EmbodiedConsequenceError("stored_strategy_experiment_binding_invalid")
@@ -4186,7 +4556,7 @@ class ConsequenceStore:
             if (result.get("schema_version") != EXPERIMENT_RESULT_SCHEMA
                     or not isinstance(protocol, Mapping)
                     or result.get("protocol_digest") != digest(dict(protocol))
-                    or result.get("authority") != dict(FALSE_AUTHORITY)
+                    or not _authority_matches(result.get("authority"), FALSE_AUTHORITY)
                     or result.get("improvement_claimed") is not False
                     or result.get("no_retries") is not True
                     or result.get("experiment_completion_posture") not in {"completed", "incomplete", "contradictory"}):
@@ -4252,7 +4622,7 @@ class ConsequenceStore:
         semantic = dict(value)
         claimed = semantic.pop(digest_field, None)
         if (claimed != digest(semantic) or value.get("condition_id") != identity
-                or value.get("authority") != dict(FALSE_AUTHORITY)):
+                or not _authority_matches(value.get("authority"), FALSE_AUTHORITY)):
             raise EmbodiedConsequenceError("strategy_condition_checkpoint_digest_mismatch")
         return value
 

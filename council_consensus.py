@@ -32,9 +32,12 @@ def _safety_vote(intent: Dict[str, Any]) -> Dict[str, Any]:
 def _memory_vote(intent: Dict[str, Any], explanation: str | None) -> Dict[str, Any]:
     query = explanation or json.dumps(intent, ensure_ascii=False)
     context = mm.get_context(query, k=2)
-    approve = bool(context)
-    reason = "context available" if approve else "no supporting memory"
-    return {"name": "memory", "approve": approve, "reason": reason, "context": context}
+    # Retrieved legacy memory is historical context, not evidence that an
+    # intent is safe, current, or authorized. Preserve it for review, but do
+    # not let mere retrieval turn into an approval.
+    return {"name": "memory", "approve": False, "abstain": True,
+        "reason": "historical memory cannot authorize an intent",
+        "context": context}
 
 
 def _reflection_vote(intent: Dict[str, Any]) -> Dict[str, Any]:

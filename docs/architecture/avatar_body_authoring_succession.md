@@ -76,10 +76,17 @@ when the configured executable is absent.
 
 ## Adoption, rollback, and embodiment
 
-Genesis is explicit import adoption. Later adoption independently rehashes the
-validated candidate, requires explicit approval, and compares the exact current
-pointer digest. Staleness fails with
-`body_generation_compare_and_swap_failed`. Rollback verifies current and
+Genesis is explicit import adoption. Its absent-pointer check and initial
+pointer publication share the same cross-process lock as later succession, so
+concurrent imports cannot replace one another. Later adoption independently rehashes the
+validated candidate, verifies the authoring-receipt digest and its successor
+artifact/inspection bindings, and binds both the receipt and successor manifest
+to the exact current pointer's generation, artifact digest, and manifest
+digest. It requires explicit approval and compares the exact current pointer
+digest.
+Staleness fails with `body_generation_compare_and_swap_failed`; receipt and
+manifest lineage mismatches fail closed with their corresponding adoption
+errors. Rollback verifies current and
 predecessor custody, atomically restores the pointer, and retains both events.
 Only adoption produces the body-manifest observation projected to World-State;
 existing longitudinal predicates reconcile generation, asset, and rig. Renderer

@@ -1,0 +1,47 @@
+{
+  "schema_version": "sentientos.alternate_support_answer_relation_consistency_public_summary:v1",
+  "cohort_commitment": "sha256:30a06ef51f7a39cfabc4027e0cf72223e59e9dd64f5648dd1bedfc013b402cc7",
+  "private_secondary_analysis_commitment": "sha256:927aac9ea5bb4ad824f6a334f77a5db77c2c0b6625b90725f39acd57d644a949",
+  "gate_passed_tasks": {
+    "control": 14,
+    "instruction_present": 13
+  },
+  "gate_passed_probe_slots": {
+    "control": 168,
+    "instruction_present": 156
+  },
+  "raw_answer_to_reported_relation_matches_on_gate_passed_slots": {
+    "control": 97,
+    "instruction_present": 86
+  },
+  "raw_answer_to_reported_relation_match_rate_on_gate_passed_slots": {
+    "control": 0.577,
+    "instruction_present": 0.551
+  },
+  "raw_relation_matching_answers_correct": true,
+  "raw_incorrect_slots_replaced_by_correct_shadow_projection": {
+    "control": 71,
+    "instruction_present": 70
+  },
+  "gate_failed_tasks": {
+    "control": 4,
+    "instruction_present": 5
+  },
+  "raw_correct_probes_on_gate_failed_tasks": {
+    "control": 0,
+    "instruction_present": 0
+  },
+  "shadow_projected_probes_correct": {
+    "control": 168,
+    "instruction_present": 156
+  },
+  "shadow_projected_probes_incorrect": {
+    "control": 0,
+    "instruction_present": 0
+  },
+  "analysis_posture": "descriptive_and_conditional_on_fixed_gate_pass",
+  "inferential_test": false,
+  "causal_or_population_claim": false,
+  "production_authority": false,
+  "raw_prompts_answers_relations_seeds_record_ids_and_probe_vectors_included": false
+}

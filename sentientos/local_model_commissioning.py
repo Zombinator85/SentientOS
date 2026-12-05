@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import stat
@@ -32,6 +33,35 @@ NO_AUTHORITY = {key: False for key in (
 def _canonical(value: Any) -> bytes:
     return (json.dumps(value, sort_keys=True, separators=(",", ":"),
                        ensure_ascii=False, allow_nan=False) + "\n").encode()
+
+
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise json.JSONDecodeError("duplicate_key", "", 0)
+        result[key] = value
+    return result
+
+
+def _finite_json_float(value: str) -> float:
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise json.JSONDecodeError("nonfinite_number", value, 0)
+    return parsed
+
+
+def _reject_json_constant(value: str) -> None:
+    raise json.JSONDecodeError("nonfinite_number", value, 0)
+
+
+def _read_canonical_json(path: Path) -> dict[str, Any]:
+    raw = path.read_bytes()
+    value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_object,
+        parse_float=_finite_json_float, parse_constant=_reject_json_constant)
+    if not isinstance(value, dict) or _canonical(value) != raw:
+        raise ValueError("commissioning_artifact_noncanonical")
+    return value
 
 
 def _digest(value: Any) -> str:
@@ -231,8 +261,8 @@ def verify_bundle(state_root: Path, *, load: bool = False) -> dict[str, Any]:
     """Recompute every link and, optionally, prove the real loader/identity/map chain."""
     root = _external_state_root(state_root)
     try:
-        values = {key: json.loads((root / name).read_text()) for key, name in FILES.items()}
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        values = {key: _read_canonical_json(root / name) for key, name in FILES.items()}
+    except (OSError, ValueError, RecursionError) as exc:
         return _blocked("commissioning_artifact_unavailable_or_invalid", str(exc))
     manifest = values["manifest"]
     expected_manifest = dict(manifest); supplied_manifest_digest = expected_manifest.pop("manifest_digest", None)

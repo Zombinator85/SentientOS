@@ -59,16 +59,32 @@ class ValueDriftSentinel:
             return signal
         return "low"
 
-    def _identity_theme(self, identity_summary: Mapping[str, Any]) -> str:
-        if not isinstance(identity_summary, Mapping):
-            return "stable"
-        core = identity_summary.get("core_themes")
+    def _identity_theme(self, identity_summary: Mapping[str, Any]) -> tuple[str, str, str]:
+        core = (
+            identity_summary.get("core_themes")
+            if isinstance(identity_summary, Mapping)
+            else None
+        )
         if not isinstance(core, Mapping):
-            return "stable"
-        qualia_theme = core.get("qualia")
-        if isinstance(qualia_theme, str):
-            return qualia_theme
-        return "stable"
+            core = {}
+        qualia = core.get("qualia")
+        ethics = core.get("ethics")
+        metacognition = core.get("metacognition")
+        return (
+            (
+                qualia
+                if isinstance(qualia, str) and qualia in {"stable", "shifting", "volatile"}
+                else "stable"
+            ),
+            (
+                ethics
+                if isinstance(ethics, str) and ethics in {"low", "moderate", "high", "critical"}
+                else "low"
+            ),
+            metacognition
+            if isinstance(metacognition, str) and metacognition in {"low", "moderate", "high"}
+            else "low",
+        )
 
     def _average_conflicts(self) -> float:
         if not self._history:

@@ -1,0 +1,301 @@
+"""Build a CPU-only plan for independent ordinary-chat transfer trials.
+
+This module generates no model calls. It separates the public execution plan
+from the scoring key so an inference runner can keep expected outputs out of
+all model-visible prompts.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+import re
+from typing import Any
+
+from sentientos.cognition_retrieval import (
+    derive_ordinary_chat_integer_affine_hypothesis,
+    derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
+    derive_ordinary_chat_integer_affine_negative_control,
+)
+from sentientos.developmental_model_replacement_experiment import (
+    FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS,
+    FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES,
+)
+
+
+ARMS = ("raw_history", "derived_rule", "sham_rule", "empty_history")
+SESSIONS = ("immediate", "later")
+TIERS = {
+    "near": (10_001, 20_000),
+    "middle": (50_000, 100_000),
+    "far": (200_000, 1_000_000),
+}
+TASK_FAMILY_ID = "rootless_integer_affine_transfer_novel_range_v8"
+TASK_MAPPING = (2, 1)
+SUPPORT_INPUT_RANGE = (1_001, 10_000)
+OUTPUT_CONSTRAINT = (
+    "[RESPONSE_FORMAT_CONSTRAINT]\n"
+    "Output one JSON object with only an answers array of nine integer-or-null "
+    "values, in order. No other text.")
+_HEX_DIGEST = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
+
+
+def _canonical_digest(value: Any) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=True).encode("utf-8")
+    return "sha256:" + hashlib.sha256(encoded).hexdigest()
+
+
+def _fixed_rule(multiplier: int, offset: int) -> str:
+    return f"output = {multiplier:+04d} * input {offset:+05d}"
+
+
+def _score_bound_evidence_digest(record_binding: dict[str, Any] | None,
+        task_family_id: str, examples: list[dict[str, Any]]) -> str:
+    if record_binding is None:
+        # Synthetic-only fixture shape. Real owner projections include source provenance.
+        return _canonical_digest(examples)
+    projection = {"record_id": record_binding["record_id"],
+        "source_run_id": record_binding["source_run_id"],
+        "source_score_digest": record_binding["source_score_digest"],
+        "task_family_id": task_family_id, "examples": examples}
+    return _canonical_digest([projection])
+
+
+def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not isinstance(source_supports, list) or len(source_supports) != 3:
+        raise ValueError("exactly three independently sourced support records are required")
+    normalized = []
+    record_ids: set[str] = set()
+    run_ids: set[str] = set()
+    cycle_ids: set[str] = set()
+    source_model_content_digests: set[str] = set()
+    required_digests = (
+        "record_digest", "receipt_digest", "source_run_digest", "source_score_digest",
+        "source_cycle_preregistration_digest", "source_cycle_terminal_digest",
+        "source_history_manifest_digest", "source_model_content_sha256")
+    for support in source_supports:
+        if not isinstance(support, dict):
+            raise ValueError("source support record must be an object")
+        record_id = support.get("record_id")
+        run_id = support.get("source_run_id")
+        cycle_id = support.get("source_cycle_id")
+        source_model_identity_digest = support.get(
+            "source_active_model_identity_digest")
+        examples = support.get("examples")
+        if (not isinstance(record_id, str) or not record_id or record_id in record_ids
+                or not isinstance(run_id, str) or not run_id or run_id in run_ids
+                or not isinstance(cycle_id, str) or not cycle_id
+                or cycle_id in cycle_ids
+                or support.get("task_family_id") not in FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS
+                or FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(
+                    support.get("task_family_id")) != TASK_MAPPING
+                or not isinstance(source_model_identity_digest, str)
+                or _HEX_DIGEST.fullmatch(source_model_identity_digest) is None
+                or any(not isinstance(support.get(name), str)
+                    or _HEX_DIGEST.fullmatch(support[name]) is None
+                    for name in required_digests)
+                or not isinstance(examples, list) or len(examples) < 3):
+            raise ValueError("source record identity, digest, family, or support rows are invalid")
+        if support.get("source_fact_id") is not None and (
+                not isinstance(support["source_fact_id"], str)
+                or not support["source_fact_id"]):
+            raise ValueError("source fact identity is invalid")
+        correct_examples = []
+        source_family = support["task_family_id"]
+        source_acquisition_range = FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES[
+            source_family][0]
+        source_inputs: set[int] = set()
+        for row in examples:
+            if (not isinstance(row, dict) or set(row) != {
+                        "probe_input", "observed_answer", "evaluator_correct", "abstained"}
+                    or type(row.get("probe_input")) is not int
+                    or not source_acquisition_range[0] <= row["probe_input"]
+                        <= source_acquisition_range[1]
+                    or type(row.get("abstained")) is not bool
+                    or (row["abstained"] is True
+                        and (row.get("observed_answer") is not None
+                            or row.get("evaluator_correct") is not None))
+                    or (row["abstained"] is False
+                        and (type(row.get("observed_answer")) is not int
+                            or type(row.get("evaluator_correct")) is not bool))
+                    or row["probe_input"] in source_inputs):
+                raise ValueError("source examples have invalid scored outcome rows")
+            source_inputs.add(row["probe_input"])
+            if row["evaluator_correct"] is True and row["abstained"] is False:
+                correct_examples.append(row)
+        if len(correct_examples) < 3:
+            raise ValueError("source record needs three distinct correct scored rows")
+        candidate = derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows(
+            source_family, examples)
+        sham = derive_ordinary_chat_integer_affine_negative_control(
+            source_family, correct_examples)
+        if candidate != {"multiplier": TASK_MAPPING[0], "offset": TASK_MAPPING[1],
+                "support_input_range": [min(row["probe_input"] for row in correct_examples),
+                    max(row["probe_input"] for row in correct_examples)]} or sham is None:
+            raise ValueError("source examples do not support the registered v8 relation")
+        record_ids.add(record_id)
+        run_ids.add(run_id)
+        cycle_ids.add(cycle_id)
+        source_model_content_digests.add(support["source_model_content_sha256"])
+        normalized.append({
+            **{name: support[name] for name in (
+                "record_id", "record_digest", "receipt_digest", "source_run_id",
+                "source_run_digest", "source_score_digest", "task_family_id",
+                "source_cycle_id", "source_cycle_preregistration_digest",
+                "source_cycle_terminal_digest", "source_history_manifest_digest",
+                "source_active_model_identity_digest", "source_model_content_sha256")},
+            **({"source_fact_id": support["source_fact_id"]}
+                if support.get("source_fact_id") is not None else {}),
+            "examples": [dict(row) for row in examples],
+            "candidate_hypothesis": candidate,
+            "sham_hypothesis": sham,
+        })
+    if len(source_model_content_digests) != 1:
+        raise ValueError("source records must share one model content digest")
+    return normalized
+
+
+def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None
+        ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return a public draft plan and private key, optionally bound to 3 source claims."""
+    if type(seed) is not int or not 0 <= seed < 2**128:
+        raise ValueError("seed must be an unsigned 128-bit integer")
+    rng = random.Random(seed)
+    normalized_source_claims = (_validate_source_supports(source_supports)
+        if source_supports is not None else None)
+
+    task_rows: list[dict[str, Any]] = []
+    private_tasks: list[dict[str, Any]] = []
+    used_support_inputs: set[int] = set()
+    used_probe_inputs: set[int] = set()
+    multiplier, offset = TASK_MAPPING
+    for index in range(1, 4):
+        task_id = f"task-{index:02d}"
+        task_family_id = TASK_FAMILY_ID
+        if normalized_source_claims is None:
+            available_support = [value for value in range(
+                SUPPORT_INPUT_RANGE[0], SUPPORT_INPUT_RANGE[1] + 1)
+                if value not in used_support_inputs and value not in used_probe_inputs]
+            support_inputs = tuple(sorted(rng.sample(available_support, 3)))
+            used_support_inputs.update(support_inputs)
+            support_examples = [{
+                "probe_input": value,
+                "observed_answer": multiplier * value + offset,
+                "evaluator_correct": True,
+                "abstained": False,
+            } for value in support_inputs]
+            candidate = derive_ordinary_chat_integer_affine_hypothesis(
+                task_family_id, support_examples)
+            sham_hypothesis = derive_ordinary_chat_integer_affine_negative_control(
+                task_family_id, support_examples)
+            source_binding = None
+        else:
+            source = normalized_source_claims[index - 1]
+            support_examples = source["examples"]
+            support_inputs = tuple(row["probe_input"] for row in support_examples)
+            candidate = source["candidate_hypothesis"]
+            sham_hypothesis = source["sham_hypothesis"]
+            source_binding = {name: source[name] for name in (
+                "record_id", "record_digest", "receipt_digest", "source_run_id",
+                "source_run_digest", "source_score_digest", "task_family_id",
+                "source_cycle_id", "source_cycle_preregistration_digest",
+                "source_cycle_terminal_digest", "source_history_manifest_digest",
+                "source_active_model_identity_digest", "source_model_content_sha256")}
+            if "source_fact_id" in source:
+                source_binding["source_fact_id"] = source["source_fact_id"]
+        derived = _fixed_rule(candidate["multiplier"], candidate["offset"])
+        sham = _fixed_rule(sham_hypothesis["multiplier"], sham_hypothesis["offset"])
+        sham_mapping = (sham_hypothesis["multiplier"], sham_hypothesis["offset"])
+        if len(derived) != len(sham) or sham_mapping == (multiplier, offset):
+            raise AssertionError("candidate and sham rule construction diverged")
+        support_range = [min(support_inputs), max(support_inputs)]
+        evidence_digest = _score_bound_evidence_digest(
+            source_binding,
+            source_binding["task_family_id"] if source_binding else task_family_id,
+            support_examples)
+
+        probe_sets: dict[str, dict[str, list[int]]] = {}
+        reserved = set(support_inputs) | used_probe_inputs
+        expected: dict[str, dict[str, list[int]]] = {}
+        for session in SESSIONS:
+            probe_sets[session], expected[session] = {}, {}
+            for tier, (minimum, maximum) in TIERS.items():
+                candidates = [value for value in range(minimum, maximum + 1)
+                    if value not in reserved]
+                probes = sorted(rng.sample(candidates, 3))
+                reserved.update(probes)
+                used_probe_inputs.update(probes)
+                outputs = [multiplier * value + offset for value in probes]
+                probe_sets[session][tier] = probes
+                expected[session][tier] = outputs
+
+        answer_commitments = {
+            session: {
+                tier: _canonical_digest({"task_id": task_id,
+                    "session": session, "tier": tier,
+                    "probe_inputs": probe_sets[session][tier],
+                    "expected_outputs": expected[session][tier]})
+                for tier in TIERS}
+            for session in SESSIONS}
+        task_rows.append({
+            "task_id": task_id,
+            "task_family_id": task_family_id,
+            "task_instance_commitment": _canonical_digest({
+                "task_id": task_id, "task_family_id": task_family_id,
+                "support_examples": support_examples,
+                "support_record_binding": source_binding}),
+            "support_examples": support_examples,
+            "support_record_binding": source_binding,
+            "score_bound_evidence_digest": evidence_digest,
+            "candidate_rule": derived,
+            "sham_rule": sham,
+            "candidate_hypothesis": candidate,
+            "sham_hypothesis": sham_hypothesis,
+            "probe_inputs": probe_sets,
+            "answer_key_commitments": answer_commitments,
+            "same_history_record_across_sessions": True,
+            "history_must_be_retrieved_for": ["raw_history", "derived_rule", "sham_rule"],
+            "history_must_be_absent_for": ["empty_history"],
+        })
+        private_tasks.append({"task_id": task_id,
+            "task_family_id": task_family_id,
+            "mapping": {"multiplier": multiplier, "offset": offset},
+            "expected_outputs": expected})
+
+    trial_order = []
+    for session in SESSIONS:
+        session_trials = [{"task_id": task["task_id"], "session": session,
+            "arm": arm} for task in task_rows for arm in ARMS]
+        rng.shuffle(session_trials)
+        trial_order.extend(session_trials)
+    private_key = {
+        "schema": "sentientos.ordinary_chat_independent_transfer_scoring_key:v1",
+        "seed": seed,
+        "tasks": private_tasks,
+    }
+    plan = {
+        "schema": "sentientos.ordinary_chat_independent_transfer_plan_draft:v1",
+        "status": "cpu_design_only_not_frozen",
+        "support_evidence_status": ("synthetic_fixture_only_not_score_bound"
+            if normalized_source_claims is None else "source_claims_supplied_not_authenticated"),
+        "inference_performed": False,
+        "learning_established": False,
+        "task_count": len(task_rows),
+        "task_family_id": TASK_FAMILY_ID,
+        "task_instances_share_registered_mapping": True,
+        "sessions": list(SESSIONS),
+        "arms": list(ARMS),
+        "tiers": list(TIERS),
+        "probe_count_per_call": 9,
+        "output_constraint": OUTPUT_CONSTRAINT,
+        "output_constraint_sha256": hashlib.sha256(
+            OUTPUT_CONSTRAINT.encode("utf-8")).hexdigest(),
+        "call_count": len(trial_order),
+        "trial_order_seed_commitment": _canonical_digest({"seed": seed}),
+        "private_scoring_key_digest": _canonical_digest(private_key),
+        "tasks": task_rows,
+        "trial_order": trial_order,
+        "outcome_categories": ["correct", "wrong", "abstained", "invalid_output"],
+    }
+    return plan, private_key

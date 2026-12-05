@@ -172,9 +172,24 @@ def approve_proposal(
     decision_notes: str,
     apply: bool,
     enforce_stable: bool,
+    _lock_held: bool = False,
 ) -> tuple[GoalGraphAdjustmentProposal, str | None]:
     root = repo_root.resolve()
+    if approve and apply and not _lock_held:
+        # Goal-graph changes must serialize with orchestrator planning and
+        # other approved changes. Import at call time to avoid a module cycle.
+        from sentientos.orchestrator import _orchestrator_tick_lock
+
+        with _orchestrator_tick_lock(root):
+            return approve_proposal(root, proposal_path=proposal_path,
+                approve=approve, approved_by=approved_by,
+                decision_notes=decision_notes, apply=apply,
+                enforce_stable=enforce_stable, _lock_held=True)
     proposal = _load_proposal(proposal_path)
+    if approve and apply:
+        current_hash = goal_graph_hash(load_goal_graph(root))
+        if current_hash != proposal.base_goal_graph_hash:
+            raise ValueError("strategic_proposal_base_graph_stale")
     new_approval = Approval(status="approved" if approve else "rejected", approved_by=approved_by, decision_notes=decision_notes)
     updated = GoalGraphAdjustmentProposal(
         schema_version=proposal.schema_version,
@@ -198,14 +213,24 @@ def approve_proposal(
     if approve and apply:
         if enforce_stable and not strategic_apply_preconditions(root):
             return updated, None
-        change_id = apply_approved_proposal(root, updated, approved_by=approved_by)
+        change_id = apply_approved_proposal(root, updated,
+            approved_by=approved_by, _lock_held=True)
     return updated, change_id
 
 
-def apply_approved_proposal(repo_root: Path, proposal: GoalGraphAdjustmentProposal, *, approved_by: str) -> str:
+def apply_approved_proposal(repo_root: Path, proposal: GoalGraphAdjustmentProposal, *,
+        approved_by: str, _lock_held: bool = False) -> str:
     root = repo_root.resolve()
+    if not _lock_held:
+        from sentientos.orchestrator import _orchestrator_tick_lock
+
+        with _orchestrator_tick_lock(root):
+            return apply_approved_proposal(root, proposal,
+                approved_by=approved_by, _lock_held=True)
     graph = load_goal_graph(root)
     old_hash = goal_graph_hash(graph)
+    if old_hash != proposal.base_goal_graph_hash:
+        raise ValueError("strategic_proposal_base_graph_stale")
     new_graph = apply_adjustments_to_goal_graph(graph, proposal.adjustments)
     persist_goal_graph(root, new_graph)
     new_hash = goal_graph_hash(new_graph)

@@ -1,0 +1,68 @@
+{
+  "schema": "sentientos.negative_guidance_pair_analysis_plan:v1",
+  "status": "frozen_before_inference",
+  "goal": "Measure whether retaining two retrieved records containing prior incorrect examples changes Hermes answers on twelve fresh probes, under the same response contract in both arms.",
+  "design": {
+    "run_id": "rootless-cognition-cycle-64e4c60ab8472cfcb108",
+    "source_revision": "1d5eaae4d644ad82bba4919742d9ddcdcaaa77b4",
+    "model_identity_digest": "sha256:2cb4a190350b95f4968038a2ed12a3cb1b902b0d95c36b9a3ca8173819a5ea71",
+    "task_seed": 768250526,
+    "task_family": "rootless_integer_affine_transfer_wide_range_v7",
+    "task_digest": "sha256:86e2b294da39028d2ac0914a8cc84da7c6153a5d53108e70d7530e86b19682b9",
+    "answer_key_digest": "sha256:c14fdebb2548cd5691e567ab1f66849bc944baf249f9458dae8fb042eb134ee5",
+    "protocol_digest": "sha256:64e4c60ab8472cfcb108d60f87e29de868f2fe440dda6ab559a5dd58c6c3760f",
+    "pair_preview_digest": "sha256:1a838a5640cf38eb820084c62092502ed772f32ed40673dbc87e82d7a53fa88b",
+    "source_receipt_digest": "sha256:f18c981a869e2639b078d17c1e256e9e10c2246b786002bf3ce3f98b56e49332",
+    "history_record_digests": [
+      "sha256:4e8634d2f2fe49b340bc16a748606a5eff25a95422864d9d6b4a7be700ab68c3",
+      "sha256:b1f3474c80cb4787350c18817f4a6a2910a9b798de43b32bb31a85149aba0892"
+    ],
+    "history_set_digest": "sha256:45c0a9e77368c6565cafc8fd120e8ebfcb1ceb5fce60a325cea07d3fb791bf6b",
+    "history_records_total": 64,
+    "selected_history_records": 2,
+    "negative_examples_removed_in_omission_arm": 13,
+    "prompt_chars": {
+      "negative_guidance_omitted": 21366,
+      "negative_guidance_present": 23886,
+      "maximum": 24000
+    },
+    "probe_count": 12,
+    "probe_history_overlap": 0,
+    "arm_order": [
+      "negative_guidance_omitted",
+      "negative_guidance_present"
+    ],
+    "arm_order_is_counterbalanced": false,
+    "shared_response_contract": "v2 per-answer affine m*x+b verification and correction; identical in both arms",
+    "changed_context_field": "developmental_history"
+  },
+  "interpretation": {
+    "primary_endpoint": "correct_count_present_minus_omitted across the same 12 paired probes; positive values favor retaining the retrieved negative examples",
+    "secondary_endpoints": [
+      "answered and abstained counts per arm",
+      "per-probe correctness transitions",
+      "rule consistency and recurrence of the previously rejected rule, when derivable from responses"
+    ],
+    "scope": "single post-result exploratory pair; descriptive only",
+    "limitations": [
+      "This pair tests retaining versus omitting prior incorrect examples under a shared v2 verification instruction; it does not isolate the wording instruction's effect.",
+      "The fixed arm order is not counterbalanced, so order and carryover effects are not separated.",
+      "Twelve probes and one pair do not establish learning, generalization, or a reliable causal effect."
+    ],
+    "prohibited_claims": [
+      "learning established",
+      "general improvement established",
+      "causal effect isolated",
+      "production readiness"
+    ],
+    "no_significance_test": true,
+    "no_learning_or_authority_grant": true
+  },
+  "bound_artifact_sha256": {
+    "preflight_json": "bb2cb9135e004fdbb3182e8498436e66b48e9f37342969ee03d2d32e0463932c",
+    "verification_json": "87c020a180219d9d0368d626af411e05337b0f646b6bf69a755ce1dc51f58b19",
+    "runner_source": "8a56fbf07091da7537378c9d28052aff684a36d21e1723b06f4e27f0ca52b5f4",
+    "analysis_source": "d88f64cc1d986da03d286bd8d8f120d0359ce5f7b352b628dfcbc0b3cd2a7901"
+  },
+  "plan_digest": "sha256:a0a9a06ab20415d3f6ba69e16b0cfabee5c6c178827b5e3df2d86c9a0627c840"
+}

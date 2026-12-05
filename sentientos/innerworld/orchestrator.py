@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping
 
@@ -73,8 +74,13 @@ class InnerWorldOrchestrator:
         signal_updates: Dict[str, float] = {}
         for key in ("errors", "progress", "novelty"):
             value = input_state.get(key)
-            if isinstance(value, (int, float)):
-                signal_updates[key] = float(value)
+            if type(value) in (int, float):
+                try:
+                    normalized = float(value)
+                except (OverflowError, ValueError):
+                    continue
+                if math.isfinite(normalized):
+                    signal_updates[key] = normalized
 
         if signal_updates:
             self.inner_experience.integrate_signals(**signal_updates)
@@ -86,6 +92,14 @@ class InnerWorldOrchestrator:
 
     def run_cycle(self, input_state: Mapping[str, Any], simulation: bool = False) -> Dict[str, Any]:
         """Run a deterministic inner-world coordination cycle."""
+
+        if simulation:
+            sandbox = deepcopy(self)
+            return sandbox._run_cycle(input_state, simulation=True)
+        return self._run_cycle(input_state, simulation=False)
+
+    def _run_cycle(self, input_state: Mapping[str, Any], simulation: bool) -> Dict[str, Any]:
+        """Run a cycle on this instance; simulation callers must supply a sandbox."""
 
         if simulation:
             cycle_id = self._cycle_counter + 1

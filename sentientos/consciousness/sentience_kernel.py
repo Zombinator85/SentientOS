@@ -18,6 +18,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional
 
+from sentientos.consciousness.cognitive_posture import (
+    derive_cognitive_posture,
+    normalize_cognitive_posture,
+)
 from sentientos.daemons import pulse_bus
 from sentientos.glow.self_state import load as load_self_state, update as update_self_state
 from sentientos.integrity import covenant_autoalign
@@ -26,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 
 GoalDict = Dict[str, object]
-PulseEmitter = Callable[[Dict[str, object]], Dict[str, object]]
+PulseEmitter = Callable[[Dict[str, object]], Dict[str, object] | None]
 
 
 @dataclass
@@ -41,12 +45,19 @@ class KernelProposal:
 class GoalSelectionKernel:
     """Bounded goal proposal and selection with integrity guardrails."""
 
-    def __init__(self, *, emitter: PulseEmitter | None = None, self_path: str | Path | None = None) -> None:
+    def __init__(self, *, emitter: PulseEmitter | None = None,
+            self_path: str | Path | None = None,
+            novelty_drive_enabled: bool = False) -> None:
+        if type(novelty_drive_enabled) is not bool:
+            raise TypeError("novelty_drive_enabled_must_be_bool")
         self.proposals: List[KernelProposal] = []
         self._last_cycle: datetime | None = None
         self._recent_failures: int = 0
         self._emitter: PulseEmitter = emitter or pulse_bus.publish
         self._self_path = Path(self_path) if self_path is not None else None
+        # Novelty remains observable state. Treating low novelty as a reason
+        # to generate goals is an optional experimental motivational prior.
+        self._novelty_drive_enabled = novelty_drive_enabled
 
     def _clamp_priority(self, value: float) -> float:
         return max(0.0, min(1.0, value))
@@ -59,18 +70,33 @@ class GoalSelectionKernel:
     ) -> tuple[bool, str]:
         idle = state.get("last_focus") in (None, "")
         goal_context = _mapping_or_empty(state.get("goal_context"))
-        system_load = goal_context.get("system_load", 0.2)
-        low_load = _safe_float(system_load, 0.2) < 0.5
+        # Spare capacity must be supported by an explicit observation. The
+        # generated goal context does not carry system_load, so a low default
+        # here would repeatedly manufacture availability on every active cycle.
+        system_load = goal_context.get("system_load")
+        low_load = (system_load is not None
+            and _safe_float(system_load, 1.0) < 0.5)
         novelty_score = _safe_float(state.get("novelty_score", 0.0), 0.0)
-        curiosity_trigger = novelty_score < 0.6
+        curiosity_trigger = (self._novelty_drive_enabled
+            and novelty_score < 0.6)
+        overload_trigger = (pressure_snapshot is not None
+            and pressure_snapshot.get("overload") is True)
+        goal_context = _mapping_or_empty(state.get("goal_context"))
+        pressure_hash = (pressure_snapshot.get("snapshot_hash")
+            if pressure_snapshot is not None else None)
 
         if self._recent_failures >= 3:
             return False, "distress_guardrail_active"
+        if overload_trigger:
+            if (goal_context.get("trigger") == "reflection_overload"
+                    and pressure_hash is not None
+                    and goal_context.get("pressure_snapshot_hash") == pressure_hash):
+                return False, "reflection_overload_already_handled"
+            return True, "reflection_overload"
         if not (idle or curiosity_trigger) and not low_load:
             return False, "high_priority_activity"
-        trigger = "curiosity" if curiosity_trigger else "idle"
-        if pressure_snapshot and bool(pressure_snapshot.get("overload")) and trigger == "curiosity":
-            return True, "reflection_overload"
+        trigger = ("curiosity" if curiosity_trigger else
+            "idle" if idle else "available_capacity")
         return True, trigger
 
     def _misaligned_goal(self, goal: GoalDict) -> bool:
@@ -84,21 +110,29 @@ class GoalSelectionKernel:
         ]
         if any(marker in description for marker in forbidden_markers):
             return True
-        if goal.get("goal_type") not in {"optimization", "reflection", "curiosity_probe"}:
+        allowed_goal_types = {"optimization", "reflection"}
+        if self._novelty_drive_enabled:
+            allowed_goal_types.add("curiosity_probe")
+        if goal.get("goal_type") not in allowed_goal_types:
             return True
         priority = goal.get("priority")
-        return not isinstance(priority, (int, float)) or not 0.0 <= float(priority) <= 1.0
+        return (isinstance(priority, bool)
+            or not isinstance(priority, (int, float))
+            or not 0.0 <= float(priority) <= 1.0)
 
     def _build_goal(self, state: Mapping[str, object], trigger: str) -> GoalDict:
         mood = str(state.get("mood", "neutral"))
         confidence = _safe_float(state.get("confidence", 0.5), 0.5)
         novelty_score = _safe_float(state.get("novelty_score", 0.0), 0.0)
         baseline = 0.35 if trigger == "idle" else 0.45
-        novelty_boost = (0.6 - novelty_score) * 0.25
+        novelty_boost = ((0.6 - novelty_score) * 0.25
+            if self._novelty_drive_enabled and trigger == "curiosity" else 0.0)
         confidence_boost = (confidence - 0.5) * 0.4
         priority = self._clamp_priority(baseline + novelty_boost + confidence_boost)
 
-        goal_type = "curiosity_probe" if trigger == "curiosity" else "reflection"
+        goal_type = ("curiosity_probe"
+            if self._novelty_drive_enabled and trigger == "curiosity"
+            else "reflection")
         description = (
             "Run a brief reflective scan for novel internal signals"
             if goal_type == "curiosity_probe"
@@ -119,7 +153,7 @@ class GoalSelectionKernel:
             "origin": "sentience_kernel",
         }
 
-    def emit_goal_event(self, goal: GoalDict, focus: str | None) -> Dict[str, object]:
+    def emit_goal_event(self, goal: GoalDict, focus: str | None) -> Dict[str, object] | None:
         event = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "source_daemon": "sentience_kernel",
@@ -155,13 +189,26 @@ class GoalSelectionKernel:
         *,
         pressure_snapshot: Mapping[str, object] | None = None,
         cognitive_posture: str | None = None,
+        attention_hint: str | None = None,
     ) -> Dict[str, object]:
+        if attention_hint is not None and (
+            not isinstance(attention_hint, str) or len(attention_hint) > 512
+        ):
+            raise ValueError("attention_hint_invalid")
         covenant_autoalign.autoalign_before_cycle()
         self._last_cycle = datetime.now(timezone.utc)
         glow_state = load_self_state(path=self._self_path)
         stored_attention = glow_state.get("attention_hint")
-        attention_hint = stored_attention if isinstance(stored_attention, str) else None
-        should_generate, trigger = self._should_generate_goal(glow_state, pressure_snapshot=pressure_snapshot)
+        effective_attention_hint = (
+            attention_hint if attention_hint is not None
+            else stored_attention if isinstance(stored_attention, str) else None
+        )
+        decision_state = dict(glow_state)
+        if attention_hint is not None:
+            decision_state["last_focus"] = attention_hint
+        should_generate, trigger = self._should_generate_goal(
+            decision_state, pressure_snapshot=pressure_snapshot
+        )
         report: Dict[str, object] = {
             "timestamp": self._last_cycle.isoformat(),
             "generated": False,
@@ -169,24 +216,30 @@ class GoalSelectionKernel:
             "goal": None,
             "emitted": False,
         }
-        if cognitive_posture is not None:
-            report["cognitive_posture"] = cognitive_posture
+        posture_value = normalize_cognitive_posture(cognitive_posture)
+        if pressure_snapshot is not None:
+            posture_value = derive_cognitive_posture(pressure_snapshot).value
+        if posture_value is not None:
+            report["cognitive_posture"] = posture_value
+        if effective_attention_hint is not None:
+            report["attention_hint"] = effective_attention_hint
 
         if not should_generate:
             self._update_self_model(
                 goal=None,
                 result=trigger,
-                attention_hint=attention_hint,
+                attention_hint=effective_attention_hint,
                 novelty_score=_safe_float(glow_state.get("novelty_score", 0.0), 0.0),
             )
             return report
 
         goal = self._build_goal(glow_state, trigger)
-        if pressure_snapshot:
+        if pressure_snapshot is not None:
             goal_context = _mapping_or_empty(goal.get("context"))
             goal_context.update({
                 "pressure_total": pressure_snapshot.get("total_active_pressure", 0),
-                "pressure_overload": bool(pressure_snapshot.get("overload")),
+                "pressure_overload": pressure_snapshot.get("overload") is True,
+                "pressure_snapshot_hash": pressure_snapshot.get("snapshot_hash"),
             })
             goal["context"] = goal_context
         if self._misaligned_goal(goal):
@@ -201,11 +254,19 @@ class GoalSelectionKernel:
             report["reason"] = "misaligned"
             return report
 
-        last_focus = glow_state.get("last_focus")
-        attention_hint = last_focus if isinstance(last_focus, str) else None
+        attention_hint = effective_attention_hint
         emitted = False
         try:
-            self.emit_goal_event(goal, attention_hint)
+            publication = self.emit_goal_event(goal, attention_hint)
+            if publication is not None:
+                payload = (publication.get("payload")
+                    if isinstance(publication, Mapping) else None)
+                if (not isinstance(publication, Mapping)
+                        or publication.get("event_type") != "internal_goal"
+                        or not isinstance(payload, Mapping)
+                        or payload.get("goal") != goal
+                        or payload.get("attention_hint") != attention_hint):
+                    raise ValueError("goal_event_publication_unconfirmed")
             emitted = True
             self._recent_failures = 0
         except Exception:
@@ -213,7 +274,8 @@ class GoalSelectionKernel:
             logger.exception("Failed to emit sentience kernel goal event")
 
         novelty_score = _safe_float(glow_state.get("novelty_score", 0.0), 0.0)
-        novelty_score = max(0.0, novelty_score + (0.05 if emitted else -0.02))
+        if self._novelty_drive_enabled:
+            novelty_score = max(0.0, novelty_score + (0.05 if emitted else -0.02))
         self._update_self_model(
             goal=goal if emitted else None,
             result="emitted" if emitted else "emit_failed",

@@ -1,0 +1,124 @@
+{
+  "schema_version": "sentientos.rootless_history_campaign_outcome_summary:v2",
+  "campaign_id": "rootless-history-campaign-20261129000000000001",
+  "plan_digest": "f9efd617968c173a9068d471b5ca42cea289201a9ce01823bbc3f1c2b3f6db26",
+  "plan_file_sha256": "9d89e3e2e32e96ab774699572b51f5e4a2cf8223085684d50efb214e279c4309",
+  "campaign_audit_digest": "2ca6f3920cee96de2db0c2e57dd691de264a2c4dbfa627e6303e4f74acc5fc43",
+  "campaign_audit_file_sha256": "0f700f8eb3f1cc4671c4a2c1102d5a95551b516042c348aa7cba237afea622e4",
+  "analysis_tool_sha256": "e195c9845c5cafeaaf0386cbdc8446cbe94433eb9801704f1f273f95b3649d42",
+  "campaign_audit_schema": "sentientos.rootless_history_boundary_campaign_audit:v10",
+  "all_planned_cycles_completed": true,
+  "append_only_history_chain_verified": true,
+  "seed_boundary_chain_verified": true,
+  "runtime_admission_chain_verified": true,
+  "cognition_recovery_state_chain_verified": true,
+  "history_transfer_precondition_snapshot_chain_verified": false,
+  "preregistration_timing_independently_attested": false,
+  "cycles": [
+    {
+      "cycle_id": "rootless-cognition-cycle-20261129000000000001",
+      "cycle_result_sha256": "f55b085e559bb39d8e603162d521d40633b48735cbdf8d5d9654519d33365641",
+      "source_provenance_fingerprint_complete": true,
+      "source_provenance_stable_for_run": true,
+      "acquisition": {
+        "status": "objective_intervention_completed",
+        "score_status": "incorrect",
+        "probe_count": 4,
+        "baseline_competence_threshold": 3,
+        "condition_correct_counts": {
+          "history_present": 3,
+          "history_withheld": 4,
+          "history_restored": 3
+        },
+        "condition_answerable_probe_counts": {
+          "history_present": 4,
+          "history_withheld": 4,
+          "history_restored": 4
+        },
+        "condition_abstention_probe_counts": {
+          "history_present": 0,
+          "history_withheld": 0,
+          "history_restored": 0
+        },
+        "history_present_vs_withheld_correct_delta": -1,
+        "history_present_vs_withheld_answerability_transitions": {
+          "no_answerability_change": 4
+        },
+        "restoration_vs_present_correct_delta": 0,
+        "restoration_answerability_transitions": {
+          "matches_history_present": 4
+        },
+        "retained_accurate_example_count": 3,
+        "retained_inaccurate_example_count": 1,
+        "retained_abstained_example_count": 0
+      },
+      "transfer": {
+        "status": "completed_scored_intervention",
+        "condition_correct_counts": [
+          12,
+          1,
+          12
+        ],
+        "history_correct_probe_delta": 11,
+        "restoration_correct_probe_delta": 0,
+        "history_source_attribution_status": "single_record_inclusion_contrast_verified",
+        "record_level_ablation_performed": true
+      },
+      "learning_established": false,
+      "authority": false
+    },
+    {
+      "cycle_id": "rootless-cognition-cycle-20261129000000000002",
+      "cycle_result_sha256": "c388aa97dab48412d9a49ad70fabd47ae749cf80e12075367a5a317b3050bfcf",
+      "source_provenance_fingerprint_complete": true,
+      "source_provenance_stable_for_run": true,
+      "acquisition": {
+        "status": "objective_intervention_completed",
+        "score_status": "selective",
+        "probe_count": 4,
+        "baseline_competence_threshold": 3,
+        "condition_correct_counts": {
+          "history_present": 0,
+          "history_withheld": 0,
+          "history_restored": 0
+        },
+        "condition_answerable_probe_counts": {
+          "history_present": 2,
+          "history_withheld": 2,
+          "history_restored": 2
+        },
+        "condition_abstention_probe_counts": {
+          "history_present": 2,
+          "history_withheld": 2,
+          "history_restored": 2
+        },
+        "history_present_vs_withheld_correct_delta": 0,
+        "history_present_vs_withheld_answerability_transitions": {
+          "history_associated_answerability_cost": 1,
+          "history_associated_answerability_gain": 1,
+          "no_answerability_change": 2
+        },
+        "restoration_vs_present_correct_delta": 0,
+        "restoration_answerability_transitions": {
+          "matches_history_present": 4
+        },
+        "retained_accurate_example_count": 0,
+        "retained_inaccurate_example_count": 2,
+        "retained_abstained_example_count": 2
+      },
+      "transfer": {
+        "status": "skipped_history_withheld_baseline_competence_not_demonstrated",
+        "condition_correct_counts": null,
+        "history_correct_probe_delta": null,
+        "restoration_correct_probe_delta": null,
+        "history_source_attribution_status": "not_run",
+        "record_level_ablation_performed": false
+      },
+      "learning_established": false,
+      "authority": false
+    }
+  ],
+  "raw_prompts_or_answer_values_included": false,
+  "learning_established": false,
+  "authority": false
+}

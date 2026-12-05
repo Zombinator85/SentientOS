@@ -1,0 +1,652 @@
+{
+  "aggregate_outcomes_by_arm": {
+    "application_instruction_omitted": {
+      "abstained_count": 45,
+      "answered_count": 87,
+      "brier_scored_answer_count": 87,
+      "brier_squared_error_sum": 7000000000,
+      "correct_count": 17,
+      "incorrect_count": 70
+    },
+    "application_instruction_present": {
+      "abstained_count": 34,
+      "answered_count": 98,
+      "brier_scored_answer_count": 98,
+      "brier_squared_error_sum": 7100000000,
+      "correct_count": 27,
+      "incorrect_count": 71
+    }
+  },
+  "analysis_plan_document_sha256": "sha256:ff3d6929463d77b4c8e53c95014154dca1ea714ff217011878f54231de18ab1c",
+  "authority": false,
+  "gpu_testing_paused": true,
+  "interpretation": "interim descriptive cohort only; no significance test, no learning claim, no general improvement claim",
+  "learning_established": false,
+  "per_pair": [
+    {
+      "analysis_plan_digest": "sha256:800a2a7d89b21b1abe11eb0e1f54f940e3699d4171f8c9f0d2553208f8c6634d",
+      "by_arm": {
+        "application_instruction_omitted": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 1100000000,
+          "correct_count": 1,
+          "objective_score_digest": "sha256:a8ad16cacb027bcb82181d85963f68ccdd30226658276ea0987c904be3c102f7",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 1,
+            "incorrect": 11
+          },
+          "receipt_digest": "6288e8ebc07d85e508cd937f7f1ba5d7117634bf0049f6742eb7ec6e3fda2928"
+        },
+        "application_instruction_present": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 1200000000,
+          "correct_count": 0,
+          "objective_score_digest": "sha256:41e6585d725c1ad36058ad8205138fe00d103792d5f887fb369786b0725160d0",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 0,
+            "incorrect": 12
+          },
+          "receipt_digest": "e7a8996bea976316ffddf87dc12b638a2a7858d606dfdd37a3eec2853862b276"
+        }
+      },
+      "outcome_transitions": {
+        "abstained": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "correct": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 1
+        },
+        "incorrect": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 11
+        }
+      },
+      "pair_preview_digest": "sha256:91b7d49802ca9a52dbe40fb2bd16036bee6dbe3235989a2612350f3b1603bdca",
+      "preflight_report_digest": "sha256:73eb50b0310d2be174f11c6f3a2bf62b4539b48ff3e6a7ce291fb3746b0e267b",
+      "present_minus_omitted_correct_count": -1,
+      "probe_count": 12,
+      "score_digest": "sha256:224075a9fa478406604ea516deba230fbb6c361b564590fbf73df47fef419ed6",
+      "task_generation_seed": 768250620,
+      "verified_held_out_probe_overlap": true
+    },
+    {
+      "analysis_plan_digest": "sha256:ec460c03ba68548d93890aec8c5a4bfa3eb9de265611035df790174c13ddbf73",
+      "by_arm": {
+        "application_instruction_omitted": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 1000000000,
+          "correct_count": 2,
+          "objective_score_digest": "sha256:81fff7dc403e5dadf1d976aa47f66f0c8d520ce8194dffe494d5894b42af4c57",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 2,
+            "incorrect": 10
+          },
+          "receipt_digest": "f39bbd021e047145d000ac20ad6049ab3f7edaf363dc33e6b7128ed71e877178"
+        },
+        "application_instruction_present": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 1200000000,
+          "correct_count": 0,
+          "objective_score_digest": "sha256:8cf8c30b4289bcb3a3677bde29b25e153349556d827f1387cad0861d7766b999",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 0,
+            "incorrect": 12
+          },
+          "receipt_digest": "70a8df734728a3163f38675e343943f2d31a48ae4be1aeb5d2a4dd494210ed51"
+        }
+      },
+      "outcome_transitions": {
+        "abstained": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "correct": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 2
+        },
+        "incorrect": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 10
+        }
+      },
+      "pair_preview_digest": "sha256:6ee56ba70cd07e33c026ddf69a39b1884fe04fe85e9c6cd86a94f58c114db270",
+      "preflight_report_digest": "sha256:bb8d470d6020c7e0d767110977d71b4f172b5a37c8320e2e8933991ff7e64e75",
+      "present_minus_omitted_correct_count": -2,
+      "probe_count": 12,
+      "score_digest": "sha256:191cdf22adb0b51517b7f39189c06ee061a8d52d7b89305a0378294d415e9660",
+      "task_generation_seed": 768250621,
+      "verified_held_out_probe_overlap": true
+    },
+    {
+      "analysis_plan_digest": "sha256:7b01d7288b05dbfea731f17e9a4fda03916f235e1d65ec43ea0f9e4fcf5d650e",
+      "by_arm": {
+        "application_instruction_omitted": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 1200000000,
+          "correct_count": 0,
+          "objective_score_digest": "sha256:063f203f07c3816931d39d6c73c43923037b72d5ef7fdf3e02dd574ab6cc892c",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 0,
+            "incorrect": 12
+          },
+          "receipt_digest": "37abf010c0e12df08bab673e5dc2ef08767595d95740f499074813d27fa235e1"
+        },
+        "application_instruction_present": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 1200000000,
+          "correct_count": 0,
+          "objective_score_digest": "sha256:7ac791e6567467a0c5fbf37a7560add8735061999f5dfc11837a3deafd9ebaa3",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 0,
+            "incorrect": 12
+          },
+          "receipt_digest": "2930e1e20057734971c471cb47bea414ae6631e42ea119b9d8fcd8d9451181d4"
+        }
+      },
+      "outcome_transitions": {
+        "abstained": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "correct": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "incorrect": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 12
+        }
+      },
+      "pair_preview_digest": "sha256:35b622157259f149a2345fc0d4f18ad7dd039264a08cd2de8d9ef0311cef8bfb",
+      "preflight_report_digest": "sha256:39d462a170f08dc3437f58513f4ef83ead39ae4a6ca3d4c9f51752413b4a851b",
+      "present_minus_omitted_correct_count": 0,
+      "probe_count": 12,
+      "score_digest": "sha256:81e3dd00f769e4bb3de636ff982a96843637112a62bd9604fd62a33126de518e",
+      "task_generation_seed": 768250623,
+      "verified_held_out_probe_overlap": true
+    },
+    {
+      "analysis_plan_digest": "sha256:307529c44849454f02d51d2c3b2c731343f4a58ce2ed09a9f1f991f22a4a9384",
+      "by_arm": {
+        "application_instruction_omitted": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 100000000,
+          "correct_count": 11,
+          "objective_score_digest": "sha256:ce22e89275a251d15988074ac3e512e6f2b481fa7e6a626669dac30633c497d9",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 11,
+            "incorrect": 1
+          },
+          "receipt_digest": "f8722002967c396d026971b58443fc2c136c7d9f6637130cb289079fd13d1c95"
+        },
+        "application_instruction_present": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 100000000,
+          "correct_count": 11,
+          "objective_score_digest": "sha256:3ee03cb51b4c44e80d438324315c27ea74aaaf802c6732aeddd90be6a10223e7",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 11,
+            "incorrect": 1
+          },
+          "receipt_digest": "ed4119e200ab76fa96ef58ad077e1295706bcdcafc537f6cd9844c30d4226216"
+        }
+      },
+      "outcome_transitions": {
+        "abstained": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "correct": {
+          "abstained": 0,
+          "correct": 11,
+          "incorrect": 0
+        },
+        "incorrect": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 1
+        }
+      },
+      "pair_preview_digest": "sha256:d9103393cca272ed72b9c030affb6210fbb760f39b0ecc24a8dd3fa2e99c0749",
+      "preflight_report_digest": "sha256:09c2e621da2057a6ba5f26f835dba2a54b5b9225844287973f734f9f7753192a",
+      "present_minus_omitted_correct_count": 0,
+      "probe_count": 12,
+      "score_digest": "sha256:f5cbb9d084c68674be5127bcafc6e660472ef236069f57fbfb34066a044b61a6",
+      "task_generation_seed": 768250624,
+      "verified_held_out_probe_overlap": true
+    },
+    {
+      "analysis_plan_digest": "sha256:e3c0d641dd6ea023ce72caefffd8379d41886a2126dcb92a20f30ebff02d0c19",
+      "by_arm": {
+        "application_instruction_omitted": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 1200000000,
+          "correct_count": 0,
+          "objective_score_digest": "sha256:b4da9a7780862305aa719695b113855c5ee36b459793fe8a221eee739b20f029",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 0,
+            "incorrect": 12
+          },
+          "receipt_digest": "0b104b82c87ff961082fca2c680751108b9d62bb357e717c57c64a67f805af3c"
+        },
+        "application_instruction_present": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 1200000000,
+          "correct_count": 0,
+          "objective_score_digest": "sha256:3e254819b842290502e0102965adfac8c416ffda50bdc833ad42ce65d5a2379b",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 0,
+            "incorrect": 12
+          },
+          "receipt_digest": "c51aab2211e1486180ef65fe9dbf293b88ba8055bce364d33026d5d12505497e"
+        }
+      },
+      "outcome_transitions": {
+        "abstained": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "correct": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "incorrect": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 12
+        }
+      },
+      "pair_preview_digest": "sha256:5d8f965820cd728c53216435b12e123e1a110134c5673d6926d1c435e8d37aa2",
+      "preflight_report_digest": "sha256:95ac11cabd9ca9c6abf28023a11b13e94e97903ef7592831c5362d357a243a66",
+      "present_minus_omitted_correct_count": 0,
+      "probe_count": 12,
+      "score_digest": "sha256:049bff143d852f1bc30947fe2dc60e67f1f27d8534d8597ff7c4bab6113579da",
+      "task_generation_seed": 768250625,
+      "verified_held_out_probe_overlap": true
+    },
+    {
+      "analysis_plan_digest": "sha256:aa44415df4f05ea55289cac7ac3b3c70934bef514a88e228f4a208ed8f0993a7",
+      "by_arm": {
+        "application_instruction_omitted": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 1200000000,
+          "correct_count": 0,
+          "objective_score_digest": "sha256:a9b587f75b3b786715776e8fdba14f340c871aa7a1422cd8587a05ce1751ab9e",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 0,
+            "incorrect": 12
+          },
+          "receipt_digest": "5b2775c8742624a36af74a1ccfbeb1e9eebc250a3aa63f7c298838c4c3ac6e14"
+        },
+        "application_instruction_present": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 1200000000,
+          "correct_count": 0,
+          "objective_score_digest": "sha256:a9b587f75b3b786715776e8fdba14f340c871aa7a1422cd8587a05ce1751ab9e",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 0,
+            "incorrect": 12
+          },
+          "receipt_digest": "e1b168dade0109a87e9155b5750064508aec0c30f0e99a2d5490f586a2bc53e4"
+        }
+      },
+      "outcome_transitions": {
+        "abstained": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "correct": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "incorrect": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 12
+        }
+      },
+      "pair_preview_digest": "sha256:e9e0a75a906b0605538082ffc33cd11f60fde31533918e52dfc04ec41a8942ce",
+      "preflight_report_digest": "sha256:a6cc0708acf2324ed1526e4c0f2588292e8e97dc5be10aa8fbf3956825403718",
+      "present_minus_omitted_correct_count": 0,
+      "probe_count": 12,
+      "score_digest": "sha256:c27f0fd012d8cbfab777e3f2fa44d0753a4ca75ca04886dee99ce2a1a10f1ceb",
+      "task_generation_seed": 768250626,
+      "verified_held_out_probe_overlap": true
+    },
+    {
+      "analysis_plan_digest": "sha256:0ac1c2a23b0b8349aa9e24ddb2abe6420c62ddd36076231f3a65e71278152c3a",
+      "by_arm": {
+        "application_instruction_omitted": {
+          "answered_count": 1,
+          "brier_squared_error_sum": 100000000,
+          "correct_count": 0,
+          "objective_score_digest": "sha256:104e8b11529cc2a5a1336419c5c5d1a22352c146ea3d836a556573cff78fab1d",
+          "outcome_counts": {
+            "abstained": 11,
+            "correct": 0,
+            "incorrect": 1
+          },
+          "receipt_digest": "9ea3d6191ad7c061987a63207a90003a467e5b2e0e4ae9f01610d3e148d704fd"
+        },
+        "application_instruction_present": {
+          "answered_count": 1,
+          "brier_squared_error_sum": 100000000,
+          "correct_count": 0,
+          "objective_score_digest": "sha256:104e8b11529cc2a5a1336419c5c5d1a22352c146ea3d836a556573cff78fab1d",
+          "outcome_counts": {
+            "abstained": 11,
+            "correct": 0,
+            "incorrect": 1
+          },
+          "receipt_digest": "5c835446f8c8d05c345b258c5dda0273e16bc076bf754877f2366fbd44ca09ae"
+        }
+      },
+      "outcome_transitions": {
+        "abstained": {
+          "abstained": 11,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "correct": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "incorrect": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 1
+        }
+      },
+      "pair_preview_digest": "sha256:addee26143434be72f6a51cbf62814a4be8834e3c84143e1e0e6bb4ac879f690",
+      "preflight_report_digest": "sha256:f070a5bbda355762165735f384a23ac8dcf8811eb25b466d080b85b0144c2111",
+      "present_minus_omitted_correct_count": 0,
+      "probe_count": 12,
+      "score_digest": "sha256:e9b96cbba371e628b869850d0b7831c3b1a01b8b7eb620bf8d20c054d01a37ba",
+      "task_generation_seed": 768250627,
+      "verified_held_out_probe_overlap": true
+    },
+    {
+      "analysis_plan_digest": "sha256:9659743ac63cdbb126edfa656ef6471f82c76e3a48a35d2960c10ef3d859c506",
+      "by_arm": {
+        "application_instruction_omitted": {
+          "answered_count": 1,
+          "brier_squared_error_sum": 100000000,
+          "correct_count": 0,
+          "objective_score_digest": "sha256:b5debfa2886bd446e247af64108e82c153d7f3900368ba4479f9396fef5b753d",
+          "outcome_counts": {
+            "abstained": 11,
+            "correct": 0,
+            "incorrect": 1
+          },
+          "receipt_digest": "cd19421a6514d3a55c13b10c16aa26da391aa4897e112e3f97b46733183a4d18"
+        },
+        "application_instruction_present": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 200000000,
+          "correct_count": 10,
+          "objective_score_digest": "sha256:69283b3c596951dd21effddd51773a50452bcb65ffd13c09ad4a9ed7507895a8",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 10,
+            "incorrect": 2
+          },
+          "receipt_digest": "8c6439fc7a1f93f4fefbc9ac01b1757caf5d6f2865ad5a15ad4fe540a2d0ff14"
+        }
+      },
+      "outcome_transitions": {
+        "abstained": {
+          "abstained": 0,
+          "correct": 10,
+          "incorrect": 1
+        },
+        "correct": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "incorrect": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 1
+        }
+      },
+      "pair_preview_digest": "sha256:c7ed9b372e4f93189176a51b20760ca7290451089e2bd490d805141589fe4155",
+      "preflight_report_digest": "sha256:1ac645e6a41f4174f57cb8a94c94efe54bdda51fcbe5ea1d2fa26e5c8ae175d8",
+      "present_minus_omitted_correct_count": 10,
+      "probe_count": 12,
+      "score_digest": "sha256:ea5d5b66a93ae9b8c51fd5e4f173958ea3e6fea8f62840185380aecc66904407",
+      "task_generation_seed": 768250628,
+      "verified_held_out_probe_overlap": true
+    },
+    {
+      "analysis_plan_digest": "sha256:ceb1b06b43e4450c36cb080f541792459311d0ceae8fd015b7d72218c35ee22e",
+      "by_arm": {
+        "application_instruction_omitted": {
+          "answered_count": 1,
+          "brier_squared_error_sum": 0,
+          "correct_count": 1,
+          "objective_score_digest": "sha256:56ead4fe25b6907920ca6d284e1939b1c259a75a070a1d8dbd42bcf454a605c5",
+          "outcome_counts": {
+            "abstained": 11,
+            "correct": 1,
+            "incorrect": 0
+          },
+          "receipt_digest": "f6a981392315a79720256b1a1914f4d908a5323f51b06e6a083233d6b766f62c"
+        },
+        "application_instruction_present": {
+          "answered_count": 1,
+          "brier_squared_error_sum": 0,
+          "correct_count": 1,
+          "objective_score_digest": "sha256:56ead4fe25b6907920ca6d284e1939b1c259a75a070a1d8dbd42bcf454a605c5",
+          "outcome_counts": {
+            "abstained": 11,
+            "correct": 1,
+            "incorrect": 0
+          },
+          "receipt_digest": "cbe5393226bcd43ccd5c97a5193bfc3180113461829472f6907970c10b4e9056"
+        }
+      },
+      "outcome_transitions": {
+        "abstained": {
+          "abstained": 11,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "correct": {
+          "abstained": 0,
+          "correct": 1,
+          "incorrect": 0
+        },
+        "incorrect": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        }
+      },
+      "pair_preview_digest": "sha256:8a9605d44d6b8c317350dddcd093eea6870683cc8b083ac564a49852deb8a38d",
+      "preflight_report_digest": "sha256:743d7b28d7700b11ef884b7f10c1c894f9c9b6632b7e33f38746a49c71b2b237",
+      "present_minus_omitted_correct_count": 0,
+      "probe_count": 12,
+      "score_digest": "sha256:c91319e276042a9b8a60e85ba70c447a39e5f43430c2ae5349510fd2086c4975",
+      "task_generation_seed": 768250629,
+      "verified_held_out_probe_overlap": true
+    },
+    {
+      "analysis_plan_digest": "sha256:89a2e5bdd7091ce8562d81acc55258718e5c1ed13606788865b271ebbad750b2",
+      "by_arm": {
+        "application_instruction_omitted": {
+          "answered_count": 0,
+          "brier_squared_error_sum": 0,
+          "correct_count": 0,
+          "objective_score_digest": "sha256:526d42c8f52f93c66e51c6f92f57f94763ff24a221db00349787b0f2a646e327",
+          "outcome_counts": {
+            "abstained": 12,
+            "correct": 0,
+            "incorrect": 0
+          },
+          "receipt_digest": "0d44ecb8ac2883f8a2fa5d2ea24a31eea7a584861456502a5efcfb20fe766ef5"
+        },
+        "application_instruction_present": {
+          "answered_count": 0,
+          "brier_squared_error_sum": 0,
+          "correct_count": 0,
+          "objective_score_digest": "sha256:526d42c8f52f93c66e51c6f92f57f94763ff24a221db00349787b0f2a646e327",
+          "outcome_counts": {
+            "abstained": 12,
+            "correct": 0,
+            "incorrect": 0
+          },
+          "receipt_digest": "5059b8990d67352e29f9a300bf68bdfd0e277ac06c9c667e9e934367ec2d5d86"
+        }
+      },
+      "outcome_transitions": {
+        "abstained": {
+          "abstained": 12,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "correct": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "incorrect": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        }
+      },
+      "pair_preview_digest": "sha256:887dddf1958e6d70e1b1468890cc0f387f8310820359e967f26821216989619d",
+      "preflight_report_digest": "sha256:1a53e66760da3a50106cccebb4782a8abe068a7fedfa757befd895b04ae8a9fa",
+      "present_minus_omitted_correct_count": 0,
+      "probe_count": 12,
+      "score_digest": "sha256:f69e409e55c37c78ff37fcfc372a0bd0ca8432d45ee0a79e11b0b5ed3c928f68",
+      "task_generation_seed": 768250630,
+      "verified_held_out_probe_overlap": true
+    },
+    {
+      "analysis_plan_digest": "sha256:5f9187abc5db03fb3e884d44791c1760e24516568e352cb861c3cb891ae662bd",
+      "by_arm": {
+        "application_instruction_omitted": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 1000000000,
+          "correct_count": 2,
+          "objective_score_digest": "sha256:676e18c92cc48761818a8cdcde30f0ba272204bcc6c0c48d0dfd6fd8e4cdadac",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 2,
+            "incorrect": 10
+          },
+          "receipt_digest": "28b4e5a51fff7837dc2e4e1b984e53a0f3eee9b9bc09708f34b924cb806ccd26"
+        },
+        "application_instruction_present": {
+          "answered_count": 12,
+          "brier_squared_error_sum": 700000000,
+          "correct_count": 5,
+          "objective_score_digest": "sha256:51d70e5b99f984ab9772a38fda49fbdfa82e64435f78999b55234bd6b57a9f5a",
+          "outcome_counts": {
+            "abstained": 0,
+            "correct": 5,
+            "incorrect": 7
+          },
+          "receipt_digest": "bba1f268815253381af223490dccb000beb342a4beb547578d68abb5c76e4629"
+        }
+      },
+      "outcome_transitions": {
+        "abstained": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 0
+        },
+        "correct": {
+          "abstained": 0,
+          "correct": 2,
+          "incorrect": 0
+        },
+        "incorrect": {
+          "abstained": 0,
+          "correct": 3,
+          "incorrect": 7
+        }
+      },
+      "pair_preview_digest": "sha256:fcdeea779a154c12b43b9ab5209a1ac7652bca0aa9225ca8ba483fb332fa3232",
+      "preflight_report_digest": "sha256:f1a8d23784c4d025411d027396d9402fee63169be68ee0c340292e90a6479e03",
+      "present_minus_omitted_correct_count": 3,
+      "probe_count": 12,
+      "score_digest": "sha256:0b5569bcc86eaedb6131d8fc10b4ccb8af7c1c91fedc25248466debfa381ca96",
+      "task_generation_seed": 768250631,
+      "verified_held_out_probe_overlap": true
+    }
+  ],
+  "planned_valid_pair_target": 18,
+  "postinference_unscorable_attempts": [
+    {
+      "failure_type": "ValueError",
+      "model_output_text_excluded": true,
+      "run_id": "rootless-cognition-cycle-43396904bfffa4f28b50",
+      "task_generation_seed": 768250632
+    }
+  ],
+  "preinference_overlap_exclusions": [
+    768250622,
+    768250633
+  ],
+  "present_minus_omitted_correct_count": 10,
+  "schema_version": "sentientos.correct_subset_application_series_partial_summary:v1",
+  "status": "paused_after_operator_gpu_use_request",
+  "summary_digest": "sha256:4f4bcbe533c2ec733d507d5cb3e62be6aa5baca4ac6f8d1eb82a24a28e60b4cb",
+  "task_level_difference_counts": {
+    "negative": 2,
+    "positive": 2,
+    "tie": 7
+  },
+  "unbound_preflight_candidate_seed_768250634": {
+    "final_allowlisted_pair_preview_verified": false,
+    "inference_performed": false,
+    "model_invoked": false
+  },
+  "valid_pair_count": 11,
+  "valid_probe_count_per_arm": 132,
+  "valid_task_generation_seeds": [
+    768250620,
+    768250621,
+    768250623,
+    768250624,
+    768250625,
+    768250626,
+    768250627,
+    768250628,
+    768250629,
+    768250630,
+    768250631
+  ]
+}

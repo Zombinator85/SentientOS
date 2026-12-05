@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from enum import Enum
 from typing import Iterable, Mapping, Sequence
 
@@ -22,17 +23,23 @@ class LoadNarrative(str, Enum):
     RECOVERING = "RECOVERING"
 
 
+_COGNITIVE_POSTURE_VALUES = frozenset(posture.value for posture in CognitivePosture)
 DEFAULT_POSTURE_HISTORY_WINDOW = 4
+MAX_POSTURE_HISTORY_WINDOW = 256
+MAX_POSTURE_HISTORY_SCAN = 4096
+MAX_POSTURE_TEXT_CHARS = 32
+MAX_POSTURE_TRANSITION_CHARS = 64
 
 
-def _normalize_posture(value: str | CognitivePosture | None) -> str | None:
+def normalize_cognitive_posture(value: str | CognitivePosture | None) -> str | None:
     if value is None:
         return None
     if isinstance(value, CognitivePosture):
         return value.value
-    if isinstance(value, str) and value.strip():
+    if (type(value) is str and len(value) <= MAX_POSTURE_TEXT_CHARS
+            and value.strip()):
         normalized = value.strip().lower()
-        if normalized in {posture.value for posture in CognitivePosture}:
+        if normalized in _COGNITIVE_POSTURE_VALUES:
             return normalized
     return None
 
@@ -45,6 +52,8 @@ def _integer_value(value: object) -> int:
     if isinstance(value, int):
         return value
     if isinstance(value, str):
+        if len(value) > 20:
+            return 0
         try:
             return int(value)
         except ValueError:
@@ -56,32 +65,60 @@ def update_posture_history(
     history: Iterable[str] | None,
     posture: str | CognitivePosture | None,
     *,
-    window: int = DEFAULT_POSTURE_HISTORY_WINDOW,
+    window: int | None = DEFAULT_POSTURE_HISTORY_WINDOW,
 ) -> list[str]:
-    """Return a bounded history window with the latest posture appended."""
+    """Return a bounded history window with the latest posture appended.
 
-    if window <= 0:
+    Invalid or non-positive windows disable history. Positive windows are capped
+    so callers cannot request unbounded snapshot growth. Input scanning is also
+    bounded; oversized histories fail closed with an empty history.
+    """
+
+    if isinstance(window, bool) or not isinstance(window, int) or window <= 0:
         return []
-    normalized_history = []
-    if history is not None:
-        for item in history:
-            normalized = _normalize_posture(item)
+    bounded_window = min(window, MAX_POSTURE_HISTORY_WINDOW)
+    normalized_history: deque[str] = deque(maxlen=bounded_window)
+    latest = normalize_cognitive_posture(posture)
+    if isinstance(history, Sequence):
+        scanned = 0
+        for item in reversed(history):
+            scanned += 1
+            if scanned > MAX_POSTURE_HISTORY_SCAN:
+                return []
+            normalized = normalize_cognitive_posture(item)
             if normalized:
                 normalized_history.append(normalized)
-    latest = _normalize_posture(posture)
+                if len(normalized_history) == bounded_window:
+                    break
+        chronological = list(reversed(normalized_history))
+        if latest:
+            chronological.append(latest)
+        return chronological[-bounded_window:]
+    elif history is not None:
+        for index, item in enumerate(history):
+            if index >= MAX_POSTURE_HISTORY_SCAN:
+                return []
+            normalized = normalize_cognitive_posture(item)
+            if normalized:
+                normalized_history.append(normalized)
     if latest:
         normalized_history.append(latest)
-    if len(normalized_history) > window:
-        normalized_history = normalized_history[-window:]
-    return normalized_history
+    return list(normalized_history)
 
 
 def derive_posture_transition(history: Sequence[str]) -> dict[str, object]:
-    """Derive posture transition metadata from a bounded history window."""
+    """Derive bounded transition metadata, retaining one recent predecessor.
 
-    normalized = []
-    for item in history:
-        normalized_item = _normalize_posture(item)
+    A transition remains available on the second consecutive sample of the
+    current posture so the recovery narrative can observe a just-prior tense or
+    overloaded posture. Older transitions expire from this summary.
+    """
+
+    normalized: deque[str] = deque(maxlen=MAX_POSTURE_HISTORY_WINDOW)
+    for index, item in enumerate(history):
+        if index >= MAX_POSTURE_HISTORY_SCAN:
+            return {"current_posture": None, "posture_duration": 0, "posture_transition": None}
+        normalized_item = normalize_cognitive_posture(item)
         if normalized_item:
             normalized.append(normalized_item)
     if not normalized:
@@ -93,10 +130,10 @@ def derive_posture_transition(history: Sequence[str]) -> dict[str, object]:
             break
         duration += 1
     transition = None
-    if len(normalized) >= 2:
-        prior = normalized[-2]
-        if prior != current:
-            transition = f"{prior.upper()}→{current.upper()}"
+    prior_index = len(normalized) - duration - 1
+    if duration <= 2 and prior_index >= 0:
+        prior = normalized[prior_index]
+        transition = f"{prior.upper()}→{current.upper()}"
     return {"current_posture": current, "posture_duration": duration, "posture_transition": transition}
 
 
@@ -105,6 +142,11 @@ def derive_load_narrative(
     transitions: Mapping[str, object] | None,
 ) -> LoadNarrative:
     """Derive a deterministic, non-causal load narrative from posture history.
+
+    A supplied transition summary is used only when posture history is absent.
+    When samples are available, the current posture, duration, and transition
+    are reconstructed from those samples so stale summaries cannot override
+    the recorded sequence.
 
     Mapping rules (cycle-count-based only):
     - OVERLOADED: current posture is ``overloaded`` (any duration).
@@ -116,15 +158,20 @@ def derive_load_narrative(
     """
 
     history = posture_history or []
-    transition_data = transitions
-    if transition_data is None:
+    if history:
         transition_data = derive_posture_transition(history)
-    current_posture = transition_data.get("current_posture")
-    if isinstance(current_posture, CognitivePosture):
-        current_posture = current_posture.value
+        if transition_data.get("current_posture") is None:
+            return LoadNarrative.STABLE_OPERATION
+    else:
+        transition_data = transitions
+        if transition_data is None:
+            transition_data = derive_posture_transition(history)
+        elif not isinstance(transition_data, Mapping):
+            return LoadNarrative.STABLE_OPERATION
+    current_posture = normalize_cognitive_posture(transition_data.get("current_posture"))
     duration = _integer_value(transition_data.get("posture_duration"))
     transition = transition_data.get("posture_transition")
-    if not isinstance(current_posture, str) or not current_posture:
+    if current_posture is None:
         return LoadNarrative.STABLE_OPERATION
     if current_posture == CognitivePosture.OVERLOADED.value:
         return LoadNarrative.OVERLOADED
@@ -134,9 +181,12 @@ def derive_load_narrative(
         return LoadNarrative.ACCUMULATING_TENSION
     if current_posture == CognitivePosture.STABLE.value:
         prior = None
-        if isinstance(transition, str) and "→" in transition:
-            prior = transition.split("→", maxsplit=1)[0].lower()
-        if prior in {CognitivePosture.TENSE.value, CognitivePosture.OVERLOADED.value} and duration <= 2:
+        if type(transition) is str and len(transition) <= MAX_POSTURE_TRANSITION_CHARS:
+            source, separator, destination = transition.partition("→")
+            if separator and normalize_cognitive_posture(destination) == current_posture:
+                prior = normalize_cognitive_posture(source)
+        if (prior in {CognitivePosture.TENSE.value, CognitivePosture.OVERLOADED.value}
+                and 1 <= duration <= 2):
             return LoadNarrative.RECOVERING
         return LoadNarrative.STABLE_OPERATION
     return LoadNarrative.STABLE_OPERATION
@@ -146,12 +196,13 @@ def derive_cognitive_posture(pressure_snapshot: Mapping[str, object]) -> Cogniti
     """Derive a qualitative posture from a deterministic pressure snapshot.
 
     Mapping rules:
-    - OVERLOADED: one or more budgets exceeded (pressure_snapshot["overload"] truthy).
+    - OVERLOADED: one or more budgets exceeded
+      (pressure_snapshot["overload"] is the literal boolean ``true``).
     - TENSE: pressure is accumulating but budgets are not exceeded (total_active_pressure > 0).
     - STABLE: pressure within budget (no overload and no active pressure).
     """
 
-    overload = bool(pressure_snapshot.get("overload"))
+    overload = pressure_snapshot.get("overload") is True
     total_pressure = _integer_value(pressure_snapshot.get("total_active_pressure", 0))
     if overload:
         return CognitivePosture.OVERLOADED
@@ -164,6 +215,11 @@ __all__ = [
     "CognitivePosture",
     "LoadNarrative",
     "DEFAULT_POSTURE_HISTORY_WINDOW",
+    "MAX_POSTURE_HISTORY_WINDOW",
+    "MAX_POSTURE_HISTORY_SCAN",
+    "MAX_POSTURE_TEXT_CHARS",
+    "MAX_POSTURE_TRANSITION_CHARS",
+    "normalize_cognitive_posture",
     "derive_cognitive_posture",
     "derive_load_narrative",
     "derive_posture_transition",

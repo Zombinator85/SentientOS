@@ -3,6 +3,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -61,12 +62,11 @@ def test_history_decision_probe_requires_matching_retained_event(runner):
         }]},
     }
     ready = runner._history_transfer_probe_readiness(base)
-    assert ready == {
-        "eligible": True,
-        "reason_code": "retained_history_matches_probe_pattern",
-        "record_id": "devrec-" + "a" * 24,
-        "evidence_fact_ids": ["fact-transfer-history"],
-    }
+    assert ready["eligible"] is False
+    assert ready["reason_code"] == (
+        "retained_history_observation_provenance_unverified")
+    assert ready["evidence_fact_ids"] == []
+    assert ready["pattern_match_fact_ids"] == ["fact-transfer-history"]
 
     mismatched = json.loads(json.dumps(base))
     mismatched["candidate"]["selected_facts"][0]["payload"][
@@ -159,7 +159,7 @@ def runner(monkeypatch, tmp_path):
 def test_developmental_gpu_layer_setting_is_bounded_and_explicit(
         runner, monkeypatch):
     monkeypatch.delenv("SENTIENTOS_HERMES_GPU_LAYERS", raising=False)
-    assert runner._gpu_layers_from_environment() == 99
+    assert runner._gpu_layers_from_environment() == 32
     monkeypatch.setenv("SENTIENTOS_HERMES_GPU_LAYERS", "32")
     assert runner._gpu_layers_from_environment() == 32
     for invalid in ("0", "129", "-1", "1.5", "１２"):
@@ -217,7 +217,8 @@ def test_rootless_cycle_input_bound_keeps_history_with_large_current_evidence(ru
         "candidate": {
             "candidate_id": "candidate-budget-fixture",
             "candidate_digest": "sha256:" + "b" * 64,
-            "interpretation": "Previously observed task evidence remains uncertain.",
+            "interpretation": "Previously observed task evidence remains uncertain. "
+                + "h" * 8_000,
             "uncertainty": "high",
             "epistemic_status": "untrusted_historical_interpretation_candidate",
             "selected_fact_ids": ["fact-budget-fixture"],
@@ -225,7 +226,7 @@ def test_rootless_cycle_input_bound_keeps_history_with_large_current_evidence(ru
     }
     context = {
         "instruction": EXPERIMENT_CONTEXT_INSTRUCTION,
-        "current_evidence": {"evidence": "x" * 13_000},
+        "current_evidence": {"evidence": "x" * 6_000},
         "prior_self_model": None,
         "prior_epistemic_state": None,
         "developmental_history": [],
@@ -273,10 +274,13 @@ def test_objective_acquisition_summary_reports_withheld_baseline_and_restoration
             "status": "correct" if correct_count == 3 else "incorrect",
             "probe_count": 3,
             "correct_count": correct_count,
+            "task_digest": "sha256:" + "a" * 64,
+            "probe_results": [{"probe_input": probe_input,
+                "observed_answer": probe_input + 10,
+                "correct": position < correct_count}
+                for position, probe_input in enumerate((7, 8, 9))],
         }
-        if index == 0:
-            score["probe_results"] = [
-                {"correct": position < correct_count} for position in range(3)]
+        score["score_digest"] = "sha256:" + runner.digest_payload(score)
         scores.append({"condition_id": condition_id, "score": score})
 
     summary = runner._objective_acquisition_summary({"objective_scores": scores})
@@ -302,6 +306,9 @@ def test_affine_transfer_requires_two_accurate_acquisition_examples(
         runner, accurate_count, baseline_qualified, expected, reason):
     eligibility = runner._objective_transfer_eligibility({
         "retained_accurate_example_count": accurate_count,
+        "probe_count": 3,
+        "history_withheld_baseline_correct_count": (
+            0 if not baseline_qualified else 3),
         "baseline_competence_qualified": baseline_qualified})
     assert eligibility["eligible"] is expected
     assert eligibility["status"] == (
@@ -318,6 +325,7 @@ def test_affine_transfer_eligibility_rejects_invalid_accurate_counts(runner, val
             match="objective_family_acquisition_accuracy_count_invalid"):
         runner._objective_transfer_eligibility({
             "retained_accurate_example_count": value,
+            "probe_count": 3,
             "baseline_competence_qualified": True})
 
 
@@ -326,6 +334,7 @@ def test_affine_transfer_eligibility_requires_typed_baseline_qualification(runne
             match="objective_family_acquisition_baseline_qualification_invalid"):
         runner._objective_transfer_eligibility({
             "retained_accurate_example_count": 3,
+            "probe_count": 3,
             "baseline_competence_qualified": None})
 
 
@@ -341,7 +350,8 @@ def test_task_family_acquisition_requires_complete_typed_probe_results(runner):
     descriptor = {"probe_inputs": [7, 8, 9]}
     invalid = {"protocol": {"objective_task_descriptor": descriptor},
         "objective_scores": [{"condition_id": "history_present", "score": {
-            "status": "invalid_answer", "probe_count": 3, "probe_results": []}}]}
+            "status": "invalid_answer", "probe_count": 3, "correct_count": 0,
+            "probe_results": []}}]}
     invalid_result = runner._objective_family_acquisition_readiness(invalid)
     assert invalid_result == {
         "eligible": False,
@@ -355,7 +365,7 @@ def test_task_family_acquisition_requires_complete_typed_probe_results(runner):
     # the evaluator's false labels are useful for measuring later transfer.
     incorrect = {"protocol": {"objective_task_descriptor": descriptor},
         "objective_scores": [{"condition_id": "history_present", "score": {
-            "status": "incorrect", "probe_count": 3,
+            "status": "incorrect", "probe_count": 3, "correct_count": 0,
             "probe_results": [
                 {"probe_input": 7, "observed_answer": 20, "correct": False},
                 {"probe_input": 8, "observed_answer": 23, "correct": False},
@@ -385,6 +395,8 @@ def test_task_family_acquisition_requires_complete_typed_probe_results(runner):
 def test_source_provenance_records_revision_and_hashes_worktree_paths_only(
         runner, monkeypatch, tmp_path):
     dirty_status = b" M private-session.json\0?? screenshots/frame.png\0"
+    (tmp_path / "screenshots").mkdir()
+    (tmp_path / "screenshots" / "frame.png").write_bytes(b"private image bytes")
     calls = []
 
     def fake_run(args, **kwargs):
@@ -393,10 +405,16 @@ def test_source_provenance_records_revision_and_hashes_worktree_paths_only(
             return SimpleNamespace(stdout=b"a" * 40 + b"\n")
         if args[1] == "status":
             return SimpleNamespace(stdout=dirty_status)
+        if args[1] == "diff" and "--raw" in args:
+            return SimpleNamespace(stdout=b"")
         if args[1] == "diff":
             return SimpleNamespace(stdout=b"tracked source diff")
-        if args[1] == "ls-files":
+        if args[1] == "ls-files" and "--others" in args:
             return SimpleNamespace(stdout=b"screenshots/frame.png\0")
+        if args[1] == "ls-files" and "-v" in args:
+            return SimpleNamespace(stdout=b"H private-session.json\0")
+        if args[1] == "ls-files":
+            return SimpleNamespace(stdout=b"")
         raise AssertionError(args)
 
     monkeypatch.setattr(runner.subprocess, "run", fake_run)
@@ -408,8 +426,10 @@ def test_source_provenance_records_revision_and_hashes_worktree_paths_only(
     assert provenance["worktree_status_entry_count"] == 2
     assert provenance["worktree_status_digest"] == hashlib.sha256(
         dirty_status).hexdigest()
-    assert provenance["worktree_content_status"] == "untracked_paths_present"
-    assert provenance["worktree_content_digest"] is None
+    assert provenance["worktree_content_status"] == "complete"
+    assert isinstance(provenance["worktree_content_digest"], str)
+    assert provenance["worktree_content_digest_algorithm"] == (
+        "sha256_framed_tracked_git_diff_and_untracked_file_tree_v3")
     assert provenance["worktree_paths_retained"] is False
     assert "private-session.json" not in repr(provenance)
     assert "screenshots/frame.png" not in repr(provenance)
@@ -426,8 +446,12 @@ def test_source_provenance_fingerprints_tracked_diff_without_storing_it(
             return SimpleNamespace(stdout=b"b" * 40 + b"\n")
         if args[1] == "status":
             return SimpleNamespace(stdout=b" M private-source.py\0")
+        if args[1] == "diff" and "--raw" in args:
+            return SimpleNamespace(stdout=b"")
         if args[1] == "diff":
             return SimpleNamespace(stdout=diff["value"])
+        if args[1] == "ls-files" and "-v" in args:
+            return SimpleNamespace(stdout=b"H private-source.py\0")
         if args[1] == "ls-files":
             return SimpleNamespace(stdout=b"")
         raise AssertionError(args)
@@ -438,10 +462,8 @@ def test_source_provenance_fingerprints_tracked_diff_without_storing_it(
     second = runner._source_provenance(tmp_path)
 
     assert first["worktree_content_status"] == "complete"
-    assert first["worktree_content_digest"] == hashlib.sha256(
-        b"first tracked edit").hexdigest()
-    assert second["worktree_content_digest"] == hashlib.sha256(
-        b"second tracked edit").hexdigest()
+    assert re.fullmatch(r"[0-9a-f]{64}", first["worktree_content_digest"])
+    assert re.fullmatch(r"[0-9a-f]{64}", second["worktree_content_digest"])
     assert first["worktree_content_digest"] != second["worktree_content_digest"]
     assert "first tracked edit" not in repr(first)
     assert "private-source.py" not in repr(first)
@@ -1056,7 +1078,7 @@ def test_incomplete_run_artifact_preserves_blocked_resource_sample(
     assert artifact_path is not None
     artifact = json.loads(artifact_path.read_text())
     assert artifact["schema_version"] == (
-        "sentientos.rootless_ollama_embodied_cognition_failure:v5")
+        "sentientos.rootless_ollama_embodied_cognition_failure:v9")
     assert artifact["resource_preflight_samples"] == [sample]
     assert artifact["failure_diagnostic"]["encoded_size_bytes"] == 12000
     assert artifact["failure_diagnostic"]["byte_limit"] == 10240
@@ -1157,6 +1179,12 @@ def test_pose_decision_classifier_requires_exact_action_prediction_token(runner)
 ])
 def test_synthetic_action_consequence_retains_task_goal_outcome(
         runner, requested, predicted, goal_met):
+    if os.name == "nt":
+        with pytest.raises(runner.EmbodiedConsequenceError,
+                match="consequence_store_unsupported_platform"):
+            runner._embodied_source(
+                requested_pose=requested, predicted_pose=predicted)
+        return
     snapshot, evidence, proprioception = runner._embodied_source(
         requested_pose=requested, predicted_pose=predicted)
     assert len(snapshot.facts) == 8
@@ -1194,7 +1222,7 @@ def test_transfer_decision_prompt_requires_grounded_current_evidence(runner):
 
 
 
-def test_seeded_objective_task_pairs_are_reproducible_and_distinct(runner):
+def test_seeded_objective_task_pairs_use_stable_family_mapping(runner):
     first = runner._objective_task_pair(20261110)
     repeated = runner._objective_task_pair(20261110)
     second = runner._objective_task_pair(20261111)
@@ -1208,13 +1236,13 @@ def test_seeded_objective_task_pairs_are_reproducible_and_distinct(runner):
         transfer.specification()["task_family_id"])
     assert transfer.specification()["requires_task_family_history"] is True
     assert acquisition.specification()["task_family_id"] == (
-        "rootless_integer_affine_transfer_low_range_v5")
+        "rootless_integer_affine_transfer_low_range_v6")
     assert set(acquisition.specification()["probe_inputs"]).isdisjoint(
         transfer.specification()["probe_inputs"])
     for task in first:
         specification = task.specification()
-        assert specification["multiplier"] in {2, 3}
-        assert specification["offset"] in {0, 1, 2}
+        assert specification["multiplier"] == 2
+        assert specification["offset"] == 1
         inputs = specification["probe_inputs"]
         assert len(inputs) == 3
         if specification["requires_task_family_history"]:
@@ -1271,7 +1299,8 @@ def test_objective_transfer_requires_matching_present_restored_and_withheld_hist
         {"condition_id": "history_restored",
             "retrieved_record_ids": [acquisition_id]},
     ]
-    observed = runner._objective_transfer_observations(conditions, acquisition_id)
+    required_record_ids = [acquisition_id]
+    observed = runner._objective_transfer_observations(conditions, required_record_ids)
     assert set(observed) == {
         "history_present", "history_withheld", "history_restored"}
 
@@ -1279,54 +1308,63 @@ def test_objective_transfer_requires_matching_present_restored_and_withheld_hist
     duplicate[2] = {**duplicate[2], "condition_id": "history_present"}
     with pytest.raises(runner.RootlessExperimentalError,
             match="objective_family_transfer_observation_lineage_incomplete"):
-        runner._objective_transfer_observations(duplicate, acquisition_id)
+        runner._objective_transfer_observations(duplicate, required_record_ids)
     with pytest.raises(runner.RootlessExperimentalError,
             match="objective_family_transfer_observation_lineage_incomplete"):
-        runner._objective_transfer_observations(conditions + [None], acquisition_id)
+        runner._objective_transfer_observations(
+            conditions + [None], required_record_ids)
 
     leaked = [dict(item) for item in conditions]
     leaked[1] = {"condition_id": "history_withheld",
         "retrieved_record_ids": [acquisition_id]}
     with pytest.raises(runner.RootlessExperimentalError,
             match="objective_family_transfer_withheld_history_leaked"):
-        runner._objective_transfer_observations(leaked, acquisition_id)
+        runner._objective_transfer_observations(leaked, required_record_ids)
 
     missing = [dict(item) for item in conditions]
     missing[2] = {"condition_id": "history_restored", "retrieved_record_ids": []}
     with pytest.raises(runner.RootlessExperimentalError,
             match="objective_family_transfer_history_not_retrieved"):
-        runner._objective_transfer_observations(missing, acquisition_id)
+        runner._objective_transfer_observations(missing, required_record_ids)
 
     decoy_present = [dict(item) for item in conditions]
     decoy_present[0] = {**decoy_present[0],
         "retrieved_record_ids": [acquisition_id, "unrelated-record"]}
     with pytest.raises(runner.RootlessExperimentalError,
-            match="objective_family_transfer_history_not_retrieved"):
-        runner._objective_transfer_observations(decoy_present, acquisition_id)
+            match="objective_family_transfer_restoration_selection_mismatch"):
+        runner._objective_transfer_observations(
+            decoy_present, required_record_ids)
 
     decoy_withheld = [dict(item) for item in conditions]
     decoy_withheld[1] = {**decoy_withheld[1],
         "retrieved_record_ids": ["unrelated-record"]}
     with pytest.raises(runner.RootlessExperimentalError,
             match="objective_family_transfer_withheld_history_leaked"):
-        runner._objective_transfer_observations(decoy_withheld, acquisition_id)
+        runner._objective_transfer_observations(
+            decoy_withheld, required_record_ids)
 
 
 
-def test_objective_transfer_report_preserves_score_and_history_lineage(runner):
+def test_objective_transfer_report_preserves_score_and_history_lineage(
+        runner, monkeypatch):
     acquisition_id = "devrec-acquisition"
     conditions = [
         {"condition_id": "history_present",
             "retrieved_record_ids": [acquisition_id], "inference_receipt_id": "receipt-0",
-            "inference_receipt_digest": "receipt-digest-0", "output_digest": "output-0"},
+            "inference_receipt_digest": "receipt-digest-0", "output_digest": "output-0",
+            "request_id": "request-0", "request_digest": "request-digest-0"},
         {"condition_id": "history_withheld", "retrieved_record_ids": [],
             "inference_receipt_id": "receipt-1", "inference_receipt_digest": "receipt-digest-1",
-            "output_digest": "output-1"},
+            "output_digest": "output-1", "request_id": "request-1",
+            "request_digest": "request-digest-1"},
         {"condition_id": "history_restored",
             "retrieved_record_ids": [acquisition_id], "inference_receipt_id": "receipt-2",
-            "inference_receipt_digest": "receipt-digest-2", "output_digest": "output-2"},
+            "inference_receipt_digest": "receipt-digest-2", "output_digest": "output-2",
+            "request_id": "request-2", "request_digest": "request-digest-2"},
     ]
-    observations = runner._objective_transfer_observations(conditions, acquisition_id)
+    required_record_ids = [acquisition_id]
+    observations = runner._objective_transfer_observations(
+        conditions, required_record_ids)
     scores = [{
         "condition_id": condition_id,
         "score": {"correct_count": 1, "probe_count": 3,
@@ -1337,8 +1375,21 @@ def test_objective_transfer_report_preserves_score_and_history_lineage(runner):
     } for index, condition_id in enumerate((
         "history_present", "history_withheld", "history_restored"))]
 
+    class Session:
+        def verify_persisted_invocation_receipt(self, receipt_id, receipt_digest,
+                *, expected_request_id, expected_request_digest):
+            assert receipt_id.startswith("receipt-")
+            assert receipt_digest.startswith("receipt-digest-")
+            assert expected_request_id.startswith("request-")
+            assert expected_request_digest.startswith("request-digest-")
+            return {"receipt_id": receipt_id}
+
+    monkeypatch.setattr(runner, "_objective_task_family_prompt_delivery_evidence",
+        lambda receipt, observation, condition_id, **kwargs: {
+            "condition_id": condition_id, "verified": True})
+    task_probe_inputs = [10, 11, 12]
     summaries = runner._objective_transfer_condition_summaries(
-        scores, observations, acquisition_id)
+        scores, observations, required_record_ids, task_probe_inputs, Session())
 
     assert [item["condition_id"] for item in summaries] == [
         "history_present", "history_withheld", "history_restored"]
@@ -1358,11 +1409,13 @@ def test_objective_transfer_report_preserves_score_and_history_lineage(runner):
     with pytest.raises(runner.RootlessExperimentalError,
             match="objective_family_transfer_report_conditions_incomplete"):
         runner._objective_transfer_condition_summaries(
-            malformed_scores, observations, acquisition_id)
+            malformed_scores, observations, required_record_ids,
+            task_probe_inputs, Session())
     with pytest.raises(runner.RootlessExperimentalError,
             match="objective_family_transfer_report_conditions_incomplete"):
         runner._objective_transfer_condition_summaries(
-            scores + [None], observations, acquisition_id)
+            scores + [None], observations, required_record_ids,
+            task_probe_inputs, Session())
 
     mismatched_receipt = list(scores)
     mismatched_receipt[1] = {**mismatched_receipt[1],
@@ -1370,7 +1423,8 @@ def test_objective_transfer_report_preserves_score_and_history_lineage(runner):
     with pytest.raises(runner.RootlessExperimentalError,
             match="objective_family_transfer_report_lineage_invalid"):
         runner._objective_transfer_condition_summaries(
-            mismatched_receipt, observations, acquisition_id)
+            mismatched_receipt, observations, required_record_ids,
+            task_probe_inputs, Session())
 
     mismatched_output = list(scores)
     mismatched_output[1] = {**mismatched_output[1],
@@ -1378,30 +1432,53 @@ def test_objective_transfer_report_preserves_score_and_history_lineage(runner):
     with pytest.raises(runner.RootlessExperimentalError,
             match="objective_family_transfer_report_lineage_invalid"):
         runner._objective_transfer_condition_summaries(
-            mismatched_output, observations, acquisition_id)
+            mismatched_output, observations, required_record_ids,
+            task_probe_inputs, Session())
 
 
 
 def test_objective_acquisition_summary_counts_only_verified_scored_examples(runner):
     run = {"objective_scores": [
         {"condition_id": "history_present", "score": {
-            "correct_count": 1, "probe_count": 2, "status": "partially_correct",
-            "probe_results": [{"correct": True}, {"correct": False}]}},
+            "correct_count": 1, "probe_count": 2, "status": "incorrect",
+            "schema_version": "sentientos.objective_task_score:v4",
+            "answered_count": 2, "abstained_count": 0,
+            "task_digest": "sha256:" + "a" * 64,
+            "probe_results": [{"probe_input": 7, "observed_answer": 8,
+                "correct": True}, {"probe_input": 8, "observed_answer": 9,
+                "correct": False}]}},
         {"condition_id": "history_withheld", "score": {
             "correct_count": 0, "probe_count": 2, "status": "incorrect",
-            "probe_results": [{"correct": False}, {"correct": False}]}},
+            "schema_version": "sentientos.objective_task_score:v4",
+            "answered_count": 2, "abstained_count": 0,
+            "task_digest": "sha256:" + "a" * 64,
+            "probe_results": [{"probe_input": 7, "observed_answer": 0,
+                "correct": False}, {"probe_input": 8, "observed_answer": 0,
+                "correct": False}]}},
         {"condition_id": "history_restored", "score": {
-            "correct_count": 1, "probe_count": 2, "status": "partially_correct",
-            "probe_results": [{"correct": True}, {"correct": False}]}},
+            "correct_count": 1, "probe_count": 2, "status": "incorrect",
+            "schema_version": "sentientos.objective_task_score:v4",
+            "answered_count": 2, "abstained_count": 0,
+            "task_digest": "sha256:" + "a" * 64,
+            "probe_results": [{"probe_input": 7, "observed_answer": 8,
+                "correct": True}, {"probe_input": 8, "observed_answer": 9,
+                "correct": False}]}},
     ]}
+    for item in run["objective_scores"]:
+        score = item["score"]
+        score["score_digest"] = "sha256:" + runner.digest_payload(score)
     result = runner._objective_acquisition_summary(run)
     assert result["condition_correct_counts"] == [1, 0, 1]
     assert result["retained_accurate_example_count"] == 1
     assert result["retained_inaccurate_example_count"] == 1
 
     run["objective_scores"][0]["score"]["correct_count"] = 2
+    run["objective_scores"][0]["score"]["score_digest"] = (
+        "sha256:" + runner.digest_payload({key: value for key, value in
+            run["objective_scores"][0]["score"].items()
+            if key != "score_digest"}))
     with pytest.raises(runner.RootlessExperimentalError,
-            match="objective_family_acquisition_score_invalid"):
+            match="objective_probe_score_alignment_invalid"):
         runner._objective_acquisition_summary(run)
 
 

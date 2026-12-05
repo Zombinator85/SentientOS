@@ -1,0 +1,59 @@
+{
+  "aggregate_counts": {
+    "negative_guidance_omitted": {
+      "abstained": 0,
+      "answered": 24,
+      "correct": 0,
+      "incorrect": 24,
+      "input_copy_match_count": 0,
+      "pair_count": 2,
+      "probe_count": 24
+    },
+    "negative_guidance_present": {
+      "abstained": 12,
+      "answered": 12,
+      "correct": 1,
+      "incorrect": 11,
+      "input_copy_match_count": 0,
+      "pair_count": 2,
+      "probe_count": 24
+    }
+  },
+  "arm_order_by_pair": {
+    "rootless-cognition-cycle-74c56193aca8b1113269": [
+      "negative_guidance_present",
+      "negative_guidance_omitted"
+    ],
+    "rootless-cognition-cycle-c62bf80855c9ea34489a": [
+      "negative_guidance_omitted",
+      "negative_guidance_present"
+    ]
+  },
+  "authority": false,
+  "comparison_digest": "sha256:1c8b0cf60d3ad9acdb7d948fd07155a8883c3a5c59fb8e2ac0dc027111b6ceda",
+  "cross_pair_overlapping_probe_input_count": 0,
+  "cross_pair_probe_overlap_audit_digest": "sha256:59aa7111b076ad9f0e07d700e4d0a434c89a967ab5d9fd696b3149796dd0daa7",
+  "followup_selected_after_first_pair_outcome": true,
+  "improvement_established": false,
+  "independent_scorer_attested": false,
+  "inferential_test_performed": false,
+  "interpretation": "Across two small descriptive pairs with disjoint task inputs and reversed arm order, presence yielded 1/24 correct and 12/24 answered; omission yielded 0/24 correct and 24/24 answered. The second pair had zero correctness difference and its presence arm abstained throughout. Because the follow-up was selected after observing the first result and only two tasks were run, these counts are descriptive and do not establish an effect, learning, or generalization.",
+  "learning_established": false,
+  "omitted_minus_present_answered_count": 12,
+  "omitted_minus_present_correct_count": -1,
+  "pair_analysis_plan_digests": [
+    "sha256:17f454aa594ff1a4895d1e2374ed48c99f5066d6dea53dbdb8a018fe1c25aae3",
+    "sha256:275738a09a6349083f26400292d6f7f30a8ed0c18e2d34b3d48e0b82e87be68b"
+  ],
+  "pair_run_ids": [
+    "rootless-cognition-cycle-c62bf80855c9ea34489a",
+    "rootless-cognition-cycle-74c56193aca8b1113269"
+  ],
+  "preregistration_timing_independently_attested": false,
+  "privacy_posture": "No prompts, probe values, relation values, or raw model outputs are retained.",
+  "schema_version": "sentientos.negative_guidance_pair_descriptive_counterbalance:v1",
+  "task_generation_seeds": [
+    768250512,
+    768250513
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "interpretation_posture": "prepared_launch_custody_only; no inference, model result, or learning claim",
+  "report_digest": "f0632f65c51e49c95a7a9d2c3d50e043c8b40a0864a3fcfa3bc666d85ca8bdef",
+  "repository_backup_equivalence": {
+    "comparison_timing_posture": "The listed local and remote commits had identical Git trees when compared, before this verification artifact and its documentation were appended to those branches.",
+    "development_checkout": {
+      "local_branch": "codex/cognition-feedback-digest-binding-20261127",
+      "local_commit": "adb70557e85c78a687548cea8ab10f2bbfde4d63",
+      "local_tree_sha": "f90b82cf6bdcce324ce03307130d8824f32832fd",
+      "remote_branch": "codex/cognition-feedback-digest-binding-20261127-local-snapshot",
+      "remote_commit": "00b8eb645039d3daae33c898ab8618484e7ead34",
+      "remote_tree_sha": "f90b82cf6bdcce324ce03307130d8824f32832fd",
+      "tree_identical": true
+    },
+    "frozen_launch_checkout": {
+      "local_branch": "codex/neutral-v2-frozen-launch-20261127",
+      "local_commit": "86c5cd0596c218a3e8f8f03c151a44219e4c4ea8",
+      "local_tree_sha": "30a6eb0b5dc5faea707907360e0171050747c938",
+      "remote_branch": "codex/neutral-v2-frozen-launch-20261127",
+      "remote_commit": "e9b4490cd8653eb179b624165321854bdcdd689f",
+      "remote_tree_sha": "30a6eb0b5dc5faea707907360e0171050747c938",
+      "tree_identical": true
+    },
+    "tracked_file_count": 11948
+  },
+  "schema_version": "sentientos.owner_feedback_run_card_verification:v1",
+  "source_checkout": {
+    "branch": "codex/neutral-v2-frozen-launch-20261127",
+    "commit": "cbc6ab69fbfc3082f669357715ac14f4abc632de",
+    "experiment_implementation_pin_repaired_by_restoring": "work/audit_rootless_campaign_confidence.py",
+    "restored_file_sha256": "7f4d5a7c4499e32450a1977cd627ab894bbe34da7318085e668418194e841e9f"
+  },
+  "verification": {
+    "authority": false,
+    "campaign_id": "rootless-history-campaign-d8f0bc296251426a8da2",
+    "checks": {
+      "campaign_design_matches": true,
+      "campaign_id_matches": true,
+      "campaign_plan_path_matches": true,
+      "common_environment_matches": true,
+      "cycle_bindings_match": true,
+      "cycle_environment_mapping_matches": true,
+      "cycle_history_lineage_matches": true,
+      "identity_recipe_digest_matches": true,
+      "initial_history_boundary_matches": true,
+      "model_identity_and_source_pins_match": true,
+      "model_manifest_matches": true,
+      "model_runtime_matches": true,
+      "no_inference_or_authority_claimed": true,
+      "plan_digest_matches": true,
+      "plan_schema_matches": true,
+      "private_mode_0600": true,
+      "protocol_identity_and_digest_match": true,
+      "supersession_chain_matches": true
+    },
+    "inference_performed": false,
+    "operation": "verified",
+    "plan_digest": "6575bd8cc9f4d9135c186437d7395e5733b1a2d98c8940cf0e2accdebadca972",
+    "protocol_digest": "eadf7e24dea6c21b7017464b6ccc46ed672fd2d99c65db7e158c26623cea27ac",
+    "run_card_sha256": "67fb0e15870e4f4c63bc22bd9c04729c3ac389542a202253549ee29779624960",
+    "verifier_sha256": "482b7680ee1665a71bbcfc8f0761ece9508f0298b09b48b536613421db24994b"
+  }
+}

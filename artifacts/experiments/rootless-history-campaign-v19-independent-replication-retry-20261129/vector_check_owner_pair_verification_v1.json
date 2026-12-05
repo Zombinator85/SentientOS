@@ -1,0 +1,9 @@
+{
+  "held_out_probe_overlap_verified": true,
+  "learning_established": false,
+  "model_invoked": false,
+  "owner_prompt_pair_reconstructed": true,
+  "pair_preview_digest": "sha256:cd445b49a09cce71bb2714976d589c0c2feee7eb8f178710971f05cef7b2232f",
+  "preflight_report_digest": "sha256:32989a8da8a9ce6681a24ee88bb4c3ad5ab0e966292294b41a40e2288b63a0ab",
+  "schema_version": "sentientos.vector_check_prompt_preview_verification:v1"
+}

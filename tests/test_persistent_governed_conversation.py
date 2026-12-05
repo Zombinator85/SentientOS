@@ -18,6 +18,18 @@ import pytest
 
 pytestmark = pytest.mark.no_legacy_skip
 
+
+def _semantic_identity_result(model_id: str, revision: str,
+        vectors: list[tuple[float, ...]]) -> SimpleNamespace:
+    identity = {"schema_version": "sentientos.semantic_embedder_identity:v1",
+        "provider": "sentence-transformers", "model_id": model_id,
+        "revision": revision, "device": "cpu"}
+    identity_digest = hashlib.sha256(json.dumps(identity, sort_keys=True,
+        separators=(",", ":")).encode("utf-8")).hexdigest()
+    return SimpleNamespace(identity=identity, identity_digest=identity_digest,
+        vectors=vectors)
+
+
 from sentientos import chat_service
 from sentientos.chat_service import (ChatInputBudgetError,
     DevelopmentSimulationInference, PersistentConversationService,
@@ -651,9 +663,10 @@ def test_ordinary_fallback_applies_verified_developmental_history(
     invoker = ExperienceDecisionInvoker()
     app = service(tmp_path / "history-selected", invoker, cognition_bridge=bridge)
     session_id = app.create_session()
-    app.sessions.append_turn(session_id, role="user", text=topic)
+    prior_user = app.sessions.append_turn(session_id, role="user", text=topic)
     app.sessions.append_turn(session_id, role="assistant",
-        text="I will keep that calibration experience in context.")
+        text="I will keep that calibration experience in context.",
+        linkage={"source_user_turn_id": prior_user["turn_id"]})
     app.sessions.append_turn(session_id, role="user", text="Thanks!")
     response = app.chat(query, session_id=session_id,
         request_id="developmental-history-selected")
@@ -680,7 +693,10 @@ def test_ordinary_fallback_applies_verified_developmental_history(
             selected_context["selection_digest"])
 
 
-def test_ordinary_developmental_history_prompt_rejects_tampering() -> None:
+@pytest.mark.parametrize("compact", (False, True))
+def test_ordinary_developmental_history_prompt_rejects_tampering(compact: bool) -> None:
+    from sentientos.conversation_session import verify_ordinary_chat_history_projection_triplet
+
     history = ContextSnapshot("session-developmental-history", (), 4000,
         False, "a" * 64)
     memory = {"memories": [], "retrieval_posture": "complete",
@@ -698,6 +714,15 @@ def test_ordinary_developmental_history_prompt_rejects_tampering() -> None:
             "record_digest": record["record_digest"]}],
         "omitted_records": [], "omitted_records_digest":
             chat_service.digest_payload([]), "omission_reason": None}
+    if compact:
+        from sentientos.cognition_retrieval import COMPACT_CHAT_SELECTION, ordinary_chat_history_partition
+        omitted = [{"record_id": "devrec-" + "b" * 24, "record_digest": "sha256:" + "b" * 64}]
+        del selection["available_records"], selection["omitted_records"]
+        selection.update(schema_version=COMPACT_CHAT_SELECTION, omitted_record_sha256=["b" * 64],
+            omitted_records_digest="sha256:" + chat_service.digest_payload(omitted),
+            omission_reason="ordinary_prompt_budget", history_state_digest="sha256:" + "c" * 64,
+            target_model_identity_digest=None)
+        assert ordinary_chat_history_partition(selection) == (selection["selected_records"] + omitted, omitted)
     selection["selection_digest"] = chat_service.digest_payload(selection)
     semantic = {
         "schema_version": "sentientos.ordinary_chat_developmental_history_context:v1",
@@ -710,12 +735,25 @@ def test_ordinary_developmental_history_prompt_rejects_tampering() -> None:
         current_message="What next?", runtime_context={},
         developmental_history_context=context)
     assert "[DEVELOPMENTAL_HISTORY_DATA]" in prompt
+    # Earlier saved chat bundles use an untagged omission digest.
+    verify_ordinary_chat_history_projection_triplet(history_present=context,
+        history_withheld=None, history_restored=context)
     tampered = {**context, "authority": True}
     with pytest.raises(ValueError,
             match="ordinary_chat_developmental_history_context_invalid"):
         assemble_local_chat_context(history=history, memory_snapshot=memory,
             current_message="What next?", runtime_context={},
             developmental_history_context=tampered)
+    if compact:
+        # Rehash a different omitted record while retaining the original omission commitment.
+        changed_selection = {k: v for k, v in selection.items() if k != "selection_digest"}
+        changed_selection["omitted_record_sha256"] = ["e" * 64]
+        changed_selection["selection_digest"] = chat_service.digest_payload(changed_selection)
+        changed = {**semantic, "selection": changed_selection}
+        changed["selection_digest"] = chat_service.digest_payload(changed)
+        with pytest.raises(ValueError, match="ordinary_chat_history_selection_invalid"):
+            assemble_local_chat_context(history=history, memory_snapshot=memory,
+                current_message="What next?", developmental_history_context=changed)
 
 
 @pytest.mark.skipif(os.name == "nt",
@@ -728,6 +766,9 @@ def test_ordinary_epistemic_context_uses_only_remaining_prompt_budget(
 
         def can_handle(self):
             return False
+
+        def respond(self, **_kwargs):
+            raise AssertionError("unavailable cognition must use ordinary fallback")
 
         def ordinary_chat_epistemic_context(self, *, question, max_input_chars):
             self.requested_budgets.append(max_input_chars)
@@ -2380,17 +2421,18 @@ def test_unverified_retained_memory_decoys_cannot_starve_verified_context(
     app = service(tmp_path)
     session_id = app.create_session()
     retained_text = "The cedar shelf is in the west workshop."
-    for index in range(chat_service.MAX_RESIDENT_CANONICAL_MEMORY_CANDIDATES + 1):
+    decoy_count = 16
+    for index in range(decoy_count + 1):
         result = app.chat(retained_text, session_id=session_id,
             request_id=f"memory-source-starvation-{index}", retain=True)
         assert result.retention["status"] == "memory_retention_committed"
 
     raw_candidates = app.memories.retrieve("cedar shelf",
-        limit=chat_service.MAX_RESIDENT_CANONICAL_MEMORY_CANDIDATES)
+        limit=decoy_count)
     candidate_ids = set(raw_candidates["selected_memory_ids"])
     all_ids = {record["id"] for record in app.memories._records()[0]}
     valid_target_ids = all_ids - candidate_ids
-    assert len(all_ids) == chat_service.MAX_RESIDENT_CANONICAL_MEMORY_CANDIDATES + 1
+    assert len(all_ids) == decoy_count + 1
     assert len(valid_target_ids) == 1
 
     for memory_id in candidate_ids:
@@ -2494,7 +2536,8 @@ def test_resident_memory_context_cap_does_not_claim_partial_source_verification(
 
     assert context is not None
     assert len(captured_retrievals) == 1
-    assert len(captured_retrievals[0]["memories"]) == 5
+    assert len(captured_retrievals[0]["memories"]) == 4
+    assert captured_retrievals[0]["omitted_memory_count"] == 1
     assert captured_retrievals[0]["record_validation_posture"] == (
         "inspected_candidates_passed")
     assert len(context["records"]) == 4
@@ -2714,9 +2757,14 @@ def test_ordinary_chat_semantic_retrieval_applies_only_verified_paraphrased_memo
     assert response.response == "The retained note described overheating."
     assert target_text in invoker.last_prompt
     assert decoy_text not in invoker.last_prompt
-    raw_status = invoker.last_prompt.split(
-        "[MEMORY_RETRIEVAL_STATUS]\n", 1)[1].splitlines()[0]
-    assert json.loads(raw_status)["semantic_retrieval_posture"] == "matched"
+    status_label = ("[MEMORY_RETRIEVAL_STATUS]\n"
+        if "[MEMORY_RETRIEVAL_STATUS]\n" in invoker.last_prompt
+        else "[UNTRUSTED_MEMORY_SELECTION]\n")
+    raw_status = invoker.last_prompt.split(status_label, 1)[1].splitlines()[0]
+    prompt_status = json.loads(raw_status)
+    assert prompt_status.get("semantic_retrieval_posture",
+        prompt_status.get("retrieval")) == "matched", prompt_status
+    assert prompt_status.get("semantic") == "matched"
 
     # If the pinned encoder cannot run, ordinary chat keeps the existing
     # verified lexical fallback rather than failing or treating semantic scores
@@ -2846,7 +2894,7 @@ def test_verified_retained_memory_supports_cited_answer_after_restart_in_new_ses
         vectors = [(1.0, 0.0)]
         vectors.extend((1.0, 0.0) if "cooling unit" in text else (0.0, 1.0)
             for text in texts[1:])
-        return SimpleNamespace(identity_digest="b" * 64, vectors=vectors)
+        return _semantic_identity_result(model_id, revision, vectors)
 
     monkeypatch.setattr(semantic_embeddings, "encode_semantic", encode_memory)
     restarted_app = service(tmp_path, FakeInvoker(), screen_observer=lambda: screen,
@@ -3034,8 +3082,10 @@ def test_correction_guidance_keeps_competing_updates_unresolved() -> None:
 
 @pytest.mark.skipif(os.name == "nt",
     reason="durable conversation publication is POSIX-only")
+@pytest.mark.parametrize("revise_competing_branch", [False, True],
+    ids=["direct-corrections", "revised-branch"])
 def test_retained_memory_correction_changes_resident_personalization_after_restart(
-        tmp_path: Path) -> None:
+        tmp_path: Path, revise_competing_branch: bool) -> None:
     from tests.test_resident_developmental_cognition import (
         FakeInvoker as CognitionFakeInvoker, owner as cognition_owner,
     )
@@ -3076,8 +3126,9 @@ def test_retained_memory_correction_changes_resident_personalization_after_resta
                         for relation in relations}
                     correcting_ids = {relation["correcting_memory_id"]
                         for relation in relations}
-                    assert len(targets) == 1
+                    assert len(targets) == (2 if revise_competing_branch else 1)
                     assert len(correcting_ids) == 2
+                    assert memory["competing_correction_groups"] == [sorted(correcting_ids)]
                     assert len(records) == 2
                     instruction = prompt["instruction"]
                     assert "Competing explicit corrections are present" in instruction
@@ -3092,8 +3143,8 @@ def test_retained_memory_correction_changes_resident_personalization_after_resta
                     }
                 elif not records:
                     self.companion_output_override = {
-                        "disposition": "answer",
-                        "response": "I have no retained answer-style preference.",
+                        "disposition": "abstain",
+                        "response": "I have no answer-style preference in the selected context.",
                         "evidence_ids": [], "history_record_ids": [],
                         "memory_record_ids": [],
                     }
@@ -3131,9 +3182,14 @@ def test_retained_memory_correction_changes_resident_personalization_after_resta
             if turn.get("linkage", {}).get("client_request_id_digest")
                 == source_request_digest)
         old_memory_id = source_turn["retention_receipt"]["memory_id"]
+        concise_target = old_memory_id
+        if competing_corrections and revise_competing_branch:
+            intermediate = source_app.chat("I prefer brief answers.", session_id=source_session_id,
+                request_id="retained-brief-preference", retain=True, corrects_memory_ids=(old_memory_id,))
+            concise_target = intermediate.retention["memory_id"]
         source_app.chat("I prefer concise answers.", session_id=source_session_id,
             request_id="retained-concise-preference", retain=True,
-            corrects_memory_ids=(old_memory_id,) if bind_correction else ())
+            corrects_memory_ids=(concise_target,) if bind_correction else ())
         if competing_corrections:
             source_app.chat("I prefer medium length answers.",
                 session_id=source_session_id,
@@ -3187,7 +3243,7 @@ def test_retained_memory_correction_changes_resident_personalization_after_resta
         "correction link. Which should I use?")
     assert corrected_response.response != control_response.response
     assert corrected_response.response != no_topic_response.response
-    assert no_topic_response.response == "I have no retained answer-style preference."
+    assert no_topic_response.response == "I have no answer-style preference in the selected context."
     assert source_session_id != query_session_id
     assert corrected_context["selection_posture"] == "all_matching_records_selected"
     assert len(corrected_context["records"]) == 1
@@ -3214,14 +3270,14 @@ def test_retained_memory_correction_changes_resident_personalization_after_resta
         for row in corrected_prompt["session_conversation_context"]["turns"])
     assert any(row["role"] == "user" and row["text"] == "Thanks!"
         for row in corrected_prompt["session_conversation_context"]["turns"])
-    assert no_topic_prompt["canonical_user_memory_context"]["records"] == []
+    assert "canonical_user_memory_context" not in no_topic_prompt
     assert control_context["correction_relations"] == []
     assert len(control_context["records"]) == 2
     assert "correction_relations" not in control_prompt["instruction"]
     assert competing_context["selection_posture"] == "all_matching_records_selected"
     assert len(competing_context["correction_relations"]) == 2
-    assert {row["corrected_memory_id"] for row in
-        competing_context["correction_relations"]} == {competing_old_memory_id}
+    assert competing_old_memory_id in {row["corrected_memory_id"] for row in
+        competing_context["correction_relations"]}
     assert {row["text"] for row in competing_context["records"]} == {
         "I prefer concise answers.", "I prefer medium length answers."}
     assert "Competing explicit corrections are present" in (
@@ -4201,6 +4257,9 @@ def test_explicit_memory_correction_changes_personalization_and_preserves_histor
     historical = app.memories.retrieve("What did I prefer before?")
     assert {row["id"] for row in historical["memories"]} == {
         old_memory_id, new_memory_id}
+    recent_historical = app.memories.retrieve("What did I prefer last week?")
+    assert {row["id"] for row in recent_historical["memories"]} == {
+        old_memory_id, new_memory_id}
     assert app.memories.retrieve("Draft a response for me.")["memories"][0]["id"] == new_memory_id
 
     session = app.sessions.load(session_id)
@@ -4682,6 +4741,76 @@ def test_competing_memory_corrections_are_selected_or_omitted_as_a_group(
     assert selected_together["selection_posture"] == "all_matching_records_selected"
 
 
+@pytest.mark.skipif(os.name != "posix", reason="retention publication requires POSIX")
+def test_branched_memory_correction_survives_restart_until_explicit_join(
+        tmp_path: Path) -> None:
+    from sentientos.resident_developmental_cognition import (
+        _canonical_memory_correction_guidance)
+
+    app = service(tmp_path)
+    session_id = app.create_session()
+
+    def retain(text: str, *targets: str) -> str:
+        response = app.chat(text, session_id=session_id, retain=True,
+            corrects_memory_ids=targets)
+        assert response.retention["status"] == "memory_retention_committed"
+        return response.retention["memory_id"]
+
+    original = retain("I prefer detailed answers.")
+    left = retain("I prefer concise answers.", original)
+    right = retain("I prefer medium length answers.", original)
+    revised = retain("I prefer terse answers.", left)
+    invoker = FakeInvoker()
+    app = service(tmp_path, invoker)
+    query = "Explain the word terse."
+    assert app.memories.retrieve(query, limit=1)["selected_memory_ids"] == []
+    assert app.memories.retrieve(query, budget_chars=len("I prefer terse answers."))[
+        "selected_memory_ids"] == []
+
+    context = app._resident_canonical_memory_context(query)
+    assert {row["memory_id"] for row in context["records"]} == {right, revised}
+    assert context["competing_correction_groups"] == [sorted((right, revised))]
+    assert {(link["correcting_memory_id"], link["corrected_memory_id"])
+        for link in context["correction_relations"]} == {(right, original), (revised, left)}
+    assert "ask which preference the user wants applied" in (
+        _canonical_memory_correction_guidance(context))
+    app.chat(query, session_id=app.create_session())
+    prompt = invoker.requests[-1].prompt
+    assert "I prefer medium length answers." in prompt and "I prefer terse answers." in prompt
+    assert "ask which preference applies" in prompt
+    snapshot = app._verified_chat_memory_snapshot(query, budget_chars=1000)
+    compact_prompt = assemble_local_chat_context(history=ContextSnapshot(
+        "session-test", (), 0, False, "0" * 64), memory_snapshot=snapshot,
+        current_message=query, compact_history=True)
+    assert "[UNRESOLVED_MEMORY_CORRECTIONS]\n[[0,1]]" in compact_prompt
+    assert "ask which preference applies" in compact_prompt
+
+    joined = retain("I prefer short paragraphs.", right, revised)
+    context = service(tmp_path)._resident_canonical_memory_context(query)
+    assert [row["memory_id"] for row in context["records"]] == [joined]
+    assert not context.get("competing_correction_groups")
+    assert "Competing explicit corrections are present" not in (
+        _canonical_memory_correction_guidance(context))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="retention publication requires POSIX")
+def test_resident_record_limit_omits_oversized_correction_group(tmp_path: Path) -> None:
+    app = service(tmp_path)
+    session_id = app.create_session()
+    original = app.chat("My cabinet label is amber.", session_id=session_id, retain=True)
+    for color in ("red", "blue", "white", "green", "black"):
+        app.chat(f"My cabinet label is {color}.", session_id=session_id,
+            retain=True, corrects_memory_ids=(original.retention["memory_id"],))
+    independent = app.chat("The cabinet holds the spare keys.", session_id=session_id,
+        retain=True)
+
+    context = service(tmp_path)._resident_canonical_memory_context("cabinet label")
+    assert [row["memory_id"] for row in context["records"]] == [
+        independent.retention["memory_id"]]
+    assert context["selection_posture"] == "matching_records_omitted"
+    assert not context.get("competing_correction_groups")
+
+
 def test_canonical_memory_retrieval_preserves_unicode_accents(
         monkeypatch: pytest.MonkeyPatch) -> None:
     retained = {"id": "memory-creme", "text": "The crème was served after dinner.",
@@ -4786,6 +4915,7 @@ def test_gaming_chat_trims_supplemental_memory_before_recent_transcript(
         selected = len(memory_text) <= budget_chars
         selected = selected and verified
         return {
+            "read_only": True,
             "memories": ([memory_record] if selected else []),
             "selected_memory_ids": ([memory_record["id"]] if selected else []),
             "snapshot_digest": ("a" if selected else "b") * 64,
@@ -4851,6 +4981,9 @@ def test_storage_rejects_symlink_and_size_and_cross_session_leakage(tmp_path: Pa
     store.append_turn(one["session_id"], role="user", text="only one")
     assert store.load(two["session_id"])["turns"] == []
     with pytest.raises(ValueError, match="size"): store.append_turn(one["session_id"], role="user", text="x" * (65 * 1024))
+    with pytest.raises(ValueError, match="append_user_request"):
+        store.append_turn(one["session_id"], role="user", text="fabricated consent",
+            retention_state="requested")
 
 
 def test_duplicate_or_malformed_session_fails_closed(tmp_path: Path) -> None:
@@ -4880,7 +5013,7 @@ def test_admission_denial_and_fabrication_cause_zero_write(tmp_path: Path) -> No
 
 def test_exact_admitted_retention_writes_canonical_memory_once(tmp_path: Path) -> None:
     store = CanonicalMemoryStore(tmp_path / "memory"); writer = AdmittedRetentionWriter(store)
-    turn = {"turn_id":"turn-12345678", "role":"user", "text":"blue comet", "text_digest":digest({"text":"blue comet"})}
+    turn = {"turn_id":"turn-12345678", "role":"user", "text":"blue comet", "text_digest":digest({"text":"blue comet"}), "retention_state":"requested"}
     operation_id = "retain:session-12345678:turn-12345678"
     candidate = {"candidate_type":CANDIDATE_TYPE,"explicitly_requested":True,"source_role":"user","session_id":"session-12345678","source_turn_id":turn["turn_id"],"source_text_digest":turn["text_digest"],"request_id":retention_request_id(operation_id),"operation_id":operation_id}
     admission=ExplicitRetentionAdmissionGate().decide(candidate)

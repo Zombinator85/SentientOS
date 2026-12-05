@@ -1594,9 +1594,20 @@ def test_receipt_verified_outcomes_change_canonical_goal_selection_after_recover
         observation_time="2026-10-16T09:03:00Z", evidence_relation="supports",
         dependency_kind="independently_sourced_observation", dependency_group=None,
         upstream_binding_ids=(), freshness="current", reliability_posture="supports")
+    corroborating_support = make_evidence_binding(
+        proposition_id=proposition.proposition_id,
+        source_artifact_id="developmental-run:independent-positive-episode",
+        source_digest="sha256:" + "d" * 64,
+        source_schema="sentientos.developmental_run:v1",
+        source_class="deterministic_task_family_evaluation",
+        observation_time="2026-10-16T09:03:05Z", evidence_relation="supports",
+        dependency_kind="independently_sourced_observation", dependency_group=None,
+        upstream_binding_ids=(), freshness="current", reliability_posture="supports")
     owner.bind_evidence(support)
-    supported = update(stance="supported", binding_ids=(support.binding_id,),
-        added_binding_ids=(support.binding_id,), tick=3,
+    owner.bind_evidence(corroborating_support)
+    supported = update(stance="supported", binding_ids=(support.binding_id,
+        corroborating_support.binding_id),
+        added_binding_ids=(support.binding_id, corroborating_support.binding_id), tick=3,
         recorded_at="2026-10-16T09:03:00Z")
     positive = recover_and_plan("2026-10-16T09:03:30Z")
     assert positive.work_plan is not None
@@ -1618,7 +1629,8 @@ def test_receipt_verified_outcomes_change_canonical_goal_selection_after_recover
     assert current_state is not None
     assert scope["position_identity"]["update_event_id"] == (
         current_state.last_update_event_id)
-    assert scope["position_identity"]["supporting_binding_ids"] == [support.binding_id]
+    assert scope["position_identity"]["supporting_binding_ids"] == sorted((
+        support.binding_id, corroborating_support.binding_id))
 
     # Execution must reject an envelope that tries to reuse the plan's evidence
     # under a different serving identity before opening the execution journal.
@@ -1705,7 +1717,8 @@ def test_receipt_verified_outcomes_change_canonical_goal_selection_after_recover
     assert withdrawn_position["identity"]["contradicting_binding_ids"] == []
     assert owner.active_binding_ids(proposition.proposition_id) == ()
     assert {item.binding_id for item in owner.bindings(proposition.proposition_id)} == {
-        stale_support.binding_id, support.binding_id, adverse.binding_id}
+        stale_support.binding_id, support.binding_id,
+        corroborating_support.binding_id, adverse.binding_id}
     withdrawal_event = owner.update_events(proposition.proposition_id)[-1]
     assert withdrawal_event.reason == "evidence_withdrawal"
     assert set(withdrawal_event.removed_binding_ids) == {

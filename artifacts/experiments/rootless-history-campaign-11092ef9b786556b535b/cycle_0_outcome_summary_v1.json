@@ -1,0 +1,43 @@
+{
+  "schema_version": "sentientos.rootless_cycle_outcome_summary:v1",
+  "campaign_id": "rootless-history-campaign-11092ef9b786556b535b",
+  "plan_digest": "4495e9d6550319651412c7e46791f6945e5628de3db2f220a7f2283237e5625d",
+  "cycle_id": "rootless-cognition-cycle-8afa8eb6da450a72099f",
+  "cycle_result_sha256": "e5163a321acfd16bee0e4762c0b8b9a3816b3e1cb2050cab8e3943b914671e2d",
+  "cycle0_owner_preflight_verification_digest": "sha256:c0d4d4eca9d9afc93432b2f7460b9f741fbcd76a891070e869fe4d5f2a096b76",
+  "status": "completed",
+  "source_provenance_fingerprint_complete": true,
+  "source_provenance_stable_for_run": true,
+  "condition_order": [
+    "history_present",
+    "history_withheld",
+    "history_restored"
+  ],
+  "acquisition": {
+    "status": "objective_intervention_completed",
+    "score_status": "incorrect",
+    "condition_correct_counts": {
+      "history_present": 1,
+      "history_withheld": 1,
+      "history_restored": 1
+    },
+    "history_withheld_baseline_correct_count": 1,
+    "baseline_competence_threshold": 2,
+    "baseline_competence_qualified": false,
+    "retained_accurate_example_count": 1,
+    "retained_inaccurate_example_count": 2
+  },
+  "transfer": {
+    "status": "skipped_history_withheld_baseline_competence_not_demonstrated",
+    "condition_correct_counts": null,
+    "history_correct_probe_delta": null,
+    "restoration_correct_probe_delta": null,
+    "history_source_attribution_status": "not_run",
+    "record_level_ablation_performed": false,
+    "performance_improvement_established": false,
+    "causal_or_learning_claim_made": false
+  },
+  "learning_established": false,
+  "authority": false,
+  "raw_prompts_or_answer_values_included": false
+}

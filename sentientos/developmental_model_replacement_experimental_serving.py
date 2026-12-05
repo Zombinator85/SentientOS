@@ -90,14 +90,16 @@ def verify_runtime_approval(evidence: Mapping[str, Any], intent: Mapping[str, An
 
 
 def _create(handle: InstallationStateHandle, relative: str, value: Mapping[str, Any]) -> None:
-    data = ( __import__("json").dumps(dict(value), sort_keys=True, separators=(",", ":")) + "\n").encode()
+    data = (__import__("json").dumps(dict(value), sort_keys=True,
+        separators=(",", ":"), allow_nan=False) + "\n").encode()
     try: handle.durable_create(handle.fixed_object(relative), data)
     except InstallationStateError as exc:
         if exc.args != ("state_object_already_exists",) or handle.read_regular(handle.fixed_object(relative)) != data: raise
 
 
 def _canonical(value: Mapping[str, Any]) -> bytes:
-    return (json.dumps(dict(value), sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    return (json.dumps(dict(value), sort_keys=True, separators=(",", ":"),
+        allow_nan=False) + "\n").encode("utf-8")
 
 
 def _loaded_identity(evidence: VerifiedCommissionedModel, observed: Mapping[str, Any]) -> CognitiveModelIdentity:
@@ -193,11 +195,15 @@ class ExperimentalModelServingController:
         inference_digest = observation.get("inference_receipt_digest")
         if (not isinstance(serving_id, str) or not serving_id.startswith("experimental-serving-receipt-")
                 or len(serving_id) != len("experimental-serving-receipt-") + 24
+                or any(character not in "0123456789abcdef" for character in serving_id[-24:])
                 or not isinstance(serving_digest, str) or len(serving_digest) != 64
                 or any(character not in "0123456789abcdef" for character in serving_digest)
                 or not isinstance(lifetime_id, str) or not lifetime_id.startswith("experimental-serving-lifetime-")
+                or len(lifetime_id) != len("experimental-serving-lifetime-") + 24
+                or any(character not in "0123456789abcdef" for character in lifetime_id[-24:])
                 or not isinstance(inference_id, str) or len(inference_id) != len("lmrec-") + 24
                 or not inference_id.startswith("lmrec-")
+                or any(character not in "0123456789abcdef" for character in inference_id[-24:])
                 or not isinstance(inference_digest, str) or len(inference_digest) != 64
                 or any(character not in "0123456789abcdef" for character in inference_digest)):
             raise ExperimentalModelServingError("historical_experiment_receipt_identity_invalid")
@@ -275,7 +281,8 @@ class ExperimentalModelServingController:
         except Exception as exc:
             raise ExperimentalModelServingError("historical_experiment_inference_receipt_unavailable") from exc
         from .governed_local_model_invocation import validate_receipt
-        inference_canonical = (json.dumps(inference, sort_keys=True, indent=2) + "\n").encode("utf-8")
+        inference_canonical = (json.dumps(inference, sort_keys=True, indent=2,
+            allow_nan=False) + "\n").encode("utf-8")
         if (not isinstance(inference, dict) or inference_raw != inference_canonical
                 or inference.get("receipt_id") != inference_id
                 or inference.get("receipt_digest") != inference_digest
@@ -508,16 +515,27 @@ class ExperimentalCognitiveEndpoint:
     def close(self, *, reason: str = "operator_close", status: str = "closed") -> None:
         if self._closed: return
         self._closed = True
-        try: self._worker.close()
-        finally:
-            value: dict[str, Any] = {"schema_version": CLOSURE_SCHEMA, "status": status,
-                "serving_lifetime_id": self._receipt["serving_lifetime_id"], "bounded_unload_performed": True,
-                "unload_reason": reason, "prior_serving_receipt_id": self._receipt["receipt_id"],
-                "prior_serving_receipt_digest": self._receipt["receipt_digest"], "worker_current": False}
-            value["closure_id"] = "experimental-serving-closure-" + semantic_digest(value)[:24]
-            value["closure_digest"] = semantic_digest(value)
-            _create(self._controller._handle, f"local-model/developmental-model-replacement/experimental-serving/receipts/{value['closure_id']}.json", value)
-            self._closure = value
+        unload_error: Exception | None = None
+        try:
+            self._worker.close()
+        except Exception as exc:
+            unload_error = exc
+        value: dict[str, Any] = {"schema_version": CLOSURE_SCHEMA,
+            "status": status if unload_error is None else "unload_failed",
+            "serving_lifetime_id": self._receipt["serving_lifetime_id"],
+            "bounded_unload_performed": unload_error is None,
+            "unload_reason": reason, "prior_serving_receipt_id": self._receipt["receipt_id"],
+            "prior_serving_receipt_digest": self._receipt["receipt_digest"],
+            "worker_current": False if unload_error is None else None}
+        if unload_error is not None:
+            value["unload_failure_observed"] = True
+            value["unload_error_type"] = type(unload_error).__name__
+        value["closure_id"] = "experimental-serving-closure-" + semantic_digest(value)[:24]
+        value["closure_digest"] = semantic_digest(value)
+        _create(self._controller._handle, f"local-model/developmental-model-replacement/experimental-serving/receipts/{value['closure_id']}.json", value)
+        self._closure = value
+        if unload_error is not None:
+            raise ExperimentalModelServingError("experimental_worker_unload_failed") from unload_error
 
     def __enter__(self) -> "ExperimentalCognitiveEndpoint": return self
     def __exit__(self, *_: object) -> None: self.close()

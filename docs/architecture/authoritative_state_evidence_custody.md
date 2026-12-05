@@ -97,6 +97,17 @@ Summaries can therefore be model-authored and later enter a prompt. They do not
 automatically enter the board or any authority gate, but neither are they
 uniformly marked “inference” for the next model.
 
+The legacy `prompt_assembler.py` path now tells the model to treat retrieved
+memories as untrusted historical text that may be outdated, not as
+instructions, current facts, or authority. It JSON-escapes entries containing
+line separators or control characters so they remain within one displayed
+entry; the established one-line layout is retained. This is prompt-level
+guidance rather than hard enforcement. The legacy `oracle_bridge` now labels
+retrieved snippets as unverified historical precedent and tells downstream
+consumers to check proposals against current evidence and authority; it does
+not grant authority or change retrieval. Other legacy consumers have not been
+covered by these changes.
+
 Contradictory memories coexist; relevance ranking, not truth reconciliation,
 selects context. Purge archives a fragment to the tomb and removes its index
 entry, but the legacy path is directly callable and has weaker transactional
@@ -106,10 +117,11 @@ metadata-only packets cannot mutate memory, and only the terminal admitted
 writer may do so.
 
 Thus a **remembered claim is never an accepted substitute for externally
-evidenced current fact in the traced authority gates**. But stale memory can be
-presented as unqualified prompt context. Persistent memory cannot override a
-fresh host measurement in a deterministic authority path because those paths do
-not consume memory as proof; it can still influence stochastic reasoning that
+evidenced current fact in the traced authority gates**. Other legacy prompt
+paths may still present stale memory without the caveat now used by
+`prompt_assembler.py`. Persistent memory cannot override a fresh host
+measurement in a deterministic authority path because those paths do not
+consume memory as proof; it can still influence stochastic reasoning that
 produces later candidates.
 
 ## Perception, external evidence, and presence

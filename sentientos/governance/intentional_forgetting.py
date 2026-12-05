@@ -843,9 +843,21 @@ class IntentionalForgettingService:
                 cache=None,
                 default_expiration=self.cognitive_surface._default_expiration,
             )
-            cognitive_surface._preferences = copy.deepcopy(self.cognitive_surface._preferences)
+            cognitive_surface._forgotten_preferences = set(
+                self.cognitive_surface._forgotten_preferences)
+            forgotten_preferences = cognitive_surface._forgotten_preferences
+            cognitive_surface._preferences = [preference
+                for preference in copy.deepcopy(self.cognitive_surface._preferences)
+                if preference.key not in forgotten_preferences]
+            if self.cognitive_surface._cache is not None:
+                cached_preferences = self.cognitive_surface._cache.load_preferences()
+                by_key = {preference.key: preference
+                    for preference in cognitive_surface._preferences}
+                by_key.update({preference.key: preference
+                    for preference in cached_preferences
+                    if preference.key not in forgotten_preferences})
+                cognitive_surface._preferences = list(by_key.values())
             cognitive_surface._preference_usage = list(self.cognitive_surface._preference_usage)
-            cognitive_surface._forgotten_preferences = set(self.cognitive_surface._forgotten_preferences)
 
         return IntentionalForgettingService(
             routine_registry=routine_registry,

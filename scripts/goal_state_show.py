@@ -4,7 +4,8 @@ import argparse
 import json
 from pathlib import Path
 
-from sentientos.goal_graph import load_goal_state
+from sentientos.goal_graph import (GOAL_STATE_PATH, GoalPersistenceError,
+    load_goal_state)
 
 
 def main() -> int:
@@ -12,7 +13,12 @@ def main() -> int:
     parser.add_argument("--repo-root", default=".")
     args = parser.parse_args()
 
-    state = load_goal_state(Path(args.repo_root).resolve())
+    root = Path(args.repo_root).resolve()
+    try:
+        state = load_goal_state(root)
+    except GoalPersistenceError as exc:
+        print(f"goal_state_invalid path={root / GOAL_STATE_PATH} reason={exc}")
+        return 1
     summary = {"active": 0, "blocked": 0, "completed": 0}
     for record in state.values():
         if record.status in summary:

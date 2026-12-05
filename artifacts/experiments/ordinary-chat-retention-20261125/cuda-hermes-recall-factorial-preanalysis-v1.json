@@ -1,0 +1,90 @@
+{
+  "arm_status": {
+    "control": {
+      "history_exposures": 5,
+      "inference_performed": false,
+      "maximum_prompt_chars": 7665,
+      "plan_sha256": "f138138cae8d92e0ea63f2a666dd1e9454a108878775765d640c47270709ca9b",
+      "preflight_conditions": 8
+    },
+    "mapped": {
+      "history_exposures": 5,
+      "inference_performed": false,
+      "maximum_prompt_chars": 7818,
+      "plan_sha256": "565170754d1155e0a6b8a48bcea6a75408d12ec36e3333e32554c1ee262064a4",
+      "preflight_conditions": 8
+    },
+    "strict_control": {
+      "history_exposures": 5,
+      "inference_performed": false,
+      "maximum_prompt_chars": 7828,
+      "plan_sha256": "910732421149fe2a3df199e01ef15784ce775b82e3ab66198553a299dd9b64ab",
+      "preflight_conditions": 8
+    },
+    "strict_mapped": {
+      "history_exposures": 5,
+      "inference_performed": false,
+      "maximum_prompt_chars": 7981,
+      "plan_sha256": "a45dd9acf5c4132c8771d5beeb712b88c02d548c62ffbbc83e76dbebd8c5d753",
+      "preflight_conditions": 8
+    }
+  },
+  "design_status": "exploratory post-hoc protocol replication; not confirmatory",
+  "gpu_layers_for_later_inference": 24,
+  "history_evidence_equal_across_all_arms": true,
+  "inference_performed": false,
+  "inferential_scope": "descriptive arm counts only; repeated conditions are not independent samples",
+  "learning_claim": "none; this is read-only retrieval of existing history with no learning update",
+  "learning_established": false,
+  "mapping_factor": "explicit history-field-to-row mapping injected in history guidance",
+  "matched_fields": [
+    "model",
+    "model_identity",
+    "ollama_version",
+    "options",
+    "context_tokens",
+    "generation",
+    "source_report_sha256",
+    "source_code_sha256",
+    "trials",
+    "questions",
+    "profiles"
+  ],
+  "matrix_sha256": "b00d21a73050e4ce12b8addc98364deb8eaf248df2e5f3b403a8598a81734a4f",
+  "model": "sentientos-hermes4:14b-q4km",
+  "model_identity": {
+    "artifact_size_bytes": 924,
+    "candidate_index": 0,
+    "configuration_digest": "9dde4f71d35a223800d63993a9068b3a556437364ec5a5ae4ba9e1886e7fa8b1",
+    "engine": "ollama",
+    "fallback": false,
+    "model_content_sha256": "f6a766d405cbb73f9ba64a59b8fb29a3418d0da0b6fad15a0ca70687413ce0ce",
+    "posture": "development_only",
+    "resolved_artifact_path": "/home/zombinator/.local/state/sentientos-hermes-gpu-recall-20261126/models/manifests/registry.ollama.ai/library/sentientos-hermes4/14b-q4km",
+    "semantic_artifact_identity": "sha256:f6a766d405cbb73f9ba64a59b8fb29a3418d0da0b6fad15a0ca70687413ce0ce",
+    "sidecar_metadata_digest": null
+  },
+  "model_invoked": false,
+  "output_factor": "strict fenced JSON instruction injected after retrieval",
+  "plan_sha256": {
+    "control": "f138138cae8d92e0ea63f2a666dd1e9454a108878775765d640c47270709ca9b",
+    "mapped": "565170754d1155e0a6b8a48bcea6a75408d12ec36e3333e32554c1ee262064a4",
+    "strict_control": "910732421149fe2a3df199e01ef15784ce775b82e3ab66198553a299dd9b64ab",
+    "strict_mapped": "a45dd9acf5c4132c8771d5beeb712b88c02d548c62ffbbc83e76dbebd8c5d753"
+  },
+  "planned_trials_per_arm": 8,
+  "primary_outcome": "official exact trials under the preregistered full-response scorer",
+  "run_order": [
+    "control",
+    "strict_mapped",
+    "mapped",
+    "strict_control"
+  ],
+  "runtime": "0.40.16",
+  "schema": "sentientos.sibling_chat_recall_factorial_preflight:v1",
+  "secondary_diagnostics": [
+    "official valid-format trials",
+    "exact fenced JSON content and citation (diagnostic only)",
+    "prose outside the required fence"
+  ]
+}

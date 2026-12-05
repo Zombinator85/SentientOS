@@ -1,6 +1,6 @@
 # Formal Specification + Model Checking Wing
 
-This directory contains bounded, explicit formal state-machine specifications for the highest-stakes SentientOS control surfaces.
+This directory contains bounded Python state-space checkers, JSON model configurations, and non-executable design notes for selected SentientOS control surfaces. The `.tla` files are not TLC inputs; the executable checker is `sentientos/formal_verification.py`.
 
 ## Included models
 
@@ -23,4 +23,4 @@ Artifacts are written to `glow/formal/`:
 - `formal_check_summary.json`
 - `formal_check_manifest.json`
 
-The formal wing is bounded for deterministic CI/dev execution and complements (does not replace) runtime simulation and baseline federation suites.
+The executable checks are bounded for deterministic CI/dev execution and complement (do not replace) runtime simulation and baseline federation suites. A manifest hashes the model inputs and design notes; it does not claim that TLC or another TLA+ engine checked them.

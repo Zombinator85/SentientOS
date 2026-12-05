@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import math
 from typing import Any, Dict, List, Mapping
 
 
@@ -101,14 +102,29 @@ class GlobalWorkspace:
     def _qualia_tension(self, qualia: Mapping[str, Any]) -> float:
         if not isinstance(qualia, Mapping):
             return 0.0
-        stress = qualia.get("errors") or 0.0
-        novelty = qualia.get("novelty") or 0.0
-        progress_gap = 1.0 - float(qualia.get("progress", 1.0)) if "progress" in qualia else 0.0
+        tension = self._finite_signal(qualia.get("tension"))
+        if tension is not None:
+            return tension
 
-        numeric_parts = [value for value in (stress, novelty, progress_gap) if isinstance(value, (int, float))]
+        errors = self._finite_signal(qualia.get("errors"))
+        novelty = self._finite_signal(qualia.get("novelty"))
+        progress = self._finite_signal(qualia.get("progress"))
+        numeric_parts = [value for value in (errors, novelty) if value is not None]
+        if progress is not None:
+            numeric_parts.append(1.0 - progress)
         if not numeric_parts:
             return 0.0
-        return float(sum(numeric_parts)) / float(len(numeric_parts))
+        return math.fsum(value / len(numeric_parts) for value in numeric_parts)
+
+    @staticmethod
+    def _finite_signal(value: Any) -> float | None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            normalized = float(value)
+        except (OverflowError, ValueError):
+            return None
+        return normalized if math.isfinite(normalized) else None
 
     def _reflection_volatility(self, reflection: Mapping[str, Any]) -> str:
         if not isinstance(reflection, Mapping):
@@ -118,6 +134,9 @@ class GlobalWorkspace:
             volatility = trend.get("volatility")
             if isinstance(volatility, str):
                 return volatility
+            tension = trend.get("tension")
+            if isinstance(tension, str):
+                return tension
         return "stable"
 
     def _identity_shift(self, identity_summary: Mapping[str, Any]) -> bool:

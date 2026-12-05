@@ -1,0 +1,26 @@
+{
+  "schema_version": "sentientos.rfc3161_preregistration_attestation:v1",
+  "plan_path": "docs/development/evidence/synthetic_conflict_protocol_preregistration_v1.json",
+  "plan_sha256": "162633f9e22e85ba7f7a38b29aa5eac1c3836376de1546e9e8f69034542df3ed",
+  "timestamp_request_path": "docs/development/evidence/synthetic_conflict_protocol_preregistration_v1.tsq",
+  "timestamp_request_sha256": "4509ea12164338047a8180b6d237492219a764e9172522d7fcc939549c36026d",
+  "timestamp_response_path": "docs/development/evidence/synthetic_conflict_protocol_preregistration_v1.tsr",
+  "timestamp_response_sha256": "816984152c31b76651ef2a2c3342cc382dddf52d178bbb87a116caf938bc8f70",
+  "timestamp": "2026-11-29T04:43:16Z",
+  "tsa": "DigiCert RFC3161 TSA",
+  "tsa_endpoint": "http://timestamp.digicert.com",
+  "timestamp_policy_oid": "2.16.840.1.114412.7.1",
+  "hash_algorithm": "sha256",
+  "tsa_signer_chain": {
+    "intermediate_path": "docs/development/evidence/trust/digicert_trusted_g4_timestamping_2025_ca1.pem",
+    "intermediate_sha256_fingerprint": "CA:0B:15:54:EC:D9:01:EA:19:DC:AD:87:49:E9:F2:64:8C:8D:6D:FC:EA:1A:DD:9D:2C:21:09:41:5B:B8:2C:CD",
+    "root_path": "docs/development/evidence/trust/digicert_trusted_root_g4.pem",
+    "root_sha256_fingerprint": "33:84:6B:54:5A:49:C9:BE:49:03:C6:0E:01:71:3C:1B:D4:E4:EF:31:EA:65:CD:95:D6:9E:62:79:4F:30:B9:41",
+    "verification_anchor_is_pinned_by_sha256_fingerprint": true
+  },
+  "verification": {
+    "openssl_command": "openssl ts -verify -data docs/development/evidence/synthetic_conflict_protocol_preregistration_v1.json -in docs/development/evidence/synthetic_conflict_protocol_preregistration_v1.tsr -CAfile docs/development/evidence/trust/digicert_trusted_root_g4.pem -untrusted docs/development/evidence/trust/digicert_trusted_g4_timestamping_2025_ca1.pem -partial_chain",
+    "result": "Verification: OK"
+  },
+  "scope": "This attests that the exact protocol preregistration bytes existed no later than the signed TSA time. It does not bind a model or finalized runner, authorize inference, or establish any cognition claim."
+}

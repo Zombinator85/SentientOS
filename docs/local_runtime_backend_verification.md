@@ -10,8 +10,10 @@ the current host. Its chain is deliberately strict:
 The parent SentientOS process does not import the runtime. After fresh wheel,
 installation, and import custody checks, the exact absolute virtual-environment
 interpreter runs with `-I -B` in a newly created empty private directory outside
-the repository. Injection and synthetic-device variables are stripped while
-legitimate loader and device visibility variables are retained. The helper
+the repository. Python injection, dynamic-loader code injection (`LD_PRELOAD`,
+`LD_AUDIT`, `DYLD_INSERT_LIBRARIES`, and `DYLD_FORCE_FLAT_NAMESPACE`), and
+synthetic-device variables are stripped while legitimate loader and device
+visibility variables are retained. The helper
 calls, once each, only `llama_supports_gpu_offload`, `llama_supports_rpc`, and
 `llama_print_system_info`. The first query may itself cause pinned upstream
 backend registry loading and device discovery.

@@ -1,0 +1,135 @@
+{
+  "analysis_plan_digests": {
+    "768250515": "sha256:55291b0a1e0d9afbfe40ba0b73127062227891e96fbd89d86740cb169c188ff3",
+    "768250518": "sha256:89be0b8163975d871246027ba5d1f3e28bc1ebde899e678c2573b7879c73197b",
+    "768250519": "sha256:1f1d3df3bd686cb37aacd21fdd30f8b1af91c338665022ef1a5f2fbf9535a78d",
+    "768250522": "sha256:15fe69357d58555bb552f5aa624b268705dc85d485111fc900beafc0aad3dc11"
+  },
+  "answer_values_differed_on_same_probe_count": 43,
+  "answer_values_identical_on_same_probe_count": 5,
+  "arm_orders": {
+    "768250515": [
+      "vector_check_omitted",
+      "vector_check_present"
+    ],
+    "768250518": [
+      "vector_check_present",
+      "vector_check_omitted"
+    ],
+    "768250519": [
+      "vector_check_present",
+      "vector_check_omitted"
+    ],
+    "768250522": [
+      "vector_check_omitted",
+      "vector_check_present"
+    ]
+  },
+  "by_arm": {
+    "vector_check_omitted": {
+      "abstained": 0,
+      "answered_count": 48,
+      "correct": 18,
+      "input_copy_match_count": 1,
+      "other_error": 29,
+      "repeated_rejected_error": 1
+    },
+    "vector_check_present": {
+      "abstained": 11,
+      "answered_count": 37,
+      "correct": 1,
+      "input_copy_match_count": 2,
+      "other_error": 34,
+      "repeated_rejected_error": 2
+    }
+  },
+  "causal_effect_established": false,
+  "control_to_treatment_outcome_counts": {
+    "abstained": {
+      "abstained": 0,
+      "correct": 0,
+      "other_error": 0,
+      "repeated_rejected_error": 0
+    },
+    "correct": {
+      "abstained": 8,
+      "correct": 0,
+      "other_error": 10,
+      "repeated_rejected_error": 0
+    },
+    "other_error": {
+      "abstained": 3,
+      "correct": 1,
+      "other_error": 24,
+      "repeated_rejected_error": 1
+    },
+    "repeated_rejected_error": {
+      "abstained": 0,
+      "correct": 0,
+      "other_error": 0,
+      "repeated_rejected_error": 1
+    }
+  },
+  "cpu_recomputed_scores_match_run_summaries": true,
+  "generalization_established": false,
+  "gpu_offload_observed_for_all_eight_calls": true,
+  "inferential_significance_test": false,
+  "learning_established": false,
+  "model_unloaded_after_each_pair": true,
+  "order_counts": {
+    "vector_check_omitted_first": 2,
+    "vector_check_present_first": 2
+  },
+  "per_pair_answerability_gates": {
+    "768250515": "met",
+    "768250518": "met",
+    "768250519": "met",
+    "768250522": "met"
+  },
+  "per_pair_rejected_rule_opportunity_gates": {
+    "768250515": "met",
+    "768250518": "not_met",
+    "768250519": "not_met",
+    "768250522": "not_met"
+  },
+  "per_task_correct_counts": {
+    "768250515": {
+      "present_minus_omitted": 0,
+      "vector_check_omitted": 0,
+      "vector_check_present": 0
+    },
+    "768250518": {
+      "present_minus_omitted": 1,
+      "vector_check_omitted": 0,
+      "vector_check_present": 1
+    },
+    "768250519": {
+      "present_minus_omitted": -10,
+      "vector_check_omitted": 10,
+      "vector_check_present": 0
+    },
+    "768250522": {
+      "present_minus_omitted": -8,
+      "vector_check_omitted": 8,
+      "vector_check_present": 0
+    }
+  },
+  "present_minus_omitted_correct_count": -17,
+  "privacy_posture": "No prompts, probe values, answer values, or model-reported relations are retained.",
+  "probe_count_per_task": 12,
+  "probe_overlap_between_executed_tasks": 0,
+  "same_model_and_selected_history_set_across_tasks": true,
+  "schema_version": "sentientos.affine_vector_check_four_pair_descriptive_counterbalance:v1",
+  "score_digests": {
+    "768250515": "sha256:0010ee55765e56a9e02c89aa377cda826e1f9bf6361196d4d3561e3dc389e592",
+    "768250518": "sha256:a05e078b6eb1f9766d771a89d7e4b5ab96a3fbab08dbff212acd36d0f822a3d1",
+    "768250519": "sha256:fd5b4125ce8a476cd7ac023662274638e657057a628d5645754dade7fd8a1ea7",
+    "768250522": "sha256:44b5717366ad3e0e95826d66dd2a052bf78d650741222417f795b846d8c28130"
+  },
+  "selection_posture": "all_tasks_selected_after_initial_result; exploratory_descriptive_only",
+  "source_revision": "3d26b142a6297c1d39210dba96a88cc104f67ba7",
+  "summary_digest": "sha256:b64ec2e58c1fe75595e3b9f5c1b8778d52b092c0d801b1184b2370db60285be0",
+  "task_pair_count": 4,
+  "total_probe_comparisons_per_arm": 48,
+  "within_pair_only_instruction_change": "instruction_only"
+}

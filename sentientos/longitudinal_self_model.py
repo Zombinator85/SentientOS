@@ -15,8 +15,12 @@ from typing import Any, Iterator, Mapping, Sequence
 from .local_model_authority import digest_payload
 from .canonical_memory import sentientos_memory_dir
 from .cognition_retrieval import cognition_query_terms
+from .temporal_query_cues import temporal_query_scope
 from .private_file_custody import (
     PrivateFileCustodyError, open_private_directory, read_private_file_at, publish_immutable_bytes,
+)
+from .self_model_lineage import (
+    LINEAGE_ORDERING_RULE, build_lineage_manifest, explicit_lineage_components,
 )
 from .platform_fcntl import fcntl, require_flock
 from .world_state_board import WorldStateFact, WorldStateSnapshot, validate_snapshot
@@ -32,9 +36,191 @@ from .windows_peer_replay_custody import (
 SCHEMA = "sentientos.longitudinal_self_model:v1"
 RECONCILIATION_SCHEMA = "sentientos.longitudinal_self_model_reconciliation:v1"
 CONFIG_SCHEMA = "sentientos.longitudinal_self_model_runtime_config:v1"
-PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
+PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v5"
+PREVIOUS_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v4"
+OLDER_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v3"
+LEGACY_PROJECTION_SCHEMA = "sentientos.cognitive_self_model_projection:v2"
 PROJECTION_POLICY = "predicate_then_claim_id:v1"
-QUESTION_RELEVANT_PROJECTION_POLICY = "question_relevance_then_predicate_then_claim_id:v1"
+QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions_current_old_comparison_"
+    "before_past_event_grammar_standalone_past_event_recall_"
+    "present_perfect_event_recall_present_perfect_progressive_recall_"
+    "yes_no_past_auxiliary_question_forms:v35")
+PRE_V34_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions_current_old_comparison_"
+    "before_past_event_grammar_standalone_past_event_recall_"
+    "present_perfect_event_recall_present_perfect_progressive_recall_"
+    "yes_no_past_auxiliary_recall:v34")
+PRE_V33_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions_current_old_comparison_"
+    "before_past_event_grammar_standalone_past_event_recall_"
+    "present_perfect_event_recall_present_perfect_progressive_recall:v33")
+PRE_V32_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions_current_old_comparison_"
+    "before_past_event_grammar_standalone_past_event_recall_"
+    "present_perfect_event_recall:v32")
+PRE_V31_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions_current_old_comparison_"
+    "before_past_event_grammar_standalone_past_event_recall:v31")
+PRE_V30_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions_current_old_comparison_"
+    "before_past_event_grammar:v30")
+PRE_V29_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions_current_old_comparison_before_requires_retrospective_cue:v29")
+PRE_V28_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions_current_old_comparison_prospective_before:v28")
+PRE_V27_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions_current_old_comparison:v27")
+PRE_V26_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions:v26")
+PRE_V25_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions:v25")
+PRE_V24_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions:v24")
+PRE_V23_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions:v23")
+PRE_V22_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions:v22")
+PRE_V21_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions:v21")
+PRE_V20_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions:v20")
+PRE_V19_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions:v19")
+PRE_V18_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_"
+    "retrospective_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions:v18")
+PRE_V17_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions_"
+    "ves_plural_exceptions:v17")
+PRE_VES_PLURAL_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions_ie_plural_exceptions:v16")
+PRE_IE_PLURAL_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_comparison_cue_"
+    "stopword_preserving_irregular_s_anchor_exceptions:v15")
+PRE_STOPWORD_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues_comparison_cue:v14")
+PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues:v13")
+OLDER_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns_relative_past_cues:v12")
+OLDEST_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns:v11")
+OLDESTEST_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns:v10")
+OLDESTESTEST_QUESTION_RELEVANT_PROJECTION_POLICY = (
+    "question_relevance_then_temporal_comparison_and_lineage_then_predicate_"
+    "then_claim_id_invariant_s_and_is_nouns:v9")
+QUESTION_RELEVANT_PROJECTION_POLICY_IDS = frozenset({
+    QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V34_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V33_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V32_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V31_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V30_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V29_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V28_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V27_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V26_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V25_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V24_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V23_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V22_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V21_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V20_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V19_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V18_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_V17_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_VES_PLURAL_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_IE_PLURAL_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PRE_STOPWORD_QUESTION_RELEVANT_PROJECTION_POLICY,
+    PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY,
+    OLDER_QUESTION_RELEVANT_PROJECTION_POLICY,
+    OLDEST_QUESTION_RELEVANT_PROJECTION_POLICY,
+    OLDESTEST_QUESTION_RELEVANT_PROJECTION_POLICY,
+    OLDESTESTEST_QUESTION_RELEVANT_PROJECTION_POLICY,
+})
 MAX_PROJECTION_CLAIMS = 32
 FALSE_AUTHORITY = {
     "decision_authority": False, "admission_authority": False,
@@ -194,6 +380,11 @@ class CognitiveSelfModelProjection:
     interpretation: bool = False
     relevance_query_digest: str | None = None
     omitted_conflict_groups: tuple[Mapping[str, Any], ...] = ()
+    omitted_lineage_groups: tuple[Mapping[str, Any], ...] = ()
+    omitted_claims: tuple[Mapping[str, Any], ...] = ()
+    lineage_ordering_rule: str | None = None
+    lineage_groups: tuple[Mapping[str, Any], ...] = ()
+    lineage_groups_digest: str | None = None
 
     def semantic_payload(self) -> dict[str, Any]:
         value = asdict(self)
@@ -203,6 +394,14 @@ class CognitiveSelfModelProjection:
             value.pop("relevance_query_digest")
         if not value.get("omitted_conflict_groups"):
             value.pop("omitted_conflict_groups")
+        if not value.get("omitted_lineage_groups"):
+            value.pop("omitted_lineage_groups")
+        if value.get("schema") not in {PROJECTION_SCHEMA, PREVIOUS_PROJECTION_SCHEMA}:
+            value.pop("lineage_ordering_rule")
+            value.pop("lineage_groups")
+            value.pop("lineage_groups_digest")
+        if value.get("schema") != PROJECTION_SCHEMA:
+            value.pop("omitted_claims")
         return value
 
 
@@ -241,6 +440,8 @@ def _digest(value: Any) -> str:
 
 def _bounded(value: Any) -> Any:
     result: Any
+    if isinstance(value, float) and not math.isfinite(value):
+        raise LongitudinalSelfModelError("claim_value_nonfinite_number")
     if isinstance(value, bool) or value is None or isinstance(value, (int, float)):
         result = value
     elif isinstance(value, str):
@@ -251,7 +452,12 @@ def _bounded(value: Any) -> Any:
         result = {key: _bounded(value[key]) for key in sorted(value)}
     else:
         raise LongitudinalSelfModelError("claim_value_not_bounded_json")
-    if len(json.dumps(result, sort_keys=True, separators=(",", ":")).encode()) > MAX_VALUE_BYTES:
+    try:
+        encoded = json.dumps(result, sort_keys=True, separators=(",", ":"),
+            allow_nan=False).encode()
+    except (TypeError, ValueError) as exc:
+        raise LongitudinalSelfModelError("claim_value_not_bounded_json") from exc
+    if len(encoded) > MAX_VALUE_BYTES:
         raise LongitudinalSelfModelError("claim_value_too_large")
     return result
 
@@ -306,11 +512,7 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
     if not query_terms:
         return baseline, None
     query_text = relevance_query.casefold() if isinstance(relevance_query, str) else ""
-    temporal_intent = ("current" if re.search(
-        r"\b(?:current|currently|now|latest|today)\b", query_text) else
-        "historical" if re.search(
-            r"\b(?:prior|previous|earlier|historical|history|past|former|formerly)\b",
-            query_text) else None)
+    temporal_intent = temporal_query_scope(query_text)
     field_weights = (("predicate", 3), ("value", 2), ("temporal_scope", 2),
         ("subject_id", 2), ("subject_kind", 1), ("claim_category", 1),
         ("lifecycle_stage", 1), ("interpretation", 1))
@@ -331,15 +533,18 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
         elif temporal_intent == "historical":
             temporal_relevance = (2 if claim.status in {"historical", "withdrawn"}
                 or claim.freshness in {"superseded", "stale", "expired"} else 0)
+        elif temporal_intent == "comparison":
+            temporal_relevance = (2 if claim.status in {
+                "current", "contradicted", "historical", "withdrawn", "unresolved"}
+                or claim.freshness in {"superseded", "stale", "expired"} else 0)
         lexical_score = sum(term_weights.values())
         lexical_scores[claim.claim_id] = lexical_score
         scored.append((lexical_score, temporal_relevance, claim))
-    if temporal_intent == "current":
-        # A current-state query should not select a superseded revision over
-        # its exact current successor just because the old value contains more
-        # query words. Equalize lexical relevance within each explicit
-        # supersession lineage that contains a current revision; unrelated
-        # historical claims keep their own score.
+    if temporal_intent in {"current", "historical", "comparison"}:
+        # Wording can match either side of an explicit revision. Equalize
+        # lexical relevance inside a lineage, then let current/historical
+        # intent choose the appropriate generation. Unrelated claims keep
+        # their own lexical score.
         by_id = {claim.claim_id: claim for claim in claims}
         supersession_neighbors: dict[str, set[str]] = {
             claim.claim_id: set() for claim in claims}
@@ -361,7 +566,16 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
                     unvisited.remove(neighbor)
                     lineage.add(neighbor)
                     pending.append(neighbor)
-            if any(by_id[claim_id].status == "current" for claim_id in lineage):
+            has_current = any(by_id[claim_id].status == "current"
+                for claim_id in lineage)
+            has_historical = any(by_id[claim_id].status in {
+                    "historical", "withdrawn"}
+                or by_id[claim_id].freshness in {
+                    "superseded", "stale", "expired"}
+                for claim_id in lineage)
+            if (temporal_intent in {"current", "comparison"} and has_current
+                    or temporal_intent == "historical"
+                        and has_current and has_historical):
                 shared_score = max(lexical_scores[claim_id] for claim_id in lineage)
                 for claim_id in lineage:
                     lexical_scores[claim_id] = shared_score
@@ -374,10 +588,26 @@ def _rank_self_model_projection_claims(claims: Sequence[SelfModelClaim], *,
     return ranked, _digest(relevance_query)
 
 
+def _self_model_lineage_groups(
+        claims: Sequence[SelfModelClaim]) -> tuple[tuple[SelfModelClaim, ...], ...]:
+    """Return deterministically ordered components of validated explicit links."""
+    by_id = {claim.claim_id: claim for claim in claims}
+    try:
+        components = explicit_lineage_components(tuple({
+            "claim_id": claim.claim_id, "claim_key": claim.claim_key,
+            "supersedes": claim.supersedes, "superseded_by": claim.superseded_by,
+        } for claim in claims))
+    except ValueError as exc:
+        raise LongitudinalSelfModelError(str(exc)) from exc
+    return tuple(tuple(by_id[claim_id] for claim_id in component)
+        for component in components)
+
+
 def _select_self_model_projection_claims(
         ranked_claims: Sequence[SelfModelClaim], *, max_claims: int
-        ) -> tuple[tuple[SelfModelClaim, ...], tuple[Mapping[str, Any], ...]]:
-    """Select ranked claims without splitting an explicit contradiction group."""
+        ) -> tuple[tuple[SelfModelClaim, ...], tuple[Mapping[str, Any], ...],
+            tuple[Mapping[str, Any], ...], tuple[Mapping[str, Any], ...]]:
+    """Select ranked claims without splitting conflict or supersession groups."""
     claims_by_key: dict[str, list[SelfModelClaim]] = {}
     for claim in ranked_claims:
         claims_by_key.setdefault(claim.claim_key, []).append(claim)
@@ -388,33 +618,74 @@ def _select_self_model_projection_claims(
             or claim.contradiction_state == "contradicted"
             for claim in members)
     }
-    group_by_claim_id = {claim.claim_id: members
-        for members in conflict_groups.values() for claim in members}
+    lineage_groups = _self_model_lineage_groups(ranked_claims)
+    # A claim can participate in both a contradiction and a revision chain.
+    # Merge overlapping memberships for selection while keeping typed receipts.
+    atomic_groups: list[set[str]] = [
+        {claim.claim_id for claim in members}
+        for members in (*conflict_groups.values(), *lineage_groups)]
+    merged_groups: list[set[str]] = []
+    while atomic_groups:
+        current = atomic_groups.pop(0)
+        changed = True
+        while changed:
+            changed = False
+            remaining = []
+            for candidate in atomic_groups:
+                if current & candidate:
+                    current.update(candidate)
+                    changed = True
+                else:
+                    remaining.append(candidate)
+            atomic_groups = remaining
+        merged_groups.append(current)
+    group_by_claim_id = {claim_id: group
+        for group in merged_groups for claim_id in group}
     selected: list[SelfModelClaim] = []
-    omitted_groups: list[Mapping[str, Any]] = []
-    processed_groups: set[str] = set()
+    omitted_conflict_groups: list[Mapping[str, Any]] = []
+    omitted_lineage_groups: list[Mapping[str, Any]] = []
+    omitted_claims: list[Mapping[str, Any]] = []
+    processed_groups: set[frozenset[str]] = set()
     for claim in ranked_claims:
         group = group_by_claim_id.get(claim.claim_id)
         if group is None:
             if len(selected) < max_claims:
                 selected.append(claim)
+            else:
+                identities = {"claim_id": claim.claim_id,
+                    "claim_digest": _digest(asdict(claim)),
+                    "reason": "projection_claim_limit"}
+                omitted_claims.append({**identities,
+                    "omission_digest": _digest(identities)})
             continue
-        if claim.claim_key in processed_groups:
+        group_key = frozenset(group)
+        if group_key in processed_groups:
             continue
-        processed_groups.add(claim.claim_key)
+        processed_groups.add(group_key)
         ordered_group = tuple(member for member in ranked_claims
-            if member.claim_id in {item.claim_id for item in group})
+            if member.claim_id in group)
         if len(selected) + len(ordered_group) <= max_claims:
             selected.extend(ordered_group)
             continue
-        identities = {
-            "claim_key": claim.claim_key,
-            "claim_ids": [member.claim_id for member in ordered_group],
-            "claim_digests": [_digest(asdict(member)) for member in ordered_group],
-            "reason": "projection_claim_limit",
-        }
-        omitted_groups.append({**identities, "group_digest": _digest(identities)})
-    return tuple(selected), tuple(omitted_groups)
+        ordered_ids = {member.claim_id for member in ordered_group}
+        for claim_key, members in conflict_groups.items():
+            member_ids = [member.claim_id for member in members]
+            if set(member_ids).issubset(ordered_ids):
+                identities = {"claim_key": claim_key, "claim_ids": member_ids,
+                    "claim_digests": [_digest(asdict(member)) for member in members],
+                    "reason": "projection_claim_limit"}
+                omitted_conflict_groups.append({**identities,
+                    "group_digest": _digest(identities)})
+        for members in lineage_groups:
+            member_ids = [member.claim_id for member in members]
+            if set(member_ids).issubset(ordered_ids):
+                identities = {"claim_ids": member_ids,
+                    "claim_digests": [_digest(asdict(member)) for member in members],
+                    "reason": "projection_claim_limit"}
+                omitted_lineage_groups.append({**identities,
+                    "group_digest": _digest(identities)})
+    return (tuple(selected), tuple(omitted_conflict_groups),
+        tuple(omitted_lineage_groups), tuple(omitted_claims))
 
 
 @dataclass(frozen=True)
@@ -1429,7 +1700,7 @@ class LongitudinalSelfModelOwner:
         ranked_claims, relevance_query_digest = _rank_self_model_projection_claims(
             eligible_claims, relevance_query=relevance_query,
             max_claims=max_claims)
-        claims, omitted_conflict_groups = _select_self_model_projection_claims(
+        claims, omitted_conflict_groups, omitted_lineage_groups, omitted_claims = _select_self_model_projection_claims(
             ranked_claims, max_claims=max_claims)
         claims_by_key: dict[str, list[SelfModelClaim]] = {}
         for claim in eligible_claims:
@@ -1438,12 +1709,17 @@ class LongitudinalSelfModelOwner:
             if len(members) > 1 and any(member.status == "contradicted"
                 or member.contradiction_state == "contradicted"
                 for member in members)}
+        lineage_claim_ids = {claim.claim_id
+            for group in _self_model_lineage_groups(eligible_claims)
+            for claim in group}
         selected: list[Mapping[str, Any]] = []
         digests: list[str] = []
         for claim in claims:
             bounded = {
                 "claim_id": claim.claim_id,
                 "semantic_digest": _digest(asdict(claim)),
+                "supersedes": list(claim.supersedes),
+                "superseded_by": list(claim.superseded_by),
                 "predicate": claim.predicate, "value": _bounded(claim.value),
                 "temporal_scope": claim.temporal_scope,
                 "claim_category": claim.claim_category,
@@ -1465,9 +1741,11 @@ class LongitudinalSelfModelOwner:
                 "cognitive_model_identity": claim.cognitive_model_identity,
                 "developmental_history_boundary": claim.developmental_history_boundary,
             }
-            if claim.claim_key in contradicted_claim_keys:
+            if (claim.claim_key in contradicted_claim_keys
+                    or claim.claim_id in lineage_claim_ids):
                 bounded["claim_key"] = claim.claim_key
             selected.append(bounded); digests.append(str(bounded["semantic_digest"]))
+        lineage_groups = build_lineage_manifest(selected)
         raw = CognitiveSelfModelProjection(
             PROJECTION_SCHEMA, "", "", source.reconciliation_id, source.reconciliation_digest,
             source.generation, source.tick_id, tuple(selected), tuple(c.claim_id for c in claims),
@@ -1477,7 +1755,12 @@ class LongitudinalSelfModelOwner:
             (QUESTION_RELEVANT_PROJECTION_POLICY if relevance_query_digest is not None
                 else PROJECTION_POLICY), dict(FALSE_AUTHORITY),
             relevance_query_digest=relevance_query_digest,
-            omitted_conflict_groups=omitted_conflict_groups)
+            omitted_conflict_groups=omitted_conflict_groups,
+            omitted_lineage_groups=omitted_lineage_groups,
+            omitted_claims=omitted_claims,
+            lineage_ordering_rule=LINEAGE_ORDERING_RULE,
+            lineage_groups=lineage_groups,
+            lineage_groups_digest=_digest(list(lineage_groups)))
         digest = _digest(raw.semantic_payload())
         return replace(raw, projection_id="cognitive-self-model-" + digest[7:31], projection_digest=digest)
 
@@ -1621,5 +1904,28 @@ class LongitudinalSelfModelOwner:
 
 __all__ = ["CONFIG_SCHEMA", "FALSE_AUTHORITY", "CognitiveSelfModelProjection",
            "LongitudinalSelfModelError", "LongitudinalSelfModelOwner", "LongitudinalSelfModelRuntimeConfig",
-           "QUESTION_RELEVANT_PROJECTION_POLICY", "SelfModelClaim",
+           "QUESTION_RELEVANT_PROJECTION_POLICY",
+           "QUESTION_RELEVANT_PROJECTION_POLICY_IDS",
+           "PRE_V30_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_V29_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_V28_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_V27_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_V26_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_V25_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_V24_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_V23_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_V22_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_V21_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_V20_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_V19_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_V18_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_V17_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_VES_PLURAL_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_IE_PLURAL_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PRE_STOPWORD_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "PREVIOUS_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "OLDER_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "OLDEST_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "OLDESTEST_QUESTION_RELEVANT_PROJECTION_POLICY",
+           "OLDESTESTEST_QUESTION_RELEVANT_PROJECTION_POLICY", "SelfModelClaim",
            "SelfModelReconciliation", "load_runtime_config"]

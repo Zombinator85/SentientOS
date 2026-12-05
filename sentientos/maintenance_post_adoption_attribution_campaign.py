@@ -77,7 +77,10 @@ def _payload(value: Any, id_field: str, digest_field: str) -> dict[str, Any]:
 
 
 def _false(authority: Mapping[str, bool]) -> None:
-    if dict(authority) != FALSE_AUTHORITY:
+    if (not isinstance(authority, Mapping)
+            or set(authority) != set(FALSE_AUTHORITY)
+            or any(type(authority[key]) is not bool or authority[key] is not False
+                for key in FALSE_AUTHORITY)):
         raise AttributionCampaignError("campaign_authority_must_be_all_false")
 
 

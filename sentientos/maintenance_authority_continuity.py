@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from sentientos.platform_fcntl import fcntl, require_flock
 from sentientos.windows_handle_custody import WindowsHandleCustodyError, read_explicit_file
@@ -32,7 +33,8 @@ RESULT_SCHEMA = "sentientos.maintenance_authority_continuity_result:v1"
 
 
 def canonical_bytes(value: Any) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    return json.dumps(value, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False).encode()
 
 
 def digest(value: Any, omitted: str | None = None) -> str:
@@ -41,9 +43,28 @@ def digest(value: Any, omitted: str | None = None) -> str:
 
 
 def _load(path: str | Path) -> dict[str, Any]:
+    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("continuity_input_duplicate_json_key")
+            result[key] = value
+        return result
+
+    def finite_float(value: str) -> float:
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("continuity_input_nonfinite_json_number")
+        return number
+
+    def reject_constant(value: str) -> None:
+        raise ValueError("continuity_input_nonfinite_json_constant")
+
     try:
-        value = json.loads(read_explicit_file(Path(path), max_bytes=1_048_576).decode("utf-8"))
-    except (WindowsHandleCustodyError, UnicodeError, json.JSONDecodeError) as exc:
+        value = json.loads(read_explicit_file(Path(path), max_bytes=1_048_576).decode("utf-8"),
+            object_pairs_hook=unique_object, parse_float=finite_float,
+            parse_constant=reject_constant)
+    except (WindowsHandleCustodyError, UnicodeError, ValueError) as exc:
         raise ValueError("continuity_input_not_regular") from exc
     if not isinstance(value, dict):
         raise ValueError("continuity_input_not_object")

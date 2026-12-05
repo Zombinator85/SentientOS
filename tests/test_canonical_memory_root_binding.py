@@ -136,7 +136,8 @@ def test_real_retention_writer_emits_and_reconciles_path_scoped_receipt(tmp_path
         "operation_id": operation,
     }
     admission = writer.admission_gate.decide(candidate)
-    receipt = writer.execute(candidate, admission, source_turn)
+    receipt = writer.execute(candidate, admission,
+        {**source_turn, "retention_state": "requested"})
     assert receipt["target_root_path_binding_digest"] == configured_root_path_binding_digest(
         writer.store.root)
     assert receipt["target_root_path_binding_scope"] == ROOT_PATH_BINDING_SCOPE
@@ -180,7 +181,8 @@ def test_filesystem_root_identity_survives_process_restart_and_rejects_replaceme
         "operation_id": operation,
     }
     admission = writer.admission_gate.decide(candidate)
-    receipt = writer.execute(candidate, admission, source_turn)
+    receipt = writer.execute(candidate, admission,
+        {**source_turn, "retention_state": "requested"})
     first = writer.verify_committed_artifact(receipt, source_turn, session_id)
     assert first["artifact_status"] == "verified"
     assert first["cross_restart_root_identity"] == "device_inode_rechecked_not_external_issuer"
@@ -296,6 +298,27 @@ def test_distinctive_memory_anchor_beats_multiple_common_term_matches(
     selected = store.retrieve("Atlas project status", limit=1)["memories"]
 
     assert [record["id"] for record in selected] == ["memory-atlas"]
+
+
+def test_shared_archive_term_does_not_retrieve_unrelated_memories(
+        tmp_path: Path, monkeypatch) -> None:
+    store = CanonicalMemoryStore(tmp_path / "unused-memory")
+    records = [
+        {"id": "memory-battery",
+            "text": "The battery calibration archive is stored in drawer amber.",
+            "timestamp": "2026-01-01T00:00:00Z"},
+        {"id": "memory-moon",
+            "text": "The moon observation archive is stored in cabinet blue.",
+            "timestamp": "2026-01-02T00:00:00Z"},
+    ]
+    monkeypatch.setattr(store, "_records", lambda: (records, "complete"))
+
+    selected = store.retrieve(
+        "What happens next? Where is the battery calibration archive?")["memories"]
+    generic = store.retrieve("Where is the archive?")["memories"]
+
+    assert [record["id"] for record in selected] == ["memory-battery"]
+    assert generic == []
 
 
 def test_invalid_memory_timestamp_never_wins_recency_tie(

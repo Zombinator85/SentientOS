@@ -13,7 +13,8 @@ import signal
 import time
 from pathlib import Path
 
-from sentientos.orchestrator import OrchestratorConfig, tick
+from sentientos.orchestrator import (OrchestratorConfig,
+    OrchestratorTickLockError, tick)
 
 _SHUTDOWN = False
 
@@ -35,7 +36,12 @@ def main(argv: list[str] | None = None) -> int:
     interval = max(5, args.interval if args.interval is not None else cfg.interval_seconds)
 
     while not _SHUTDOWN:
-        tick(Path.cwd(), config=cfg, daemon_active=True)
+        try:
+            tick(Path.cwd(), config=cfg, daemon_active=True)
+        except OrchestratorTickLockError as exc:
+            print(f"orchestrator_tick_skipped reason={exc}")
+            if args.once:
+                return 1
         if args.once:
             break
         time.sleep(interval)

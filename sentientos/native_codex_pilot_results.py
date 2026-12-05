@@ -11,6 +11,7 @@ DEFAULT_PILOT_PATH = Path(
     "artifacts/experiments/native_codex_unverified_pilot_20261031"
 )
 _STANCE_VALUES = {"supported", "contradicted", "unknown", "suspended"}
+_MAX_EVIDENCE_JSON_BYTES = 1_048_576
 
 
 class ResultsIntegrityError(ValueError):
@@ -21,9 +22,40 @@ def _digest(data: bytes) -> str:
     return f"sha256:{hashlib.sha256(data).hexdigest()}"
 
 
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    value: dict[str, object] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ResultsIntegrityError(f"Duplicate JSON object key: {key}")
+        value[key] = item
+    return value
+
+
+def _reject_nonfinite_json_constant(value: str) -> object:
+    raise ResultsIntegrityError(f"Non-finite JSON constant: {value}")
+
+
+def _loads_json(raw: bytes | str) -> Any:
+    try:
+        return json.loads(raw, object_pairs_hook=_unique_object,
+                          parse_constant=_reject_nonfinite_json_constant)
+    except ResultsIntegrityError:
+        raise
+    except (json.JSONDecodeError, UnicodeError, RecursionError) as exc:
+        raise ResultsIntegrityError("Invalid JSON evidence") from exc
+
+
 def _read_json(path: Path) -> tuple[dict[str, Any], bytes]:
-    raw = path.read_bytes()
-    value = json.loads(raw)
+    try:
+        if not path.is_file() or path.stat().st_size > _MAX_EVIDENCE_JSON_BYTES:
+            raise ResultsIntegrityError(f"JSON evidence file is not bounded: {path}")
+        with path.open("rb") as handle:
+            raw = handle.read(_MAX_EVIDENCE_JSON_BYTES + 1)
+    except OSError as exc:
+        raise ResultsIntegrityError(f"JSON evidence file is unavailable: {path}") from exc
+    if len(raw) > _MAX_EVIDENCE_JSON_BYTES:
+        raise ResultsIntegrityError(f"JSON evidence file is not bounded: {path}")
+    value = _loads_json(raw)
     if not isinstance(value, dict):
         raise ResultsIntegrityError(f"Expected a JSON object: {path}")
     return value, raw
@@ -132,9 +164,12 @@ def verify_native_codex_pilot_results(
     """
     repository_root = repository_root.resolve()
     pilot_dir = _resolve_repo_path(repository_root, str(pilot_relative_path))
-    protocol_path = pilot_dir / "protocol.json"
-    manifest_path = pilot_dir / "results" / "capture_manifest.json"
-    summary_path = pilot_dir / "results" / "results_summary.json"
+    protocol_path = _resolve_pilot_path(
+        repository_root, pilot_dir, "protocol.json")
+    manifest_path = _resolve_pilot_path(
+        repository_root, pilot_dir, "results/capture_manifest.json")
+    summary_path = _resolve_pilot_path(
+        repository_root, pilot_dir, "results/results_summary.json")
 
     protocol, protocol_bytes = _read_json(protocol_path)
     manifest, manifest_bytes = _read_json(manifest_path)
@@ -211,7 +246,8 @@ def verify_native_codex_pilot_results(
             prompt_hash or "", capture_row.get("prompt_sha256"), f"{trial_id} captured prompt"
         )
 
-        record_path = _resolve_repo_path(repository_root, capture_row.get("record_path", ""))
+        record_path = _resolve_pilot_path(
+            repository_root, pilot_dir, capture_row.get("record_path", ""))
         observation, record_bytes = _read_json(record_path)
         _require_digest(
             _digest(record_bytes), capture_row.get("record_sha256"), f"{trial_id} record"
@@ -254,9 +290,10 @@ def verify_native_codex_pilot_results(
         if observation.get("response_sha256") != capture_row.get("response_sha256"):
             raise ResultsIntegrityError(f"Response digest mismatch for {trial_id}")
         try:
-            parsed_response = json.loads(response)
-        except json.JSONDecodeError as exc:
-            raise ResultsIntegrityError(f"Response is not JSON for {trial_id}") from exc
+            parsed_response = _loads_json(response)
+        except ResultsIntegrityError as exc:
+            raise ResultsIntegrityError(
+                f"Response is not unambiguous JSON for {trial_id}") from exc
         if (
             not isinstance(parsed_response, dict)
             or parsed_response.get("stance") not in _STANCE_VALUES
@@ -264,7 +301,8 @@ def verify_native_codex_pilot_results(
             raise ResultsIntegrityError(f"Response stance is invalid for {trial_id}")
 
         score_path_entry = scores_by_trial[trial_id]
-        score_path = _resolve_repo_path(repository_root, score_path_entry.get("path", ""))
+        score_path = _resolve_pilot_path(
+            repository_root, pilot_dir, score_path_entry.get("path", ""))
         score, score_bytes = _read_json(score_path)
         _require_digest(_digest(score_bytes), score_path_entry.get("sha256"), f"{trial_id} score")
         if (

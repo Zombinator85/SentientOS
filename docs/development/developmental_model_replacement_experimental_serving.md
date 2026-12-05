@@ -52,11 +52,21 @@ inference authority. Each endpoint call uses the ordinary governed invoker with 
 `resident_developmental_model_replacement_experiment`, an independent
 `LOCAL_MODEL_INFERENCE` admission, the existing per-correlation budget, and forced
 `temperature = 0`. Pre/post generation guards withhold stale output and invalidate and
-unload a changed lifetime. Close is idempotent and produces one bounded-unload receipt.
+unload a changed lifetime. Close is idempotent and records one closure receipt. A
+successful worker close records `bounded_unload_performed: true`; if worker close raises,
+the receipt instead records `status: unload_failed`, an unconfirmed worker state, and
+`bounded_unload_performed: false`, then the caller receives a bounded error. A production
+trial cannot emit a success receipt unless both workers have successful closure evidence.
 
 Canonical activation: **unchanged**. Canonical production serving: **unchanged**.
 Resident default model: **unchanged**. Developmental history: **unchanged by serving
-itself**. All experimental custody is physically separate beneath
+itself**. Historical receipt reconciliation validates each serving, lifetime, and inference
+reference as an exact prefix plus 24 lowercase hexadecimal characters before it
+opens the corresponding bounded receipt file. Receipt digests remain independently
+verified against their canonical bodies. This validates custody linkage only; it
+does not establish that learning occurred.
+
+All experimental custody is physically separate beneath
 `local-model/developmental-model-replacement/experimental-serving/`.
 
 An experiment result is evidence, not an identity conclusion. This implementation does

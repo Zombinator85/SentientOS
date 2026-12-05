@@ -30,6 +30,7 @@ CollectorCallable = Callable[..., HostCollectorResult]
 STATUSES = {"available", "partial", "unavailable", "error", "timeout", "invalid", "unsupported", "skipped"}
 FORBIDDEN_TEXT = re.compile(r"([A-Za-z]:\\\\|/home/|/tmp/|/workspace/|SENTIENTOS_|TOKEN|PASSWORD|SECRET|Traceback|cmdline|environ|[0-9a-f]{2}(:[0-9a-f]{2}){5})", re.I)
 MAX_RETAINED_OBSERVATION_EPOCHS = 128
+MAX_HOST_COLLECTOR_RESULT_BYTES = 65_536
 HOST_RESOURCE_EVIDENCE_MAX_AGE_SECONDS = 15.0
 _RESOURCE_ENTITLEMENT_OBSERVATION_V1_FIELDS = {
     "schema_version", "allocation_id", "allocation_digest", "allocator_id",
@@ -101,6 +102,60 @@ def summarize_gpu_telemetry_source(result: HostCollectorResult) -> dict[str, Any
     return {"collector_id": result.collector_id, "status": result.status,
         "source": result.source[:128], "sample_scope": sample_scope,
         "per_process_attribution_available": attribution}
+
+
+def gpu_telemetry_complete(results: Sequence[HostCollectorResult]) -> bool:
+    """Require both load and VRAM readings for every enumerated NVIDIA adapter."""
+    gpu_results = [result for result in results
+        if isinstance(result, HostCollectorResult)
+        and result.collector_id == "nvidia_gpu"]
+    if len(gpu_results) != 1:
+        return False
+    result = gpu_results[0]
+    values = result.values if isinstance(result.values, Mapping) else {}
+    devices = values.get("devices")
+    device_count = values.get("device_count")
+    if (not isinstance(devices, (list, tuple)) or not devices
+            or type(device_count) is not int or device_count != len(devices)):
+        return False
+    source = result.source.casefold()
+    # NVML knows the physical count even when opening one device handle fails.
+    # The nvidia-smi fallback enumerates its queried rows directly.
+    nvml_source = "nvml" in source
+    nvidia_smi_source = source == "nvidia-smi:device-wide-query"
+    if nvml_source:
+        enumerated_count = values.get("enumerated_device_count")
+        if (type(enumerated_count) is not int
+                or enumerated_count != device_count):
+            return False
+    device_indices: list[int] = []
+    for device in devices:
+        if not isinstance(device, Mapping):
+            return False
+        if "index" in device:
+            index = device.get("index")
+            if type(index) is not int or index < 0:
+                return False
+            device_indices.append(index)
+        missing = device.get("unavailable_measurements", ())
+        if (not isinstance(missing, (list, tuple, set))
+                or any(not isinstance(item, str) for item in missing)
+                or any(item in {"utilization", "memory"} for item in missing)):
+            return False
+        for key in ("gpu_utilization_percent", "vram_utilization_percent"):
+            sample = device.get(key)
+            if (isinstance(sample, bool) or not isinstance(sample, (int, float))
+                    or not math.isfinite(float(sample))
+                    or not 0 <= float(sample) <= 100):
+                return False
+    if ((nvml_source or nvidia_smi_source)
+            and len(device_indices) != len(devices)):
+        return False
+    if device_indices and len(set(device_indices)) != len(device_indices):
+        return False
+    if nvml_source and set(device_indices) != set(range(device_count)):
+        return False
+    return result.status in {"available", "partial"}
 
 
 def _resource_release_reason_codes_valid(value: object) -> bool:
@@ -325,23 +380,126 @@ def sanitize_result(result: HostCollectorResult) -> HostCollectorResult:
     return HostCollectorResult(**d)
 
 def validate_plan(plan: HostObservationPlan) -> HostResourceRuntimeValidationResult:
-    f=[]; ids=[c.collector_id for c in plan.collectors]
-    if len(ids) != len(set(ids)): f.append("duplicate_collector_id")
-    if len(ids) > plan.budget.max_collectors: f.append("collector_count_exceeds_budget")
-    if plan.budget.per_collector_timeout_seconds <= 0 or plan.budget.total_deadline_seconds <= 0 or plan.budget.max_workers < 1: f.append("invalid_budget")
-    return HostResourceRuntimeValidationResult(not f, tuple(f))
+    findings: list[str] = []
+    if not isinstance(plan, HostObservationPlan):
+        return HostResourceRuntimeValidationResult(False,
+            ("observation_plan_invalid",))
+    budget = plan.budget
+    if not isinstance(budget, HostObservationBudget):
+        return HostResourceRuntimeValidationResult(False,
+            ("observation_budget_invalid",))
+    if (plan.authority_class != AuthorityClass.OBSERVATION.value
+            or plan.effect_authority):
+        findings.append("observation_plan_authority_invalid")
+    for name in ("max_collectors", "max_workers", "retry_count",
+            "max_serialized_result_bytes"):
+        value = getattr(budget, name, None)
+        if type(value) is not int:
+            findings.append("invalid_budget_" + name)
+    for name in ("per_collector_timeout_seconds", "total_deadline_seconds"):
+        value = getattr(budget, name, None)
+        try:
+            numeric = float(value)
+            valid_numeric = (not isinstance(value, bool)
+                and isinstance(value, (int, float))
+                and math.isfinite(numeric) and numeric > 0)
+        except (OverflowError, TypeError, ValueError):
+            valid_numeric = False
+        if not valid_numeric:
+            findings.append("invalid_budget_" + name)
+    if type(budget.max_collectors) is int and budget.max_collectors < 1:
+        findings.append("invalid_budget_max_collectors")
+    if type(budget.max_workers) is int and budget.max_workers < 1:
+        findings.append("invalid_budget_max_workers")
+    if type(budget.retry_count) is int and budget.retry_count != 0:
+        findings.append("unsupported_retry_count")
+    if (type(budget.max_serialized_result_bytes) is int
+            and not 512 <= budget.max_serialized_result_bytes
+                <= MAX_HOST_COLLECTOR_RESULT_BYTES):
+        findings.append("invalid_budget_max_serialized_result_bytes")
+    if not isinstance(plan.collectors, (tuple, list)):
+        return HostResourceRuntimeValidationResult(False,
+            tuple(sorted(set((*findings, "collector_plan_invalid")))))
+    ids: list[str] = []
+    allowed_platforms = {"linux", "darwin", "windows", "unknown"}
+    for spec in plan.collectors:
+        if not isinstance(spec, HostObservationCollectorSpec):
+            findings.append("invalid_collector_spec")
+            continue
+        collector_id = getattr(spec, "collector_id", None)
+        if not isinstance(collector_id, str) or not collector_id or len(collector_id) > 128:
+            findings.append("invalid_collector_id")
+        else:
+            ids.append(collector_id)
+        if type(getattr(spec, "required", None)) is not bool:
+            findings.append("invalid_collector_required_flag")
+        supported = getattr(spec, "supported_platforms", None)
+        if (not isinstance(supported, (tuple, list)) or not supported
+                or any(not isinstance(item, str) or item not in allowed_platforms
+                    for item in supported)):
+            findings.append("invalid_collector_platforms")
+        if (type(getattr(spec, "order", None)) is not int
+                or spec.order < 0):
+            findings.append("invalid_collector_order")
+        if not callable(getattr(spec, "function", None)):
+            findings.append("invalid_collector_function")
+        description = getattr(spec, "description", None)
+        if not isinstance(description, str) or len(description) > 256:
+            findings.append("invalid_collector_description")
+    if len(ids) != len(set(ids)):
+        findings.append("duplicate_collector_id")
+    if (type(budget.max_collectors) is int
+            and len(plan.collectors) > budget.max_collectors):
+        findings.append("collector_count_exceeds_budget")
+    plan_semantic = {"budget": budget.to_dict(),
+        "collectors": [spec.to_dict() for spec in plan.collectors
+            if isinstance(spec, HostObservationCollectorSpec)]}
+    if (plan.plan_id != _id("hop_", plan_semantic)
+            or plan.semantic_digest != _id("hops_", plan_semantic)):
+        findings.append("observation_plan_identity_invalid")
+    return HostResourceRuntimeValidationResult(not findings,
+        tuple(sorted(set(findings))))
 
-def validate_epoch(epoch: HostObservationEpoch) -> HostResourceRuntimeValidationResult:
+def validate_epoch(epoch: HostObservationEpoch, *,
+        max_serialized_result_bytes: int = MAX_HOST_COLLECTOR_RESULT_BYTES
+        ) -> HostResourceRuntimeValidationResult:
     f=list(epoch.validation_findings)
     for r in epoch.results:
         f.extend(f"{r.collector_id}:{x}" for x in validate_host_collector_result(r).findings)
         blob=canonical_json(r.to_dict())
         if FORBIDDEN_TEXT.search(blob): f.append(f"{r.collector_id}:privacy_pattern_unredacted")
-        if len(blob.encode()) > 65536: f.append(f"{r.collector_id}:oversized_result")
+        if len(blob.encode()) > max_serialized_result_bytes:
+            f.append(f"{r.collector_id}:oversized_result")
     return HostResourceRuntimeValidationResult(not f, tuple(sorted(set(f))))
+
+def _collector_failure_diagnostics(plan: HostObservationPlan,
+        results: Sequence[HostCollectorResult]
+        ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Derive required, optional, and timed-out collectors from exact results."""
+    required_ids = {spec.collector_id for spec in plan.collectors if spec.required}
+    required_failed: set[str] = set()
+    optional_failed: set[str] = set()
+    timed_out: set[str] = set()
+    for result in results:
+        findings = validate_host_collector_result(result).findings
+        failed = (result.status in {"error", "unavailable", "timeout", "invalid"}
+            or bool(findings))
+        if failed:
+            (required_failed if result.collector_id in required_ids
+                else optional_failed).add(result.collector_id)
+        result_values = result.values if isinstance(result.values, Mapping) else {}
+        if (result.status == "timeout"
+                or result.status == "error"
+                    and result.source == "bounded_timeout"
+                    and result_values.get("timeout") is True):
+            timed_out.add(result.collector_id)
+    return (tuple(sorted(required_failed)), tuple(sorted(optional_failed)),
+        tuple(sorted(timed_out)))
 
 def validate_evaluation(e: HostResourceRuntimeEvaluation) -> HostResourceRuntimeValidationResult:
     f=list(e.validation_findings)
+    plan_validation = validate_plan(e.plan)
+    f.extend(plan_validation.findings)
     plan_semantic = {"budget": e.plan.budget.to_dict(),
         "collectors": [collector.to_dict() for collector in e.plan.collectors]}
     if (e.plan.plan_id != _id("hop_", plan_semantic)
@@ -361,6 +519,14 @@ def validate_evaluation(e: HostResourceRuntimeEvaluation) -> HostResourceRuntime
         counts[result.status if result.status in counts else "invalid"] += 1
     if dict(e.epoch.status_counts) != counts:
         f.append("observation_epoch_status_counts_mismatch")
+    expected_required_failed, expected_optional_failed, expected_timed_out = (
+        _collector_failure_diagnostics(e.plan, e.epoch.results))
+    if e.epoch.required_failed != expected_required_failed:
+        f.append("observation_epoch_required_failures_mismatch")
+    if e.epoch.optional_failed != expected_optional_failed:
+        f.append("observation_epoch_optional_failures_mismatch")
+    if e.epoch.timed_out_collectors != expected_timed_out:
+        f.append("observation_epoch_timeouts_mismatch")
     epoch_semantic = {"correlation_id": e.epoch.correlation_id,
         "plan": e.plan.semantic_digest,
         "admission": e.epoch.admission_decision_ref,
@@ -370,7 +536,13 @@ def validate_evaluation(e: HostResourceRuntimeEvaluation) -> HostResourceRuntime
     if (e.epoch.epoch_id != _id("hoe_", epoch_semantic)
             or e.epoch.semantic_digest != _id("hoes_", epoch_semantic)):
         f.append("observation_epoch_semantic_identity_mismatch")
-    f.extend(validate_epoch(e.epoch).findings)
+    max_result_bytes = (e.plan.budget.max_serialized_result_bytes
+        if type(e.plan.budget.max_serialized_result_bytes) is int
+        and 1 <= e.plan.budget.max_serialized_result_bytes
+            <= MAX_HOST_COLLECTOR_RESULT_BYTES
+        else MAX_HOST_COLLECTOR_RESULT_BYTES)
+    f.extend(validate_epoch(e.epoch,
+        max_serialized_result_bytes=max_result_bytes).findings)
     f.extend(validate_host_resource_pressure_report(e.pressure_report, e.snapshot).findings)
     f.extend(validate_host_resource_policy_decision(e.policy_decision).findings)
     for r in e.proposal_receipts: f.extend(validate_host_resource_proposal_receipt(r).findings)
@@ -454,6 +626,8 @@ class HostResourceRuntimeCoordinator:
 
     def _run_cycle(self, *, correlation_id: str, decision: ControlActionDecision | None = None) -> HostResourceRuntimeEvaluation | None:
         if correlation_id in self._epochs_by_correlation: return self._epochs_by_correlation[correlation_id]
+        if not validate_plan(self.plan).ok:
+            return None
         decision = decision or self.request_admission(correlation_id)
         if (not self.kernel.owns_recorded_admitted_decision(decision)
                 or decision.authority_class != AuthorityClass.OBSERVATION
@@ -462,7 +636,7 @@ class HostResourceRuntimeCoordinator:
                 or decision.target_subsystem != "host_resource_observation_runtime"
                 or decision.correlation_id != correlation_id):
             return None
-        observed_at=self.clock(); results=[]; timeouts=[]; findings=[]; cycle_collectors_called=0; start=time.monotonic()
+        observed_at=self.clock(); results=[]; findings=[]; cycle_collectors_called=0; start=time.monotonic()
         platform_label = {"windows": "windows", "linux": "linux",
             "darwin": "darwin"}.get(platform.system().lower(), "unknown")
         # Do not use the executor as a context manager here: its implicit
@@ -479,22 +653,32 @@ class HostResourceRuntimeCoordinator:
                 futs[ex.submit(spec.function, observed_at=observed_at)] = spec; self.collector_call_count += 1; cycle_collectors_called += 1
             for fut, spec in list(futs.items()):
                 remaining = self.plan.budget.total_deadline_seconds - (time.monotonic()-start)
-                if remaining <= 0: fut.cancel(); results.append(_timeout_result(spec, observed_at)); timeouts.append(spec.collector_id); continue
+                if remaining <= 0: fut.cancel(); results.append(_timeout_result(spec, observed_at)); continue
                 try: raw=fut.result(timeout=min(self.plan.budget.per_collector_timeout_seconds, remaining))
-                except cf.TimeoutError: fut.cancel(); results.append(_timeout_result(spec, observed_at)); timeouts.append(spec.collector_id); continue
+                except cf.TimeoutError: fut.cancel(); results.append(_timeout_result(spec, observed_at)); continue
                 except BaseException as exc: results.append(_exception_result(spec, observed_at, exc)); continue
-                results.append(sanitize_result(raw))
+                sanitized = sanitize_result(raw)
+                serialized_size = len(canonical_json(
+                    sanitized.to_dict()).encode("utf-8"))
+                if serialized_size > self.plan.budget.max_serialized_result_bytes:
+                    sanitized = HostCollectorResult(
+                        collector_id=spec.collector_id,
+                        status="error",
+                        observed_at=observed_at,
+                        source="serialized_result_limit_exceeded",
+                        values={"serialized_size_bytes": serialized_size,
+                            "max_serialized_result_bytes": (
+                                self.plan.budget.max_serialized_result_bytes)},
+                        warnings=("serialized_result_limit_exceeded",))
+                results.append(sanitized)
         finally:
             ex.shutdown(wait=False, cancel_futures=True)
         ordered_results=tuple(sorted(results, key=lambda r: [s.order for s in self.plan.collectors if s.collector_id==r.collector_id][0] if any(s.collector_id==r.collector_id for s in self.plan.collectors) else 999))
         counts={s:0 for s in STATUSES}
-        required_failed=[]; optional_failed=[]
-        required={s.collector_id for s in self.plan.collectors if s.required}
         for r in ordered_results:
             counts[r.status if r.status in counts else "invalid"] += 1
-            bad = r.status in {"error", "unavailable"} or bool(validate_host_collector_result(r).findings)
-            if bad and r.collector_id in required: required_failed.append(r.collector_id)
-            elif bad: optional_failed.append(r.collector_id)
+        required_failed, optional_failed, timed_out = (
+            _collector_failure_diagnostics(self.plan, ordered_results))
         snapshot=build_host_resource_telemetry_from_collector_results(ordered_results, snapshot_id=_id("hrs_", {"plan": self.plan.semantic_digest, "results": [redact_value(r.to_dict()) for r in ordered_results]}))
         pressure=evaluate_host_resource_pressure(snapshot); decision2=evaluate_host_resource_policy(pressure); receipts=build_host_resource_proposal_receipts(decision2, created_at=observed_at)
         epoch_sem={"correlation_id": correlation_id, "plan": self.plan.semantic_digest, "admission": decision.admission_decision_ref, "observed_at": observed_at, "results": [{k:v for k,v in redact_value(r.to_dict()).items() if k not in {"observed_at"}} for r in ordered_results]}
@@ -506,9 +690,9 @@ class HostResourceRuntimeCoordinator:
             admission_outcome=decision.outcome.value,
             results=ordered_results,
             status_counts=counts,
-            required_failed=tuple(sorted(required_failed)),
-            optional_failed=tuple(sorted(optional_failed)),
-            timed_out_collectors=tuple(sorted(timeouts)),
+            required_failed=required_failed,
+            optional_failed=optional_failed,
+            timed_out_collectors=timed_out,
             validation_findings=tuple(findings),
             semantic_digest=_id("hoes_", epoch_sem),
             observed_at=observed_at,
@@ -2984,6 +3168,171 @@ def resource_consumption_world_state_records(*, ledger: GovernedLocalModelResour
     return output
 
 
+RESOURCE_STRATEGY_OWNER_LEDGER_SNAPSHOT_SCHEMA = (
+    "sentientos.resource_strategy_comparison_owner_ledger_snapshot:v1")
+
+
+def resource_strategy_owner_ledger_snapshot(*,
+        ledger: GovernedLocalModelResourceLedger) -> dict[str, Any]:
+    """Export one bounded, validated resource-ledger image for campaign custody.
+
+    This is read-only. It allows a later campaign loader to reconstruct the
+    full ledger digest and invariants instead of trusting a digest-only claim.
+    """
+    snapshot = ledger.observation_snapshot()
+    allocations = tuple(snapshot["allocations"])
+    attempts = tuple(snapshot["attempts"])
+    receipts = tuple(snapshot["receipts"])
+    if (any(not isinstance(row, Mapping) for row in (*allocations, *attempts, *receipts))
+            or any(not isinstance(row.get("allocation_id"), str) for row in allocations)
+            or any(not isinstance(row.get("attempt_id"), str) for row in attempts)):
+        raise ValueError("resource_owner_snapshot_shape_invalid")
+    allocation_map = {str(row["allocation_id"]): dict(row) for row in allocations}
+    attempt_map = {str(row["attempt_id"]): {
+        key: value for key, value in row.items() if key != "attempt_id"}
+        for row in attempts}
+    if len(allocation_map) != len(allocations) or len(attempt_map) != len(attempts):
+        raise ValueError("resource_owner_snapshot_identity_duplicated")
+    return {"schema_version": RESOURCE_STRATEGY_OWNER_LEDGER_SNAPSHOT_SCHEMA,
+        "ledger_schema": snapshot["schema"],
+        "ledger_digest": snapshot["ledger_digest"],
+        "allocations": allocation_map, "attempts": attempt_map,
+        "receipts": [dict(row) for row in receipts]}
+
+
+def exact_resource_invocation_scope_world_state_record(*,
+        ledger: GovernedLocalModelResourceLedger,
+        invocation_receipts: Sequence[Mapping[str, Any]],
+        selected_invocation_receipt_ids: Sequence[str],
+        observed_at: str | None = None) -> dict[str, Any]:
+    """Project exact selected invocation chains from the owner ledger.
+
+    Unlike the bounded recent-tail projection above, this read-only view is
+    scoped to explicitly selected invocation receipt IDs and retains every
+    ledger row for those attempts. The full ledger digest remains attached as
+    context; unrelated ledger rows do not affect this scope's completeness.
+    """
+    if (len(selected_invocation_receipt_ids) < 1
+            or len(selected_invocation_receipt_ids) > 16
+            or len(invocation_receipts) > 256
+            or any(not isinstance(value, str) or not value or len(value) > 256
+                   for value in selected_invocation_receipt_ids)
+            or len(set(selected_invocation_receipt_ids)) != len(selected_invocation_receipt_ids)):
+        raise ValueError("resource_exact_scope_selection_invalid")
+    from sentientos.governed_local_model_invocation import validate_receipt
+    for invocation in invocation_receipts:
+        if not isinstance(invocation, Mapping):
+            raise ValueError("resource_exact_scope_invocation_invalid")
+        try:
+            valid, _findings = validate_receipt(invocation)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            valid = False
+        if not valid:
+            raise ValueError("resource_exact_scope_invocation_invalid")
+    by_id = {str(item.get("receipt_id")): item for item in invocation_receipts
+             if isinstance(item, Mapping) and isinstance(item.get("receipt_id"), str)}
+    if len(by_id) != len(invocation_receipts) or not set(selected_invocation_receipt_ids) <= set(by_id):
+        raise ValueError("resource_exact_scope_invocation_missing_or_duplicated")
+    snapshot = ledger.observation_snapshot()
+    raw_allocations = tuple(snapshot["allocations"])
+    raw_attempts = tuple(snapshot["attempts"])
+    raw_receipts = tuple(snapshot["receipts"])
+    if any(not isinstance(row, Mapping) for row in (*raw_allocations, *raw_attempts, *raw_receipts)):
+        raise ValueError("resource_exact_scope_ledger_shape_invalid")
+    allocations = {str(row.get("allocation_digest")): row for row in raw_allocations}
+    attempts = {str(row.get("attempt_id")): row for row in raw_attempts}
+    selected = [by_id[key] for key in selected_invocation_receipt_ids]
+    selected_attempt_ids: set[str] = set()
+    findings: list[str] = []
+    chains: list[dict[str, Any]] = []
+    for invocation in selected:
+        attempt_id = invocation.get("resource_attempt_id")
+        allocation_digest = invocation.get("resource_allocation_digest")
+        effect_digest = invocation.get("receipt_digest")
+        if not all(isinstance(value, str) and value for value in (attempt_id, allocation_digest, effect_digest)):
+            findings.append(f"invocation_linkage_missing:{invocation.get('receipt_id')}")
+            continue
+        if attempt_id in selected_attempt_ids:
+            findings.append(f"attempt_reused:{attempt_id}")
+            continue
+        selected_attempt_ids.add(attempt_id)
+        allocation = allocations.get(allocation_digest)
+        attempt = attempts.get(attempt_id)
+        linked = [dict(row) for row in raw_receipts if row.get("attempt_id") == attempt_id]
+        try:
+            from sentientos.governed_local_model_resource_allocation import (
+                GovernedLocalModelResourceConsumptionReceipt)
+            for row in linked:
+                GovernedLocalModelResourceConsumptionReceipt.from_mapping(row)
+        except (KeyError, TypeError, ValueError):
+            findings.append(f"attempt_receipt_digest_invalid:{attempt_id}")
+        states = [row.get("state") for row in linked]
+        linked.sort(key=lambda row: {"attempt_begun": 0,
+            "measured_completed": 1, "reconciled": 2}.get(row.get("state"), 3))
+        if allocation is None or attempt is None:
+            findings.append(f"allocation_or_attempt_missing:{attempt_id}")
+        if (attempt is not None and allocation is not None
+                and attempt.get("allocation_id") != allocation.get("allocation_id")):
+            findings.append(f"attempt_allocation_mismatch:{attempt_id}")
+        measured = [row for row in linked if row.get("state") == "measured_completed"]
+        reconciled = [row for row in linked if row.get("state") == "reconciled"]
+        if (len(linked) != 3 or states.count("attempt_begun") != 1
+                or len(measured) != 1 or len(reconciled) != 1
+                or attempt is None or attempt.get("status") != "begun"):
+            findings.append(f"attempt_chain_incomplete:{attempt_id}")
+        elif (reconciled[0].get("effect_receipt_digest") != effect_digest
+                or measured[0].get("resource_specific_measurement") !=
+                    reconciled[0].get("resource_specific_measurement")):
+            findings.append(f"attempt_effect_or_measurement_mismatch:{attempt_id}")
+        if len(linked) == 3:
+            begun, measured_row, reconciled_row = linked
+            measurement = measured_row.get("resource_specific_measurement")
+            if (begun.get("previous_receipt_digest") is not None
+                    or begun.get("effect_receipt_digest") is not None
+                    or measured_row.get("previous_receipt_digest") != begun.get("receipt_digest")
+                    or measured_row.get("effect_receipt_digest") is not None
+                    or reconciled_row.get("previous_receipt_digest") != measured_row.get("receipt_digest")
+                    or not isinstance(measurement, Mapping)
+                    or measurement.get("generation_attempted") is not True
+                    or measurement.get("call_units_consumed") != 1
+                    or any(row.get("allocation_digest") != allocation_digest
+                        or row.get("principal_binding_digest") != begun.get(
+                            "principal_binding_digest") for row in linked)):
+                findings.append(f"attempt_chain_digest_or_cost_mismatch:{attempt_id}")
+        reported = invocation.get("resource_consumption_receipt_digests")
+        actual = {row.get("receipt_digest") for row in linked
+                  if row.get("state") != "attempt_begun"}
+        if not isinstance(reported, (list, tuple)) or set(reported) != actual or len(reported) != len(actual):
+            findings.append(f"attempt_receipt_set_mismatch:{attempt_id}")
+        chains.append({"invocation_receipt_id": invocation.get("receipt_id"),
+            "invocation_receipt_digest": effect_digest,
+            "allocation_digest": allocation_digest, "attempt_id": attempt_id,
+            "allocation": dict(allocation) if allocation is not None else None,
+            "attempt": dict(attempt) if attempt is not None else None,
+            "consumption_receipts": linked,
+            "measured_call_units": (measured[0].get("resource_specific_measurement", {}).get("call_units_consumed")
+                if measured and isinstance(measured[0].get("resource_specific_measurement"), Mapping) else None)})
+    findings = sorted(set(findings))
+    complete = not findings and len(chains) == len(selected)
+    payload = {"selection_scope": "exact_invocation_attempts",
+        "selected_invocation_receipt_ids": list(selected_invocation_receipt_ids),
+        "ledger_schema": snapshot["schema"], "ledger_digest": snapshot["ledger_digest"],
+        "chains": chains, "lineage_posture": "verified" if complete else "degraded",
+        "lineage_findings": findings, "retention_posture": "complete",
+        "recovery_posture": "reconciled_or_restored" if complete else "incomplete_attempts_present",
+        "observed_at": observed_at}
+    record = {"source_kind": WorldStateSourceKind.RESOURCE_GOVERNOR.value,
+        "source_id": "governed_local_model_resource_consumption",
+        "schema_version": RESOURCE_CONSUMPTION_WORLD_STATE_SCHEMA,
+        "subject_kind": "causal_resource_consumption",
+        "subject_id": str(snapshot["ledger_digest"]), "stage": "observation",
+        "disposition": "recorded" if complete else "degraded",
+        "evidence_strength": "receipt_bound" if complete else "incomplete",
+        "effect_claimed": False, "effect_proven": False, "observed_at": None,
+        "retrieved_at": observed_at, "payload": payload}
+    return {**record, "digest": record_digest(record)}
+
+
 def resource_invocation_proposal_lineage_records(records: Sequence[Mapping[str, Any]],
         *, max_records: int = 16, include_model_replacement: bool = True) -> list[dict[str, Any]]:
     """Join selected strategy/model inference records to projected resource custody.
@@ -2995,6 +3344,22 @@ def resource_invocation_proposal_lineage_records(records: Sequence[Mapping[str, 
     if not 1 <= max_records <= 32:
         raise ValueError("resource_proposal_join_bound_invalid")
     from sentientos.local_model_authority import digest_payload
+    from sentientos.governed_local_model_resource_allocation import (
+        GovernedLocalModelResourceConsumptionReceipt)
+
+    receipt_fields = frozenset(
+        GovernedLocalModelResourceConsumptionReceipt.__dataclass_fields__)
+
+    def projected_receipt_is_valid(value: object) -> bool:
+        if (not isinstance(value, Mapping)
+                or set(value) != receipt_fields | {"measurement_posture"}):
+            return False
+        try:
+            GovernedLocalModelResourceConsumptionReceipt.from_mapping(
+                {key: value[key] for key in receipt_fields})
+        except (KeyError, OverflowError, TypeError, ValueError):
+            return False
+        return True
 
     def score_projection_is_consistent(score: Mapping[str, Any], *,
             expected_probe_count: int | None = None) -> bool:
@@ -3049,6 +3414,10 @@ def resource_invocation_proposal_lineage_records(records: Sequence[Mapping[str, 
     resource_rows = [dict(item) for item in records
         if item.get("source_kind") == WorldStateSourceKind.RESOURCE_GOVERNOR.value
         and item.get("subject_kind") == "causal_resource_consumption"]
+    def resource_rows_for(payload: Mapping[str, Any], field: str) -> tuple[Any, ...]:
+        value = payload.get(field, ())
+        return tuple(value) if isinstance(value, (list, tuple)) else ()
+
     proposal_rows = [dict(item) for item in records
         if item.get("source_kind") == "embodiment"
         and item.get("subject_kind") == "embodied_strategy_proposal"]
@@ -3118,8 +3487,8 @@ def resource_invocation_proposal_lineage_records(records: Sequence[Mapping[str, 
                         and (family_probe_count is None
                             or probe_count == family_probe_count))
                     if (not isinstance(score.get("score_digest"), str)
-                            or not score["score_digest"].startswith("sha256:")
-                            or len(score["score_digest"]) != 71
+                            or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                                score["score_digest"]) is None
                             or not score_projection_is_consistent(
                                 score, expected_probe_count=family_probe_count)
                             or not valid_counts):
@@ -3235,8 +3604,8 @@ def resource_invocation_proposal_lineage_records(records: Sequence[Mapping[str, 
                         and 0 <= correct_count <= probe_count <= 16)
                     if (not isinstance(raw_score, Mapping)
                             or not isinstance(raw_score.get("score_digest"), str)
-                            or len(raw_score["score_digest"]) != 71
-                            or not raw_score["score_digest"].startswith("sha256:")
+                            or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                                raw_score["score_digest"]) is None
                             or not score_projection_is_consistent(raw_score)
                             or not valid_counts):
                         candidate_findings.append(
@@ -3313,7 +3682,7 @@ def resource_invocation_proposal_lineage_records(records: Sequence[Mapping[str, 
                 or resource_payload.get("recovery_posture") != "reconciled_or_restored"
                 or resource_payload.get("retention_posture") != "complete"):
             continue
-        for receipt in resource_payload.get("consumption_receipts", ()):
+        for receipt in resource_rows_for(resource_payload, "consumption_receipts"):
             if (isinstance(receipt, Mapping) and isinstance(receipt.get("receipt_digest"), str)
                     and isinstance(receipt.get("observed_at"), str)):
                 receipt_event_times.setdefault(str(receipt["receipt_digest"]), set()).add(
@@ -3372,7 +3741,7 @@ def resource_invocation_proposal_lineage_records(records: Sequence[Mapping[str, 
             resource_payload = resource.get("payload")
             if resource.get("digest") != record_digest(resource) or not isinstance(resource_payload, Mapping):
                 continue
-            for invocation in resource_payload.get("invocation_receipts", ()):
+            for invocation in resource_rows_for(resource_payload, "invocation_receipts"):
                 if (isinstance(invocation, Mapping)
                         and invocation.get("receipt_id") == proposal_resource_linkage.get("effect_receipt_id")
                         and invocation.get("receipt_digest") == proposal_resource_linkage.get("effect_receipt_digest")):
@@ -3405,16 +3774,20 @@ def resource_invocation_proposal_lineage_records(records: Sequence[Mapping[str, 
                     or resource_payload.get("retention_posture") != "complete"
                     or resource_payload.get("incomplete_attempt_count") != 0):
                 findings.append("resource_ledger_projection_incomplete")
-            allocations = [item for item in resource_payload.get("allocations", ())
+            allocations = [item for item in resource_rows_for(resource_payload, "allocations")
                 if isinstance(item, Mapping) and item.get("allocation_digest") == proposal_resource_linkage.get("allocation_digest")]
             if len(allocations) != 1:
                 findings.append("resource_allocation_missing_or_ambiguous")
-            attempts = [item for item in resource_payload.get("attempts", ())
+            attempts = [item for item in resource_rows_for(resource_payload, "attempts")
                 if isinstance(item, Mapping) and item.get("attempt_id") == proposal_resource_linkage.get("attempt_id")]
             if len(attempts) != 1 or (allocations and attempts
                     and attempts[0].get("allocation_id") != allocations[0].get("allocation_id")):
                 findings.append("resource_attempt_missing_or_substituted")
-            ledger_receipts = [item for item in resource_payload.get("consumption_receipts", ())
+            raw_consumption_receipts = resource_payload.get("consumption_receipts", ())
+            if not isinstance(raw_consumption_receipts, (list, tuple)):
+                findings.append("resource_consumption_receipt_collection_invalid")
+                raw_consumption_receipts = ()
+            ledger_receipts = [item for item in raw_consumption_receipts
                 if isinstance(item, Mapping) and item.get("receipt_digest") in expected_receipts]
             if (len(ledger_receipts) != len(expected_receipts)
                     or len({item.get("receipt_digest") for item in ledger_receipts}) != len(expected_receipts)
@@ -3427,6 +3800,44 @@ def resource_invocation_proposal_lineage_records(records: Sequence[Mapping[str, 
                 and item.get("effect_receipt_digest") == proposal_resource_linkage.get("effect_receipt_digest")]
             if len(reconciled) != 1:
                 findings.append("resource_effect_receipt_not_reconciled")
+            begun = [item for item in raw_consumption_receipts
+                if isinstance(item, Mapping)
+                and item.get("attempt_id") == proposal_resource_linkage.get("attempt_id")
+                and item.get("allocation_digest") ==
+                    proposal_resource_linkage.get("allocation_digest")
+                and item.get("state") == "attempt_begun"]
+            measured = [item for item in ledger_receipts
+                if item.get("state") in {"measured_completed", "measured_timeout",
+                    "measured_backend_failure", "measured_cancelled"}]
+            if (len(ledger_receipts) != 2 or len(begun) != 1 or len(measured) != 1
+                    or len(reconciled) != 1):
+                findings.append("resource_consumption_receipt_chain_incomplete")
+            else:
+                begun_row, measured_row, reconciled_row = (
+                    begun[0], measured[0], reconciled[0])
+                measured_values = measured_row.get("measured_values")
+                reconciled_values = reconciled_row.get("measured_values")
+                if (begun_row.get("previous_receipt_digest") is not None
+                        or begun_row.get("effect_receipt_digest") is not None
+                        or measured_row.get("previous_receipt_digest")
+                            != begun_row.get("receipt_digest")
+                        or measured_row.get("effect_receipt_digest") is not None
+                        or reconciled_row.get("previous_receipt_digest")
+                            != measured_row.get("receipt_digest")
+                        or reconciled_row.get("effect_receipt_digest")
+                            != proposal_resource_linkage.get("effect_receipt_digest")
+                        or not isinstance(measured_values, Mapping)
+                        or not isinstance(reconciled_values, Mapping)
+                        or dict(measured_values) != dict(reconciled_values)
+                        or any(not isinstance(item.get("measured_values"), Mapping)
+                            or item["measured_values"].get("generation_attempted") is not True
+                            or type(item["measured_values"].get(
+                                "call_units_consumed")) is not int
+                            or item["measured_values"].get("call_units_consumed") != 1
+                            for item in (begun_row, measured_row, reconciled_row))
+                        or any(not projected_receipt_is_valid(item)
+                            for item in (begun_row, measured_row, reconciled_row))):
+                    findings.append("resource_consumption_receipt_chain_invalid")
             if resource_record.get("digest") != record_digest(resource_record):
                 findings.append("resource_world_state_record_digest_invalid")
 

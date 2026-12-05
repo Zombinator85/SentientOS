@@ -10,7 +10,7 @@ Observation admission is not execution authority. The runtime records `no_effect
 
 ## Bounded collector epoch
 
-The deterministic plan contains the current collectors from `sentientos.host_collectors` in stable order. The budget sets maximum collector count, per-collector timeout, total deadline, bounded workers, and zero retries by default. Exceptions and timeouts are represented as contained telemetry results; late timed-out results are excluded from semantic identity and the sealed epoch.
+The deterministic plan contains the current collectors from `sentientos.host_collectors` in stable order. The budget sets maximum collector count, per-collector timeout, total deadline, bounded workers, zero retries, and a serialized-result byte limit. The coordinator rejects invalid plans before requesting admission, enforces the result-size limit, and the evaluation validator checks the plan bounds. Exceptions and timeouts are represented as contained telemetry results; late timed-out results are excluded from semantic identity and the sealed epoch. The evaluation validator re-derives required failures, optional failures, and timeout IDs from the exact plan and collector results instead of trusting those diagnostic fields from the epoch.
 
 Required collectors distinguish stale or unavailable telemetry from zero values. Optional unsupported platform collectors are recorded truthfully as unavailable rather than failed host effects.
 
@@ -34,9 +34,31 @@ and report utilization as unavailable. These measurements describe host-wide
 state; they are not attributed to a model process and do not themselves change
 scheduling, thread counts, GPU allocation, or other host behavior.
 
+GPU telemetry is marked complete for inference admission only when every
+enumerated NVIDIA adapter has both utilization and VRAM utilization samples.
+NVML retains the enumerated adapter count even when a device handle cannot be
+opened, so a partial multi-adapter observation cannot appear complete because
+another adapter returned valid samples. Duplicate or missing adapter indices
+also fail completeness for both supported NVIDIA providers. Any valid
+per-device samples remain available to the pressure snapshot even when the
+completeness check fails.
+
 ## Validation, redaction, and identity
 
 Runtime validation checks collector IDs, statuses, serialized size, finite numbers, telemetry-only fields, false-effect fields, nested content, pressure reports, policy decisions, and proposal receipts. Durable artifacts redact hardware addresses, paths, usernames, command lines, environment/credential-looking values, tracebacks, PIDs, and arbitrary file content. Semantic identity ignores timestamps, durations, worker order, roots, PIDs, and artifact locations while binding collector semantics, snapshot posture, pressure labels, policy decision, and receipt IDs.
+
+Pressure thresholds are validated before classification: percentage thresholds must be finite non-boolean numbers in the 0–100 range, thermal thresholds must be finite non-boolean numbers in the supported −100–150 °C range, and an optional network threshold must be finite, non-boolean, and nonnegative. Invalid thresholds fail closed instead of producing pressure labels or proposal receipts.
+
+The direct telemetry snapshot builder treats a single string health or sensor
+label as one label rather than iterating its characters. Label collections
+must contain nonempty strings; malformed collections are rejected before
+classification.
+
+Directly supplied sensor readings and resource counters receive finite/range
+checks before classification; malformed measurements produce
+`telemetry_incomplete` and are excluded from pressure comparisons. If a network
+threshold is selected, both receive and transmit samples must be present before
+the report can be nominal.
 
 ## Artifacts, World-State, and dashboard
 

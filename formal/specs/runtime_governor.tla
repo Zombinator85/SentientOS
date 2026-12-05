@@ -1,25 +1,10 @@
----- MODULE RuntimeGovernor ----
-EXTENDS Naturals, Sequences
+(* Non-executable design note for RuntimeGovernor arbitration. The authoritative bounded checker invokes
+   evaluate_runtime_arbitration, the pure decision function used by the live
+   RuntimeGovernor, then checks ordered precedence and recovery admission.
+   This file is not a TLA+ module and is not evaluated by TLC.
 
-VARIABLES posture, pressureBand, contentionTotal, deniedStreak, actionClass, outcome
-
-(* Bounded model summary used by sentientos.formal_verification
-   - action classes with priority/family/local_safety/deferrable
-   - posture: nominal | restricted
-   - pressure: normal | warn | block
-   - outcomes: admit | defer | deny
+   Bounded dimensions: pressure band, request scope, total contention,
+   low-priority contention, federated contention, critical-storm state,
+   and the configured action profiles. Whole-posture composition and its
+   audit, feedback, trust-epoch, and fairness dimensions are outside scope.
 *)
-
-Invariant_LocalSafetyNoStarvation ==
-  \A s \in States: ~(LocalSafetyDenied(s) /\ DeferrableAdmitted(s))
-
-Invariant_RestrictedBlocksRequired ==
-  \A s \in States: s.posture = "restricted" => RequiredClassBlocked(s)
-
-Invariant_BoundedCounters ==
-  \A s \in States: s.contentionTotal <= MODEL_CONTENTION_BOUND /\ s.deniedStreak <= MODEL_STREAK_BOUND
-
-Invariant_DeterministicPrecedence ==
-  \A s \in States: Decide(s) = Decide(s)
-
-====

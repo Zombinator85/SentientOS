@@ -587,14 +587,29 @@ def test_supported_model_bound_position_requires_exact_identity_and_reaches_plan
         freshness="current",
         reliability_posture="supports",
     )
+    corroborating_support = make_evidence_binding(
+        proposition_id=proposition.proposition_id,
+        source_artifact_id="developmental-run:independent-positive-episode",
+        source_digest="sha256:" + "c" * 64,
+        source_schema="sentientos.developmental_run:v1",
+        source_class="deterministic_task_family_evaluation",
+        observation_time="2026-10-16T08:01:00Z",
+        evidence_relation="supports",
+        dependency_kind="independently_sourced_observation",
+        dependency_group=None,
+        upstream_binding_ids=(),
+        freshness="current",
+        reliability_posture="supports",
+    )
     owner.bind_evidence(support)
+    owner.bind_evidence(corroborating_support)
     supported, event = owner.commit_update(
         proposition_id=proposition.proposition_id,
         expected_predecessor_digest=None,
         stance="supported",
         reason="new_evidence",
-        active_binding_ids=(support.binding_id,),
-        added_binding_ids=(support.binding_id,),
+        active_binding_ids=(support.binding_id, corroborating_support.binding_id),
+        added_binding_ids=(support.binding_id, corroborating_support.binding_id),
         correlation_id="positive-model-bound-episode",
         tick=1,
         recorded_at="2026-10-16T08:00:00Z",
@@ -612,7 +627,8 @@ def test_supported_model_bound_position_requires_exact_identity_and_reaches_plan
         "state_digest": supported.state_digest,
         "generation": supported.generation,
         "update_event_id": event.event_id,
-        "supporting_binding_ids": [support.binding_id],
+        "supporting_binding_ids": sorted((support.binding_id,
+            corroborating_support.binding_id)),
         "contradicting_binding_ids": [],
     }
     assert scope["position_posture"] == "verified_positive_current"

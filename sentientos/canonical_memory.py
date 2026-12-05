@@ -6,7 +6,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 from typing import Any, Callable, Mapping, Sequence
-from .cognition_retrieval import cognition_tokens
+from .cognition_retrieval import (
+    COGNITION_SEMANTIC_QUERY_VIEW_CHARS,
+    COGNITION_SEMANTIC_QUERY_VIEW_OVERLAP_CHARS,
+    COGNITION_SHORT_ANCHORS,
+    cognition_tokens,
+    query_anchor_text_view,
+)
+from .temporal_query_cues import (HISTORICAL_TIME_CUE_SOURCE,
+    has_historical_question_intent, temporal_query_scope)
 from .windows_handle_custody import (
     WindowsHandleCustodyError, read_explicit_file, read_regular_files,
 )
@@ -16,14 +24,350 @@ MAX_MEMORY_SCAN_ENTRIES = 4096
 MAX_MEMORY_RECORDS = 1024
 MAX_MEMORY_TOTAL_BYTES = 16 * 1024 * 1024
 MAX_MEMORY_CORRECTION_TARGETS = 8
+MAX_MEMORY_CORRECTION_RETRIEVAL_ALIASES = 8
+MAX_MEMORY_QUERY_CHARS = 4000
+MAX_CHAT_CANONICAL_MEMORIES = 4
 MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES = 192
 MAX_SEMANTIC_MEMORY_LEXICAL_OLDER_CANDIDATES = 32
 MAX_SEMANTIC_MEMORY_SAMPLED_OLDER_CANDIDATES = 32
 MAX_SEMANTIC_MEMORY_CANDIDATES = (MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES
     + MAX_SEMANTIC_MEMORY_LEXICAL_OLDER_CANDIDATES
     + MAX_SEMANTIC_MEMORY_SAMPLED_OLDER_CANDIDATES)
+MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS = 1000
+MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS = COGNITION_SEMANTIC_QUERY_VIEW_CHARS
+SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS = (
+    COGNITION_SEMANTIC_QUERY_VIEW_OVERLAP_CHARS)
+CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_query_and_long_record_semantic_views_query_view_aligned_correction_candidate_anchors_and_token_preflight:v50")
+LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_query_and_long_record_semantic_views_and_token_preflight:v49",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_query_and_long_record_semantic_views:v48",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_record_semantic_view_token_budget:v47",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_record_semantic_view:v46",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions:v45",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation:v44",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms:v43",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_recall:v42",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall:v41",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter:v40",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall:v39",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall:v38",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar:v37",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_requires_retrospective_cue:v36",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_prospective_before:v35",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison:v34",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v33",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v32",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v31",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v30",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v29",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v28",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v27",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v26",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v25",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v24",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "irregular_s_anchor_exceptions_stopword_preserving_ie_plural_exceptions_"
+    "ves_plural_exceptions:v20",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "collective_subject_past_questions_irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v21",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "collective_subject_past_questions_prior_message_exclusion_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v22",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions:v23",
+})
+CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "lexical_only:v1",
+    "weighted_lexical_semantic_refinement:v1",
+    "weighted_lexical_semantic_correction_alias_refinement:v2",
+    "weighted_lexical_semantic_correction_alias_refinement:v3",
+    "weighted_lexical_semantic_correction_alias_refinement:v4",
+    "weighted_lexical_semantic_correction_alias_refinement:v5",
+    "weighted_lexical_semantic_correction_alias_refinement:v6",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors:v7",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_nouns:v8",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns:v9",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns:v10",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns:v11",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns:v12",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns:v13",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues:v14",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent:v15",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent:v16",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "irregular_s_anchor_exceptions:v17",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "irregular_s_anchor_exceptions_stopword_preserving:v18",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_comparison_intent_"
+    "irregular_s_anchor_exceptions_stopword_preserving_ie_plural_exceptions:v19",
+    *LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS,
+    CANONICAL_MEMORY_RETRIEVAL_POLICY_ID,
+})
 SEMANTIC_MEMORY_MIN_COSINE_SIMILARITY = 0.25
 SEMANTIC_MEMORY_MIN_LEXICAL_COVERAGE = 0.5
+_SEMANTIC_MEMORY_POSTURE_DISABLED = "disabled"
+_SEMANTIC_MEMORY_POSTURE_LEXICAL_MATCH_PREFERRED = "lexical_match_preferred"
+_SEMANTIC_MEMORY_POSTURE_MATCHED = "matched"
+_SEMANTIC_MEMORY_POSTURE_NO_CANDIDATES = "no_candidates"
+_SEMANTIC_MEMORY_POSTURE_NO_MATCH = "no_match"
+_SEMANTIC_MEMORY_POSTURE_NO_MATCH_LEXICAL_FALLBACK = "no_match_lexical_fallback"
+_SEMANTIC_MEMORY_POSTURE_UNAVAILABLE = "unavailable"
+_SEMANTIC_MEMORY_POSTURE_UNAVAILABLE_LEXICAL_FALLBACK = (
+    "unavailable_lexical_fallback")
+SEMANTIC_MEMORY_RETRIEVAL_POSTURES = frozenset({
+    _SEMANTIC_MEMORY_POSTURE_DISABLED,
+    _SEMANTIC_MEMORY_POSTURE_LEXICAL_MATCH_PREFERRED,
+    _SEMANTIC_MEMORY_POSTURE_MATCHED,
+    _SEMANTIC_MEMORY_POSTURE_NO_CANDIDATES,
+    _SEMANTIC_MEMORY_POSTURE_NO_MATCH,
+    _SEMANTIC_MEMORY_POSTURE_NO_MATCH_LEXICAL_FALLBACK,
+    _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE,
+    _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE_LEXICAL_FALLBACK,
+})
+CANONICAL_MEMORY_CONTEXT_RETRIEVAL_POSTURES = frozenset({
+    "complete", "verified_record_limit_reached",
+    "directory_missing", "custody_unavailable",
+    "safe_directory_read_unsupported", "directory_custody_invalid",
+    "directory_entry_bound_exceeded", "memory_record_bound_exceeded",
+    "memory_total_byte_bound_exceeded", "partial_malformed_records",
+    "partial_record_filename_identity_mismatch", "partial_text_digest_mismatch",
+    "partial_invalid_records", "partial_duplicate_identity_conflict",
+    "partial_duplicate_records", "partial_source_verification",
+    "partial_source_verification_budget",
+})
+CANONICAL_MEMORY_CONTEXT_SELECTION_POSTURES = frozenset({
+    "all_matching_records_selected", "matching_records_omitted",
+})
+CANONICAL_MEMORY_RECORD_VALIDATION_PASSED = "inspected_candidates_passed"
+CANONICAL_MEMORY_RECORD_VALIDATION_REJECTED = "inspected_candidates_rejected"
+CANONICAL_MEMORY_RECORD_VALIDATION_DEFERRED = "inspected_candidates_deferred"
+CANONICAL_MEMORY_RECORD_VALIDATION_POSTURES = frozenset({
+    CANONICAL_MEMORY_RECORD_VALIDATION_PASSED,
+    CANONICAL_MEMORY_RECORD_VALIDATION_REJECTED,
+    CANONICAL_MEMORY_RECORD_VALIDATION_DEFERRED,
+})
+CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION = "partial_source_verification"
+CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION_BUDGET = (
+    "partial_source_verification_budget")
 _MEMORY_ID_PATTERN = re.compile(r"^memory-[0-9a-f]{24}$")
 _MEMORY_RETRIEVAL_STOP_WORDS = frozenset((
     "a", "about", "after", "again", "all", "am", "an", "and", "any", "are",
@@ -39,6 +383,7 @@ _MEMORY_RETRIEVAL_STOP_WORDS = frozenset((
     "where", "which", "while", "who", "why", "will", "with", "would", "you", "your",
     "based", "brief", "briefly", "current", "currently", "different", "keep",
     "next", "one", "screen", "see", "sentence", "suggest", "tell", "thing", "things",
+    "archive", "archives",
 ))
 _RESPONSE_COMPOSITION_TERMS = frozenset((
     "answer", "compose", "create", "describe", "draft", "email", "explain",
@@ -59,6 +404,32 @@ class MemorySourceVerificationDeferred(Exception):
 
 def digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+
+
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("canonical_memory_duplicate_json_key")
+        value[key] = item
+    return value
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("canonical_memory_nonfinite_json_constant:" + value)
+
+
+def _strict_json_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("canonical_memory_nonfinite_json_number")
+    return number
+
+
+def _strict_json_loads(value: str) -> Any:
+    """Parse persisted memory without duplicate keys or non-finite numbers."""
+    return json.loads(value, object_pairs_hook=_reject_duplicate_json_keys,
+        parse_constant=_reject_json_constant, parse_float=_strict_json_float)
 
 ROOT_PATH_BINDING_SCOPE = "configured_absolute_path_only"
 ROOT_FILESYSTEM_BINDING_SCOPE = "posix_device_inode_observation_not_external_issuer:v1"
@@ -90,6 +461,22 @@ def retention_request_id(operation_id: str) -> str:
         raise ValueError("retention_operation_identity_invalid")
     return "retain-request-" + hashlib.sha256(
         operation_id.encode("utf-8")).hexdigest()[:24]
+
+
+def valid_competing_correction_groups(groups: object, texts: Mapping[str, str]) -> bool:
+    """Check that groups describe disjoint, complete sets of selected alternatives."""
+    if not isinstance(groups, list) or len(groups) > len(texts) // 2:
+        return False
+    seen: set[str] = set()
+    for group in groups:
+        if (not isinstance(group, list) or not 2 <= len(group) <= len(texts)
+                or not all(isinstance(item, str) and item in texts for item in group)
+                or group != sorted(set(group)) or not seen.isdisjoint(group)):
+            return False
+        if len({" ".join(texts[item].split()).casefold() for item in group}) < 2:
+            return False
+        seen.update(group)
+    return groups == sorted(groups)
 
 
 def _validated_correction_targets(value: object, *, allow_empty: bool = False
@@ -175,10 +562,20 @@ def _memory_retrieval_terms(text: str) -> set[str]:
     """Use content anchors so common chat phrasing cannot dominate memory matches."""
     terms: set[str] = set()
     for token in cognition_tokens(text):
-        if len(token) <= 2 or token in _MEMORY_RETRIEVAL_STOP_WORDS:
+        if ((len(token) <= 2 and token not in COGNITION_SHORT_ANCHORS)
+                or token in _MEMORY_RETRIEVAL_STOP_WORDS):
             continue
         terms.add(token)
     return terms
+
+
+def _semantic_memory_text_view(text: str, query_terms: set[str], *,
+        max_chars: int = MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS) -> str:
+    """Choose the bounded excerpt with the most query-anchor coverage."""
+    return query_anchor_text_view(text, query_terms,
+        term_extractor=_memory_retrieval_terms, max_chars=max_chars,
+        overlap_chars=min(SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS,
+            max_chars - 1))
 
 
 def _normalized_semantic_vector(value: object) -> tuple[float, ...] | None:
@@ -193,24 +590,38 @@ def _normalized_semantic_vector(value: object) -> tuple[float, ...] | None:
 
 
 def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
-        model_id: str, revision: str
+        model_id: str, revision: str,
+        semantic_query_text: str | None = None,
+        retrieval_text_by_id: Mapping[str, str] | None = None,
         ) -> tuple[dict[str, float], str | None, str | None, str]:
     """Score a bounded recent memory slice with an optional pinned CPU embedder."""
     if (not isinstance(model_id, str) or not model_id or len(model_id) > 256
             or not isinstance(revision, str)
             or re.fullmatch(r"[0-9a-f]{40}", revision) is None):
-        return {}, None, None, "unavailable"
+        return {}, None, None, _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
     candidates: list[tuple[Mapping[str, Any], str]] = []
     for record in records:
         memory_id, text = record.get("id"), record.get("text")
-        if isinstance(memory_id, str) and isinstance(text, str) and text:
-            candidates.append((record, text[:4000]))
+        retrieval_text = (retrieval_text_by_id.get(memory_id)
+            if isinstance(retrieval_text_by_id, Mapping)
+                and isinstance(memory_id, str) else None)
+        if not isinstance(retrieval_text, str) or not retrieval_text:
+            retrieval_text = text
+        if isinstance(memory_id, str) and isinstance(retrieval_text, str) and retrieval_text:
+            candidates.append((record, retrieval_text))
     candidates.sort(key=lambda pair: (
         _memory_record_timestamp(pair[0]), str(pair[0].get("id", ""))),
         reverse=True)
     recent = candidates[:MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES]
     older = candidates[MAX_SEMANTIC_MEMORY_RECENT_CANDIDATES:]
     query_terms = _memory_retrieval_terms(query)
+    if semantic_query_text is None:
+        semantic_query_text = _semantic_memory_text_view(query, query_terms)
+    if (not isinstance(semantic_query_text, str)
+            or not semantic_query_text
+            or len(semantic_query_text) > MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS):
+        return {}, None, None, _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
+    semantic_query_terms = _memory_retrieval_terms(semantic_query_text)
     lexical_older = [pair for pair in older
         if query_terms & _memory_retrieval_terms(pair[1])][
             :MAX_SEMANTIC_MEMORY_LEXICAL_OLDER_CANDIDATES]
@@ -232,10 +643,13 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
     candidates = [(record_by_id[memory_id], text)
         for memory_id, text in candidate_id_text_pairs]
     if not candidates:
-        return {}, None, None, "no_candidates"
+        return {}, None, None, _SEMANTIC_MEMORY_POSTURE_NO_CANDIDATES
+    semantic_texts = [_semantic_memory_text_view(text, semantic_query_terms)
+        for _, text in candidates]
     try:
-        from semantic_embeddings import encode_semantic
-        encoded = encode_semantic([query[:4000], *(text for _, text in candidates)],
+        from semantic_embeddings import (SEMANTIC_INPUT_TOKEN_LIMIT_POLICY,
+            encode_semantic)
+        encoded = encode_semantic([semantic_query_text, *semantic_texts],
             model_id=model_id, revision=revision)
         identity_digest = getattr(encoded, "identity_digest", None)
         vectors_value = getattr(encoded, "vectors", None)
@@ -243,49 +657,142 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
                 or re.fullmatch(r"[0-9a-f]{64}", identity_digest) is None
                 or not isinstance(vectors_value, (list, tuple))
                 or len(vectors_value) != len(candidates) + 1):
-            return {}, None, None, "unavailable"
+            return {}, None, None, _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
         vectors = [_normalized_semantic_vector(vector) for vector in vectors_value]
         if any(vector is None for vector in vectors):
-            return {}, None, None, "unavailable"
+            return {}, None, None, _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
         query_vector = vectors[0]
         assert query_vector is not None
         candidate_vectors = [vector for vector in vectors[1:] if vector is not None]
         dimensions = len(query_vector)
         if any(len(vector) != dimensions for vector in candidate_vectors):
-            return {}, None, None, "unavailable"
+            return {}, None, None, _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
         candidate_bindings = [{
             "memory_id": str(record["id"]),
             "record_digest": digest(dict(record)),
             "text_digest": digest({"text": text}),
             "vector_digest": digest(list(vector)),
-        } for (record, text), vector in zip(candidates, candidate_vectors)]
+        } for (record, _), text, vector in zip(candidates, semantic_texts,
+            candidate_vectors, strict=True)]
         selection_digest = digest({
-            "schema_version": "sentientos.canonical_memory_semantic_selection:v1",
+            "schema_version": "sentientos.canonical_memory_semantic_selection:v5",
             "embedder_identity_digest": identity_digest,
             "query_digest": digest({"query": query}),
+            "query_text_view_digest": digest({"text": semantic_query_text}),
+            "query_text_view_max_chars": MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS,
+            "query_text_view_policy": "max_query_anchor_coverage_then_earliest_window",
+            "query_text_view_overlap_chars": SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS,
             "query_vector_digest": digest(list(query_vector)),
+            "input_token_limit_policy": SEMANTIC_INPUT_TOKEN_LIMIT_POLICY,
+            "text_view_policy": "max_query_anchor_coverage_then_earliest_window",
+            "text_view_max_chars": MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS,
+            "text_view_overlap_chars": SEMANTIC_MEMORY_TEXT_VIEW_OVERLAP_CHARS,
             "candidates": candidate_bindings,
         })
     except Exception:
-        return {}, None, None, "unavailable"
+        return {}, None, None, _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
     scores = {str(record["id"]): sum(left * right for left, right in
         zip(query_vector, vector)) for (record, _), vector in
-        zip(candidates, candidate_vectors)}
+        zip(candidates, candidate_vectors, strict=True)}
     selected = {memory_id: score for memory_id, score in scores.items()
         if math.isfinite(score) and score >= SEMANTIC_MEMORY_MIN_COSINE_SIMILARITY}
     return selected, identity_digest, selection_digest, (
-        "matched" if selected else "no_match")
+        (_SEMANTIC_MEMORY_POSTURE_MATCHED if selected else
+            _SEMANTIC_MEMORY_POSTURE_NO_MATCH))
 
 
 def _memory_record_timestamp(record: Mapping[str, Any]) -> float:
     try:
+        raw_timestamp = record.get("timestamp")
+        if not isinstance(raw_timestamp, str) or raw_timestamp.endswith("-00:00"):
+            return float("-inf")
         timestamp = datetime.fromisoformat(
-            str(record.get("timestamp", "")).replace("Z", "+00:00"))
-        if timestamp.tzinfo is None:
-            timestamp = timestamp.replace(tzinfo=timezone.utc)
+            raw_timestamp.replace("Z", "+00:00"))
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            return float("-inf")
         return timestamp.timestamp()
     except (OverflowError, OSError, TypeError, ValueError):
         return float("-inf")
+
+
+def _bounded_verified_memory_records(
+        records: Sequence[dict[str, Any]], *, limit: int
+        ) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Retain recent whole correction groups when verified memory overflows."""
+    by_id = {record.get("id"): record for record in records
+        if isinstance(record.get("id"), str)}
+    parent = {record_id: record_id for record_id in by_id}
+
+    def find(record_id: str) -> str:
+        root = record_id
+        while parent[root] != root:
+            root = parent[root]
+        while parent[record_id] != record_id:
+            next_id = parent[record_id]
+            parent[record_id] = root
+            record_id = next_id
+        return root
+
+    def join(first: str, second: str) -> None:
+        first_root, second_root = find(first), find(second)
+        if first_root != second_root:
+            parent[second_root] = first_root
+
+    incomplete: set[str] = set()
+    for record_id, record in by_id.items():
+        meta = record.get("meta")
+        if (not isinstance(meta, Mapping)
+                or meta.get("correction_schema")
+                    != "sentientos.canonical_memory_correction:v1"):
+            continue
+        targets = meta.get("correction_targets")
+        if (not isinstance(targets, list)
+                or not 0 < len(targets) <= MAX_MEMORY_CORRECTION_TARGETS):
+            incomplete.add(record_id)
+            continue
+        for target in targets:
+            if (not isinstance(target, Mapping)
+                    or set(target) != {"memory_id", "memory_record_digest"}):
+                incomplete.add(record_id)
+                continue
+            target_id, target_digest = (target.get("memory_id"),
+                target.get("memory_record_digest"))
+            if (not isinstance(target_id, str)
+                    or _MEMORY_ID_PATTERN.fullmatch(target_id) is None):
+                incomplete.add(record_id)
+                continue
+            target_record = by_id.get(target_id)
+            if (target_id == record_id
+                    or not isinstance(target_digest, str)
+                    or re.fullmatch(r"[0-9a-f]{64}", target_digest) is None
+                    or target_record is None
+                    or digest(target_record) != target_digest):
+                incomplete.add(record_id)
+                continue
+            join(record_id, target_id)
+
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for record_id, record in by_id.items():
+        groups.setdefault(find(record_id), []).append(record)
+    incomplete_roots = {find(record_id) for record_id in incomplete}
+    ranked_groups = sorted(groups.items(), key=lambda item: (
+        max(_memory_record_timestamp(record) for record in item[1]),
+        max(str(record.get("id", "")) for record in item[1])), reverse=True)
+    retained: list[dict[str, Any]] = []
+    omitted: dict[str, str] = {}
+    for root, group in ranked_groups:
+        if root in incomplete_roots:
+            omitted.update((str(record["id"]),
+                "correction_context_incomplete") for record in group)
+            continue
+        if len(retained) + len(group) > limit:
+            omitted.update((str(record["id"]), "verified_record_limit")
+                for record in group)
+            continue
+        retained.extend(group)
+    return (sorted(retained, key=lambda record: (
+            _memory_record_timestamp(record), str(record.get("id", "")))),
+        omitted)
 
 
 def _is_explicit_response_style_preference(text: str) -> bool:
@@ -307,23 +814,50 @@ def _is_response_composition_query(query: str) -> bool:
 def _is_prior_message_recall_question(text: str) -> bool:
     """Do not retrieve an earlier question as evidence for the fact it requested."""
     normalized = " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
-    return any(re.search(pattern, normalized) is not None for pattern in (
-        r"\bwhat did (?:i|you|the [a-z0-9]+) (?:say|tell|write)\b",
-        r"\bwhat did (?:i|you) ask\b",
+    return (has_historical_question_intent(text)
+        or any(re.search(pattern, normalized) is not None for pattern in (
+        r"\b(?:what|which|where|when|how|who) did "
+            r"(?:i|we|you|the [a-z0-9]+) "
+            r"(?:say|tell|write|ask|call|name|mention|choose|pick|select|"
+            r"decide|build|work|do|make|discuss|talk|review|learn)\b",
+        r"\b(?:what|which|who) (?:[a-z0-9]+ ){0,2}did "
+            r"(?:i|we|you) (?:say|tell|write|ask|call|name|mention|"
+            r"choose|pick|select|decide|build|work|do|make|"
+            r"discuss|talk|review|learn)\b",
+        r"\b(?:what|which) (?:was|were) (?:i|we|you) "
+            r"(?:saying|telling|writing|asking|calling|naming|mentioning|"
+            r"choosing|picking|selecting|deciding|building|working|doing|"
+            r"making)\b",
         r"\bwhat was written\b",
-        r"\bwhat was my (?:first|previous|last) (?:message|question|request)\b",
-    ))
+        r"\b(?:what|which) (?:was|were) (?:(?:my|our|the) )?"
+            r"(?:first|previous|last) (?:message|question|request)\b",
+    )))
 
 
 def _is_historical_memory_recall_query(text: str) -> bool:
     """Keep explicitly corrected statements available for questions about the past."""
     normalized = " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
-    return any(re.search(pattern, normalized) is not None for pattern in (
-        r"\bwhat (?:did|do) i (?:previously|used to|earlier|before)\b",
+    past_context = HISTORICAL_TIME_CUE_SOURCE
+    return (temporal_query_scope(text) in {"historical", "comparison"}
+        or any(
+        re.search(pattern, normalized) is not None for pattern in (
+        r"\bwhat (?:did|do) (?:i|we) (?:previously|used to|earlier|before)\b",
+        r"\bwhat did (?:i|we) use to\b",
         r"\bwhat was my (?:old|older|previous|former|earlier)\b",
-        r"\bwhat did i prefer before\b",
-        r"\bwhat did i say before\b",
-    ))
+        r"\bwhat did (?:i|we) prefer before\b",
+        r"\bwhat did (?:i|we) say before\b",
+        r"\b(?:what|which|where|when|how)"
+            r"(?: [a-z0-9]+){0,4} did (?:i|we) "
+            r"(?:say|mention|prefer|use|choose|pick|select|wear|live|work|"
+            r"call|name|have(?! to\b)|do|drive|own|play|think)\b"
+            r".{0,120}\b"
+            rf"\b{past_context}\b",
+        r"\b(?:what|where|who) was (?:my|i)\b.{1,120}\b"
+            r"(?:before|prior to|previously|earlier|formerly)\b",
+        rf"\b(?:what|which|where|when|how)\b.{{0,80}}"
+            rf"\b(?:was|were)\s+(?:my|i|we)\b"
+            rf".{{1,120}}\b{past_context}\b",
+    )))
 
 
 class CanonicalMemoryStore:
@@ -464,8 +998,8 @@ class CanonicalMemoryStore:
             if total > MAX_MEMORY_TOTAL_BYTES:
                 return [], "memory_total_byte_bound_exceeded"
             try:
-                value = json.loads(raw.decode("utf-8"))
-            except (UnicodeError, json.JSONDecodeError):
+                value = _strict_json_loads(raw.decode("utf-8"))
+            except (UnicodeError, ValueError, RecursionError):
                 posture = "partial_malformed_records"
                 continue
             if isinstance(value, dict) and isinstance(value.get("text"), str):
@@ -509,11 +1043,16 @@ class CanonicalMemoryStore:
             posture = "partial_duplicate_records"
         return unique, posture
 
-    def retrieve(self,query:str,*,limit:int=4,budget_chars:int=2000,
+    def retrieve(self,query:str,*,limit:int=MAX_CHAT_CANONICAL_MEMORIES,budget_chars:int=2000,
             semantic_model_id: str | None = None,
             semantic_model_revision: str | None = None,
             record_validator: Callable[[Mapping[str, Any]], bool] | None = None
             )->dict[str,Any]:
+        if (not isinstance(query, str) or len(query) > MAX_MEMORY_QUERY_CHARS
+                or type(limit) is not int or not 0 <= limit <= MAX_MEMORY_RECORDS
+                or type(budget_chars) is not int
+                or not 0 <= budget_chars <= MAX_MEMORY_TOTAL_BYTES):
+            raise ValueError("canonical_memory_retrieval_request_invalid")
         records, retrieval_posture = (self._records(
             max_records=MAX_MEMORY_SCAN_ENTRIES) if record_validator is not None
             else self._records())
@@ -561,18 +1100,25 @@ class CanonicalMemoryStore:
             # lexical corpus statistics, semantic candidate sampling, or
             # final bounded selection.
             if len(verified_records) > MAX_MEMORY_RECORDS:
-                verified_records.sort(key=lambda record: (
-                    _memory_record_timestamp(record), str(record.get("id", ""))),
-                    reverse=True)
-                verified_records = verified_records[:MAX_MEMORY_RECORDS]
+                records_before_bound = {str(record.get("id")): record
+                    for record in verified_records}
+                verified_records, bounded_omissions = _bounded_verified_memory_records(
+                    verified_records, limit=MAX_MEMORY_RECORDS)
+                source_omitted.extend((
+                    (record_id, records_before_bound[record_id].get("text_digest")
+                        or digest({"text": records_before_bound[record_id]["text"]})),
+                    reason) for record_id, reason in sorted(
+                        bounded_omissions.items()))
                 if retrieval_posture == "complete":
                     retrieval_posture = "verified_record_limit_reached"
             records = verified_records
         terms = _memory_retrieval_terms(query)
         by_id = {record.get("id"): record for record in records
             if isinstance(record.get("id"), str)}
+        record_terms_by_id = {record_id: _memory_retrieval_terms(record["text"])
+            for record_id, record in by_id.items()}
         superseded: dict[str, list[tuple[str, str]]] = {}
-        correction_siblings: dict[tuple[str, str], set[str]] = {}
+        incomplete_correction_ids: set[str] = set()
         for correction in records:
             correction_id = correction.get("id")
             meta = correction.get("meta")
@@ -580,44 +1126,126 @@ class CanonicalMemoryStore:
             if (not isinstance(correction_id, str)
                     or not isinstance(meta, Mapping)
                     or meta.get("correction_schema")
-                        != "sentientos.canonical_memory_correction:v1"
-                    or not isinstance(targets, list)
+                        != "sentientos.canonical_memory_correction:v1"):
+                continue
+            if (not isinstance(targets, list)
                     or not 0 < len(targets) <= MAX_MEMORY_CORRECTION_TARGETS):
+                incomplete_correction_ids.add(correction_id)
                 continue
             seen_targets: set[str] = set()
+            validated_targets: list[tuple[str, str]] = []
+            targets_valid = True
             for target in targets:
                 if (not isinstance(target, Mapping)
                         or set(target) != {"memory_id", "memory_record_digest"}):
-                    continue
+                    targets_valid = False
+                    break
                 target_id, target_digest = (target.get("memory_id"),
                     target.get("memory_record_digest"))
-                target_record = by_id.get(target_id)
                 if (not isinstance(target_id, str)
-                        or _MEMORY_ID_PATTERN.fullmatch(target_id) is None
-                        or target_id == correction_id or target_id in seen_targets
+                        or _MEMORY_ID_PATTERN.fullmatch(target_id) is None):
+                    targets_valid = False
+                    break
+                target_record = by_id.get(target_id)
+                if (target_id == correction_id or target_id in seen_targets
                         or not isinstance(target_digest, str)
                         or re.fullmatch(r"[0-9a-f]{64}", target_digest) is None
                         or not isinstance(target_record, Mapping)
                         or digest(target_record) != target_digest):
-                    continue
+                    targets_valid = False
+                    break
                 seen_targets.add(target_id)
+                validated_targets.append((target_id, target_digest))
+            if not targets_valid:
+                incomplete_correction_ids.add(correction_id)
+                continue
+            for target_id, target_digest in validated_targets:
                 superseded.setdefault(target_id, []).append((correction_id, target_digest))
-                correction_siblings.setdefault((target_id, target_digest), set()).add(
-                    correction_id)
         historical_recall = _is_historical_memory_recall_query(query)
+        for correction_id in sorted(incomplete_correction_ids):
+            correction = by_id[correction_id]
+            source_omitted.append(((correction_id, correction.get("text_digest")
+                or digest({"text": correction["text"]})),
+                "correction_context_incomplete"))
         eligible = [record for record in records
             if not _is_prior_message_recall_question(record["text"])
+            and record.get("id") not in incomplete_correction_ids
             and (historical_recall or record.get("id") not in superseded)]
         eligible_ids = {record.get("id") for record in eligible
             if isinstance(record.get("id"), str)}
-        # Distinct active corrections to one exact target form an indivisible
-        # retrieval unit. Otherwise a budget could hide one branch and present
-        # its sibling as though the user had supplied an unambiguous update.
-        competing_sibling_sets: list[set[str]] = []
-        for sibling_ids in correction_siblings.values():
-            members = {record_id for record_id in sibling_ids
-                if record_id in eligible_ids}
-            if len(members) < 2:
+        correction_alias_terms: dict[str, set[str]] = {}
+        correction_alias_texts: dict[str, dict[str, tuple[int, float, str]]] = {}
+        competing_sets: list[set[str]] = []
+        historical_lineage_sets: list[set[str]] = []
+        historical_incomplete_lineage_ids: set[str] = set()
+
+        def add_correction_alias(candidate_id: str, alias_text: str,
+                source_id: str) -> None:
+            alias = alias_text[:MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS]
+            priority = (-len(record_terms_by_id[source_id] & terms),
+                -_memory_record_timestamp(by_id[source_id]), source_id)
+            aliases = correction_alias_texts.setdefault(candidate_id, {})
+            previous = aliases.get(alias)
+            if previous is None or priority < previous:
+                aliases[alias] = priority
+
+        for target_id, corrections in superseded.items():
+            direct_ids = {correction_id for correction_id, _ in corrections}
+            if historical_recall:
+                members = direct_ids & eligible_ids
+                # Historical questions may use wording from a later
+                # correction. Carry every verified descendant's terms back
+                # to the superseded source record for candidate ranking only.
+                pending = sorted(direct_ids, reverse=True)
+                visited: set[str] = set()
+                descendant_ids: set[str] = set()
+                while pending:
+                    correction_id = pending.pop()
+                    if correction_id in visited:
+                        continue
+                    visited.add(correction_id)
+                    descendant_ids.add(correction_id)
+                    correction_alias_terms.setdefault(target_id, set()).update(
+                        record_terms_by_id[correction_id] & terms)
+                    pending.extend(sorted((next_id for next_id, _ in
+                        superseded.get(correction_id, ())), reverse=True))
+                lineage = {target_id, *descendant_ids}
+                if lineage.issubset(eligible_ids):
+                    historical_lineage_sets.append(lineage)
+                else:
+                    # Do not surface any eligible member of a partial chain:
+                    # that would expose a correction without its full context.
+                    historical_incomplete_lineage_ids.update(
+                        lineage & eligible_ids)
+                preferred_alias_ids = sorted(descendant_ids, key=lambda record_id: (
+                    -len(record_terms_by_id[record_id] & terms),
+                    -_memory_record_timestamp(by_id[record_id]), record_id))[
+                        :MAX_MEMORY_CORRECTION_RETRIEVAL_ALIASES]
+                for record_id in preferred_alias_ids:
+                    add_correction_alias(target_id,
+                        by_id[record_id]["text"], record_id)
+            else:
+                # Search old wording through every live endpoint. A revision
+                # on one branch leaves the other branches of the fork open.
+                inherited_text = by_id[target_id]["text"]
+                inherited_terms = record_terms_by_id[target_id]
+                members = set()
+                pending = list(direct_ids)
+                visited: set[str] = set()
+                while pending:
+                    correction_id = pending.pop()
+                    if correction_id in visited:
+                        continue
+                    visited.add(correction_id)
+                    if correction_id in superseded:
+                        pending.extend(next_id for next_id, _ in superseded[correction_id])
+                    elif correction_id in eligible_ids:
+                        members.add(correction_id)
+                        correction_alias_terms.setdefault(correction_id, set()).update(
+                            inherited_terms)
+                        add_correction_alias(correction_id, inherited_text,
+                            target_id)
+            if len(direct_ids) < 2 or len(members) < 2:
                 continue
             texts = [by_id[record_id].get("text") for record_id in members
                 if isinstance(by_id.get(record_id), Mapping)]
@@ -626,50 +1254,38 @@ class CanonicalMemoryStore:
             valid_text_count = sum(isinstance(text, str) and bool(text.strip())
                 for text in texts)
             if len(normalized_texts) > 1 or valid_text_count != len(members):
-                competing_sibling_sets.append(members)
-        merged_sibling_groups: list[set[str]] = []
-        for sibling_set in competing_sibling_sets:
-            overlapping = [group for group in merged_sibling_groups
-                if group & sibling_set]
-            merged = set(sibling_set)
+                competing_sets.append(members)
+        merged_groups: list[set[str]] = []
+        for members in competing_sets:
+            overlapping = [group for group in merged_groups if group & members]
+            merged = set(members)
             for group in overlapping:
                 merged.update(group)
-                merged_sibling_groups.remove(group)
-            merged_sibling_groups.append(merged)
-        correction_group_by_id = {
-            record_id: tuple(sorted(group))
-            for group in merged_sibling_groups for record_id in group
-        }
-        # A correction should remain findable through the wording it replaced.
-        # Carry only query terms from the superseded entry into the active
-        # correction's retrieval index; the old text itself stays out of the
-        # selected context. Follow correction chains to their unsuperseded
-        # endpoint so a query using the oldest wording reaches the current
-        # retained correction. Historical-recall queries intentionally keep
-        # their existing behavior and retrieve the retained history directly.
-        correction_alias_terms: dict[str, set[str]] = {}
-        if not historical_recall:
-            for target_id, corrections in superseded.items():
-                target = by_id.get(target_id)
-                if not isinstance(target, Mapping) or not isinstance(
-                        target.get("text"), str):
-                    continue
-                inherited_terms = _memory_retrieval_terms(target["text"])
-                pending = [correction_id for correction_id, _ in corrections]
-                visited: set[str] = set()
-                while pending:
-                    correction_id = pending.pop()
-                    if correction_id in visited:
-                        continue
-                    visited.add(correction_id)
-                    next_corrections = superseded.get(correction_id)
-                    if next_corrections:
-                        pending.extend(next_id for next_id, _ in next_corrections)
-                    elif correction_id in eligible_ids:
-                        correction_alias_terms.setdefault(correction_id, set()).update(
-                            inherited_terms)
+                merged_groups.remove(group)
+            merged_groups.append(merged)
+        ordered_groups = sorted(sorted(group) for group in merged_groups)
+        selection_sets = list(merged_groups)
+        if historical_recall:
+            selection_sets.extend(historical_lineage_sets)
+            eligible = [record for record in eligible
+                if record.get("id") not in historical_incomplete_lineage_ids]
+            eligible_ids = {record.get("id") for record in eligible
+                if isinstance(record.get("id"), str)}
+        merged_selection_sets: list[set[str]] = []
+        for members in selection_sets:
+            overlapping = [group for group in merged_selection_sets
+                if group & members]
+            merged = set(members)
+            for group in overlapping:
+                merged.update(group)
+                merged_selection_sets.remove(group)
+            merged_selection_sets.append(merged)
+        ordered_selection_groups = sorted(sorted(group)
+            for group in merged_selection_sets)
+        correction_group_by_id = {record_id: group
+            for group in ordered_selection_groups for record_id in group}
         document_terms = [
-            _memory_retrieval_terms(record["text"])
+            record_terms_by_id[str(record.get("id", ""))]
             | correction_alias_terms.get(str(record.get("id")), set())
             for record in eligible]
         document_frequency = {term: sum(term in candidate_terms
@@ -697,33 +1313,67 @@ class CanonicalMemoryStore:
                 coverage = 1.0
             best_lexical_coverage = max(best_lexical_coverage, coverage)
             if score:
-                try:
-                    timestamp = datetime.fromisoformat(
-                        str(record.get("timestamp", "")).replace("Z", "+00:00"))
-                    if timestamp.tzinfo is None:
-                        timestamp = timestamp.replace(tzinfo=timezone.utc)
-                    recency = timestamp.timestamp()
-                except (OverflowError, OSError, TypeError, ValueError):
-                    # Bad or absent time never outranks a valid retained record.
-                    recency = float("-inf")
+                # Unknown offsets and timezone-free legacy timestamps do not
+                # participate as if they named a UTC instant.
+                recency = _memory_record_timestamp(record)
                 ranked.append((score, recency, str(record.get("id", "")), record))
         semantic_identity_digest = None
         semantic_selection_digest = None
-        semantic_retrieval_posture = "disabled"
+        semantic_retrieval_posture = _SEMANTIC_MEMORY_POSTURE_DISABLED
         semantic_requested = (semantic_model_id is not None
             or semantic_model_revision is not None)
         semantic_refinement_needed = (not ranked or best_lexical_coverage
             < SEMANTIC_MEMORY_MIN_LEXICAL_COVERAGE)
         if ranked and (not semantic_requested or not semantic_refinement_needed):
-            semantic_retrieval_posture = "lexical_match_preferred"
+            semantic_retrieval_posture = (
+                _SEMANTIC_MEMORY_POSTURE_LEXICAL_MATCH_PREFERRED)
         elif semantic_requested:
             if semantic_model_id is None or semantic_model_revision is None:
-                semantic_retrieval_posture = "unavailable"
+                semantic_retrieval_posture = _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
                 semantic_scores: dict[str, float] = {}
             else:
+                semantic_query_text = _semantic_memory_text_view(query, terms)
+                semantic_query_terms = _memory_retrieval_terms(
+                    semantic_query_text)
+                semantic_text_by_id: dict[str, str] = {}
+                for record in eligible:
+                    record_id = record.get("id")
+                    current_text = record.get("text")
+                    aliases = correction_alias_texts.get(str(record_id), {})
+                    if (not isinstance(record_id, str)
+                            or not isinstance(current_text, str) or not current_text
+                            or not aliases):
+                        continue
+                    current = _semantic_memory_text_view(current_text,
+                        semantic_query_terms,
+                        max_chars=MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS
+                            - min(MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS,
+                                MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS // 4))
+                    alias_budget = min(
+                        MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS,
+                        max(0, MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS
+                            - len(current) - 1))
+                    if alias_budget <= 0:
+                        continue
+                    chunks: list[str] = []
+                    remaining = alias_budget
+                    for alias, _ in sorted(aliases.items(),
+                            key=lambda item: item[1]):
+                        if remaining <= 0:
+                            break
+                        chunk = alias[:remaining]
+                        if chunk:
+                            chunks.append(chunk)
+                            remaining -= len(chunk) + (1 if chunks else 0)
+                    if chunks:
+                        semantic_text_by_id[record_id] = (
+                            current + "\n" + "\n".join(chunks))[
+                                :MAX_SEMANTIC_MEMORY_TEXT_VIEW_CHARS]
                 semantic_scores, semantic_identity_digest, semantic_selection_digest, \
                     semantic_retrieval_posture = _semantic_memory_scores(query, eligible,
-                        model_id=semantic_model_id, revision=semantic_model_revision)
+                        model_id=semantic_model_id, revision=semantic_model_revision,
+                        semantic_query_text=semantic_query_text,
+                        retrieval_text_by_id=semantic_text_by_id)
             semantic_ranked = []
             for record in eligible:
                 record_id = str(record.get("id", ""))
@@ -738,9 +1388,10 @@ class CanonicalMemoryStore:
                 ranked = semantic_ranked
             elif ranked:
                 semantic_retrieval_posture = (
-                    "unavailable_lexical_fallback"
-                    if semantic_retrieval_posture == "unavailable"
-                    else "no_match_lexical_fallback")
+                    _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE_LEXICAL_FALLBACK
+                    if semantic_retrieval_posture ==
+                        _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
+                    else _SEMANTIC_MEMORY_POSTURE_NO_MATCH_LEXICAL_FALLBACK)
         selected: list[dict[str, Any]]=[]; used=0
         omitted: list[tuple[tuple[Any, str], str]] = list(source_omitted)
         # Relevance remains primary. Recency only orders equally relevant
@@ -787,6 +1438,9 @@ class CanonicalMemoryStore:
             used += group_char_count
         identities=[(r.get("id"),r.get("text_digest") or digest({"text":r["text"]})) for r in selected]
         selected_ids = {str(record.get("id")) for record in selected}
+        selected_groups = [group for group in ordered_groups
+            if not historical_recall and selected_ids.issuperset(group)]
+        conflict_metadata = {"competing_correction_groups": selected_groups} if selected_groups else {}
         correction_relations = [{
             "correcting_memory_id": correction_id,
             "corrected_memory_id": target_id,
@@ -800,11 +1454,16 @@ class CanonicalMemoryStore:
                 "legacy_sidecar_present":legacy_sidecar_present,
                 "legacy_sidecar_posture":legacy_sidecar_posture,
                 "correction_relations":correction_relations,
+                **conflict_metadata,
                 "retrieval_posture":retrieval_posture,
                 "selection_posture":selection_posture,
-                "retrieval_policy_id": "weighted_lexical_semantic_refinement:v1",
+                "retrieval_policy_id": CANONICAL_MEMORY_RETRIEVAL_POLICY_ID,
                 "semantic_retrieval_posture": semantic_retrieval_posture,
                 "semantic_embedder_identity_digest": semantic_identity_digest,
+                # Expose the candidate/vector binding independently of the
+                # outer snapshot digest so later replay review can identify
+                # which semantic comparison produced this selection.
+                "semantic_selection_digest": semantic_selection_digest,
                 "record_validation_posture": (
                     "not_requested" if record_validator is None else
                     "inspected_candidates_deferred" if any(
@@ -818,9 +1477,10 @@ class CanonicalMemoryStore:
                 "snapshot_digest":digest({"query_digest":digest({"query":query}),"selected":identities,
                     "omitted":omitted,"selection_posture":selection_posture,
                     "correction_relations":correction_relations,
+                    **conflict_metadata,
                     "limit":limit,"budget_chars":budget_chars,"retrieval_posture":retrieval_posture,
                     "legacy_sidecar_posture":legacy_sidecar_posture,
-                    "retrieval_policy_id": "weighted_lexical_semantic_refinement:v1",
+                    "retrieval_policy_id": CANONICAL_MEMORY_RETRIEVAL_POLICY_ID,
                     "semantic_retrieval_posture": semantic_retrieval_posture,
                     "semantic_embedder_identity_digest": semantic_identity_digest,
                     "semantic_selection_digest": semantic_selection_digest,
@@ -1060,12 +1720,16 @@ class AdmittedRetentionWriter:
                 verify_explicit_directory(self.store.raw, require_private_acl=True)
                 raw = read_explicit_file(path, max_bytes=MAX_RETENTION_RECORD_BYTES,
                     require_private_acl=True)
-                record = json.loads(raw.decode("utf-8"))
+                record = _strict_json_loads(raw.decode("utf-8"))
         except WindowsHandleCustodyError as exc:
             reason = ("artifact_missing" if exc.args == ("explicit_file_missing",)
                       else "artifact_custody_unavailable")
             return {"artifact_status": "unavailable", "reason_code": reason,
                     "admission_status": "not_independently_recoverable", "write_replayed": False}
+        except (UnicodeError, ValueError, RecursionError):
+            return {"artifact_status": "conflict", "reason_code": "artifact_malformed",
+                    "admission_status": "not_independently_recoverable",
+                    "write_replayed": False}
         except (OSError, PermissionError):
             return {"artifact_status": "unavailable", "reason_code": "artifact_custody_unavailable",
                     "admission_status": "not_independently_recoverable", "write_replayed": False}
@@ -1102,12 +1766,7 @@ class AdmittedRetentionWriter:
                 and record_meta.get("correction_schema")
                     == "sentientos.canonical_memory_correction:v1"
                 and validated_record_targets == correction_targets))
-        timestamp = record.get("timestamp") if isinstance(record, dict) else None
-        try:
-            instant = datetime.fromisoformat(str(timestamp).replace("Z", "+00:00"))
-            timestamp_valid = instant.tzinfo is not None and instant.utcoffset() is not None
-        except (OverflowError, OSError, TypeError, ValueError):
-            timestamp_valid = False
+        timestamp_valid = math.isfinite(_memory_record_timestamp(record))
         if (not isinstance(record, dict) or set(record) != fields
                 or record.get("id") != expected_id
                 or record.get("text") != source_turn["text"]
@@ -1216,14 +1875,14 @@ class AdmittedRetentionWriter:
             try:
                 raw = read_explicit_file(self.store.raw / (memory_id + ".json"),
                     max_bytes=MAX_RETENTION_RECORD_BYTES)
-                record = json.loads(raw.decode("utf-8"))
+                record = _strict_json_loads(raw.decode("utf-8"))
             except WindowsHandleCustodyError as exc:
                 reason = ("artifact_missing" if exc.args == ("explicit_file_missing",)
                           else "artifact_custody_unavailable")
                 return {"artifact_status": "unavailable", "reason_code": reason,
                         "admission_status": "not_independently_recoverable",
                         "write_replayed": False}
-            except (UnicodeError, json.JSONDecodeError):
+            except (UnicodeError, ValueError, RecursionError):
                 return {"artifact_status": "conflict", "reason_code": "artifact_malformed",
                         "admission_status": "not_independently_recoverable",
                         "write_replayed": False}
@@ -1463,8 +2122,8 @@ class AdmittedRetentionWriter:
                     or after.st_dev != before.st_dev or after.st_ino != before.st_ino):
                 raise PermissionError("canonical_memory_existing_artifact_changed")
             try:
-                value = json.loads(raw.decode("utf-8"))
-            except (UnicodeError, json.JSONDecodeError) as exc:
+                value = _strict_json_loads(raw.decode("utf-8"))
+            except (UnicodeError, ValueError, RecursionError) as exc:
                 raise PermissionError("canonical_memory_existing_artifact_malformed") from exc
             if (not isinstance(value, dict)
                     or raw != (json.dumps(value, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")):
@@ -1507,12 +2166,7 @@ class AdmittedRetentionWriter:
                         for key in {"memory_root_filesystem_binding_digest",
                             "memory_root_filesystem_binding_scope"}))):
             return False
-        try:
-            timestamp = datetime.fromisoformat(
-                str(existing.get("timestamp", "")).replace("Z", "+00:00"))
-        except (OSError, OverflowError, TypeError, ValueError):
-            return False
-        return timestamp.tzinfo is not None and timestamp.utcoffset() is not None
+        return math.isfinite(_memory_record_timestamp(existing))
 
     def execute(self, candidate: Mapping[str, Any], admission: RetentionAdmission,
                 source_turn: Mapping[str, Any]) -> dict[str, Any]:
@@ -1538,6 +2192,7 @@ class AdmittedRetentionWriter:
         if candidate.get("operation_id") != operation:
             raise PermissionError("retention_operation_binding_invalid")
         if (source_turn.get("role") != "user"
+                or source_turn.get("retention_state") != "requested"
                 or not isinstance(source_turn.get("text"), str)
                 or not isinstance(source_turn.get("text_digest"), str)
                 or digest({"text": source_turn.get("text")})

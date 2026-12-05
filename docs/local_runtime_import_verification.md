@@ -7,7 +7,9 @@ disabled (`-B` and `PYTHONDONTWRITEBYTECODE`), a non-repository working
 directory, no shell, and a 60-second timeout. It strips Python/package-manager
 injection variables and `LLAMA_CPP_LIB_PATH`, while retaining genuine host
 loader discovery such as `PATH`, `CUDA_PATH`, `HIP_PATH`, `LD_LIBRARY_PATH`, and
-`DYLD_LIBRARY_PATH`.
+`DYLD_LIBRARY_PATH`. Dynamic-loader code injection variables (`LD_PRELOAD`,
+`LD_AUDIT`, `DYLD_INSERT_LIBRARIES`, and `DYLD_FORCE_FLAT_NAMESPACE`) are removed
+before import so an inherited preload cannot substitute code into the witness.
 
 Before every executed probe, all six plan-bound source wheels and every
 installed distribution `RECORD` are reverified. The llama-cpp-python `RECORD`

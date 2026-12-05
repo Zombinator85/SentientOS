@@ -1,8 +1,6 @@
 import json
-import json
 from dataclasses import dataclass, field
 from datetime import datetime
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
@@ -41,7 +39,8 @@ class CouncilVote:
             else {}
         )
         raw_quorum = payload.get("quorum_required", 3)
-        quorum_required = raw_quorum if isinstance(raw_quorum, int) else 3
+        quorum_required = (raw_quorum if type(raw_quorum) is int
+            and raw_quorum >= 1 else 3)
         return cls(
             proposal_id=str(payload["proposal_id"]),
             proposal_type=str(payload["proposal_type"]),
@@ -56,6 +55,8 @@ class CouncilVote:
 
 
 class GovernanceCouncil:
+    """Collect configured votes; default voters abstain without evidence."""
+
     SUPPORTED_TYPES = {
         "doctrine_update",
         "symbol_approval",
@@ -73,11 +74,21 @@ class GovernanceCouncil:
         repo_root = Path(__file__).resolve().parents[2]
         self.ledger_path = ledger_path or repo_root / "council" / "vote_ledger.jsonl"
         self.verdicts_path = verdicts_path or repo_root / "council" / "verdicts.jsonl"
-        self.quorum_required = quorum_required
 
         self.agent_behaviors: List[Tuple[str, Callable[[CouncilVote], str]]] = (
             list(agent_behaviors) if agent_behaviors is not None else self._default_agents()
         )
+        agent_names = [name for name, _ in self.agent_behaviors]
+        if (type(quorum_required) is not int or quorum_required < 1
+                or not agent_names
+                or any(not isinstance(name, str) or not name.strip()
+                    for name in agent_names)
+                or len(set(agent_names)) != len(agent_names)
+                or quorum_required > len(agent_names)):
+            raise ValueError("council_voter_configuration_invalid")
+        if any(not callable(behavior) for _, behavior in self.agent_behaviors):
+            raise ValueError("council_voter_configuration_invalid")
+        self.quorum_required = quorum_required
 
         self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
         self.ledger_path.touch(exist_ok=True)
@@ -110,8 +121,14 @@ class GovernanceCouncil:
         return vote
 
     def conduct_vote(self, vote: CouncilVote) -> CouncilVote:
+        # A caller-supplied or deserialized vote object is not ballot custody.
+        # Rebuild its ballots and quorum from this council's configured voters.
+        vote.votes = {}
+        vote.quorum_required = self.quorum_required
         for agent_name, behavior in self.agent_behaviors:
-            vote.votes[agent_name] = behavior(vote)
+            decision = behavior(vote)
+            vote.votes[agent_name] = (decision if decision in
+                ("approve", "reject", "abstain") else "abstain")
 
         vote.status = self._evaluate_status(vote)
         self._append_to_ledger(vote)
@@ -158,36 +175,27 @@ class GovernanceCouncil:
 
     @staticmethod
     def _architect_daemon_vote(vote: CouncilVote) -> str:
-        if "overreach" in vote.summary.lower():
-            return "reject"
-        if vote.proposal_type in {"doctrine_update", "conflict_resolution"}:
-            return "approve"
-        return "approve" if "harmonize" in vote.summary.lower() else "abstain"
+        # The default record carries no evidence packet for an assessment.
+        return "abstain"
 
     @staticmethod
     def _codex_daemon_vote(vote: CouncilVote) -> str:
-        if vote.proposal_type == "symbol_approval":
-            return "approve"
-        if "forbidden" in vote.summary.lower():
-            return "reject"
-        return "approve"
+        # A proposal label or summary keyword is not a reviewable basis.
+        return "abstain"
 
     @staticmethod
     def _integrity_daemon_vote(vote: CouncilVote) -> str:
-        if "drift" in vote.summary.lower():
-            return "reject"
-        return "approve" if vote.proposal_type != "reflex_reinstatement" else "abstain"
+        # No integrity evidence is attached to this legacy vote surface.
+        return "abstain"
 
     @staticmethod
     def _integration_memory_vote(vote: CouncilVote) -> str:
-        if "uncertain" in vote.summary.lower():
-            return "abstain"
-        return "approve"
+        # This voter currently receives no memory evidence to evaluate.
+        # Do not turn a missing integration into an unconditional approval.
+        return "abstain"
 
     @staticmethod
     def _reflex_guardian_vote(vote: CouncilVote) -> str:
-        if vote.proposal_type == "reflex_reinstatement":
-            return "approve"
-        if "conflict" in vote.summary.lower():
-            return "reject"
+        # Reinstatement eligibility must be verified from trial evidence by a
+        # voter that actually receives that evidence; type alone is not enough.
         return "abstain"

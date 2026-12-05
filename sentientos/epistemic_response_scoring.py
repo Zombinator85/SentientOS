@@ -28,6 +28,20 @@ _STANCE_GLOSSARY = {
 }
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject ambiguous response objects instead of silently keeping one key."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("epistemic_response_duplicate_json_key")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("epistemic_response_nonstandard_json_number")
+
+
 def build_response_instructions(
     *, reason_code_vocabulary: Iterable[str] | None = None,
 ) -> dict[str, Any]:
@@ -91,8 +105,9 @@ def score_response(
             raise ValueError("epistemic_expected_reason_code_not_in_exposed_vocabulary")
 
     try:
-        answer = json.loads(response_text)
-    except (TypeError, json.JSONDecodeError):
+        answer = json.loads(response_text, object_pairs_hook=_unique_json_object,
+            parse_constant=_reject_json_constant)
+    except (TypeError, ValueError, RecursionError):
         answer = None
     shape_valid = (
         isinstance(answer, Mapping)

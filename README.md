@@ -56,7 +56,212 @@ resource-governance frontier, see the [current system orientation](docs/architec
 It is a compact cold-start companion to this README; it identifies its source
 point and distinguishes fixture evidence from production or hardware outcomes.
 
-## Current cognition evidence (2026-11-11)
+## Cognition evidence and development history
+
+### Cognition retrieval morphology corrections (2026-12-03)
+
+The shared cognition tokenizer preserves stop words before inflection
+reduction, keeps invariant final-`s` nouns such as `species` and `series`, and
+normalizes common irregular plurals across `-is/-es`, `-ie/-ies`, and `-f/-ves`
+forms. It prevents false anchors such as `this` becoming `thi` or `news`
+becoming `new`, and gives pairs such as `analysis/analyses`, `movie/movies`,
+and `scarf/scarves` shared retrieval terms. Affected canonical-memory,
+transcript, resident-history, longitudinal-self-model, and epistemic-context
+selector policies were versioned. Existing records keep their recorded
+policy IDs, and readers that validate historical contexts retain supported
+older IDs. This changes lexical candidate ranking only; it does not
+establish that a retrieved record is true or relevant. No model inference was
+part of this CPU-only source change.
+
+### Temporal provenance in historical recall (2026-12-03)
+
+Conversation history now supplies each turn's validated timestamp as an
+`utterance_timestamp`; candidate and selected snapshot digests bind the
+timestamp, and history budgeting includes the field. The resident prompt treats
+it as the session's recorded time, preserves its timezone, and does not treat it
+as an independently authenticated clock or as the time of an event described
+by the utterance. Canonical-memory and self-model retrieval recognize explicit
+relative-past cues such as “two weeks ago” and “last Tuesday.” Their policy
+versions advance while historical readers retain earlier policy IDs. These
+changes affect evidence selection and attribution only; their effect on model
+answers is unmeasured. Explicit calendar-date recall now selects transcript
+turns from the recorded date and declines to substitute recent turns when no
+matching transcript is available. A date mentioned as message content is not
+treated as a timestamp filter. Explicit two-endpoint ranges now select turns
+inclusively by each recorded timestamp date; yearless ranges support calendar
+year wrap, compact month-name endpoints inherit their month, and a year on one
+endpoint supplies the interval year with calendar-order rollover. Malformed or
+ambiguous ranges fail closed without unrelated history. Direct lookup phrasing
+such as “show my messages from March 4” also
+selects the recorded-date path. Static compilation and whitespace checks
+passed; tests and model inference were not run.
+
+Score-bound past errors remain available as historical context and are still
+explicitly marked as non-evidence. The extra instruction that repeats a
+rejected relation is now experiment-only: its direct-check cohorts have not
+shown a prevention benefit, and an early small cohort showed more repetitions
+with the check present. No model inference was run for this prompt-policy
+change.
+
+The cognitive posture snapshot builder, attention telemetry, sentience-kernel
+report, reflection generator, and simulation context now share one bounded
+normalizer for canonical posture values.
+Invalid explicit overrides no longer suppress a valid pressure-derived posture.
+Recovery narratives also require a bounded transition whose destination agrees
+with the current posture. Reflection and simulation treat an explicitly supplied
+empty pressure snapshot as stable. These changes improve internal state
+consistency; they do not establish behavioral learning or model performance.
+When posture samples are present, load narratives are rebuilt from them instead
+of trusting a potentially stale transition summary or explicit narrative label;
+reflection timing phrases use the same sample-derived transition and duration.
+Python syntax compilation and `git diff --check` passed; tests and model
+inference were not run for this checkpoint.
+
+### Retrieval provenance update (2026-12-02)
+
+The construction branch now uses shared Unicode-aware cognition query terms
+and retains short anchors for sparse retrieval. Deterministic transcript recall
+records a versioned selector ID for prior assistant-question, quoted-content,
+and prior-user-turn recall. Recovery checks that new decision IDs match their
+linkage and returns the ID as response context; legacy decisions remain
+recoverable when neither record contains a selector ID. The selector rules and
+compatibility behavior are documented in
+[`persistent governed conversations`](docs/architecture/persistent_governed_conversations.md).
+Decision retrieval also normalizes forms such as “agreed,” “agreements,” and
+plural decision nouns to their shared terms; affected selector IDs advance
+while prior IDs remain readable.
+
+The same CPU-only checkpoint hardens durable goal state: corrupted or redirected
+files fail closed, writes replace each file atomically, and a verified completed
+work run can restore an interrupted goal-state update. The [goal-state contract](docs/development/durable_goal_state_contract.md)
+records the limits and recovery behavior.
+
+These changes improve source-selection traceability and preserve goal-planning
+history across interruption. They do not establish that a model learns from
+recalled history or improves its answers. No live-model inference was part of
+this update. See the [construction branch](https://github.com/Zombinator85/SentientOS/tree/construction/sentientos-cognition-20261202)
+at [`027fc00`](https://github.com/Zombinator85/SentientOS/commit/027fc00ba4a12f5f421af36948bc47e01df2ef42).
+
+### Ordinary-chat developmental-history integration
+
+At merged source `06b93b61`, ordinary fallback chat can receive a bounded,
+question-ranked projection of verified developmental history from the existing
+resident owner. The prompt keeps history separate from current evidence and
+authority; exact selected record IDs, record digests, and the selection digest
+are bound to the saved assistant turn. Retrieval on this path is lexical and
+does not load a semantic embedding model. Ordinary chat still does not write
+developmental history automatically; writeback remains an explicit,
+operator-confirmed cycle.
+
+The deterministic fake-invoker counterfactual documented in
+`tests/test_persistent_governed_conversation.py::test_ordinary_fallback_applies_verified_developmental_history`
+shows that the software path can change a fallback answer when relevant
+verified history is supplied, while the paired tampering regression rejects a
+modified history packet. This is mechanism evidence only. It does not establish
+real-model use, beneficial transfer, or improved decisions. Hermes was not run
+for this update; GPU testing remains paused while the operator is using it.
+
+### Ordinary-chat held-out rule transfer (CPU reverified 2026-11-30)
+
+The archived v10 transfer ladder tested ordinary chat with four matched
+conditions: raw history examples, a score-derived affine-rule candidate, a
+same-width sham rule, and empty history. On one synthetic held-out task, the
+derived-rule condition scored 2/3 near, 3/3 middle, and 0/3 far; each other
+condition scored 0/9. The CPU scorer was rerun from the frozen preflight,
+execution plan, result, and governed receipts, reproducing the stored outcome
+for every tier. The [reverification record](artifacts/experiments/ordinary-chat-retention-20261125/ordinary-chat-candidate-rule-cpu-reverification-20261130.json)
+binds those inputs and the scorer digest.
+
+Answerability differed too: derived-rule history answered all nine probes and
+got five correct; raw history answered six and got none correct; the sham
+answered all nine and got none correct; empty history abstained on all nine.
+The four-condition comparison shows that the extra answers alone do not
+explain the derived-rule accuracy difference in this run.
+
+A second CPU audit rescored six archived variants from their frozen plans,
+outputs, and governed receipts. Every tier matched its archived score. Across
+five earlier prompt variants, history-scope clarification, general guidance,
+and record-linked examples left the raw-history result at 0/9 correct with
+6/9 answered; a direct “infer a rule” instruction instead yielded invalid JSON
+for all three history trials. The [cross-run audit](artifacts/experiments/ordinary-chat-retention-20261125/ordinary-chat-history-variants-cpu-audit-20261130.json)
+keeps those invalid outputs separate from abstentions. All six use the same
+pinned Hermes artifact and task family; the five earlier variants share one
+probe set, while the candidate run uses a disjoint set. Only that four-arm run
+provides the matched candidate-versus-sham accuracy contrast.
+
+This is an immediate, task-specific transfer signal for making a candidate
+rule explicit from evaluator-correct history. The candidate treatment is
+experimental and remains off by default. One task does not establish durable
+learning or general performance improvement. The separate rejected-rule
+Hermes pair ended in complete abstention in both arms, so it does not yet show
+whether feedback can correct answers while preserving answerability.
+
+The next cognition question is whether rule-derived history transfer
+replicates across independently sampled tasks and persists in a later ordinary
+chat turn, while answerability and incorrect answers are scored alongside
+accuracy. These comparisons need distinct task and support examples and must
+keep the rule candidate, sham, raw history, and no-history conditions matched.
+
+### Rejected-rule feedback and retrieval follow-ups (2026-12-02)
+
+The first frozen rejected-rule comparison abstained on all 12 probes in both
+arms, so it did not test whether the check prevents a repeated error while
+preserving answerability. In the first five-task exploratory counterbalance,
+the check-present arm scored 1/60 correct, answered 49 probes, and abstained on
+11; the check-omitted arm scored 18/60 and answered all 60. A later, separate
+five-pair v1 pilot had zero correct answers in either arm and repeated the
+rejected rule more often with the check present (35/60) than omitted (24/60).
+Its independent-key six-pair follow-up scored 5/72 correct with the check and
+8/72 without it, but no control answer repeated the target rule, so prevention
+could not be assessed there. These cohorts use different task blocks and must
+not be pooled. A later response-v2 pair repeated the rejected prediction on all
+12 probes in both arms. In a separate rule-reporting/consistency pair, the
+check-present arm followed its reported rule on all answers, but that reported
+rule was wrong and its correct count was 10 lower than control. These
+task-specific results do not establish a reliable benefit, learning, or
+generalization; following a reported rule does not establish that the rule is
+correct. See the [detailed cognition record](docs/development/resident_developmental_cognition.md)
+for cohort boundaries, scoring, and source artifacts.
+
+In the independent v19 replication, all 12 history-present/restored transfer
+answers copied their probe inputs and were wrong; with history withheld, the
+model abstained on 11 probes and copied the one it answered. This contrasts
+with the earlier task draw, where the retained rule matched all 12 answers in
+each history-present/restored condition. A CPU replay found the failed record
+among 64 stored records and fit its answer-check instruction into the prompt
+budget. That verifies retrieval and prompt construction only; whether the
+feedback changes answers remains unmeasured.
+
+A CPU-only semantic-history audit scored 4,260 candidate similarities across
+60 frozen queries and 71 archived records. At the unchanged 0.25 floor, at
+least one candidate crossed the floor for every paraphrased-experience and
+lexical-distractor query, while none did for the no-applicable-history queries.
+There are no independent blinded relevance labels, so these counts do not
+estimate false inclusion or qualify retrieval quality; the floor remains
+unchanged. See the [threshold distribution](artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_similarity_floor_distribution_20261201.json)
+and [retrieval experiment record](docs/development/semantic_developmental_history_retrieval_experiment.md).
+
+The next rejected-rule prompt hypothesis, `positive_evidence_rederive_v1`, is
+now frozen across six fresh matched pairs with 72 unique probes. CPU preflight
+reconstructed the exact prompt pairs and confirmed the shared history set; no
+model was loaded or invoked, so its answer effect remains unknown. A CPU-only
+answer-free cohort reducer is ready to validate and summarize the six
+receipt-bound scores once the pairs can run. GPU inference remains paused for
+the operator.
+
+### Current-task applicability CPU preflight (2026-12-04)
+
+A separate synthetic CPU preflight examined whether disjoint current-task
+anchors catch a rule that fits historical examples but fails after a regime
+shift. The stable-control gate attempt failed before its decision record was
+committed, so that slot is preserved as unscorable and was not retried. The
+detected-shift condition withheld all 3 queries after an anchor mismatch. In
+the predeclared anchor-invisible shift, the gate passed only in shadow posture
+and all 3 projections were wrong. This demonstrates that sparse anchors do not
+detect a shift outside their covered region; it does not establish the stable
+case, improve model answers, or qualify a deployed gate. The result and its
+custody limits are recorded in the [experiment design and partial score](work/positive_evidence_current_task_applicability_falsification_design_20261204.md#partial-synthetic-cpu-preflight-result).
+No model inference was used; the query key stayed outside the repository.
 
 ### Latest owner-composition checkpoint
 

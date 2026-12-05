@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import math
 from typing import Dict, List, Sequence
 
 
@@ -101,9 +102,19 @@ class CycleReflectionEngine:
                 else:
                     cursor = None
                     break
-            if isinstance(cursor, (int, float)):
-                series.append(float(cursor))
+            numeric_value = self._finite_numeric_value(cursor)
+            if numeric_value is not None:
+                series.append(numeric_value)
         return series
+
+    def _finite_numeric_value(self, value: object) -> float | None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            converted = float(value)
+        except (OverflowError, ValueError):
+            return None
+        return converted if math.isfinite(converted) else None
 
     def _classify_trend(self, values: Sequence[float]) -> str:
         if len(values) < 2:
@@ -139,7 +150,11 @@ class CycleReflectionEngine:
         return "low"
 
     def _metacog_length(self, entry: dict) -> float:
-        notes = entry.get("metacog_notes", [])
+        notes = entry.get("metacog")
+        if notes is None:
+            notes = entry.get("meta")
+        if notes is None:
+            notes = entry.get("metacog_notes", [])
         if not isinstance(notes, list):
             return 0.0
         return float(len([note for note in notes if note]))

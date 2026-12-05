@@ -1,0 +1,55 @@
+{
+  "analysis_digest": "sha256:7165fc19f6cbba58e3c81db5c74b1d1ce80a22d1d2c217ca0319e7657d1b3138",
+  "answer_values_excluded": true,
+  "authority": false,
+  "causal_effect_established": false,
+  "inference_performed": false,
+  "learning_established": false,
+  "omitted_to_present_outcome_transitions": {
+    "abstained": {
+      "abstained": 34,
+      "correct": 10,
+      "incorrect": 1
+    },
+    "correct": {
+      "abstained": 0,
+      "correct": 14,
+      "incorrect": 3
+    },
+    "incorrect": {
+      "abstained": 0,
+      "correct": 3,
+      "incorrect": 67
+    }
+  },
+  "outcomes_by_arm": {
+    "application_instruction_omitted": {
+      "abstained": 45,
+      "correct": 17,
+      "incorrect": 70
+    },
+    "application_instruction_present": {
+      "abstained": 34,
+      "correct": 27,
+      "incorrect": 71
+    }
+  },
+  "planned_valid_pair_target": 18,
+  "present_minus_omitted_correct_count": 10,
+  "raw_prompts_and_model_outputs_excluded": true,
+  "remaining_valid_pair_count": 7,
+  "response_coverage_by_arm": {
+    "application_instruction_omitted": {
+      "abstained": 45,
+      "answered": 87
+    },
+    "application_instruction_present": {
+      "abstained": 34,
+      "answered": 98
+    }
+  },
+  "schema_version": "sentientos.correct_subset_application_transition_analysis:v1",
+  "summary_digest": "sha256:4f4bcbe533c2ec733d507d5cb3e62be6aa5baca4ac6f8d1eb82a24a28e60b4cb",
+  "valid_pair_count": 11,
+  "valid_probe_count_per_arm": 132
+}

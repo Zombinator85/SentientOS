@@ -4,7 +4,8 @@ import argparse
 import json
 from pathlib import Path
 
-from sentientos.goal_graph import load_goal_graph
+from sentientos.goal_graph import (GOAL_GRAPH_PATH, GoalPersistenceError,
+    load_goal_graph)
 from sentientos.integrity_pressure import compute_integrity_pressure
 from sentientos.integrity_quarantine import load_state as load_quarantine_state
 from sentientos.risk_budget import compute_risk_budget
@@ -19,6 +20,11 @@ def main() -> int:
     args = parser.parse_args()
 
     root = Path(args.repo_root).resolve()
+    try:
+        graph = load_goal_graph(root)
+    except GoalPersistenceError as exc:
+        print(f"goal_graph_invalid path={root / GOAL_GRAPH_PATH} reason={exc}")
+        return 1
     pressure = compute_integrity_pressure(root)
     quarantine = load_quarantine_state(root)
     posture = resolve_posture()
@@ -30,7 +36,6 @@ def main() -> int:
         operating_mode=throughput.mode,
         quarantine_active=quarantine.active,
     )
-    graph = load_goal_graph(root)
     decision = allocate_goals(
         graph=graph,
         budget=budget,

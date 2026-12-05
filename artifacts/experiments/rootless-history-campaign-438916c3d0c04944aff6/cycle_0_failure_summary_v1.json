@@ -1,0 +1,49 @@
+{
+  "acquisition_stage_inference_invoked": false,
+  "authority": false,
+  "campaign_id": "rootless-history-campaign-438916c3d0c04944aff6",
+  "cycle_id": "rootless-cognition-cycle-4a69b038721a4f54a7fd",
+  "failed_stage": "objective_task_family_acquisition",
+  "failure_artifact_retained_at": "/home/zombinator/.local/state/sentientos-cognition-followup-20261122-wsl/sentientos-data/rootless-experimental/developmental-cognition-cycles/rootless-cognition-cycle-4a69b038721a4f54a7fd/cycle-failure.json",
+  "failure_artifact_sha256": "sha256:5b2198232270bc244f0da93a3eb814d8bde587d5d705393982f803f542e3e426",
+  "failure_code": "NameError",
+  "failure_diagnostic": {
+    "authority": false,
+    "exception_message_included": false,
+    "failure_kind": "name_resolution_failure",
+    "function": "_cognize",
+    "line": 18679,
+    "module": "sentientos.resident_developmental_cognition",
+    "schema_version": "sentientos.rootless_python_failure_diagnostic:v1",
+    "source_line_included": false,
+    "unresolved_identifier": "persist_output_text_in_invocation_receipt"
+  },
+  "failure_type": "NameError",
+  "learning_established": false,
+  "plan_digest": "95b8d4894fc49962ed398a16810a6f7c4ab2e80be74d99ea011dfa4f08801740",
+  "pre_action_checkpoint": {
+    "action_executed": false,
+    "authority": false,
+    "classification": "owner_admitted_ask_no_action",
+    "disposition": "ask",
+    "interaction_status": "admitted_completed",
+    "response_digest": "35f8c13ae05ef3cec378247fc79dcbb9a2c707c9461e4e9f3fea64fc9cdd143b",
+    "response_lineage_verified": true
+  },
+  "schema_version": "sentientos.rootless_cycle_failure_summary:v1",
+  "source_provenance": {
+    "observation_status": "observed",
+    "repository_revision": "406a904c861f07b27f131b05a0fd2accb4b265a8",
+    "schema_version": "sentientos.source_revision_provenance:v2",
+    "worktree_clean": true,
+    "worktree_content_digest": "e7551b385981c89584b01913be65d041dd673b7024f2d84c5debbba99359f701",
+    "worktree_content_digest_algorithm": "sha256_framed_tracked_git_diff_and_untracked_file_tree_v3",
+    "worktree_content_status": "complete",
+    "worktree_paths_retained": false,
+    "worktree_status_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "worktree_status_entry_count": 0
+  },
+  "status": "incomplete",
+  "summary_contains_raw_prompts_or_model_output_text": false,
+  "private_failure_artifact_contains_model_authored_question": true
+}

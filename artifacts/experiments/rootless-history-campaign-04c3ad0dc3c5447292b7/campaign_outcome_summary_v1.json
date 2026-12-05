@@ -1,0 +1,146 @@
+{
+  "all_planned_cycles_completed": true,
+  "append_only_history_chain_verified": true,
+  "authority": false,
+  "campaign_id": "rootless-history-campaign-04c3ad0dc3c5447292b7",
+  "causal_claim_made": false,
+  "cognition_recovery_state_chain_verified": true,
+  "cycle0_to_cycle1_history_carryover": {
+    "authority": false,
+    "cycle0_acquisition_record_id": "devrec-6139558a66f233a42219088e",
+    "cycle1_prior_history_boundary_digest": "272fec1e826f0caf86b029ed08e7173b60a7af85c300e7b78cf3be2b7ec2613d",
+    "selected_by_cycle1_owner": true,
+    "selected_by_cycle1_prompt_binder": true
+  },
+  "cycle_results": [
+    {
+      "acquisition": {
+        "correct_probe_count": 3,
+        "learning_established": false,
+        "required_probe_count": 3,
+        "score_status": "correct",
+        "status": "objective_intervention_completed"
+      },
+      "cycle_id": "rootless-cognition-cycle-c76bf55c19f8471e92a6",
+      "cycle_result_sha256": "sha256:9c59ea13cc2a0e37a073a7ad62e8ffe58a4e0d1f0c17ab7dd55c4edea15b9276",
+      "model_artifact_sha256": "ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989",
+      "same_cycle_transfer": {
+        "history_correct_probe_delta": null,
+        "performance_improvement_established": false,
+        "status": "skipped_history_withheld_baseline_competence_not_demonstrated"
+      },
+      "source_revision": "bc860c1cad4ab201402cba5ffce4ff0b5bcefd82",
+      "task_generation_seed": 2026113000
+    },
+    {
+      "acquisition": {
+        "correct_probe_count": 3,
+        "learning_established": false,
+        "required_probe_count": 3,
+        "score_status": "correct",
+        "status": "objective_intervention_completed"
+      },
+      "cycle_id": "rootless-cognition-cycle-6a6bc73d1a0f49a98dc5",
+      "cycle_result_sha256": "sha256:765f994d2f78e998c399d282d0396159d97bcb27d3de9d8862ed2a076f00bc07",
+      "model_artifact_sha256": "ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989",
+      "same_cycle_transfer": {
+        "causal_or_learning_claim_made": false,
+        "condition_correct_counts": [
+          0,
+          0,
+          0
+        ],
+        "condition_ids": [
+          "history_present",
+          "history_withheld",
+          "history_restored"
+        ],
+        "history_and_restored_answer_vectors_match": true,
+        "history_answer_vector_difference_observed": true,
+        "history_condition_difference_observed": false,
+        "history_correct_probe_delta": 0,
+        "longitudinal_progression_status": "comparable_scored_episodes",
+        "performance_improvement_established": false,
+        "probe_level_outcomes": [
+          {
+            "abstention_by_condition": {
+              "history_present": false,
+              "history_restored": false,
+              "history_withheld": false
+            },
+            "answerability_by_condition": {
+              "history_present": true,
+              "history_restored": true,
+              "history_withheld": true
+            },
+            "correctness_by_condition": {
+              "history_present": false,
+              "history_restored": false,
+              "history_withheld": false
+            },
+            "history_present_vs_withheld": "no_correctness_change",
+            "history_present_vs_withheld_answerability": "no_answerability_change",
+            "probe_index": 0,
+            "probe_input": 210,
+            "restoration_vs_present": "matches_history_present"
+          },
+          {
+            "abstention_by_condition": {
+              "history_present": false,
+              "history_restored": false,
+              "history_withheld": true
+            },
+            "answerability_by_condition": {
+              "history_present": true,
+              "history_restored": true,
+              "history_withheld": false
+            },
+            "correctness_by_condition": {
+              "history_present": false,
+              "history_restored": false,
+              "history_withheld": null
+            },
+            "history_present_vs_withheld": "unscoreable",
+            "history_present_vs_withheld_answerability": "history_associated_answerability_gain",
+            "probe_index": 1,
+            "probe_input": 223,
+            "restoration_vs_present": "matches_history_present"
+          },
+          {
+            "abstention_by_condition": {
+              "history_present": true,
+              "history_restored": true,
+              "history_withheld": true
+            },
+            "answerability_by_condition": {
+              "history_present": false,
+              "history_restored": false,
+              "history_withheld": false
+            },
+            "correctness_by_condition": {
+              "history_present": null,
+              "history_restored": null,
+              "history_withheld": null
+            },
+            "history_present_vs_withheld": "unscoreable",
+            "history_present_vs_withheld_answerability": "no_answerability_change",
+            "probe_index": 2,
+            "probe_input": 999,
+            "restoration_vs_present": "unscoreable"
+          }
+        ],
+        "status": "completed_scored_intervention"
+      },
+      "source_revision": "317b582f535f5ee01f4a603bdf0a389c1aaf8e22",
+      "task_generation_seed": 2026113003
+    }
+  ],
+  "learning_established": false,
+  "performance_improvement_established": false,
+  "plan_digest": "2c9d2d4fd0f35be0cdf33456a9e9d80307a1d9cfc19a37389a671395bf958c76",
+  "private_cycle_results_root": "/home/zombinator/.local/state/sentientos-cognition-followup-20261122-wsl/sentientos-data/rootless-experimental/developmental-cognition-cycles",
+  "raw_prompts_or_answer_values_included": false,
+  "runtime_admission_chain_verified": true,
+  "schema_version": "sentientos.rootless_history_campaign_outcome_summary:v1",
+  "seed_boundary_chain_verified": true
+}

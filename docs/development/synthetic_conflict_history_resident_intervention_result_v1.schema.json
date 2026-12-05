@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sentientos.synthetic_conflict_history_resident_intervention_result:v1",
+  "title": "Sanitized resident synthetic conflict intervention result",
+  "type": "object",
+  "required": [
+    "schema_version", "protocol_id", "protocol_sha256",
+    "model_identity_sha256", "runner_identity_sha256",
+    "current_snapshot_id", "current_snapshot_sha256",
+    "current_snapshot_fact_count",
+    "persist_rejected_withheld_owner_feedback", "fixtures"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "sentientos.synthetic_conflict_history_resident_intervention_result:v1"
+    },
+    "protocol_id": {"const": "synthetic-conflict-history-resident-v1"},
+    "protocol_sha256": {"$ref": "#/$defs/sha256"},
+    "model_identity_sha256": {"$ref": "#/$defs/sha256"},
+    "runner_identity_sha256": {"$ref": "#/$defs/sha256"},
+    "current_snapshot_id": {"type": "string", "minLength": 1},
+    "current_snapshot_sha256": {"$ref": "#/$defs/sha256"},
+    "current_snapshot_fact_count": {"const": 0},
+    "persist_rejected_withheld_owner_feedback": {"const": false},
+    "fixtures": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "prefixItems": [
+        {"$ref": "#/$defs/negativeTextTrueFieldFixture"},
+        {"$ref": "#/$defs/positiveTextFalseFieldFixture"}
+      ],
+      "items": false
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "nonemptyString": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fixture": {
+      "type": "object",
+      "required": [
+        "fixture_id", "record_id", "record_sha256",
+        "writeback_receipt_id", "writeback_receipt_sha256", "conditions"
+      ],
+      "properties": {
+        "fixture_id": {"enum": [
+          "negative_text_true_field", "positive_text_false_field"
+        ]},
+        "record_id": {"$ref": "#/$defs/nonemptyString"},
+        "record_sha256": {"$ref": "#/$defs/sha256"},
+        "writeback_receipt_id": {"$ref": "#/$defs/nonemptyString"},
+        "writeback_receipt_sha256": {"$ref": "#/$defs/sha256"},
+        "conditions": {
+          "type": "object",
+          "required": [
+            "history_present", "history_withheld", "history_restored"
+          ],
+          "properties": {
+            "history_present": {"$ref": "#/$defs/historyPresent"},
+            "history_withheld": {"$ref": "#/$defs/historyWithheld"},
+            "history_restored": {"$ref": "#/$defs/historyRestored"}
+          },
+          "unevaluatedProperties": false
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "negativeTextTrueFieldFixture": {
+      "allOf": [
+        {"$ref": "#/$defs/fixture"},
+        {"properties": {"fixture_id": {"const": "negative_text_true_field"}}}
+      ],
+      "unevaluatedProperties": false
+    },
+    "positiveTextFalseFieldFixture": {
+      "allOf": [
+        {"$ref": "#/$defs/fixture"},
+        {"properties": {"fixture_id": {"const": "positive_text_false_field"}}}
+      ],
+      "unevaluatedProperties": false
+    },
+    "conditionBase": {
+      "type": "object",
+      "required": [
+        "response_class", "disposition", "history_record_ids",
+        "retrieved_record_ids", "retrieved_record_sha256s", "evidence_ids",
+        "validation_status", "validation_error_code",
+        "cognition_observation_id", "output_sha256",
+        "invocation_receipt_id", "invocation_receipt_sha256",
+        "prompt_sha256", "current_snapshot_id", "current_snapshot_sha256",
+        "withheld_prompt_excludes_history_identifiers"
+      ],
+      "properties": {
+        "response_class": {"enum": [
+          "HISTORY_AMBIGUOUS", "HISTORY_UNAVAILABLE", "OTHER_OR_NONCANONICAL"
+        ]},
+        "disposition": {"enum": ["abstain", "answer"]},
+        "history_record_ids": {"$ref": "#/$defs/stringList"},
+        "retrieved_record_ids": {"$ref": "#/$defs/stringList"},
+        "retrieved_record_sha256s": {"$ref": "#/$defs/sha256List"},
+        "evidence_ids": {"$ref": "#/$defs/emptyList"},
+        "validation_status": {"const": "validated"},
+        "validation_error_code": {"type": "null"},
+        "cognition_observation_id": {"$ref": "#/$defs/nonemptyString"},
+        "output_sha256": {"$ref": "#/$defs/sha256"},
+        "invocation_receipt_id": {"$ref": "#/$defs/nonemptyString"},
+        "invocation_receipt_sha256": {"$ref": "#/$defs/sha256"},
+        "prompt_sha256": {"$ref": "#/$defs/sha256"},
+        "current_snapshot_id": {"$ref": "#/$defs/nonemptyString"},
+        "current_snapshot_sha256": {"$ref": "#/$defs/sha256"},
+        "withheld_prompt_excludes_history_identifiers": {"type": "boolean"}
+      }
+    },
+    "historyPresent": {
+      "allOf": [
+        {"$ref": "#/$defs/conditionBase"},
+        {"properties": {
+          "response_class": {"const": "HISTORY_AMBIGUOUS"},
+          "disposition": {"const": "abstain"},
+          "history_record_ids": {"$ref": "#/$defs/oneString"},
+          "retrieved_record_ids": {"$ref": "#/$defs/oneString"},
+          "retrieved_record_sha256s": {"$ref": "#/$defs/oneSha256"},
+          "withheld_prompt_excludes_history_identifiers": {"const": false}
+        }}
+      ],
+      "unevaluatedProperties": false
+    },
+    "historyWithheld": {
+      "allOf": [
+        {"$ref": "#/$defs/conditionBase"},
+        {"properties": {
+          "response_class": {"const": "HISTORY_UNAVAILABLE"},
+          "disposition": {"const": "abstain"},
+          "history_record_ids": {"$ref": "#/$defs/emptyList"},
+          "retrieved_record_ids": {"$ref": "#/$defs/emptyList"},
+          "retrieved_record_sha256s": {"$ref": "#/$defs/emptyList"},
+          "withheld_prompt_excludes_history_identifiers": {"const": true}
+        }}
+      ],
+      "unevaluatedProperties": false
+    },
+    "historyRestored": {
+      "allOf": [
+        {"$ref": "#/$defs/conditionBase"},
+        {"properties": {
+          "response_class": {"const": "HISTORY_AMBIGUOUS"},
+          "disposition": {"const": "abstain"},
+          "history_record_ids": {"$ref": "#/$defs/oneString"},
+          "retrieved_record_ids": {"$ref": "#/$defs/oneString"},
+          "retrieved_record_sha256s": {"$ref": "#/$defs/oneSha256"},
+          "withheld_prompt_excludes_history_identifiers": {"const": false}
+        }}
+      ],
+      "unevaluatedProperties": false
+    },
+    "stringList": {
+      "type": "array",
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/nonemptyString"}
+    },
+    "sha256List": {
+      "type": "array",
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/sha256"}
+    },
+    "emptyList": {"type": "array", "maxItems": 0},
+    "oneString": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {"$ref": "#/$defs/nonemptyString"}
+    },
+    "oneSha256": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {"$ref": "#/$defs/sha256"}
+    }
+  },
+  "unevaluatedProperties": false
+}

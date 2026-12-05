@@ -165,8 +165,11 @@ implementation.
   identity:** fail closed. A recoverable exact phase prefix remains durable;
   ambiguity blocks.
 * **Persistence failure:** fail closed where the write reports failure. Git
-  absorption is multi-step: a crash after successful ref CAS can leave recovery
-  work, but absence of the verified postcondition never counts as success.
+  absorption is multi-step: after a successful ref CAS, an exact candidate
+  checkout is accepted, and an index/worktree still exactly matching the
+  validated parent tree can resume synchronization. Any other index/worktree
+  state is ambiguous and blocks. Absence of the verified postcondition never
+  counts as success.
 * **Quiescence/start/readiness timeout or `execve` failure:** fail closed and
   terminal for the resident controller. There is no automatic rollback to old
   code.

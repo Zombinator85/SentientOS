@@ -208,7 +208,8 @@ print(P+json.dumps(out,sort_keys=True,separators=(",",":")))
 
 def sanitized_import_environment() -> dict[str, str]:
     exact = {"PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONSTARTUP", "PYTHONINSPECT",
-             "LLAMA_CPP_LIB_PATH", "VIRTUAL_ENV", "CONDA_PREFIX"}
+             "LLAMA_CPP_LIB_PATH", "VIRTUAL_ENV", "CONDA_PREFIX", "LD_PRELOAD",
+             "LD_AUDIT", "DYLD_INSERT_LIBRARIES", "DYLD_FORCE_FLAT_NAMESPACE"}
     prefixes = ("PIP_", "UV_", "POETRY_")
     result = {k: v for k, v in os.environ.items() if k not in exact and not k.startswith(prefixes)}
     result["PYTHONDONTWRITEBYTECODE"] = "1"

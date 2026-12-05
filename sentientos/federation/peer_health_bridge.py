@@ -126,9 +126,12 @@ def _project(
     max_age_seconds: int,
     require_created: bool = True,
 ) -> FederationPeerHealthObservation:
-    from .peer_replay_owner import FederationPeerReplayAcceptance
+    from .peer_replay_owner import (
+        FederationPeerReplayAcceptance,
+        _is_replay_owner_acceptance,
+    )
 
-    if not isinstance(replay, FederationPeerReplayAcceptance):
+    if not _is_replay_owner_acceptance(replay):
         raise FederationPeerHealthBridgeError("peer_health_replay_acceptance_required")
     event = replay.verified_event
     if not isinstance(event, VerifiedFederationPeerEvent):

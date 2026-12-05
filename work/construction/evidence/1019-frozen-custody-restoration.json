@@ -1,0 +1,40 @@
+{
+  "candidate_commit": "a7c0c5e65e51fa93a4ea07226a0b91a7a118de4a",
+  "candidate_tree": "f9e15c9a3342ce94dea9453fabdd1b2d0dee558f",
+  "frozen_journal": {
+    "bytes": 586585,
+    "git_blob_sha": "5127025527ec6248a159b228b6929a196f1449d1",
+    "path": "work/sentientos_night_watch_continuation.md",
+    "sha256": "1e2ddf6bdf8de2851fb752c4189035d6d7a46e0653aa53bdec37ffcd972ef7dd"
+  },
+  "gpu_or_model_inference": false,
+  "kind": "construction_custody_restoration",
+  "moved_journal_append_sha256": "771e5ecb38d079177c4cccdd0a23171b3f2d9de4a5527431e1771eedc183c64b",
+  "moved_sequence_257_clarification_sha256": "e4648eab2cb3739f98f8fb1cdf0e41393886ea764f8e5ca139fd2c2c01d92e58",
+  "new_sequence": 1019,
+  "previous_latest_sequence": 1018,
+  "publication": {
+    "verified_main_file_readbacks": {
+      "active_checkpoint_v3": "1fd81f3863069c30ff84abf119f582378db3b6d5"
+    }
+  },
+  "recorded_check_run_ids": [
+    47451358764,
+    47451358954
+  ],
+  "restored_segment_257": {
+    "bytes": 1570,
+    "git_blob_sha": "250342d590aee8150d37e794cd90d9b46dcee521",
+    "path": "work/construction/segments/0257-bounded-epistemic-proposition-trace.md",
+    "sha256": "0322386cf869f12df597ea97168697d3aea9b4d63d73275f09e16a17dbc6d4b4"
+  },
+  "schema_version": 1,
+  "source": {
+    "remote_ref_readback": {
+      "commit": "06b93b615bdf1cad3e4d414980a210f0cde9c6ef",
+      "ref": "refs/heads/main"
+    },
+    "verified_remote_main": "06b93b615bdf1cad3e4d414980a210f0cde9c6ef",
+    "verified_remote_main_tree": "54a7c08a88aed912e4cbdeb40536ec3817333e72"
+  }
+}

@@ -29,8 +29,9 @@ ambiently.
 installation/body and asset identities, artifact and rig digests, format,
 renderer interface, coordinate convention, bounded bone/expression/motion/viseme
 inventories, sensor/output bindings, authoring provenance, generation, and
-optional predecessor digest. It contains no mesh, media, executable script, or
-authority.
+predecessor digest for non-genesis generations. Generation 1 has no predecessor;
+later generations require a valid predecessor digest. It contains no mesh,
+media, executable script, or authority.
 
 `RuntimeMaintenanceSurfaces` accepts an explicitly injected
 `EmbodimentEvidenceOwner`. When absent, embodiment composition is inert. When
@@ -43,7 +44,10 @@ Commanded, renderer-reported, independently observed, and proven-consequence
 states are mechanically separate. A command does not create observation; a
 renderer report does not prove physical effect; only qualifying fulfillment
 evidence may carry effect proof. Sensor presence and health are separate and a
-healthy claim requires explicit presence.
+healthy claim requires explicit presence. Observation wrappers require exact
+boolean effect flags and preserve caller `effect_proven` values only as
+unverified claims; their World-State projection always sets `effect_proven` to
+false.
 
 The historical `ResidentKernel.EmbodimentView` and simulated embodiment daemon
 remain legacy/simulation sources. They may be adapted only from an explicitly

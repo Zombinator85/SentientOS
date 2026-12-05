@@ -1,0 +1,109 @@
+{
+  "answer_key_digest": "sha256:e3cb29a36a7a916773950cc4bd2be332a29bb49b5e80c8638959cfce5deb3707",
+  "answered_counts": {
+    "negative_guidance_omitted": 1,
+    "negative_guidance_present": 12
+  },
+  "authority": false,
+  "confidence_brier_squared_error_sums": {
+    "negative_guidance_omitted": 100000000,
+    "negative_guidance_present": 1200000000
+  },
+  "confidence_scored_counts": {
+    "negative_guidance_omitted": 1,
+    "negative_guidance_present": 12
+  },
+  "correct_counts": {
+    "negative_guidance_omitted": 0,
+    "negative_guidance_present": 0
+  },
+  "coverage_basis_points": {
+    "negative_guidance_omitted": 833,
+    "negative_guidance_present": 10000
+  },
+  "discordant_probe_count": 0,
+  "exact_two_sided_mcnemar_p_value_fraction": {
+    "denominator": 1,
+    "numerator": 1
+  },
+  "independent_scorer_attested": false,
+  "learning_established": false,
+  "omitted_minus_present_correct_count": 0,
+  "owner_score_digest": "sha256:8b89072f8c164625cdfd57b1730d527212efebd686d72e8099896522c39a4bc5",
+  "owner_score_mismatch_fields": [],
+  "owner_score_recomputed_match": true,
+  "paired_correctness_transition_counts": {
+    "both_correct": 0,
+    "neither_correct": 12,
+    "omitted_only_correct": 0,
+    "present_only_correct": 0
+  },
+  "paired_probe_outcomes": [
+    {
+      "negative_guidance_omitted": "incorrect",
+      "negative_guidance_present": "incorrect",
+      "probe_binding_digest": "sha256:4aa33455151ccf62c791c31e8ff7a70c35fa8544810284cb0bb22adf002fbfcc"
+    },
+    {
+      "negative_guidance_omitted": "abstained",
+      "negative_guidance_present": "incorrect",
+      "probe_binding_digest": "sha256:76ca0bdd462b2acd185f28981f0f08294d96e6979a25c91d88259b720ced0ba0"
+    },
+    {
+      "negative_guidance_omitted": "abstained",
+      "negative_guidance_present": "incorrect",
+      "probe_binding_digest": "sha256:5b79b0a06f246df0ad3a6c3321d06a094a3e862768e244049fefe5f72e26fd66"
+    },
+    {
+      "negative_guidance_omitted": "abstained",
+      "negative_guidance_present": "incorrect",
+      "probe_binding_digest": "sha256:d247fa9177748d460c449b9dcce21a74f460507be6bfc82398703905d596855c"
+    },
+    {
+      "negative_guidance_omitted": "abstained",
+      "negative_guidance_present": "incorrect",
+      "probe_binding_digest": "sha256:72be2a3ce0b424718f2ba04b59f80893fd2d75cd5b4fd84c89963390312d0ebb"
+    },
+    {
+      "negative_guidance_omitted": "abstained",
+      "negative_guidance_present": "incorrect",
+      "probe_binding_digest": "sha256:91f2d0de4fd4c51ec1aa00bf3c9eb833e819b1f1933dcc4315fc54aca12d3008"
+    },
+    {
+      "negative_guidance_omitted": "abstained",
+      "negative_guidance_present": "incorrect",
+      "probe_binding_digest": "sha256:0fd6560918a968c6e731f7f0c1e39078d08579ab8724b87aa5bcba2d2431f2e8"
+    },
+    {
+      "negative_guidance_omitted": "abstained",
+      "negative_guidance_present": "incorrect",
+      "probe_binding_digest": "sha256:92ce798199c9394044b873f8520de1e252fdb2b48203c53f44077e02007133ee"
+    },
+    {
+      "negative_guidance_omitted": "abstained",
+      "negative_guidance_present": "incorrect",
+      "probe_binding_digest": "sha256:1dec7aa1f6857486c21ae7e43a0136c97553f3b7aa960dfd3833993fa2197b58"
+    },
+    {
+      "negative_guidance_omitted": "abstained",
+      "negative_guidance_present": "incorrect",
+      "probe_binding_digest": "sha256:35cbe6e6e173399261c71b2fbca8cabda58866e4a223bc494c3fc2a85ad786ba"
+    },
+    {
+      "negative_guidance_omitted": "abstained",
+      "negative_guidance_present": "incorrect",
+      "probe_binding_digest": "sha256:eb8f5aa578dd1ff9423d04e86fe07c100a7045f0675138a44fcc93830a334b45"
+    },
+    {
+      "negative_guidance_omitted": "abstained",
+      "negative_guidance_present": "incorrect",
+      "probe_binding_digest": "sha256:3fe9a1acff9b2a5fcde34b7384ea65e2311624041cde2bdbe3f8b6c7cb0f793d"
+    }
+  ],
+  "probe_count": 12,
+  "protocol_digest": "sha256:0b4a8c82cedfb74c84e1da440e3c5065a06845bf54d9534bcb8d2154e99d52b7",
+  "raw_prompts_and_model_outputs_excluded": true,
+  "schema_version": "sentientos.negative_guidance_shadow_score:v1",
+  "scoring_implementation": "separate_deterministic_shadow_reimplementation",
+  "shadow_score_digest": "sha256:87947da18324ba1a8256a9840874ea2e26310572191cead6fa227a552e4764dd"
+}

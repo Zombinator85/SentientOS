@@ -1,0 +1,286 @@
+{
+  "artifact_count": 45,
+  "campaign": "rootless-history-campaign-v19-independent-replication-retry-20261129",
+  "excluded_material": [
+    "unrun plans and preflights",
+    "future held-out probe values",
+    "private history bundles",
+    "raw prompts and raw model outputs"
+  ],
+  "files": [
+    {
+      "bytes": 4414,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "all_null_pair_context_usage_20261201.json",
+      "sha256": "f96082e6130779fd9d3067d789f7acb2596c0a6c1d8c02491d057770b7e7e6c1"
+    },
+    {
+      "bytes": 24983,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "correct_subset_rule_followup_v1_eighteen_pair_descriptive_summary_20261202.json",
+      "sha256": "03a23632950eeecd3a8868f72ebaf5f32615ab18921555ed263a1d9e3aa30c7c"
+    },
+    {
+      "bytes": 2193,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "correct_subset_rule_pair_score_seed_768250531_20261202.json",
+      "sha256": "f5da0b8a342a682b002a02332f94eaba8b87d08b6f25a57db5588abb58395939"
+    },
+    {
+      "bytes": 1692,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "correct_subset_rule_pair_score_seed_768250534_v1_allowlisted_20261202.json",
+      "sha256": "7e397e34cf0a03bbef9ecce5a76268b1e05a651e552832fe7f0f187d05c286bd"
+    },
+    {
+      "bytes": 1693,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "correct_subset_rule_pair_score_seed_768250537_v1_allowlisted_20261202.json",
+      "sha256": "88d97947b1063acc566fc0899c42efcc4cc9ccf77511446d0758eefabd193259"
+    },
+    {
+      "bytes": 1695,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "correct_subset_rule_pair_score_seed_768250538_v1_allowlisted_20261202.json",
+      "sha256": "780d4027adb0497a27445a2103a6e8223ea75579cd981827bd44ebc34682cc4d"
+    },
+    {
+      "bytes": 1692,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "correct_subset_rule_pair_score_seed_768250539_v1_allowlisted_20261202.json",
+      "sha256": "c3030f939a6a17d79afe4af4b212b7c9c90c498bddf348fbfeea1e1618201cbb"
+    },
+    {
+      "bytes": 1695,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "correct_subset_rule_pair_score_seed_768250543_v1_allowlisted_20261202.json",
+      "sha256": "d634251cc10791fbbeaa6cc321caf658e9486cd1e610fb1078beac439a0eb82f"
+    },
+    {
+      "bytes": 1695,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "correct_subset_rule_pair_score_seed_768250546_v1_allowlisted_20261202.json",
+      "sha256": "bdaaf4f994a3e961a457836f705bb526f23011719939772528b67b5ed8ba2d64"
+    },
+    {
+      "bytes": 1695,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "correct_subset_rule_pair_score_seed_768250547_v1_allowlisted_20261202.json",
+      "sha256": "0ac66c566190cb4bdaf8e65c1348e86b3ded176eb338e005a73c55509b276829"
+    },
+    {
+      "bytes": 1695,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "correct_subset_rule_pair_score_seed_768250548_v1_allowlisted_20261202.json",
+      "sha256": "f06fa3c137bccefcb4bbb2d903bcd9009c3e6f0d983b5805951db1028854a399"
+    },
+    {
+      "bytes": 1689,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "correct_subset_rule_pair_score_seed_768250550_v1_allowlisted_20261202.json",
+      "sha256": "ec10ead6fb86447f3137e269adb55c46e598dbb416cc9e9dc45da4203a3df961"
+    },
+    {
+      "bytes": 1695,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "correct_subset_rule_pair_score_seed_768250551_v1_allowlisted_20261202.json",
+      "sha256": "11fc5fa1aed48cf939b305380960e3458e137468a7d37ae7fcfce68d11016625"
+    },
+    {
+      "bytes": 5800,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "correct_subset_rule_v1_ten_pair_descriptive_summary_20261202.json",
+      "sha256": "9f2893bac4ad43fa9b36bd853ab340836640ea93bbe4525009d723107fb1ada5"
+    },
+    {
+      "bytes": 2282,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "negative_guidance_answer_pattern_diagnostic_768250511.json",
+      "sha256": "14940eed50b13092297855947cff5da9439ed4d21cef148b9a4d1ca85dce46e7"
+    },
+    {
+      "bytes": 4257,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "negative_guidance_compact_context_shadow_score_768250511.json",
+      "sha256": "edd33f2280a9aae703ee3ec2dbe4482464165a5576074287c8a6e00cabf5e411"
+    },
+    {
+      "bytes": 2447,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "negative_guidance_pair_descriptive_counterbalance_20261201.json",
+      "sha256": "ab9e81eed3e608487545a3ac06e0be39608dcca17d1ce19547060d523390e67f"
+    },
+    {
+      "bytes": 8932,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "negative_guidance_pair_response_dynamics_counterbalance_20261201.json",
+      "sha256": "3f8491bb0428d788d6603205135dbbbe30095e1887bf96113de1b82a539702e8"
+    },
+    {
+      "bytes": 1573,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "negative_guidance_pair_run_summary_20261201.json",
+      "sha256": "2f5b24e12031340c9ba1deccd64c742ed5fca1d03f89a6d8c3f1dfb180719e4c"
+    },
+    {
+      "bytes": 4232,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "negative_guidance_pair_shadow_score_20261201.json",
+      "sha256": "bdbb479bc1dbcd30ce194044a932065fd0cac932d0b94642b0493b6106f770cd"
+    },
+    {
+      "bytes": 5089,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "negative_guidance_pair_shadow_score_seed_768250512_20261201.json",
+      "sha256": "f47a5a6da77be12929bb39c05d7acfcf970ed0e609883c05d358b939f14a0944"
+    },
+    {
+      "bytes": 5045,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "negative_guidance_pair_shadow_score_seed_768250513_20261201.json",
+      "sha256": "390f55ab4824717f29c5db0d691696580f15779f71a80d2b9cc1ef2891533b93"
+    },
+    {
+      "bytes": 1279,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_answer_pattern_diagnostic_2768344020.json",
+      "sha256": "5570590c004c187f395fca5f6932b631391d65204c357cc23182feba23fc2399"
+    },
+    {
+      "bytes": 5344,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_compact_context_run_summary_2768344020.json",
+      "sha256": "4ff69f93b943a4d52e5cbb85aa27abb719d965bd4f848f2d9a2656f1370a480a"
+    },
+    {
+      "bytes": 2379,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_compact_context_score_recomputed_2768344020.json",
+      "sha256": "92f7557c8c795e3aea8ecd77d1788656cd248c3337e94059e52758330722cca3"
+    },
+    {
+      "bytes": 5163,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_five_pair_answered_confidence_summary_20261201.json",
+      "sha256": "ca71f3058f5c7e6aeace596449157ef3d15d8b0584aa3f9504acaa75a2f08c6c"
+    },
+    {
+      "bytes": 4847,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_five_pair_descriptive_counterbalance_20261201.json",
+      "sha256": "9f9616436e91dd0082821320e34d3677c3aa8d8021586bd61132bebef0d7e3eb"
+    },
+    {
+      "bytes": 4254,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_four_pair_descriptive_counterbalance_20261201.json",
+      "sha256": "5c8d57a876f5f2eb1bd38b91d04a976a3c56da8f591e9e01f0fbcae778055fa9"
+    },
+    {
+      "bytes": 965,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_fresh_seed_768250515_run_summary_20261201.json",
+      "sha256": "51c7e1577357e2e7561f7efc9fa19a3a4ea34413ffcae4a8f218f3d9d386dfdc"
+    },
+    {
+      "bytes": 2374,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_fresh_seed_768250515_score_recomputed_20261201.json",
+      "sha256": "4aad59cd7a7d47b47271718b61517746c052735771233d249e74b546b0101faf"
+    },
+    {
+      "bytes": 965,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_fresh_seed_768250518_run_summary_20261201.json",
+      "sha256": "a6354dfefcd2d9b243da60dcb1a40a6c65dce823cbc5600069ee58878d97a641"
+    },
+    {
+      "bytes": 2379,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_fresh_seed_768250518_score_recomputed_20261201.json",
+      "sha256": "daf9320fcfc7ec0934d3cef55599328a15ef4a5f9a8d9a838999d3ebdd349dd5"
+    },
+    {
+      "bytes": 965,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_fresh_seed_768250519_run_summary_20261201.json",
+      "sha256": "3741ffe07f5430da86ae7142edde41ec8d7a898f4bc314070d4e1c4d9670437b"
+    },
+    {
+      "bytes": 2380,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_fresh_seed_768250519_score_recomputed_20261201.json",
+      "sha256": "0c671972e1b92a3ad7e045a7a5b83668707afbf514aaf7670c75c3d5b2b97775"
+    },
+    {
+      "bytes": 965,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_fresh_seed_768250522_run_summary_20261201.json",
+      "sha256": "f4f12d247da0603c51075716c363b90896d75679173cdc58aceadad09a2230a1"
+    },
+    {
+      "bytes": 2374,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_fresh_seed_768250522_score_recomputed_20261201.json",
+      "sha256": "9a643416c7a4064a46ab75c3bc12e55cdd1b6e1d89ca267731015a83c5d62382"
+    },
+    {
+      "bytes": 983,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_fresh_seed_768250524_run_summary_20261201.json",
+      "sha256": "f727f5ea62b59ab491f64ba9ad46d1ac15eaa733b29a60aa1fff7379694dbecf"
+    },
+    {
+      "bytes": 2379,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_fresh_seed_768250524_score_recomputed_20261201.json",
+      "sha256": "96c68a7c667ba8b60e44b2cc7d3ff8c1717fb6905892ed06ac87d6eef65c72f4"
+    },
+    {
+      "bytes": 2376,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_pair_terminal_status_20261201.json",
+      "sha256": "cd4e759b9a81be02792e7ccb317fb6cd70e287cd3c7605a2aea550fcb04c771c"
+    },
+    {
+      "bytes": 3749,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_response_v2_relation_reporting_score_seed_768250528_20261202.json",
+      "sha256": "ed926e2293a2fd851e460fe727a1d318c16db7cf26b4a108e7619833716d88b4"
+    },
+    {
+      "bytes": 41889,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_run_policy_v12_20261201.json",
+      "sha256": "b8010a9856fbaf59e814bf2cd61a441040db6a9f4f9f49adb17587c4e09aacb3"
+    },
+    {
+      "bytes": 2068,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_score_recomputed_20261130.json",
+      "sha256": "b52f8a6a39f3effefb8047ccf1d124f2cd6d43289d78358e2bc1ffe2931ae3ef"
+    },
+    {
+      "bytes": 2068,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_score_recomputed_policy_v12_20261201.json",
+      "sha256": "ecc93d1006080292c1138bf6834fdad947dd3a7919d8313171e2013437b5e45f"
+    },
+    {
+      "bytes": 3706,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_check_three_pair_descriptive_counterbalance_20261201.json",
+      "sha256": "b9ef63c29c03491f637341a0f814f069c7c78f85c797dab3d596ead60a2937c6"
+    },
+    {
+      "bytes": 3035,
+      "classification": "completed_synthetic_result_or_score",
+      "path": "vector_consistency_response_v2_score_seed_768250529_20261202.json",
+      "sha256": "e13cb2457c363063610999e38befe7bb8ea4ee99123bd3d01136824dcf2df5bd"
+    }
+  ],
+  "publication_date": "2026-12-05",
+  "schema_version": "sentientos.published_synthetic_evidence_manifest:v1",
+  "scope": "Completed synthetic outcome summaries, descriptive summaries, and independently recomputed scores.",
+  "source_hashes_verified": true
+}

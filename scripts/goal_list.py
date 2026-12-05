@@ -4,7 +4,8 @@ import argparse
 import json
 from pathlib import Path
 
-from sentientos.goal_graph import load_goal_graph
+from sentientos.goal_graph import (GOAL_GRAPH_PATH, GoalPersistenceError,
+    load_goal_graph)
 
 
 def main() -> int:
@@ -13,7 +14,12 @@ def main() -> int:
     parser.add_argument("--json", action="store_true", dest="as_json")
     args = parser.parse_args()
 
-    graph = load_goal_graph(Path(args.repo_root))
+    root = Path(args.repo_root).resolve()
+    try:
+        graph = load_goal_graph(root)
+    except GoalPersistenceError as exc:
+        print(f"goal_graph_invalid path={root / GOAL_GRAPH_PATH} reason={exc}")
+        return 1
     if args.as_json:
         print(json.dumps(graph.to_dict(), indent=2, sort_keys=True))
         return 0

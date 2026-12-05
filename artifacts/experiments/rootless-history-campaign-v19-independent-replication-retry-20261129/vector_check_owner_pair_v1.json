@@ -1,0 +1,104 @@
+{
+  "affine_vector_check_ablation": {
+    "ablated_prompt_chars": 25421,
+    "ablated_prompt_digest": "sha256:a06f91d31d2eaddb0ffe0c6cc209940836551442723b573a5b72f1d0cbecc85e",
+    "baseline_prompt_chars": 25749,
+    "baseline_prompt_digest": "sha256:dde691eaa231a3c0f2cef6889cc5964d9a70b10d1ce961deaeadf86c07714761",
+    "changed_context_fields": [
+      "instruction"
+    ],
+    "intervention": "remove_only_rejected_affine_guess_vector_check",
+    "rejected_guess_count": 1,
+    "rejected_guess_digest": "sha256:84d091b6bec5145975068becfa10cbe87c057e63b27a8fbcee4fac0b9dd9e421",
+    "rejected_guess_record_ids": [
+      "devrec-4e8634d2f2fe49b340bc16a7"
+    ],
+    "retained_per_record_strategy_count": 3,
+    "schema_version": "sentientos.affine_vector_check_prompt_ablation:v1",
+    "selected_record_digests": [
+      "sha256:4e8634d2f2fe49b340bc16a748606a5eff25a95422864d9d6b4a7be700ab68c3",
+      "sha256:97839cfc90a8bd497154936a887ed392d67b498afb9078dcd83fe7afb566e606",
+      "sha256:6e3f64dbeb9ae7ae911631c32972848f4b280136fd3c83739c7a1451e4ff42f8"
+    ],
+    "selected_record_ids": [
+      "devrec-4e8634d2f2fe49b340bc16a7",
+      "devrec-97839cfc90a8bd497154936a",
+      "devrec-6e3f64dbeb9ae7ae911631c3"
+    ],
+    "selected_record_set_digest": "sha256:53271fb4f60aab044520b9c4f0380bbe6fb177b9edd81ac2fd15c6da272b226a"
+  },
+  "answer_key_digest": "sha256:11fbbe88a97f23586355892a294c2e815637efcfc52c28c9ea7cf655867a4ba2",
+  "arm_order": [
+    "vector_check_omitted",
+    "vector_check_present"
+  ],
+  "arm_order_seed": "0433e9dff927293a7f4a1afbfc2bc6c8e59b413db2ef931694a567522cc91ffd",
+  "authority": false,
+  "cycle_root_id": "rootless-cognition-cycle-5e350fd54a40e08b3642",
+  "generation_config_digest": "sha256:64b9ff06e6084e697650fc1080a674428c1e6b2c67487cbbf3d9e8b2b5c155d8",
+  "held_out_probe_overlap_audit": {
+    "authority": false,
+    "history_probe_input_occurrence_count": 376,
+    "history_probe_input_set_digest": "sha256:1fd9d9357a10c40f1f27f78c644bf0c463972a8e9b463b65dfe28882b6b0f241",
+    "history_record_count": 64,
+    "inference_performed": false,
+    "learning_established": false,
+    "measurement_complete": true,
+    "no_exact_overlap_detected": true,
+    "overlapping_probe_input_count": 0,
+    "overlapping_probe_input_digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "schema_version": "sentientos.historical_examples_probe_history_overlap_audit:v1",
+    "scope": "all_recursive_input_and_probe_fields_in_all_history_records",
+    "task_probe_count": 12,
+    "task_probe_input_digest": "sha256:179c9cd81f230aecfea795e0db56e9a864d59880fc0f0016fd1b4435f44a9ea2"
+  },
+  "inference_performed": false,
+  "invocation_prompt_digests": {
+    "vector_check_omitted": "sha256:a06f91d31d2eaddb0ffe0c6cc209940836551442723b573a5b72f1d0cbecc85e",
+    "vector_check_present": "sha256:dde691eaa231a3c0f2cef6889cc5964d9a70b10d1ce961deaeadf86c07714761"
+  },
+  "learning_established": false,
+  "model_invoked": false,
+  "model_loaded": false,
+  "owner_protocol_bindings": {
+    "vector_check_omitted": {
+      "execution_tick_id": "historical-examples-cpu-preflight-768250505:vector_check-preview:vector_check_omitted",
+      "objective_task_plan_digest": "sha256:a37baa79344c53e7da550bb7c741c3e31e463ca4ca14341a6bf63a3d063c82ad",
+      "protocol_digest": "sha256:2f1c6b8ea73d6d4c7b750ea0e61d95bde90aa470818f8e193c8ee86d1d46763a"
+    },
+    "vector_check_present": {
+      "execution_tick_id": "historical-examples-cpu-preflight-768250505:vector_check-preview:vector_check_present",
+      "objective_task_plan_digest": "sha256:a37baa79344c53e7da550bb7c741c3e31e463ca4ca14341a6bf63a3d063c82ad",
+      "protocol_digest": "sha256:2f1c6b8ea73d6d4c7b750ea0e61d95bde90aa470818f8e193c8ee86d1d46763a"
+    }
+  },
+  "pair_preview_digest": "sha256:cd445b49a09cce71bb2714976d589c0c2feee7eb8f178710971f05cef7b2232f",
+  "preview_request_digests": {
+    "vector_check_omitted": "sha256:826d4c049d1e80be13145631c12e6d340aede6379ad9bb24bfbba7c7cf5f4d98",
+    "vector_check_present": "sha256:6b44e4068a483c7c0e63d411101f860bcc2834f156eb120a08e6d139eef42f14"
+  },
+  "private_task_plan_digest": "sha256:e9c68810e797ba15e91cc0ea321f0799e23c4f470818aa47d8344e8607fe5de4",
+  "probe_binding_digests": [
+    "sha256:295d7218384636d62d0585606692fa692ab6afd70714220e7a6d44b81bec1617",
+    "sha256:cd59de7897c56a070f290dafe33c5c31f52b4a9aeac1d07a22502b2895abc0cd",
+    "sha256:df7868f5b4579e8f6056b856ff16d7af8295e1173b1b30ba0733c721975b606a",
+    "sha256:a9a2ef5c02d05fbeb0b8ab3dec827c8139b90b6acf077815a81eea2515d01938",
+    "sha256:6f63ac5c973a68985f00d2d45993475aef7a7f06782ea495b9d08662aa04886c",
+    "sha256:d2288f6e6f8cfc6a746467c7b41e73ce890badc4d2c63308818e76223c6dbede",
+    "sha256:ad9747d4ec97f7f0751d235992c386bf4ccda8ec2294db5ae90dee28919568e2",
+    "sha256:4259c9de7ec203db0a7140985e73d72c12cbadf972af01777b70ec67bb4bdde0",
+    "sha256:66589c3ab7ca50230e99e1501baff774f7072c9fa4da7456401a1e23afd9a4da",
+    "sha256:4be9eaf11e019dc56758fd90aad23aa2b773864e7b42193403e6b8a2512c39d9",
+    "sha256:44eb1a8f9814af4b2c1c2fef8e5083bf35bb1d0a692b62bb2fc889a15da0e2dd",
+    "sha256:8416d1ba1c7008e26b0b0630a8aaff0d55200595dcbd5daa1bc7dce79d5b3a69"
+  ],
+  "runtime_condition_created": false,
+  "schema_version": "sentientos.resident_vector_check_prompt_preview:v1",
+  "snapshot_digest": "00e8c547cf6caa7fd3fdba2c4cd2be2a9195bf7cb17700b25d9786771aa22396",
+  "source_model_identity_digest": "sha256:2cb4a190350b95f4968038a2ed12a3cb1b902b0d95c36b9a3ca8173819a5ea71",
+  "source_receipt_digest": "f18c981a869e2639b078d17c1e256e9e10c2246b786002bf3ce3f98b56e49332",
+  "task_digest": "sha256:d5b15bb4c4d7ca138a80e31b086b6b68054b505451dbc4883d13e32325957684",
+  "task_family_id": "rootless_integer_affine_transfer_wide_range_v7",
+  "task_generation_seed": 768250505,
+  "transfer_probe_count": 12
+}

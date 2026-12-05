@@ -9,9 +9,12 @@ Production chat can consume fixed authenticated installation custody at
 pre-existing principal/provenance, public trust catalog, revocation snapshot, policy,
 durable ledger, and named pre-issued allocation. Fresh process-local evidence is not
 renewal authority, and ordinary startup or serving restart does not mint, sign, issue,
-or replenish. The smallest remaining slice is a separately governed create-only bundle
-producer with explicit sponsorship/provenance inputs and one intentional allocation
-issuance independent of ordinary daemon startup.
+or replenish. A separately authorized create-only bundle producer and intent-confirming
+actuator now exist; they can issue one allocation for an explicitly supplied bundle but
+do not run automatically. Production-chat configuration requires either an already
+constructed exact resource owner or a provisioning ID resolved from authenticated
+installation custody. This is source-level composition, not evidence that a production
+bundle has been installed or used.
 **Inspection time:** `2026-09-21T07:28:58Z`  
 **Initial repository state:** clean `work` branch at the inspected merge revision; the checkout exposed no local `main` ref or remote, so that exact clean HEAD is the available fresh-current main snapshot. The repository bootstrapper returned `ready` before edits.
 
@@ -35,12 +38,12 @@ omitted from this entitlement surface.
 
 **Current bounded composition:** the governed local-model allocator and durable ledger,
 governed invoker, production-serving forwarding bridge, and an opt-in persistent-chat
-resource owner/adapter are implemented. The conversation transaction and public chat
-records remain resource-ignorant. Legacy no-owner production chat remains available;
-concrete startup provisioning of the owner's genuine pre-existing bundle is the next
-separate prerequisite. Child principals, delegation, generic propagation, external
-model quotas, physical-resource accounting, and revocation administration remain
-unimplemented.
+resource owner/adapter are implemented. Production-chat setup requires an owner or a
+provisioning ID whose bundle is verified from the authenticated installation handle;
+ordinary startup does not create the bundle or issue its allocation. The conversation
+transaction and public chat records remain resource-ignorant. Child principals,
+delegation, generic propagation, external-model quotas, physical-resource accounting,
+and revocation administration remain unimplemented.
 
 The bounded GenesisForge composition path now supports root-only and exact root-plus-provenance forwarding. One top-level invocation reuses the same supplied evidence for several needs without child derivation, minting, signature verification, trust lookup, allocation, admission influence, or proof-budget influence. The control plane verifies canonical root binding by default and, when explicitly injected, authenticates issuer provenance and then verifies principal currentness against an already-loaded read-only registry snapshot. These observations do not change proof-budget arithmetic or admission.
 
@@ -411,11 +414,17 @@ This table refuses equivalence-by-name. “Current status” distinguishes obser
 
 ## 18. Candidate implementation boundaries
 
-Observation-only proof-budget attribution is implemented at the explicit control-plane boundary, and GenesisForge now has one bounded explicit producer path that supplies an already-existing caller root for an invocation. A governed local-model budget adapter remains later work. They must preserve their existing arithmetic and admissions. Risk, Forge, host observation/proposal, maintenance cadence, effect grants/admissions, and external custody/receipts remain intentionally separate.
+This section records the staged design sequence from the original architecture
+review. Its statements about work remaining were accurate at that review point,
+but are superseded by the implementation status in section 24 below. The current
+resource allocation work preserves the separation between risk, Forge, host
+observation/proposal, maintenance cadence, effect grants/admissions, and external
+custody/receipts.
 
-Principal-specific bounded currentness is now independently implemented for authenticated existing roots through an immutable operator-bound, version/digest-sealed registry snapshot. It is valid only within its explicit generated-at/valid-until window and is not live distribution, renewal, supersession, allocation, entitlement, admission, or effects.
-
-The currentness observation composition is now implemented at the existing proof-budget causal-attribution boundary. The **smallest next deferred slice** is `governed_local_model_budget_adapter_allocation_contract`. It crosses into resource-specific allocation and entitlement semantics and therefore requires a separate admitted task; no allocation consumer is implemented here.
+Principal-specific currentness, governed local-model allocation, invocation
+enforcement, and explicit persistent production-chat resource-context composition
+are implemented as the bounded slices described in section 24. They do not
+establish generalized allocation or host scheduling.
 
 ## 19. Unresolved questions
 
@@ -428,21 +437,25 @@ The currentness observation composition is now implemented at the existing proof
 
 These are bounded implementation decisions, not reasons to reopen the architectural choice.
 
-## 20. Explicit non-goals
+## 20. Scope boundaries from the original architecture review
 
-- No resource ledger.
-- No resource enforcement.
-- No admission changes.
+The following exclusions describe the original principal study's scope. They
+must not be read as claims that every listed capability is absent from current
+SentientOS: the local-model call-allocation ledger and opt-in production-chat
+composition are now implemented in the bounded form described in section 24.
+
+- No **general** resource ledger or **general** physical-resource enforcement.
+- No global or unrelated effect-admission changes; local inference admission
+  remains independent of resource allocation.
 - No capability or grant changes.
 - No provider/network changes.
 - No credential changes.
-- No local inference changes.
-- No host scheduling or cgroups.
+- No generalized host scheduling or cgroups.
 - No GPU scheduler.
 - No proof/risk/Forge semantic changes.
 - No maintenance cadence changes.
 - No background loops.
-- No resident composition changes.
+- No default or universal resident resource composition.
 - No universal cost-sharing or exactly-once guarantee.
 
 ## 21. Concrete acceptance decisions
@@ -460,22 +473,25 @@ These are bounded implementation decisions, not reasons to reopen the architectu
 | 9. `async_lineage` | sealed durable context/reference plus revalidation |
 | 10. `stale_detection` | issuer/epoch, expiry, revocation, predecessor and allocation sequence checks |
 | 11. `separate_mechanisms` | risk, Forge, proof, host, maintenance, local/external custody and authority ledgers retain their laws |
-| 12. `first_consumers` | observation-only proof attribution, then governed local-model budget adapter |
+| 12. `first_consumers` | historical rollout order: observation-only proof attribution, then the governed local-model allocation adapter now described in section 24 |
 | 13. `strict_conservation` | discrete delegated consumables and some reservations, only under resource-specific rules |
 | 14. `non_strict_conservation` | capacity, temporal, environmental, shared/nonfungible and proxy epistemic cases |
 | 15. `feasibility_intersection` | early checks may only narrow/block; never create feasibility or authority |
 | 16. `final_check` | after otherwise-valid effect admission and immediately before effect attempt, plus metering where required |
 | 17. `receipt_relation` | cross-linked but distinct resource and effect receipts |
-| 18. `deferred` | all runtime minting, ledgers, propagation, enforcement, billing, GPU accounting and cost sharing |
-| 19. `next_runtime_task` | Define `governed_local_model_budget_adapter_allocation_contract` in a separately admitted task; this is the first allocation/entitlement boundary and is not implemented here. |
+| 18. `deferred` | historical defer list; bounded local-model allocation, invocation enforcement, and production-chat context composition are now implemented, while GPU/physical accounting, generalized scheduling, broad propagation, billing, and cost sharing remain deferred |
+| 19. `next_runtime_task` | Historical sequencing decision; section 24 records the implemented adapter and current bounded frontier. |
 
 ## 22. Design contract summary
 
-A causal resource principal is an issuer-sealed, immutable, generation-aware identity for sponsored causal work. It follows ordinary on-behalf-of work unchanged, derives children only for meaningful subordinate lifetimes, and requires a fresh verified sponsorship transition for independent/detached work. It means neither effect authority nor resource entitlement. Resource-specific allocators bind independent allocations; trusted gates meter and emit separate consumption evidence. Enforcement binds at the resource gate and, for effectful work, independently beside a valid effect chain. Root evidence is implemented; child, allocation, propagation, consumption, and enforcement mechanisms remain deferred.
+A causal resource principal is an issuer-sealed, immutable, generation-aware identity for sponsored causal work. It follows ordinary on-behalf-of work unchanged, derives children only for meaningful subordinate lifetimes, and requires a fresh verified sponsorship transition for independent/detached work. It means neither effect authority nor resource entitlement. Resource-specific allocators bind independent allocations; trusted gates meter and emit separate consumption evidence. Enforcement binds at the resource gate and, for effectful work, independently beside a valid effect chain. Root identity and the bounded local-model call-entitlement lifecycle are implemented; child/delegated allocations, generalized propagation, other resource classes, and physical resource accounting remain deferred.
 
 ## 23. Repository-grounding boundary
 
-All “future” types and transitions above are recommendations. The crosswalk is the current-state claim surface. Nothing here updates the current-system atlas, doctrine, glossary, public overview, runtime modules, or resident composition, because doing so would falsely imply implementation.
+The design recommendations above do not independently establish implementation.
+The implementation statements and remaining boundaries in section 24 are the
+current repository-grounded status for the local-model allocation path; they do
+not imply generalized scheduling, default activation, or production use.
 
 ## 24. Governed local-model allocation implementation status
 
@@ -483,6 +499,20 @@ The first resource-specific contract is frozen in [`architecture/governed_local_
 
 An explicit, opt-in `GovernedLocalModelInvoker` path now composes the exact typed resource context with structural budget narrowing, independent inference admission, provisional debit, serving guard, backend-entry commitment, model attempt, and exact effect/resource receipt reconciliation. `ProductionServingInferenceController.generate` accepts the same exact optional typed context and forwards its object identity unchanged into that path after establishing the current session, exact model, authority map, linkage, and request. Calls without that process-local context retain legacy semantics; serialized request or linkage claims cannot activate allocation custody.
 
-The production-serving bridge remains non-custodial: it does not obtain or manufacture principal evidence, an allocation, allocator/policy, or durable nonce, and it stores none in the serving session or stable model identity. Model-serving admission, local-inference admission, and resource allocation remain independent. Persistent production chat still invokes the legacy no-context path because it has no trusted resource-context owner. Control-plane resource composition, allocation-revocation administration, child/delegated allocations, other resource classes, exact token accounting, and physical resource accounting also remain deferred. This does not make the resource architecture complete or all local inference resource-enforced.
+The production-serving bridge remains non-custodial: it does not obtain or manufacture
+principal evidence, an allocation, allocator/policy, or durable nonce, and it stores
+none in the serving session or stable model identity. Model-serving admission,
+local-inference admission, and resource allocation remain independent. Production-chat
+configuration now requires the trusted resource-context owner, either supplied
+directly or loaded from the exact installation-scoped provisioning bundle. The
+resource-backed inference adapter obtains one fresh context from that owner for each
+inference; chat, session, correlation, memory, and user-text data do not create
+entitlement. The separately governed bundle producer and intent-confirming actuator
+can create an explicitly requested bundle, but no bundle is provisioned automatically.
 
-Exactly one next slice is selected: **establish a trusted resource-context owner for persistent production chat and supply one exact pre-existing allocation/context per chat inference operation**. That owner must source already-existing causal-principal, authentication/currentness, allocation, allocator/policy evidence and create a fresh durable nonce without deriving entitlement from chat, session, correlation, memory, or user-text data.
+Control-plane allocator composition, allocation-revocation administration,
+child/delegated allocations, other resource classes, exact token accounting, and
+physical resource accounting remain deferred. The next claim-increasing step for this
+bounded path is operator-authorized production execution with a genuine pre-issued
+bundle and review of the resulting receipt chain. This does not make the resource
+architecture complete or all local inference resource-enforced.

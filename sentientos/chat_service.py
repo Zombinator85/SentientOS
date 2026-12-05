@@ -56,15 +56,29 @@ from .developmental_companion_bridge import (
     ResidentDevelopmentalCompanionBridge, make_operator_feedback_record,
 )
 from .conversation_session import (
-    MAX_SESSION_BYTES, ContextSnapshot, ConversationChatLockTimeout,
+    MAX_ORDINARY_CHAT_PROMPT_CHARS, MAX_SESSION_BYTES, ContextSnapshot,
+    ConversationChatLockTimeout,
     ConversationSessionStore, assemble_local_chat_context,
     compact_runtime_generation_attribution, rank_transcript_exchange_terms,
-    transcript_recall_terms,
+    transcript_recall_terms, transcript_recall_date_targets,
+    transcript_recall_has_explicit_date_scope, transcript_recall_has_date_range,
+    transcript_recall_date_range,
+    _transcript_recall_exchange_polarity,
+    TRANSCRIPT_RECALL_POLICY_ID,
+    TRANSCRIPT_DATE_RECALL_POLICY_ID, TRANSCRIPT_DATE_RANGE_RECALL_POLICY_ID,
+    TRANSCRIPT_QUOTE_RECALL_POLICY_ID, PRIOR_USER_TURN_RECALL_POLICY_ID,
+    ordinary_chat_developmental_history_prompt_block_digest,
 )
 from .canonical_memory import (AdmittedRetentionWriter, CanonicalMemoryStore, CANDIDATE_TYPE,
-    ExplicitRetentionAdmissionGate, MAX_MEMORY_CORRECTION_TARGETS,
+    CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION,
+    CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION_BUDGET,
+    CANONICAL_MEMORY_RECORD_VALIDATION_DEFERRED,
+    CANONICAL_MEMORY_RECORD_VALIDATION_PASSED,
+    CANONICAL_MEMORY_RECORD_VALIDATION_POSTURES,
+    ExplicitRetentionAdmissionGate, MAX_CHAT_CANONICAL_MEMORIES,
+    MAX_MEMORY_CORRECTION_TARGETS, MAX_MEMORY_TOTAL_BYTES,
     MemorySourceVerificationDeferred, retention_request_id,
-    sentientos_data_dir, sentientos_memory_dir)
+    sentientos_data_dir, sentientos_memory_dir, valid_competing_correction_groups)
 from .cognition_retrieval import is_sparse_or_elliptical_cognition_query
 from .local_model_authority import digest_payload
 from .chat_response_grounding import (
@@ -85,7 +99,6 @@ from .perception.screen_text_delta import validate_ocr_text_line_delta
 from .screen_observation_bridge import ScreenObservationBridgeError
 
 LOGGER = logging.getLogger(__name__)
-MAX_RESIDENT_CANONICAL_MEMORY_CANDIDATES = 16
 MAX_RESIDENT_MEMORY_SOURCE_SESSIONS_PER_RETRIEVAL = 4
 MAX_RESIDENT_MEMORY_SOURCE_BYTES_PER_RETRIEVAL = (
     MAX_RESIDENT_MEMORY_SOURCE_SESSIONS_PER_RETRIEVAL * MAX_SESSION_BYTES)
@@ -139,7 +152,15 @@ def _select_resident_conversation_context_turns(
     exchange_terms = [frozenset(term for turn_index in exchange
         for term in transcript_recall_terms(str(all_turns[turn_index]["text"])))
         for exchange in exchanges]
-    ranked = rank_transcript_exchange_terms(query_terms, exchange_terms)
+    exchange_texts = [" ".join(str(all_turns[turn_index]["text"])
+        for turn_index in exchange) for exchange in exchanges]
+    exchange_polarities = [_transcript_recall_exchange_polarity(
+        question, [all_turns[turn_index] for turn_index in exchange])
+        for exchange in exchanges]
+    ranked = rank_transcript_exchange_terms(
+        query_terms, exchange_terms, query_text=question,
+        exchange_texts=exchange_texts,
+        exchange_polarities=exchange_polarities)
     if ranked:
         selection_order = [exchange_index
             for _, _, _, exchange_index in ranked]
@@ -401,6 +422,19 @@ def _prior_assistant_question_turn(history: Any, message: str) -> Mapping[str, A
     return strongest[0] if len(strongest) == 1 else None
 
 
+def _transcript_recall_policy_matches(
+        payload: object, linkage: Mapping[str, Any]) -> bool:
+    """Keep legacy recall rows valid while checking new selector-ID bindings."""
+    policy_id = (payload.get("retrieval_policy_id")
+        if isinstance(payload, Mapping) else None)
+    linked_policy_id = linkage.get("transcript_recall_policy_id")
+    if policy_id is None:
+        return linked_policy_id is None
+    return (isinstance(policy_id, str)
+        and re.fullmatch(r"[a-z0-9_.:-]{1,128}", policy_id) is not None
+        and linked_policy_id == policy_id)
+
+
 def _is_direct_recent_user_turn_recall_request(message: str) -> bool:
     """Whether the user asks for their immediately preceding message."""
     normalized = " ".join(re.sub(r"[^a-z0-9]+", " ", message.casefold()).split())
@@ -539,7 +573,7 @@ def _ordinary_epistemic_context_budget(base_prompt: str) -> int | None:
     """Leave room for ordinary prompt framing when binding optional prior state."""
     # The epistemic binder sizes its own JSON payload. Reserve space for the
     # ordinary prompt's guidance, envelope, selection digest, and separators.
-    available = 8000 - len(base_prompt) - 512
+    available = MAX_ORDINARY_CHAT_PROMPT_CHARS - len(base_prompt) - 512
     return available if available >= 128 else None
 
 
@@ -1119,10 +1153,16 @@ class ChatResponse(BaseModel):
 
 
 def _chat_response_diagnostics(response_text: str,
-                               lineage: Mapping[str, Any] | None = None
+                               lineage: Mapping[str, Any] | None = None,
+                               history_linkage: Mapping[str, Any] | None = None
                                ) -> dict[str, object]:
     """Bind API delivery text to stored lineage without exposing model prompts."""
     result = dict(lineage) if isinstance(lineage, Mapping) else {}
+    if isinstance(history_linkage, Mapping):
+        citation_audit = _ordinary_history_record_id_citation_audit(
+            response_text, history_linkage)
+        if citation_audit is not None:
+            result["developmental_history_citation_audit"] = citation_audit
     delivery_digest = hashlib.sha256(response_text.encode("utf-8")).hexdigest()
     result["delivery_text_sha256"] = delivery_digest
     result.setdefault("transcript_text_sha256", delivery_digest)
@@ -1214,6 +1254,9 @@ def _saved_transcript_response_diagnostics(
     saved_digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     result["saved_transcript_text_sha256"] = saved_digest
     if isinstance(linkage, Mapping):
+        citation_audit = _ordinary_history_record_id_citation_audit(text, linkage)
+        if citation_audit is not None:
+            result["developmental_history_citation_audit"] = citation_audit
         citation_ids = linkage.get("cognition_conversation_turn_citation_ids", [])
         citation_digests = linkage.get(
             "cognition_conversation_turn_citation_digests", [])
@@ -1305,6 +1348,300 @@ def _stored_output_lineage_matches(stored: Any, observed: Any) -> bool:
             and all(observed.get(key) == value for key, value in stored.items())))
 
 
+def _ordinary_history_record_id_citation_audit(text: str,
+        linkage: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Bind literal history record-ID citations to the selected response context."""
+    if (linkage.get("ordinary_developmental_history_context_posture") != "selected"
+            or not isinstance(linkage.get("ordinary_developmental_history_record_ids"), list)
+            or not isinstance(linkage.get(
+                "ordinary_developmental_history_record_digests"), list)):
+        return None
+    selected = linkage["ordinary_developmental_history_record_ids"]
+    selected_digests = linkage["ordinary_developmental_history_record_digests"]
+    if (not selected or len(selected) > 16
+            or len(selected_digests) != len(selected)
+            or any(not isinstance(record_id, str)
+                or re.fullmatch(r"devrec-[0-9a-f]{24}", record_id) is None
+                for record_id in selected)
+            or any(not isinstance(record_digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", record_digest) is None
+                for record_digest in selected_digests)
+            or len(set(selected)) != len(selected)):
+        return None
+    selection_digest = linkage.get(
+        "ordinary_developmental_history_selection_digest")
+    if (not isinstance(selection_digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", selection_digest) is None):
+        return None
+    prompt_block_digest = linkage.get(
+        "ordinary_developmental_history_prompt_block_digest")
+    if (prompt_block_digest is not None
+            and (not isinstance(prompt_block_digest, str)
+                or re.fullmatch(r"[0-9a-f]{64}", prompt_block_digest) is None)):
+        return None
+    retrieval_policy_id = linkage.get(
+        "ordinary_developmental_history_retrieval_policy_id")
+    if (retrieval_policy_id is not None
+            and (not isinstance(retrieval_policy_id, str)
+                or re.fullmatch(r"[a-z0-9_.:-]{1,512}", retrieval_policy_id) is None)):
+        return None
+    history_state_digest = linkage.get(
+        "ordinary_developmental_history_state_digest")
+    if (history_state_digest is not None
+            and (not isinstance(history_state_digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", history_state_digest) is None)):
+        return None
+    serving_model_identity_digest = linkage.get(
+        "ordinary_developmental_history_serving_model_identity_digest")
+    if (serving_model_identity_digest is not None
+            and (not isinstance(serving_model_identity_digest, str)
+                or re.fullmatch(r"[0-9a-f]{64}",
+                    serving_model_identity_digest) is None)):
+        return None
+    scan_complete = len(text) <= 65536
+    citations = list(dict.fromkeys(re.findall(
+        r"(?<![A-Za-z0-9_-])devrec-[0-9a-f]{24}(?![A-Za-z0-9_-])",
+        text[:65536])))
+    selected_set = set(selected)
+    selected_citations = [record_id for record_id in citations
+        if record_id in selected_set]
+    digest_by_id = dict(zip(selected, selected_digests))
+    unselected_count = sum(record_id not in selected_set for record_id in citations)
+    if not scan_complete:
+        posture = "scan_incomplete_response_length_limit"
+    elif not citations:
+        posture = "no_literal_record_id_citation"
+    elif unselected_count and selected_citations:
+        posture = "selected_and_unselected_record_ids_cited"
+    elif unselected_count:
+        posture = "unselected_record_id_cited"
+    else:
+        posture = "selected_record_id_cited"
+    return {
+        "schema_version": (
+            "sentientos.ordinary_history_record_id_citation_audit:v4"
+            if isinstance(serving_model_identity_digest, str) else
+            "sentientos.ordinary_history_record_id_citation_audit:v3"),
+        "scan_policy_id": "exact_devrec_id_tokens_in_saved_assistant_text:v1",
+        "response_text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "response_turn_digest": digest_payload({"text": text}),
+        "selection_digest": selection_digest,
+        **({"prompt_block_digest": prompt_block_digest}
+            if isinstance(prompt_block_digest, str) else {}),
+        **({"retrieval_policy_id": retrieval_policy_id}
+            if isinstance(retrieval_policy_id, str) else {}),
+        **({"history_state_digest": linkage[
+            "ordinary_developmental_history_state_digest"]}
+            if isinstance(linkage.get(
+                "ordinary_developmental_history_state_digest"), str) else {}),
+        **({"serving_model_identity_digest": serving_model_identity_digest}
+            if isinstance(serving_model_identity_digest, str) else {}),
+        "citation_posture": posture,
+        "selected_record_ids_cited": selected_citations,
+        "selected_record_citations": [{
+            "record_id": record_id,
+            "record_digest": digest_by_id[record_id],
+        } for record_id in selected_citations],
+        "unselected_record_id_count": unselected_count,
+        "explicit_record_id_count": len(citations),
+        "scan_complete": scan_complete,
+        "influence_posture": "not_measured",
+        "learning_established": False,
+    }
+
+
+_ORDINARY_DEVELOPMENTAL_HISTORY_LINEAGE_KEYS = (
+    "ordinary_developmental_history_context_posture",
+    "ordinary_developmental_history_selection_digest",
+    "ordinary_developmental_history_record_ids",
+    "ordinary_developmental_history_record_digests",
+    "ordinary_developmental_history_retrieval_policy_id",
+    "ordinary_developmental_history_prompt_block_digest",
+    "ordinary_developmental_history_target_model_identity_digest",
+    "ordinary_developmental_history_serving_model_identity_digest",
+    "ordinary_developmental_history_state_digest",
+)
+_ORDINARY_DEVELOPMENTAL_HISTORY_POSTURES = frozenset({
+    "selected", "provider_returned_no_context", "provider_unavailable",
+    "provider_failed", "context_validation_failed", "prompt_budget_unavailable",
+    "prompt_budget_rejected", "not_considered",
+})
+
+
+def _ordinary_developmental_history_lineage_matches(
+        stored_linkage: Mapping[str, Any], caller_linkage: object, *,
+        serving_model_identity: object = None) -> bool:
+    """Bind saved ordinary-history exposure to its verified invocation receipt."""
+    if not isinstance(caller_linkage, Mapping):
+        return not any(key in stored_linkage
+            for key in _ORDINARY_DEVELOPMENTAL_HISTORY_LINEAGE_KEYS)
+    receipt_has_contract = (
+        "ordinary_developmental_history_context_posture" in caller_linkage)
+    persisted_keys = tuple(key for key in
+        _ORDINARY_DEVELOPMENTAL_HISTORY_LINEAGE_KEYS if key in stored_linkage)
+    keys_to_compare = (_ORDINARY_DEVELOPMENTAL_HISTORY_LINEAGE_KEYS
+        if receipt_has_contract else persisted_keys)
+    fields_match = (not receipt_has_contract and not persisted_keys) or all(
+        (key in stored_linkage) == (key in caller_linkage)
+        and stored_linkage.get(key) == caller_linkage.get(key)
+        for key in keys_to_compare)
+    history_state_digest = stored_linkage.get(
+        "ordinary_developmental_history_state_digest")
+    if (history_state_digest is not None
+            and (not isinstance(history_state_digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", history_state_digest) is None
+                or stored_linkage.get(
+                    "ordinary_developmental_history_context_posture") != "selected")):
+        return False
+    for key in ("ordinary_developmental_history_target_model_identity_digest",
+            "ordinary_developmental_history_serving_model_identity_digest"):
+        identity_digest = stored_linkage.get(key)
+        if identity_digest is None:
+            continue
+        if (not isinstance(identity_digest, str)
+                or re.fullmatch(r"[0-9a-f]{64}", identity_digest) is None
+                or not isinstance(serving_model_identity, Mapping)):
+            return False
+        observed_identity_digest = hashlib.sha256(json.dumps(
+            dict(serving_model_identity), sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False).encode("utf-8")).hexdigest()
+        if identity_digest != observed_identity_digest:
+            return False
+    return fields_match
+
+
+def _ordinary_developmental_history_exposure(
+        linkage: Mapping[str, Any], *,
+        response_text: str | None = None) -> dict[str, Any] | None:
+    """Project bounded history-selection lineage for a later feedback record."""
+    if "ordinary_developmental_history_context_posture" not in linkage:
+        return None
+    posture = linkage.get("ordinary_developmental_history_context_posture")
+    selection_digest = linkage.get("ordinary_developmental_history_selection_digest")
+    record_ids = linkage.get("ordinary_developmental_history_record_ids", [])
+    record_digests = linkage.get(
+        "ordinary_developmental_history_record_digests", [])
+    prompt_block_digest = linkage.get(
+        "ordinary_developmental_history_prompt_block_digest")
+    retrieval_policy_id = linkage.get(
+        "ordinary_developmental_history_retrieval_policy_id")
+    target_model_identity_digest = linkage.get(
+        "ordinary_developmental_history_target_model_identity_digest")
+    serving_model_identity_digest = linkage.get(
+        "ordinary_developmental_history_serving_model_identity_digest")
+    history_state_digest = linkage.get(
+        "ordinary_developmental_history_state_digest")
+    has_history_state_digest = (
+        "ordinary_developmental_history_state_digest" in linkage)
+    has_prompt_block_digest = (
+        "ordinary_developmental_history_prompt_block_digest" in linkage)
+    has_retrieval_policy_id = (
+        "ordinary_developmental_history_retrieval_policy_id" in linkage)
+    if (not isinstance(posture, str)
+            or posture not in _ORDINARY_DEVELOPMENTAL_HISTORY_POSTURES
+            or not isinstance(record_ids, list) or not isinstance(record_digests, list)
+            or len(record_ids) != len(record_digests) or len(record_ids) > 16
+            or any(not isinstance(item, str) or not item or len(item) > 256
+                for item in record_ids)
+            or len(set(record_ids)) != len(record_ids)
+            or any(not isinstance(item, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", item) is None
+                for item in record_digests)
+            or (has_prompt_block_digest
+                and (not isinstance(prompt_block_digest, str)
+                    or re.fullmatch(r"[0-9a-f]{64}", prompt_block_digest) is None))
+            or (has_retrieval_policy_id
+                and (not isinstance(retrieval_policy_id, str)
+                    or re.fullmatch(r"[a-z0-9_.:-]{1,512}",
+                        retrieval_policy_id) is None
+                    or posture != "selected"))
+            or (has_prompt_block_digest and posture != "selected")):
+        raise ChatRequestStateError(
+            "ordinary_developmental_history_exposure_invalid")
+    if (target_model_identity_digest is not None
+            and (not isinstance(target_model_identity_digest, str)
+                or re.fullmatch(r"[0-9a-f]{64}",
+                    target_model_identity_digest) is None
+                or posture != "selected")):
+        raise ChatRequestStateError(
+            "ordinary_developmental_history_exposure_invalid")
+    if (serving_model_identity_digest is not None
+            and (not isinstance(serving_model_identity_digest, str)
+                or re.fullmatch(r"[0-9a-f]{64}",
+                    serving_model_identity_digest) is None
+                or posture != "selected")):
+        raise ChatRequestStateError(
+            "ordinary_developmental_history_exposure_invalid")
+    if (has_history_state_digest
+            and (not isinstance(history_state_digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", history_state_digest) is None
+                or posture != "selected")):
+        raise ChatRequestStateError(
+            "ordinary_developmental_history_exposure_invalid")
+    if posture == "selected":
+        if (not record_ids or not isinstance(selection_digest, str)
+                or re.fullmatch(r"[0-9a-f]{64}", selection_digest) is None):
+            raise ChatRequestStateError(
+                "ordinary_developmental_history_exposure_invalid")
+    elif selection_digest is not None or record_ids or record_digests:
+        raise ChatRequestStateError(
+            "ordinary_developmental_history_exposure_invalid")
+    result = {"context_posture": posture,
+        "selection_digest": selection_digest,
+        "record_ids": list(record_ids),
+        "record_digests": list(record_digests)}
+    if has_retrieval_policy_id:
+        result["retrieval_policy_id"] = retrieval_policy_id
+    if isinstance(prompt_block_digest, str):
+        result["prompt_block_digest"] = prompt_block_digest
+    if isinstance(target_model_identity_digest, str):
+        result["target_model_identity_digest"] = target_model_identity_digest
+    if isinstance(serving_model_identity_digest, str):
+        result["serving_model_identity_digest"] = serving_model_identity_digest
+    if isinstance(history_state_digest, str):
+        result["history_state_digest"] = history_state_digest
+    if isinstance(response_text, str):
+        citation_audit = _ordinary_history_record_id_citation_audit(
+            response_text, linkage)
+        if citation_audit is not None:
+            result["citation_audit"] = citation_audit
+    return result
+
+
+def _ordinary_developmental_history_response_context(
+        linkage: Mapping[str, Any]) -> dict[str, Any]:
+    """Expose validated input lineage without claiming that it affected output."""
+    exposure = _ordinary_developmental_history_exposure(linkage)
+    if exposure is None:
+        return {}
+    if "serving_model_identity_digest" in exposure:
+        return {"developmental_history_exposure": {
+            "schema_version": "sentientos.ordinary_developmental_history_exposure:v6",
+            **exposure, "influence_posture": "not_measured"}}
+    if "history_state_digest" in exposure:
+        return {"developmental_history_exposure": {
+            "schema_version": "sentientos.ordinary_developmental_history_exposure:v5",
+            **exposure, "influence_posture": "not_measured"}}
+    if "target_model_identity_digest" in exposure:
+        return {"developmental_history_exposure": {
+            "schema_version": "sentientos.ordinary_developmental_history_exposure:v4",
+            **exposure, "influence_posture": "not_measured"}}
+    if "retrieval_policy_id" in exposure:
+        return {"developmental_history_exposure": {
+            "schema_version": "sentientos.ordinary_developmental_history_exposure:v3",
+            **exposure, "influence_posture": "not_measured"}}
+    prompt_block_digest = linkage.get(
+        "ordinary_developmental_history_prompt_block_digest")
+    if isinstance(prompt_block_digest, str):
+        return {"developmental_history_exposure": {
+            "schema_version": "sentientos.ordinary_developmental_history_exposure:v2",
+            **exposure,
+            "influence_posture": "not_measured"}}
+    return {"developmental_history_exposure": {
+        "schema_version": "sentientos.ordinary_developmental_history_exposure:v1",
+        **exposure, "influence_posture": "not_measured"}}
+
+
 class ChatWorkloadModeRequest(BaseModel):
     mode: str
     game_process_names: tuple[str, ...] = ()
@@ -1366,6 +1703,7 @@ class PersistentConversationService:
     def __init__(self, *, inference: ChatInference, session_store: ConversationSessionStore,
                  memory_store: CanonicalMemoryStore, context_budget_chars: int = 4000,
                  memory_budget_chars: int = 1600, admission_gate: ExplicitRetentionAdmissionGate | None = None,
+                 inference_timeout_seconds: float = 30.0,
                  avatar_output: ChatAvatarOutput | None = None,
                  speech_output: ChatSpeechOutput | None = None,
                  screen_observer: Callable[[], Mapping[str, object] | None] | None = None,
@@ -1375,6 +1713,9 @@ class PersistentConversationService:
                      [str, str], Mapping[str, Any] | None
                  ] | None = None) -> None:
         self._inference = inference; self.sessions = session_store; self.memories = memory_store
+        if type(inference_timeout_seconds) not in (float, int) or not 0 < inference_timeout_seconds <= 180:
+            raise ValueError("chat_inference_timeout_out_of_range")
+        self._inference_timeout_seconds = float(inference_timeout_seconds)
         self._avatar_output = avatar_output
         self._avatar_workload_sync_lock = threading.Lock()
         self._avatar_workload_mode_apply_lock = threading.Lock()
@@ -1396,6 +1737,9 @@ class PersistentConversationService:
         self.admission_gate = admission_gate or ExplicitRetentionAdmissionGate()
         self.retention_writer = AdmittedRetentionWriter(
             memory_store, admission_gate=self.admission_gate)
+        if (type(memory_budget_chars) is not int
+                or not 0 <= memory_budget_chars <= MAX_MEMORY_TOTAL_BYTES):
+            raise ValueError("chat_memory_budget_out_of_range")
         self.context_budget_chars = context_budget_chars; self.memory_budget_chars = memory_budget_chars
 
     def history_intervention_available(self) -> bool:
@@ -1550,7 +1894,11 @@ class PersistentConversationService:
         return (_stored_output_lineage_matches(
                 stored_output_lineage, observed_output_lineage)
             and isinstance(verified_screen, Mapping)
-            and verified_screen.get("capture_digest") == screen.get("capture_digest"))
+            and verified_screen.get("capture_digest") == screen.get("capture_digest")
+            and _ordinary_developmental_history_lineage_matches(
+                linkage, verified_caller_linkage,
+                serving_model_identity=(verified.get("serving_identity")
+                    if isinstance(verified, Mapping) else None)))
 
     def developmental_cycle_reply_available(self, *, session_id: str,
             session_turns: Sequence[Mapping[str, Any]],
@@ -1619,6 +1967,7 @@ class PersistentConversationService:
                     "developmental_cycle_source_turn_unavailable")
             cognition_request_id = f"{session_id}:{source_turn_id}"
             response_origin = linkage.get("response_origin")
+            ordinary_history_exposure = None
             verifier = getattr(bridge, "verify_committed_response", None)
             if response_origin == "resident_developmental_cognition":
                 if (not callable(verifier) or verifier(linkage=linkage,
@@ -1635,6 +1984,9 @@ class PersistentConversationService:
                         assistant=assistant, linkage=linkage):
                     raise ChatRequestStateError(
                         "developmental_cycle_prior_response_unverified")
+                ordinary_history_exposure = (
+                    _ordinary_developmental_history_exposure(linkage,
+                        response_text=str(assistant.get("text", ""))))
             else:
                 raise ChatRequestStateError(
                     "developmental_cycle_requires_resident_cognition_reply")
@@ -1645,6 +1997,7 @@ class PersistentConversationService:
                     "developmental_cycle_correction_target_not_cited")
             feedback_record = None
             source_capture_digest: str | None = None
+            source_capture_posture = "screen_capture_bound"
             feedback_observed_at = datetime.now(timezone.utc).isoformat().replace(
                 "+00:00", "Z")
             if operator_feedback is not None:
@@ -1660,8 +2013,11 @@ class PersistentConversationService:
                     if isinstance(source_provenance, Mapping) else None)
                 if (not isinstance(source_capture_digest, str)
                         or re.fullmatch(r"[0-9a-f]{64}", source_capture_digest) is None):
-                    raise ChatRequestStateError(
-                        "developmental_cycle_operator_feedback_requires_screen_evidence")
+                    if response_origin != "model_generated":
+                        raise ChatRequestStateError(
+                            "developmental_cycle_operator_feedback_requires_screen_evidence")
+                    source_capture_digest = None
+                    source_capture_posture = "conversation_turns_only"
             consequence_measurement: Mapping[str, Any] | None = None
             current_consequence_records: tuple[Mapping[str, Any], ...] = ()
             if avatar_nod_confirmed:
@@ -1722,9 +2078,6 @@ class PersistentConversationService:
                         or re.fullmatch(r"[0-9a-f]{64}", followup_capture_digest) is None):
                     raise ChatRequestStateError(
                         "developmental_cycle_operator_feedback_lineage_invalid")
-                if source_capture_digest is None:
-                    raise ChatRequestStateError(
-                        "developmental_cycle_operator_feedback_requires_screen_evidence")
                 citation_ids = linkage.get(
                     "cognition_conversation_turn_citation_ids", [])
                 citation_digests = linkage.get(
@@ -1741,6 +2094,27 @@ class PersistentConversationService:
                     else {})
                 transcript_turns = {str(turn.get("turn_id")): turn
                     for turn in session["turns"] if isinstance(turn, Mapping)}
+                if linkage.get("response_origin") == "model_generated":
+                    # Bind the exact ordinary-chat exchange under discussion.
+                    # These are report context citations, not model-declared
+                    # evidence citations or a correction target.
+                    source_text = source_turn.get("text")
+                    assistant_text = assistant.get("text")
+                    source_text_digest = (digest_payload({"text": source_text})
+                        if isinstance(source_text, str) else None)
+                    assistant_text_digest = (digest_payload({"text": assistant_text})
+                        if isinstance(assistant_text, str) else None)
+                    if (source_turn.get("role") != "user"
+                            or assistant.get("role") != "assistant"
+                            or source_turn.get("text_digest") != source_text_digest
+                            or assistant.get("text_digest") != assistant_text_digest
+                            or assistant_text_digest != linkage.get("response_digest")):
+                        raise ChatRequestStateError(
+                            "developmental_cycle_feedback_exchange_lineage_invalid")
+                    citation_ids = [str(source_turn_id), assistant_turn_id]
+                    citation_digests = [source_text_digest, assistant_text_digest]
+                    selected_map[str(source_turn_id)] = source_text_digest
+                    selected_map[assistant_turn_id] = assistant_text_digest
                 citation_lineage_valid = (
                     isinstance(citation_ids, list)
                     and isinstance(citation_digests, list)
@@ -1800,6 +2174,10 @@ class PersistentConversationService:
                     assistant_turn_id=assistant_turn_id,
                     assistant_response_digest=response_digest,
                     source_capture_digest=source_capture_digest,
+                    source_capture_posture=source_capture_posture,
+                    source_user_turn_id=(str(source_turn_id)
+                        if source_capture_posture == "conversation_turns_only"
+                        else None),
                     followup_capture_digest=followup_capture_digest,
                     observed_at=feedback_observed_at,
                     conversation_citation_ids=citation_ids,
@@ -1807,7 +2185,8 @@ class PersistentConversationService:
                     conversation_session_id=session_id,
                     correction_target_turn_id=correction_target_turn_id,
                     correction_target_epistemic_state_ids=(
-                        correction_target_epistemic_state_ids))
+                        correction_target_epistemic_state_ids),
+                    developmental_history_exposure=ordinary_history_exposure)
             cycle_kwargs: dict[str, Any] = {
                 "tick_id": tick_id, "screen_observation": observation,
                 "operator_feedback": feedback_record,
@@ -1831,6 +2210,12 @@ class PersistentConversationService:
             "operator_feedback_included": feedback_record is not None,
             "operator_feedback_posture": ("operator_assertion_unverified"
                 if feedback_record is not None else None),
+            "operator_feedback_source_id": (feedback_record.get("source_id")
+                if isinstance(feedback_record, Mapping) else None),
+            "operator_feedback_assertion_digest": (
+                feedback_record.get("payload", {}).get("assertion_digest")
+                if isinstance(feedback_record, Mapping)
+                and isinstance(feedback_record.get("payload"), Mapping) else None),
             "self_model_reconciliation_status": getattr(
                 result, "self_model_reconciliation_status", "not_configured"),
             "self_model_reconciliation_id": getattr(
@@ -2197,6 +2582,7 @@ class PersistentConversationService:
         output_digest = digest_payload({"text": response_text})
         decision_payload = {
             "schema": "sentientos.transcript_recall_decision:v1",
+            "retrieval_policy_id": TRANSCRIPT_RECALL_POLICY_ID,
             "session_id": session_id,
             "source_user_turn_id": str(user_turn["turn_id"]),
             "source_user_text_digest": str(user_turn["text_digest"]),
@@ -2210,6 +2596,7 @@ class PersistentConversationService:
         recall_linkage: dict[str, Any] = {
                 "source_user_turn_id": str(user_turn["turn_id"]),
                 "response_origin": "transcript_recall",
+                "transcript_recall_policy_id": TRANSCRIPT_RECALL_POLICY_ID,
                 "source_assistant_turn_id": source_turn_id,
                 "source_assistant_text_digest": source_text_digest,
                 "policy_decision": {"payload": decision_payload, "digest": decision_digest},
@@ -2219,6 +2606,7 @@ class PersistentConversationService:
                     "transcript_text_digest": output_digest,
                 },
                 "context_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "memory_snapshot_digest": str(memory["snapshot_digest"]),
                 "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
                 "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2250,6 +2638,7 @@ class PersistentConversationService:
             on_content_chunk(response_text)
         response_context: dict[str, Any] = {
                 "conversation_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "memory_snapshot_digest": str(memory["snapshot_digest"]),
                 "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
                 "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2258,6 +2647,7 @@ class PersistentConversationService:
                 "selected_turn_count": len(history.turns),
                 "selected_memory_count": len(memory.get("memories", [])),
                 "response_origin": "transcript_recall",
+                "transcript_recall_policy_id": TRANSCRIPT_RECALL_POLICY_ID,
                 "policy_decision_digest": decision_digest,
                 "inference_timing": {
                     "backend_metrics_status": "not_applicable",
@@ -2285,6 +2675,7 @@ class PersistentConversationService:
         output_digest = quoted_text_digest
         decision_payload = {
             "schema": "sentientos.transcript_quote_recall_decision:v1",
+            "retrieval_policy_id": TRANSCRIPT_QUOTE_RECALL_POLICY_ID,
             "session_id": session_id,
             "source_user_turn_id": str(user_turn["turn_id"]),
             "source_user_text_digest": str(user_turn["text_digest"]),
@@ -2298,6 +2689,7 @@ class PersistentConversationService:
             text=quoted_value, linkage={
                 "source_user_turn_id": str(user_turn["turn_id"]),
                 "response_origin": "transcript_recall",
+                "transcript_recall_policy_id": TRANSCRIPT_QUOTE_RECALL_POLICY_ID,
                 "transcript_recall_kind": "quoted_content",
                 "recalled_user_turn_id": source_turn_id,
                 "recalled_user_text_digest": source_text_digest,
@@ -2309,6 +2701,7 @@ class PersistentConversationService:
                     "transcript_text_digest": output_digest,
                 },
                 "context_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "memory_snapshot_digest": str(memory["snapshot_digest"]),
                 "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
                 "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2337,6 +2730,7 @@ class PersistentConversationService:
         return ChatResponse(response=quoted_value, session_id=session_id,
             turn_id=str(assistant["turn_id"]), context={
                 "conversation_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "memory_snapshot_digest": str(memory["snapshot_digest"]),
                 "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
                 "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2345,6 +2739,7 @@ class PersistentConversationService:
                 "selected_turn_count": len(history.turns),
                 "selected_memory_count": len(memory.get("memories", [])),
                 "response_origin": "transcript_recall",
+                "transcript_recall_policy_id": TRANSCRIPT_QUOTE_RECALL_POLICY_ID,
                 "transcript_recall_kind": "quoted_content",
                 "policy_decision_digest": decision_digest,
                 "inference_timing": {
@@ -2369,6 +2764,7 @@ class PersistentConversationService:
         output_digest = digest_payload({"text": response_text})
         decision_payload = {
             "schema": "sentientos.prior_user_turn_recall_decision:v1",
+            "retrieval_policy_id": PRIOR_USER_TURN_RECALL_POLICY_ID,
             "session_id": session_id,
             "source_user_turn_id": str(user_turn["turn_id"]),
             "source_user_text_digest": str(user_turn["text_digest"]),
@@ -2381,6 +2777,7 @@ class PersistentConversationService:
             text=response_text, linkage={
                 "source_user_turn_id": str(user_turn["turn_id"]),
                 "response_origin": "transcript_recall",
+                "transcript_recall_policy_id": PRIOR_USER_TURN_RECALL_POLICY_ID,
                 "transcript_recall_kind": "prior_user_turn",
                 "recalled_user_turn_id": source_turn_id,
                 "recalled_user_text_digest": source_text_digest,
@@ -2391,6 +2788,7 @@ class PersistentConversationService:
                     "transcript_text_digest": output_digest,
                 },
                 "context_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "memory_snapshot_digest": str(memory["snapshot_digest"]),
                 "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
                 "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2419,6 +2817,7 @@ class PersistentConversationService:
         return ChatResponse(response=response_text, session_id=session_id,
             turn_id=str(assistant["turn_id"]), context={
                 "conversation_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "memory_snapshot_digest": str(memory["snapshot_digest"]),
                 "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
                 "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2427,6 +2826,7 @@ class PersistentConversationService:
                 "selected_turn_count": len(history.turns),
                 "selected_memory_count": len(memory.get("memories", [])),
                 "response_origin": "transcript_recall",
+                "transcript_recall_policy_id": PRIOR_USER_TURN_RECALL_POLICY_ID,
                 "recalled_user_turn_id": source_turn_id,
                 "policy_decision_digest": decision_digest,
                 "inference_timing": {
@@ -2501,6 +2901,7 @@ class PersistentConversationService:
             "policy_decision": policy_decision,
             "assistant_output_lineage": assistant_output_lineage,
             "context_snapshot_digest": history.snapshot_digest,
+            **history.retrieval_lineage(),
             "memory_snapshot_digest": memory_digest,
             "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
             "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2542,6 +2943,7 @@ class PersistentConversationService:
             turn_id=str(assistant["turn_id"]),
             context={
                 "conversation_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "memory_snapshot_digest": memory_digest,
                 "memory_retrieval_posture": memory.get("retrieval_posture", "unknown"),
                 "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -2745,7 +3147,7 @@ class PersistentConversationService:
         if not query.strip():
             # Exact transcript recall and check-ins deliberately suppress memory.
             # Avoid loading source sessions when no query can select a record.
-            empty = self.memories.retrieve(query, limit=4, budget_chars=0)
+            empty = self.memories.retrieve(query, limit=MAX_CHAT_CANONICAL_MEMORIES, budget_chars=0)
             if (not isinstance(empty, Mapping)
                     or empty.get("read_only") is not True
                     or not isinstance(empty.get("snapshot_digest"), str)
@@ -2753,7 +3155,7 @@ class PersistentConversationService:
                 raise ChatRequestStateError("canonical_memory_snapshot_invalid")
             return dict(empty)
         validate_record, verified_records = self._canonical_memory_source_verifier()
-        retrieve_kwargs: dict[str, Any] = {"limit": 4,
+        retrieve_kwargs: dict[str, Any] = {"limit": MAX_CHAT_CANONICAL_MEMORIES,
             "budget_chars": budget_chars, "record_validator": validate_record}
         retrieve_kwargs.update(self._semantic_memory_retrieval_kwargs())
         retrieved = self.memories.retrieve(query, **retrieve_kwargs)
@@ -2777,19 +3179,21 @@ class PersistentConversationService:
             selected.append(dict(record))
 
         validation_posture = retrieved.get("record_validation_posture")
-        recognized_validation_postures = {
-            "inspected_candidates_passed", "inspected_candidates_rejected",
-            "inspected_candidates_deferred"}
+        validation_posture_is_recognized = (
+            isinstance(validation_posture, str)
+            and validation_posture in CANONICAL_MEMORY_RECORD_VALIDATION_POSTURES)
         filtered_count = len(retrieved["memories"]) - len(selected)
+        if not valid_competing_correction_groups(retrieved.get("competing_correction_groups", []),
+                {record["id"]: record["text"] for record in selected}):
+            raise ChatRequestStateError("canonical_memory_snapshot_invalid")
         source_verification_incomplete = (
-            validation_posture not in recognized_validation_postures
-            or validation_posture in {"inspected_candidates_rejected",
-                "inspected_candidates_deferred"}
+            validation_posture != CANONICAL_MEMORY_RECORD_VALIDATION_PASSED
             or filtered_count > 0)
         retrieval_posture = (
-            "partial_source_verification_budget"
-            if validation_posture == "inspected_candidates_deferred" else
-            "partial_source_verification" if source_verification_incomplete else
+            CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION_BUDGET
+            if validation_posture == CANONICAL_MEMORY_RECORD_VALIDATION_DEFERRED else
+            CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION
+            if source_verification_incomplete else
             str(retrieved.get("retrieval_posture", "unknown")))
         selection_omitted = (len(selected) < len(retrieved["memories"])
             or retrieved.get("selection_posture") == "matching_records_omitted"
@@ -2801,7 +3205,8 @@ class PersistentConversationService:
             "matching_records_omitted" if selection_omitted else
             str(retrieved.get("selection_posture", "unknown")))
         result["record_validation_posture"] = (
-            validation_posture if validation_posture in recognized_validation_postures
+            validation_posture
+            if validation_posture_is_recognized
             else "source_verification_unavailable")
         result["selected_memory_ids"] = [str(record.get("id", ""))
             for record in selected]
@@ -2819,7 +3224,7 @@ class PersistentConversationService:
         validate_record, verified_records = self._canonical_memory_source_verifier()
 
         retrieve_kwargs: dict[str, Any] = {
-            "limit": MAX_RESIDENT_CANONICAL_MEMORY_CANDIDATES,
+            "limit": MAX_CHAT_CANONICAL_MEMORIES,
             "budget_chars": self.memory_budget_chars,
             "record_validator": validate_record,
         }
@@ -2834,7 +3239,7 @@ class PersistentConversationService:
         used = 0
         seen_ids: set[str] = set()
         for record in retrieved["memories"]:
-            if len(selected) >= 4:
+            if len(selected) >= MAX_CHAT_CANONICAL_MEMORIES:
                 break
             if not isinstance(record, Mapping):
                 continue
@@ -2877,18 +3282,21 @@ class PersistentConversationService:
                     continue
                 correction_relations.append(dict(relation))
         record_validation_posture = retrieved.get("record_validation_posture")
-        source_verification_incomplete = record_validation_posture in {
-            "inspected_candidates_rejected", "inspected_candidates_deferred"}
+        source_verification_incomplete = (
+            record_validation_posture
+                != CANONICAL_MEMORY_RECORD_VALIDATION_PASSED)
         selection_omitted = (len(selected) < len(retrieved["memories"])
             or retrieved.get("selection_posture") == "matching_records_omitted"
             or source_verification_incomplete)
         selection_posture = ("matching_records_omitted" if selection_omitted
             else str(retrieved.get("selection_posture", "unknown")))
         retrieval_posture = (
-            "partial_source_verification_budget" if record_validation_posture
-                == "inspected_candidates_deferred" else
-            "partial_source_verification" if record_validation_posture
-                == "inspected_candidates_rejected"
+            CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION_BUDGET
+            if record_validation_posture
+                == CANONICAL_MEMORY_RECORD_VALIDATION_DEFERRED else
+            CANONICAL_MEMORY_PARTIAL_SOURCE_VERIFICATION
+            if record_validation_posture
+                != CANONICAL_MEMORY_RECORD_VALIDATION_PASSED
             else str(retrieved.get("retrieval_posture", "unknown")))
         semantic = {
             "schema_version": "sentientos.canonical_user_memory_cognition_context:v1",
@@ -2904,7 +3312,16 @@ class PersistentConversationService:
             "historical_only": True, "current_truth": False,
             "authority": False, "mutation_performed": False,
         }
-        return {**semantic, "selection_digest": digest_payload(semantic)}
+        if retrieved.get("competing_correction_groups"):
+            if not valid_competing_correction_groups(retrieved["competing_correction_groups"],
+                    {row["memory_id"]: row["text"] for row in selected}):
+                return None
+            semantic["competing_correction_groups"] = retrieved["competing_correction_groups"]
+        # Keep the model-facing context identity stable: the embedding/vector
+        # binding is observation metadata, not a prompt input.
+        selection_payload = {key: value for key, value in semantic.items()
+            if key != "semantic_selection_digest"}
+        return {**semantic, "selection_digest": digest_payload(selection_payload)}
 
     def _resident_historical_citation_context(self, *, bridge: Any,
             request_id: str, question: str,
@@ -2933,16 +3350,23 @@ class PersistentConversationService:
             "feedback_fact_id", "feedback_assertion_digest",
             "conversation_session_id", "turn_id", "text_digest"}
         for reference in references[:16]:
-            if not isinstance(reference, Mapping) or set(reference) != expected_fields:
+            if (not isinstance(reference, Mapping)
+                    or set(reference) not in (expected_fields,
+                        expected_fields | {"source_user_turn_id"})):
                 continue
             source_session_id = reference.get("conversation_session_id")
             turn_id, expected_digest = reference.get("turn_id"), reference.get("text_digest")
+            source_user_turn_id = reference.get("source_user_turn_id")
             if (not isinstance(source_session_id, str)
                     or re.fullmatch(r"[a-z0-9][a-z0-9-]{7,63}", source_session_id) is None
                     or not isinstance(turn_id, str)
                     or not re.fullmatch(r"turn-[0-9a-f]{24}", turn_id)
                     or not isinstance(expected_digest, str)
                     or re.fullmatch(r"[0-9a-f]{64}", expected_digest) is None
+                    or ("source_user_turn_id" in reference
+                        and (not isinstance(source_user_turn_id, str)
+                            or re.fullmatch(r"turn-[0-9a-f]{24}",
+                                source_user_turn_id) is None))
                     or (source_session_id == (conversation_context or {}).get("session_id")
                         and turn_id in current_turn_ids)):
                 continue
@@ -2978,6 +3402,8 @@ class PersistentConversationService:
                 if isinstance(row, Mapping) and row.get("turn_id") == turn_id), None)
             if (not isinstance(turn, Mapping)
                     or turn.get("role") not in {"user", "assistant"}
+                    or (turn_id == source_user_turn_id
+                        and turn.get("role") != "user")
                     or not isinstance(turn.get("text"), str)
                     or not turn["text"] or len(turn["text"]) > 2000
                     or turn.get("text_digest") != expected_digest
@@ -3285,6 +3711,7 @@ class PersistentConversationService:
             "conversation_context_snapshot_digest": (
                 conversation_context.get("source_snapshot_digest")
                 if conversation_context is not None else None),
+            **history.retrieval_lineage(),
             "conversation_context_selection_digest": getattr(
                 result, "conversation_context_selection_digest",
                 conversation_context.get("selection_digest")
@@ -3348,6 +3775,7 @@ class PersistentConversationService:
                     epistemic_state_citation_ids),
                 "cognition_memory_selection_digest": memory_selection_digest,
                 "conversation_context_snapshot_digest": history.snapshot_digest,
+                **history.retrieval_lineage(),
                 "conversation_context_selection_digest": (
                     conversation_context.get("selection_digest")
                     if conversation_context is not None else None),
@@ -3442,6 +3870,7 @@ class PersistentConversationService:
                     and isinstance(decision_digest, str)
                     and decision_digest == digest_payload(dict(payload))
                     and linkage.get("transcript_recall_kind") == "prior_user_turn"
+                    and _transcript_recall_policy_matches(payload, linkage)
                     and linkage.get("recalled_user_text_digest") == source.get("text_digest")
                     and isinstance(lineage, Mapping)
                     and lineage.get("status") == "prior_user_transcript_recall_output"
@@ -3463,6 +3892,8 @@ class PersistentConversationService:
                         "selected_memory_count": linkage.get("selected_memory_count", 0),
                         "response_origin": "transcript_recall",
                         "recalled_user_turn_id": source_turn_id,
+                        **({"transcript_recall_policy_id": payload.get("retrieval_policy_id")}
+                            if isinstance(payload.get("retrieval_policy_id"), str) else {}),
                         "policy_decision_digest": decision_digest,
                         "inference_timing": {
                             "backend_metrics_status": "not_applicable",
@@ -3504,6 +3935,7 @@ class PersistentConversationService:
                     and isinstance(decision_digest, str)
                     and decision_digest == digest_payload(dict(payload))
                     and linkage.get("transcript_recall_kind") == "quoted_content"
+                    and _transcript_recall_policy_matches(payload, linkage)
                     and linkage.get("recalled_quote_digest") == digest_payload({"text": output_text})
                     and isinstance(lineage, Mapping)
                     and lineage.get("status") == "transcript_quote_recall_output"
@@ -3526,6 +3958,8 @@ class PersistentConversationService:
                         "response_origin": "transcript_recall",
                         "transcript_recall_kind": "quoted_content",
                         "recalled_user_turn_id": source_turn_id,
+                        **({"transcript_recall_policy_id": payload.get("retrieval_policy_id")}
+                            if isinstance(payload.get("retrieval_policy_id"), str) else {}),
                         "policy_decision_digest": decision_digest,
                         "inference_timing": {
                             "backend_metrics_status": "not_applicable",
@@ -3552,6 +3986,14 @@ class PersistentConversationService:
                 _is_prior_assistant_question_recall(recall_request_text)
                 if prior_question_recall else
                 _is_direct_recent_assistant_reply_request(recall_request_text))
+            recall_policy_id = (payload.get("retrieval_policy_id")
+                if isinstance(payload, Mapping) else None)
+            linked_recall_policy_id = linkage.get("transcript_recall_policy_id")
+            recall_policy_valid = (
+                recall_policy_id is None and linked_recall_policy_id is None
+                or isinstance(recall_policy_id, str)
+                and re.fullmatch(r"[a-z0-9_.:-]{1,128}", recall_policy_id) is not None
+                and linked_recall_policy_id == recall_policy_id)
             valid_record = (
                 isinstance(payload, Mapping)
                 and payload.get("schema") == "sentientos.transcript_recall_decision:v1"
@@ -3560,6 +4002,7 @@ class PersistentConversationService:
                 and payload.get("source_user_text_digest") == user_turn.get("text_digest")
                 and isinstance(user_turn, Mapping)
                 and recall_request_valid
+                and recall_policy_valid
                 and (not prior_question_recall or
                     payload.get("transcript_recall_kind") == "prior_assistant_question")
                 and user_turn.get("retention_state", "not_requested") == "not_requested"
@@ -3589,6 +4032,8 @@ class PersistentConversationService:
                     "selected_turn_count": linkage.get("selected_turn_count", 0),
                     "selected_memory_count": linkage.get("selected_memory_count", 0),
                     "response_origin": "transcript_recall",
+                    **({"transcript_recall_policy_id": recall_policy_id}
+                        if isinstance(recall_policy_id, str) else {}),
                     "policy_decision_digest": decision_digest,
                     "inference_timing": {
                         "backend_metrics_status": "not_applicable",
@@ -3742,6 +4187,10 @@ class PersistentConversationService:
             observed_predecessor_reference = (
                 verified_caller_linkage.get("verified_predecessor_invocation")
                 if isinstance(verified_caller_linkage, Mapping) else None)
+            developmental_history_lineage_matches = (
+                _ordinary_developmental_history_lineage_matches(
+                    linkage, verified_caller_linkage,
+                    serving_model_identity=verified.get("serving_identity")))
             predecessor_reference_matches = (
                 "predecessor_invocation_reference" not in linkage
                 or linkage.get("predecessor_invocation_reference")
@@ -3757,6 +4206,7 @@ class PersistentConversationService:
             if (not isinstance(active_identity, Mapping) or not isinstance(loaded_identity, Mapping)
                     or dict(verified.get("serving_identity", {})) != dict(active_identity)
                     or dict(verified.get("loaded_model_identity", {})) != dict(loaded_identity)
+                    or not developmental_history_lineage_matches
                     or not predecessor_reference_matches
                     or not runtime_lineage_matches
                     or not _stored_output_lineage_matches(
@@ -3839,6 +4289,7 @@ class PersistentConversationService:
                 "loaded_model_identity_digest": linkage.get("loaded_model_identity_digest"),
                 "recovered_without_inference": True,
                 "response_origin": linkage.get("response_origin", "model_generated"),
+                **_ordinary_developmental_history_response_context(linkage),
             },
             retention=retention,
         )
@@ -3978,11 +4429,15 @@ class PersistentConversationService:
         identity_payload = self._inference.current_conversation_model_identity()
         session = self.sessions.create(model_identity=identity_payload) if session_id is None else self.sessions.load(session_id)
         if request_id is None:
-            user_linkage = ({"canonical_memory_correction_targets": correction_targets}
-                if correction_targets else None)
-            user_turn = self.sessions.append_turn(session["session_id"], role="user", text=message,
-                linkage=user_linkage,
-                retention_state="requested" if retain else "not_requested")
+            internal_request_id = "local-" + uuid.uuid4().hex
+            try:
+                user_turn, _created = self.sessions.append_user_request(
+                    session["session_id"], request_id=internal_request_id,
+                    text=message, retain=retain,
+                    request_options_digest=request_options_digest,
+                    correction_targets=correction_targets)
+            except ValueError as exc:
+                raise ChatRequestStateError(str(exc)) from exc
         else:
             try:
                 user_turn, created = self.sessions.append_user_request(session["session_id"],
@@ -4114,6 +4569,38 @@ class PersistentConversationService:
             # to fit the complete trusted prompt under the gaming input ceiling.
             history_budget = min(history_budget, 3000)
         recent_session_recall = _is_recent_session_recall_request(message)
+        date_targets = transcript_recall_date_targets(message)
+        normalized_date_query = " ".join(message.casefold().split())
+        date_scope = (bool(date_targets)
+            and transcript_recall_has_explicit_date_scope(message))
+        date_range_requested = (bool(date_targets)
+            and transcript_recall_has_date_range(message))
+        explicit_date_recall = bool(date_targets) and re.search(
+            r"\b(?:what|which|who)\b.{0,100}\b(?:say|said|tell|told|"
+            r"mention|mentioned|ask|asked|answer|answered|write|wrote|"
+            r"message|messages|reply|replied|send|sent)\b|"
+            r"\b(?:what|which)\s+(?:was|were)\s+(?:my|your|the)\s+"
+            r"(?:message|question|answer|reply)\b|"
+            r"\b(?:show|find|list|retrieve|search|locate|pull up)\b"
+            r".{0,80}\b(?:my|your|our|the)?\s*"
+            r"(?:messages?|questions?|answers?|replies?|turns?)\b|"
+            r"\b(?:messages?|questions?|answers?|replies?|turns?)\b"
+            r".{0,80}\b(?:on|from|dated|at|during)\b",
+            normalized_date_query) is not None
+        recent_session_recall = recent_session_recall or explicit_date_recall
+        date_bound_session_recall = (recent_session_recall and date_scope
+            and not date_range_requested)
+        date_mentioned_session_recall = (recent_session_recall
+            and bool(date_targets))
+        date_range_session_recall = (recent_session_recall
+            and date_range_requested)
+        date_range_filter_supported = (
+            transcript_recall_date_range(message) is not None)
+        if date_bound_session_recall or date_range_session_recall:
+            # Date-bound transcript recall must reach the prompt that carries
+            # exact turn timestamps, without unrelated memory or cognition context.
+            should_route_to_cognition = False
+            epistemic_fallback = False
         earliest_session_recall = (
             recent_session_recall and _is_earliest_session_recall_request(message)
         )
@@ -4135,12 +4622,33 @@ class PersistentConversationService:
                     "what did you tell me", "what was your answer",
                     "what was your response", "what did you reply",
                     "what was the thing you said", "what was the thing you told me"))
+            asks_for_assistant_reply = (asks_for_assistant_reply or
+                date_mentioned_session_recall and re.search(
+                    r"\bwhat (?:was|were) (?:said|answered|replied|written)\b|"
+                    r"\bwho (?:was )?(?:said|answered|replied|written)\b|"
+                    r"\bwhat did (?:you|we|the assistant|chatgpt) "
+                    r"(?:say|tell|ask|answer|reply|write)\b|"
+                    r"\b(?:your|assistant|chatgpt)\s+"
+                    r"(?:messages?|questions?|answers?|replies?|turns?)\b|"
+                    r"\b(?:what|which)\b.{0,80}\b(?:you|we|assistant|chatgpt)\b"
+                    r".{0,40}\b(?:say|tell|ask|answer|reply|write)\b",
+                    normalized_date_query) is not None)
             asks_for_prior_assistant_question = (
                 _is_prior_assistant_question_recall(message))
             history_roles = ("user", "assistant") if (
                 asks_for_assistant_reply or asks_for_prior_assistant_question
             ) else ("user",)
-            if asks_for_assistant_reply:
+            if date_range_session_recall:
+                if date_range_filter_supported:
+                    history_turn_limit = 16
+                    history_relevance_query = message
+                else:
+                    history_roles = ()
+                    history_turn_limit = 1
+            elif date_bound_session_recall:
+                history_turn_limit = 16
+                history_relevance_query = message
+            elif asks_for_assistant_reply:
                 history_turn_limit = 2
             elif asks_for_prior_assistant_question:
                 # Keep a small recent window so generic prior-question recalls
@@ -4197,7 +4705,10 @@ class PersistentConversationService:
             max_turns=history_turn_limit, oldest_first=earliest_session_recall,
             relevance_query=history_relevance_query,
             prefer_recent_relevant=prefer_recent_relevant,
-            relevance_exchange_groups=history_relevance_exchange_groups)
+            relevance_exchange_groups=history_relevance_exchange_groups,
+            date_bound_recall=date_bound_session_recall,
+            date_range_recall=(date_range_session_recall
+                and date_range_filter_supported))
         if should_route_to_cognition:
             try:
                 return self._complete_resident_cognition_response(
@@ -4391,6 +4902,8 @@ class PersistentConversationService:
                 on_content_chunk=on_content_chunk)
         epistemic_context = None
         developmental_history_context = None
+        developmental_history_prompt_block_digest: str | None = None
+        developmental_history_context_posture = "not_considered"
         prompt = assemble_local_chat_context(history=history, memory_snapshot=memory,
             current_message=message,
             runtime_context=runtime_context,
@@ -4403,33 +4916,79 @@ class PersistentConversationService:
         if (epistemic_fallback and not recent_session_recall and not social_checkin
                 and not current_runtime_question and not self_contained_echo
                 and not gaming_development_turn):
-            history_provider = getattr(bridge,
-                "ordinary_chat_developmental_history_context", None)
+            model_aware_history_provider = getattr(bridge,
+                "ordinary_chat_developmental_history_context_for_model", None)
+            history_provider = (model_aware_history_provider
+                if callable(model_aware_history_provider) else getattr(bridge,
+                    "ordinary_chat_developmental_history_context", None))
             max_history_chars = _ordinary_epistemic_context_budget(prompt)
-            if callable(history_provider) and max_history_chars is not None:
+            if not callable(history_provider):
+                developmental_history_context_posture = "provider_unavailable"
+            elif max_history_chars is None:
+                developmental_history_context_posture = "prompt_budget_unavailable"
+            else:
+                developmental_history_context_posture = "provider_requested"
                 try:
                     history_query = _ordinary_epistemic_relevance_query(
                         message, history)
-                    candidate_history = history_provider(question=history_query,
-                        max_input_chars=max_history_chars)
-                    if isinstance(candidate_history, Mapping):
-                        candidate_prompt = assemble_local_chat_context(
-                            history=history, memory_snapshot=memory,
-                            current_message=message, runtime_context=runtime_context,
-                            developmental_history_context=candidate_history,
-                            verified_prior_runtime_lineage=predecessor_runtime_lineage,
-                            screen_observation=screen_observation,
-                            compact_history=gaming_development_turn,
-                            compact_screen_context=(gaming_development_turn
-                                and screen_observation is not None),
-                            recent_session_recall=recent_session_recall,
-                            earliest_session_recall=earliest_session_recall)
-                        if len(candidate_prompt) <= 8000:
+                    def request_history(limit: int) -> Any:
+                        if callable(model_aware_history_provider):
+                            return history_provider(question=history_query,
+                                max_input_chars=limit,
+                                target_model_identity=identity_payload)
+                        return history_provider(question=history_query,
+                            max_input_chars=limit)
+
+                    candidate_history = request_history(max_history_chars)
+                    for _ in range(4):
+                        if not isinstance(candidate_history, Mapping):
+                            developmental_history_context_posture = (
+                                "provider_returned_no_context" if candidate_history is None
+                                else "context_validation_failed")
+                            break
+                        try:
+                            candidate_prompt = assemble_local_chat_context(
+                                history=history, memory_snapshot=memory,
+                                current_message=message, runtime_context=runtime_context,
+                                developmental_history_context=candidate_history,
+                                verified_prior_runtime_lineage=predecessor_runtime_lineage,
+                                screen_observation=screen_observation,
+                                compact_history=gaming_development_turn,
+                                compact_screen_context=(gaming_development_turn
+                                    and screen_observation is not None),
+                                recent_session_recall=recent_session_recall,
+                                earliest_session_recall=earliest_session_recall)
+                        except Exception:
+                            developmental_history_context_posture = (
+                                "context_validation_failed")
+                            break
+                        if len(candidate_prompt) <= MAX_ORDINARY_CHAT_PROMPT_CHARS:
+                            try:
+                                candidate_history_prompt_block_digest = (
+                                    ordinary_chat_developmental_history_prompt_block_digest(
+                                        candidate_prompt))
+                            except Exception:
+                                developmental_history_context_posture = (
+                                    "context_validation_failed")
+                                break
                             developmental_history_context = candidate_history
+                            developmental_history_prompt_block_digest = (
+                                candidate_history_prompt_block_digest)
+                            developmental_history_context_posture = "selected"
                             prompt = candidate_prompt
+                            break
+
+                        developmental_history_context_posture = "prompt_budget_rejected"
+                        next_limit = max_history_chars - (
+                            len(candidate_prompt) - MAX_ORDINARY_CHAT_PROMPT_CHARS + 128)
+                        if next_limit < 128 or next_limit >= max_history_chars:
+                            break
+                        max_history_chars = next_limit
+                        candidate_history = request_history(max_history_chars)
                 except Exception:
                     # Retained experience is optional input, never a chat blocker.
                     developmental_history_context = None
+                    developmental_history_context_posture = "provider_failed"
             provider = getattr(bridge, "ordinary_chat_epistemic_context", None)
             max_epistemic_chars = _ordinary_epistemic_context_budget(prompt)
             if callable(provider) and max_epistemic_chars is not None:
@@ -4455,7 +5014,7 @@ class PersistentConversationService:
                         # The binder budgets its JSON payload, while the governed
                         # call budgets the complete serialized prompt. Keep the
                         # optional historical projection only when both fit.
-                        if len(candidate_prompt) <= 8000:
+                        if len(candidate_prompt) <= MAX_ORDINARY_CHAT_PROMPT_CHARS:
                             epistemic_context = candidate_context
                             prompt = candidate_prompt
                 except Exception:
@@ -4489,7 +5048,10 @@ class PersistentConversationService:
                         max_turns=history_turn_limit, oldest_first=earliest_session_recall,
                         relevance_query=history_relevance_query,
                         prefer_recent_relevant=prefer_recent_relevant,
-                        relevance_exchange_groups=history_relevance_exchange_groups)
+                        relevance_exchange_groups=history_relevance_exchange_groups,
+                        date_bound_recall=date_bound_session_recall,
+                        date_range_recall=(date_range_session_recall
+                            and date_range_filter_supported))
                 else:
                     raise ChatInputBudgetError("chat_input_exceeds_gaming_budget")
                 runtime_context = self._verified_runtime_context(
@@ -4514,7 +5076,11 @@ class PersistentConversationService:
                        "social_checkin" if social_checkin else "default"),
                    "recent_session_recall": recent_session_recall,
                    "conversation_context_snapshot_digest": history.snapshot_digest,
+                   **history.retrieval_lineage(),
                    "memory_retrieval_snapshot_digest": memory["snapshot_digest"]}
+        developmental_history_lineage: dict[str, Any] = {
+            "ordinary_developmental_history_context_posture": (
+                developmental_history_context_posture)}
         epistemic_context_lineage: dict[str, str] = {}
         if isinstance(epistemic_context, Mapping):
             selection_digest = epistemic_context.get("selection_digest")
@@ -4528,15 +5094,52 @@ class PersistentConversationService:
             selected_records = (selection.get("selected_records")
                 if isinstance(selection, Mapping) else None)
             if isinstance(selection_digest, str):
-                linkage["ordinary_developmental_history_selection_digest"] = (
+                developmental_history_lineage[
+                    "ordinary_developmental_history_selection_digest"] = (
                     selection_digest)
+            retrieval_policy_id = (selection.get("retrieval_policy_id")
+                if isinstance(selection, Mapping) else None)
+            if isinstance(retrieval_policy_id, str):
+                developmental_history_lineage[
+                    "ordinary_developmental_history_retrieval_policy_id"] = (
+                    retrieval_policy_id)
+            target_model_identity_digest = (selection.get(
+                "target_model_identity_digest") if isinstance(selection, Mapping)
+                else None)
+            if isinstance(target_model_identity_digest, str):
+                developmental_history_lineage[
+                    "ordinary_developmental_history_target_model_identity_digest"] = (
+                    target_model_identity_digest)
+            history_state_digest = (selection.get("history_state_digest")
+                if isinstance(selection, Mapping)
+                and selection.get("schema_version") in {
+                    "sentientos.ordinary_chat_developmental_history_selection:v3",
+                    "sentientos.ordinary_chat_developmental_history_selection:v4"}
+                else None)
+            if isinstance(history_state_digest, str):
+                developmental_history_lineage[
+                    "ordinary_developmental_history_state_digest"] = (
+                    history_state_digest)
             if isinstance(selected_records, list):
-                linkage["ordinary_developmental_history_record_ids"] = [
+                developmental_history_lineage[
+                    "ordinary_developmental_history_record_ids"] = [
                     row["record_id"] for row in selected_records
                     if isinstance(row, Mapping) and isinstance(row.get("record_id"), str)]
-                linkage["ordinary_developmental_history_record_digests"] = [
+                developmental_history_lineage[
+                    "ordinary_developmental_history_record_digests"] = [
                     row["record_digest"] for row in selected_records
                     if isinstance(row, Mapping) and isinstance(row.get("record_digest"), str)]
+            if isinstance(developmental_history_prompt_block_digest, str):
+                developmental_history_lineage[
+                    "ordinary_developmental_history_prompt_block_digest"] = (
+                    developmental_history_prompt_block_digest)
+            if (developmental_history_context_posture == "selected"
+                    and isinstance(identity_payload, Mapping)):
+                developmental_history_lineage[
+                    "ordinary_developmental_history_serving_model_identity_digest"] = (
+                    hashlib.sha256(json.dumps(dict(identity_payload), sort_keys=True,
+                        separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest())
+        linkage.update(developmental_history_lineage)
         if predecessor_runtime_lineage is not None:
             linkage["verified_predecessor_runtime_handoff_digest"] = str(
                 predecessor_runtime_lineage.get("handoff_digest", ""))
@@ -4621,7 +5224,9 @@ class PersistentConversationService:
         if isinstance(client_request_digest, str):
             linkage["client_request_id_digest"] = client_request_digest
         invocation_correlation_id = f"chat:{session['session_id']}:{user_turn['turn_id']}"
-        invocation_budget = LocalModelInvocationBudget(max_input_chars=8000)
+        invocation_budget = LocalModelInvocationBudget(
+            max_input_chars=MAX_ORDINARY_CHAT_PROMPT_CHARS,
+            timeout_seconds=self._inference_timeout_seconds)
         streamed_model_chunks: list[str] = []
         inference_started_ns = time.monotonic_ns()
         if on_content_chunk is None:
@@ -4958,8 +5563,10 @@ class PersistentConversationService:
                          if predecessor_invocation_reference is not None else None),
                      "model_identity_continuity_posture": continuity_posture,
                      "context_snapshot_digest": history.snapshot_digest,
+                     **history.retrieval_lineage(),
                      "memory_snapshot_digest": memory["snapshot_digest"],
                      **epistemic_context_lineage,
+                     **developmental_history_lineage,
                      "screen_observation_provenance": (
                          dict(linkage["screen_observation_provenance"])
                          if isinstance(linkage.get("screen_observation_provenance"), Mapping)
@@ -5054,8 +5661,10 @@ class PersistentConversationService:
                         state="retention_failed", receipt=retention_result)
         return ChatResponse(response=response_text, session_id=session["session_id"], turn_id=assistant["turn_id"],
                             response_diagnostics=_chat_response_diagnostics(
-                                response_text, assistant_output_lineage),
+                                response_text, assistant_output_lineage,
+                                history_linkage=linkage),
                             context={"conversation_snapshot_digest": history.snapshot_digest,
+                                     **history.retrieval_lineage(),
                                      "memory_snapshot_digest": memory["snapshot_digest"],
                                      "memory_retrieval_posture": memory["retrieval_posture"],
                                      "legacy_sidecar_posture": memory.get("legacy_sidecar_posture", "unknown_legacy"),
@@ -5076,6 +5685,8 @@ class PersistentConversationService:
                                      },
                                      "inference_timing": _public_inference_timing(receipt),
                                      "response_origin": response_origin,
+                                     **_ordinary_developmental_history_response_context(
+                                         linkage),
                                      "screen_observation_provenance": (
                                          dict(linkage["screen_observation_provenance"])
                                          if isinstance(linkage.get("screen_observation_provenance"), Mapping)
@@ -6352,6 +6963,25 @@ async def root_page() -> HTMLResponse:
                             + (failures.ocr ? '; OCR failure: ' + failures.ocr : '')
                             + '; raw frame retained: no');
                     }
+                    const historyCitationAudit = lineage.developmental_history_citation_audit;
+                    if (historyCitationAudit
+                            && ['sentientos.ordinary_history_record_id_citation_audit:v1',
+                                'sentientos.ordinary_history_record_id_citation_audit:v2',
+                                'sentientos.ordinary_history_record_id_citation_audit:v3',
+                                'sentientos.ordinary_history_record_id_citation_audit:v4']
+                                .includes(historyCitationAudit.schema_version)) {
+                        const selectedCount = Array.isArray(
+                            historyCitationAudit.selected_record_ids_cited)
+                            ? historyCitationAudit.selected_record_ids_cited.length : 0;
+                        const unselectedCount = Number.isSafeInteger(
+                            historyCitationAudit.unselected_record_id_count)
+                            ? historyCitationAudit.unselected_record_id_count : 0;
+                        checks.push('developmental history citation scan: '
+                            + (historyCitationAudit.citation_posture || 'unknown')
+                            + '; selected IDs cited: ' + selectedCount
+                            + '; other record IDs: ' + unselectedCount
+                            + '; influence not measured');
+                    }
                     status.textContent = checks.join('; ') + ' (lineage: ' + lineageStatus + ').';
                     const list = document.createElement('dl');
                     const fields = [
@@ -6368,6 +6998,39 @@ async def root_page() -> HTMLResponse:
                         ['Output truncated', lineage.output_truncated === true ? 'yes'
                             : (lineage.output_truncated === false ? 'no' : 'unknown')],
                     ];
+                    if (historyCitationAudit
+                            && ['sentientos.ordinary_history_record_id_citation_audit:v1',
+                                'sentientos.ordinary_history_record_id_citation_audit:v2',
+                                'sentientos.ordinary_history_record_id_citation_audit:v3',
+                                'sentientos.ordinary_history_record_id_citation_audit:v4']
+                                .includes(historyCitationAudit.schema_version)) {
+                        fields.push(
+                            ['Developmental history citation scan',
+                                historyCitationAudit.citation_posture || 'unknown'],
+                            ['History selection digest',
+                                historyCitationAudit.selection_digest || 'unavailable'],
+                            ['History prompt block digest',
+                                historyCitationAudit.prompt_block_digest || 'unavailable'],
+                            ['History retrieval policy',
+                                historyCitationAudit.retrieval_policy_id || 'unavailable'],
+                            ['Serving model identity digest',
+                                historyCitationAudit.serving_model_identity_digest
+                                    || 'unavailable'],
+                            ['Response text SHA-256',
+                                historyCitationAudit.response_text_sha256 || 'unavailable'],
+                            ['Response turn digest',
+                                historyCitationAudit.response_turn_digest || 'unavailable'],
+                            ['Selected history record IDs cited', String(
+                                Array.isArray(historyCitationAudit.selected_record_ids_cited)
+                                    ? historyCitationAudit.selected_record_ids_cited.length : 0)],
+                            ['Other history record IDs cited', String(
+                                Number.isSafeInteger(
+                                    historyCitationAudit.unselected_record_id_count)
+                                    ? historyCitationAudit.unselected_record_id_count : 0)],
+                            ['Citation scan complete',
+                                historyCitationAudit.scan_complete === true ? 'yes' : 'no'],
+                            ['History influence measured', 'no']);
+                    }
                     if (screen && typeof screen === 'object') {
                         fields.push(
                             ['Screen observation captured at', screen.captured_at || 'unknown'],
@@ -7097,6 +7760,9 @@ async def root_page() -> HTMLResponse:
                                 + '; receipt: ' + String(data.writeback_receipt_id || 'unavailable')
                                 + (data.operator_feedback_included === true
                                     ? '; your report was included as unverified operator evidence'
+                                        + ' (source: '
+                                        + String(data.operator_feedback_source_id || 'unavailable')
+                                        + ')'
                                     : '')
                                 + '. History influence and performance improvement are not yet established.'
                                 + consequenceSummary + selfModelSummary

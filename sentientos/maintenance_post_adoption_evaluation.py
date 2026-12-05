@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import secrets
 import stat
@@ -35,7 +36,28 @@ class PostAdoptionEvaluationError(ValueError): pass
 
 
 def canonical_bytes(value: Any) -> bytes:
-    return json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()
+    return json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=False,
+        allow_nan=False).encode()
+
+
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise json.JSONDecodeError("duplicate_key", "", 0)
+        result[key] = value
+    return result
+
+
+def _finite_json_float(value: str) -> float:
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise json.JSONDecodeError("nonfinite_number", value, 0)
+    return parsed
+
+
+def _reject_json_constant(value: str) -> None:
+    raise json.JSONDecodeError("nonfinite_number", value, 0)
 
 
 def digest(value: Any) -> str: return "sha256:"+hashlib.sha256(canonical_bytes(value)).hexdigest()
@@ -46,7 +68,10 @@ def _identity(prefix: str, payload: Mapping[str,Any]) -> tuple[str,str]:
 
 
 def _false(value: Mapping[str,bool]) -> None:
-    if dict(value)!=FALSE_AUTHORITY: raise PostAdoptionEvaluationError("runtime_authority_must_be_all_false")
+    if (not isinstance(value, Mapping) or set(value) != set(FALSE_AUTHORITY)
+            or any(type(value[key]) is not bool or value[key] is not False
+                for key in FALSE_AUTHORITY)):
+        raise PostAdoptionEvaluationError("runtime_authority_must_be_all_false")
 
 
 def _payload(value: Any, id_field: str, digest_field: str) -> dict[str,Any]:
@@ -314,11 +339,14 @@ class MaintenancePostAdoptionEvaluationOwner:
                 chunks.append(chunk); remaining-=len(chunk)
             raw=b"".join(chunks)
             if len(raw)!=metadata.st_size: raise PostAdoptionEvaluationError("evaluation_history_corrupt")
-            value=json.loads(raw.decode("utf-8"))
+            value=json.loads(raw.decode("utf-8"),
+                object_pairs_hook=_unique_json_object,
+                parse_float=_finite_json_float,
+                parse_constant=_reject_json_constant)
             if not isinstance(value,dict): raise PostAdoptionEvaluationError("evaluation_history_corrupt")
             return value
         except PostAdoptionEvaluationError: raise
-        except (OSError,UnicodeError,json.JSONDecodeError) as exc: raise PostAdoptionEvaluationError("evaluation_history_corrupt") from exc
+        except (OSError,UnicodeError,json.JSONDecodeError,RecursionError) as exc: raise PostAdoptionEvaluationError("evaluation_history_corrupt") from exc
         finally:
             if descriptor is not None: os.close(descriptor)
 

@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Dict, Iterable, List, Optional
+from typing import Callable, Dict, Iterable, List, Mapping, Optional
 
 from sentientos.council.governance_council import GovernanceCouncil
 from sentientos.reflex.reflex_state_index import ReflexStateIndex
@@ -43,6 +43,20 @@ def _parse_timestamp(raw: str | None) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
+def _parse_trial_timestamp(raw: object) -> datetime | None:
+    """Parse explicit trial time; malformed or undated rows are not eligible."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+    try:
+        parsed = datetime.fromisoformat(text)
+    except (OverflowError, OSError, TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed.astimezone(timezone.utc)
+
+
 class ReflexPetitioner:
     def __init__(
         self,
@@ -56,11 +70,15 @@ class ReflexPetitioner:
         now_fn: Callable[[], datetime] | None = None,
         state_index: ReflexStateIndex | None = None,
     ) -> None:
+        if type(ttl_seconds) is not int or ttl_seconds < 0:
+            raise ValueError("reflex_petitioner_ttl_invalid")
+        if type(min_valid_trials) is not int or min_valid_trials < 1:
+            raise ValueError("reflex_petitioner_minimum_trials_invalid")
         self.blacklist_path = Path(blacklist_path or "reflex_blacklist.json")
         self.trials_path = Path(trials_path or "reflections/reflex_trials.jsonl")
         self.petitions_path = Path(petitions_path or "reflections/reinstatement_petition.jsonl")
-        self.ttl = timedelta(seconds=int(ttl_seconds))
-        self.min_valid_trials = int(min_valid_trials)
+        self.ttl = timedelta(seconds=ttl_seconds)
+        self.min_valid_trials = min_valid_trials
         self.council = council or GovernanceCouncil()
         self._now = now_fn or (lambda: datetime.now(timezone.utc))
         self.state_index = state_index
@@ -88,26 +106,42 @@ class ReflexPetitioner:
                 payload = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if "rule_id" not in payload:
+            if not isinstance(payload, dict) or "rule_id" not in payload:
                 continue
             trials.append(payload)
         return trials
 
     def _eligible_trials(self, rule_id: str, suppressed_at: datetime, trials: Iterable[dict]) -> list[dict]:
         eligible: list[dict] = []
+        seen: set[tuple[str, str]] = set()
         for trial in trials:
-            if str(trial.get("rule_id")) != rule_id:
+            if not isinstance(trial, Mapping) or trial.get("rule_id") != rule_id:
                 continue
-            ts = _parse_timestamp(str(trial.get("timestamp")))
-            if ts < suppressed_at:
+            ts = _parse_trial_timestamp(trial.get("timestamp"))
+            if ts is None or ts < suppressed_at:
                 continue
+            explicit_id = trial.get("trial_id", trial.get("event_id"))
+            if isinstance(explicit_id, str) and explicit_id.strip():
+                identity = ("id", explicit_id.strip())
+            else:
+                try:
+                    canonical = json.dumps(trial, ensure_ascii=False,
+                        sort_keys=True, separators=(",", ":"), allow_nan=False)
+                except (TypeError, ValueError):
+                    continue
+                identity = ("row", canonical)
+            if identity in seen:
+                continue
+            seen.add(identity)
             eligible.append(trial)
         return eligible
 
     @staticmethod
     def _is_successful_trial(trial: dict) -> bool:
-        status = str(trial.get("status", "")).lower()
-        return bool(status) and not ("fail" in status or "error" in status)
+        status = trial.get("status")
+        return isinstance(status, str) and status.strip().lower() in {
+            "ok", "success", "passed",
+        }
 
     def _route_petition(self, rule_id: str, improvement: int, reasons: list[str]) -> str:
         proposal_id = f"reflex-{rule_id}-{int(self._now().timestamp())}"
@@ -149,7 +183,7 @@ class ReflexPetitioner:
             eligible_trials = self._eligible_trials(rule_id, suppressed_at, trials)
             successful_trials = [t for t in eligible_trials if self._is_successful_trial(t)]
             improvement = len(successful_trials)
-            if improvement <= self.min_valid_trials:
+            if improvement < self.min_valid_trials:
                 if self.state_index is not None:
                     self.state_index.mark_petition(rule_id, eligible=False, trials=improvement)
                 continue

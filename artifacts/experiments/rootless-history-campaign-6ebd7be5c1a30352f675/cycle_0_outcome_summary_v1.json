@@ -1,0 +1,51 @@
+{
+  "schema_version": "sentientos.rootless_cycle_outcome_summary:v1",
+  "campaign_id": "rootless-history-campaign-6ebd7be5c1a30352f675",
+  "plan_digest": "a9a41203dd356f03b25fc8b0724f03e5c2d61a35442196da2a8b42f7bf613a30",
+  "cycle_id": "rootless-cognition-cycle-70d4c931ac363a06302d",
+  "cycle_result_sha256": "ec959e5f427c23d0754977f3c4705756fdb77069176526f653f170e65c0aab77",
+  "cycle0_owner_preflight_verification_digest": "sha256:980f2146ea627921bbb364222e830d7538dd54f8c8ecb43b7d2a7f16270d8941",
+  "status": "completed",
+  "source_provenance_fingerprint_complete": true,
+  "source_provenance_stable_for_run": true,
+  "condition_order": [
+    "history_present",
+    "history_withheld",
+    "history_restored"
+  ],
+  "acquisition": {
+    "status": "objective_intervention_completed",
+    "score_status": "correct",
+    "condition_correct_counts": {
+      "history_present": 3,
+      "history_withheld": 3,
+      "history_restored": 3
+    },
+    "history_withheld_baseline_correct_count": 3,
+    "baseline_competence_threshold": 2,
+    "baseline_competence_qualified": true,
+    "retained_accurate_example_count": 3,
+    "retained_inaccurate_example_count": 0
+  },
+  "transfer": {
+    "status": "completed_scored_intervention",
+    "condition_correct_counts": {
+      "history_present": 3,
+      "history_withheld": 0,
+      "history_restored": 3
+    },
+    "history_correct_probe_delta": 3,
+    "restoration_correct_probe_delta": 0,
+    "history_source_attribution_status": "single_record_inclusion_contrast_verified",
+    "required_source_record_count": 1,
+    "record_level_ablation_performed": true,
+    "single_record_inclusion_contrast_verified": true,
+    "causal_record_attribution_established": false,
+    "performance_improvement_established": false,
+    "causal_or_learning_claim_made": false
+  },
+  "separate_history_transfer_intervention_status": "skipped_history_evidence_precondition_not_met",
+  "learning_established": false,
+  "authority": false,
+  "raw_prompts_or_answer_values_included": false
+}

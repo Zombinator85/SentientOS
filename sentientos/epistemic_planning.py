@@ -4,7 +4,8 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 
 from sentientos.persistent_epistemic_state import (EpistemicCognitiveProjection,
-    EpistemicStateError, semantic_packets_for_projection, validate_cognitive_projection)
+    EpistemicStateError, _binding_supports_position,
+    semantic_packets_for_projection, validate_cognitive_projection)
 
 
 class EpistemicPlanningError(ValueError):
@@ -51,6 +52,12 @@ def review_required_applicability(
         scope = dict(packet["proposition"].get("context_scope", {}))
         temporal_freshness = temporal_freshness_review(
             packet, evaluation_time=evaluation_time)
+        evidence_posture = packet.get("evidence_posture")
+        independently_supported = (
+            isinstance(evidence_posture, Mapping)
+            and evidence_posture.get("posture") == "support_only"
+            and evidence_posture.get("dependency_unresolved") is False
+            and evidence_posture.get("insufficient_independent_evidence") is False)
         relation_digests = sorted(relation_review_digests.get(proposition_id, ()))
         correction_binding_ids = sorted({
             item["binding_id"] for item in packet.get(
@@ -72,6 +79,7 @@ def review_required_applicability(
             state["stance"] in {"provisionally_supported", "supported"}
             and not state["dependency_unresolved"]
             and state["freshness"] == "current"
+            and independently_supported
             and (temporal_freshness is None
                 or temporal_freshness["status"] == "within_limit"))
         # Unscoped positive history does not constrain canonical planning. A
@@ -140,7 +148,7 @@ def temporal_freshness_review(packet: Mapping[str, object], *,
         return None
     max_age_seconds = temporal_scope.get("max_evidence_age_seconds")
     result: dict[str, object] = {
-        "schema_version": "sentientos.epistemic_temporal_freshness_review:v1",
+        "schema_version": "sentientos.epistemic_temporal_freshness_review:v2",
         "max_evidence_age_seconds": max_age_seconds,
     }
     if (type(max_age_seconds) is not int
@@ -158,6 +166,7 @@ def temporal_freshness_review(packet: Mapping[str, object], *,
         result.update({"status": "unresolved",
             "reason": "evaluation_time_invalid"})
         return result
+    result["evaluation_time"] = evaluated_at.isoformat()
 
     support_ids = packet.get("supporting_evidence")
     active_rows = packet.get("active_evidence_bindings")
@@ -172,8 +181,7 @@ def temporal_freshness_review(packet: Mapping[str, object], *,
         and row.get("binding_id") in support_ids
         and row.get("freshness") == "current"
         and not row.get("withdrawn", False)
-        and (row.get("evidence_relation") == "supports"
-            or row.get("reliability_posture") == "supports")
+        and _binding_supports_position(row)
     ]
     if not current_support:
         result.update({"status": "unresolved",
@@ -218,7 +226,6 @@ def temporal_freshness_review(packet: Mapping[str, object], *,
         "status": "within_limit" if age <= max_age_seconds else "expired",
         "latest_support_binding_id": binding_id,
         "latest_support_observed_at": observed_at.isoformat(),
-        "evaluation_time": evaluated_at.isoformat(),
         "age_seconds": age,
         "eligible_supporting_binding_ids": eligible_binding_ids,
     })
@@ -228,6 +235,8 @@ def temporal_freshness_review(packet: Mapping[str, object], *,
 
 
 def _aware_datetime(value: str) -> datetime:
+    if value.endswith("-00:00"):
+        raise ValueError("known_timezone_offset_required")
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError("timezone_required")

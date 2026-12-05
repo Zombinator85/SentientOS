@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import math
 import re
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -18,9 +19,16 @@ from .codex_task_authority_admission import (
     RESIDENT_EPISTEMIC_STATE_MUTATION_DEFINITION,
 )
 from .persistent_epistemic_state import (
-    EpistemicCalibrationEvent, EpistemicStateError, EvidenceBinding,
-    PersistentEpistemicStateOwner, _calibration_evidence_consistency, digest,
-    evidence_posture, make_epistemic_update_candidate, make_evidence_binding,
+    STATE_SCHEMA_V1, STATE_SCHEMA_V2, EpistemicCalibrationEvent,
+    EpistemicStateError, EvidenceBinding,
+    PersistentEpistemicStateOwner, _aware_instant,
+    _binding_contradicts_position, _binding_supports_position,
+    _legacy_binding_contradicts_position, _legacy_binding_supports_position,
+    _calibration_evidence_consistency, _has_false_authority, digest,
+    _identity, _normalize_state_record, evidence_posture,
+    FALSE_AUTHORITY, STANCES, UPDATE_REASONS,
+    make_epistemic_update_candidate, make_evidence_binding,
+    embodied_prediction_binding,
     calibration_review_correlation_id, BINDING_SCHEMA_V2,
 )
 from .resident_epistemic_calibration_authority import (
@@ -53,8 +61,258 @@ MAX_EPISTEMIC_DEVELOPMENT_CONFIG_BYTES = 65_536
 SELECTOR_FIELDS = frozenset({"source_kind", "source_id", "subject_kind", "subject_id", "stage", "disposition"})
 
 
+def _epistemic_source_digest(fact: WorldStateFact) -> tuple[str, bool]:
+    """Normalize World-State's bare SHA-256 form for epistemic bindings.
+
+    The World-State board stores canonical digests as 64 lowercase hex
+    characters; epistemic bindings require the explicit ``sha256:`` scheme.
+    Malformed claims get a local identity digest and remain context-only.
+    """
+    claimed = fact.source.digest
+    if isinstance(claimed, str) and re.fullmatch(r"[0-9a-f]{64}", claimed):
+        return "sha256:" + claimed, True
+    if isinstance(claimed, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", claimed):
+        return claimed, True
+    identity = {
+        "fact_id": fact.fact_id,
+        "source_id": fact.source.source_id,
+        "source_kind": fact.source.kind,
+        "source_schema": fact.source.schema_version,
+        "claimed_digest": claimed if isinstance(claimed, str) else None,
+    }
+    encoded = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return "sha256:" + hashlib.sha256(encoded).hexdigest(), False
+
+
 class EpistemicDevelopmentError(ValueError):
     """Configuration, provenance, bound, or custody failed closed."""
+
+
+def _adapt_embodied_prediction_lineage(snapshot: WorldStateSnapshot,
+        fact: WorldStateFact, rule: EpistemicDevelopmentRule
+        ) -> tuple[Any, EvidenceBinding] | None:
+    """Bind a composed embodied prediction chain when every source row resolves.
+
+    Incomplete or conflicted chains fall through to the generic contextual
+    adapter, which cannot turn them into directional evidence.
+    """
+    if (fact.source.kind != "embodiment"
+            or fact.subject.subject_kind not in {
+                "embodied_prediction_comparison", "embodied_consequence_attribution"}
+            or not isinstance(fact.payload, Mapping)):
+        return None
+    expectation_id = fact.payload.get("expectation_id")
+    if not isinstance(expectation_id, str) or not expectation_id:
+        return None
+
+    def matches(subject_kind: str, subject_id: str | None = None,
+            source_id: str | None = None) -> list[WorldStateFact]:
+        return [candidate for candidate in snapshot.facts
+            if candidate.source.kind == "embodiment"
+            and candidate.subject.subject_kind == subject_kind
+            and (subject_id is None or candidate.subject.subject_id == subject_id)
+            and (source_id is None or candidate.source.source_id == source_id)]
+
+    expectation_facts = [candidate for candidate in matches(
+        "embodied_action_expectation", expectation_id)
+        if isinstance(candidate.payload, Mapping)
+        and candidate.payload.get("expectation_id") == expectation_id]
+    if len(expectation_facts) != 1:
+        return None
+    expectation_fact = expectation_facts[0]
+    payload_expectation = expectation_fact.payload
+    expectation_digest = payload_expectation.get("expectation_digest")
+    if (expectation_fact.source.source_id != expectation_id
+            or expectation_fact.source.schema_version
+                != payload_expectation.get("schema_version")
+            or not isinstance(expectation_digest, str)):
+        return None
+    handoff_id = payload_expectation.get("handoff_id")
+    if not isinstance(handoff_id, str):
+        return None
+    handoff_facts = matches("avatar_renderer_handoff", handoff_id, handoff_id)
+    if len(handoff_facts) != 1:
+        return None
+    handoff_fact = handoff_facts[0]
+    if (not isinstance(handoff_fact.payload, Mapping)
+            or handoff_fact.payload.get("handoff_digest")
+                != payload_expectation.get("handoff_digest")
+            or handoff_fact.source.schema_version
+                != handoff_fact.payload.get("schema_version")):
+        return None
+
+    comparison_facts = [candidate for candidate in matches(
+        "embodied_prediction_comparison", expectation_id)
+        if isinstance(candidate.payload, Mapping)
+        and candidate.payload.get("expectation_id") == expectation_id]
+    attribution_facts = [candidate for candidate in matches(
+        "embodied_consequence_attribution", expectation_id)
+        if isinstance(candidate.payload, Mapping)
+        and candidate.payload.get("expectation_id") == expectation_id]
+    if len(comparison_facts) != 1 or len(attribution_facts) != 1:
+        return None
+    comparison_fact, attribution_fact = comparison_facts[0], attribution_facts[0]
+    if (comparison_fact.source.source_id
+            != comparison_fact.payload.get("comparison_id")
+            or comparison_fact.source.schema_version
+                != comparison_fact.payload.get("schema_version")
+            or attribution_fact.source.source_id
+                != attribution_fact.payload.get("attribution_id")
+            or attribution_fact.source.schema_version
+                != attribution_fact.payload.get("schema_version")):
+        return None
+    if (fact.fact_id not in {comparison_fact.fact_id, attribution_fact.fact_id}
+            or fact.payload != (comparison_fact.payload
+                if fact.fact_id == comparison_fact.fact_id else attribution_fact.payload)):
+        return None
+    observation_id = comparison_fact.payload.get("observation_id")
+    if not isinstance(observation_id, str):
+        return None
+    observation_facts = [candidate for candidate in matches(
+        "avatar_independently_observed_state", expectation_id)
+        if candidate.source.source_id == observation_id
+        and isinstance(candidate.payload, Mapping)
+        and candidate.payload.get("observation_id") == observation_id
+        and candidate.source.schema_version
+            == candidate.payload.get("schema_version")]
+    if len(observation_facts) != 1:
+        return None
+    observation_fact = observation_facts[0]
+
+    counts = comparison_fact.payload.get("counts")
+    count_fields = {"satisfied", "contradicted", "missing", "indeterminate"}
+    if (not isinstance(counts, Mapping) or set(counts) != count_fields
+            or any(type(counts[key]) is not int or not 0 <= counts[key] <= 64
+                for key in count_fields)
+            or sum(counts.values()) > 64):
+        return None
+    classification = attribution_fact.payload.get("classification")
+    if not isinstance(classification, str) or len(classification) > 64:
+        return None
+    context_summary = (
+        "Embodied consequence attribution reports classification "
+        + classification + "; its comparison record reports counts: "
+        + ", ".join(
+            key + "=" + str(counts[key]) for key in (
+                "satisfied", "contradicted", "missing", "indeterminate"))
+        + ". The adapter did not independently recompute the classification"
+        + " or counts; this is context, not"
+        + " established truth, observer independence, or causation.")
+
+    renderer_report = None
+    renderer_report_id = observation_fact.payload.get("renderer_report_id")
+    if renderer_report_id is not None:
+        report_facts = [candidate for candidate in matches(
+            "avatar_renderer_report", expectation_id)
+            if candidate.source.source_id == renderer_report_id
+            and isinstance(candidate.payload, Mapping)]
+        if len(report_facts) != 1:
+            return None
+        report_fact = report_facts[0]
+        if (report_fact.source.schema_version
+                != report_fact.payload.get("schema_version")):
+            return None
+        chain_facts = [expectation_fact, handoff_fact, report_fact,
+            observation_fact, comparison_fact, attribution_fact]
+        try:
+            from .embodied_consequence import AvatarRendererReport
+            renderer_report = AvatarRendererReport(**dict(report_fact.payload))
+        except (TypeError, ValueError):
+            return None
+    else:
+        chain_facts = [expectation_fact, handoff_fact, observation_fact,
+            comparison_fact, attribution_fact]
+
+    conflict_sources = {conflict.subject_id for conflict in snapshot.conflicts
+        if conflict.conflict_type in {
+            "source_digest_mismatch", "source_observation_time_mismatch"}}
+    if any(candidate.source.finding != "ok"
+            or candidate.source.source_id in conflict_sources
+            for candidate in chain_facts):
+        return None
+    try:
+        from .embodied_consequence import (
+            EmbodiedActionExpectation, IndependentConsequenceObservation,
+            verify_renderer_handoff, verify_renderer_report,
+        )
+        expectation = EmbodiedActionExpectation(**dict(expectation_fact.payload))
+        observation = IndependentConsequenceObservation(**dict(observation_fact.payload))
+        handoff = dict(handoff_fact.payload)
+        verify_renderer_handoff(handoff)
+        if (handoff.get("handoff_id") != expectation.handoff_id
+                or handoff.get("handoff_digest") != expectation.handoff_digest
+                or handoff.get("correlation_id") != expectation.correlation_id
+                or handoff.get("body_manifest_digest")
+                    != expectation.body_manifest_digest):
+            return None
+        if renderer_report is not None:
+            verify_renderer_report(renderer_report)
+            if (renderer_report.report_id != observation.renderer_report_id
+                    or renderer_report.report_digest
+                        != observation.renderer_report_digest
+                    or renderer_report.handoff_id != handoff.get("handoff_id")
+                    or renderer_report.handoff_digest
+                        != handoff.get("handoff_digest")
+                    or renderer_report.correlation_id
+                        != expectation.correlation_id
+                    or renderer_report.artifact_digest
+                        != handoff.get("artifact_sha256")
+                    or renderer_report.manifest_digest
+                        != expectation.body_manifest_digest):
+                return None
+        binding = embodied_prediction_binding(
+            proposition_id=rule.proposition_id, expectation=expectation,
+            comparison=comparison_fact.payload,
+            attribution=attribution_fact.payload, observation=observation,
+            context_summary=context_summary)
+    except (EpistemicStateError, TypeError, ValueError):
+        return None
+
+    provenance = json.dumps({
+        "snapshot_id": snapshot.snapshot_id,
+        "snapshot_digest": snapshot.digest,
+        "chain_fact_ids": sorted(candidate.fact_id for candidate in chain_facts),
+        "chain_source_digests": sorted(candidate.source.digest for candidate in chain_facts),
+    }, sort_keys=True, separators=(",", ":"))
+    proof = make_epistemic_evidence_source_proof(
+        source_artifact_id=binding.source_artifact_id,
+        source_digest=binding.source_digest, source_schema=binding.source_schema,
+        source_class=binding.source_class, recorded_at=binding.observation_time,
+        adapter_id="sentientos.embodied_prediction_lineage_evidence_adapter:v1",
+        provenance_id=provenance)
+    return proof, binding
+
+
+def _strict_epistemic_development_json_loads(value: str) -> Any:
+    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, item in pairs:
+            if key in result:
+                raise json.JSONDecodeError("duplicate_key", "", 0)
+            result[key] = item
+        return result
+
+    def finite_float(value: str) -> float:
+        parsed = float(value)
+        if not math.isfinite(parsed):
+            raise json.JSONDecodeError("nonfinite_number", value, 0)
+        return parsed
+
+    def reject_constant(value: str) -> None:
+        raise json.JSONDecodeError("nonfinite_number", value, 0)
+
+    return json.loads(value, object_pairs_hook=unique_object,
+        parse_float=finite_float, parse_constant=reject_constant)
+
+
+def _uncertainty_from_evidence_posture(posture: Mapping[str, Any]) -> str:
+    """Keep uncertainty high for conflicts, weak corroboration, or stale-only evidence."""
+    return "high" if (
+        posture.get("dependency_unresolved") is True
+        or posture.get("insufficient_independent_evidence") is True
+        or posture.get("posture") == "mixed"
+        or posture.get("posture") == "all_evidence_stale"
+    ) else "medium"
 
 
 def _valid_optional_lower_sha256(value: Any) -> bool:
@@ -112,6 +370,214 @@ class EpistemicDevelopmentConfig:
 
 
 @dataclass(frozen=True)
+class _CalibrationReviewPreparation:
+    report: Mapping[str, Any]
+    rule: EpistemicDevelopmentRule
+    calibration: Any
+    forecast: Any
+    current: Any
+    binding_by_id: Mapping[str, Any]
+    active_ids: tuple[str, ...]
+    posture: Mapping[str, Any] | None
+    stance: str | None
+    recovery: Mapping[str, Any]
+
+
+_CALIBRATION_REVIEW_PREVIEW_FIELDS = frozenset({
+    "schema", "status", "calibration_id", "calibration_digest",
+    "proposition_id", "proposition_digest", "forecast_state_digest",
+    "current_state_digest", "source_binding_ids", "source_binding_digests",
+    "active_binding_ids", "evidence_consistency", "receipt_recovery_status",
+    "authority", "truth", "runtime_admission_issued",
+    "epistemic_state_mutation_performed", "review_request",
+    "review_request_digest", "proposed_stance", "evidence_posture",
+    "proposed_update", "preview_digest",
+})
+
+
+def verify_epistemic_calibration_review_preview(value: Mapping[str, Any]) -> bool:
+    """Verify preview integrity and its internal review-request bindings only."""
+    if (not isinstance(value, Mapping)
+            or set(value) != _CALIBRATION_REVIEW_PREVIEW_FIELDS
+            or value.get("schema") !=
+                "sentientos.epistemic_calibration_review_preview:v1"
+            or value.get("status") not in (
+                "reviewable", "unresolved", "already_applied")
+            or value.get("authority") is not False
+            or value.get("truth") is not False
+            or value.get("runtime_admission_issued") is not False
+            or value.get("epistemic_state_mutation_performed") is not False
+            or not isinstance(value.get("preview_digest"), str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                value["preview_digest"]) is None):
+        return False
+    identity_patterns = {
+        "calibration_id": r"epistemic-calibration:[0-9a-f]{24}",
+        "proposition_id": r"proposition:[0-9a-f]{24}",
+        "calibration_digest": r"sha256:[0-9a-f]{64}",
+        "proposition_digest": r"sha256:[0-9a-f]{64}",
+        "forecast_state_digest": r"sha256:[0-9a-f]{64}",
+        "current_state_digest": r"sha256:[0-9a-f]{64}",
+    }
+    if (value.get("receipt_recovery_status") != "verified"
+            or any(not isinstance(value.get(field), str)
+                or re.fullmatch(pattern, value[field]) is None
+                for field, pattern in identity_patterns.items())):
+        return False
+    source_ids = value.get("source_binding_ids")
+    source_digests = value.get("source_binding_digests")
+    active_ids = value.get("active_binding_ids")
+    if (not isinstance(source_ids, list) or not source_ids
+            or len(source_ids) > MAX_ACTIVE_EVIDENCE
+            or any(not isinstance(item, str)
+                or re.fullmatch(r"epistemic-evidence:[0-9a-f]{24}", item) is None
+                for item in source_ids)
+            or len(set(source_ids)) != len(source_ids)
+            or not isinstance(source_digests, list)
+            or len(source_digests) != len(source_ids)
+            or any(not isinstance(item, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", item) is None
+                for item in source_digests)
+            or not isinstance(active_ids, list)
+            or len(active_ids) > MAX_ACTIVE_EVIDENCE
+            or any(not isinstance(item, str)
+                or re.fullmatch(r"epistemic-evidence:[0-9a-f]{24}", item) is None
+                for item in active_ids)
+            or len(set(active_ids)) != len(active_ids)
+            or not set(source_ids) <= set(active_ids)):
+        return False
+    if value.get("evidence_consistency") not in (
+            "consistent_with_bound_current_evidence",
+            "unresolved_against_bound_evidence"):
+        return False
+    posture = value.get("evidence_posture")
+    posture_fields = {"posture", "dependency_unresolved",
+        "insufficient_independent_evidence", "record_count", "active_count",
+        "independent_group_count"}
+    if posture is not None:
+        if (not isinstance(posture, Mapping)
+                or set(posture) != posture_fields
+                or posture.get("posture") not in (
+                    "evidence_withdrawn", "no_evidence", "all_evidence_stale",
+                    "support_only", "contradiction_only", "mixed", "context_only")
+                or type(posture.get("dependency_unresolved")) is not bool
+                or type(posture.get("insufficient_independent_evidence")) is not bool
+                or any(type(posture.get(field)) is not int or posture[field] < 0
+                    for field in ("record_count", "active_count",
+                        "independent_group_count"))
+                or posture.get("record_count") != len(active_ids)
+                or posture.get("active_count") != posture.get("record_count")
+                or posture.get("independent_group_count") >
+                    posture.get("active_count")
+                or posture.get("insufficient_independent_evidence") !=
+                    (posture.get("independent_group_count") < 2)):
+            return False
+    semantic = {key: item for key, item in value.items()
+        if key != "preview_digest"}
+    try:
+        preview_digest_matches = digest(semantic) == value["preview_digest"]
+    except (TypeError, ValueError, UnicodeError):
+        return False
+    if not preview_digest_matches:
+        return False
+    request = value.get("review_request")
+    request_digest = value.get("review_request_digest")
+    if value["status"] == "reviewable":
+        proposed = value.get("proposed_update")
+        posture_name = (posture.get("posture")
+            if isinstance(posture, Mapping) else None)
+        expected_stance = ({"support_only": "provisionally_supported",
+            "contradiction_only": "provisionally_contradicted",
+            "mixed": "contested", "all_evidence_stale": "suspended"}.get(
+                posture_name) if isinstance(posture_name, str) else None)
+        if (not isinstance(posture, Mapping)
+                or expected_stance != value.get("proposed_stance")):
+            return False
+        request_fields = {"calibration_id", "calibration_digest",
+            "proposition_id", "proposition_digest", "forecast_state_digest",
+            "current_state_digest", "source_binding_ids",
+            "source_binding_digests", "active_binding_ids",
+            "proposed_stance", "proposed_update", "evidence_consistency",
+            "update_tick", "update_recorded_at"}
+        proposed_fields = {"stance", "evidence_binding_ids", "reason",
+            "uncertainty", "model_id", "proposer_kind", "proposer_id"}
+        if not isinstance(request, Mapping):
+            return False
+        update_tick = request.get("update_tick")
+        update_recorded_at = request.get("update_recorded_at")
+        if (type(update_tick) is not int or update_tick < 0
+                or not isinstance(update_recorded_at, str)
+                or not update_recorded_at or len(update_recorded_at) > 128
+                or update_recorded_at.endswith("-00:00")):
+            return False
+        try:
+            update_instant = datetime.fromisoformat(
+                update_recorded_at.replace("Z", "+00:00"))
+        except ValueError:
+            return False
+        if (update_instant.tzinfo is None
+                or update_instant.utcoffset() is None):
+            return False
+        try:
+            request_digest_matches = request_digest == digest(dict(request))
+        except (TypeError, ValueError, UnicodeError):
+            return False
+        return (isinstance(request, Mapping)
+            and set(request) == request_fields
+            and request_digest_matches
+            and request.get("calibration_id") == value.get("calibration_id")
+            and request.get("calibration_digest") == value.get("calibration_digest")
+            and request.get("proposition_id") == value.get("proposition_id")
+            and request.get("proposition_digest") == value.get("proposition_digest")
+            and request.get("forecast_state_digest") == value.get("forecast_state_digest")
+            and request.get("current_state_digest") == value.get("current_state_digest")
+            and request.get("source_binding_ids") == value.get("source_binding_ids")
+            and request.get("source_binding_digests") ==
+                value.get("source_binding_digests")
+            and request.get("active_binding_ids") == value.get("active_binding_ids")
+            and request.get("proposed_stance") == value.get("proposed_stance")
+            and request.get("evidence_consistency") ==
+                value.get("evidence_consistency")
+            and type(request.get("update_tick")) is int
+            and request.get("update_tick") >= 0
+            and isinstance(request.get("update_recorded_at"), str)
+            and 1 <= len(request["update_recorded_at"]) <= 128
+            and request.get("proposed_update") == proposed
+            and isinstance(proposed, Mapping)
+            and set(proposed) == proposed_fields
+            and proposed.get("stance") == value.get("proposed_stance")
+            and proposed.get("evidence_binding_ids") ==
+                value.get("active_binding_ids")
+            and proposed.get("reason") == "calibration_outcome"
+            and proposed.get("uncertainty") ==
+                _uncertainty_from_evidence_posture(posture)
+            and proposed.get("model_id") is None
+            and proposed.get("proposer_kind") == "deterministic_rule"
+            and isinstance(proposed.get("proposer_id"), str)
+            and bool(proposed.get("proposer_id"))
+            and value.get("evidence_consistency") ==
+                "consistent_with_bound_current_evidence")
+    if (value["status"] == "already_applied"
+            and value.get("evidence_consistency") !=
+                "consistent_with_bound_current_evidence"):
+        return False
+    if (value["status"] == "already_applied" and posture is not None):
+        return False
+    if (value["status"] == "unresolved"
+            and value.get("evidence_consistency") ==
+                "consistent_with_bound_current_evidence"
+            and posture is None):
+        return False
+    if (value.get("evidence_consistency") ==
+            "unresolved_against_bound_evidence"
+            and (value["status"] != "unresolved" or posture is not None)):
+        return False
+    return (request is None and request_digest is None
+        and value.get("proposed_stance") is None
+        and value.get("proposed_update") is None)
+
+
+@dataclass(frozen=True)
 class EpistemicDevelopmentFeedback:
     status: str; snapshot_id: str; rule_count: int; matched_fact_count: int
     new_binding_count: int; updated_proposition_count: int
@@ -129,37 +595,78 @@ class EpistemicDevelopmentFeedback:
 
 def load_epistemic_development_config(path: str | Path) -> EpistemicDevelopmentConfig:
     try:
-        raw = json.loads(read_explicit_file(Path(path),
+        raw = _strict_epistemic_development_json_loads(read_explicit_file(Path(path),
             max_bytes=MAX_EPISTEMIC_DEVELOPMENT_CONFIG_BYTES).decode("utf-8"))
     except (WindowsHandleCustodyError, UnicodeError, json.JSONDecodeError) as exc:
         raise EpistemicDevelopmentError("configuration_unreadable_or_invalid") from exc
-    if set(raw) != {"schema", "enabled", "max_new_bindings_per_tick", "max_updated_propositions_per_tick", "allowed_namespaces", "rules"}:
+    fields = {"schema", "enabled", "max_new_bindings_per_tick",
+        "max_updated_propositions_per_tick", "allowed_namespaces", "rules"}
+    if not isinstance(raw, Mapping) or set(raw) != fields:
         raise EpistemicDevelopmentError("configuration_fields_invalid")
-    rules = tuple(EpistemicDevelopmentRule(**item) for item in raw["rules"])
+    raw_rules = raw["rules"]
+    raw_namespaces = raw["allowed_namespaces"]
+    if (not isinstance(raw_rules, list)
+            or any(not isinstance(item, Mapping) for item in raw_rules)
+            or not isinstance(raw_namespaces, list)):
+        raise EpistemicDevelopmentError("configuration_fields_invalid")
+    try:
+        rules = tuple(EpistemicDevelopmentRule(**item) for item in raw_rules)
+    except TypeError as exc:
+        raise EpistemicDevelopmentError("rule_invalid") from exc
     config = EpistemicDevelopmentConfig(raw["enabled"], raw["max_new_bindings_per_tick"],
-        raw["max_updated_propositions_per_tick"], rules, tuple(raw["allowed_namespaces"]), raw["schema"])
+        raw["max_updated_propositions_per_tick"], rules, tuple(raw_namespaces), raw["schema"])
     _validate_config(config)
     return config
 
 
 def _validate_config(config: EpistemicDevelopmentConfig) -> None:
-    if config.schema != CONFIG_SCHEMA or not isinstance(config.enabled, bool):
+    if (not isinstance(config, EpistemicDevelopmentConfig)
+            or config.schema != CONFIG_SCHEMA or type(config.enabled) is not bool):
         raise EpistemicDevelopmentError("configuration_schema_invalid")
-    if not 1 <= config.max_new_bindings_per_tick <= MAX_BINDINGS_PER_TICK:
+    if (type(config.max_new_bindings_per_tick) is not int
+            or not 1 <= config.max_new_bindings_per_tick <= MAX_BINDINGS_PER_TICK):
         raise EpistemicDevelopmentError("binding_bound_invalid")
-    if not 1 <= config.max_updated_propositions_per_tick <= MAX_PROPOSITIONS_PER_TICK:
+    if (type(config.max_updated_propositions_per_tick) is not int
+            or not 1 <= config.max_updated_propositions_per_tick <= MAX_PROPOSITIONS_PER_TICK):
         raise EpistemicDevelopmentError("proposition_bound_invalid")
+    if (not isinstance(config.rules, tuple)
+            or any(not isinstance(rule, EpistemicDevelopmentRule)
+                for rule in config.rules)
+            or not isinstance(config.allowed_namespaces, tuple)
+            or any(type(namespace) is not str or not namespace
+                for namespace in config.allowed_namespaces)
+            or len(config.allowed_namespaces) !=
+                len(set(config.allowed_namespaces))):
+        raise EpistemicDevelopmentError("configuration_fields_invalid")
     ids: set[str] = set()
     for rule in config.rules:
-        if (rule.schema != RULE_SCHEMA or not rule.rule_id or rule.rule_id in ids
-                or not rule.selector or set(rule.selector) - SELECTOR_FIELDS
-                or any(not isinstance(value, str) or not value for value in rule.selector.values())
+        if (rule.schema != RULE_SCHEMA or type(rule.rule_id) is not str
+                or not rule.rule_id or rule.rule_id in ids
+                or type(rule.proposition_id) is not str or not rule.proposition_id
+                or type(rule.proposition_digest) is not str
+                or not isinstance(rule.selector, Mapping) or not rule.selector
+                or set(rule.selector) - SELECTOR_FIELDS
+                or any(type(value) is not str or not value
+                    for value in rule.selector.values())
+                or type(rule.evidence_relation) is not str
                 or rule.evidence_relation not in {"supports", "contradicts"}
+                or type(rule.dependency_kind) is not str
                 or rule.dependency_kind not in {"unknown_dependency", "independently_sourced_observation"}
+                or type(rule.reliability_posture) is not str
+                or not rule.reliability_posture
                 or rule.qualitative_rule_revision != QUALITATIVE_RULE):
             raise EpistemicDevelopmentError("rule_invalid")
         if rule.dependency_kind == "independently_sourced_observation" and not rule.independence_basis:
             raise EpistemicDevelopmentError("independence_not_established")
+        basis = rule.independence_basis
+        if basis is not None:
+            try:
+                basis_bytes = len(basis.encode("utf-8")) if isinstance(basis, str) else 1025
+            except UnicodeEncodeError:
+                basis_bytes = 1025
+            if (not isinstance(basis, str) or not basis or basis != basis.strip()
+                    or len(basis) > 256 or basis_bytes > 1024):
+                raise EpistemicDevelopmentError("independence_basis_invalid")
         ids.add(rule.rule_id)
 
 
@@ -236,25 +743,109 @@ class ResidentEpistemicDevelopmentRuntime:
         """Return a bounded, explicitly selected, read-only evidence-to-state trace.
 
         Receipt verification is required before a state generation is described
-        as admitted. The trace is provenance, not a truth or authority judgment.
+        as admitted. Verification runs without transaction or receipt repair;
+        incomplete custody fails closed. The trace is provenance, not a truth
+        or authority judgment.
         """
         if (not isinstance(proposition_id, str) or not proposition_id
                 or isinstance(max_events, bool) or not isinstance(max_events, int)
                 or not 1 <= max_events <= 16 or not isinstance(reconstructed_at, str)
-                or not reconstructed_at or len(reconstructed_at) > 128):
+                or not reconstructed_at or len(reconstructed_at) > 128
+                or (cognitive_tick is not None
+                    and (type(cognitive_tick) is not int or cognitive_tick < 0))):
             raise EpistemicDevelopmentError("epistemic_trace_selection_invalid")
-        proposition = self.owner.proposition(proposition_id)
+        try:
+            _aware_instant(reconstructed_at)
+        except ValueError as exc:
+            raise EpistemicDevelopmentError(
+                "epistemic_trace_selection_invalid") from exc
         if not any(rule.proposition_id == proposition_id for rule in self.config.rules):
             raise EpistemicDevelopmentError("epistemic_trace_proposition_not_configured")
-        recovery = self.controller.verify_receipts()
+        collection_kinds = ("updates", "states", "propositions", "bindings",
+            "calibrations", "relations", "transactions")
+        try:
+            owner_boundary = tuple((kind, self.owner._collection_bytes(kind))
+                for kind in collection_kinds)
+        except EpistemicStateError as exc:
+            raise EpistemicDevelopmentError(
+                "epistemic_trace_owner_inventory_invalid") from exc
+        def receipt_boundary() -> tuple[tuple[str, str, str], ...]:
+            entries = []
+            for stage in ("evidence", "state"):
+                directory = self.controller.receipt_root / "receipts" / stage
+                for path in sorted(directory.glob("*.json")):
+                    raw = self.controller._read_bounded(path)
+                    if raw is None:
+                        raise EpistemicDevelopmentError(
+                            "epistemic_trace_receipt_missing")
+                    entries.append((stage, path.name,
+                        hashlib.sha256(raw).hexdigest()))
+            return tuple(entries)
+        proposition = self.owner.proposition(proposition_id)
+        recovery = self.controller.verify_receipts(repair=False)
+        if recovery.get("status") != "verified":
+            raise EpistemicDevelopmentError("epistemic_trace_receipts_unverified")
+        receipt_inventory = receipt_boundary()
+        recovery = self.controller.verify_receipts(repair=False)
         if recovery.get("status") != "verified":
             raise EpistemicDevelopmentError("epistemic_trace_receipts_unverified")
         bindings = self.owner.bindings(proposition_id)
+        binding_ids: set[str] = set()
+        for binding in bindings:
+            try:
+                expected_binding = make_evidence_binding(**{
+                    key: value for key, value in asdict(binding).items()
+                    if key not in {"binding_id", "binding_digest", "schema_version"}})
+            except (TypeError, ValueError, EpistemicStateError) as exc:
+                raise EpistemicDevelopmentError(
+                    "epistemic_trace_binding_invalid") from exc
+            if (binding != expected_binding
+                    or binding.proposition_id != proposition_id
+                    or binding.binding_id in binding_ids):
+                raise EpistemicDevelopmentError(
+                    "epistemic_trace_binding_identity_invalid")
+            binding_ids.add(binding.binding_id)
         events = self.owner.update_events(proposition_id)
         if len(events) > max_events:
             raise EpistemicDevelopmentError("epistemic_trace_event_bound_exceeded")
         states = [state for state in self.owner._read("states")
             if state.get("proposition_id") == proposition_id]
+        try:
+            normalized_states = [_normalize_state_record(item) for item in states]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise EpistemicDevelopmentError(
+                "epistemic_trace_state_record_invalid") from exc
+        ordered_states = sorted(normalized_states,
+            key=lambda item: item.generation)
+        if len(events) != len(ordered_states):
+            raise EpistemicDevelopmentError(
+                "epistemic_trace_event_state_coverage_mismatch")
+        if (any(type(event.generation) is not int
+                    or event.proposition_id != proposition_id for event in events)
+                or sorted(event.generation for event in events) !=
+                    list(range(len(events)))):
+            raise EpistemicDevelopmentError(
+                "epistemic_trace_event_generations_invalid")
+        prior_digest = None
+        for generation, state in enumerate(ordered_states):
+            if (_identity("epistemic-state", state.payload()) !=
+                    (state.state_id, state.state_digest)
+                    or state.proposition_id != proposition_id
+                    or type(state.generation) is not int
+                    or state.generation != generation
+                    or state.predecessor_state_digest != prior_digest
+                    or state.stance not in STANCES
+                    or not _has_false_authority(state.authority)):
+                raise EpistemicDevelopmentError(
+                    "epistemic_trace_state_lineage_invalid")
+            prior_digest = state.state_digest
+        for event in events:
+            if (_identity("epistemic-update", event.identity_payload()) != (
+                    event.event_id, event.event_digest)
+                    or event.reason not in UPDATE_REASONS
+                    or not _has_false_authority(event.authority)):
+                raise EpistemicDevelopmentError(
+                    "epistemic_trace_event_identity_invalid")
         state_by_digest = {item["state_digest"]: item for item in states}
         receipts: list[dict[str, Any]] = []
         for stage in ("evidence", "state"):
@@ -263,7 +854,7 @@ class ResidentEpistemicDevelopmentRuntime:
                 raw = self.controller._read_bounded(path)
                 if raw is None:
                     raise EpistemicDevelopmentError("epistemic_trace_receipt_missing")
-                value = json.loads(raw.decode("utf-8"))
+                value = _strict_epistemic_development_json_loads(raw.decode("utf-8"))
                 if stage == "evidence" and value.get("binding_id") in {
                         item.binding_id for item in bindings}:
                     receipts.append({"receipt_id": value["receipt_id"],
@@ -284,27 +875,114 @@ class ResidentEpistemicDevelopmentRuntime:
             raise EpistemicDevelopmentError("epistemic_trace_receipt_link_missing")
         active = {item.binding_id: item for item in bindings
             if item.binding_id in set(self.owner.active_binding_ids(proposition_id))}
+        # Reconstruct the evidence membership at each generation from the same
+        # append-only event lineage used by the owner. This makes additions and
+        # withdrawals visible together without treating either as truth.
+        binding_by_id = {item.binding_id: item for item in bindings}
+        active_at_generation: dict[int, tuple[str, ...]] = {}
+        active_ids: set[str] = set()
+        for event in events:
+            active_ids.difference_update(event.removed_binding_ids)
+            active_ids.update(event.added_binding_ids)
+            if any(binding_id not in binding_by_id for binding_id in active_ids):
+                raise EpistemicDevelopmentError("epistemic_trace_event_binding_missing")
+            successor = state_by_digest.get(event.successor_state_digest)
+            active_bindings = [binding_by_id[binding_id]
+                for binding_id in active_ids]
+            if any(binding.withdrawn for binding in active_bindings):
+                raise EpistemicDevelopmentError(
+                    "epistemic_trace_withdrawn_evidence_active")
+            legacy_state = (isinstance(successor, Mapping)
+                and successor.get("schema_version") == STATE_SCHEMA_V1)
+            support_classifier = (_legacy_binding_supports_position
+                if legacy_state else _binding_supports_position)
+            contradiction_classifier = (_legacy_binding_contradicts_position
+                if legacy_state else _binding_contradicts_position)
+            expected_support = tuple(sorted(binding_id for binding_id in active_ids
+                if support_classifier(binding_by_id[binding_id])))
+            expected_contradiction = tuple(sorted(binding_id for binding_id in active_ids
+                if contradiction_classifier(binding_by_id[binding_id])))
+            state_schema = (successor.get("schema_version")
+                if isinstance(successor, Mapping) else None)
+            directional_freshness = state_schema not in {
+                STATE_SCHEMA_V1, STATE_SCHEMA_V2}
+            active_freshness = {binding.freshness
+                for binding in active_bindings if not directional_freshness
+                or support_classifier(binding)
+                or contradiction_classifier(binding)}
+            expected_freshness = ("current" if "current" in active_freshness else
+                "stale" if "stale" in active_freshness else "unknown")
+            if (successor is None
+                    or successor.get("generation") != event.generation
+                    or successor.get("predecessor_state_digest") !=
+                        event.prior_state_digest
+                    or successor.get("last_update_event_id") != event.event_id
+                    or successor.get("evidence_set_digest") !=
+                        digest(sorted(active_ids))
+                    or tuple(successor.get("support_binding_ids", ())) !=
+                        expected_support
+                    or tuple(successor.get("contradiction_binding_ids", ())) !=
+                        expected_contradiction
+                    or successor.get("dependency_unresolved") != any(
+                        binding.dependency_kind == "unknown_dependency"
+                        for binding in active_bindings)
+                    or successor.get("freshness") != expected_freshness):
+                raise EpistemicDevelopmentError(
+                    "epistemic_trace_event_state_evidence_mismatch")
+            active_at_generation[event.generation] = tuple(sorted(active_ids))
         current = self.owner.current_state(proposition_id)
-        projection = (self.owner.cognitive_projection(max_states=1, current_tick=cognitive_tick)
-            if current is not None and cognitive_tick is not None else None)
-        trace = {"schema": "sentientos.epistemic_proposition_trace:v1",
+        latest_traced_state = max(states, key=lambda item: item["generation"]
+            ) if states else None
+        if ((current is None) != (latest_traced_state is None)
+                or (current is not None and latest_traced_state is not None
+                    and current.state_digest != latest_traced_state.get("state_digest"))
+                or active_ids != set(active)):
+            raise EpistemicDevelopmentError(
+                "epistemic_trace_current_reconstruction_mismatch")
+        projection = None
+        if current is not None and cognitive_tick is not None:
+            current_event = next((item for item in events
+                if item.event_id == current.last_update_event_id), None)
+            if current_event is None:
+                raise EpistemicDevelopmentError(
+                    "epistemic_trace_current_event_missing")
+            if all(item.tick < cognitive_tick for item in events):
+                projection = self.owner.cognitive_projection(max_states=1,
+                    current_tick=cognitive_tick,
+                    prioritized_proposition_ids=(proposition_id,),
+                    repair_transactions=False)
+                if (projection is not None
+                        and (proposition_id not in projection.proposition_ids
+                            or current.state_digest not in projection.state_digests)):
+                    raise EpistemicDevelopmentError(
+                        "epistemic_trace_prior_projection_mismatch")
+        trace = {"schema": "sentientos.epistemic_proposition_trace:v2",
             "proposition": {"id": proposition.proposition_id,
                 "digest": proposition.proposition_digest, "subject": proposition.subject,
                 "predicate": proposition.predicate, "context_scope": dict(proposition.context_scope)},
             "evidence": [{"binding_id": item.binding_id,
                 "binding_digest": item.binding_digest, "source_run_id": item.source_artifact_id,
                 "source_digest": item.source_digest, "relation": item.evidence_relation,
+                "reliability_posture": item.reliability_posture,
                 "observation_time": item.observation_time, "freshness": item.freshness,
                 "dependency_kind": item.dependency_kind,
+                "withdrawn": item.withdrawn,
                 "active": item.binding_id in active} for item in bindings],
             "states": [{"state_id": item["state_id"], "state_digest": item["state_digest"],
                 "generation": item["generation"], "predecessor_digest": item.get("predecessor_state_digest"),
+                "last_update_event_id": item["last_update_event_id"],
                 "stance": item["stance"], "dependency_unresolved": item["dependency_unresolved"],
-                "freshness": item["freshness"]} for item in sorted(states, key=lambda x: x["generation"])],
+                "freshness": item["freshness"],
+                "evidence_set_digest": item["evidence_set_digest"],
+                "support_binding_ids": list(item["support_binding_ids"]),
+                "contradiction_binding_ids": list(item["contradiction_binding_ids"])}
+                    for item in sorted(states, key=lambda x: x["generation"])],
             "events": [{"event_id": event.event_id, "event_digest": event.event_digest,
                 "generation": event.generation, "prior_state_digest": event.prior_state_digest,
                 "successor_state_digest": event.successor_state_digest,
                 "added_binding_ids": list(event.added_binding_ids),
+                "removed_binding_ids": list(event.removed_binding_ids),
+                "active_binding_ids_after": list(active_at_generation[event.generation]),
                 "recorded_at": state_by_digest[event.successor_state_digest]["updated_at"]
                     if event.successor_state_digest in state_by_digest else None}
                 for event in events],
@@ -320,6 +998,18 @@ class ResidentEpistemicDevelopmentRuntime:
             "truth": False, "authority": False}
         if len(json.dumps(trace, sort_keys=True, separators=(",", ":"))) > 32_768:
             raise EpistemicDevelopmentError("epistemic_trace_size_bound_exceeded")
+        try:
+            final_owner_boundary = tuple((kind, self.owner._collection_bytes(kind))
+                for kind in collection_kinds)
+        except EpistemicStateError as exc:
+            raise EpistemicDevelopmentError(
+                "epistemic_trace_owner_inventory_invalid") from exc
+        if final_owner_boundary != owner_boundary:
+            raise EpistemicDevelopmentError(
+                "epistemic_trace_owner_inventory_changed")
+        if receipt_boundary() != receipt_inventory:
+            raise EpistemicDevelopmentError(
+                "epistemic_trace_receipt_inventory_changed")
         return trace
 
     @staticmethod
@@ -414,6 +1104,9 @@ class ResidentEpistemicDevelopmentRuntime:
     @staticmethod
     def _adapt(snapshot: WorldStateSnapshot, fact: WorldStateFact,
                rule: EpistemicDevelopmentRule) -> tuple[Any, EvidenceBinding]:
+        embodied_lineage = _adapt_embodied_prediction_lineage(snapshot, fact, rule)
+        if embodied_lineage is not None:
+            return embodied_lineage
         observed = fact.observed_at
         historical_resource_fact = fact.source.kind == "resource_governor"
         resource_invocation_lineage = (historical_resource_fact and fact.subject.subject_kind in {
@@ -625,7 +1318,9 @@ class ResidentEpistemicDevelopmentRuntime:
         unverified_embodiment_observation = (fact.source.kind == "embodiment"
             and (isinstance(fact.payload.get("embodiment_evidence_class"), str)
                 or fact.subject.subject_kind == "avatar_independently_observed_state"))
-        source_integrity_conflict = (fact.source.finding != "ok" or any(
+        stable_source_digest, source_digest_well_formed = _epistemic_source_digest(fact)
+        source_integrity_conflict = (not source_digest_well_formed
+            or fact.source.finding != "ok" or any(
             conflict.subject_id == fact.source.source_id
             and conflict.conflict_type in {"source_digest_mismatch",
                 "source_observation_time_mismatch"}
@@ -774,7 +1469,6 @@ class ResidentEpistemicDevelopmentRuntime:
             or historical_strategy_review or unverified_embodiment_observation
             or incomplete_resource_lineage or source_integrity_conflict
             or unverified_current_software_observation)
-        stable_source_digest = fact.source.digest
         stable_fact_identity = {"source_id": fact.source.source_id, "fact_id": fact.fact_id}
         artifact_id = "world-state-fact:" + hashlib.sha256(json.dumps(stable_fact_identity,
             sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()[:32]
@@ -1121,7 +1815,9 @@ class ResidentEpistemicDevelopmentRuntime:
     def process_verified_task_family_run(self, *, experiment_store: Any,
             run_id: str, expected_run_digest: str, rule_id: str, tick: int,
             recorded_at: str, advance_state: bool = True,
-            allow_new_binding: bool = True
+            allow_new_binding: bool = True,
+            expected_cohort_id: str | None = None,
+            expected_cohort_digest: str | None = None
             ) -> EpistemicDevelopmentFeedback:
         """Admit a recovered scored run through the ordinary mutation controller.
 
@@ -1138,7 +1834,9 @@ class ResidentEpistemicDevelopmentRuntime:
             raise EpistemicDevelopmentError("task_family_processing_options_invalid")
         rule = rules[0]
         run = experiment_store.load_run(run_id)
-        descriptor = run.get("protocol", {}).get("objective_task_descriptor")
+        protocol = run.get("protocol")
+        descriptor = (protocol.get("objective_task_descriptor")
+            if isinstance(protocol, Mapping) else None)
         family = descriptor.get("task_family_id") if isinstance(descriptor, Mapping) else None
         proposition = self.owner.proposition(rule.proposition_id)
         if (not isinstance(family, str) or not family
@@ -1150,7 +1848,6 @@ class ResidentEpistemicDevelopmentRuntime:
         if "active_model_identity_digest" in proposition.context_scope:
             expected_model_digest = proposition.context_scope.get(
                 "active_model_identity_digest")
-            protocol = run.get("protocol")
             model_identity = (protocol.get("active_model_identity")
                 if isinstance(protocol, Mapping) else None)
             observed_model_digest = (protocol.get("active_model_identity_digest")
@@ -1168,9 +1865,18 @@ class ResidentEpistemicDevelopmentRuntime:
             if expected_model_digest != observed_model_digest:
                 raise EpistemicDevelopmentError(
                     "task_family_model_identity_mismatch")
-        binding = experiment_store.objective_task_family_evidence_binding(
-            run_id=run_id, expected_run_digest=expected_run_digest,
-            proposition_id=rule.proposition_id)
+        if protocol.get("schema_version") in {
+                "sentientos.developmental_history_intervention_protocol:v11",
+                "sentientos.developmental_history_intervention_protocol:v13"}:
+            binding = experiment_store.objective_task_family_evidence_binding(
+                run_id=run_id, expected_run_digest=expected_run_digest,
+                proposition_id=rule.proposition_id,
+                expected_cohort_id=expected_cohort_id,
+                expected_cohort_digest=expected_cohort_digest)
+        else:
+            binding = experiment_store.objective_task_family_evidence_binding(
+                run_id=run_id, expected_run_digest=expected_run_digest,
+                proposition_id=rule.proposition_id)
         proof = make_epistemic_evidence_source_proof(
             source_artifact_id=binding.source_artifact_id,
             source_digest=binding.source_digest, source_schema=binding.source_schema,
@@ -1217,6 +1923,95 @@ class ResidentEpistemicDevelopmentRuntime:
             "evidence_receipt_ids": evidence_receipts,
         })
 
+    def process_verified_task_family_cohort(self, *, experiment_store: Any,
+            cohort_id: str, expected_cohort_digest: str, rule_id: str,
+            tick: int, recorded_at: str, advance_state: bool = True,
+            allow_new_binding: bool = True,
+            binding_budget_remaining: int | None = None
+            ) -> EpistemicDevelopmentFeedback:
+        """Admit a recovered balanced cohort through the mutation controller."""
+        rules = [rule for rule in self.config.rules if rule.rule_id == rule_id]
+        if (not self.config.enabled or len(rules) != 1
+                or rules[0].selector != {"source_kind": "embodiment",
+                    "subject_kind": "developmental_history_intervention_experiment"}):
+            raise EpistemicDevelopmentError("task_family_outcome_rule_invalid")
+        if (type(advance_state) is not bool or type(allow_new_binding) is not bool
+                or (binding_budget_remaining is not None
+                    and (type(binding_budget_remaining) is not int
+                        or binding_budget_remaining < 0))):
+            raise EpistemicDevelopmentError("task_family_processing_options_invalid")
+        remaining_budget = (self.config.max_new_bindings_per_tick
+            if binding_budget_remaining is None else binding_budget_remaining)
+        rule = rules[0]
+        cohort = experiment_store.load_objective_cohort_summary(cohort_id)
+        if cohort.get("cohort_digest") != expected_cohort_digest:
+            raise EpistemicDevelopmentError("task_family_cohort_digest_mismatch")
+        run_ids = cohort.get("run_ids")
+        run_digests = cohort.get("run_digests")
+        if (not isinstance(run_ids, list) or len(run_ids) != 6
+                or not isinstance(run_digests, list) or len(run_digests) != 6):
+            raise EpistemicDevelopmentError("task_family_cohort_run_set_invalid")
+        run = experiment_store.load_run(run_ids[0])
+        protocol = run.get("protocol")
+        descriptor = (protocol.get("objective_task_descriptor")
+            if isinstance(protocol, Mapping) else None)
+        family = descriptor.get("task_family_id") if isinstance(descriptor, Mapping) else None
+        proposition = self.owner.proposition(rule.proposition_id)
+        if (not isinstance(family, str) or not family
+                or proposition.subject != "task_family:" + family
+                or proposition.predicate != "history_effect"
+                or proposition.context_scope.get("task_family_id") != family
+                or proposition.proposition_class != "causal_hypothesis"):
+            raise EpistemicDevelopmentError("task_family_proposition_binding_invalid")
+        if "active_model_identity_digest" in proposition.context_scope:
+            expected_model_digest = proposition.context_scope.get(
+                "active_model_identity_digest")
+            model_identity = protocol.get("active_model_identity")
+            observed_model_digest = protocol.get("active_model_identity_digest")
+            if (not isinstance(expected_model_digest, str)
+                    or len(expected_model_digest) != 71
+                    or not expected_model_digest.startswith("sha256:")
+                    or any(character not in "0123456789abcdef"
+                        for character in expected_model_digest[7:])
+                    or not isinstance(model_identity, Mapping) or not model_identity
+                    or not isinstance(observed_model_digest, str)
+                    or observed_model_digest != digest(dict(model_identity))):
+                raise EpistemicDevelopmentError(
+                    "task_family_model_identity_unverified")
+            if expected_model_digest != observed_model_digest:
+                raise EpistemicDevelopmentError(
+                    "task_family_model_identity_mismatch")
+        evidence_receipts: list[str] = []
+        for run_id, run_digest in zip(run_ids, run_digests):
+            outcome = self.process_verified_task_family_run(
+                experiment_store=experiment_store, run_id=run_id,
+                expected_run_digest=run_digest, rule_id=rule_id, tick=tick,
+                recorded_at=recorded_at, advance_state=False,
+                allow_new_binding=(allow_new_binding and remaining_budget > 0),
+                expected_cohort_id=cohort_id,
+                expected_cohort_digest=expected_cohort_digest)
+            if outcome.status == "binding_limit_reached":
+                return EpistemicDevelopmentFeedback(
+                    "binding_limit_reached", cohort_id, 1, 6,
+                    len(evidence_receipts), 0, tuple(evidence_receipts),
+                    (), (), ())
+            evidence_receipts.extend(outcome.evidence_receipt_ids)
+            remaining_budget -= outcome.new_binding_count
+        if not advance_state:
+            return EpistemicDevelopmentFeedback(
+                "evidence_appended" if evidence_receipts else "already_applied",
+                cohort_id, 1, 6, len(evidence_receipts), 0,
+                tuple(evidence_receipts), (), (), ())
+        feedback = self.advance_task_family_proposition(
+            proposition_id=rule.proposition_id, rule_id=rule_id,
+            tick=tick, recorded_at=recorded_at)
+        return EpistemicDevelopmentFeedback(**{
+            **asdict(feedback), "snapshot_id": cohort_id,
+            "matched_fact_count": 6,
+            "new_binding_count": len(evidence_receipts),
+            "evidence_receipt_ids": tuple(evidence_receipts),
+        })
+
     def advance_task_family_proposition(self, *, proposition_id: str,
             rule_id: str, tick: int, recorded_at: str
             ) -> EpistemicDevelopmentFeedback:
@@ -1251,7 +2046,8 @@ class ResidentEpistemicDevelopmentRuntime:
             # epistemic stance.
             return EpistemicDevelopmentFeedback("evidence_appended",
                 proposition_id, 1, len(newly_active), 0, 0, (), (), (), ())
-        posture = evidence_posture(bindings)
+        posture = evidence_posture(bindings,
+            dependency_catalog=all_records)
         stance = {"support_only": "provisionally_supported",
             "contradiction_only": "provisionally_contradicted", "mixed": "contested",
             "all_evidence_stale": "suspended"}.get(str(posture["posture"]))
@@ -1273,7 +2069,7 @@ class ResidentEpistemicDevelopmentRuntime:
                 else "contradiction_arrival" if "contradicts" in new_relations
                 else "new_evidence"),
             rationale=f"{QUALITATIVE_RULE}:{posture['posture']}; fixture scope preserved",
-            uncertainty="high" if posture["dependency_unresolved"] else "medium",
+            uncertainty=_uncertainty_from_evidence_posture(posture),
             model_id=None, proposer_kind="deterministic_rule", proposer_id=rule_id)
         operation = f"{tick}:{rule_id}:{candidate.candidate_id}:state"
         configuration = self.controller.state_configuration_digest(
@@ -1292,26 +2088,21 @@ class ResidentEpistemicDevelopmentRuntime:
             len(newly_active), 0, 1, (), (state_receipt.receipt_id,),
             (state_receipt.successor_state_id,), (state_receipt.generation,))
 
-    def process_calibration_event(self, *, calibration_id: str,
+    def _prepare_calibration_review(self, *, calibration_id: str,
             expected_calibration_digest: str, rule_id: str, tick: int,
-            recorded_at: str) -> EpistemicDevelopmentFeedback:
-        """Review one exact calibration, then separately admit its state update.
-
-        The calibration review definition is intentionally absent from the
-        canonical authority catalog pending operator registration. Production
-        calls therefore fail closed until that exact capability is registered
-        and supplied to both the issuer and verifier.
-        """
+            recorded_at: str) -> _CalibrationReviewPreparation:
         rules = [rule for rule in self.config.rules if rule.rule_id == rule_id]
         if not self.config.enabled or len(rules) != 1:
             raise EpistemicDevelopmentError("calibration_review_rule_invalid")
-        if self.calibration_review_verifier is None:
-            raise EpistemicDevelopmentError(
-                "calibration_review_authority_unregistered")
         rule = rules[0]
         proposition = self.owner.proposition(rule.proposition_id)
         if proposition.proposition_digest != rule.proposition_digest:
             raise EpistemicDevelopmentError("proposition_digest_mismatch")
+        try:
+            self.owner.validate_update_timestamp(tick=tick, recorded_at=recorded_at)
+        except EpistemicStateError as exc:
+            raise EpistemicDevelopmentError(
+                "calibration_event_chronology_invalid") from exc
         try:
             self.owner.verify()
             recovery = self.controller.verify_receipts()
@@ -1337,15 +2128,10 @@ class ResidentEpistemicDevelopmentRuntime:
             raise EpistemicDevelopmentError(
                 "calibration_forecast_not_superseded_by_outcome_state")
         try:
-            event_time = datetime.fromisoformat(
-                calibration.resolved_at.replace("Z", "+00:00"))
-            update_time = datetime.fromisoformat(recorded_at.replace("Z", "+00:00"))
-            if (event_time.tzinfo is None or update_time.tzinfo is None
-                    or event_time.utcoffset() is None or update_time.utcoffset() is None
-                    or event_time >= update_time):
+            event_time = _aware_instant(calibration.resolved_at)
+            update_time = _aware_instant(recorded_at)
+            if event_time >= update_time:
                 raise ValueError("calibration_event_not_before_update")
-            self.owner.validate_update_timestamp(tick=tick,
-                recorded_at=recorded_at)
         except (EpistemicStateError, OverflowError, OSError, ValueError) as exc:
             raise EpistemicDevelopmentError(
                 "calibration_event_chronology_invalid") from exc
@@ -1363,37 +2149,69 @@ class ResidentEpistemicDevelopmentRuntime:
             for binding_id in calibration.source_binding_ids}
         consistency = _calibration_evidence_consistency(
             asdict(calibration), outcome_bindings)
+        base = {"schema": "sentientos.epistemic_calibration_review_preview:v1",
+            "calibration_id": calibration.calibration_id,
+            "calibration_digest": calibration.calibration_digest,
+            "proposition_id": rule.proposition_id,
+            "proposition_digest": proposition.proposition_digest,
+            "forecast_state_digest": forecast.state_digest,
+            "current_state_digest": current.state_digest,
+            "source_binding_ids": list(calibration.source_binding_ids),
+            "source_binding_digests": [binding_by_id[item].binding_digest
+                for item in calibration.source_binding_ids],
+            "active_binding_ids": list(active_ids),
+            "evidence_consistency": consistency,
+            "receipt_recovery_status": recovery.get("status"),
+            "authority": False, "truth": False,
+            "runtime_admission_issued": False,
+            "epistemic_state_mutation_performed": False,
+            "proposed_update": None}
         if consistency != "consistent_with_bound_current_evidence":
-            return EpistemicDevelopmentFeedback(
-                "calibration_unresolved", calibration.calibration_id,
-                1, 1, 0, 0, (), (), (), (),
-                recovery_status=str(recovery.get("status", "verified")))
+            return _CalibrationReviewPreparation({**base,
+                "status": "unresolved", "review_request": None,
+                "review_request_digest": None, "proposed_stance": None,
+                "evidence_posture": None}, rule, calibration, forecast,
+                current, binding_by_id, active_ids, None, None, recovery)
         correlation_id = calibration_review_correlation_id(
             calibration.calibration_id, calibration.calibration_digest)
         if any(event.reason == "calibration_outcome"
                 and event.correlation_id == correlation_id
                 for event in self.owner.update_events(rule.proposition_id)):
-            return EpistemicDevelopmentFeedback(
-                "already_applied", calibration.calibration_id, 1, 1,
-                0, 0, (), (), (), (),
-                recovery_status=str(recovery.get("status", "verified")))
-
+            return _CalibrationReviewPreparation({**base,
+                "status": "already_applied", "review_request": None,
+                "review_request_digest": None, "proposed_stance": None,
+                "evidence_posture": None}, rule, calibration, forecast,
+                current, binding_by_id, active_ids, None, None, recovery)
         active_bindings = tuple(binding_by_id[item] for item in active_ids)
         if len(active_bindings) > MAX_ACTIVE_EVIDENCE:
             raise EpistemicDevelopmentError("active_evidence_bound_exceeded")
-        posture = evidence_posture(active_bindings)
+        posture = evidence_posture(active_bindings,
+            dependency_catalog=tuple(binding_by_id.values()))
         stance = {"support_only": "provisionally_supported",
             "contradiction_only": "provisionally_contradicted",
             "mixed": "contested", "all_evidence_stale": "suspended"}.get(
                 str(posture["posture"]))
         if stance is None:
-            return EpistemicDevelopmentFeedback(
-                "calibration_unresolved", calibration.calibration_id,
-                1, 1, 0, 0, (), (), (), (),
-                recovery_status=str(recovery.get("status", "verified")))
+            return _CalibrationReviewPreparation({**base,
+                "status": "unresolved", "review_request": None,
+                "review_request_digest": None, "proposed_stance": None,
+                "evidence_posture": dict(posture)}, rule, calibration,
+                forecast, current, binding_by_id, active_ids, posture,
+                None, recovery)
+        proposed_update = {
+            "stance": stance,
+            "evidence_binding_ids": list(active_ids),
+            "reason": "calibration_outcome",
+            "uncertainty": _uncertainty_from_evidence_posture(posture),
+            "model_id": None,
+            "proposer_kind": "deterministic_rule",
+            "proposer_id": rule.rule_id,
+        }
         review_request = {
             "calibration_id": calibration.calibration_id,
             "calibration_digest": calibration.calibration_digest,
+            "proposition_id": rule.proposition_id,
+            "proposition_digest": proposition.proposition_digest,
             "forecast_state_digest": forecast.state_digest,
             "current_state_digest": current.state_digest,
             "source_binding_ids": list(calibration.source_binding_ids),
@@ -1401,9 +2219,79 @@ class ResidentEpistemicDevelopmentRuntime:
                 for item in calibration.source_binding_ids],
             "active_binding_ids": list(active_ids),
             "proposed_stance": stance,
+            "proposed_update": proposed_update,
             "evidence_consistency": consistency,
+            "update_tick": tick,
+            "update_recorded_at": recorded_at,
         }
-        configuration_digest = digest(review_request)
+        request_digest = digest(review_request)
+        return _CalibrationReviewPreparation({**base,
+            "status": "reviewable", "review_request": review_request,
+            "review_request_digest": request_digest,
+            "proposed_stance": stance,
+            "evidence_posture": dict(posture),
+            "proposed_update": proposed_update}, rule, calibration,
+            forecast, current, binding_by_id, active_ids, posture, stance,
+            recovery)
+
+    def preview_calibration_event_review(self, *, calibration_id: str,
+            expected_calibration_digest: str, rule_id: str, tick: int,
+            recorded_at: str) -> dict[str, Any]:
+        """Inspect exact calibration review inputs without issuing authority or mutating state."""
+        prepared = self._prepare_calibration_review(calibration_id=calibration_id,
+            expected_calibration_digest=expected_calibration_digest,
+            rule_id=rule_id, tick=tick, recorded_at=recorded_at)
+        report = dict(prepared.report)
+        report["preview_digest"] = digest(report)
+        if not verify_epistemic_calibration_review_preview(report):
+            raise EpistemicDevelopmentError(
+                "calibration_review_preview_integrity_failed")
+        return report
+
+    def process_calibration_event(self, *, calibration_id: str,
+            expected_calibration_digest: str, rule_id: str, tick: int,
+            recorded_at: str) -> EpistemicDevelopmentFeedback:
+        """Review one exact calibration, then separately admit its state update.
+
+        The calibration review definition is intentionally absent from the
+        canonical authority catalog pending operator registration. Production
+        calls therefore fail closed until that exact capability is registered
+        and supplied to both the issuer and verifier.
+        """
+        rules = [rule for rule in self.config.rules if rule.rule_id == rule_id]
+        if not self.config.enabled or len(rules) != 1:
+            raise EpistemicDevelopmentError("calibration_review_rule_invalid")
+        if self.calibration_review_verifier is None:
+            raise EpistemicDevelopmentError(
+                "calibration_review_authority_unregistered")
+        prepared = self._prepare_calibration_review(
+            calibration_id=calibration_id,
+            expected_calibration_digest=expected_calibration_digest,
+            rule_id=rule_id, tick=tick, recorded_at=recorded_at)
+        rule, calibration = prepared.rule, prepared.calibration
+        forecast, current = prepared.forecast, prepared.current
+        binding_by_id, active_ids = prepared.binding_by_id, prepared.active_ids
+        posture, stance, recovery = (prepared.posture, prepared.stance,
+            prepared.recovery)
+        if prepared.report["status"] == "unresolved":
+            return EpistemicDevelopmentFeedback(
+                "calibration_unresolved", calibration.calibration_id,
+                1, 1, 0, 0, (), (), (), (),
+                recovery_status=str(recovery.get("status", "verified")))
+        if prepared.report["status"] == "already_applied":
+            return EpistemicDevelopmentFeedback(
+                "already_applied", calibration.calibration_id, 1, 1,
+                0, 0, (), (), (), (),
+                recovery_status=str(recovery.get("status", "verified")))
+        if (prepared.report["status"] != "reviewable"
+                or posture is None or stance is None
+                or current is None or forecast is None):
+            raise EpistemicDevelopmentError(
+                "calibration_review_preparation_invalid")
+        correlation_id = calibration_review_correlation_id(
+            calibration.calibration_id, calibration.calibration_digest)
+        review_request = prepared.report["review_request"]
+        configuration_digest = prepared.report["review_request_digest"]
         try:
             review_admission = self.authority.issue_next(
                 admission_id_for_sequence=lambda sequence:
@@ -1433,18 +2321,21 @@ class ResidentEpistemicDevelopmentRuntime:
                 effect=effect, subject_id=calibration.calibration_id,
                 request_configuration_digest=configuration_digest)
 
+        proposed_update = prepared.report["proposed_update"]
         candidate = make_epistemic_update_candidate(
             proposition_id=rule.proposition_id,
             predecessor_state_digest=current.state_digest,
-            proposed_stance=stance, evidence_binding_ids=active_ids,
-            reason="calibration_outcome",
+            proposed_stance=proposed_update["stance"],
+            evidence_binding_ids=proposed_update["evidence_binding_ids"],
+            reason=proposed_update["reason"],
             rationale=(f"Admitted calibration review {review_admission.admission_id} "
                 f"{calibration.calibration_id} is consistent with its exact current "
                 "outcome bindings; stance derives from the complete active evidence "
                 f"posture {posture['posture']} and remains provisional."),
-            uncertainty="high" if posture["dependency_unresolved"] else "medium",
-            model_id=None, proposer_kind="deterministic_rule",
-            proposer_id=rule_id)
+            uncertainty=proposed_update["uncertainty"],
+            model_id=proposed_update["model_id"],
+            proposer_kind=proposed_update["proposer_kind"],
+            proposer_id=proposed_update["proposer_id"])
         operation = f"{tick}:{rule_id}:{calibration.calibration_id}:state"
         state_configuration = self.controller.state_configuration_digest(
             candidate=candidate, operation_id=operation)
@@ -1580,7 +2471,9 @@ class ResidentEpistemicDevelopmentRuntime:
                 # not rewrite an unchanged epistemic posture because context
                 # was appended.
                 continue
-            posture = evidence_posture(bindings)
+            all_records = self.owner.bindings(proposition_id)
+            posture = evidence_posture(bindings,
+                dependency_catalog=all_records)
             posture_name = posture["posture"]
             stance = {"support_only": "provisionally_supported", "contradiction_only": "provisionally_contradicted",
                 "mixed": "contested", "all_evidence_stale": "suspended"}.get(str(posture_name))
@@ -1604,14 +2497,14 @@ class ResidentEpistemicDevelopmentRuntime:
                 if not prior or item.binding_id not in prior_active_ids}
             reason = ("source_reliability_revision" if self._freshness_revision(
                 proposition_id, bindings, tuple(prior_active_ids),
-                self.owner.bindings(proposition_id)) else
+                all_records) else
                 "contradiction_arrival" if "contradicts" in new_relations else "new_evidence")
             rules = sorted(rule.rule_id for rule in self.config.rules if rule.proposition_id == proposition_id)
             candidate = make_epistemic_update_candidate(proposition_id=proposition_id,
                 predecessor_state_digest=prior.state_digest if prior else None, proposed_stance=stance,
                 evidence_binding_ids=active_ids, reason=reason,
                 rationale=f"{QUALITATIVE_RULE}:{posture['posture']}; dependency posture preserved",
-                uncertainty="high" if posture["dependency_unresolved"] else "medium",
+                uncertainty=_uncertainty_from_evidence_posture(posture),
                 model_id=None, proposer_kind="deterministic_rule", proposer_id="+".join(rules))
             operation = f"{tick}:{proposition_id}:state"
             configuration = self.controller.state_configuration_digest(candidate=candidate, operation_id=operation)

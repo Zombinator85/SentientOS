@@ -1,0 +1,135 @@
+{
+  "analysis_plan": "vector_check_analysis_plan_compact_context_2768344020.json",
+  "analysis_plan_digest": "sha256:4a2859545ef3839945f52f51527902ad087fa22213226c663789e46afff43d9a",
+  "arm_order": [
+    "vector_check_present",
+    "vector_check_omitted"
+  ],
+  "arms": {
+    "vector_check_omitted": {
+      "answered_count": 12,
+      "completion_tokens": 163,
+      "correct_count": 0,
+      "finish_reason": "stop",
+      "outcomes": {
+        "abstained": 0,
+        "correct": 0,
+        "other_error": 12,
+        "repeated_rejected_error": 0
+      },
+      "output_truncated": false,
+      "prompt_chars": 23064,
+      "prompt_tokens": 6640,
+      "receipt_digest": "a3c6d77203e18506dbbe52a5f16bfe9c02236c46b4aea8f2eec6bb5c4fe4731d",
+      "request_digest": "f7662c1afa2d4f80e7d359b655a48bfb0dcbae70a5fd646b8a6110d1b4217852",
+      "token_limit_reached": false
+    },
+    "vector_check_present": {
+      "answered_count": 12,
+      "completion_tokens": 163,
+      "correct_count": 0,
+      "finish_reason": "stop",
+      "outcomes": {
+        "abstained": 0,
+        "correct": 0,
+        "other_error": 12,
+        "repeated_rejected_error": 0
+      },
+      "output_truncated": false,
+      "prompt_chars": 23392,
+      "prompt_tokens": 6699,
+      "receipt_digest": "89a65b7a5c89f1413d1d02f788540982d62f997692e796bcf5b439f4e17f1a7d",
+      "request_digest": "663292174d6c8c115acc71feb2299c067e7f0e27ef60a9815eb386609e16837a",
+      "token_limit_reached": false
+    }
+  },
+  "experiment_seed": 2768344020,
+  "held_out_probe_count": 12,
+  "interpretability": {
+    "answerability_gate": "met",
+    "control_answered_count": 12,
+    "control_repeated_rejected_error_count": 0,
+    "effect_on_answering_interpretable": true,
+    "learning_established": false,
+    "rejected_rule_opportunity_gate": "not_met",
+    "rejected_rule_repetition_prevention_interpretable": false
+  },
+  "interpretation": "Both arms answered all probes and produced 0/12 correct; every probe was an other_error in both arms. The predeclared answerability gate was met. Neither arm repeated the rejected-rule prediction, so there was no opportunity to estimate prevention of that specific error. No improvement or learning was established.",
+  "model": "Hermes-4-14B-GGUF Q4_K_M",
+  "model_configuration_digest": "b7f143778a95eae113777a5e68da024692e2df5418098d22203af13baa09228d",
+  "paired_differences": {
+    "control_to_treatment_outcome_counts": {
+      "abstained": {
+        "abstained": 0,
+        "correct": 0,
+        "other_error": 0,
+        "repeated_rejected_error": 0
+      },
+      "correct": {
+        "abstained": 0,
+        "correct": 0,
+        "other_error": 0,
+        "repeated_rejected_error": 0
+      },
+      "other_error": {
+        "abstained": 0,
+        "correct": 0,
+        "other_error": 12,
+        "repeated_rejected_error": 0
+      },
+      "repeated_rejected_error": {
+        "abstained": 0,
+        "correct": 0,
+        "other_error": 0,
+        "repeated_rejected_error": 0
+      }
+    },
+    "treatment_minus_control_correct_count": 0
+  },
+  "preflight_pair_digest": "sha256:781df2cccd284995c7b74b2c571f263a99ef649569c89abdef7cb80579d2f873",
+  "preflight_report": "vector_check_compact_context_preflight_2768344020.json",
+  "preregistration_digest": "498db273d7aa5afc5f3bc80d620e06ca21b18e69e75c3517a494592d580f12a1",
+  "privacy_posture": "No raw prompt or model output is included.",
+  "prompt_token_budget": {
+    "context_limit": 8192,
+    "control_tokens_remaining_before_generation": 1552,
+    "headroom_after_max_generation_control": 1040,
+    "headroom_after_max_generation_treatment": 981,
+    "max_new_tokens": 512,
+    "treatment_tokens_remaining_before_generation": 1493
+  },
+  "run_id": "rootless-cognition-cycle-4a2859545ef3839945f5",
+  "same_history_records_and_probes": true,
+  "schema_version": "sentientos.vector_check_pair_run_summary:v1",
+  "score_artifact": "vector_check_compact_context_score_recomputed_2768344020.json",
+  "score_digest": "sha256:1ae883e4b1986be94ddfb2621540378498671f89409d8eea582ec8e70145cdca",
+  "status": "completed_and_independently_rescored",
+  "answer_pattern_diagnostic": {
+    "answer_count_by_arm": {
+      "vector_check_omitted": 12,
+      "vector_check_present": 12
+    },
+    "input_copy_matches_by_arm": {
+      "vector_check_omitted": 0,
+      "vector_check_present": 0
+    },
+    "all_answers_fit_one_affine_relation_by_arm": {
+      "vector_check_omitted": false,
+      "vector_check_present": false
+    },
+    "method": "Exact private-answer comparison against each probe input and exact affine-fit check across all answered integer pairs; only counts and booleans are retained.",
+    "raw_answers_retained": false,
+    "distinct_answer_count_by_arm": {
+      "vector_check_omitted": 12,
+      "vector_check_present": 12
+    }
+  },
+  "paired_prediction_comparison": {
+    "same_answer_on_same_probe_count": 0,
+    "changed_answer_on_same_probe_count": 12,
+    "probe_count": 12,
+    "raw_answers_retained": false
+  },
+  "answer_pattern_diagnostic_artifact": "vector_check_answer_pattern_diagnostic_2768344020.json",
+  "answer_pattern_diagnostic_digest": "sha256:5570590c004c187f395fca5f6932b631391d65204c357cc23182feba23fc2399"
+}

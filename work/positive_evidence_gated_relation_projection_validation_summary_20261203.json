@@ -1,0 +1,72 @@
+{
+  "schema_version": "sentientos.positive_evidence_gated_projection_validation_summary:v1",
+  "cohort_commitment_digest": "sha256:3aa921e82a0880d3abb1ea9cdfeb4b4dbd2646e2681294c666424352ab279c93",
+  "execution_check_commitment_digest": "sha256:e367ae5d8ad5681c2913a4f9bf49eca5191d385326d703e35f626a303cf77e64",
+  "summary_digest": "sha256:e05d5f6a137f3df50b876ff1f8fd029abc82e8c6f100ad2d9bbe5332907e36fe",
+  "pair_count": 18,
+  "response_count": 36,
+  "probe_count_per_arm": 216,
+  "all_pairs_completed_once": true,
+  "all_score_reports_independently_replayed": true,
+  "model_unloaded_after_each_pair": true,
+  "raw_outcomes_by_arm": {
+    "check_omitted": {
+      "correct": 22,
+      "repeated_rejected_prediction": 24,
+      "other_incorrect": 170,
+      "abstained": 0
+    },
+    "positive_evidence_check": {
+      "correct": 22,
+      "repeated_rejected_prediction": 1,
+      "other_incorrect": 193,
+      "abstained": 0
+    }
+  },
+  "raw_treatment_minus_control_correct_count_distribution": {
+    "-2": 1,
+    "0": 16,
+    "2": 1
+  },
+  "shadow_gate": {
+    "minimum_distinct_verified_positive_inputs": 3,
+    "candidate_relation_must_fit_all_verified_positive_examples": true,
+    "gate_failure_action": "abstain_all_probes",
+    "current_task_answer_key_used_for_gate": false,
+    "shared_positive_support_set_reused_across_pairs": true
+  },
+  "shadow_gate_outcomes_by_arm": {
+    "check_omitted": {
+      "gate_passed_tasks": 10,
+      "gate_failed_tasks": 8,
+      "answered_probes": 120,
+      "correct": 120,
+      "incorrect": 0,
+      "abstained": 96
+    },
+    "positive_evidence_check": {
+      "gate_passed_tasks": 8,
+      "gate_failed_tasks": 10,
+      "answered_probes": 96,
+      "correct": 96,
+      "incorrect": 0,
+      "abstained": 120
+    }
+  },
+  "shadow_gate_task_transition_counts": {
+    "failed_to_failed": 7,
+    "failed_to_passed": 1,
+    "passed_to_failed": 3,
+    "passed_to_passed": 7
+  },
+  "shadow_gate_treatment_minus_control_correct_distribution": {
+    "-12": 3,
+    "0": 14,
+    "12": 1
+  },
+  "inference_performed": true,
+  "learning_established": false,
+  "causal_or_population_claim": false,
+  "runtime_gate_activated": false,
+  "production_authority": false
+}

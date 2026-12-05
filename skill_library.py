@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-"""Autonomous skill registry for SentientOS agents.
+"""Registry of candidate strategies from completed autonomous goals.
 
-Skills are lightweight records extracted from successful autonomous goals. Each
-skill captures the intent that was executed, any contextual hints that helped,
-and a short reflection. The registry powers retrieval of prior solutions so
-that future goals can reuse proven strategies instead of starting from a blank
-slate.
+A completed execution is one observation, not proof that its approach is
+reusable. Retrieved entries remain candidates for review until independently
+replicated under relevant conditions.
 """
 
 import datetime
@@ -51,6 +49,7 @@ def register_skill(goal: dict, result: dict, *, curator: str = "autonomy") -> di
         "intent": intent,
         "description": description,
         "reflection": result.get("reflection", ""),
+        "validation_posture": "reusability_unverified_single_completion",
         "timestamp": result.get("timestamp")
         or goal.get("updated_at")
         or datetime.datetime.utcnow().isoformat(),
@@ -88,7 +87,7 @@ def _score(text: str, query: str) -> float:
 
 
 def suggest_skills(query: str, *, limit: int = 3) -> List[Dict[str, Any]]:
-    """Return skill suggestions relevant to ``query``."""
+    """Return relevant strategy candidates without upgrading their evidence."""
 
     entries = _load()
     scored: List[tuple[float, Dict[str, Any]]] = []
@@ -99,7 +98,11 @@ def suggest_skills(query: str, *, limit: int = 3) -> List[Dict[str, Any]]:
         if score > 0:
             scored.append((score, skill))
     scored.sort(key=lambda item: item[0], reverse=True)
-    return [skill for _, skill in scored[:limit]]
+    return [
+        {**skill, "validation_posture": skill.get(
+            "validation_posture", "legacy_validation_unknown")}
+        for _, skill in scored[:limit]
+    ]
 
 
 __all__ = ["register_skill", "list_skills", "suggest_skills"]

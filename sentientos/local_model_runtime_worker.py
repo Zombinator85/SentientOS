@@ -48,6 +48,8 @@ def generation_resources(before,started):
   old=before.get(key); new=after.get(key)
   if isinstance(old,(int,float)) and isinstance(new,(int,float)): return max(0.0,float(new)-float(old))
   return None
+ # ru_maxrss is the worker process's lifetime high-water mark, not a
+ # generation-local memory delta. Keep it labelled as process peak RSS.
  rss=after.get("peak_rss_kib")
  if isinstance(rss,int): rss_bytes=rss if sys.platform=="darwin" else rss*1024 if sys.platform.startswith("linux") else None
  else: rss_bytes=None
@@ -326,7 +328,7 @@ class ExactRuntimeLocalModel:
 
     def generate_governed_with_metadata(self, prompt: str, **generation: Any
             ) -> tuple[str, dict[str, Any]]:
-        """Return output plus the exact worker's bounded per-invocation measurements."""
+        """Return per-call CPU/wall deltas and process-lifetime peak RSS."""
         return self.generate_with_metadata(prompt, (), **generation)
 
     def generate_governed(self, prompt: str, **generation: Any) -> str:

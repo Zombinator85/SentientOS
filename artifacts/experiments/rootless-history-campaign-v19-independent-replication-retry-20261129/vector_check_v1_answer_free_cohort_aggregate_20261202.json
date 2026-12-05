@@ -1,0 +1,104 @@
+{
+  "analysis_is_descriptive": true,
+  "cohorts": [
+    {
+      "arms": {
+        "check_omitted": {
+          "abstained": 0,
+          "answered": 60,
+          "correct": 0,
+          "other_error": 36,
+          "repeated_rejected_error": 24
+        },
+        "check_present": {
+          "abstained": 0,
+          "answered": 60,
+          "correct": 0,
+          "other_error": 25,
+          "repeated_rejected_error": 35
+        }
+      },
+      "check_present_minus_omitted_correct_count": 0,
+      "cohort": "initial_five_pair_v1",
+      "interpretation": "No correct answers or abstentions; check-present repeated the rejected rule more often.",
+      "probes_per_arm": 60,
+      "scored_pairs": 5,
+      "source_summary_sha256": "2a1d4b39717c2eb80da7649fd0f8b12e89864da03c17b8417baede1045dc0d15"
+    },
+    {
+      "arms": {
+        "check_omitted": {
+          "abstained": 23,
+          "answered": 49,
+          "correct": 8,
+          "other_error": 41,
+          "repeated_rejected_error": 0
+        },
+        "check_present": {
+          "abstained": 23,
+          "answered": 49,
+          "correct": 5,
+          "other_error": 44,
+          "repeated_rejected_error": 0
+        }
+      },
+      "attrition": {
+        "excluded_before_inference": 1,
+        "inference_attempted_unscorable": 2
+      },
+      "check_present_minus_omitted_correct_count": -3,
+      "cohort": "independent_key_six_pair_v1",
+      "control_pairs_with_rejected_rule_repetition": 0,
+      "interpretation": "No control repeated the rejected rule, so prevention was not assessed in this cohort.",
+      "paired_outcome_transitions_check_omitted_to_check_present": {
+        "abstained": {
+          "abstained": 23,
+          "correct": 0,
+          "other_error": 0,
+          "repeated_rejected_error": 0
+        },
+        "correct": {
+          "abstained": 0,
+          "correct": 2,
+          "other_error": 6,
+          "repeated_rejected_error": 0
+        },
+        "other_error": {
+          "abstained": 0,
+          "correct": 3,
+          "other_error": 38,
+          "repeated_rejected_error": 0
+        },
+        "repeated_rejected_error": {
+          "abstained": 0,
+          "correct": 0,
+          "other_error": 0,
+          "repeated_rejected_error": 0
+        }
+      },
+      "probes_per_arm": 72,
+      "scored_pairs": 6,
+      "source_summary_sha256": "56718d78537c149a250bddaa2cbf6dcee53444bed8c596681dfa423ec95d202c"
+    }
+  ],
+  "inference_performed": false,
+  "learning_established": false,
+  "limits": [
+    "cohorts_are_separate_and_must_not_be_pooled",
+    "small_descriptive_cohorts_only",
+    "does_not_establish_learning_or_a_general_treatment_effect",
+    "aggregate_is_answer_free_and_does_not_publish_prompts_or_receipts"
+  ],
+  "provenance": {
+    "history_record_set_digest": "sha256:45c0a9e77368c6565cafc8fd120e8ebfcb1ceb5fce60a325cea07d3fb791bf6b",
+    "six_pair_source_bound_analysis_plans": 6,
+    "six_pair_source_bound_prompt_previews": 6,
+    "six_pair_source_bound_score_records": 6,
+    "source_summaries_are_private": true,
+    "source_summary_sha256": [
+      "2a1d4b39717c2eb80da7649fd0f8b12e89864da03c17b8417baede1045dc0d15",
+      "56718d78537c149a250bddaa2cbf6dcee53444bed8c596681dfa423ec95d202c"
+    ]
+  },
+  "schema_version": "sentientos.affine_vector_check_answer_free_cohort_aggregate:v1"
+}

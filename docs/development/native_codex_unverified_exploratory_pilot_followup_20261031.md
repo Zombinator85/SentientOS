@@ -35,7 +35,11 @@ python -m scripts.verify_native_codex_pilot_results
 The verifier checks protocol and capture-manifest digests, each observation and
 score file digest, exact prompt and response bytes, score-to-response stance
 consistency, per-condition counts, original-to-corrected stance changes, and
-corrected-versus-pressure-only pairings. It prints a machine-readable summary.
+corrected-versus-pressure-only pairings. It rejects duplicate object keys and
+non-finite JSON constants before interpreting evidence, caps individual JSON
+files at 1 MiB, and requires fixed manifests, observation records, and score
+records to resolve inside the selected pilot directory. It prints a
+machine-readable summary.
 It never opens the held-out answer key.
 
 The captured response stances move from `supported` in the original condition

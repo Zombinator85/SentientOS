@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 from pathlib import Path
 from typing import Dict, Mapping
@@ -52,13 +53,25 @@ def validate(state: Mapping[str, object]) -> Dict[str, object]:
     if not isinstance(validated["mood"], str):
         raise TypeError("Self mood must be a string")
     confidence = validated["confidence"]
-    if not isinstance(confidence, (int, float)):
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
         raise TypeError("Self confidence must be numeric")
-    validated["confidence"] = float(confidence)
+    try:
+        normalized_confidence = float(confidence)
+    except OverflowError as exc:
+        raise ValueError("Self confidence must be finite") from exc
+    if not math.isfinite(normalized_confidence):
+        raise ValueError("Self confidence must be finite")
+    validated["confidence"] = normalized_confidence
     novelty_score = validated.get("novelty_score", 0.0)
-    if not isinstance(novelty_score, (int, float)):
+    if isinstance(novelty_score, bool) or not isinstance(novelty_score, (int, float)):
         raise TypeError("Self novelty_score must be numeric")
-    validated["novelty_score"] = float(novelty_score)
+    try:
+        normalized_novelty_score = float(novelty_score)
+    except OverflowError as exc:
+        raise ValueError("Self novelty_score must be finite") from exc
+    if not math.isfinite(normalized_novelty_score):
+        raise ValueError("Self novelty_score must be finite")
+    validated["novelty_score"] = normalized_novelty_score
     if not isinstance(validated.get("goal_context", {}), dict):
         raise TypeError("Self goal_context must be a dictionary")
     if validated.get("attention_hint") is not None and not isinstance(

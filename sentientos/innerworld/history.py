@@ -2,9 +2,22 @@
 
 from __future__ import annotations
 
+import math
 from collections import deque
 from copy import deepcopy
 from typing import Deque, Dict, List
+
+
+def _finite_numeric_value(value: object) -> float | None:
+    """Return a finite real signal, excluding booleans and unrepresentable ints."""
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        converted = float(value)
+    except (OverflowError, ValueError):
+        return None
+    return converted if math.isfinite(converted) else None
 
 
 class CycleHistory:
@@ -40,8 +53,7 @@ class CycleHistory:
         snapshots = list(self._buffer)
         count = len(snapshots)
 
-        qualia_totals: Dict[str, float] = {}
-        qualia_counts: Dict[str, int] = {}
+        qualia_values: Dict[str, List[float]] = {}
         conflict_count = 0
         metacog_notes = 0
 
@@ -49,9 +61,9 @@ class CycleHistory:
             qualia = snapshot.get("qualia") if isinstance(snapshot, dict) else {}
             if isinstance(qualia, dict):
                 for channel, value in qualia.items():
-                    if isinstance(value, (int, float)):
-                        qualia_totals[channel] = qualia_totals.get(channel, 0.0) + float(value)
-                        qualia_counts[channel] = qualia_counts.get(channel, 0) + 1
+                    numeric_value = _finite_numeric_value(value)
+                    if numeric_value is not None:
+                        qualia_values.setdefault(channel, []).append(numeric_value)
 
             ethics = snapshot.get("ethics") if isinstance(snapshot, dict) else {}
             if isinstance(ethics, dict):
@@ -68,9 +80,9 @@ class CycleHistory:
                 metacog_notes += len(metacog)
 
         qualia_trends = {
-            channel: qualia_totals[channel] / qualia_counts[channel]
-            for channel in qualia_totals
-            if qualia_counts.get(channel)
+            channel: math.fsum(value / len(values) for value in values)
+            for channel, values in qualia_values.items()
+            if values
         }
 
         ethical_conflict_rate = conflict_count / count if count else 0.0

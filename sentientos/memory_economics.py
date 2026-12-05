@@ -5,6 +5,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from enum import Enum
+from types import MappingProxyType
 from typing import Iterable, Mapping, Sequence
 
 from sentientos.governance.intentional_forgetting import (
@@ -23,13 +24,51 @@ class MemoryClass(str, Enum):
     PROOF = "PROOF"
 
 
+MAX_MEMORY_ECONOMICS_ENTRIES = 4096
+MEMORY_OVERFLOW_SEMANTICS = "demote_to_lower_class_then_evict"
+
+
+def _freeze(value: object) -> object:
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: _freeze(item)
+            for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(item) for item in value)
+    return value
+
+
+def _thaw(value: object) -> object:
+    if isinstance(value, Mapping):
+        return {key: _thaw(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_thaw(item) for item in value]
+    return value
+
+
 @dataclass(frozen=True)
 class MemoryClassPolicy:
+    """Retention and handling policy for one memory class."""
+
     retention_days: int
     eviction_priority: int
     compressibility: str
     redaction_rules: tuple[str, ...]
     demotion_protected: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.retention_days) is not int or self.retention_days < 0:
+            raise ValueError("retention_days_invalid")
+        if type(self.eviction_priority) is not int:
+            raise ValueError("eviction_priority_invalid")
+        if not isinstance(self.compressibility, str) or not self.compressibility.strip():
+            raise ValueError("compressibility_invalid")
+        if (not isinstance(self.redaction_rules, (list, tuple))
+                or any(not isinstance(rule, str) or not rule.strip()
+                    for rule in self.redaction_rules)):
+            raise ValueError("redaction_rules_invalid")
+        if type(self.demotion_protected) is not bool:
+            raise ValueError("demotion_protected_invalid")
+        object.__setattr__(self, "redaction_rules", tuple(self.redaction_rules))
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -47,6 +86,20 @@ class MemoryBudget:
     per_class_caps: Mapping[MemoryClass, int]
     overflow_semantics: str
 
+    def __post_init__(self) -> None:
+        if type(self.global_budget) is not int or self.global_budget < 0:
+            raise ValueError("global_memory_budget_invalid")
+        if not isinstance(self.per_class_caps, Mapping):
+            raise ValueError("per_class_memory_caps_invalid")
+        if any(not isinstance(key, MemoryClass)
+                or type(value) is not int or value < 0
+                for key, value in self.per_class_caps.items()):
+            raise ValueError("per_class_memory_caps_invalid")
+        if (not isinstance(self.overflow_semantics, str)
+                or self.overflow_semantics != MEMORY_OVERFLOW_SEMANTICS):
+            raise ValueError("memory_overflow_semantics_invalid")
+        object.__setattr__(self, "per_class_caps", _freeze(self.per_class_caps))
+
     def to_dict(self) -> dict[str, object]:
         return {
             "global_budget": self.global_budget,
@@ -57,6 +110,8 @@ class MemoryBudget:
 
 @dataclass(frozen=True)
 class PressureTier:
+    """One bounded pressure policy; forced demotions are a per-cycle total."""
+
     name: str
     min_active_pressure: int
     retention_cost_multiplier: float
@@ -79,12 +134,24 @@ class MemoryEconomicPlan:
     budget: MemoryBudget
     usage_by_class: Mapping[MemoryClass, int]
     overage_by_class: Mapping[MemoryClass, int]
+    unresolved_overage_by_class: Mapping[MemoryClass, int]
     global_overage: int
+    unresolved_global_overage: int
+    retention_evaluation_at: str | None
+    retention_unknown_age_count: int
     pressure_snapshot: Mapping[str, object]
     pressure_tier: PressureTier
-    planned_demotions: tuple[dict[str, object], ...]
-    planned_evictions: tuple[dict[str, object], ...]
+    planned_demotions: tuple[Mapping[str, object], ...]
+    planned_evictions: tuple[Mapping[str, object], ...]
     plan_hash: str
+
+    def __post_init__(self) -> None:
+        for field_name in (
+                "usage_by_class", "overage_by_class",
+                "unresolved_overage_by_class", "pressure_snapshot",
+                "planned_demotions", "planned_evictions"):
+            object.__setattr__(self, field_name,
+                _freeze(getattr(self, field_name)))
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -92,11 +159,16 @@ class MemoryEconomicPlan:
             "budget": self.budget.to_dict(),
             "usage_by_class": {key.value: value for key, value in self.usage_by_class.items()},
             "overage_by_class": {key.value: value for key, value in self.overage_by_class.items()},
+            "unresolved_overage_by_class": {key.value: value
+                for key, value in self.unresolved_overage_by_class.items()},
             "global_overage": self.global_overage,
-            "pressure_snapshot": dict(self.pressure_snapshot),
+            "unresolved_global_overage": self.unresolved_global_overage,
+            "retention_evaluation_at": self.retention_evaluation_at,
+            "retention_unknown_age_count": self.retention_unknown_age_count,
+            "pressure_snapshot": _thaw(self.pressure_snapshot),
             "pressure_tier": self.pressure_tier.to_dict(),
-            "planned_demotions": [dict(item) for item in self.planned_demotions],
-            "planned_evictions": [dict(item) for item in self.planned_evictions],
+            "planned_demotions": _thaw(self.planned_demotions),
+            "planned_evictions": _thaw(self.planned_evictions),
             "plan_hash": self.plan_hash,
         }
 
@@ -151,7 +223,7 @@ DEFAULT_BUDGET = MemoryBudget(
         MemoryClass.AUDIT: 150,
         MemoryClass.PROOF: 100,
     },
-    overflow_semantics="demote_to_lower_class_then_evict",
+    overflow_semantics=MEMORY_OVERFLOW_SEMANTICS,
 )
 
 PRESSURE_TIERS: tuple[PressureTier, ...] = (
@@ -222,7 +294,9 @@ def classify_memory(entry: Mapping[str, object]) -> MemoryClass:
 
 def select_pressure_tier(snapshot: Mapping[str, object]) -> PressureTier:
     total_active = _int_or_default(snapshot.get("total_active_pressure"), default=0)
-    overload = bool(snapshot.get("overload"))
+    # The snapshot contract is boolean: truthy malformed values must not turn
+    # into a critical-pressure memory-demotion proposal.
+    overload = snapshot.get("overload") is True
     tiers = sorted(PRESSURE_TIERS, key=lambda tier: tier.min_active_pressure, reverse=True)
     for tier in tiers:
         if total_active >= tier.min_active_pressure:
@@ -243,11 +317,38 @@ def simulate_memory_economics(
     budget: MemoryBudget | None = None,
     class_policies: Mapping[MemoryClass, MemoryClassPolicy] | None = None,
     pressure_snapshot: Mapping[str, object] | None = None,
+    retention_evaluation_at: datetime.datetime | str | None = None,
     pressure_log_path: str | None = None,
     emit_introspection: bool = True,
     introspection_path: str | None = None,
 ) -> MemoryEconomicPlan:
-    policy_map = dict(class_policies or DEFAULT_CLASS_POLICIES)
+    """Return a read-only memory plan; never applies demotions or evictions.
+
+    Retention expiry is evaluated only when an explicit timezone-aware
+    ``retention_evaluation_at`` is supplied. Entries with missing or invalid
+    timestamps remain eligible and are counted as unknown-age evidence. The
+    input is bounded to 4,096 records with unique, non-empty string IDs.
+    """
+    if (not isinstance(entries, Sequence)
+            or isinstance(entries, (str, bytes, bytearray))):
+        raise ValueError("memory_economics_entries_invalid")
+    if len(entries) > MAX_MEMORY_ECONOMICS_ENTRIES:
+        raise ValueError("memory_economics_entry_count_exceeded")
+    seen_entry_ids: set[str] = set()
+    for entry in entries:
+        entry_id = entry.get("id") if isinstance(entry, Mapping) else None
+        if (not isinstance(entry_id, str) or not entry_id.strip()
+                or len(entry_id) > 512 or entry_id in seen_entry_ids):
+            raise ValueError("memory_economics_entry_identity_invalid")
+        seen_entry_ids.add(entry_id)
+    if class_policies is not None and not isinstance(class_policies, Mapping):
+        raise ValueError("memory_class_policies_invalid")
+    overrides = dict(class_policies or {})
+    if any(not isinstance(key, MemoryClass)
+            or not isinstance(value, MemoryClassPolicy)
+            for key, value in overrides.items()):
+        raise ValueError("memory_class_policies_invalid")
+    policy_map = {**DEFAULT_CLASS_POLICIES, **overrides}
     budget = budget or DEFAULT_BUDGET
     if pressure_snapshot is None:
         log_path = pressure_log_path or str(DEFAULT_FORGET_LOG)
@@ -260,52 +361,103 @@ def simulate_memory_economics(
     for entry in entries:
         entries_by_class[classify_memory(entry)].append(entry)
     usage_by_class = {cls: len(items) for cls, items in entries_by_class.items()}
+    retention_instant = _normalize_retention_instant(retention_evaluation_at)
+    retention_timestamp = (retention_instant.isoformat()
+        .replace("+00:00", "Z") if retention_instant is not None else None)
+    expired_entries: list[tuple[MemoryClass, Mapping[str, object]]] = []
+    retention_unknown_age_count = 0
+    if retention_instant is not None:
+        for cls, class_entries in entries_by_class.items():
+            retention_days = policy_map[cls].retention_days
+            cutoff = retention_instant - datetime.timedelta(days=retention_days)
+            for entry in class_entries:
+                observed_at = _parse_retention_timestamp(entry.get("timestamp"))
+                if observed_at is None:
+                    retention_unknown_age_count += 1
+                elif observed_at <= cutoff:
+                    expired_entries.append((cls, entry))
+    expired_ids = {str(entry.get("id", "")) for _, entry in expired_entries}
+    expired_count_by_class = {cls: sum(1 for expired_cls, _ in expired_entries
+        if expired_cls == cls) for cls in MemoryClass}
+    active_usage_by_class = {cls: usage_by_class[cls] - expired_count_by_class[cls]
+        for cls in MemoryClass}
     overage_by_class = {
-        cls: max(0, usage_by_class.get(cls, 0) - budget.per_class_caps.get(cls, 0))
+        cls: max(0, active_usage_by_class[cls] - budget.per_class_caps.get(cls, 0))
         for cls in MemoryClass
     }
-    total_usage = sum(usage_by_class.values())
+    total_usage = sum(active_usage_by_class.values())
     global_overage = max(0, total_usage - budget.global_budget)
 
     planned_demotions: list[dict[str, object]] = []
-    planned_evictions: list[dict[str, object]] = []
+    planned_evictions: list[dict[str, object]] = _plan_evictions(
+        expired_entries, len(expired_entries), reason="retention_expired")
 
     for cls in _DEMOTION_ORDER:
         if overage_by_class.get(cls, 0) <= 0:
             continue
-        candidates = _ordered_candidates(entries_by_class.get(cls, []))
+        candidates = [entry for entry in _ordered_candidates(
+            entries_by_class.get(cls, []))
+            if str(entry.get("id", "")) not in expired_ids]
         demote_count = overage_by_class.get(cls, 0)
         planned_demotions.extend(
             _plan_moves(candidates, cls, policy_map, demote_count, reason="class_budget")
         )
 
     if tier.forced_demotion_batch > 0:
+        already_planned_ids = {row["id"] for row in planned_demotions}
+        remaining = tier.forced_demotion_batch
         for cls in _DEMOTION_ORDER:
-            if cls == MemoryClass.PROOF:
+            if cls == MemoryClass.PROOF or remaining <= 0:
                 continue
-            candidates = _ordered_candidates(entries_by_class.get(cls, []))
-            planned_demotions.extend(
-                _plan_moves(
-                    candidates,
-                    cls,
-                    policy_map,
-                    tier.forced_demotion_batch,
-                    reason="pressure_escalation",
-                )
-            )
+            candidates = [entry for entry in _ordered_candidates(
+                entries_by_class.get(cls, []))
+                if str(entry.get("id", "")) not in already_planned_ids
+                    and str(entry.get("id", "")) not in expired_ids]
+            moves = _plan_moves(candidates, cls, policy_map, remaining,
+                reason="pressure_escalation")
+            planned_demotions.extend(moves)
+            already_planned_ids.update(row["id"] for row in moves)
+            remaining -= len(moves)
 
     if global_overage > 0:
-        eviction_candidates = _ordered_global_candidates(entries_by_class)
+        demoted_ids = {row["id"] for row in planned_demotions}
+        eviction_candidates = [
+            (cls, entry) for cls, entry in _ordered_global_candidates(
+                entries_by_class, policy_map)
+            if str(entry.get("id", "")) not in demoted_ids
+                and str(entry.get("id", "")) not in expired_ids]
         planned_evictions.extend(
-            _plan_evictions(eviction_candidates, global_overage, reason="global_budget")
+            _plan_evictions(eviction_candidates,
+                max(0, global_overage), reason="global_budget")
         )
+    planned_global_evictions = sum(row["reason"] == "global_budget"
+        for row in planned_evictions)
+    unresolved_global_overage = max(0,
+        global_overage - planned_global_evictions)
+    projected_usage = dict(usage_by_class)
+    for eviction in planned_evictions:
+        projected_usage[MemoryClass(eviction["from_class"])] -= 1
+    for move in planned_demotions:
+        source_class = MemoryClass(move["from_class"])
+        target_class = MemoryClass(move["to_class"])
+        projected_usage[source_class] -= 1
+        projected_usage[target_class] += 1
+    unresolved_overage_by_class = {
+        cls: max(0, projected_usage[cls] - budget.per_class_caps.get(cls, 0))
+        for cls in MemoryClass
+    }
 
     plan_payload = {
         "simulation_only": True,
         "budget": budget.to_dict(),
         "usage_by_class": {key.value: value for key, value in usage_by_class.items()},
         "overage_by_class": {key.value: value for key, value in overage_by_class.items()},
+        "unresolved_overage_by_class": {key.value: value
+            for key, value in unresolved_overage_by_class.items()},
         "global_overage": global_overage,
+        "unresolved_global_overage": unresolved_global_overage,
+        "retention_evaluation_at": retention_timestamp,
+        "retention_unknown_age_count": retention_unknown_age_count,
         "pressure_snapshot": dict(pressure_snapshot),
         "pressure_tier": tier.to_dict(),
         "planned_demotions": [dict(item) for item in planned_demotions],
@@ -317,7 +469,11 @@ def simulate_memory_economics(
         budget=budget,
         usage_by_class=usage_by_class,
         overage_by_class=overage_by_class,
+        unresolved_overage_by_class=unresolved_overage_by_class,
         global_overage=global_overage,
+        unresolved_global_overage=unresolved_global_overage,
+        retention_evaluation_at=retention_timestamp,
+        retention_unknown_age_count=retention_unknown_age_count,
         pressure_snapshot=pressure_snapshot,
         pressure_tier=tier,
         planned_demotions=tuple(planned_demotions),
@@ -332,9 +488,14 @@ def simulate_memory_economics(
             metadata={
                 "plan_hash": plan_hash,
                 "global_overage": global_overage,
+                "unresolved_global_overage": unresolved_global_overage,
+                "retention_evaluation_at": retention_timestamp,
+                "retention_unknown_age_count": retention_unknown_age_count,
                 "pressure_tier": tier.name,
                 "planned_demotions": len(planned_demotions),
                 "planned_evictions": len(planned_evictions),
+                "unresolved_overage_by_class": {key.value: value
+                    for key, value in unresolved_overage_by_class.items()},
                 "retention_cost_multiplier": tier.retention_cost_multiplier,
                 "decay_multiplier": tier.decay_multiplier,
             },
@@ -350,10 +511,11 @@ def _ordered_candidates(entries: Iterable[Mapping[str, object]]) -> list[Mapping
 
 def _ordered_global_candidates(
     entries_by_class: Mapping[MemoryClass, Sequence[Mapping[str, object]]],
+    policies: Mapping[MemoryClass, MemoryClassPolicy],
 ) -> list[tuple[MemoryClass, Mapping[str, object]]]:
     weighted: list[tuple[int, datetime.datetime, str, MemoryClass, Mapping[str, object]]] = []
     for cls, entries in entries_by_class.items():
-        policy = DEFAULT_CLASS_POLICIES.get(cls)
+        policy = policies.get(cls)
         priority = policy.eviction_priority if policy else 0
         for entry in entries:
             weighted.append(
@@ -365,7 +527,10 @@ def _ordered_global_candidates(
                     entry,
                 )
             )
-    weighted.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+    # Larger policy priorities mean "evict sooner"; within one priority,
+    # preserve newer records by selecting the oldest first and use ascending
+    # IDs as a stable tie-breaker.
+    weighted.sort(key=lambda item: (-item[0], item[1], item[2]))
     return [(cls, entry) for _, _, _, cls, entry in weighted]
 
 
@@ -436,8 +601,11 @@ def _next_class(source_class: MemoryClass) -> MemoryClass | None:
 def _parse_timestamp(value: object) -> datetime.datetime:
     if isinstance(value, datetime.datetime):
         return value if value.tzinfo else value.replace(tzinfo=datetime.timezone.utc)
-    if isinstance(value, (int, float)):
-        return datetime.datetime.fromtimestamp(float(value), tz=datetime.timezone.utc)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            return datetime.datetime.fromtimestamp(float(value), tz=datetime.timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return datetime.datetime.fromtimestamp(0, tz=datetime.timezone.utc)
     if isinstance(value, str):
         try:
             ts = datetime.datetime.fromisoformat(value)
@@ -445,6 +613,51 @@ def _parse_timestamp(value: object) -> datetime.datetime:
         except ValueError:
             return datetime.datetime.fromtimestamp(0, tz=datetime.timezone.utc)
     return datetime.datetime.fromtimestamp(0, tz=datetime.timezone.utc)
+
+
+def _normalize_retention_instant(
+    value: datetime.datetime | str | None,
+) -> datetime.datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime.datetime):
+        instant = value
+    elif isinstance(value, str):
+        try:
+            instant = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("retention_evaluation_at_invalid") from exc
+    else:
+        raise ValueError("retention_evaluation_at_invalid")
+    if instant.tzinfo is None or instant.utcoffset() is None:
+        raise ValueError("retention_evaluation_at_must_be_timezone_aware")
+    return instant.astimezone(datetime.timezone.utc)
+
+
+def _parse_retention_timestamp(value: object) -> datetime.datetime | None:
+    if isinstance(value, datetime.datetime):
+        try:
+            if value.tzinfo is None or value.utcoffset() is None:
+                return None
+            return value.astimezone(datetime.timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            return datetime.datetime.fromtimestamp(float(value),
+                tz=datetime.timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(value, str):
+        try:
+            parsed = datetime.datetime.fromisoformat(
+                value.replace("Z", "+00:00"))
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                return None
+            return parsed.astimezone(datetime.timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    return None
 
 
 def _hash_payload(payload: Mapping[str, object]) -> str:

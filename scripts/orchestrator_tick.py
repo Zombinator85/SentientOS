@@ -3,11 +3,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from sentientos.orchestrator import tick
+from sentientos.orchestrator import OrchestratorTickLockError, tick
 
 
 def main() -> int:
-    result = tick(Path.cwd())
+    try:
+        result = tick(Path.cwd())
+    except OrchestratorTickLockError as exc:
+        print(f"orchestrator_tick_failed reason={exc}")
+        return 1
     print(
         json.dumps(
             {

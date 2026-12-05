@@ -289,7 +289,7 @@ than cancelled and intentionally not implemented here.
 
 ## Exactly one next implementation slice
 
-The sole selected next slice is
+The sole selected implementation slice is
 **`exact_runtime_backend_build_identity_and_benchmark_manifest`**: define and validate
 a metadata-only manifest that joins existing model/serving lineage to exact runtime
 source/version, interpreter/package and native binary digests, backend, build recipe,
@@ -306,3 +306,88 @@ authority.
 The canonical structured details, closed lists, ownership comparison, and evidence
 source inventory are in
 [`architecture/local_cognitive_compute_substrate_architecture.json`](../../architecture/local_cognitive_compute_substrate_architecture.json).
+
+The first source-level contract is implemented in
+[`sentientos/local_cognitive_compute_manifest.py`](../../sentientos/local_cognitive_compute_manifest.py).
+It is a pure builder/verifier for a closed manifest: it binds exact model,
+artifact, activation, serving, runtime-build, backend-build, hardware, and
+fixture references; recomputes the runtime-build and manifest digests; and
+requires observed evidence for the core performance and correctness metrics,
+with explicit unavailable reasons for optional measurements. Measurement units
+are restricted by metric, and power/thermal summaries carry separate watts and
+Celsius fields. Runtime
+source/version, interpreter and package artifacts,
+backend family, compiler/build recipe, linked libraries, and driver stack are
+included in the digest-bound runtime-build identity. The contract records
+false inference, allocation, selection, adoption, and execution authority.
+Native runtime binary digests are listed separately from package and vendor
+library artifacts. VRAM is explicitly inapplicable for a CPU backend and
+required for accelerator backends.
+It does not observe the host, run a benchmark, invoke a model, compile native
+code, or choose a backend. No benchmark record or runtime integration is
+claimed by this contract. The verifier checks schema and digest consistency;
+it does not authenticate the referenced source records or prove that a claimed
+measurement occurred. `derive_local_model_lineage_references(...)` provides a
+pure consistency join across supplied activation output, its receipt,
+the serving receipt, and the selected runtime-provisioning plan before the
+manifest builder accepts those references.
+
+### Manifest input contract
+
+`build_local_cognitive_compute_manifest(...)` accepts five sections plus a
+runtime-build identity. All SHA-256 values are lowercase 64-character hex
+strings. Canonical JSON rejects non-string object keys, non-finite numbers, and
+non-JSON values; the encoded manifest is capped at 2 MiB with bounded nesting
+and item counts. The runtime-build object is closed to these fields:
+
+| Field | Required content |
+| --- | --- |
+| `runtime_source` | Project, exact source revision, source digest |
+| `interpreter` | Implementation, version, executable digest |
+| `package_artifacts` | One or more unique package name/version/artifact-digest records |
+| `native_binary_artifacts` | Bounded unique name/digest records; empty only when none are present |
+| `backend` | Backend ID, family (`cpu`, `cuda`, `rocm`, or `metal`), version, artifact digests |
+| `compiler` | Compiler name/version and build-recipe digest |
+| `linked_vendor_libraries` | Bounded unique name/vendor/version/digest records |
+| `driver_runtime_stack` | OS, driver version, and vendor runtime/library version map |
+
+Each linked vendor library name must also appear in the driver/runtime version
+map with the same version. The map may include additional runtime entries that
+are not separate linked-library records.
+
+The `runtime_build_digest` is the canonical digest of that complete object.
+The identity section also binds the model artifact and quantization, hardware
+identity digest and observation reference, inference backend, offload/kernel
+identity, OS/driver details, and benchmark fixture digest. The configuration
+section records context/prompt/generation sizes, batch/concurrency, offload
+plan, warmup policy, sampling configuration, and power mode. `context_length`
+is the total token capacity for prompt plus generated tokens, and the contract
+rejects configurations where their sum exceeds it. These values are metadata
+supplied by an owner; this module does not discover or measure them.
+
+Every measurement has `status`, `unit`, `summary`, `evidence_ref`, and
+`unavailable_reason`. Observed metrics require a digest-bound reference to raw
+samples, except correctness which references its result artifact. Latencies use
+`seconds`, `milliseconds`, or `microseconds`; token/request rates use their
+matching per-second unit; memory uses `bytes`; crash/fault/retry counts use
+`count`; correctness uses `classification`. Power and thermal evidence uses a
+`si_power_temperature` record with separate `power_watts` and
+`temperature_celsius` values. The required performance and correctness metrics
+must be observed. Optional metrics carry a concrete unavailable reason. CPU
+backend VRAM is explicitly `not_applicable_cpu_backend`; accelerator manifests
+must include a VRAM measurement. An unavailable record has null unit, summary,
+and evidence reference. Crash summaries contain the three integer counts
+`crashes`, `faults`, and `retries`; correctness summaries contain `result`
+(`passed`, `failed`, or `inconclusive`) and a criteria digest. Evidence
+references contain kind, reference ID, digest, and source-owner label.
+
+The nine lineage references are `model_identity`, `model_artifact`,
+`activation_receipt`, `serving_session`, `runtime_provisioning`,
+`runtime_build`, `backend_build`, `hardware_observation`, and
+`benchmark_fixture`. Each has a unique reference ID, digest, and source-owner
+label. Reproducibility metadata carries monotonic start/end nanoseconds,
+repetition count, aggregation method, cold/warm separation, environment and
+background-note digests, and the principal/receipt pair when available.
+Consistent hashes and source-owner labels do not authenticate those owners;
+independent custody verification remains required before interpreting a
+manifest as evidence.

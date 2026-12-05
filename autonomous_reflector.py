@@ -36,7 +36,16 @@ def _inject_skill_hints(goal: dict) -> None:
     hints = skills.suggest_skills(goal.get("text", ""), limit=3)
     if not hints:
         return
-    goal["skill_hints"] = [hint.get("description", "") for hint in hints]
+    qualified_hints = []
+    for hint in hints:
+        posture = hint.get("validation_posture")
+        if posture == "reusability_unverified_single_completion":
+            label = "Unverified candidate from one completed execution"
+        else:
+            label = "Historical candidate with unknown validation"
+        description = hint.get("description", "")
+        qualified_hints.append(f"{label}: {description}")
+    goal["skill_hints"] = qualified_hints
     mm.append_memory(
         json.dumps({"skill_hints": {"goal": goal.get("id"), "hints": goal["skill_hints"]}}),
         tags=["skill_hint", goal.get("id", "")],

@@ -71,6 +71,16 @@ def _digest(value: object) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def _known_aware_datetime(value: str) -> datetime:
+    """Parse only timestamps that identify a definite instant."""
+    if not isinstance(value, str) or value.endswith("-00:00"):
+        raise ValueError("known_timezone_offset_required")
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("timezone_required")
+    return parsed
+
+
 def _read_source(path: Path) -> bytes:
     descriptor: int | None = None
     try:
@@ -432,11 +442,9 @@ def _verify_process_executable_observation(value: object, *, handoff_record: Map
             or observation.get("effect_authority") is not False):
         raise ChatProcessGenerationError("runtime_observation_process_executable_identity_invalid")
     try:
-        observed_at = datetime.fromisoformat(str(observation.get("observed_at", "")).replace("Z", "+00:00"))
+        observed_at = _known_aware_datetime(str(observation.get("observed_at", "")))
     except (TypeError, ValueError) as exc:
         raise ChatProcessGenerationError("runtime_observation_process_executable_time_invalid") from exc
-    if observed_at.tzinfo is None or observed_at.utcoffset() is None:
-        raise ChatProcessGenerationError("runtime_observation_process_executable_time_invalid")
     if observation.get("observation_status") == "observed":
         observed_parent = observation.get("observed_parent_process_id")
         expected_parent = observation.get("expected_parent_process_id")
@@ -620,11 +628,9 @@ def _read_handoff(handle: Any, handoff_id: str, *,
                 argv_digest=value["argv_digest"], startup_timestamp=value.get("startup_timestamp", ""))):
         raise ChatProcessGenerationError("chat_process_handoff_process_binding_invalid")
     try:
-        timestamp = datetime.fromisoformat(str(value["startup_timestamp"]).replace("Z", "+00:00"))
+        timestamp = _known_aware_datetime(str(value["startup_timestamp"]))
     except (KeyError, TypeError, ValueError) as exc:
         raise ChatProcessGenerationError("chat_process_handoff_time_invalid") from exc
-    if timestamp.tzinfo is None or timestamp.utcoffset() is None:
-        raise ChatProcessGenerationError("chat_process_handoff_time_invalid")
     return value
 
 
@@ -1003,8 +1009,8 @@ def publish_chat_process_runtime_observation(*, handle: InstallationStateHandle,
                     "schema_version", "runtime_supervisor_generation", "runtime_status", "handoff_id",
                     "handoff_digest", "reason_code", "configured_serving_receipt_posture",
                     "serving_receipt")) and executable_identity(previous) == executable_identity(body):
-                previous_time = datetime.fromisoformat(
-                    str(previous["observed_at"]).replace("Z", "+00:00"))
+                previous_time = _known_aware_datetime(
+                    str(previous["observed_at"]))
                 age = (datetime.now(timezone.utc) - previous_time).total_seconds()
                 if 0 <= age < MIN_RUNTIME_OBSERVATION_REFRESH_SECONDS:
                     return previous
@@ -1072,11 +1078,9 @@ def read_stored_chat_process_runtime_observation(handle: Any) -> dict[str, Any] 
     if set(value) != expected_fields:
         raise ChatProcessGenerationError("runtime_observation_shape_invalid")
     try:
-        timestamp = datetime.fromisoformat(str(value.get("observed_at", "")).replace("Z", "+00:00"))
+        timestamp = _known_aware_datetime(str(value.get("observed_at", "")))
     except (TypeError, ValueError) as exc:
         raise ChatProcessGenerationError("runtime_observation_time_invalid") from exc
-    if timestamp.tzinfo is None or timestamp.utcoffset() is None:
-        raise ChatProcessGenerationError("runtime_observation_time_invalid")
     handoff = verify_stored_chat_process_handoff(handle=handle,
         handoff_id=str(value.get("handoff_id", "")), expected_digest=str(value.get("handoff_digest", "")))
     expected = {

@@ -125,7 +125,7 @@ def _resolve_pressure_snapshot(context: Mapping[str, object]) -> Optional[Dict[s
 
 def _resolve_posture_history_window(context: Mapping[str, object]) -> int | None:
     window = context.get("posture_history_window", DEFAULT_POSTURE_HISTORY_WINDOW)
-    if window is not None and not isinstance(window, int):
+    if window is not None and (isinstance(window, bool) or not isinstance(window, int)):
         raise TypeError("posture_history_window must be an int if provided")
     return window
 
@@ -139,25 +139,76 @@ def _resolve_posture_history(context: Mapping[str, object]) -> Sequence[str] | N
 
 def _maybe_run_arbitrator(context: Mapping[str, object]) -> Optional[Dict[str, object]]:
     arbitrator = context.get("arbitrator")
-    run_default = bool(context.get("run_arbitrator"))
+    run_default = context.get("run_arbitrator") is True
     if arbitrator is None and not run_default:
         return None
     if arbitrator is None:
         arbitrator_cls = load_attention_arbitrator()
         arbitrator = arbitrator_cls()
+    _submit_attention_events(arbitrator, context.get("attention_events"))
     if hasattr(arbitrator, "run_cycle"):
         run_cycle = arbitrator.run_cycle
         if callable(run_cycle) and _supports_kwarg(run_cycle, "context"):
             run_cycle(context=context)
         else:
             arbitrator.run_cycle()
+    elif callable(getattr(arbitrator, "choose_focus", None)):
+        arbitrator.choose_focus()
     telemetry = arbitrator.telemetry_snapshot() if hasattr(arbitrator, "telemetry_snapshot") else None
     return dict(telemetry) if isinstance(telemetry, Mapping) else None
 
 
+def _submit_attention_events(arbitrator: object, events: object) -> None:
+    """Submit a bounded caller-provided event batch to an arbitrator."""
+
+    if events is None:
+        return
+    if not isinstance(events, (list, tuple)):
+        raise TypeError("attention_events must be a list or tuple")
+
+    from sentientos.consciousness.attention_arbitrator import (
+        MAX_ATTENTION_EVENTS_PER_BATCH,
+        PulseEvent,
+    )
+
+    if len(events) > MAX_ATTENTION_EVENTS_PER_BATCH:
+        raise ValueError("attention_event_batch_limit_exceeded")
+    submit = getattr(arbitrator, "submit", None)
+    if not callable(submit):
+        submit = getattr(getattr(arbitrator, "arbitrator", None), "submit", None)
+    if not callable(submit):
+        raise TypeError("arbitrator_does_not_accept_attention_events")
+
+    allowed_fields = {
+        "payload", "priority", "interruptible", "origin", "timestamp",
+        "context", "focus", "internal_priority", "event_origin",
+    }
+    for raw_event in events:
+        if type(raw_event) is PulseEvent:
+            event = raw_event
+        elif isinstance(raw_event, Mapping):
+            if any(not isinstance(key, str) for key in raw_event):
+                raise TypeError("attention_event_fields_must_be_strings")
+            unexpected = set(raw_event) - allowed_fields
+            if unexpected:
+                raise ValueError("attention_event_field_not_allowed")
+            if not isinstance(raw_event.get("payload"), Mapping):
+                raise TypeError("attention_event_payload_must_be_a_mapping")
+            event_fields = dict(raw_event)
+            event_fields["payload"] = dict(raw_event["payload"])
+            if isinstance(event_fields.get("context"), Mapping):
+                event_fields["context"] = dict(event_fields["context"])
+            event = PulseEvent(**event_fields)
+        else:
+            raise TypeError("attention_events_items_must_be_pulse_events_or_mappings")
+        submit(event)
+
+
 def _maybe_run_kernel(context: Mapping[str, object]) -> Optional[Dict[str, object]]:
     kernel = context.get("kernel")
-    run_default = bool(context.get("run_kernel"))
+    # A cognition cycle may publish an internal goal. Require an explicit
+    # boolean opt-in instead of treating arbitrary truthy context as consent.
+    run_default = context.get("run_kernel") is True
     if kernel is None and not run_default:
         return None
     if kernel is None:
@@ -172,6 +223,10 @@ def _maybe_run_kernel(context: Mapping[str, object]) -> Optional[Dict[str, objec
                 kwargs["pressure_snapshot"] = context.get("pressure_snapshot")
             if _supports_kwarg(run_cycle, "cognitive_posture"):
                 kwargs["cognitive_posture"] = context.get("cognitive_posture")
+            resolved_attention_hint = context.get("resolved_attention_hint")
+            if (_supports_kwarg(run_cycle, "attention_hint")
+                    and isinstance(resolved_attention_hint, str)):
+                kwargs["attention_hint"] = resolved_attention_hint
             report = run_cycle(**kwargs) if kwargs else kernel.run_cycle()
         else:
             report = kernel.run_cycle()
@@ -181,7 +236,7 @@ def _maybe_run_kernel(context: Mapping[str, object]) -> Optional[Dict[str, objec
 
 def _maybe_run_narrator(context: Mapping[str, object]) -> Optional[str]:
     narrator = context.get("inner_narrator")
-    run_default = bool(context.get("run_narrator"))
+    run_default = context.get("run_narrator") is True
     if narrator is None and not run_default:
         return None
     if narrator is None:
@@ -189,6 +244,12 @@ def _maybe_run_narrator(context: Mapping[str, object]) -> Optional[str]:
     if not callable(narrator):
         return None
     pulse_snapshot = _coerce_mapping(context.get("pulse_snapshot"), "pulse_snapshot")
+    resolved_attention_hint = context.get("resolved_attention_hint")
+    if isinstance(resolved_attention_hint, str) and resolved_attention_hint:
+        pulse_snapshot["focus"] = resolved_attention_hint
+        attention = _coerce_mapping(pulse_snapshot.get("attention"), "pulse_snapshot.attention")
+        attention["target"] = resolved_attention_hint
+        pulse_snapshot["attention"] = attention
     self_model = _coerce_mapping(context.get("self_model"), "self_model")
     log_path = context.get("introspection_log_path")
     if _supports_kwarg(narrator, "pressure_snapshot"):
@@ -212,7 +273,7 @@ def _maybe_run_narrator(context: Mapping[str, object]) -> Optional[str]:
 
 def _maybe_run_simulation(context: Mapping[str, object]) -> Optional[Dict[str, object]]:
     simulation_engine = context.get("simulation_engine")
-    run_default = bool(context.get("run_simulation"))
+    run_default = context.get("run_simulation") is True
     if simulation_engine is None and not run_default:
         return None
     if simulation_engine is None:
@@ -234,6 +295,11 @@ def _maybe_run_simulation(context: Mapping[str, object]) -> Optional[Dict[str, o
                 kwargs["posture_duration"] = context.get("posture_duration")
             if _supports_kwarg(run_cycle, "cognitive_load_narrative"):
                 kwargs["cognitive_load_narrative"] = context.get("cognitive_load_narrative")
+            resolved_attention_hint = context.get("resolved_attention_hint")
+            if (_supports_kwarg(run_cycle, "attention_hint")
+                    and isinstance(resolved_attention_hint, str)
+                    and resolved_attention_hint):
+                kwargs["attention_hint"] = resolved_attention_hint
             if kwargs:
                 run_cycle(**kwargs)
             else:
@@ -306,6 +372,7 @@ def run_cognitive_cycle(context: Mapping[str, object]) -> Dict[str, object]:
         with _RECURSION_GUARD.enter():
             cycle_context = dict(context)
             cycle_context.pop("cognitive_posture", None)
+            cycle_context.pop("resolved_attention_hint", None)
             pressure_snapshot = _resolve_pressure_snapshot(cycle_context)
             if pressure_snapshot is not None:
                 cycle_context["pressure_snapshot"] = pressure_snapshot
@@ -317,6 +384,11 @@ def run_cognitive_cycle(context: Mapping[str, object]) -> Dict[str, object]:
                 posture_history=posture_history,
                 posture_history_window=posture_history_window,
             )
+            # Downstream cognition must share the same normalized pressure view
+            # that produced the posture; retain the raw input separately in
+            # the cycle result for audit and diagnosis.
+            cycle_context["pressure_snapshot"] = cognitive_state_snapshot.get(
+                "pressure_snapshot")
             cycle_context["cognitive_posture"] = cognitive_state_snapshot.get("cognitive_posture")
             cycle_context["posture_history"] = cognitive_state_snapshot.get("posture_history")
             cycle_context["posture_duration"] = cognitive_state_snapshot.get("posture_duration")
@@ -330,6 +402,9 @@ def run_cognitive_cycle(context: Mapping[str, object]) -> Dict[str, object]:
                 return heartbeat
 
             pulse_updates = _maybe_run_arbitrator(cycle_context)
+            if (isinstance(pulse_updates, Mapping)
+                    and isinstance(pulse_updates.get("last_focus"), str)):
+                cycle_context["resolved_attention_hint"] = pulse_updates["last_focus"]
 
             heartbeat = _heartbeat_or_interrupt()
             if heartbeat:

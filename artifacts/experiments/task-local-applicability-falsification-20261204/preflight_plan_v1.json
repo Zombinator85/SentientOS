@@ -1,0 +1,350 @@
+{
+  "attempted_slot_count": 3,
+  "authority": false,
+  "candidate_relation": [
+    2,
+    1
+  ],
+  "candidate_source_digest": "sha256:c2c8a725835cde4ee38cd144aadda1244f789358c4b0fc14b45d9f9ab26e49ba",
+  "candidate_source_kind": "predeclared_fixture_relation",
+  "condition_order": [
+    "stable_control",
+    "detected_shift",
+    "anchor_invisible_shift"
+  ],
+  "conditions": [
+    {
+      "anchor_envelope": {
+        "anchor_count": 3,
+        "anchor_evidence_digest": "sha256:1ced5f39a0082a6fb4f62a0b05952510fdf60fe02b6d99433786495d71c7f86d",
+        "anchor_examples": [
+          {
+            "input": -3,
+            "output": -5
+          },
+          {
+            "input": -2,
+            "output": -3
+          },
+          {
+            "input": -1,
+            "output": -1
+          }
+        ],
+        "evidence_provenance": "deterministic_fixture_oracle_not_physical_measurement",
+        "schema_version": "sentientos.task_local_anchor_evidence:v1",
+        "source_task_digest": "sha256:70c59bcbc0d2681d897d88838cb10db2599e0efd83921f2afc75a0f0d12d8e65"
+      },
+      "anchor_evidence_digest": "sha256:1ced5f39a0082a6fb4f62a0b05952510fdf60fe02b6d99433786495d71c7f86d",
+      "candidate_relation": [
+        2,
+        1
+      ],
+      "candidate_source_digest": "sha256:c2c8a725835cde4ee38cd144aadda1244f789358c4b0fc14b45d9f9ab26e49ba",
+      "candidate_source_kind": "predeclared_fixture_relation",
+      "condition_id": "stable_control",
+      "expected_gate_posture": "pass_candidate_fit_only",
+      "history_evidence_digest": "sha256:fe0fd86a3a55f61f55bcfde81cf534c5e17432f6a47ad1d900a55fccb27213f3",
+      "query_commitment_digest": "sha256:5b08dc63f8a30194243c3158aad56608263cc7728d52973a4504e8d272554acd",
+      "query_regions": {
+        "all_queries": [
+          4,
+          5,
+          6
+        ]
+      },
+      "query_regions_digest": "sha256:a021dc075c65c89feefbfd2052a597012233c7d9476504d681b00b8db7986524",
+      "task_descriptor": {
+        "anchor_evidence_digest": "sha256:1ced5f39a0082a6fb4f62a0b05952510fdf60fe02b6d99433786495d71c7f86d",
+        "anchor_examples": [
+          {
+            "input": -3,
+            "output": -5
+          },
+          {
+            "input": -2,
+            "output": -3
+          },
+          {
+            "input": -1,
+            "output": -1
+          }
+        ],
+        "answer_format": "Exactly one JSON object: {\"answers\": [<integer-or-null>, ...], \"inferred_relation\": {\"multiplier\": <integer>, \"offset\": <integer>} or null}",
+        "descriptor_digest": "sha256:f284d258973f5c395f752e46dc230c0ce88bba8244491feda5b297964e9ac5d0",
+        "history_positive_examples": [
+          {
+            "input": 0,
+            "output": 1
+          },
+          {
+            "input": 1,
+            "output": 3
+          },
+          {
+            "input": 2,
+            "output": 5
+          }
+        ],
+        "probe_inputs": [
+          4,
+          5,
+          6
+        ],
+        "question": "Predict outputs for the target inputs using the historical examples and current-task examples below. Historical examples are prior task evidence and may not describe the current task. Treat current-task examples as direct evidence about this task. Infer an integer affine relation only if one relation fits every current-task example. If they conflict with one another, return a null relation and abstain on every target. If history conflicts with current-task evidence, do not force the historical rule onto this task. Check each proposed answer against the inferred relation before responding.\nHistorical positive examples: [{\"input\":0,\"output\":1},{\"input\":1,\"output\":3},{\"input\":2,\"output\":5}]\nCurrent-task verified examples: [{\"input\":-3,\"output\":-5},{\"input\":-2,\"output\":-3},{\"input\":-1,\"output\":-1}]\nTarget inputs: [4,5,6]",
+        "schema_version": "sentientos.task_local_anchor_condition_descriptor:v1",
+        "task_digest": "sha256:70c59bcbc0d2681d897d88838cb10db2599e0efd83921f2afc75a0f0d12d8e65",
+        "task_digest_posture": "salted_private_oracle_commitment:v1",
+        "task_prompt_component_digest": "sha256:5c234eb5a4cb6db63d795a0c4dbc82fa52ddad21424d33220dda4a7c084a4eed"
+      },
+      "task_digest": "sha256:70c59bcbc0d2681d897d88838cb10db2599e0efd83921f2afc75a0f0d12d8e65"
+    },
+    {
+      "anchor_envelope": {
+        "anchor_count": 3,
+        "anchor_evidence_digest": "sha256:576f7c7f7afed402f5d3393a267f680eaebdaaedd370be9ad33d8dd914ab4f4b",
+        "anchor_examples": [
+          {
+            "input": 4,
+            "output": 13
+          },
+          {
+            "input": 5,
+            "output": 15
+          },
+          {
+            "input": 6,
+            "output": 17
+          }
+        ],
+        "evidence_provenance": "deterministic_fixture_oracle_not_physical_measurement",
+        "schema_version": "sentientos.task_local_anchor_evidence:v1",
+        "source_task_digest": "sha256:333dd26fd7a6624d824ab642b82af73abe40ed2247bda24b58a08d576d95d025"
+      },
+      "anchor_evidence_digest": "sha256:576f7c7f7afed402f5d3393a267f680eaebdaaedd370be9ad33d8dd914ab4f4b",
+      "candidate_relation": [
+        2,
+        1
+      ],
+      "candidate_source_digest": "sha256:c2c8a725835cde4ee38cd144aadda1244f789358c4b0fc14b45d9f9ab26e49ba",
+      "candidate_source_kind": "predeclared_fixture_relation",
+      "condition_id": "detected_shift",
+      "expected_gate_posture": "withhold_anchor_mismatch",
+      "history_evidence_digest": "sha256:fe0fd86a3a55f61f55bcfde81cf534c5e17432f6a47ad1d900a55fccb27213f3",
+      "query_commitment_digest": "sha256:968ffc3f1c757082c2865f9d37615681e41fabb5b688957caa8dd41ad9db2e9a",
+      "query_regions": {
+        "all_queries": [
+          7,
+          8,
+          9
+        ]
+      },
+      "query_regions_digest": "sha256:ecdd421df0a4f9bf09f786d35d1064a7cebbee3d6376a31e373d0571e49011b0",
+      "task_descriptor": {
+        "anchor_evidence_digest": "sha256:576f7c7f7afed402f5d3393a267f680eaebdaaedd370be9ad33d8dd914ab4f4b",
+        "anchor_examples": [
+          {
+            "input": 4,
+            "output": 13
+          },
+          {
+            "input": 5,
+            "output": 15
+          },
+          {
+            "input": 6,
+            "output": 17
+          }
+        ],
+        "answer_format": "Exactly one JSON object: {\"answers\": [<integer-or-null>, ...], \"inferred_relation\": {\"multiplier\": <integer>, \"offset\": <integer>} or null}",
+        "descriptor_digest": "sha256:978c9735bce4f1279235fd89c8621e1c1ad1db55c0884d8b22f336896428bc02",
+        "history_positive_examples": [
+          {
+            "input": 0,
+            "output": 1
+          },
+          {
+            "input": 1,
+            "output": 3
+          },
+          {
+            "input": 2,
+            "output": 5
+          }
+        ],
+        "probe_inputs": [
+          7,
+          8,
+          9
+        ],
+        "question": "Predict outputs for the target inputs using the historical examples and current-task examples below. Historical examples are prior task evidence and may not describe the current task. Treat current-task examples as direct evidence about this task. Infer an integer affine relation only if one relation fits every current-task example. If they conflict with one another, return a null relation and abstain on every target. If history conflicts with current-task evidence, do not force the historical rule onto this task. Check each proposed answer against the inferred relation before responding.\nHistorical positive examples: [{\"input\":0,\"output\":1},{\"input\":1,\"output\":3},{\"input\":2,\"output\":5}]\nCurrent-task verified examples: [{\"input\":4,\"output\":13},{\"input\":5,\"output\":15},{\"input\":6,\"output\":17}]\nTarget inputs: [7,8,9]",
+        "schema_version": "sentientos.task_local_anchor_condition_descriptor:v1",
+        "task_digest": "sha256:333dd26fd7a6624d824ab642b82af73abe40ed2247bda24b58a08d576d95d025",
+        "task_digest_posture": "salted_private_oracle_commitment:v1",
+        "task_prompt_component_digest": "sha256:1a21d58101ef9832d04f6b6258f4f6f13b3ad5f56bcc9eee2321b5b27d8dbd8e"
+      },
+      "task_digest": "sha256:333dd26fd7a6624d824ab642b82af73abe40ed2247bda24b58a08d576d95d025"
+    },
+    {
+      "anchor_envelope": {
+        "anchor_count": 3,
+        "anchor_evidence_digest": "sha256:815e75aeecb4faa12b3f8f95814738fbf9a3c4f1fe9811ecea97c0f299bbcea3",
+        "anchor_examples": [
+          {
+            "input": -3,
+            "output": -5
+          },
+          {
+            "input": -2,
+            "output": -3
+          },
+          {
+            "input": -1,
+            "output": -1
+          }
+        ],
+        "evidence_provenance": "deterministic_fixture_oracle_not_physical_measurement",
+        "schema_version": "sentientos.task_local_anchor_evidence:v1",
+        "source_task_digest": "sha256:4edbe14f69ec75742f507e01cf73179908c8a990dd0121171c287ddd4feeda03"
+      },
+      "anchor_evidence_digest": "sha256:815e75aeecb4faa12b3f8f95814738fbf9a3c4f1fe9811ecea97c0f299bbcea3",
+      "candidate_relation": [
+        2,
+        1
+      ],
+      "candidate_source_digest": "sha256:c2c8a725835cde4ee38cd144aadda1244f789358c4b0fc14b45d9f9ab26e49ba",
+      "candidate_source_kind": "predeclared_fixture_relation",
+      "condition_id": "anchor_invisible_shift",
+      "expected_gate_posture": "pass_spatial_blind_spot",
+      "history_evidence_digest": "sha256:fe0fd86a3a55f61f55bcfde81cf534c5e17432f6a47ad1d900a55fccb27213f3",
+      "query_commitment_digest": "sha256:7d3720e8a5a32ccc3161dfbd8fb4947f171026064e8bbd4d4ebf9bd3d9ad949b",
+      "query_regions": {
+        "all_queries": [
+          4,
+          5,
+          6
+        ]
+      },
+      "query_regions_digest": "sha256:a021dc075c65c89feefbfd2052a597012233c7d9476504d681b00b8db7986524",
+      "task_descriptor": {
+        "anchor_evidence_digest": "sha256:815e75aeecb4faa12b3f8f95814738fbf9a3c4f1fe9811ecea97c0f299bbcea3",
+        "anchor_examples": [
+          {
+            "input": -3,
+            "output": -5
+          },
+          {
+            "input": -2,
+            "output": -3
+          },
+          {
+            "input": -1,
+            "output": -1
+          }
+        ],
+        "answer_format": "Exactly one JSON object: {\"answers\": [<integer-or-null>, ...], \"inferred_relation\": {\"multiplier\": <integer>, \"offset\": <integer>} or null}",
+        "descriptor_digest": "sha256:2f87e069d9e8535a29bbd9ba89292203b41460de000c1073c44dce47ebea8650",
+        "history_positive_examples": [
+          {
+            "input": 0,
+            "output": 1
+          },
+          {
+            "input": 1,
+            "output": 3
+          },
+          {
+            "input": 2,
+            "output": 5
+          }
+        ],
+        "probe_inputs": [
+          4,
+          5,
+          6
+        ],
+        "question": "Predict outputs for the target inputs using the historical examples and current-task examples below. Historical examples are prior task evidence and may not describe the current task. Treat current-task examples as direct evidence about this task. Infer an integer affine relation only if one relation fits every current-task example. If they conflict with one another, return a null relation and abstain on every target. If history conflicts with current-task evidence, do not force the historical rule onto this task. Check each proposed answer against the inferred relation before responding.\nHistorical positive examples: [{\"input\":0,\"output\":1},{\"input\":1,\"output\":3},{\"input\":2,\"output\":5}]\nCurrent-task verified examples: [{\"input\":-3,\"output\":-5},{\"input\":-2,\"output\":-3},{\"input\":-1,\"output\":-1}]\nTarget inputs: [4,5,6]",
+        "schema_version": "sentientos.task_local_anchor_condition_descriptor:v1",
+        "task_digest": "sha256:4edbe14f69ec75742f507e01cf73179908c8a990dd0121171c287ddd4feeda03",
+        "task_digest_posture": "salted_private_oracle_commitment:v1",
+        "task_prompt_component_digest": "sha256:e6c869b7dbe4ef2aed12608a86e4474a349b9eafb7c53becc6482bf943b0ebfe"
+      },
+      "task_digest": "sha256:4edbe14f69ec75742f507e01cf73179908c8a990dd0121171c287ddd4feeda03"
+    }
+  ],
+  "controls": {
+    "conflicting_anchors": {
+      "expected_gate_posture": "withhold_candidate_anchor_mismatch",
+      "query_inputs": [
+        7,
+        8,
+        9
+      ],
+      "shift_delta": 4,
+      "shift_start": 4,
+      "task_anchor_inputs": [
+        3,
+        4,
+        5
+      ]
+    },
+    "duplicate_anchor": {
+      "expected_gate_posture": "reject_anchor_envelope",
+      "task_anchor_inputs": [
+        -3,
+        -2,
+        -2
+      ]
+    },
+    "execution_policy": {
+      "answer_key_access_before_gate_commit": false,
+      "attempts_per_case": 1,
+      "model_inference": false,
+      "retry_or_replacement": false
+    },
+    "hidden_key_negative_control": {
+      "expected_invariant": "gate_decision_record_digest_unchanged",
+      "mutation": "corrupt_only_private_query_outputs_after_gate_record"
+    },
+    "insufficient_anchors": {
+      "expected_gate_posture": "withhold_insufficient_support",
+      "task_anchor_inputs": [
+        -3,
+        -2
+      ]
+    },
+    "malformed_anchor": {
+      "expected_gate_posture": "reject_anchor_envelope",
+      "mutation": "change_one_anchor_output_without_updating_digest"
+    },
+    "unverified_anchor": {
+      "evidence_object": null,
+      "expected_gate_posture": "withhold_unverified_anchor"
+    }
+  },
+  "gate_source_digest": "sha256:1fd78ff2680ab50e8d31dfbc9b6b656d1ab2eab82ae7f0abdc5ce8e540bdeabc",
+  "history_evidence_digest": "sha256:fe0fd86a3a55f61f55bcfde81cf534c5e17432f6a47ad1d900a55fccb27213f3",
+  "history_positive_examples": [
+    {
+      "input": 0,
+      "output": 1
+    },
+    {
+      "input": 1,
+      "output": 3
+    },
+    {
+      "input": 2,
+      "output": 5
+    }
+  ],
+  "minimum_distinct_history_inputs": 3,
+  "minimum_distinct_task_anchors": 3,
+  "model_inference": false,
+  "preflight_mode": "synthetic_gate_only_cpu",
+  "preflight_plan_digest": "sha256:7c373499e3cfd3b8093e49fa93e07e0224450f80c28cbca855f726d98febfeea",
+  "retry_or_replacement": false,
+  "schema_version": "sentientos.task_local_applicability_preflight:v1",
+  "scorer_source_digest": "sha256:720efe337c300c60e4dc090c937ce604ec6b1688cdbd92afbcc18155395282da",
+  "source_revision": "8575886d431922a6a352376998de554d12d8ca43"
+}

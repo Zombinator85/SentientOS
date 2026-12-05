@@ -9,6 +9,7 @@ from sentientos.private_file_custody import (
 )
 from sentientos.persistent_epistemic_state import (
     FALSE_AUTHORITY, EpistemicStateError, PersistentEpistemicStateOwner,
+    LEXICAL_CONTEXT_SELECTION_POLICY, SEMANTIC_CONTEXT_SELECTION_POLICY,
     PropositionRelation, evidence_posture, make_cognitive_projection,
     make_evidence_binding, make_proposition, make_epistemic_update_candidate, _write_new,
     MeaningBearingEpistemicCognitiveProjection, semantic_packets_for_projection,
@@ -174,7 +175,7 @@ def test_query_relevance_keeps_older_matching_correction_in_bounded_context(
     selection = relevant_packet["unverified_context_selection_provenance"]
     assert selection == {
         "schema_version": "sentientos.epistemic_context_selection_provenance:v1",
-        "selection_policy": "query_token_overlap_then_recency_then_binding_id",
+        "selection_policy": LEXICAL_CONTEXT_SELECTION_POLICY,
         "query_digest": digest(
             "What is the west temperature sensor condition?"),
         "selected_binding_ids": [corrections[index].binding_id
@@ -209,7 +210,7 @@ def test_query_relevance_keeps_older_matching_correction_in_bounded_context(
         fallback_selection = fallback_packet[
             "unverified_context_selection_provenance"]
         assert fallback_selection["selection_policy"] == (
-            "query_token_overlap_then_recency_then_binding_id"
+            LEXICAL_CONTEXT_SELECTION_POLICY
             if fallback is unrelated else "recency_then_binding_id")
         assert fallback_selection["query_digest"] == (
             digest("Tell me about the lunar mission.")
@@ -291,10 +292,9 @@ def test_pinned_semantic_context_ranking_applies_older_matching_correction(
     [packet] = semantic_packets_for_projection(projection)
     selection = packet["unverified_context_selection_provenance"]
     assert selection["schema_version"] == (
-        "sentientos.epistemic_context_selection_provenance:v2")
+        "sentientos.epistemic_context_selection_provenance:v5")
     assert selection["selection_policy"] == (
-        "pinned_cpu_semantic_sample_lexical_overlap_then_cosine_desc_floor_0_25_"
-        "then_recency_then_binding_id")
+        SEMANTIC_CONTEXT_SELECTION_POLICY)
     assert corrections[0].binding_id in selection["selected_binding_ids"]
     assert selection["candidate_count"] == len(corrections)
     assert selection["embedder_identity_digest"] == "sha256:" + "b" * 64
@@ -321,7 +321,7 @@ def test_pinned_semantic_context_ranking_applies_older_matching_correction(
     assert fallback_selection["schema_version"] == (
         "sentientos.epistemic_context_selection_provenance:v1")
     assert fallback_selection["selection_policy"] == (
-        "query_token_overlap_then_recency_then_binding_id")
+        LEXICAL_CONTEXT_SELECTION_POLICY)
 
 
 def test_weak_semantic_corrections_do_not_displace_lexical_or_recent_context(
@@ -399,9 +399,7 @@ def test_weak_semantic_corrections_do_not_displace_lexical_or_recent_context(
     assert corrections[3].binding_id in selected_ids
     assert corrections[4].binding_id in selected_ids
     assert corrections[2].binding_id not in selected_ids
-    assert selection["selection_policy"] == (
-        "pinned_cpu_semantic_sample_lexical_overlap_then_cosine_desc_floor_0_25_"
-        "then_recency_then_binding_id")
+    assert selection["selection_policy"] == SEMANTIC_CONTEXT_SELECTION_POLICY
     assert selection["candidate_count"] == len(corrections)
     assert packet["authority"] is False
     assert packet["unverified_context_interpretation"] == (
@@ -519,7 +517,7 @@ def test_question_relevance_counts_each_query_term_once_per_proposition():
 
 def binding(p, source, relation="supports", dependency="independently_sourced_observation", upstream=(), freshness="current"):
     return make_evidence_binding(proposition_id=p.proposition_id, source_artifact_id=source,
-        source_digest="sha256:"+source.zfill(64), source_schema="sentientos.test_observation:v1",
+        source_digest=digest(source), source_schema="sentientos.test_observation:v1",
         source_class="independent_fixture", observation_time="2026-01-01T00:00:00Z",
         evidence_relation=relation, dependency_kind=dependency, dependency_group=source,
         upstream_binding_ids=upstream, freshness=freshness, reliability_posture=relation)
@@ -1110,7 +1108,7 @@ def test_incomplete_admission_bound_transaction_is_not_replayed_by_storage_owner
 def test_authority_and_fabricated_or_missing_evidence_fail_closed(tmp_path):
     owner=PersistentEpistemicStateOwner(tmp_path,allowed_namespaces=["embodiment"]); p=proposition(); owner.register_proposition(p)
     with pytest.raises(EpistemicStateError,match="authority"):
-        make_evidence_binding(proposition_id=p.proposition_id,source_artifact_id="model-text",source_digest="sha256:x",source_schema="model.free_text:v1",source_class="model_text",observation_time="2026-01-01T00:00:00Z",evidence_relation="supports",dependency_kind="unknown_dependency",dependency_group=None,upstream_binding_ids=(),freshness="current",reliability_posture="unknown",authority={**FALSE_AUTHORITY,"permission":True})
+        make_evidence_binding(proposition_id=p.proposition_id,source_artifact_id="model-text",source_digest=digest("model-text"),source_schema="model.free_text:v1",source_class="model_text",observation_time="2026-01-01T00:00:00Z",evidence_relation="supports",dependency_kind="unknown_dependency",dependency_group=None,upstream_binding_ids=(),freshness="current",reliability_posture="unknown",authority={**FALSE_AUTHORITY,"permission":True})
     with pytest.raises(EpistemicStateError,match="epistemic_evidence_delta_invalid"):
         owner.commit_update(proposition_id=p.proposition_id,expected_predecessor_digest=None,stance="supported",reason="new_evidence",active_binding_ids=["missing"],correlation_id="x",tick=1,recorded_at="2026-01-01T00:00:00Z")
 

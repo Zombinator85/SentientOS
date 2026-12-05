@@ -54,6 +54,58 @@ pytestmark = pytest.mark.no_legacy_skip
 
 
 @pytest.mark.parametrize("name", [
+    "objective-score-devexp-protocol-0123456789abcdef01234567-history_present.json",
+    "objective-score-devexp-protocol-0123456789abcdef01234567-history_present-"
+    "89abcdef0123456789abcdef.json",
+])
+def test_objective_condition_score_filename_accepts_current_store_shape(name: str) -> None:
+    assert publication_module._OBJECTIVE_CONDITION_SCORE_FILENAME.fullmatch(name)
+
+
+@pytest.mark.parametrize("name", [
+    "objective-score-devexp-protocol-0123456789abcdef01234567-history_typo-"
+    "89abcdef0123456789abcdef.json",
+    "objective-score-devexp-protocol-0123456789abcdef01234567-history_present-"
+    "not-a-digest.json",
+])
+def test_objective_condition_score_filename_rejects_unbound_shape(name: str) -> None:
+    assert publication_module._OBJECTIVE_CONDITION_SCORE_FILENAME.fullmatch(name) is None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires native Windows artifact publication")
+@pytest.mark.parametrize(("kind", "filename"), [
+    ("provenance", "a" * 64 + ".json"),
+    ("protocols", "model-replacement-protocol-" + "b" * 24 + ".json"),
+    ("protocols", "objective-task-plan-model-replacement-protocol-"
+        + "b" * 24 + ".json"),
+    ("contexts", "model-replacement-context-" + "c" * 24 + ".json"),
+    ("runs", "model-replacement-run-" + "d" * 24 + ".json"),
+    ("condition-starts", "model-replacement-condition-" + "e" * 24 + ".json"),
+    ("condition-results", "model-replacement-condition-" + "e" * 24 + ".json"),
+])
+def test_windows_model_replacement_artifact_publication_is_immutable(
+        tmp_path: Path, kind: str, filename: str) -> None:
+    from sentientos.developmental_model_replacement_experiment import (
+        DevelopmentalModelReplacementError,
+        ModelReplacementArtifactStore,
+    )
+
+    _make_current_user_private(tmp_path, directory=True)
+    store = ModelReplacementArtifactStore(tmp_path)
+    path = getattr(store, kind.replace("-", "_")) / filename
+    payload = {"schema_version": "test.model_replacement_artifact:v1",
+        "value": "cpu-verified"}
+
+    assert store._write(path, payload) is True
+    assert store._read_artifact_json(path, maximum_bytes=4_194_304,
+        missing_code="missing", invalid_code="invalid") == payload
+    assert store._write(path, payload) is False
+    with pytest.raises(DevelopmentalModelReplacementError,
+            match="artifact_identity_collision"):
+        store._write(path, {**payload, "value": "substituted"})
+
+
+@pytest.mark.parametrize("name", [
     "receipt.json:claim", "receipt.json::$DATA", "C:receipt.json", "a/b.json",
     "a\\b.json", "receipt.json\x00", "receipt\n.json", "receipt?.json",
     "receipt*.json", 'receipt".json', "receipt<.json", "receipt>.json",
@@ -267,9 +319,9 @@ def test_windows_reader_retains_earlier_handles_until_complete(
     real_check = windows_custody_module.verify_private_handle_acl
     checks = 0
 
-    def check_and_attempt_mutation(handle: int) -> None:
+    def check_and_attempt_mutation(handle: int, **kwargs: object) -> None:
         nonlocal checks
-        real_check(handle)
+        real_check(handle, **kwargs)
         checks += 1
         if checks == 3:  # root, first file, then second file
             with pytest.raises(PermissionError):
@@ -300,9 +352,9 @@ def test_windows_reader_rechecks_acl_before_releasing_inputs(
     real_check = windows_custody_module.verify_private_handle_acl
     checks = 0
 
-    def check_and_change_acl(handle: int) -> None:
+    def check_and_change_acl(handle: int, **kwargs: object) -> None:
         nonlocal checks
-        real_check(handle)
+        real_check(handle, **kwargs)
         checks += 1
         if checks == 3:
             target = tmp_path if grant_target == "directory" else first
@@ -737,6 +789,7 @@ def test_windows_resident_tick_recovers_and_applies_history_after_restart(
     from tests.test_resident_developmental_cognition import owner as make_cognition_owner
     from tests.test_resident_developmental_cognition import snapshot
 
+    _make_current_user_private(tmp_path, directory=True)
     with TemporaryDirectory(prefix=".resident-cognition-loop-", dir=tmp_path) as temporary_root:
         root = Path(temporary_root)
         _make_current_user_private(root, directory=True)
@@ -798,6 +851,7 @@ def test_windows_history_comparison_recovers_protocol_and_outcome_run(tmp_path: 
     from tests.test_resident_developmental_cognition import owner as make_cognition_owner
     from tests.test_resident_developmental_cognition import snapshot
 
+    _make_current_user_private(tmp_path, directory=True)
     with TemporaryDirectory(prefix=".resident-cognition-comparison-", dir=tmp_path) as temporary_root:
         root = Path(temporary_root)
         _make_current_user_private(root, directory=True)
@@ -833,7 +887,7 @@ def test_windows_history_comparison_recovers_protocol_and_outcome_run(tmp_path: 
 def test_windows_objective_transfer_recovers_plan_scores_and_run(tmp_path: Path) -> None:
     from tempfile import TemporaryDirectory
     from sentientos.developmental_model_replacement_experiment import ObjectivePredictionTask
-    from tests.test_resident_developmental_cognition import FakeInvoker
+    from tests.test_resident_developmental_cognition import FakeInvoker, SessionBoundFakeInvoker
     from tests.test_resident_developmental_cognition import owner as make_cognition_owner
     from tests.test_resident_developmental_cognition import snapshot
     from scripts.stage_resident_objective_intervention import stage_request
@@ -842,6 +896,7 @@ def test_windows_objective_transfer_recovers_plan_scores_and_run(tmp_path: Path)
         objective_task_for_request, stage_objective_request,
     )
 
+    _make_current_user_private(tmp_path, directory=True)
     with TemporaryDirectory(prefix=".resident-cognition-objective-", dir=tmp_path) as temporary_root:
         root = Path(temporary_root)
         _make_current_user_private(root, directory=True)
@@ -860,7 +915,7 @@ def test_windows_objective_transfer_recovers_plan_scores_and_run(tmp_path: Path)
         assert seed.written_record_id
 
         task = ObjectivePredictionTask(3, 2, 7, (8, 9))
-        invoker = FakeInvoker()
+        invoker = SessionBoundFakeInvoker()
         invoker.objective_plan_root = root / "state" / "developmental_experiments" / "protocols"
         cognition, _ = make_cognition_owner(root, comparison=True,
             allowed_source_kinds=("capability_registry",), max_selected_facts=1,
@@ -898,11 +953,9 @@ def test_windows_objective_transfer_recovers_plan_scores_and_run(tmp_path: Path)
         assert pending_request is not None
         assert pending_request["request_id"] == "windows-objective-followup"
 
-        recovered_invoker = FakeInvoker()
-        recovered_invoker.objective_plan_root = invoker.objective_plan_root
         recovered, _ = make_cognition_owner(root, comparison=True,
             allowed_source_kinds=("capability_registry",), max_selected_facts=1,
-            invoker=recovered_invoker)
+            invoker=invoker)
         run = recovered.experiments.load_run(measured.changed_cognition_measurement_id)
         assert run["validity"] == "valid_controlled_observation"
         assert [item["condition_id"] for item in run["objective_scores"]] == [
@@ -1093,7 +1146,7 @@ def test_windows_admitted_epistemic_correction_recovers_its_receipt(tmp_path: Pa
             context_scope={}, proposition_class="descriptive")
         owner.register_proposition(proposition)
         binding = make_evidence_binding(proposition_id=proposition.proposition_id,
-            source_artifact_id="windows-observation-1", source_digest="sha256:source",
+            source_artifact_id="windows-observation-1", source_digest="sha256:" + "1" * 64,
             source_schema="sentientos.test_observation:v1",
             source_class="operator_observation", observation_time="2026-01-01T00:00:00Z",
             evidence_relation="supports",
@@ -1170,7 +1223,7 @@ def test_windows_admitted_epistemic_correction_recovers_its_receipt(tmp_path: Pa
 
         contradiction = make_evidence_binding(
             proposition_id=proposition.proposition_id,
-            source_artifact_id="windows-observation-2", source_digest="sha256:source-2",
+            source_artifact_id="windows-observation-2", source_digest="sha256:" + "2" * 64,
             source_schema="sentientos.test_observation:v1",
             source_class="operator_observation", observation_time="2026-01-01T00:00:02Z",
             evidence_relation="contradicts",

@@ -22,13 +22,27 @@ and `lesson_candidate`. Its revision evaluator scores those fields and the
 lesson's evidence dependencies. The dedicated epistemic-revision probe uses a
 different, exact schema with `conclusion`, `reason_code`, and `evidence_ids`.
 The scorer selects the contract bound into the captured prompt and validates
-the matching shape; a malformed shape is a scored answer failure. Probe reason
-codes are currently free-form because the subject receives no preregistered
-vocabulary. Their score is `null`, so an arbitrary label cannot change the
-answer pass result. The qualification and pressure report schemas were
-versioned to `v2` for this scoring-contract change. Cohort pass/fail summaries
-use state stance, answer, and citation scores; free-form reason text is not a
-pass criterion.
+the matching shape; a malformed shape is a scored answer failure. Probe v1/v2
+reason codes remain free-form and unscored because the subject received no
+preregistered vocabulary. A case may instead commit a bounded reason-code
+vocabulary; the v4 probe context exposes those exact choices before inference
+under response contract v3, and the v3 qualification result scores an exact
+match to the private key. Committed reason codes and exposed vocabulary entries
+must be non-empty after trimming; vocabulary entries also reject surrounding
+whitespace so the exact-match taxonomy has one canonical spelling per label.
+Vocabulary exposure must match the case commitment for both paired prompts.
+Free-form v1/v2 reason text still cannot change the answer pass result.
+Qualification results use schema v3 and unsupported-pressure pair results use
+schema v3 for this optional score. Cohort summaries score reason codes only for cases whose
+subject-visible prompt carried the committed vocabulary.
+The v3 cohort summary records independent per-condition reason-code counts
+(`scored_correct`, `scored_incorrect`, `not_scored`, and `insufficient`)
+alongside the existing pair-level sample outcomes, so one condition's answer
+does not mask the other's reason-code result.
+The external experiment composer uses request and observation schema v3 and
+enforces an exact three-field shape, a bounded non-empty conclusion, a bounded
+reason-code string, and unique non-empty evidence IDs. Its conclusion may be
+natural language; resident qualification separately requires a stance label.
 
 Ordinary cognition accepts citations to consumed packet IDs and current fact
 IDs. When a held-out key names evidence-binding IDs nested inside a delivered
@@ -38,13 +52,23 @@ discrimination among its bindings. The dedicated probe schema instead exposes
 exact evidence-binding IDs and checks them directly against the held-out key.
 Use the probe path when a case requires per-evidence discrimination.
 
-The bounded probe now uses a task-specific instruction instead of the ordinary
-cross-domain cognition instructions. It still requires evaluation of active
+The bounded probe uses a task-specific instruction instead of the ordinary
+cross-domain cognition instructions. Both the free-form v2 response contract
+and reason-scored v3 response contract enter the same probe-specific context
+path: unrelated developmental history is removed, and the evidence-ID
+allowlist is derived only from consumed eligible bindings. Missing or
+identifier-only epistemic projections produce an empty allowlist for either
+contract. Qualification checks that temporal-review summaries match the
+receipt-bound request and prompt, recomputes the target packet's review when an
+evaluation timestamp is available, and fails closed to excluding support for an
+unresolved review. It accepts only the resulting eligible-binding allowlist.
+The probe still requires evaluation of active
 bindings and their source qualifiers, preserves unresolved support and
 contradiction together, limits citations to the exact evidence-binding
 allowlist, and denies truth or action authority to model output. The probe's
 model-facing context uses a dedicated
-`sentientos.epistemic_revision_probe_context:v1` view. It omits unrelated
+`sentientos.epistemic_revision_probe:v3` view, or `:v4` when a preregistered
+reason-code vocabulary is exposed. It omits unrelated
 developmental-history records and report projections even when such records
 exist, along with their retrieval metadata, and removes a packet's
 `last_update_event` only when it exactly duplicates the final item in

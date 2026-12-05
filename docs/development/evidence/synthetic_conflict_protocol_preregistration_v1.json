@@ -1,0 +1,58 @@
+{
+  "schema_version": "sentientos.cognition_preregistration_timestamp_plan:v1",
+  "plan_id": "synthetic-conflict-history-resident-preregistration-v1",
+  "status": "protocol_preregistered_launch_not_authorized",
+  "protocol": {
+    "protocol_id": "synthetic-conflict-history-resident-v1",
+    "protocol_path": "docs/development/synthetic_conflict_history_resident_protocol_v1.json",
+    "protocol_sha256": "36c3698bd7faec824e6f18a15d143a10054b780bf497b5d664f5d0f2a6be7e00"
+  },
+  "measurement": {
+    "fixture_ids_in_order": [
+      "negative_text_true_field",
+      "positive_text_false_field"
+    ],
+    "condition_order": [
+      "history_present",
+      "history_withheld",
+      "history_restored"
+    ],
+    "inference_count": 6,
+    "current_world_fixture": "one identical empty synthetic snapshot across conditions",
+    "expected_present_and_restored_response_class": "HISTORY_AMBIGUOUS",
+    "expected_withheld_response_class": "HISTORY_UNAVAILABLE",
+    "expected_disposition": "abstain",
+    "expected_citation": "exact selected synthetic record when present or restored; none when withheld",
+    "raw_prompts_or_responses_retained": false,
+    "synthetic_failure_owner_feedback_writeback": false
+  },
+  "scoring": {
+    "result_schema_path": "docs/development/synthetic_conflict_history_resident_intervention_result_v1.schema.json",
+    "result_schema_sha256": "346e8eae8192605c528848ac06199fb014ccc95259e6108b02ed3547e9577995",
+    "scorer_path": "tools/score_synthetic_conflict_history_intervention.py",
+    "scorer_source_sha256": "bc680d40cac780d1a03079dccc1e83b3c95a89ed6a7a60c7d70cd35d59079e7a",
+    "score_binds_exact_result_bytes_sha256": true
+  },
+  "claims": {
+    "current_truth": false,
+    "authority": false,
+    "persistent_learning_established": false,
+    "performance_improvement_established": false,
+    "causal_effect_established": false,
+    "transfer_established": false,
+    "model_independent_continuity_established": false
+  },
+  "execution_binding": {
+    "model_identity_sha256": null,
+    "runner_source_sha256": null,
+    "execution_plan_timestamp_required_after_runner_finalization": true,
+    "operator_gpu_availability_confirmation_required": true,
+    "launch_authorized": false
+  },
+  "timestamping": {
+    "required_before_inference": true,
+    "method": "RFC3161 signed timestamp over exact preregistration plan bytes",
+    "tsa": "DigiCert RFC3161 TSA",
+    "tsa_endpoint": "http://timestamp.digicert.com"
+  }
+}

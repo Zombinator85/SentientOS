@@ -468,7 +468,7 @@ def test_family_task_descriptor_states_rule_without_leaking_transfer_parameters(
     assert "fixed integer affine mapping" in acquisition_question
     assert "output = m * input + b" in acquisition_question
     assert "Verified examples from this mapping" in acquisition_question
-    assert len(acquisition_question) < 250
+    assert len(acquisition_question) < 400
 
     transfer = ObjectivePredictionTask(3, 9, 15,
         additional_probe_inputs=(17, 19),
@@ -480,11 +480,11 @@ def test_family_task_descriptor_states_rule_without_leaking_transfer_parameters(
     assert "Parameters are hidden" in transfer_question
     assert "same-family evaluator-scored history" in transfer_question
     assert "evaluator_correct=true" in transfer_question
-    assert "at least two distinct correct inputs" in transfer_question
-    assert "check every correct row" in transfer_question
-    assert "Then calculate outputs" in transfer_question
+    assert "If there are fewer than two distinct correct inputs, abstain." in transfer_question
+    assert "Check that formula against every correct row." in transfer_question
+    assert "Calculate outputs" in transfer_question
     assert "synthetic_training_observations" not in transfer_descriptor
     assert "Verified examples from this mapping" not in transfer_question
-    assert len(transfer_question) < 450
+    assert len(transfer_question) < 900
     assert transfer_descriptor["task_digest_posture"] == (
         "salted_private_oracle_commitment:v1")

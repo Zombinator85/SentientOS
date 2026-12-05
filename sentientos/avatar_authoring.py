@@ -642,7 +642,6 @@ def load_adopted_body(*, pointer_path: Path, manifest: AvatarBodyManifest,
 
 
 def genesis_adopt(*, pointer_path: Path, installation_id: str, body_id: str, artifact: Path, manifest: AvatarBodyManifest, approval: str) -> dict[str, Any]:
-    if pointer_path.exists(): raise AvatarAuthoringError("genesis_requires_absent_pointer")
     if not approval: raise AvatarAuthoringError("adoption_approval_missing")
     if not isinstance(manifest, AvatarBodyManifest):
         raise AvatarAuthoringError("genesis_manifest_required")
@@ -656,7 +655,12 @@ def genesis_adopt(*, pointer_path: Path, installation_id: str, body_id: str, art
     ident=file_identity(artifact)
     if manifest.body_generation != 1 or ident["sha256"] != manifest.source_artifact_digest: raise AvatarAuthoringError("genesis_manifest_mismatch")
     value={"schema_version":POINTER_SCHEMA,"installation_identity":installation_id,"body_identity":body_id,"body_generation":1,"artifact_path":ident["path"],"artifact_sha256":ident["sha256"],"byte_size":ident["byte_size"],"manifest_digest":manifest.semantic_digest,"rig_semantic_digest":manifest.rig_semantic_digest,"predecessor_generation":None,"adoption_receipt_digest":"genesis:"+digest(approval)[7:],"update_sequence":1}
-    value["pointer_digest"]=digest(value); _atomic_json(pointer_path,value); return value
+    value["pointer_digest"]=digest(value)
+    with _pointer_lock(pointer_path):
+        if pointer_path.exists():
+            raise AvatarAuthoringError("genesis_requires_absent_pointer")
+        _atomic_json(pointer_path,value)
+    return value
 
 
 def _append_lineage(path: Path, event: Mapping[str, Any]) -> None:
@@ -673,23 +677,54 @@ def adopt(*, pointer_path: Path, lineage_path: Path, expected_pointer_digest: st
         manifest.validate()
     except (TypeError, ValueError) as exc:
         raise AvatarAuthoringError("adoption_manifest_invalid") from exc
-    if candidate["receipt"]["result_posture"] != "candidate_validated": raise AvatarAuthoringError("candidate_not_validated")
+    authoring_receipt = candidate.get("receipt")
+    successor_inspection = candidate.get("successor_inspection")
+    if not isinstance(authoring_receipt, Mapping) or not isinstance(successor_inspection, Mapping):
+        raise AvatarAuthoringError("authoring_candidate_evidence_missing")
+    receipt_body = dict(authoring_receipt)
+    authoring_receipt_digest = receipt_body.pop("receipt_digest", None)
+    if (authoring_receipt.get("schema_version") != RECEIPT_SCHEMA
+            or not isinstance(authoring_receipt_digest, str)
+            or digest(receipt_body) != authoring_receipt_digest):
+        raise AvatarAuthoringError("authoring_receipt_digest_invalid")
+    if authoring_receipt.get("result_posture") != "candidate_validated":
+        raise AvatarAuthoringError("candidate_not_validated")
     if (candidate["receipt"].get("installation_body_id") != manifest.installation_body_id
             or candidate["receipt"].get("body_id") != manifest.avatar_asset_id):
         raise AvatarAuthoringError("adoption_identity_manifest_mismatch")
     ident=file_identity(Path(candidate["successor_path"]))
-    if ident["sha256"] != candidate["successor_inspection"]["artifact_sha256"] or manifest.source_artifact_digest != ident["sha256"]: raise AvatarAuthoringError("successor_digest_changed_after_inspection")
+    successor_artifact = authoring_receipt.get("successor_artifact")
+    if (not isinstance(successor_artifact, Mapping)
+            or successor_artifact.get("sha256") != ident["sha256"]
+            or successor_artifact.get("path") != ident["path"]
+            or authoring_receipt.get("successor_inspection_digest")
+                != successor_inspection.get("inspection_digest")
+            or ident["sha256"] != successor_inspection.get("artifact_sha256")
+            or manifest.source_artifact_digest != ident["sha256"]):
+        raise AvatarAuthoringError("successor_digest_changed_after_inspection")
+    if (manifest.authoring_provenance != authoring_receipt_digest
+            or manifest.predecessor_manifest_digest
+                != authoring_receipt.get("predecessor_manifest_digest")):
+        raise AvatarAuthoringError("adoption_manifest_lineage_mismatch")
     with _pointer_lock(pointer_path):
         current=load_pointer(pointer_path)
         if (current.get("installation_identity") != manifest.installation_body_id
                 or current.get("body_identity") != manifest.avatar_asset_id):
             raise AvatarAuthoringError("adoption_pointer_identity_mismatch")
-        if current["pointer_digest"] != expected_pointer_digest or current["body_generation"]+1 != manifest.body_generation: raise AvatarAuthoringError("body_generation_compare_and_swap_failed")
-        receipt={"schema_version":ADOPTION_SCHEMA,"adoption_id":"adopt:"+candidate["receipt"]["receipt_digest"][7:23],"from_generation":current["body_generation"],"to_generation":manifest.body_generation,"predecessor_pointer_digest":current["pointer_digest"],"successor_artifact_sha256":ident["sha256"],"successor_manifest_digest":manifest.semantic_digest,"authoring_receipt_digest":candidate["receipt"]["receipt_digest"],"approval":approval,"authority":dict(FALSE_AUTHORITY)}
+        if (current["pointer_digest"] != expected_pointer_digest
+                or current["body_generation"]+1 != manifest.body_generation
+                or authoring_receipt.get("predecessor_generation") != current["body_generation"]
+                or authoring_receipt.get("predecessor_manifest_digest")
+                    != current.get("manifest_digest")
+                or not isinstance(authoring_receipt.get("predecessor_artifact"), Mapping)
+                or authoring_receipt["predecessor_artifact"].get("sha256")
+                    != current.get("artifact_sha256")):
+            raise AvatarAuthoringError("body_generation_compare_and_swap_failed")
+        receipt={"schema_version":ADOPTION_SCHEMA,"adoption_id":"adopt:"+authoring_receipt_digest[7:23],"from_generation":current["body_generation"],"to_generation":manifest.body_generation,"predecessor_pointer_digest":current["pointer_digest"],"successor_artifact_sha256":ident["sha256"],"successor_manifest_digest":manifest.semantic_digest,"authoring_receipt_digest":authoring_receipt_digest,"approval":approval,"authority":dict(FALSE_AUTHORITY)}
         receipt["adoption_receipt_digest"]=digest(receipt)
         new={"schema_version":POINTER_SCHEMA,"installation_identity":current["installation_identity"],"body_identity":current["body_identity"],"body_generation":manifest.body_generation,"artifact_path":ident["path"],"artifact_sha256":ident["sha256"],"byte_size":ident["byte_size"],"manifest_digest":manifest.semantic_digest,"rig_semantic_digest":manifest.rig_semantic_digest,"predecessor_generation":current["body_generation"],"adoption_receipt_digest":receipt["adoption_receipt_digest"],"update_sequence":current["update_sequence"]+1}
         new["pointer_digest"]=digest(new); _atomic_json(pointer_path,new)
-    event={"schema_version":LINEAGE_SCHEMA,"event":"adoption","generation":manifest.body_generation,"predecessor_generation":current["body_generation"],"artifact_sha256":ident["sha256"],"manifest_digest":manifest.semantic_digest,"authoring_receipt_digest":candidate["receipt"]["receipt_digest"],"adoption_receipt_digest":receipt["adoption_receipt_digest"],"rolled_back":False}; event["event_digest"]=digest(event); _append_lineage(lineage_path,event)
+    event={"schema_version":LINEAGE_SCHEMA,"event":"adoption","generation":manifest.body_generation,"predecessor_generation":current["body_generation"],"artifact_sha256":ident["sha256"],"manifest_digest":manifest.semantic_digest,"authoring_receipt_digest":authoring_receipt_digest,"adoption_receipt_digest":receipt["adoption_receipt_digest"],"rolled_back":False}; event["event_digest"]=digest(event); _append_lineage(lineage_path,event)
     return {"pointer":new,"receipt":receipt,"event":event,"predecessor_pointer":current}
 
 

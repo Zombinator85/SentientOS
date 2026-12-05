@@ -1,0 +1,34 @@
+{
+  "schema_version": "sentientos.negative_guidance_pair_run_summary:v1",
+  "run_id": "rootless-cognition-cycle-df6e9f43b89f68eaa188",
+  "source_revision": "cac120b3362d64e5f4374d3ca45fe2b48a7e3268",
+  "source_worktree_clean": true,
+  "model_identity_digest": "sha256:2cb4a190350b95f4968038a2ed12a3cb1b902b0d95d36b9a3ca8173819a5ea71",
+  "preflight_protocol_digest": "sha256:df6e9f43b89f68eaa18802b2636bb6cae9714b4dab9272c16b1b8cb7adef860e",
+  "runtime_protocol_digest": "sha256:3a31a6a4402b8730f374162a8af2a10a834c4844f98ca00fe331593cc2093005",
+  "runner_binding_digest": "sha256:ae02e539f457242a7cc05c7b9fea64bb15bddcbeab8eb6a6f630eeaa6821a1c9",
+  "owner_score_digest": "sha256:c60f33dfaba6967c9bbdb8af78f50bc1907b817217110912fd4a4224397e03da",
+  "shadow_score_digest": "sha256:915fc17d1c21038e5f0bf09a257c85e66be331ec51a7d5d4cb95463621bbb107",
+  "shadow_score_owner_match": true,
+  "probe_count": 12,
+  "arms": {
+    "negative_guidance_present": {
+      "answered": 0,
+      "correct": 0,
+      "incorrect": 0,
+      "abstained": 12
+    },
+    "negative_guidance_omitted": {
+      "answered": 0,
+      "correct": 0,
+      "incorrect": 0,
+      "abstained": 12
+    }
+  },
+  "paired_outcome": "all 12 probes abstained in both arms",
+  "interpretation": "Removing stored incorrect-example packets did not change coverage or correctness in this run. This diagnostic does not establish learning or explain the cause of abstention.",
+  "learning_established": false,
+  "improvement_established": false,
+  "authority": false,
+  "raw_prompts_and_model_outputs_included": false
+}

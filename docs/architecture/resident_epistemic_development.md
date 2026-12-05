@@ -5,6 +5,11 @@ epistemic custody. Its versioned operator configuration names an existing
 proposition and digest, allowed namespace, bounded equality selectors over typed
 World-State fields, an explicit evidence relation, dependency and reliability
 postures, and a frozen qualitative rule revision.
+Configuration and recovered receipt JSON reject duplicate keys, nonfinite
+constants, and exponent overflow before rules or evidence links are interpreted.
+Configuration also validates object, list, and rule shapes strictly; per-tick
+limits must be integer values in range, so booleans and fractional numbers
+cannot silently become scheduling bounds.
 
 For each maintenance tick, cognition first captures and consumes its prior-only
 projection. Only after that slot closes may the runtime validate the same tick's
@@ -14,6 +19,21 @@ reconstructs complete bounded evidence membership, creates a deterministic-rule
 candidate, requests a different state-stage admission, and attempts one CAS
 advancement per proposition. The result is `next_tick_only`; same-tick cognition
 cannot recapture it. Disabled cognition does not prevent this non-model cycle.
+
+When a configured selector matches an embodied prediction comparison or
+consequence attribution, the adapter resolves its expectation, renderer
+handoff, optional renderer report, independent observation, comparison, and
+attribution from the same validated snapshot. It verifies the complete content
+lineage before binding a composite, content-addressed source and records the
+snapshot and source-fact digests in the source proof. Missing or conflicted
+chain members fall through to the existing context-only World-State binding.
+Even a verified chain remains `contextualizes` with unknown dependency and
+freshness; it does not claim that the observation is true, independent, current,
+or caused by the predicted action. When the proposition already has a prior
+position, a bounded source-reported classification and count summary can
+accompany that position in the v10 context packet. The summary says its result
+was not independently recomputed; it does not change the position or create one
+when no prior position exists.
 
 The adapter `sentientos.world_state_epistemic_evidence_adapter:v1` binds snapshot
 ID/digest, fact ID, source ID/kind, observation time, rule ID, and proposition
@@ -109,6 +129,13 @@ state, establish truth, or impose a default expiry on propositions without the
 explicit scope. Deterministic coverage is in
 `sentientos/tests/test_epistemic_planning.py::test_expired_scoped_evidence_defers_only_its_goal_until_fresh_support`;
 real-model application remains unverified.
+
+Temporal freshness review v2 preserves the normalized evaluation timestamp for
+every outcome after timestamp parsing, including unresolved support and future
+observations. Probe qualification can therefore recompute the same target
+review and citation allowlist from the receipt-bound packet. Historical v1
+reviews remain readable; outcomes without a recorded timestamp keep their
+conservative, support-excluding posture.
 
 One resident cognition tick captures a single evaluation instant and reuses it
 across history-present, history-withheld, and history-restored conditions, so a
@@ -306,6 +333,12 @@ before the prompt packet binder applies its separate byte budget. The behavior
 remains deterministic lexical matching; it does not infer semantic equivalence
 or establish truth.
 
+Query ranking now removes explicitly prioritized propositions before applying
+the remaining query-result limit. This prevents an explicit priority that also
+matches the question from consuming a duplicate query slot and allowing cited
+context to displace a distinct question match. The priority order remains
+explicit positions, distinct query matches, then cited positions.
+
 Focused counterfactuals in
 `tests/test_persistent_epistemic_state.py::test_question_relevance_prefers_structured_terms_over_incidental_statement_match`
 and `tests/test_persistent_epistemic_state.py::test_question_relevance_counts_each_query_term_once_per_proposition`
@@ -313,6 +346,26 @@ and `tests/test_persistent_epistemic_state.py::test_projection_question_priority
 show that structured query matches outrank incidental sentence matches, term
 repetition does not swamp distinct scope matches, and propositions without
 prior state cannot consume relevance priority.
+
+The shared tokenizer in [`cognition_retrieval.py`](../../sentientos/cognition_retrieval.py)
+also feeds ordinary and federated history selection, transcript recall,
+canonical user-memory retrieval, epistemic-state projection, and longitudinal
+self-model selection. A change to token or morphology normalization can change
+which records survive a bounded selector. Such changes must update each
+affected selector's policy identifier and keep the historical identifiers
+readable; a source edit alone does not preserve retrieval provenance.
+Canonical-memory policy IDs are maintained by the memory owner as one registry
+of current and historical selectors. Resident cognition validates persisted
+memory contexts against that registry directly, so a policy update does not
+leave a second reader-specific allowlist behind.
+
+The 2026-12-03 morphology update preserves the invariant final-`s` nouns
+`species` and `series` instead of reducing them to `specie` and `serie`. It
+versions the affected ordinary/federated history, transcript, canonical-memory,
+epistemic-projection, and question-relevant self-model selectors. Readers retain
+the immediately previous policy IDs so historical selection records remain
+interpretable. This lexical correction changes candidate ranking only; it does
+not establish that a retrieved record is true or relevant to a person.
 
 The same current question now reaches longitudinal self-model projection, whose
 claim bound previously selected alphabetically by predicate alone. Matching
@@ -322,9 +375,11 @@ the policy identifies question-aware selection. Calls without a query retain
 the prior predicate ordering and identity. The controlled selector fixture
 exercises the owner projection method against an in-memory reconciliation: a
 matching host-resource claim survives a lower alphabetical claim, the no-query
-order remains stable, and the evidence-revision projection reader accepts both
-policy forms. Evidence-revision comparisons require the same projection policy
-and query digest across original, revised, and restored conditions. This
+order remains stable, and the evidence-revision projection reader consumes the
+self-model producer's registry of current and predecessor question-aware policy
+IDs (v9–v16), avoiding a second manually maintained allowlist.
+Evidence-revision comparisons require the same projection policy and query
+digest across original, revised, and restored conditions. This
 remains lexical prioritization of non-authoritative claims, not verification
 that those claims are true or useful.
 
@@ -380,6 +435,63 @@ near-threshold lexical priority and strong lexically disjoint retrieval. The
 remaining open work is to calibrate the floor against real embedding behavior
 and measure whether relevant experience improves appropriate later responses;
 no real-model benefit is established.
+
+The archived federated retrieval runner now has an optional CPU-only similarity
+audit output. It records cosine scores for the exact candidates sampled by the
+production selector, keyed by query digest and source-qualified record identity,
+without copying query or history text into the score artifact. This supports
+inspection of score distributions against the frozen query strata. It does not
+supply independent relevance labels, validate the 0.25 floor, or change selection
+policy; those questions remain open until blinded adjudication is available.
+
+A CPU-only source-anchor audit of the frozen v2 comparison checked whether each
+query's exact source record appeared within the two retrievers' per-query
+common top-k. For the 20 paraphrased-experience queries, each policy included
+the source anchor on only 1 query. The lexical-distractor anchors appeared in
+1/20 lexical selections and 0/20 semantic selections; the no-applicable-history
+anchors appeared in 1/20 selections for each policy. These are exact
+provenance-anchor counts, not independent relevance labels, so they do not
+qualify the retrieval gate or prove the selected alternatives were irrelevant.
+The [answer-free audit](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_anchor_recall_audit_20261201.json)
+also found that the union of records selected by either policy comprised 265
+query-record pairs out of 4,260 exhaustive pairs. This helps estimate the size
+of a future top-selection review, but it does not replace the frozen exhaustive
+adjudication protocol. The [reproducible CPU analyzer](../../scripts/analyze_federated_semantic_anchor_recall.py)
+revalidates the manifest, query set, comparison digest, and every selected
+record binding before emitting aggregate counts.
+
+The companion [cosine-rank audit](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_anchor_rank_audit_20261201.json)
+checked all 71 candidate scores per query. Every paraphrased-experience source
+anchor was above the 0.25 cosine floor, yet its mean best competition rank was
+22.35 (range 1–53); only 3/20 anchors fell within the methods' common top-k by
+cosine, and the current semantic selector included 1/20. The no-applicable
+stratum had no source anchor above the floor, while the semantic condition
+still returned 2–5 records per query through the shared lexical relevance
+component. This confirms that the comparison is a lexical/semantic hybrid and
+that the score floor alone does not make its selection abstain. Neither result
+is a relevance judgment; the blinded review remains necessary before changing
+the policy or qualifying the gate. The [rank analyzer](../../scripts/analyze_federated_semantic_anchor_ranks.py)
+checks both comparison and score-audit digests before producing these counts.
+
+Canonical user-memory retrieval now carries its semantic selection digest into
+the immutable resident cognition observation alongside the source snapshot
+digest. The observation records the exact query/vector/candidate binding while
+the model-facing memory context and its selection digest remain unchanged. The
+digest carries no memory text and does not establish relevance, truth, or
+benefit; it does not change retrieval ranking or prompt content.
+
+The frozen v2 query set was replayed on CPU with the pinned MiniLM revision.
+All 60 queries encoded successfully and the source-bound corpus covered all
+4,260 query-record pairs. At the current 0.25 floor, zero of 1,420
+no-applicable-history candidate scores passed, while 20/20 queries in each of
+the paraphrased-experience and lexical-distractor strata had at least one score
+above the floor. This is a separation on the constructed cohort, not evidence
+that those candidates are independently relevant: the strata are not blinded
+labels, so the floor remains unchanged. The comparison reproduces the prior v3
+lexical and semantic selections exactly for all 60 queries. See the
+[score audit](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_similarity_audit_20261201_v2.json),
+[distribution analysis](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_similarity_floor_distribution_20261201.json),
+and [attempt correction](../../artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_similarity_audit_attempt_correction_20261201.json).
 
 ## Experience application under controlled conditions
 
@@ -568,6 +680,10 @@ IDs. The durable resident observation records the memory source snapshot,
 selection digest, record digests, and citations under schema v9. This permits a
 memory-only answer only as a qualified report of the explicitly retained user
 statement; it does not make the statement current or externally verified.
+Resident validation accepts only retrieval and selection postures defined by
+the canonical-memory owner. Memory source verification is complete only when
+the verifier explicitly reports that every candidate passed; missing, rejected,
+deferred, or unknown statuses mark the context incomplete.
 Restart recovery normalizes the v9 lineage arrays and reconciles its governed
 invocation receipt before exposing an observation or completing an interrupted
 scored run; a receipt mismatch fails recovery before inference can be retried.
@@ -896,6 +1012,22 @@ matching negative or positive exchange. This validates retrieval ranking and
 source-turn linkage; it does not establish that a real model will interpret
 selected context correctly.
 
+Decision outcome retrieval now recognizes common negative verbs such as
+"decline," "deny," "disagree," "disapprove," "oppose," "reject," "refuse,"
+"veto," and "withhold" as the negative side of the same approval decision
+represented by "not approve." Explicit negation
+within three preceding tokens of a decision predicate reverses its outcome;
+negation elsewhere does not. An unrelated `not` marker is removed from lexical
+coverage, so it cannot make a recent denial outrank an approval merely because
+the question says "wasn't sure" about another detail. Nearby uncertainty and
+mixed predicate outcomes remain neutral. The same rule is used by resident
+developmental-history and federated ordinary-chat selection; their retrieval
+policy IDs are versioned, while earlier IDs remain valid for historical
+selections. Inverted negative yes/no questions such as "Didn't I approve?"
+remain polarity-neutral because they ask about an outcome rather than assert
+one; wh-questions such as "What didn't I approve?" preserve their explicit
+negative polarity. This is a bounded lexical heuristic, not a truth resolver.
+
 Persistent developmental-history retrieval now uses the same negation-aware
 query terms and ranks matching approval/decision polarity ahead of recency when
 topic relevance ties. A one-slot counterfactual places a negative approval
@@ -938,6 +1070,29 @@ workspace; neither run is production-serving evidence. Focused custody,
 prompt-bound, runner, and serialization tests pass. The remaining empirical
 blocker is a completed bounded local-model response.
 
+### Qualitative uncertainty follows evidence posture
+
+Deterministic qualitative updates and calibration-review previews now keep
+uncertainty high when evidence dependencies are unresolved, fewer than two
+independent groups provide current support or contradiction, support and
+contradiction coexist, or all active evidence is stale. Stale, unknown, and
+context-only bindings remain visible but do not count as current independent
+corroboration. The preview verifier derives the expected
+uncertainty from the same posture rule as the writers, so it rejects a preview
+that understates these conditions. The shared prompt binder tells resident cognition and ordinary
+chat that unresolved dependencies and insufficient independent corroboration
+limit confidence without becoming contradictory evidence. It also treats
+stale or unknown-freshness bindings as historical rather than current evidence,
+including when a packet also has current bindings, and asks for fresh evidence
+when none remains. When current-condition freshness normalization changes an
+answer into an ask, it removes the current-evidence citation IDs from the
+recorded decision while preserving separate historical citations. These are
+conservative interpretation rules; they do not assign numeric probabilities
+or establish real-world truth. The same binder treats calibration outcomes as
+historical and lets them qualify confidence only when their cited evidence is
+consistent with the recorded result; unresolved or missing consistency cannot
+change the decision.
+
 ## Using oracle examples when model identity is unavailable
 
 Task-family history no longer discards evaluator-correct, score-bound examples
@@ -955,3 +1110,35 @@ relation. A deterministic held-out counterfactual through the production
 binder shows a controlled fake policy applies the relation when history is
 present and abstains when history is withheld. This demonstrates fixture-level
 application, not real-model performance, cross-model transfer, or learning.
+
+## Transcript retrieval provenance
+
+Conversation context snapshots bind their selected turn identities and linkage
+digests together with a versioned retrieval policy identifier, a digest of the
+relevance query when one was used, and a digest of the selection parameters.
+They also bind the full eligible candidate pool, so a change to unselected
+history is visible even if the same turns still win. The query and raw
+parameters are not copied into snapshot metadata. This makes ranking-policy,
+candidate-pool, query, and selection changes visible in the snapshot digest
+and assistant turn's durable linkage, even when two policies select the same
+turns. A shared lineage projection carries these fields through ordinary
+responses, resident cognition, transcript-recall responses, and deterministic
+grounding paths.
+The policy identifier describes the selection path; it does not establish that
+the selected turns are relevant, true, or correctly interpreted.
+The exchange-retrieval identifier names the current lexical coverage, decision
+polarity, inverse-frequency, and recency ranking order. Its decision predicates
+include common positive nouns such as “approval” and “permission”, so a question
+about either can distinguish affirmative from rejected history. When a decision
+verb is present, it controls the polarity (for example, “permission denied” is
+negative); “grant” is recognized as an affirmative verb even when the noun is
+also present. For a paired exchange, polarity comes from the assistant's
+decision-bearing answer so the user's question does not cancel the answer's
+outcome; a bare yes/no answer is interpreted relative to the question only when
+the question itself has no explicit negation. Negatively phrased questions with
+bare yes/no answers remain unresolved. If the answer discusses a decision but
+stays ambiguous, the selector leaves polarity unresolved. The user-statement
+fallback also guards common unpunctuated modal and contracted questions plus
+nearby “whether” clauses. Any change to scoring or tie-breaking must introduce
+a new policy identifier so stored provenance does not silently describe a
+different selector.
