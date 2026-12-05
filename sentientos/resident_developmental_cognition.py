@@ -22333,7 +22333,18 @@ class ResidentDevelopmentalCognitionOwner:
                 or len(captures) != 3):
             raise ResidentDevelopmentalCognitionError(
                 "companion_history_intervention_incomplete")
-        run_payload = self.experiments.load_run(cycle.changed_cognition_measurement_id)
+        ephemeral_companion_responses = {
+            str(capture["condition_id"]): {
+                "response": capture["response"],
+                "output_digest": capture["output_digest"],
+                "inference_receipt_id": capture["inference_receipt_id"],
+                "inference_receipt_digest": capture["inference_receipt_digest"],
+            }
+            for capture in captures
+        }
+        run_payload = self.experiments.load_run(
+            cycle.changed_cognition_measurement_id,
+            ephemeral_companion_responses=ephemeral_companion_responses)
         conditions = run_payload.get("conditions")
         decisions = run_payload.get("companion_intervention_decisions")
         summary = run_payload.get("summary")
