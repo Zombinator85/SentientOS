@@ -3330,9 +3330,16 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     assert "examples" not in abstention_prompt_experience or all(
         item["evaluator_correct"] is True
         for item in abstention_prompt_experience["examples"])
-    abstention_projection = _task_family_history_prompt_projection({
-        "developmental_history": [abstention_packet]},
-        condition_id="history_present", task_family_id="integer_affine_prediction")
+    abstention_projection_context = {
+        "developmental_history": [abstention_packet]}
+    abstention_projection_prompt = json.dumps(abstention_projection_context,
+        sort_keys=True, separators=(",", ":"))
+    abstention_projection = _task_family_history_prompt_projection(
+        abstention_projection_context, condition_id="history_present",
+        task_family_id="integer_affine_prediction", task_probe_inputs=(8, 9),
+        governed_request_prompt_digest=cognition_digest({
+            "prompt": abstention_projection_prompt}),
+        prompt=abstention_projection_prompt)
     assert abstention_projection["prior_abstained_example_count"] == 1
     assert abstention_projection["task_relevant_example_count"] == 2
     assert projected_examples[0]["execution_evidence_scope"] == (
