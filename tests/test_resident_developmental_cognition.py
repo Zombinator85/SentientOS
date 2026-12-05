@@ -583,7 +583,10 @@ def test_session_bound_observation_recovery_reconciles_exact_invocation_receipt(
     projected = first.experiments.world_state_records(run_refs=((
         loaded["run_id"], loaded["run_digest"]),))
     assert len(projected) == 1
-    assert projected[0]["observed_at"] == "2026-01-01T00:00:00+00:00"
+    receipt_times = [datetime.fromisoformat(
+        invoker.receipts[condition["inference_receipt_id"]].observed_at.replace(
+            "Z", "+00:00")) for condition in loaded["conditions"]]
+    assert projected[0]["observed_at"] == max(receipt_times).isoformat()
     assert projected[0]["payload"]["event_time_posture"] == "all_condition_invocation_receipt_times_verified"
     assert projected == first.experiments.world_state_records(run_refs=((
         loaded["run_id"], loaded["run_digest"]),))
@@ -4768,7 +4771,7 @@ def test_task_family_progression_is_receipt_bound_bounded_and_restart_read_only(
     assert changed["actual_nonsynthetic_inference_verified"] is False
     assert changed["performance_improvement_established"] is False
     from scripts import inspect_resident_objective_result as objective_inspector
-    from sentientos.installation_state import InstallationIdentity, InstallationStateRegistry
+    from sentientos.installation_state import InstallationStateRegistry
     serving_config = tmp_path / "progression-serving-config.json"
     serving_config.write_text(json.dumps({
         "schema_version": "sentientos.resident_cognitive_model_serving_config:v1",
@@ -4814,7 +4817,7 @@ def test_task_family_progression_is_receipt_bound_bounded_and_restart_read_only(
 def test_same_model_history_intervention_uses_preregistered_objective_oracle(
         tmp_path: Path, mode: str, delta: int | None, stable: bool | None,
         assessment: str) -> None:
-    fake = FakeInvoker()
+    fake = SessionBoundFakeInvoker()
     fake.objective_mode = mode
     fake.history_interpretation = (
         "Historical examples: input 1 produced 5; input 2 produced 8.")
@@ -4836,8 +4839,14 @@ def test_same_model_history_intervention_uses_preregistered_objective_oracle(
     assert contamination["authority"] is False
     evaluation = run["objective_evaluation"]
     projected = cognition.experiments.world_state_records(run_refs=((run["run_id"], run["run_digest"]),))
-    assert len(projected) == 1 and projected[0]["observed_at"] is None
-    assert projected[0]["payload"]["event_time_posture"] == "historical_event_time_unverified_or_incomplete"
+    assert len(projected) == 1
+    projected_receipt_times = [datetime.fromisoformat(
+        fake.receipts[condition["inference_receipt_id"]].observed_at.replace(
+            "Z", "+00:00")) for condition in run["conditions"]]
+    assert projected[0]["observed_at"] == max(
+        projected_receipt_times).isoformat()
+    assert projected[0]["payload"]["event_time_posture"] == (
+        "all_condition_invocation_receipt_times_verified")
     assert projected[0]["payload"]["objective_evaluation"] == evaluation
     assert projected[0]["payload"]["current_truth"] is False
     assert projected[0]["payload"]["learning_established"] is False
@@ -4847,7 +4856,7 @@ def test_same_model_history_intervention_uses_preregistered_objective_oracle(
         tzinfo=timezone.utc)).build(projected)
     projection_source = next(source for source in projection_board.sources
         if source.source_id == projected[0]["source_id"])
-    assert projection_source.staleness == "undated"
+    assert projection_source.staleness == "expired"
     with pytest.raises(DevelopmentalHistoryInterventionError,
                        match="run_projection_digest_mismatch"):
         cognition.experiments.world_state_records(run_refs=((run["run_id"], "sha256:wrong"),))
@@ -4856,7 +4865,22 @@ def test_same_model_history_intervention_uses_preregistered_objective_oracle(
     assert evaluation["assessment"] == assessment
     assert [row["condition_id"] for row in run["objective_scores"]] == [
         "history_present", "history_withheld", "history_restored"]
-    reopened_store = DevelopmentalExperimentStore(tmp_path / "state")
+    def verify_receipt(observation):
+        return fake.verify_persisted_invocation_receipt(
+            observation["inference_receipt_id"],
+            observation["inference_receipt_digest"],
+            expected_request_id=observation["request_id"],
+            expected_request_digest=observation["request_digest"],
+            expected_session_id=observation["serving_session_id"],
+            expected_session_binding=observation["serving_session_binding"],
+            expected_active_model_identity=observation["active_model_identity"],
+            expected_session_receipt_id=observation[
+                "serving_session_receipt_id"],
+            expected_session_receipt_digest=observation[
+                "serving_session_receipt_digest"])
+
+    reopened_store = DevelopmentalExperimentStore(
+        tmp_path / "state", invocation_verifier=verify_receipt)
     assert reopened_store.load_run(run["run_id"])["objective_evaluation"] == evaluation
     corrupted = {key: value for key, value in run.items()
         if key not in {"run_id", "run_digest"}}
@@ -4875,14 +4899,40 @@ def test_same_model_history_intervention_uses_preregistered_objective_oracle(
         assert len({request.request_digest for request in requests}) == 3
         assert [json.loads(request.prompt)["developmental_history"] != []
             for request in requests] == [True, False, True]
+        invocation_receipts_path = tmp_path / "invocation-receipts.json"
+        invocation_receipts_path.write_text(json.dumps({receipt_id: receipt.to_dict()
+            for receipt_id, receipt in fake.receipts.items()}, sort_keys=True),
+            encoding="utf-8")
         child = subprocess.run([sys.executable, "-c", """
 import json, sys
 from pathlib import Path
 from sentientos.developmental_history_intervention_experiment import DevelopmentalExperimentStore
-store=DevelopmentalExperimentStore(Path(sys.argv[1]))
+from sentientos.governed_local_model_invocation import validate_receipt
+receipts=json.loads(Path(sys.argv[3]).read_text(encoding="utf-8"))
+def verify(observation):
+    receipt=receipts.get(observation.get("inference_receipt_id"))
+    valid, reasons=validate_receipt(receipt) if isinstance(receipt, dict) else (False, [])
+    request=receipt.get("request") if isinstance(receipt, dict) else None
+    linkage=request.get("linkage") if isinstance(request, dict) else None
+    serving=linkage.get("resident_cognitive_serving") if isinstance(linkage, dict) else None
+    expected={"session_id": observation["serving_session_id"],
+        **observation["serving_session_binding"],
+        "session_receipt_id": observation["serving_session_receipt_id"],
+        "session_receipt_semantic_digest": observation["serving_session_receipt_digest"]}
+    if (not valid or receipt.get("receipt_digest") != observation.get("inference_receipt_digest")
+            or not isinstance(request, dict)
+            or request.get("request_id") != observation.get("request_id")
+            or request.get("request_digest") != observation.get("request_digest")
+            or request.get("active_model_identity") != observation.get("active_model_identity")
+            or receipt.get("output_digest") != observation.get("output_digest")
+            or serving != expected):
+        raise ValueError("persisted_invocation_receipt_binding_invalid")
+    return receipt
+store=DevelopmentalExperimentStore(Path(sys.argv[1]), invocation_verifier=verify)
 run=store.load_run(sys.argv[2])
 print(json.dumps(run["objective_evaluation"], sort_keys=True))
-""", str(tmp_path / "state"), run["run_id"]], cwd=Path(__file__).resolve().parents[1],
+""", str(tmp_path / "state"), run["run_id"], str(invocation_receipts_path)],
+            cwd=Path(__file__).resolve().parents[1],
             capture_output=True, text=True, check=True)
         assert json.loads(child.stdout.strip().splitlines()[-1]) == evaluation
     # A completed trial is never replayed, and independently re-opened custody
@@ -5080,7 +5130,8 @@ def test_interrupted_one_shot_request_is_not_replayed_after_restart(tmp_path: Pa
 
 def test_recovered_one_shot_score_is_returned_without_replaying_inference(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = FakeInvoker()
+    fake = InstallationCustodyFakeInvoker()
+    _bind_fixture_installation_custody(tmp_path, fake)
     fake.history_interpretation = "Historical examples: input 1 produced 5; input 2 produced 8."
     fake.objective_plan_root = tmp_path / "state" / "developmental_experiments" / "protocols"
     cognition, _ = owner(tmp_path, comparison=True, invoker=fake)
@@ -5121,11 +5172,12 @@ def test_recovered_one_shot_score_is_returned_without_replaying_inference(
         "max_retrieved_records": 4, "comparison_enabled": True}), encoding="utf-8")
     serving_config = tmp_path / "serving-config.json"
     serving_config.write_text(json.dumps({"schema_version": "sentientos.resident_cognitive_model_serving_config:v1",
-        "enabled": True, "installation_identity": "install-1", "serving_operation_id": "inspect-operation",
+        "enabled": True, "installation_identity": "task-family-transfer-installation",
+        "serving_operation_id": "inspect-operation",
         "expected_activation_state_digest": "a" * 64}), encoding="utf-8")
-    from sentientos.installation_state import InstallationIdentity, InstallationStateRegistry
-    registry = InstallationStateRegistry._for_testing(tmp_path / "installation-state")
-    registry.open(InstallationIdentity("install-1"), create=True)
+    from sentientos.installation_state import InstallationStateRegistry
+    # Use the same installation custody root that holds this fixture's receipts.
+    registry = InstallationStateRegistry._for_testing(tmp_path / "installation-custody")
     before = {path.relative_to(tmp_path).as_posix(): path.read_bytes()
         for path in tmp_path.rglob("*") if path.is_file()}
     inspected = inspect_result(cognition_config_path=cognition_config,
@@ -5146,7 +5198,8 @@ def test_recovered_one_shot_score_is_returned_without_replaying_inference(
 def test_read_only_objective_result_inspection_reconciles_existing_custody(tmp_path: Path) -> None:
     from scripts.inspect_resident_objective_result import inspect_result
 
-    fake = FakeInvoker()
+    fake = InstallationCustodyFakeInvoker()
+    _bind_fixture_installation_custody(tmp_path, fake)
     fake.history_interpretation = "Historical examples: input 1 produced 5; input 2 produced 8."
     fake.objective_plan_root = tmp_path / "state" / "developmental_experiments" / "protocols"
     cognition, _ = owner(tmp_path, comparison=True, invoker=fake)
@@ -5167,11 +5220,13 @@ def test_read_only_objective_result_inspection_reconciles_existing_custody(tmp_p
         "max_retrieved_records": 4, "comparison_enabled": True}), encoding="utf-8")
     serving_config = tmp_path / "serving.json"
     serving_config.write_text(json.dumps({"schema_version": "sentientos.resident_cognitive_model_serving_config:v1",
-        "enabled": True, "installation_identity": "install-1", "serving_operation_id": "inspect-operation",
+        "enabled": True, "installation_identity": "task-family-transfer-installation",
+        "serving_operation_id": "inspect-operation",
         "expected_activation_state_digest": "a" * 64}), encoding="utf-8")
     from sentientos.installation_state import InstallationIdentity, InstallationStateRegistry
-    registry = InstallationStateRegistry._for_testing(tmp_path / "installation-state")
-    registry.open(InstallationIdentity("install-1"), create=True)
+    registry = InstallationStateRegistry._for_testing(tmp_path / "installation-custody")
+    registry.open(InstallationIdentity("task-family-transfer-installation"),
+        create=True)
     before = {path.relative_to(tmp_path).as_posix(): path.read_bytes()
         for path in tmp_path.rglob("*") if path.is_file()}
 
@@ -5207,7 +5262,8 @@ def test_staged_objective_request_rejects_noncanonical_and_substituted_bytes(tmp
 
 
 def test_same_model_probe_suite_partial_scores_reach_later_cognition(tmp_path: Path) -> None:
-    fake = FakeInvoker()
+    fake = InstallationCustodyFakeInvoker()
+    _bind_fixture_installation_custody(tmp_path, fake)
     fake.objective_mode = "partial"
     fake.objective_plan_root = tmp_path / "state" / "developmental_experiments" / "protocols"
     fake.history_interpretation = "Historical examples: input 1 produced 5; input 2 produced 8."
@@ -5228,10 +5284,19 @@ def test_same_model_probe_suite_partial_scores_reach_later_cognition(tmp_path: P
 import json, sys
 from pathlib import Path
 from sentientos.developmental_history_intervention_experiment import DevelopmentalExperimentStore
-run=DevelopmentalExperimentStore(Path(sys.argv[1])).load_run(sys.argv[2])
+from sentientos.installation_state import InstallationIdentity, InstallationStateRegistry
+from sentientos.resident_cognitive_model_serving import ResidentCognitiveInvocationReceiptReader
+from scripts.inspect_resident_objective_result import _verify_observation
+registry=InstallationStateRegistry._for_testing(Path(sys.argv[3]))
+reader=ResidentCognitiveInvocationReceiptReader(registry.open_read_only(
+    InstallationIdentity("task-family-transfer-installation")))
+store=DevelopmentalExperimentStore(Path(sys.argv[1]),
+    invocation_verifier=lambda row: _verify_observation(reader, row))
+run=store.load_run(sys.argv[2])
 print(json.dumps({"run_id":run["run_id"],"objective_evaluation":run["objective_evaluation"],
     "correct_counts":[item["score"]["correct_count"] for item in run["objective_scores"]]}, sort_keys=True))
-""", str(tmp_path / "state"), run["run_id"]], cwd=Path(__file__).resolve().parents[1],
+""", str(tmp_path / "state"), run["run_id"],
+        str(tmp_path / "installation-custody")], cwd=Path(__file__).resolve().parents[1],
         capture_output=True, text=True, check=True)
     child_value = json.loads(child.stdout.strip().splitlines()[-1])
     assert child_value["objective_evaluation"] == evaluation
@@ -5269,9 +5334,10 @@ print(json.dumps({"run_id":run["run_id"],"objective_evaluation":run["objective_e
             (item["measurement_id"], item["measurement_digest"],
                 item["observable_difference"], item["interpretation"])
             for item in source_comparison["measurements"]]
-    assert retained["execution_evidence_posture"] == "incomplete_or_unverified_condition_receipts"
-    assert all(item["receipt_identity_verified"] is False
-        and item["posture"] == "receipt_unbound_or_identity_mismatch"
+    assert retained["execution_evidence_posture"] == (
+        "one_or_more_conditions_simulated_or_no_backend_entry")
+    assert all(item["receipt_identity_verified"] is True
+        and item["posture"] == "receipt_reports_simulation_or_no_backend_entry"
         for item in retained["execution_evidence_conditions"])
     recovered, invoker = developmental_owner(downstream_root,
         allowed_source_kinds=("embodiment",), max_selected_facts=1)
@@ -5283,7 +5349,7 @@ print(json.dumps({"run_id":run["run_id"],"objective_evaluation":run["objective_e
 
 
 def test_same_model_objective_score_recovery_rejects_rehashed_substitution(tmp_path: Path) -> None:
-    fake = FakeInvoker()
+    fake = SessionBoundFakeInvoker()
     fake.objective_plan_root = tmp_path / "state" / "developmental_experiments" / "protocols"
     fake.history_interpretation = "Historical examples: input 1 produced 5; input 2 produced 8."
     task = ObjectivePredictionTask(multiplier=3, offset=2, probe_input=7)
@@ -5306,7 +5372,7 @@ def test_same_model_objective_score_recovery_rejects_rehashed_substitution(tmp_p
 
 
 def test_history_intervention_run_reaches_world_state_and_later_cognition(tmp_path: Path) -> None:
-    fake = FakeInvoker()
+    fake = SessionBoundFakeInvoker()
     fake.history_interpretation = "Historical examples: input 1 produced 5; input 2 produced 8."
     fake.objective_plan_root = tmp_path / "state" / "developmental_experiments" / "protocols"
     task = ObjectivePredictionTask(multiplier=3, offset=2, probe_input=7)
@@ -5337,7 +5403,7 @@ def test_history_intervention_run_reaches_world_state_and_later_cognition(tmp_pa
     source = next(item for item in world.sources
         if item.source_id == "developmental-history-run:" + run["run_id"])
     fact = next(item for item in world.facts if item.source.source_id == source.source_id)
-    assert source.staleness == "undated"
+    assert source.staleness == "expired"
     assert fact.payload["objective_evaluation"]["history_accuracy_delta"] == 1
     assert fact.effect_claimed is False and fact.effect_proven is False
     minimal_snapshot = WorldStateBoardBuilder().build([
@@ -7603,8 +7669,15 @@ def test_semantic_embedding_api_is_cpu_pinned_and_never_falls_back(
     calls = {}
 
     class FakeModel:
-        def __init__(self, model_id, **kwargs):
+        max_seq_length = 128
+
+        def __init__(self, model_id=None, **kwargs):
             calls["load"] = (model_id, kwargs)
+            self.tokenizer = lambda texts, **tokenizer_kwargs: {
+                "input_ids": [[1, 2] for _ in texts]}
+
+        def get_embedding_dimension(self):
+            return 2
 
         def encode(self, texts, **kwargs):
             calls["encode"] = kwargs
@@ -7620,7 +7693,7 @@ def test_semantic_embedding_api_is_cpu_pinned_and_never_falls_back(
     assert calls["encode"]["device"] == "cpu"
     assert len(result.identity_digest) == 64
 
-    class BrokenModel:
+    class BrokenModel(FakeModel):
         def encode(self, texts, **kwargs):
             return [[float("nan"), 0.0] for _ in texts]
 
@@ -7754,13 +7827,16 @@ def test_semantic_similarity_cannot_override_decision_polarity(
     fake_owner = SimpleNamespace(writeback=Writeback(),
         config=SimpleNamespace(max_retrieved_records=1,
             semantic_history_model_id="test/local",
-            semantic_history_model_revision="f" * 40), objective_task=None)
+            semantic_history_model_revision="f" * 40), objective_task=None,
+        _verified_history_record_refs=lambda state, *, exclude_tick_id: [
+            {"record_id": tick["record_id"]} for tick in state["completed_ticks"]
+            if tick["tick_id"] != exclude_tick_id])
     selected = ResidentDevelopmentalCognitionOwner._prior_projection(
         fake_owner, {"completed_ticks": [
             {"tick_id": "tick-0", "record_id": "older-negative"},
             {"tick_id": "tick-1", "record_id": "newer-positive"}]},
         "later-decision",
-        relevance_query="Should I not approve the west sensor after certification?")
+        relevance_query="I should not approve the west sensor after certification.")
 
     assert selected.requested_record_ids == ("older-negative",)
     assert selected.retrieval_policy_id is not None
@@ -8627,7 +8703,11 @@ def test_resident_inference_timeout_is_bounded_and_applied_to_owned_request(
 
     with pytest.raises(ResidentDevelopmentalCognitionError,
             match="developmental_inference_timeout_invalid"):
-        owner(tmp_path / "invalid", max_inference_timeout_seconds=121)
+        from sentientos.resident_developmental_writeback import (
+            MAX_RESIDENT_COGNITION_TIMEOUT_SECONDS,
+        )
+        owner(tmp_path / "invalid", max_inference_timeout_seconds=(
+            MAX_RESIDENT_COGNITION_TIMEOUT_SECONDS + 1))
     with pytest.raises(ResidentDevelopmentalCognitionError,
             match="developmental_inference_timeout_invalid"):
         owner(tmp_path / "bool", max_inference_timeout_seconds=True)
@@ -9769,7 +9849,7 @@ def epistemic_projection(root: Path, *, with_evidence: bool = False):
 def test_meaning_bearing_epistemic_packets_reach_actual_inference_request(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     import sentientos.resident_developmental_cognition as cognition_module
-    monkeypatch.setattr(cognition_module, "MAX_RESIDENT_COGNITION_INPUT_CHARS", 16_000)
+    monkeypatch.setattr(cognition_module, "MAX_RESIDENT_COGNITION_INPUT_CHARS", 24_000)
     epistemic = PersistentEpistemicStateOwner(tmp_path / "epistemic",
         allowed_namespaces=["embodiment"])
     propositions = [make_proposition(namespace="embodiment", subject="sensor:g9",
@@ -10980,11 +11060,14 @@ def test_question_selected_self_model_cannot_override_unknown_current_evidence(
                 has_relevant_claim = "self-model-claim-gpu" in projection.get(
                     "selected_claim_ids", ())
                 current_ids = request.upstream_evidence.get("current_fact_ids", [])
-                response = ("The current screen reports 31 percent GPU utilization; "
-                    "the prior self-model record reports 25 percent."
+                response = (
+                    'A prior self-model record lists "host_resource_metrics" = '
+                    '{"gpu_utilization_percent":25}. That record is historical and does not '
+                    'establish the current condition. Could you provide a fresh observation '
+                    'so I can compare it?'
                     if has_relevant_claim else
-                    "The current screen reports 31 percent GPU utilization; "
-                    "the selected context contains no prior measurement for comparison.")
+                    "I do not have a fresh, cited observation that establishes the current "
+                    "condition. Could you provide a fresh observation?")
                 self.companion_output_override = {
                     "disposition": "answer", "response": response,
                     "evidence_ids": current_ids[:1],
@@ -11018,7 +11101,7 @@ def test_question_selected_self_model_cannot_override_unknown_current_evidence(
 
     query_cognition, query_invoker = owner(tmp_path / "query-cognition",
         allowed_source_kinds=("embodiment",), invoker=ProjectionConditionedInvoker(),
-        max_inference_input_chars=16000)
+        max_inference_input_chars=28_000)
     # This isolated, single-threaded fixture does not exercise the POSIX lock.
     monkeypatch.setattr(query_cognition, "_composition_lock", lambda: nullcontext())
     query_bridge = ResidentDevelopmentalCompanionBridge(query_cognition,
@@ -11029,7 +11112,7 @@ def test_question_selected_self_model_cannot_override_unknown_current_evidence(
 
     baseline_cognition, baseline_invoker = owner(tmp_path / "baseline-cognition",
         allowed_source_kinds=("embodiment",), invoker=ProjectionConditionedInvoker(),
-        max_inference_input_chars=16000)
+        max_inference_input_chars=28_000)
     monkeypatch.setattr(baseline_cognition, "_composition_lock", lambda: nullcontext())
     baseline_bridge = ResidentDevelopmentalCompanionBridge(baseline_cognition,
         self_model_owner=BaselineProjectionOwner(), self_model_config=self_model_config,
@@ -11115,7 +11198,7 @@ def test_question_selected_self_model_cannot_override_unknown_current_evidence(
     tampered_selection["selected_claim_ids"] = []
     tampered_observation["prior_self_model_prompt_selection"] = tampered_selection
     with pytest.raises(ResidentDevelopmentalCognitionError,
-            match="self_model_prompt_selection_identity_invalid"):
+            match="self_model_lineage_singleton_omission_invalid"):
         _validate_self_model_prompt_selection(tampered_observation)
 
 
@@ -11474,7 +11557,7 @@ def test_history_comparison_keeps_self_model_and_epistemic_bindings_constant(tmp
     durable = [json.loads(path.read_text(encoding="utf-8"))
         for path in restarted.observations_root.glob("*.json")]
     by_request = {row["request_id"]: row for row in durable}
-    assert all(by_request[request.request_id]["schema_version"].endswith(":v15")
+    assert all(by_request[request.request_id]["schema_version"].endswith(":v16")
         and by_request[request.request_id]["developmental_history_selection"]
             == request.upstream_evidence["developmental_history_selection"]
         for request in cognition)
@@ -12512,7 +12595,7 @@ def test_operator_feedback_provenance_survives_writeback_and_changes_later_respo
     assert later_with_historical_source.cognition_observation_id
     durable_observation = json.loads((cognition.observations_root /
         (later_with_historical_source.cognition_observation_id + ".json")).read_text())
-    assert durable_observation["schema_version"].endswith(":v15")
+    assert durable_observation["schema_version"].endswith(":v16")
     assert durable_observation["companion_historical_citation_turn_ids"] == [cited_turn_id]
     assert durable_observation["companion_historical_citation_feedback_fact_ids"] == [
         citation_ref["feedback_fact_id"]]
@@ -13777,9 +13860,11 @@ def test_saturated_history_binding_keeps_ranked_complete_suffix_and_omission_ide
     def packet(record, *, include_source_evidence_context=True,
                 compact_for_input_budget=False,
                 omit_historical_embodiment_details=False, task_family_id=None,
-                target_model_identity=None):
+                target_model_identity=None,
+                include_affine_rule_correct_subset_hypothesis=False):
         del include_source_evidence_context, omit_historical_embodiment_details
         del task_family_id, target_model_identity
+        del include_affine_rule_correct_subset_hypothesis
         padding = record["padding"]
         if compact_for_input_budget:
             padding = min(padding, 1200)
@@ -13842,8 +13927,8 @@ def test_saturated_history_binding_keeps_ranked_complete_suffix_and_omission_ide
         assert admitted_outcomes == [record["outcome"] for record in records[-count:]]
         assert not (set(record["outcome"] for record in records[:-count])
             & set(admitted_outcomes))
-        assert bound["developmental_history_selection"]["selected_records"] == \
-            selection["selected_records"]
+        assert tuple(item["record_id"] for item in bound["developmental_history"]
+            if isinstance(item, Mapping)) == selected_ids
         repeated = bind(capacity)
         assert repeated[1]["developmental_history_selection"] == selection
         observed_counts.append(count)
@@ -14547,8 +14632,11 @@ def test_configuration_is_exact_and_malformed_configuration_fails_closed(tmp_pat
         "semantic_history_model_revision": None}))
     with pytest.raises(ResidentDevelopmentalCognitionError, match="values_invalid"):
         load_config(path)
-    path.write_text(json.dumps({
-        **version_three, "max_inference_timeout_seconds": 121}))
+    from sentientos.resident_developmental_writeback import (
+        MAX_RESIDENT_COGNITION_TIMEOUT_SECONDS,
+    )
+    path.write_text(json.dumps({**version_three,
+        "max_inference_timeout_seconds": MAX_RESIDENT_COGNITION_TIMEOUT_SECONDS + 1}))
     with pytest.raises(ResidentDevelopmentalCognitionError, match="values_invalid"):
         load_config(path)
 
