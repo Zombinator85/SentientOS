@@ -238,7 +238,7 @@ def _verify_complete_run(*, plan: dict[str, Any], plan_digest: str,
                     or upstream.get("objective_task_include_inferred_relation") is not True
                     or upstream.get("task_digest") != row["task_digest"]
                     or upstream.get("stratum") != row["stratum"]
-                    or upstream.get("prompt_digest") != prompt_digest
+                    or upstream.get("prompt_digest") != expected_prompt_digest
                     or upstream.get("private_scoring_key_opened") is not False
                     or linkage.get("cohort_id") != plan["cohort_id"]
                     or linkage.get("session_block") != block
