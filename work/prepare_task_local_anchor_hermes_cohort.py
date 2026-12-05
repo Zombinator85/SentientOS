@@ -47,7 +47,7 @@ def _sha256(value: bytes) -> str:
 
 
 def _git(root: Path, *args: str) -> str:
-    result = subprocess.run(["git", "-C", str(root), *args], check=True,
+    result = subprocess.run(["git", *args], cwd=root, check=True,
         capture_output=True, text=True, timeout=10)
     return result.stdout.strip()
 
