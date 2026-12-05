@@ -413,6 +413,19 @@ real receipt custody, establish independent anchor truth in the gate process,
 exercise model-generated candidates, connect the gate to resident response
 flow, or measure behavioral benefit or production applicability.
 
+### Reusable plan-bound anchor gate — 2026-12-05
+
+The anchor module now exposes a sealed `PlanBoundTaskAnchorEvidence` path for
+digest, shape, value-bound, and input-disjointness checks that intentionally
+does not access the private task oracle. A matching gate entry point records
+the `preflight_envelope_digest_bound_no_oracle_replay` posture. This makes the
+v3 replay's caller-attestation boundary explicit in reusable code instead of
+leaving envelope validation only in its runner. The v4 CPU replay is
+[`receipt_path_replay_v4.json`](../artifacts/experiments/task-local-applicability-receipt-path-replay-20261205/receipt_path_replay_v4.json);
+it also rejects a tampered anchor digest and an injected task-mapping field.
+No model backend is called, and anchor truth is still not independently
+verified by the gate process.
+
 This draft supplies neither an execution authorization nor a sample-size
 claim. Any Hermes run is a separate future action after CPU preflight and an
 available GPU window.
