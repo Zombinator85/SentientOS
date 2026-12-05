@@ -6801,10 +6801,18 @@ def test_companion_history_matches_inflected_experience_under_context_cap(
     assert relevant.written_record_id not in unrelated.prior_record_ids
 
 
+def _bind_verified_history_refs_for_fake_owner(fake_owner, owner_type) -> None:
+    """Exercise the real retained-history verifier with lightweight owners."""
+    fake_owner._verified_history_record_refs = lambda state, *, exclude_tick_id=None: (
+        owner_type._verified_history_record_refs(fake_owner, state,
+            exclude_tick_id=exclude_tick_id))
+
+
 def test_history_query_ranks_admitted_lesson_scope_over_recent_interpretation_text() -> None:
     from sentientos.resident_developmental_cognition import (
         ResidentDevelopmentalCognitionOwner,
     )
+    from sentientos.resident_developmental_writeback import DevelopmentalHistoryProjection
 
     candidates = {"older-scoped-lesson": {
             "selected_facts": [],
@@ -6829,19 +6837,23 @@ def test_history_query_ranks_admitted_lesson_scope_over_recent_interpretation_te
 
     class Store:
         def get(self, record_id):
-            return SimpleNamespace(candidate=candidates[record_id])
+            return SimpleNamespace(record_id=record_id,
+                candidate=candidates[record_id], record_digest="sha256:" +
+                    hashlib.sha256(record_id.encode("utf-8")).hexdigest())
 
     class Writeback:
         store = Store()
 
         def retrieve(self, record_ids, *, limit):
             self.selected = tuple(record_ids)
-            return SimpleNamespace(records=(), requested_record_ids=self.selected,
-                limit=limit)
+            return DevelopmentalHistoryProjection(records=(),
+                requested_record_ids=self.selected)
 
     writeback = Writeback()
     fake_owner = SimpleNamespace(writeback=writeback,
         config=SimpleNamespace(max_retrieved_records=4), objective_task=None)
+    _bind_verified_history_refs_for_fake_owner(fake_owner,
+        ResidentDevelopmentalCognitionOwner)
     state = {"completed_ticks": [{"tick_id": f"tick-{index}",
         "record_id": record_id} for index, record_id in enumerate(order)]}
 
@@ -6925,6 +6937,7 @@ def test_boilerplate_history_query_falls_back_to_recent_records() -> None:
         ResidentDevelopmentalCognitionOwner,
     )
     from sentientos.cognition_retrieval import cognition_query_terms
+    from sentientos.resident_developmental_writeback import DevelopmentalHistoryProjection
 
     candidates = {"old-boilerplate-match": {"selected_facts": [],
             "interpretation": "What did we do with it?"},
@@ -6934,19 +6947,23 @@ def test_boilerplate_history_query_falls_back_to_recent_records() -> None:
 
     class Store:
         def get(self, record_id):
-            return SimpleNamespace(candidate=candidates[record_id])
+            return SimpleNamespace(record_id=record_id,
+                candidate=candidates[record_id], record_digest="sha256:" +
+                    hashlib.sha256(record_id.encode("utf-8")).hexdigest())
 
     class Writeback:
         store = Store()
 
         def retrieve(self, record_ids, *, limit):
             self.selected = tuple(record_ids)
-            return SimpleNamespace(records=(), requested_record_ids=self.selected,
-                limit=limit)
+            return DevelopmentalHistoryProjection(records=(),
+                requested_record_ids=self.selected)
 
     writeback = Writeback()
     fake_owner = SimpleNamespace(writeback=writeback,
         config=SimpleNamespace(max_retrieved_records=4), objective_task=None)
+    _bind_verified_history_refs_for_fake_owner(fake_owner,
+        ResidentDevelopmentalCognitionOwner)
     order = tuple(candidates)
     state = {"completed_ticks": [{"tick_id": f"tick-{index}",
         "record_id": record_id} for index, record_id in enumerate(order)]}
@@ -6970,6 +6987,7 @@ def test_history_query_prefers_matching_decision_polarity_over_recency() -> None
     from sentientos.resident_developmental_cognition import (
         ResidentDevelopmentalCognitionOwner,
     )
+    from sentientos.resident_developmental_writeback import DevelopmentalHistoryProjection
     from sentientos.cognition_retrieval import cognition_query_terms
 
     candidates = {
@@ -6981,19 +6999,23 @@ def test_history_query_prefers_matching_decision_polarity_over_recency() -> None
 
     class Store:
         def get(self, record_id):
-            return SimpleNamespace(candidate=candidates[record_id])
+            return SimpleNamespace(record_id=record_id,
+                candidate=candidates[record_id], record_digest="sha256:" +
+                    hashlib.sha256(record_id.encode("utf-8")).hexdigest())
 
     class Writeback:
         store = Store()
 
         def retrieve(self, record_ids, *, limit):
             self.selected = tuple(record_ids)
-            return SimpleNamespace(records=(), requested_record_ids=self.selected,
-                limit=limit)
+            return DevelopmentalHistoryProjection(records=(),
+                requested_record_ids=self.selected)
 
     writeback = Writeback()
     fake_owner = SimpleNamespace(writeback=writeback,
         config=SimpleNamespace(max_retrieved_records=1), objective_task=None)
+    _bind_verified_history_refs_for_fake_owner(fake_owner,
+        ResidentDevelopmentalCognitionOwner)
     state = {"completed_ticks": [
         {"tick_id": "tick-0", "record_id": "older-negative"},
         {"tick_id": "tick-1", "record_id": "newer-positive"},
@@ -7019,6 +7041,7 @@ def test_history_query_polarity_precedes_stronger_opposite_lexical_overlap() -> 
     from sentientos.resident_developmental_cognition import (
         ResidentDevelopmentalCognitionOwner,
     )
+    from sentientos.resident_developmental_writeback import DevelopmentalHistoryProjection
 
     candidates = {
         "older-negative": {"selected_facts": [],
@@ -7034,19 +7057,23 @@ def test_history_query_polarity_precedes_stronger_opposite_lexical_overlap() -> 
 
     class Store:
         def get(self, record_id):
-            return SimpleNamespace(candidate=candidates[record_id])
+            return SimpleNamespace(record_id=record_id,
+                candidate=candidates[record_id], record_digest="sha256:" +
+                    hashlib.sha256(record_id.encode("utf-8")).hexdigest())
 
     class Writeback:
         store = Store()
 
         def retrieve(self, record_ids, *, limit):
             self.selected = tuple(record_ids)
-            return SimpleNamespace(records=(), requested_record_ids=self.selected,
-                limit=limit)
+            return DevelopmentalHistoryProjection(records=(),
+                requested_record_ids=self.selected)
 
     writeback = Writeback()
     fake_owner = SimpleNamespace(writeback=writeback,
         config=SimpleNamespace(max_retrieved_records=1), objective_task=None)
+    _bind_verified_history_refs_for_fake_owner(fake_owner,
+        ResidentDevelopmentalCognitionOwner)
     state = {"completed_ticks": [
         {"tick_id": "tick-0", "record_id": "older-negative"},
         {"tick_id": "tick-1", "record_id": "newer-positive"},
@@ -7054,9 +7081,9 @@ def test_history_query_polarity_precedes_stronger_opposite_lexical_overlap() -> 
 
     negative_projection = ResidentDevelopmentalCognitionOwner._prior_projection(
         fake_owner, state, "later-negative",
-        relevance_query=("Should I not approve the west sensor after repeated "
+        relevance_query=("I should not approve the west sensor after repeated "
             "calibration failure near the north connector following full "
-            "certification and successful validation?"))
+            "certification and successful validation."))
     positive_projection = ResidentDevelopmentalCognitionOwner._prior_projection(
         fake_owner, state, "later-positive",
         relevance_query=("Should I approve the west sensor after repeated "
@@ -7084,7 +7111,9 @@ def test_semantic_history_retrieval_recovers_lexically_disjoint_experience(
 
     class Store:
         def get(self, record_id):
-            return SimpleNamespace(candidate=candidates[record_id])
+            return SimpleNamespace(record_id=record_id,
+                candidate=candidates[record_id], record_digest="sha256:" +
+                    hashlib.sha256(record_id.encode("utf-8")).hexdigest())
 
     class Writeback:
         store = Store()
@@ -7110,6 +7139,8 @@ def test_semantic_history_retrieval_recovers_lexically_disjoint_experience(
         config=SimpleNamespace(max_retrieved_records=1,
             semantic_history_model_id="test/local-embedder",
             semantic_history_model_revision="a" * 40), objective_task=None)
+    _bind_verified_history_refs_for_fake_owner(fake_owner,
+        ResidentDevelopmentalCognitionOwner)
     state = {"completed_ticks": [
         {"tick_id": "tick-0", "record_id": "older-lesson"},
         {"tick_id": "tick-1", "record_id": "newer-unrelated"},
@@ -7123,7 +7154,7 @@ def test_semantic_history_retrieval_recovers_lexically_disjoint_experience(
     assert observed["model"] == ("test/local-embedder", "a" * 40)
     policy_prefix, embedder_digest, selection_digest = (
         selected.retrieval_policy_id.rsplit(":", 2))
-    assert policy_prefix.endswith(":v18")
+    assert policy_prefix.endswith(":v25")
     assert embedder_digest == _semantic_embedding_fixture(
         "test/local-embedder", "a" * 40, ()).identity_digest
     assert len(selection_digest) == 64
@@ -7151,7 +7182,9 @@ def test_weak_semantic_matches_do_not_displace_lexical_or_recent_history(
 
     class Store:
         def get(self, record_id):
-            return SimpleNamespace(candidate=candidates[record_id])
+            return SimpleNamespace(record_id=record_id,
+                candidate=candidates[record_id], record_digest="sha256:" +
+                    hashlib.sha256(record_id.encode("utf-8")).hexdigest())
 
     class Writeback:
         store = Store()
@@ -7173,6 +7206,8 @@ def test_weak_semantic_matches_do_not_displace_lexical_or_recent_history(
         config=SimpleNamespace(max_retrieved_records=1,
             semantic_history_model_id="test/local-embedder",
             semantic_history_model_revision="a" * 40), objective_task=None)
+    _bind_verified_history_refs_for_fake_owner(fake_owner,
+        ResidentDevelopmentalCognitionOwner)
     query = "Where can people find a protected place after high water?"
 
     recent_fallback = ResidentDevelopmentalCognitionOwner._prior_projection(
@@ -7190,7 +7225,7 @@ def test_weak_semantic_matches_do_not_displace_lexical_or_recent_history(
         "weak-semantic-lexical-query", relevance_query=query)
     assert lexical_priority.requested_record_ids == ("lexical-match",)
     assert lexical_priority.retrieval_policy_id is not None
-    assert ":v18:" in lexical_priority.retrieval_policy_id
+    assert ":v25:" in lexical_priority.retrieval_policy_id
 
     near_threshold_lexical_priority = (
         ResidentDevelopmentalCognitionOwner._prior_projection(
@@ -7233,7 +7268,9 @@ def test_semantic_history_samples_older_lexically_disjoint_experience(
 
     class Store:
         def get(self, record_id):
-            return SimpleNamespace(candidate=candidates[record_id])
+            return SimpleNamespace(record_id=record_id,
+                candidate=candidates[record_id], record_digest="sha256:" +
+                    hashlib.sha256(record_id.encode("utf-8")).hexdigest())
 
     class Writeback:
         store = Store()
@@ -7257,6 +7294,8 @@ def test_semantic_history_samples_older_lexically_disjoint_experience(
         config=SimpleNamespace(max_retrieved_records=1,
             semantic_history_model_id="test/local-embedder",
             semantic_history_model_revision="a" * 40), objective_task=None)
+    _bind_verified_history_refs_for_fake_owner(fake_owner,
+        ResidentDevelopmentalCognitionOwner)
     state = {"completed_ticks": [
         {"tick_id": f"tick-{index}", "record_id": record_id}
         for index, record_id in enumerate(record_ids)]}
@@ -7279,9 +7318,9 @@ def test_semantic_history_samples_older_lexically_disjoint_experience(
     assert selected.requested_record_ids == (target_id,)
     assert selected.retrieval_policy_id is not None
     assert selected.retrieval_policy_id.startswith(
-        "query_decision_polarity_then_overlap_then_semantic_with_"
+        "query_decision_outcome_polarity_then_overlap_then_semantic_with_"
         "identity_bound_correction_groups_decision_contrasts_embodied_"
-        "reports_and_elliptical_session_context_then_recency_fill:v18:"
+        "reports_and_elliptical_session_context_then_recency_fill:v25:"
         + _semantic_embedding_fixture(
             "test/local-embedder", "a" * 40, ()).identity_digest + ":")
 
@@ -7313,7 +7352,9 @@ def test_semantic_history_tick_phases_reach_complementary_older_records(
 
     class Store:
         def get(self, record_id):
-            return SimpleNamespace(candidate=candidates[record_id])
+            return SimpleNamespace(record_id=record_id,
+                candidate=candidates[record_id], record_digest="sha256:" +
+                    hashlib.sha256(record_id.encode("utf-8")).hexdigest())
 
     class Writeback:
         store = Store()
@@ -7338,6 +7379,8 @@ def test_semantic_history_tick_phases_reach_complementary_older_records(
         config=SimpleNamespace(max_retrieved_records=1,
             semantic_history_model_id="test/local-embedder",
             semantic_history_model_revision="a" * 40), objective_task=None)
+    _bind_verified_history_refs_for_fake_owner(fake_owner,
+        ResidentDevelopmentalCognitionOwner)
     state = {"completed_ticks": [
         {"tick_id": f"tick-{index}", "record_id": record_id}
         for index, record_id in enumerate(record_ids)]}
@@ -7394,7 +7437,7 @@ def test_indexed_semantic_history_changes_later_fake_decision_across_restart(
     class Store:
         def get(self, record_id):
             return SimpleNamespace(candidate=candidates[record_id],
-                record_digest=record_digests[record_id])
+                record_id=record_id, record_digest=record_digests[record_id])
 
     def attach_store(cognition):
         cognition.writeback.store = Store()
@@ -7653,7 +7696,9 @@ def test_semantic_similarity_cannot_override_decision_polarity(
 
     class Store:
         def get(self, record_id):
-            return SimpleNamespace(candidate=candidates[record_id])
+            return SimpleNamespace(record_id=record_id,
+                candidate=candidates[record_id], record_digest="sha256:" +
+                    hashlib.sha256(record_id.encode("utf-8")).hexdigest())
 
     class Writeback:
         store = Store()
@@ -11983,8 +12028,11 @@ def test_semantically_retrieved_experience_changes_later_response_with_restorati
     store_get = application_owner.writeback.store.get
     def get_with_intervening_decoys(record_id):
         if record_id in intervening_ids:
-            return SimpleNamespace(candidate={"selected_facts": [],
-                "interpretation": "A newer retained observation about an unrelated cloud chamber."})
+            return SimpleNamespace(record_id=record_id,
+                record_digest="sha256:" + hashlib.sha256(
+                    record_id.encode("utf-8")).hexdigest(),
+                candidate={"selected_facts": [],
+                    "interpretation": "A newer retained observation about an unrelated cloud chamber."})
         return store_get(record_id)
     monkeypatch.setattr(application_owner.writeback.store, "get",
         get_with_intervening_decoys)
@@ -13937,7 +13985,7 @@ def test_task_family_retrieval_prioritizes_bound_current_model_before_probe_over
     other_identity = {"provider": "fixture", "model": "replacement"}
     records: dict[str, Any] = {}
 
-    def record(identity: Mapping[str, Any], probes: tuple[int, ...], *,
+    def record(record_id: str, identity: Mapping[str, Any], probes: tuple[int, ...], *,
             correct: bool) -> Any:
         fact = {"payload": {
             "objective_task_family": "integer_affine_prediction",
@@ -13946,14 +13994,16 @@ def test_task_family_retrieval_prioritizes_bound_current_model_before_probe_over
             "acquisition_examples": [{"probe_input": probe,
                 "evaluator_correct": correct} for probe in probes],
         }}
-        return SimpleNamespace(candidate={"selected_facts": [fact]})
+        return SimpleNamespace(record_id=record_id,
+            record_digest=_digest({"record_id": record_id}),
+            candidate={"selected_facts": [fact]})
 
     ids = ["old-current-model"]
-    records[ids[0]] = record(current_identity, (10,), correct=False)
+    records[ids[0]] = record(ids[0], current_identity, (10,), correct=False)
     for index in range(4):
         record_id = f"new-other-model-{index}"
         ids.append(record_id)
-        records[record_id] = record(other_identity, (10, 11), correct=True)
+        records[record_id] = record(record_id, other_identity, (10, 11), correct=True)
 
     cognition, _ = owner(tmp_path)
     monkeypatch.setattr(cognition.writeback.store, "get",
@@ -13994,7 +14044,9 @@ def test_task_family_retrieval_prefers_probe_overlap_to_example_volume(
             "active_model_identity": dict(identity),
             "active_model_identity_digest": cognition_module._digest(identity),
         }}
-        records[record_id] = SimpleNamespace(candidate={
+        records[record_id] = SimpleNamespace(record_id=record_id,
+            record_digest=cognition_module._digest({
+                "record_id": record_id}), candidate={
             "record_id": record_id, "selected_facts": [fact]})
 
     cognition, _ = owner(tmp_path)
@@ -14006,7 +14058,7 @@ def test_task_family_retrieval_prefers_probe_overlap_to_example_volume(
     monkeypatch.setattr(cognition_module, "_task_family_history_examples",
         lambda candidate, *, task_family_id: [{"record_id": candidate["record_id"]}])
     monkeypatch.setattr(cognition_module, "_task_family_history_retrieval_utility",
-        lambda experiences, **_kwargs: ((3, 1, 1) if experiences[0]["record_id"]
+        lambda experiences, **_kwargs: ((3, 16, 1) if experiences[0]["record_id"]
             == "direct-overlap" else (3, 16, 0)))
 
     selected = cognition._prior_projection({"completed_ticks": [
@@ -14065,7 +14117,9 @@ def test_task_family_retrieval_prefers_repeat_run_favorable_evidence_over_newer_
         fact = {"payload": {"objective_task_family": "integer_affine_prediction",
             "active_model_identity": identity,
             "active_model_identity_digest": identity_digest}}
-        records[record_id] = SimpleNamespace(candidate={
+        records[record_id] = SimpleNamespace(record_id=record_id,
+            record_digest=cognition_module._digest({
+                "record_id": record_id}), candidate={
             "candidate_id": "candidate-" + record_id,
             "candidate_digest": cognition_module._digest({"candidate": record_id}),
             "selected_facts": [fact], "experiences": [projected_experience]})
