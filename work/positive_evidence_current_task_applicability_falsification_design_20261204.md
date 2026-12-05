@@ -370,6 +370,27 @@ measure model behavior, connect the gate to resident response flow, or
 establish learning, production safety, or applicability beyond the available
 finite evidence.
 
+### Process-separated receipt replay — 2026-12-05
+
+Version 2 moves plan preparation and gate evaluation into separate child
+processes. The preparation process returns only the public plan and task
+material needed to verify anchors; its held-out scoring key is not serialized
+to the orchestrator or passed to the gate process. The gate process rejects
+an injected `query_key` field. The aggregate report is
+[`receipt_path_replay_v2.json`](../artifacts/experiments/task-local-applicability-receipt-path-replay-20261205/receipt_path_replay_v2.json),
+bound to source revision `aa160666e686e5db39f1c9e25468e175a0fbd231` and report
+digest `sha256:05bda9e21e28221deae08e38f7751934259b5013dccafdf119af414956875e59`.
+It reproduces the stable pass, detected-shift withholding, anchor-invisible
+pass, and wrong-prompt rejection from v1 while confirming separate processes
+and no query-key fields in the gate input.
+
+The receipt is still a self-consistent synthetic envelope, not an observed
+model invocation; no backend was called. This demonstrates the answer-key
+boundary for these deterministic fixtures, but it does not authenticate real
+receipt custody, exercise model-generated candidates, connect the gate to
+resident response flow, or establish behavioral benefit or production
+applicability.
+
 This draft supplies neither an execution authorization nor a sample-size
 claim. Any Hermes run is a separate future action after CPU preflight and an
 available GPU window.
