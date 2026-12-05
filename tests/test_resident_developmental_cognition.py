@@ -8003,7 +8003,8 @@ def test_companion_interaction_rejects_malformed_history_record_id() -> None:
     payload = {"disposition": "answer", "response": "supported by history",
         "evidence_ids": [], "history_record_ids": ["record-01d8f6c57243a9b0"],
         "memory_record_ids": []}
-    with pytest.raises(ValueError, match="companion_interaction_history_binding_invalid"):
+    with pytest.raises(ValueError,
+            match="companion_interaction_history_id_format_invalid"):
         _parse_companion_interaction_output(json.dumps(payload), set(),
             {"record-01d8f6c57243a9b0"})
 
@@ -8124,7 +8125,8 @@ def test_companion_interaction_sanitizes_malformed_json_diagnostic() -> None:
 
 
 def test_companion_interaction_rejects_duplicate_json_keys() -> None:
-    with pytest.raises(ValueError, match="duplicate_json_key"):
+    with pytest.raises(ValueError,
+            match="companion_interaction_output_json_invalid"):
         _parse_companion_interaction_output(
             '{"disposition":"answer","response":"one","response":"two",'
             '"evidence_ids":["fact-current"],"history_record_ids":[]}',
@@ -10891,7 +10893,8 @@ def test_companion_interaction_validates_and_forwards_session_context(
             output_digest="e" * 64, model_id="fixture-model",
             model_artifact_digest=None, self_model_projection_id=None,
             self_model_projection_digest=None, epistemic_projection_id=None,
-            epistemic_projection_digest=None)
+            epistemic_projection_digest=None,
+            retrieved_record_ids=()), None, None
 
     owner._cognize = cognize
     monkeypatch.setattr(cognition_module, "validate_snapshot",
@@ -15089,16 +15092,16 @@ def test_recovered_history_order_uses_intent_not_wall_clock() -> None:
     first = SimpleNamespace(
         created_at="2026-02-02T00:00:00+00:00",
         correlation_id="tick-first:resident-developmental-writeback",
-        record_id="record-first")
+        record_id="record-first", candidate={})
     second = SimpleNamespace(
         created_at="2026-01-01T00:00:00+00:00",
         correlation_id="tick-second:resident-developmental-writeback",
-        record_id="record-second")
+        record_id="record-second", candidate={})
     order = {"tick-first": 0, "tick-second": 1}
     first_key = ResidentDevelopmentalCognitionOwner._recovered_record_order(
-        first, completed_order={}, recovery_intent_order=order)
+        first, completed_order={}, recovery_intent_order=order, observations={})
     second_key = ResidentDevelopmentalCognitionOwner._recovered_record_order(
-        second, completed_order={}, recovery_intent_order=order)
+        second, completed_order={}, recovery_intent_order=order, observations={})
     assert first_key < second_key
 
 
