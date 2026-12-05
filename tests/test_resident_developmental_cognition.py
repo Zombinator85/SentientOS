@@ -2517,7 +2517,10 @@ def test_unsettled_task_family_outcomes_withhold_candidate_strategy_from_context
     assert "Do not reconstruct or apply that candidate relation" not in stable_prompt
     assert cognition_module._task_family_history_prompt_projection(
         stable_context, condition_id="history_present",
-        task_family_id="integer_affine_prediction")[
+        task_family_id="integer_affine_prediction",
+        task_probe_inputs=(2, 4, 5),
+        governed_request_prompt_digest=digest_payload({"prompt": stable_prompt}),
+        prompt=stable_prompt)[
             "candidate_integer_affine_strategy_count"] == 1
 
     unsettled_group = (experience["source_task_digest"], identity_digest)
@@ -2539,7 +2542,10 @@ def test_unsettled_task_family_outcomes_withhold_candidate_strategy_from_context
     assert "wait for new comparable evidence or abstain" in prompt
     prompt_projection = cognition_module._task_family_history_prompt_projection(
         context, condition_id="history_present",
-        task_family_id="integer_affine_prediction")
+        task_family_id="integer_affine_prediction",
+        task_probe_inputs=(2, 4, 5),
+        governed_request_prompt_digest=digest_payload({"prompt": prompt}),
+        prompt=prompt)
     assert prompt_projection["candidate_integer_affine_strategy_count"] == 0
     assert prompt_projection[
         "withheld_unsettled_candidate_integer_affine_strategy_count"] == 1
@@ -2577,7 +2583,10 @@ def test_unsettled_task_family_outcomes_withhold_candidate_strategy_from_context
         cross_model_prompt)
     cross_model_projection = cognition_module._task_family_history_prompt_projection(
         cross_model_context, condition_id="history_present",
-        task_family_id="integer_affine_prediction")
+        task_family_id="integer_affine_prediction",
+        task_probe_inputs=(2, 4, 5),
+        governed_request_prompt_digest=digest_payload({"prompt": cross_model_prompt}),
+        prompt=cross_model_prompt)
     assert cross_model_projection[
         "cross_model_unsettled_candidate_integer_affine_strategy_count"] == 1
     [cross_model_ref] = cross_model_projection[
@@ -2611,7 +2620,10 @@ def test_unsettled_task_family_outcomes_withhold_candidate_strategy_from_context
         unbound_target_prompt)
     unbound_target_projection = cognition_module._task_family_history_prompt_projection(
         unbound_target_context, condition_id="history_present",
-        task_family_id="integer_affine_prediction")
+        task_family_id="integer_affine_prediction",
+        task_probe_inputs=(2, 4, 5),
+        governed_request_prompt_digest=digest_payload({"prompt": unbound_target_prompt}),
+        prompt=unbound_target_prompt)
     assert unbound_target_projection[
         "candidate_integer_affine_strategy_count"] == 1
 
@@ -2632,7 +2644,11 @@ def test_unsettled_task_family_outcomes_withhold_candidate_strategy_from_context
     unsettled_unbound_projection = (
         cognition_module._task_family_history_prompt_projection(
             unsettled_unbound_context, condition_id="history_present",
-            task_family_id="integer_affine_prediction"))
+            task_family_id="integer_affine_prediction",
+            task_probe_inputs=(2, 4, 5),
+            governed_request_prompt_digest=digest_payload({
+                "prompt": unsettled_unbound_prompt}),
+            prompt=unsettled_unbound_prompt))
     assert unsettled_unbound_projection[
         "candidate_integer_affine_strategy_count"] == 0
     assert unsettled_unbound_projection[
@@ -2662,7 +2678,10 @@ def test_unsettled_task_family_outcomes_withhold_candidate_strategy_from_context
         "output = 3 * input + 1")
     unbound_prompt_projection = cognition_module._task_family_history_prompt_projection(
         unbound_context, condition_id="history_present",
-        task_family_id="integer_affine_prediction")
+        task_family_id="integer_affine_prediction",
+        task_probe_inputs=(2, 4, 5),
+        governed_request_prompt_digest=digest_payload({"prompt": unbound_prompt}),
+        prompt=unbound_prompt)
     assert unbound_prompt_projection["task_relevant_example_count"] == 3
     assert unbound_prompt_projection[
         "candidate_integer_affine_strategy_count"] == 1
@@ -2723,6 +2742,7 @@ def test_task_family_projection_separates_correct_and_incorrect_examples() -> No
         _task_family_corroborated_favorable_runs,
         _task_family_history_prompt_projection, _task_family_history_retrieval_utility,
         _task_family_unsettled_outcome_groups,
+        TASK_FAMILY_PRIOR_INCORRECT_EXAMPLE_INSTRUCTION,
     )
 
     effect = {
@@ -2784,11 +2804,18 @@ def test_task_family_projection_separates_correct_and_incorrect_examples() -> No
             "non_evaluator_correct_examples_omission": omission,
         }],
     }]}
+    projection_prompt = json.dumps({
+        "instruction": TASK_FAMILY_PRIOR_INCORRECT_EXAMPLE_INSTRUCTION,
+        **context}, sort_keys=True,
+        separators=(",", ":"))
     projection = _task_family_history_prompt_projection(context,
-        condition_id="history_present", task_family_id="integer_affine_prediction")
+        condition_id="history_present", task_family_id="integer_affine_prediction",
+        task_probe_inputs=tuple(row["probe_input"] for row in examples),
+        governed_request_prompt_digest=digest_payload({"prompt": projection_prompt}),
+        prompt=projection_prompt)
     assert projection["task_relevant_example_count"] == 1
     assert projection["schema_version"] == \
-        "sentientos.task_family_history_prompt_projection:v16"
+        "sentientos.task_family_history_prompt_projection:v32"
     assert projection["records"][0]["evaluator_correct_count"] == 1
     assert projection["records"][0]["evaluator_incorrect_count"] == 2
     assert projection["records"][0]["prior_incorrect_example_count"] == 2
@@ -3014,9 +3041,16 @@ def test_selected_task_family_history_withholds_cross_suite_conflicts() -> None:
     serialized = json.dumps(selected, sort_keys=True)
     assert "23" not in serialized and "29" not in serialized
 
-    projection = _task_family_history_prompt_projection({
-        "developmental_history": selected}, condition_id="history_present",
-        task_family_id="integer_affine_prediction")
+    projection_context = {"developmental_history": selected}
+    projection_prompt = json.dumps(projection_context, sort_keys=True,
+        separators=(",", ":"))
+    projection = _task_family_history_prompt_projection(projection_context,
+        condition_id="history_present",
+        task_family_id="integer_affine_prediction",
+        task_probe_inputs=(7, 8),
+        governed_request_prompt_digest=digest_payload({
+            "prompt": projection_prompt}),
+        prompt=projection_prompt)
     assert projection["task_relevant_example_count"] == 1
     assert projection["withheld_conflicting_example_count"] == 2
     omissions = projection["withheld_conflicting_examples"]
@@ -7847,7 +7881,7 @@ def test_canonical_user_memory_is_prompt_bound_historical_context_not_evidence(
     assert result.canonical_user_memory_selection_digest == context["selection_digest"]
     observation = cognition.verified_cognition_observation(
         result.cognition_observation_id, result.cognition_observation_digest)
-    assert observation["schema_version"] == "sentientos.resident_cognition_observation:v15"
+    assert observation["schema_version"] == "sentientos.resident_cognition_observation:v16"
     assert observation["canonical_user_memory_selection_digest"] == context["selection_digest"]
     assert observation["canonical_user_memory_record_ids"] == [
         context["records"][0]["memory_id"]]
@@ -8419,7 +8453,7 @@ def test_development_chat_configuration_hosts_resident_cognition_owner(
         observation = cognition.verified_cognition_observation(
             response.context["cognition_observation_id"],
             response.context["cognition_observation_digest"])
-        assert observation["schema_version"] == "sentientos.resident_cognition_observation:v15"
+        assert observation["schema_version"] == "sentientos.resident_cognition_observation:v16"
         assert observation["companion_history_citation_ids"] == [seed.written_record_id]
         turns = app.sessions.load(session_id)["turns"]
         assert turns[-1]["linkage"]["response_origin"] == "resident_developmental_cognition"
@@ -12508,6 +12542,9 @@ def test_operator_feedback_provenance_survives_writeback_and_changes_later_respo
 def test_companion_history_keeps_same_target_corrections_together_under_cap(
         tmp_path: Path) -> None:
     from sentientos.developmental_companion_bridge import make_operator_feedback_record
+    from sentientos.resident_developmental_cognition import (
+        SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID,
+    )
 
     cognition, fake = owner(tmp_path / "correction-group",
         allowed_source_kinds=("operator_input", "capability_registry"),
@@ -12573,9 +12610,7 @@ def test_companion_history_keeps_same_target_corrections_together_under_cap(
     assert unrelated_record_ids[0] not in interaction.prior_record_ids
     prompt = json.loads(fake.requests[-1].prompt)
     assert prompt["developmental_history_retrieval_policy_id"] == (
-        "query_decision_polarity_then_overlap_with_identity_bound_correction_groups_decision_"
-        "contrasts_embodied_reports_and_elliptical_session_context_then_"
-        "recency_fill:v11")
+        SEMANTIC_HISTORY_LEXICAL_FALLBACK_POLICY_ID)
     reports = [report for packet in prompt["developmental_history"]
         for report in packet.get("operator_feedback_context", ())]
     assert {report["assertion_text"] for report in reports} == {
@@ -15273,8 +15308,10 @@ def test_pre_v6_observation_recovery_preserves_historical_digest_shape(tmp_path:
     composition.run_tick(snapshot=snapshot(2), tick_id="tick-2")
     path = next(composition.observations_root.glob("*.json"))
     value = json.loads(path.read_text(encoding="utf-8"))
-    assert value["schema_version"] == "sentientos.resident_cognition_observation:v15"
+    assert value["schema_version"] == "sentientos.resident_cognition_observation:v16"
+    value["schema_version"] = "sentientos.resident_cognition_observation:v15"
     value.pop("developmental_history_context_budget_attempts")
+    value.pop("canonical_user_memory_semantic_selection_digest")
     value.pop("prior_self_model_prompt_selection")
     value.pop("companion_self_model_citation_ids")
     value.pop("companion_epistemic_state_citation_ids")
@@ -15312,8 +15349,8 @@ def test_pre_v6_observation_recovery_preserves_historical_digest_shape(tmp_path:
     value["observation_id"] = observation_id
     value["observation_digest"] = digest
     migrated_path = path.with_name(observation_id + ".json")
-    migrated_path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8")
+    migrated_path.write_bytes((json.dumps(value, indent=2, sort_keys=True)
+        + "\n").encode("utf-8"))
     migrated_path.chmod(0o600)
     path.unlink()
 
@@ -15331,8 +15368,10 @@ def test_v6_history_selection_recovery_reconciles_the_invocation_receipt(tmp_pat
     composition.run_tick(snapshot=snapshot(2), tick_id="tick-2")
     path = next(composition.observations_root.glob("*.json"))
     value = json.loads(path.read_text(encoding="utf-8"))
-    assert value["schema_version"] == "sentientos.resident_cognition_observation:v15"
+    assert value["schema_version"] == "sentientos.resident_cognition_observation:v16"
+    value["schema_version"] = "sentientos.resident_cognition_observation:v15"
     value.pop("developmental_history_context_budget_attempts")
+    value.pop("canonical_user_memory_semantic_selection_digest")
     value.pop("prior_self_model_prompt_selection")
     value.pop("companion_self_model_citation_ids")
     value.pop("companion_epistemic_state_citation_ids")
@@ -15375,8 +15414,8 @@ def test_v6_history_selection_recovery_reconciles_the_invocation_receipt(tmp_pat
     value["observation_id"] = observation_id
     value["observation_digest"] = digest
     substituted_path = path.with_name(observation_id + ".json")
-    substituted_path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8")
+    substituted_path.write_bytes((json.dumps(value, indent=2, sort_keys=True)
+        + "\n").encode("utf-8"))
     substituted_path.chmod(0o600)
     path.unlink()
 
@@ -15394,8 +15433,10 @@ def test_rehashed_v7_history_selection_substitution_fails_receipt_reconciliation
     path = next(path for path in composition.observations_root.glob("*.json")
         if json.loads(path.read_text(encoding="utf-8")).get("condition_id") == "history_present")
     value = json.loads(path.read_text(encoding="utf-8"))
-    assert value["schema_version"] == "sentientos.resident_cognition_observation:v15"
+    assert value["schema_version"] == "sentientos.resident_cognition_observation:v16"
+    value["schema_version"] = "sentientos.resident_cognition_observation:v15"
     value.pop("developmental_history_context_budget_attempts")
+    value.pop("canonical_user_memory_semantic_selection_digest")
     value.pop("prior_self_model_prompt_selection")
     value.pop("companion_self_model_citation_ids")
     value.pop("companion_epistemic_state_citation_ids")
@@ -15437,8 +15478,8 @@ def test_rehashed_v7_history_selection_substitution_fails_receipt_reconciliation
     value["observation_id"] = observation_id
     value["observation_digest"] = digest
     substituted_path = path.with_name(observation_id + ".json")
-    substituted_path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8")
+    substituted_path.write_bytes((json.dumps(value, indent=2, sort_keys=True)
+        + "\n").encode("utf-8"))
     substituted_path.chmod(0o600)
     path.unlink()
 
