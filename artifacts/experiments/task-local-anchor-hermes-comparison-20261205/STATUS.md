@@ -51,7 +51,7 @@ the planned answer vector and inferred relation while preserving the existing
 
 The v6 cohort completed 36 of 36 governed calls across two session blocks.
 Every invocation receipt passed the runner's verification; the private key was
-not opened during inference. The first CPU scoring pass caught a scorer-side
-digest normalization mismatch and an incorrect metadata lookup. No result was
-emitted by that pass. A scorer correction is being recorded separately before
-the private key is reopened for scoring.
+not opened during inference. The first two CPU scoring passes caught scorer-side
+digest normalization mismatches and an incorrect metadata lookup. No result
+was emitted by either pass. A scorer correction is being recorded separately
+before the private key is reopened for scoring.
