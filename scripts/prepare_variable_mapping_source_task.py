@@ -12,7 +12,7 @@ import secrets
 import stat
 import subprocess
 import sys
-from typing import Any, cast
+from typing import Any, Mapping, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
