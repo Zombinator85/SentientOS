@@ -344,6 +344,32 @@ exercise upstream history-receipt verification, model-generated candidates,
 resident response integration, or production tasks. The original failed slot
 remains failed and unretried; no frozen cohort result was replaced.
 
+## Receipt-bound CPU path replay — 2026-12-05
+
+The scorer now has a separate structural replay for the receipt-bound path:
+[`replay_task_local_applicability_receipt_path.py`](replay_task_local_applicability_receipt_path.py).
+Its aggregate-only report is
+[`receipt_path_replay_v1.json`](../artifacts/experiments/task-local-applicability-receipt-path-replay-20261205/receipt_path_replay_v1.json),
+bound to source revision `f5fb5674a66993427d524d708d1057c971df0eb9` and report
+digest `sha256:cb320641cf4d61c42361629bf5638c8387a901f4e82b83f7fba9bd0c307e0dc0`.
+It reconstructs a source-bound plan, validates self-consistent synthetic
+receipt envelopes against the frozen request, prompt, model-identity, and task
+plan digests, then binds the extracted candidate to each frozen condition.
+A wrong prompt digest is rejected. The stable and anchor-invisible fixtures
+pass the finite-evidence gate; the detected-shift fixture is withheld because
+its anchors contradict the candidate.
+
+These are receipt-shape fixtures, not observed invocation receipts: no backend
+was called, although the constructed envelope's schema says
+`local_model_inference: true` to exercise the admitted-completion contract.
+The gate builder did not receive or read held-out query outputs. The trusted
+plan builder did return a separate private scoring-key object in the same
+replay process; this demonstrates API-level exclusion only, not process-level
+answer-key isolation. The replay does not authenticate real receipt custody,
+measure model behavior, connect the gate to resident response flow, or
+establish learning, production safety, or applicability beyond the available
+finite evidence.
+
 This draft supplies neither an execution authorization nor a sample-size
 claim. Any Hermes run is a separate future action after CPU preflight and an
 available GPU window.

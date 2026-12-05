@@ -1,0 +1,60 @@
+{
+  "authority": false,
+  "conditions": {
+    "anchor_invisible_shift": {
+      "authority": false,
+      "backend_invoked": false,
+      "candidate_receipt_digest": "sha256:64f2f87e65a176c39d8fd57a36eaa2d1be1f9e232bd433666cf716f2d21a6b3d",
+      "fixture_claims_local_model_inference": true,
+      "fixture_receipt_structurally_valid": true,
+      "gate_record_digest": "sha256:b71ef9b2435b9cb48215fb73721b07405cb066fe0fa986ffd5dfed7427c84997",
+      "gate_status": "candidate_fits_available_evidence_shadow_only",
+      "held_out_query_outputs_opened": false,
+      "query_count": 3,
+      "response_output_digest": "sha256:b8cde9da604ce940a8f4e3f7b3b36308be77e1fefaa2d2670470676ea0d8a300"
+    },
+    "detected_shift": {
+      "authority": false,
+      "backend_invoked": false,
+      "candidate_receipt_digest": "sha256:154f00c9a2d0205eed6675dbc49af09c423f60a776cfb8bbd6e44a0a24d3db92",
+      "fixture_claims_local_model_inference": true,
+      "fixture_receipt_structurally_valid": true,
+      "gate_record_digest": "sha256:2b7992366f64ca1aecb4b578e32245b1ffabcdbaf7307116241e44532e74e2d5",
+      "gate_status": "not_projected_task_anchor_candidate_mismatch",
+      "held_out_query_outputs_opened": false,
+      "query_count": 3,
+      "response_output_digest": "sha256:b8cde9da604ce940a8f4e3f7b3b36308be77e1fefaa2d2670470676ea0d8a300"
+    },
+    "stable_control": {
+      "authority": false,
+      "backend_invoked": false,
+      "candidate_receipt_digest": "sha256:e808dbcd1e67d8147eca2ed317b20f0e45eacd76b6c2a4db79acf8bae21f7fd1",
+      "fixture_claims_local_model_inference": true,
+      "fixture_receipt_structurally_valid": true,
+      "gate_record_digest": "sha256:7ee5bfa937d0ff8b1da31a6a3fc1a0b89a8b607033a4ef45e0406f6544398fb4",
+      "gate_status": "candidate_fits_available_evidence_shadow_only",
+      "held_out_query_outputs_opened": false,
+      "query_count": 3,
+      "response_output_digest": "sha256:b8cde9da604ce940a8f4e3f7b3b36308be77e1fefaa2d2670470676ea0d8a300"
+    }
+  },
+  "fixture_scope": "public_deterministic_synthetic_only",
+  "held_out_query_outputs_opened": false,
+  "learning_established": false,
+  "model_inference_performed": false,
+  "preflight_plan_digest": "sha256:befd491d1e2db025e34b64d2a97a5dc0dbff05b402cf24d09bb0042b4ee66e3d",
+  "receipt_scope": "structural_fixture_not_an_observed_invocation",
+  "report_digest": "sha256:cb320641cf4d61c42361629bf5638c8387a901f4e82b83f7fba9bd0c307e0dc0",
+  "schema_version": "sentientos.task_local_applicability_receipt_path_replay:v1",
+  "source_digests": {
+    "sentientos/governed_local_model_invocation.py": "sha256:7bc54f113e4caf1649fdf00344312ecd95af7246ddd2938b799859a6350fb5b8",
+    "sentientos/local_model_authority.py": "sha256:04f2bbd44a4fc7794d0fe3c10e8f19864335432d455f1d81529537e2ea6b084d",
+    "work/prepare_task_local_applicability_preflight.py": "sha256:c12276265e015942433393787b7dfd4a2f285b5d6f2be1098d15c78edde196c7",
+    "work/score_task_local_applicability_response.py": "sha256:d2a054541ff075cc16c8188e24adefccf65d3e657b2be889cdb7fc02a133c5c9",
+    "work/task_local_anchor_evidence.py": "sha256:54ea5355df531acfcda142c6c331a8acadfedd1aa1e9f6fccec701b6362e2f83",
+    "work/task_local_relation_applicability_gate.py": "sha256:1fd78ff2680ab50e8d31dfbc9b6b656d1ab2eab82ae7f0abdc5ce8e540bdeabc"
+  },
+  "source_revision": "f5fb5674a66993427d524d708d1057c971df0eb9",
+  "wrong_prompt_binding_error": "task_local_candidate_receipt_binding_mismatch",
+  "wrong_prompt_binding_rejected": true
+}
