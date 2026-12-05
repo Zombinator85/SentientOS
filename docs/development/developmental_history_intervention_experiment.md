@@ -481,85 +481,14 @@ snapshot was verified. Older compact no-schema cycle results remain recognized
 for historical replay. This makes absence machine-readable without treating it
 as either malformed evidence or a legacy versioned precondition.
 
-## Current-source wide-range follow-up plan (not run)
+## Current-source wide-range follow-up (not run)
 
-The low-range source campaign was re-audited with the active verifier using
-its original plan and two immutable cycle roots. The
-[current-verifier audit](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-source-acquisition-v17-registered-model/campaign-audit-current-verifier.json)
-digest is `161923855cd9f587997b2c98ae66195f3e92414d4cd0e0981cfb27e8918e0863`;
-its v1 eligibility packet reports two verified score-bound source runs and
-three distinct correct inputs against thresholds of two runs and three inputs.
-Learning, model attention, independent preregistration timing, and authority
-remain unestablished.
-
-A first current-source replacement (plan digest
-`3c12b094b04f893aa68b5b9380e23968af2fb625b0f9c9c4f8b66e1f6fe1a25a`) is
-preserved but superseded before launch. Inspection of the earlier cycle-21
-[failure artifact](../../../sentientos-data/rootless-experimental/developmental-cognition-cycles/rootless-cognition-cycle-20261127000100000021/cycle-failure.json)
-showed 40 inference receipts from preceding stages before the later objective
-acquisition retrieval gate failed. Thus its backend seed had already been used
-for inference elsewhere in that cycle. We discarded that replacement's seed
-assignment rather than risk reusing an exposed backend seed; no cycle from the
-superseded plan was launched.
-
-The current replacement is campaign
-`rootless-history-campaign-20261127000100000027`, plan schema v9, with the
-frozen cross-range history-enabled competence protocol v2. It uses fresh cycle
-IDs 27 and 28 and fresh task and backend seeds not present in the retained
-campaign plans. Its [plan](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/wide-range-heldout-transfer-v6-current-source/campaign-plan.json)
-binds the exact low-range history boundary
-`0e4733ac7bba9ecfe534505ec3b5dfad12e21a8cefebc4027b6a10ff4bcbc8cb` and
-has digest
-`e515d86db444ed271712fde6c305f4815b0029a3c943ba5726907dd00894550c`.
-Offline verification matched all 2,558 implementation pins and both model
-identity recipes (implementation digest
-`e6e190ccc1d0a7a5c8933d854df967ff26714e9f61fc419bce3cab9d4b1686ef`).
-The identity recipe was derived from the existing manifest; no model was
-loaded. Independent preregistration timing remains false.
-A repository-hosted [pre-run digest receipt](evidence/cognition_goal_20261127_v6_pre_run_digest_receipt.md) binds the plan, private history bundle, and CPU preflight artifacts by SHA-256 without publishing the private bundle. It provides hosted custody only; independent preregistration timing remains unestablished.
-A private [cycle launch card](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/wide-range-heldout-transfer-v6-current-source/cycle-launch-card-v1.json)
-(mode 0600, SHA-256 `ef1518489daec979e3ea82d70479f1a679ccf90b40c49ba84534372efad0d6f9`) binds per-cycle IDs, seeds, prior-history roots, model identity, and
-launch environment. Both GPU confirmation values are unset. Cycle 28 remains
-blocked until cycle 27 completes and its history chain and new CPU preflight
-verify.
-
-The plan-bound [private history bundle](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/wide-range-heldout-transfer-v6-current-source/initial-history-bundle.json)
-contains 12 files and has bundle digest
-`e77cdecbe7626cf164ab48404fd47d64feed79b243e7d67c720517fe28a607af`.
-The archive command created it from the exact v17 final boundary; no source
-history files were modified.
-
-A CPU-only owner/binder preflight for cycle 27 selected the same three
-low-range source records at both stages. The new transfer probes are
-`[119, 279, 469]`; the prompt is 26,428 characters under the 28,672-character
-limit. The answer-free [preflight report](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/wide-range-heldout-transfer-v6-current-source/cycle27-owner-preflight.json)
-digest is `sha256:62a6477bdca90cb6a2ee993f942ad7662d753493b2a1f1741b46f95f9fdcbbca`.
-The separate [reconstruction verifier](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/wide-range-heldout-transfer-v6-current-source/cycle27-owner-preflight-verification.json)
-returned `status=verified`, matched current source and model identity pins,
-and records no inference; its file SHA-256 is
-`e7e83e35aa1e9989dbb4a8891ad8bacfc79eb8f2a4a70dff62028ddbd3ccef57`.
-It cannot reconstruct the exact future cycle prompt until the new acquisition
-output and observation timestamp exist. The plan remains unrun. A CPU-only attempt to prepare cycle 28 against the
-cycle-20 baseline stopped with
-`planned_preflight_prior_cycle_identity_mismatch`, as cycle 28 requires cycle
-27's verified append-only prefix. It created no cycle output; rerun that preflight only after cycle 27 completes and passes chain
-verification. The cycle runner requires
-`SENTIENTOS_HERMES_GPU_AVAILABLE_FOR_CYCLE` to equal the specific cycle ID,
-and rechecks effective utilization before every inference.
-Its pre-inference limit is 25%; at 2026-11-27 23:40 Indianapolis, host-wide
-utilization was 37% (1,213 of 12,288 MiB in use), so the runner would fail
-closed. No per-cycle confirmation was used. Telemetry does
-not attribute GPU use to a particular application. This preparation establishes
-neither model attention, learning, causal attribution, nor authority.
-A cycle-28 replay attempted after a temporary edit to
-`work/replay_planned_cycle_owner_preflight.py` stopped with
-`history_campaign_experiment_implementation_mismatch` before checking the
-cycle-order precondition. After reverting that edit, offline `verify-plan`
-returned `operation=verified`: all 2,558 implementation pins matched with
-digest
-`e6e190ccc1d0a7a5c8933d854df967ff26714e9f61fc419bce3cab9d4b1686ef`.
-The v6 plan is therefore bound to this exact implementation; a replacement
-after any source change must use a new campaign plan, cycle IDs, and seeds.
+A wide-range follow-up was prepared but not launched. Its plan, seeds, private
+history bundle, probe values, preflight reports, and launch materials remain in
+private custody and are excluded from repository publication. Preparation does
+not establish inference, learning, transfer, or authority. Any future run must
+use fresh, independently held-out probes and remain separate from resident
+cognition inputs.
 
 ### Reading the v6 condition comparisons
 
@@ -611,51 +540,13 @@ first cycle's history and governance chains verify. The
 private artifact digests and the limited claim scope. The plan remains
 unlaunched, independent preregistration timing remains unestablished, and no
 learning or performance claim is made.
-## 2026-11-28 revalidation: wide-range plan is stale
+## Superseded wide-range preparation (not run)
 
-A fresh offline verify-plan against current source rejected the prepared wide-range campaign rootless-history-campaign-20261127000100000027 (plan digest e515d86db444ed271712fde6c305f4815b0029a3c943ba5726907dd00894550c). Of 2,558 implementation pins, exactly one differs: work/replay_planned_cycle_owner_preflight.py. The plan and launch card bind SHA-256 9cc235043e6b52125edcecb0431b1616dff1ee378cbe1ea0fcb1a38bb2a288b4, matching that file at card-creation commit 3490ec1cbdd412aa039ef41943c753455cd0605d; the current file is 846eba26e908ad641b138ce86b1884cc0205a26f5f461d487a5447ef9d7b23aa. This is the later owner-preflight correction to source-bound GPU-layer verification.
-
-The card remains prepared_not_started and both planned cycle roots are absent. No inference was performed. Preserve this plan as historical preparation and do not launch it against current source. A successor needs a current-source plan with new cycle identities and seeds, plus rebuilt bundle, preflight, and card. The private answer-free revalidation report is [here](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/wide-range-heldout-transfer-v6-current-source/campaign-plan-current-source-revalidation.json), mode 0600, SHA-256 1c575e157c9435fd596f3eccd170205620286e7bb6b1f1cb5c6367bc54073854. The separate neutral-query v2 current-source campaign remains the actively verified prepared plan.
-
-
-## 2026-11-28 current-source wide-range replan
-
-The stale wide-range campaign now has an offline replacement plan at
-`wide-range-heldout-transfer-v6-current-source-replan-20261128/campaign-plan.json`
-under the private experiment custody root. It retains the v7 wide-range task
-family and cross-range history-enabled competence comparison, uses two fresh
-cycle identities and seeds with disjoint generated probes, and reuses the
-cycle-20 history boundary. Current-source verification confirms all 2,558
-implementation pins and both model identities. The seed bundle, cycle-0 CPU
-owner/binder preflight, and specialized held-out-input audit all verify. The
-source audit reopened six records and found nine low-range-v6 examples, zero
-wide-range-v7 examples, and no planned-probe overlaps.
-
-A follow-up audit of the source campaign exposed a provenance gap. The
-cycle-19-to-20 history and runtime-admission chains verify, but the cognition
-recovery-state chain does not: the completed cycle-19 tick
-`rootless-cognition-cycle-20261127000100000019:later-companion-decision`
-gained `record_id` and `receipt_id` fields in cycle 20, changing a completed
-tick binding. The current history projection has three score-bound correct
-source runs and six distinct correct inputs, meeting the preregistered
-source-count criteria. Cycle 19 alone has one score-bound correct source run
-and one distinct correct input, below the minimum of two runs and three
-inputs, so it cannot replace cycle 20 without weakening the protocol.
-
-To prevent a false launch-ready result, the launch-card verifier now recomputes
-the upstream source campaign chain for cross-range plans and requires its
-recovery-state, seed, runtime-admission, append-only, and boundary checks to
-pass. The superseding private launch card binds the source plan, roots, and
-audit. Its verifier reports the source recovery chain false and both cycles
-ineligible even before considering the GPU gate. The source chain must be
-repaired through new score-bound low-range acquisition with append-only
-recovery state before this wide-range campaign can proceed.
-
-GPU telemetry was 39% at verification, above the 25% pre-inference limit;
-no operator confirmation was set. No inference was run and no learning or
-authority claim is made. The private answer-free provenance report is
-`wide-range-heldout-transfer-v6-current-source-replan-20261128/campaign-source-provenance-block-20261128.json`
-(mode 0600, SHA-256 `5ceb39dc6152be5ee4dd2a72624adffc81a48499d6522631bb21d880b648ec7a`).
+Earlier wide-range plans were superseded before launch and remain private. Their
+plan contents, seed assignments, held-out probes, history bundles, and
+preflight or launch artifacts are excluded from repository publication. No
+inference or result is associated with those plans. A successor must be
+prepared independently with fresh held-out material.
 
 ## 2026-11-28 empty-boundary low-range source replacement
 
