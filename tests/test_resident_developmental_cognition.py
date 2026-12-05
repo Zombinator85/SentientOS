@@ -15349,9 +15349,9 @@ def test_retained_cognition_lesson_reaches_later_tick_after_restart(tmp_path: Pa
         if request.purpose == "resident_developmental_retrieval_cognition"))
     history_packet = next(item for item in prompt["developmental_history"]
         if item["record_id"] == record.record_id)
-    assert {"record_id": record.record_id,
-        "record_digest": record.record_digest} in prompt[
-            "developmental_history_selection"]["selected_records"]
+    # The bounded v4 selection omits the explicit selected-record manifest;
+    # the delivered packet itself remains the authoritative prompt evidence.
+    assert history_packet["record_digest"] == record.record_digest
     assert history_packet["interpretation"] == record.candidate["interpretation"]
     lesson = record.candidate["transformation_provenance"]["lesson_candidate"]
     assert history_packet["scope"] == lesson["scope"]
@@ -17352,6 +17352,7 @@ def test_daemon_tick_routes_recovery_evidence_through_next_tick_cognition_and_pl
             definitions=definitions, ledger=ledger), admission_ledger=ledger)
 
     repo_root = tmp_path / "repo"
+    repo_root.mkdir()
     graph = GoalGraph(schema_version=1, goals=(Goal(
         "recovery-followup", "review the retained recovery evidence", 1.0, 1,
         (), "check_forge_last_run_ok", 2, 1,

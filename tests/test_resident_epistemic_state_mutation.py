@@ -469,7 +469,7 @@ def test_cross_stage_broad_revoked_and_tampered_evidence_fail_without_mutation(t
     with pytest.raises(EpistemicMutationError):
         controller.append_evidence_binding(binding=binding, source_proof=proof, admission=valid,
             operation_id="bind-1", correlation_id="c")
-    with pytest.raises(EpistemicMutationError):
+    with pytest.raises(EpistemicStateError, match="evidence_binding_shape_invalid"):
         controller.append_evidence_binding(binding=replace(binding, source_digest="tampered"), source_proof=proof,
             admission=valid, operation_id="bind-1", correlation_id="c")
     assert owner.verify() == before
@@ -510,6 +510,9 @@ def test_empty_candidate_is_limited_to_explicit_unknown_evidence_withdrawal(tmp_
 
 def test_candidate_tamper_missing_evidence_authority_and_stale_cas_fail(tmp_path) -> None:
     owner, proposition, authority, controller, binding, proof = setup(tmp_path)
+    if os.name == "nt":
+        ResidentEpistemicStateMutationController.prepare_windows_private_custody(
+            tmp_path / "controller")
     evidence = issue(authority, admission_id="E", effects=EVIDENCE_BINDING_EFFECTS,
         subject=binding.binding_id, config=controller.evidence_configuration_digest(binding=binding,
             proposition_digest=proposition.proposition_digest, operation_id="bind"), sequence=1,
@@ -534,10 +537,10 @@ def test_candidate_tamper_missing_evidence_authority_and_stale_cas_fail(tmp_path
     with pytest.raises(EpistemicMutationError):
         controller.commit_update_candidate(candidate=candidate, admission=admission, operation_id="state",
             correlation_id="c", tick=2, recorded_at="2026-01-01T00:02:00Z")
-    missing = replace(make_epistemic_update_candidate(proposition_id=proposition.proposition_id,
+    missing = make_epistemic_update_candidate(proposition_id=proposition.proposition_id,
         predecessor_state_digest=owner.current_state(proposition.proposition_id).state_digest,
-        proposed_stance="contested", evidence_binding_ids=("evidence:missing",), reason="new_evidence",
-        rationale="bounded", uncertainty="high", model_id="caller"))
+        proposed_stance="contested", evidence_binding_ids=("evidence:" + "0" * 24,), reason="new_evidence",
+        rationale="bounded", uncertainty="high", model_id="caller")
     with pytest.raises(EpistemicMutationError):
         controller.commit_update_candidate(candidate=missing, admission=admission, operation_id="state",
             correlation_id="c", tick=2, recorded_at="2026-01-01T00:02:00Z")
