@@ -1,10 +1,9 @@
 """Exercise the task-applicability receipt path across process boundaries.
 
-The trusted plan-preparation process constructs the public condition plan and
-gate-only task material, then exits without returning its private query key.
-A second process validates synthetic receipt fixtures and builds the gate
-records. Neither process invokes a model backend. The report contains only
-statuses, counts, and digests.
+The planner exits with only the public plan. The gate receives digest-bound
+anchor envelopes, not task mappings or query answer keys. It validates the
+envelope structure and digest, but cannot replay its outputs against the
+private objective oracle. Neither child invokes a model backend.
 """
 from __future__ import annotations
 
@@ -27,21 +26,20 @@ from work.replay_task_local_applicability_receipt_path import (
     _make_fixture_receipt,
 )
 from work.score_task_local_applicability_response import (
-    build_task_local_gate_record_from_receipt,
+    create_gate_decision_record,
+    extract_candidate_relation,
     verify_frozen_task_local_history_evidence,
     verify_task_local_candidate_receipt,
 )
-from work.task_local_anchor_evidence import (
-    PiecewiseShiftObjectiveTask,
-    verify_task_local_anchor_evidence,
+from work.task_local_relation_applicability_gate import (
+    assess_task_local_applicability,
 )
 
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / (
     "artifacts/experiments/task-local-applicability-receipt-path-replay-"
-    "20261205/receipt_path_replay_v2.json")
-GATE_MATERIAL_SCHEMA = "sentientos.task_local_applicability_gate_material:v1"
+    "20261205/receipt_path_replay_v3.json")
 FIXTURE_MODEL_IDENTITY = {
     "provider": "fixture",
     "model": "task-applicability-receipt-shape",
@@ -91,7 +89,7 @@ def _build_plan_in_child() -> dict[str, Any]:
     revision = _git("rev-parse", "HEAD")
     source_digests = {
         path: _source_digest(path, revision) for path in SOURCE_PATHS}
-    plan, scoring_key = prepare_task_local_applicability_preflight(
+    plan, _scoring_key = prepare_task_local_applicability_preflight(
         source_revision=revision,
         anchor_nonces=ANCHOR_NONCES,
         gate_source_digest=source_digests[
@@ -99,25 +97,9 @@ def _build_plan_in_child() -> dict[str, Any]:
         scorer_source_digest=source_digests[
             "work/score_task_local_applicability_response.py"],
     )
-    gate_body = {
-        "schema_version": GATE_MATERIAL_SCHEMA,
-        "preflight_plan_digest": plan["preflight_plan_digest"],
-        "conditions": {
-            condition_id: {
-                "task_specification": item["task_specification"],
-                "task_commitment_nonce": item["task_commitment_nonce"],
-            }
-            for condition_id, item in scoring_key["conditions"].items()
-        },
-    }
-    gate_material = {**gate_body,
-        "gate_material_digest": digest(gate_body)}
-    # Only gate material crosses to the orchestrator. The private scoring key,
-    # including its held-out outputs, dies with this short-lived process.
-    del scoring_key
+    del _scoring_key
     return {
         "plan": plan,
-        "gate_material": gate_material,
         "source_revision": revision,
         "source_digests": source_digests,
     }
@@ -133,28 +115,14 @@ def _captured_error(action: Any) -> str:
 
 def _run_gate(payload: object) -> dict[str, Any]:
     if (not isinstance(payload, dict)
-            or set(payload) != {"plan", "gate_material", "receipt_fixtures"}
+            or set(payload) != {"plan", "receipt_fixtures"}
             or _contains_query_key_field(payload)):
         raise ValueError("gate_input_contains_query_key_fields")
     plan = payload["plan"]
-    gate_material = payload["gate_material"]
     receipt_fixtures = payload["receipt_fixtures"]
-    if (not isinstance(plan, dict) or not isinstance(gate_material, dict)
-            or not isinstance(receipt_fixtures, dict)
-            or gate_material.get("schema_version") != GATE_MATERIAL_SCHEMA
-            or gate_material.get("preflight_plan_digest") !=
-                plan.get("preflight_plan_digest")
-            or set(gate_material) != {
-                "schema_version", "preflight_plan_digest", "conditions",
-                "gate_material_digest"}):
-        raise ValueError("gate_material_binding_invalid")
-    gate_body = {key: value for key, value in gate_material.items()
-        if key != "gate_material_digest"}
-    if (digest(gate_body) != gate_material.get("gate_material_digest")
-            or not isinstance(gate_material.get("conditions"), dict)
-            or set(gate_material["conditions"]) != set(plan["condition_order"])
+    if (not isinstance(plan, dict) or not isinstance(receipt_fixtures, dict)
             or set(receipt_fixtures) != set(plan["condition_order"])):
-        raise ValueError("gate_material_digest_mismatch")
+        raise ValueError("gate_input_binding_invalid")
 
     history = verify_frozen_task_local_history_evidence(
         plan=plan,
@@ -170,25 +138,30 @@ def _run_gate(payload: object) -> dict[str, Any]:
 
     for condition_id in plan["condition_order"]:
         public = public_conditions[condition_id]
-        private = gate_material["conditions"][condition_id]
-        if (not isinstance(private, dict)
-                or set(private) != {
-                    "task_specification", "task_commitment_nonce"}):
-            raise ValueError("gate_condition_material_invalid")
-        specification = private["task_specification"]
-        task = PiecewiseShiftObjectiveTask(
-            multiplier=specification["multiplier"],
-            offset=specification["offset"],
-            probe_inputs=tuple(specification["probe_inputs"]),
-            shift_start=specification["shift_start"],
-            shift_delta=specification["shift_delta"],
-            commitment_nonce=private["task_commitment_nonce"],
-        )
-        anchors = verify_task_local_anchor_evidence(
-            envelope=public["anchor_envelope"],
-            task=task,
-            history_positive_pairs=history.examples,
-        )
+        envelope = public["anchor_envelope"]
+        envelope_body = {key: value for key, value in envelope.items()
+            if key != "anchor_evidence_digest"}
+        rows = envelope.get("anchor_examples")
+        if (envelope.get("schema_version") !=
+                    "sentientos.task_local_anchor_evidence:v1"
+                or digest(envelope_body) != envelope.get("anchor_evidence_digest")
+                or envelope.get("source_task_digest") != public["task_digest"]
+                or envelope.get("anchor_evidence_digest") !=
+                    public["anchor_evidence_digest"]
+                or not isinstance(rows, list)
+                or envelope.get("anchor_count") != len(rows)
+                or any(not isinstance(row, dict)
+                    or set(row) != {"input", "output"}
+                    or type(row["input"]) is not int
+                    or type(row["output"]) is not int for row in rows)):
+            raise ValueError("gate_anchor_envelope_digest_or_shape_invalid")
+        anchors = [(row["input"], row["output"]) for row in rows]
+        if (any(abs(value) > 1_000_000 for pair in anchors for value in pair)
+                or {probe for probe, _ in anchors}.intersection(
+                    pair[0] for pair in history.examples)
+                or {probe for probe, _ in anchors}.intersection(
+                    public["task_descriptor"]["probe_inputs"])):
+            raise ValueError("gate_anchor_envelope_input_binding_invalid")
         descriptor = public["task_descriptor"]
         prompt = descriptor["question"] + "\n" + descriptor["answer_format"]
         expected_prompt_digest = "sha256:" + digest_payload({"prompt": prompt})
@@ -206,18 +179,37 @@ def _run_gate(payload: object) -> dict[str, Any]:
             expected_task_plan_digest=plan["preflight_plan_digest"],
             expected_purpose="resident_developmental_history_intervention_experiment",
         )
-        gate = build_task_local_gate_record_from_receipt(
-            receipt=receipt,
-            expected_request_digest=receipt["request"]["request_digest"],
-            expected_prompt_digest=expected_prompt_digest,
-            expected_model_identity_digest=expected_identity_digest,
-            expected_task_plan_digest=plan["preflight_plan_digest"],
-            expected_purpose="resident_developmental_history_intervention_experiment",
-            history_evidence=history,
-            condition_evidence=verified_conditions[condition_id],
-            task_anchor_evidence=anchors,
-        )
-        decision_record = gate["gate_decision_record"]
+        probes = verified_conditions[condition_id].probe_inputs
+        relation = extract_candidate_relation(
+            response_text=verified_receipt["response_text"],
+            probe_inputs=probes,
+            expected_output_digest=verified_receipt["response_output_digest"])
+        decision = assess_task_local_applicability(
+            candidate_relation=relation,
+            history_positive_pairs=history.examples,
+            history_evidence_verified=True,
+            task_anchor_pairs=anchors,
+            task_anchor_evidence_verified=True)
+        decision.update({
+            "history_evidence_digest": history.evidence_digest,
+            "candidate_source_digest": verified_receipt["receipt_digest"],
+            "candidate_source_kind": "validated_model_receipt",
+            "task_anchor_source_task_digest": public["task_digest"],
+            "task_anchor_evidence_digest": envelope["anchor_evidence_digest"],
+            "task_anchor_verification_posture":
+                "preflight_envelope_digest_bound_no_oracle_replay",
+        })
+        decision.pop("gate_decision_digest", None)
+        decision["gate_decision_digest"] = digest(decision)
+        decision_record = create_gate_decision_record(
+            condition_id=condition_id,
+            preflight_plan_digest=plan["preflight_plan_digest"],
+            decision=decision,
+            history_evidence_digest=history.evidence_digest,
+            candidate_source_digest=verified_receipt["receipt_digest"],
+            candidate_source_kind="validated_model_receipt",
+            task_digest=public["task_digest"],
+            anchor_evidence_digest=envelope["anchor_evidence_digest"])
         status = decision_record["gate_decision"]["status"]
         if status != EXPECTED_STATUS[condition_id]:
             raise ValueError("gate_expected_condition_status_mismatch")
@@ -252,6 +244,7 @@ def _run_gate(payload: object) -> dict[str, Any]:
                 "task_local_candidate_receipt_binding_mismatch"),
         "wrong_prompt_binding_error": prompt_binding_error,
         "query_key_fields_received_by_gate": False,
+        "task_mapping_received_by_gate": False,
         "authority": False,
     }
 
@@ -281,7 +274,7 @@ def run_replay() -> dict[str, Any]:
         raise RuntimeError("process_boundary_replay_requires_clean_worktree")
     planner_pid, prepared = _run_child("--prepare")
     if (set(prepared) != {
-            "plan", "gate_material", "source_revision", "source_digests"}
+            "plan", "source_revision", "source_digests"}
             or _contains_query_key_field(prepared)):
         raise RuntimeError("planner_output_contains_private_query_key")
     plan = prepared["plan"]
@@ -311,7 +304,6 @@ def run_replay() -> dict[str, Any]:
 
     gate_input = {
         "plan": plan,
-        "gate_material": prepared["gate_material"],
         "receipt_fixtures": fixtures,
     }
     if _contains_query_key_field(gate_input):
@@ -329,7 +321,7 @@ def run_replay() -> dict[str, Any]:
         raise RuntimeError("gate_query_key_boundary_control_failed")
 
     semantic = {
-        "schema_version": "sentientos.task_local_applicability_receipt_path_replay:v2",
+        "schema_version": "sentientos.task_local_applicability_receipt_path_replay:v3",
         "source_revision": source_revision,
         "source_digests": prepared["source_digests"],
         "preflight_plan_digest": plan["preflight_plan_digest"],
@@ -340,11 +332,14 @@ def run_replay() -> dict[str, Any]:
             "wrong_prompt_binding_error"),
         "planner_and_gate_are_distinct_processes": True,
         "private_query_key_crossed_into_gate_process": False,
+        "task_mapping_crossed_into_gate_process": False,
         "gate_rejected_query_key_field": True,
         "receipt_scope": "structural_fixture_not_an_observed_invocation",
         "fixture_scope": "public_deterministic_synthetic_only",
         "model_inference_performed": False,
         "held_out_query_outputs_opened_by_gate": False,
+        "anchor_truth_independently_verified_by_gate": False,
+        "anchor_trust_basis": "preflight_plan_bound_envelope_digest_and_caller_attestation",
         "learning_established": False,
         "authority": False,
     }
@@ -386,6 +381,8 @@ def main(argv: list[str] | None = None) -> int:
         "planner_and_gate_are_distinct_processes": True,
         "model_inference_performed": False,
         "held_out_query_outputs_opened_by_gate": False,
+        "task_mapping_crossed_into_gate_process": False,
+        "anchor_truth_independently_verified_by_gate": False,
         "authority": False,
     }, sort_keys=True))
     return 0

@@ -112,7 +112,9 @@ def verify_frozen_task_local_decision(*, decision: object,
         raise ValueError("task_local_gate_decision_provenance_incomplete")
     if ("task_anchor_verification_posture" in decision
             and decision["task_anchor_verification_posture"] !=
-                "recomputed_from_salted_objective_task_oracle"):
+                "recomputed_from_salted_objective_task_oracle"
+            and decision["task_anchor_verification_posture"] !=
+                "preflight_envelope_digest_bound_no_oracle_replay"):
         raise ValueError("task_local_gate_decision_provenance_invalid")
     expected_source_digests = {
         "history_evidence_digest": expected_history_evidence_digest,

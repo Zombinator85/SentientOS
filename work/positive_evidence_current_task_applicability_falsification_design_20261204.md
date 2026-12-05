@@ -385,11 +385,28 @@ pass, and wrong-prompt rejection from v1 while confirming separate processes
 and no query-key fields in the gate input.
 
 The receipt is still a self-consistent synthetic envelope, not an observed
-model invocation; no backend was called. This demonstrates the answer-key
-boundary for these deterministic fixtures, but it does not authenticate real
-receipt custody, exercise model-generated candidates, connect the gate to
-resident response flow, or establish behavioral benefit or production
-applicability.
+model invocation; no backend was called. A later source audit found that v2's
+gate material included the hidden task specification and commitment nonce.
+Although it omitted a literal query-key field, the gate could derive held-out
+answers from that mapping. Therefore v2 did **not** establish query-answer
+isolation; its `held_out_query_outputs_opened_by_gate: false` field described
+direct reads only and was too broad as an isolation claim. The historical v2
+artifact is retained unchanged.
+
+### Corrected process-separated receipt replay — 2026-12-05
+
+Version 3 removes task specifications and commitment nonces from the gate
+input. The gate receives the public plan and synthetic receipt fixtures,
+checks anchor-envelope shape and digest bindings, then evaluates the listed
+anchor pairs. It cannot independently recompute those anchor outputs from the
+private task oracle; the report states this limitation explicitly. The
+aggregate report is
+[`receipt_path_replay_v3.json`](../artifacts/experiments/task-local-applicability-receipt-path-replay-20261205/receipt_path_replay_v3.json).
+
+The v3 replay remains a structural fixture exercise. It does not authenticate
+real receipt custody, establish independent anchor truth in the gate process,
+exercise model-generated candidates, connect the gate to resident response
+flow, or measure behavioral benefit or production applicability.
 
 This draft supplies neither an execution authorization nor a sample-size
 claim. Any Hermes run is a separate future action after CPU preflight and an
