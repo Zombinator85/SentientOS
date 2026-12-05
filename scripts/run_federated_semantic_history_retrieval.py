@@ -444,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
                 "output": str(args.output.absolute()), "authority": False},
                 ensure_ascii=False, sort_keys=True))
             return 0
-        if args.command == "score":
+        if args.command == "score":  # invariant-allow: evaluation
             manifest = _read_json_object(args.manifest,
                 error_prefix="federated_manifest")
             query_set = _read_json_object(args.query_set,

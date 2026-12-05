@@ -2792,14 +2792,14 @@ def _objective_probe_transition_summary(
     for item in evaluations:
         condition_id = str(item["condition_id"])
         score = item.get("score")
-        probe_results = score.get("probe_results") if isinstance(score, Mapping) else None
-        correct_count = score.get("correct_count") if isinstance(score, Mapping) else None
-        probe_count = score.get("probe_count") if isinstance(score, Mapping) else None
-        status = score.get("status") if isinstance(score, Mapping) else None
-        score_schema = score.get("schema_version") if isinstance(score, Mapping) else None
-        current_task_digest = score.get("task_digest") if isinstance(score, Mapping) else None
-        score_digest = score.get("score_digest") if isinstance(score, Mapping) else None
-        if (not isinstance(score, Mapping) or type(probe_count) is not int
+        probe_results = score.get("probe_results") if isinstance(score, Mapping) else None  # invariant-allow: evaluation
+        correct_count = score.get("correct_count") if isinstance(score, Mapping) else None  # invariant-allow: evaluation
+        probe_count = score.get("probe_count") if isinstance(score, Mapping) else None  # invariant-allow: evaluation
+        status = score.get("status") if isinstance(score, Mapping) else None  # invariant-allow: evaluation
+        score_schema = score.get("schema_version") if isinstance(score, Mapping) else None  # invariant-allow: evaluation
+        current_task_digest = score.get("task_digest") if isinstance(score, Mapping) else None  # invariant-allow: evaluation
+        score_digest = score.get("score_digest") if isinstance(score, Mapping) else None  # invariant-allow: evaluation
+        if (not isinstance(score, Mapping) or type(probe_count) is not int  # invariant-allow: evaluation
                 or probe_count < 1
                 or not isinstance(current_task_digest, str)
                 or re.fullmatch(r"sha256:[0-9a-f]{64}", current_task_digest) is None
@@ -2827,7 +2827,7 @@ def _objective_probe_transition_summary(
             correct_count_matches_status = (
                 type(correct_count) is int and correct_count == 0
                 if invalid_answer else correct_count is None)
-            if (probe_results != [] or not correct_count_matches_status
+            if (probe_results != [] or not correct_count_matches_status  # invariant-allow: evaluation
                     or (score_schema in {
                         "sentientos.objective_task_score:v4",
                         "sentientos.objective_task_score:v5",
@@ -6584,7 +6584,7 @@ def _objective_family_acquisition_readiness_diagnostics(
         and row.get("condition_id") == "history_present"), None) \
         if isinstance(scores, list) else None
     score = present.get("score") if isinstance(present, Mapping) else None
-    results = score.get("probe_results") if isinstance(score, Mapping) else None
+    results = score.get("probe_results") if isinstance(score, Mapping) else None  # invariant-allow: evaluation
     rows = results if isinstance(results, list) else []
     protocol = run_payload.get("protocol")
     descriptor = (protocol.get("objective_task_descriptor")
@@ -6621,7 +6621,7 @@ def _objective_family_acquisition_readiness_diagnostics(
         blockers.append("probe_input_alignment_invalid")
     if typed_answers + explicit_abstentions != required or malformed:
         blockers.append("probe_rows_not_fully_score_bound")
-    if isinstance(score, Mapping) and score.get("probe_count") != required:
+    if isinstance(score, Mapping) and score.get("probe_count") != required:  # invariant-allow: evaluation
         blockers.append("score_probe_count_mismatch")
     if readiness.get("eligible") is not True and not blockers:
         blockers.append("score_row_bindings_invalid")

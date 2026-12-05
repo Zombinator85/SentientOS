@@ -62,7 +62,7 @@ def _verify_score(score: Mapping[str, Any], trial: Mapping[str, Any], *,
     protocol_digest = trial.get("protocol_digest")
     probe_count = trial.get("probe_count")
     probe_set_digest = trial.get("probe_binding_set_digest")
-    if (score.get("schema_version") !=
+    if (score.get("schema_version") !=  # invariant-allow: evaluation
             "sentientos.historical_examples_intervention_score:v2"
             or score.get("protocol_digest") != protocol_digest
             or type(probe_count) is not int
@@ -102,7 +102,7 @@ def _verify_score(score: Mapping[str, Any], trial: Mapping[str, Any], *,
                     or row.get(arm) not in {"correct", "incorrect", "abstained"}):
                 raise ValueError("historical_examples_cohort_score_pair_mismatch")
             correct[arm] += row[arm] == "correct"
-    if (len(set(probe_digests)) != probe_count
+    if (len(set(probe_digests)) != probe_count  # invariant-allow: evaluation
             or _digest(sorted(probe_digests)) != probe_set_digest
             or score.get("correct_counts") != correct
             or not isinstance(runtime_history_inventory, Mapping)
@@ -304,9 +304,9 @@ def score_cohort(*, cohort: Mapping[str, Any], plan: Mapping[str, Any],
             protocol_digest = verification.get("protocol_digest")
             score = scores_by_protocol.get(protocol_digest)
             receipt_digests = verification.get("independent_receipt_digests")
-            score_bindings = (score.get("invocation_receipt_bindings")
-                if isinstance(score, Mapping) else None)
-            if (verification.get("schema_version") !=
+            score_bindings = (score.get("invocation_receipt_bindings")  # invariant-allow: evaluation
+                if isinstance(score, Mapping) else None)  # invariant-allow: evaluation
+            if (verification.get("schema_version") !=  # invariant-allow: evaluation
                     "sentientos.historical_examples_pair_score_verification:v2"
                     or verification.get("independent_scorer_attested") is not True
                     or verification.get(

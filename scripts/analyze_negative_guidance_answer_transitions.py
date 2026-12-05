@@ -45,7 +45,7 @@ def analyze_pair(*, journal_root: Path, protocol_digest: str,
     score = journal.load_score(protocol_digest=protocol_digest)
     probe_digests = protocol.get("probe_binding_digests")
     scored_rows = score.get("paired_probe_outcomes")
-    if (not isinstance(probe_digests, list) or not probe_digests
+    if (not isinstance(probe_digests, list) or not probe_digests  # invariant-allow: evaluation
             or not isinstance(scored_rows, list)
             or len(scored_rows) != len(probe_digests)
             or score.get("protocol_digest") != protocol_digest):

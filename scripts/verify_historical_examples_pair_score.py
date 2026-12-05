@@ -82,7 +82,7 @@ def _independent_outcomes(*, journal: HistoricalExamplesPairJournal,
         if probes[index] != digest:
             raise ValueError("independent_score_probe_order_mismatch")
         answers[digest] = multiplier * probe_input + offset
-    if (_canonical_digest(answers) != protocol.get("answer_key_digest")
+    if (_canonical_digest(answers) != protocol.get("answer_key_digest")  # invariant-allow: evaluation
             or score.get("answer_key_digest") != _canonical_digest(answers)):
         raise ValueError("independent_score_answer_key_binding_mismatch")
 
@@ -210,7 +210,7 @@ def _independent_outcomes(*, journal: HistoricalExamplesPairJournal,
             for arm in arms},
         "confidence_brier_squared_error_sums": brier_sum,
         "confidence_scored_counts": confidence_count}
-    if any(score.get(key) != value for key, value in recomputed.items()):
+    if any(score.get(key) != value for key, value in recomputed.items()):  # invariant-allow: evaluation
         raise ValueError("independent_score_outcomes_disagree")
     return {"outcomes": recomputed, "receipt_digests": receipt_digests}
 
@@ -222,7 +222,7 @@ def verify_pair_score(*, journal_root: Path,
     protocol = journal.load_protocol(protocol_digest=protocol_digest)
     score_event = journal._load_event(protocol_digest=protocol_digest,
         arm="examples_included", event="score")
-    if (not isinstance(score_event, Mapping)
+    if (not isinstance(score_event, Mapping)  # invariant-allow: evaluation
             or score_event.get("schema_version") !=
                 "sentientos.historical_examples_pair_score:v1"
             or score_event.get("protocol_digest") != protocol_digest
@@ -232,7 +232,7 @@ def verify_pair_score(*, journal_root: Path,
     score = dict(score_event["score"])
     score_body = {key: value for key, value in score.items()
         if key != "score_digest"}
-    if (score.get("schema_version") !=
+    if (score.get("schema_version") !=  # invariant-allow: evaluation
             "sentientos.historical_examples_intervention_score:v2"
             or score.get("protocol_digest") != protocol_digest
             or score.get("score_digest") != _canonical_digest(score_body)):

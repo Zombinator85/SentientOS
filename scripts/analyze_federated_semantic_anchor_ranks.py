@@ -85,7 +85,7 @@ def analyze(*, manifest: Mapping[str, Any], query_set: Mapping[str, Any],
             raise ValueError("semantic_score_row_invalid")
         key = _key(row, label="semantic_score_row")
         score = row.get("cosine_similarity_millionths")
-        if (key not in record_keys or type(score) is not int
+        if (key not in record_keys or type(score) is not int  # invariant-allow: evaluation
                 or type(row.get("above_current_floor")) is not bool
                 or not isinstance(row.get("question_digest"), str)):
             raise ValueError("semantic_score_row_invalid")
