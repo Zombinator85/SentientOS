@@ -53,5 +53,14 @@ The v6 cohort completed 36 of 36 governed calls across two session blocks.
 Every invocation receipt passed the runner's verification; the private key was
 not opened during inference. The first two CPU scoring passes caught scorer-side
 digest normalization mismatches and an incorrect metadata lookup. No result
-was emitted by either pass. A scorer correction is being recorded separately
-before the private key is reopened for scoring.
+was emitted by either pass. The corrected scorer then verified the full receipt
+roster and produced the sanitized [v6 score](result_v6.json).
+
+Across 216 target probes per arm, the control abstained on all 216. The
+task-anchor treatment produced 24 correct answers, 24 wrong answers, and 168
+abstentions. Paired probe outcomes were 168 abstain-to-abstain, 24
+abstain-to-correct, and 24 abstain-to-wrong. All 24 correct answers came from
+detected-shift cases; stable and anchor-invisible cases each included 12 wrong
+answers. This is a mixed synthetic result: anchors caused more answers, but
+those answers were not reliably correct. It does not establish learning or
+generalization.
