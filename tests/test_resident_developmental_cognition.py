@@ -10273,7 +10273,8 @@ def test_ordinary_developmental_history_projection_is_read_only_and_lexical(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from sentientos.chat_service import _ordinary_epistemic_context_budget
     from sentientos.conversation_session import (
-        ContextSnapshot, assemble_local_chat_context,
+        ContextSnapshot, MAX_ORDINARY_CHAT_PROMPT_CHARS,
+        assemble_local_chat_context,
         verify_ordinary_chat_history_projection_triplet,
     )
     if os.name == "nt":
@@ -10308,7 +10309,8 @@ def test_ordinary_developmental_history_projection_is_read_only_and_lexical(
 
     assert context is not None
     prompt = assemble_local_chat_context(**chat_args, developmental_history_context=context)
-    assert "west sensor calibration drift" in prompt and len(prompt) <= 8000
+    assert ("west sensor calibration drift" in prompt
+            and len(prompt) <= MAX_ORDINARY_CHAT_PROMPT_CHARS)
     verify_ordinary_chat_history_projection_triplet(history_present=context,
         history_withheld=None, history_restored=context)
     selection = dict(context["selection"])

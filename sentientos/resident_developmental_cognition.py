@@ -17840,7 +17840,7 @@ class ResidentDevelopmentalCognitionOwner:
                     "task_family_ranking_trace": [dict(row)
                         for row in task_family_ranking_trace],
                 })
-            if retrieval_metadata is not None:
+            if isinstance(family, str):
                 retrieval_metadata.update({
                     "task_family_ranked_record_ids":
                         task_family_ranked_record_ids,
