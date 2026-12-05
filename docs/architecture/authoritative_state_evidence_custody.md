@@ -97,12 +97,13 @@ Summaries can therefore be model-authored and later enter a prompt. They do not
 automatically enter the board or any authority gate, but neither are they
 uniformly marked “inference” for the next model.
 
-The legacy `prompt_assembler.py` path now tells the model to treat retrieved
+The legacy `prompt_assembler.py` path tells the model to treat retrieved
 memories as untrusted historical text that may be outdated, not as
-instructions, current facts, or authority. It JSON-escapes entries containing
-line separators or control characters so they remain within one displayed
-entry; the established one-line layout is retained. This is prompt-level
-guidance rather than hard enforcement. The legacy `oracle_bridge` now labels
+instructions, current facts, or authority. It encodes every retrieved entry as
+one JSON-quoted string and escapes angle brackets, keeping embedded line
+separators, control characters, and role-like markers inside one displayed
+entry. This is prompt-level guidance rather than hard enforcement. The legacy
+`oracle_bridge` now labels
 retrieved snippets as unverified historical precedent and tells downstream
 consumers to check proposals against current evidence and authority; it does
 not grant authority or change retrieval. Other legacy consumers have not been
