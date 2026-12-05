@@ -259,7 +259,8 @@ def _run_gate(payload: object) -> dict[str, Any]:
 def _run_child(mode: str, payload: dict[str, Any] | None = None
         ) -> tuple[int, dict[str, Any]]:
     process = subprocess.Popen(
-        [sys.executable, str(Path(__file__).resolve()), mode],
+        [sys.executable, "-m", "work.replay_task_local_applicability_process_boundary",
+            mode],
         cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, text=True)
     stdout, stderr = process.communicate(
