@@ -16957,7 +16957,8 @@ class ResidentDevelopmentalCognitionOwner:
         retrieval_policy_id: str | None = None
         task_family_outcome_corroboration: tuple[Mapping[str, Any], ...] = ()
         task_family_unsettled_outcome_groups: tuple[tuple[str, str], ...] = ()
-        task_family_unsettled_confidence_groups: tuple[tuple[str, str], ...] = ()
+        task_family_unsettled_confidence_groups: tuple[
+            tuple[str, str, str], ...] = ()
         task_family_ranking_trace: tuple[Mapping[str, Any], ...] = ()
         history_query_ranked_record_ids: list[str] | None = None
         history_query_grouped_record_ids: list[str] = []
@@ -17242,7 +17243,7 @@ class ResidentDevelopmentalCognitionOwner:
                     continue
                 reserved: list[str] = []
                 for run_digest in anchor_run_digests:
-                    record_id = next((candidate_id
+                    reserved_record_id = next((candidate_id
                         for candidate_id in relevant_newest_first
                         if candidate_id not in source_anchor_record_ids
                         and candidate_id not in reserved
@@ -17251,8 +17252,8 @@ class ResidentDevelopmentalCognitionOwner:
                             and experience.get("source_run_digest") == run_digest
                             for experience in experiences_by_record[candidate_id])),
                         None)
-                    if record_id is not None:
-                        reserved.append(record_id)
+                    if reserved_record_id is not None:
+                        reserved.append(reserved_record_id)
                 if (len(reserved) == 2
                         and len(task_family_contrast_record_ids)
                             + len(source_anchor_record_ids) + 2
@@ -17421,8 +17422,6 @@ class ResidentDevelopmentalCognitionOwner:
                 for weights in document_term_weights.values())
                 for term in ranking_query_terms}
             semantic_scores: dict[str, float] = {}
-            semantic_identity_digest: str | None = None
-            semantic_index_snapshot_digest: str | None = None
             semantic_index_status = "not_attempted"
             semantic_selection_digest: str | None = None
             semantic_attempt_status = ("not_requested"
@@ -18715,8 +18714,8 @@ class ResidentDevelopmentalCognitionOwner:
             for record in ranked_records]
         if digest_bound_allowlist and (
                 {row["record_id"] for row in all_refs}
-                    != set(record_allowlist)
-                or len(all_refs) != len(record_allowlist)):
+                    != set(record_allowlist or ())
+                or len(all_refs) != len(record_allowlist or ())):
             raise ResidentDevelopmentalCognitionError(
                 "ordinary_chat_history_record_allowlist_mismatch")
         selection_basis_available = ("query_ranked_record_ids" in selection_metadata
@@ -18799,6 +18798,7 @@ class ResidentDevelopmentalCognitionOwner:
                 "available_records": all_refs})
         if not projection.records:
             return None
+        history_snapshot: Mapping[str, Any]
         if history_inventory_snapshot is None:
             history_snapshot = (
                 self._ordinary_chat_developmental_history_state_snapshot_locked())
