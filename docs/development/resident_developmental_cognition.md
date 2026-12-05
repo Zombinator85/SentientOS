@@ -9851,8 +9851,18 @@ performed.
 The existing variable-mapping application cohort must not be used as an
 unconditional candidate-reliability estimate: its held-out preflight requires
 the history candidate to match the hidden mapping, so its results are
-conditional on a correct candidate. A companion audit over all 18 frozen
-mapping slots is specified in the design draft; it should report mismatched
-and withheld candidates before the application admission gate. The frozen v3
-source cohort currently has 36 task plans but no source receipts, so that
-audit is not yet runnable.
+conditional on a correct candidate. The original v3 source cohort was not
+executed. A replacement v4 cohort completed all 36 frozen source slots, and
+the companion answer-free audit evaluated all 18 mapping slots before the
+candidate-match admission gate. Two mappings had a consistent candidate and
+both matched their private task mapping; 15 had insufficient verified positive
+support, and one was unscorable because its source history record was
+unavailable. Candidate coverage was therefore 2/18 (11.1%), with 2/2 matches
+among available candidates. This is descriptive source-candidate accuracy; it
+does not establish model learning or held-out answer improvement. The report
+digest is
+`sha256:10156ae63b63502902f5c585c30eb43c77ece96b7f4a052de10d22dc5440197c`.
+The report publishes aggregate counts only; private mapping identities, task
+keys, probes, answer vectors, and held-out evaluation materials remain outside
+the resident-accessible source tree. The full design and limitations are in
+`work/history_derived_relation_candidate_validation_design_20261204.md`.
