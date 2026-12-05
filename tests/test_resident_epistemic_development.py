@@ -1107,9 +1107,32 @@ def test_stale_observation_cannot_become_current_by_declaring_freshness() -> Non
         "independently_sourced_observation", "serving_owner_observation")
     proof, binding = ResidentEpistemicDevelopmentRuntime._adapt(snapshot, fact, rule)
     assert proof.recorded_at == observed_at
-    assert binding.source_digest == fact.source.digest
+    assert binding.source_digest == "sha256:" + fact.source.digest
     assert binding.observation_time == observed_at
     assert binding.freshness == "stale"
+
+
+@pytest.mark.skipif(os.name == "nt",
+    reason="epistemic-owner fixtures require hosted Linux durable-custody paths")
+def test_malformed_world_state_source_digest_remains_context_only(tmp_path):
+    _owner, _proposition, _ledger, runtime = fixture(tmp_path)
+    record = {
+        "source_kind": "runtime_supervisor", "source_id": "supervisor-bad-digest",
+        "subject_kind": "service", "subject_id": "service-bad-digest",
+        "stage": "observation", "disposition": "nominal", "observed_at": NOW,
+        "digest": "not-a-sha256-digest", "payload": {"check": "nominal"},
+    }
+    board = WorldStateBoardBuilder(
+        clock=lambda: datetime.fromisoformat(NOW)).build([record])
+    fact = board.facts[0]
+    proof, binding = runtime._adapt(board, fact, runtime.config.rules[0])
+
+    assert fact.source.finding == "digest-mismatch"
+    assert binding.source_digest.startswith("sha256:")
+    assert proof.source_digest == binding.source_digest
+    assert binding.evidence_relation == "contextualizes"
+    assert binding.dependency_kind == "unknown_dependency"
+    assert binding.reliability_posture == "unverified_source_context_only"
 
 
 def test_running_model_without_recorded_observation_time_is_not_current() -> None:
@@ -1194,7 +1217,7 @@ def test_owner_introspection_snapshot_chain_survives_epistemic_binding(tmp_path)
         "introspection_capture_tick": NOW,
         "introspection_snapshot_completion_posture": "complete",
     }
-    assert binding.source_digest == board.facts[0].source.digest
+    assert binding.source_digest == "sha256:" + board.facts[0].source.digest
     assert binding.freshness == "current"
 
 

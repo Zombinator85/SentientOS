@@ -61,6 +61,29 @@ MAX_EPISTEMIC_DEVELOPMENT_CONFIG_BYTES = 65_536
 SELECTOR_FIELDS = frozenset({"source_kind", "source_id", "subject_kind", "subject_id", "stage", "disposition"})
 
 
+def _epistemic_source_digest(fact: WorldStateFact) -> tuple[str, bool]:
+    """Normalize World-State's bare SHA-256 form for epistemic bindings.
+
+    The World-State board stores canonical digests as 64 lowercase hex
+    characters; epistemic bindings require the explicit ``sha256:`` scheme.
+    Malformed claims get a local identity digest and remain context-only.
+    """
+    claimed = fact.source.digest
+    if isinstance(claimed, str) and re.fullmatch(r"[0-9a-f]{64}", claimed):
+        return "sha256:" + claimed, True
+    if isinstance(claimed, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", claimed):
+        return claimed, True
+    identity = {
+        "fact_id": fact.fact_id,
+        "source_id": fact.source.source_id,
+        "source_kind": fact.source.kind,
+        "source_schema": fact.source.schema_version,
+        "claimed_digest": claimed if isinstance(claimed, str) else None,
+    }
+    encoded = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return "sha256:" + hashlib.sha256(encoded).hexdigest(), False
+
+
 class EpistemicDevelopmentError(ValueError):
     """Configuration, provenance, bound, or custody failed closed."""
 
@@ -1295,7 +1318,9 @@ class ResidentEpistemicDevelopmentRuntime:
         unverified_embodiment_observation = (fact.source.kind == "embodiment"
             and (isinstance(fact.payload.get("embodiment_evidence_class"), str)
                 or fact.subject.subject_kind == "avatar_independently_observed_state"))
-        source_integrity_conflict = (fact.source.finding != "ok" or any(
+        stable_source_digest, source_digest_well_formed = _epistemic_source_digest(fact)
+        source_integrity_conflict = (not source_digest_well_formed
+            or fact.source.finding != "ok" or any(
             conflict.subject_id == fact.source.source_id
             and conflict.conflict_type in {"source_digest_mismatch",
                 "source_observation_time_mismatch"}
@@ -1444,7 +1469,6 @@ class ResidentEpistemicDevelopmentRuntime:
             or historical_strategy_review or unverified_embodiment_observation
             or incomplete_resource_lineage or source_integrity_conflict
             or unverified_current_software_observation)
-        stable_source_digest = fact.source.digest
         stable_fact_identity = {"source_id": fact.source.source_id, "fact_id": fact.fact_id}
         artifact_id = "world-state-fact:" + hashlib.sha256(json.dumps(stable_fact_identity,
             sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()[:32]
