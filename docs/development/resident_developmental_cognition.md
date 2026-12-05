@@ -5461,7 +5461,8 @@ cross-environment verification, transfer the original digest-matched manifests
 into the Windows experiment custody root and provide the verifier dependency.
 No model was loaded, no inference was run, and the campaign remains unstarted.
 
-## Campaign104: verify the matched preflights against the pinned source {#campaign104-verify-the-matched-preflights-against-the-pinned-source}
+(campaign104-verify-the-matched-preflights-against-the-pinned-source)=
+## Campaign104: verify the matched preflights against the pinned source
 
 The original WSL data root was reachable from Windows. Cycle149's history
 snapshot contains 86 files (1,150,574 bytes) and reconstructs the exact
@@ -5813,7 +5814,7 @@ The frozen cycle IDs, in task-seed order, are `592bae58895244a78566` and
 execution plans, and slot audits are preserved in the
 `identity-neutral-current-source-refresh-lf-20261126` artifact directory (artifact not included in this public evidence set).
 
-#### Correction after reading the arm journals
+### Correction after reading the arm journals
 
 The v1 slot audit checked the protocol, task and model bindings. Its result
 was previously described here as launch readiness. The journal keys each
@@ -7351,7 +7352,7 @@ correct answers under either presentation.
 This is a limited immediate-response signal: the readable view changed how the
 model used retrieved history, and it produced one correct answer in one of
 three seed pairs. It does not establish durable learning, broad transfer, or
-model-independent continuity. The [seeded evidence package](../../artifacts/experiments/ordinary-chat-retention-20261125/seeded-presentation-replication-v1/)
+model-independent continuity. The seeded evidence package (artifact not included in this public evidence set)
 contains the six model-free protocols, six model-bound preflights, six full
 plans and results, 36 separate inference receipts, independent scores, paired
 comparisons, a machine-generated aggregation, and file hashes.
@@ -7363,7 +7364,7 @@ support record and verified history retrieval, with new probes 13/17/22,
 24/25/26, and 27/28/29. These avoid the prior seed replication probes and the
 saved parent-history inputs.
 
-The [held-out source-near package](../../artifacts/experiments/ordinary-chat-retention-20261125/held-out-source-near-replication-v1/)
+The held-out source-near package (artifact not included in this public evidence set)
 contains three new seed pairs (303, 404, 505). Structured-only and record-
 linked history each scored `0/27`. The empty arm scored `1/27` under both
 presentations: seed 505 answered input 25 with 51, the correct value under the
@@ -7393,7 +7394,7 @@ record and its three correct examples. The global chat instructions separately
 scope recent-turn recall to SESSION_HISTORY_DATA. This motivated a one-factor
 test of whether the history channels were being confused.
 
-The [scope-clarification package](../../artifacts/experiments/ordinary-chat-retention-20261125/source-near-transfer-distance-ladder-hermes-history-scope-v1/)
+The scope-clarification package (artifact not included in this public evidence set)
 compares the existing structured-only strict-JSON run with a matched treatment.
 The treatment replaces a redundant uncertainty sentence in developmental-
 history guidance with a short statement that DEVELOPMENTAL_HISTORY_DATA
@@ -8160,7 +8161,7 @@ errors, and abstentions; no inferential significance test is planned for this
 single paired task. The execution runner's CPU readiness check verified both
 prompts, matched model identity without loading the model, and allocated no run
 slot. The task is ready for a later GPU window, but no effect on Hermes answers
-has been measured. See the [analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_analysis_plan_policy_v12_20261201.json),
+has been measured. See the analysis plan (artifact not included in this public evidence set),
 runner readiness report (artifact not included in this public evidence set),
 and fresh-pair status (artifact not included in this public evidence set).
 
@@ -8704,10 +8705,10 @@ instruction was shared by both arms. The order was omitted then present and
 was not counterbalanced. It is one post-result exploratory task, and the
 reported relation is an output diagnostic, not evidence of private reasoning.
 The owner score was reproduced by a separately implemented shadow scorer, but
-no independent scorer attestation was made. The [frozen plan and answer-free
-summary](../../artifacts/experiments/negative-guidance-rulecheck-20261201-seed768250526/result_summary.md),
-[shadow score](../../artifacts/experiments/negative-guidance-rulecheck-20261201-seed768250526/shadow_score.json),
-and [response-dynamics report](../../artifacts/experiments/negative-guidance-rulecheck-20261201-seed768250526/response_dynamics.json)
+no independent scorer attestation was made. The frozen plan and answer-free
+summary (artifact not included in this public evidence set),
+shadow score (artifact not included in this public evidence set),
+and response-dynamics report (artifact not included in this public evidence set)
 preserve aggregate outcomes and digests; raw outputs and private task material
 remain in private experiment custody.
 
@@ -9134,7 +9135,7 @@ pair passed CPU reconstruction of the one-field prompt change and the
 held-out/history overlap audit. Hermes ran sequentially, and the runner
 released the model after each pair.
 The frozen procedure is documented in
-[`correct_subset_application_instruction_experiment_plan_20261202.md`](../../work/correct_subset_application_instruction_experiment_plan_20261202.md).
+`correct_subset_application_instruction_experiment_plan_20261202.md` (artifact not included in this public evidence set).
 
 At the interim 11-pair checkpoint, 132 probes per arm had been scored. The
 current-prompt arm scored 17 correct, 70 incorrect, and 45 abstained. The
@@ -9257,7 +9258,7 @@ tied, two favored each arm, and no current-prompt error changed to a correct
 answer. The result indicates an answerability shift rather than reliable error
 correction; the instruction remains experimental.
 
-The [full cohort report](../../work/correct_subset_application_full_cohort_results_20261203.md)
+The full cohort report (artifact not included in this public evidence set)
 and [aggregate-only receipt replay](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_receipt_replay_verification_20261203_v2.json)
 preserve the result. This cohort is separate from, and not pooled with, the
 original incomplete 17-pair cohort. The replay tool is
@@ -9397,9 +9398,9 @@ gates remained shadow-only: projected answers were not sent back to the model
 or activated in the resident runtime. These results support further validation
 of bounded, source-verified relation fit, but cover one task family and model
 configuration, with one support set per cohort; they do not establish general
-safety, learning, or production readiness. See the [original-support
-validation](../../work/positive_evidence_gated_relation_projection_validation_results_20261203.md)
-and [alternate-support follow-up](../../work/positive_evidence_gated_relation_projection_alternate_support_followup_results_20261203.md).
+safety, learning, or production readiness. See the original-support
+validation (artifact not included in this public evidence set)
+and alternate-support follow-up (artifact not included in this public evidence set).
 
 The resident owner now retains the relation-fit and answer-consistency
 diagnostics in its digest-chained completed-tick record whenever that
@@ -9832,7 +9833,7 @@ or GPU work was performed.
 
 ### CPU validation design for the v5 history-derived candidate (2026-12-04)
 
-A separate [validation design draft](../../work/history_derived_relation_candidate_validation_design_20261204.md)
+A separate validation design draft (artifact not included in this public evidence set)
 sets out how to measure candidate correctness independently of a model-reported
 relation, with fixed-mapping and variable-mapping strata, fresh probes, and
 negative controls. One completed fixed-mapping pair was replay-scored after
