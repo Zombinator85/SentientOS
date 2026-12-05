@@ -295,6 +295,52 @@ def test_objective_acquisition_summary_reports_withheld_baseline_and_restoration
         counts[2] - counts[0])
 
 
+def test_objective_acquisition_summary_rebuilds_unscoreable_probe_rows_from_task(
+        runner):
+    condition_ids = ("history_present", "history_withheld", "history_restored")
+    probe_inputs = [11, 17, 23]
+    task_digest = "sha256:" + "c" * 64
+    scores = []
+    for condition_id in condition_ids:
+        score = {
+            "schema_version": "sentientos.objective_task_score:v6",
+            "status": "invalid_answer",
+            "probe_count": len(probe_inputs),
+            "correct_count": 0,
+            "answered_count": None,
+            "abstained_count": None,
+            "task_digest": task_digest,
+            "probe_results": [],
+        }
+        score["score_digest"] = "sha256:" + runner.digest_payload(score)
+        scores.append({"condition_id": condition_id, "score": score})
+    expected = runner._objective_probe_transition_summary(
+        scores, probe_inputs=probe_inputs)
+    run = {
+        "objective_scores": scores,
+        "protocol": {"objective_task_descriptor": {
+            "task_digest": task_digest,
+            "probe_inputs": probe_inputs,
+        }},
+        "objective_evaluation": {"probe_level_outcomes": expected},
+    }
+
+    summary = runner._objective_acquisition_summary(run)
+
+    assert summary["probe_level_outcomes"] == expected
+    assert len(summary["probe_level_outcomes"]["probe_outcomes"]) == len(probe_inputs)
+    assert summary["probe_level_outcomes"]["posture"] == (
+        "partial_per_probe_outcomes_unscoreable_conditions")
+    assert summary["probe_level_outcomes"]["unscoreable_condition_ids"] == list(
+        condition_ids)
+    assert all(row["history_present_vs_withheld"] == "unscoreable"
+        for row in summary["probe_level_outcomes"]["probe_outcomes"])
+    run["protocol"]["objective_task_descriptor"]["probe_inputs"] = [13, 17, 23]
+    with pytest.raises(runner.RootlessExperimentalError,
+            match="objective_family_acquisition_probe_outcomes_mismatch"):
+        runner._objective_acquisition_summary(run)
+
+
 @pytest.mark.parametrize(("accurate_count", "baseline_qualified", "expected", "reason"), [
     (0, True, False, "insufficient_accurate_acquisition_examples"),
     (1, True, False, "insufficient_accurate_acquisition_examples"),

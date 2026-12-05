@@ -104,10 +104,12 @@ def prepare(*, cohort_plan_path: Path, roster_path: Path,
             "request_digest": slot["request_digest"],
         } for slot in selected],
         "stop_rule": (
-            "Score exactly this first source batch across all mappings; do not "
-            "allocate later source slots from this schedule. Review the "
-            "answer-free mapping-level yield and prompt-validity report before "
-            "freezing any continuation."),
+            "Score this predeclared first source batch across all mappings. "
+            "Do not use observed answer yield to stop, select, replace, or "
+            "omit any later source slot; all continuation slots are already "
+            "frozen in the bound cohort. Stop only for a predeclared protocol "
+            "validity failure or an operator resource pause, and report an "
+            "incomplete cohort without outcome-based continuation."),
         "inference_performed": False,
         "learning_established": False,
         "authority": False,

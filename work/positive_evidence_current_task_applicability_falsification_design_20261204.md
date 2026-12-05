@@ -1,9 +1,9 @@
 # Current-task applicability falsification design
 
-**Status:** design draft with a partial synthetic CPU preflight  
-**Model-facing cohort:** not frozen or executed  
-**Prepared:** 2026-12-04  
-**Execution boundary:** CPU design and preflight only; no Hermes inference.
+**Status:** design draft with a partial synthetic CPU preflight
+**Model-facing cohort:** private plan frozen; first request deferred before backend entry; no answer data
+**Prepared:** 2026-12-04
+**Execution boundary:** one governed Hermes request was attempted; no backend generation completed.
 
 ## Motivation
 
@@ -67,7 +67,10 @@ fixed-mapping, it does not exercise the history-conditioned candidate path,
 and the descriptor supplies only two points. The experimental helper now
 provides a separate task-commitment-bound anchor set with at least three
 distinct inputs, a shifted-task fixture, and an anchor-conditioned prompt
-descriptor. No frozen cohort/receipt reader consumes it yet, and it remains
+descriptor. The private Hermes cohort builder uses the descriptor to create
+paired control/treatment prompts, and the private cohort scorer can replay its
+task and anchor commitments after validating a complete receipt set. The run
+did not complete, so this path has not produced behavioral evidence. It remains
 disconnected from resident response flow.
 
 ## Identifiability limit
@@ -433,3 +436,76 @@ by the gate process.
 This draft supplies neither an execution authorization nor a sample-size
 claim. Any Hermes run is a separate future action after CPU preflight and an
 available GPU window.
+
+## Optional spatial coverage constraint — 2026-12-05
+
+The receipt-bound scorer now supports an opt-in count-only constraint:
+`require_query_span_coverage=True` requires every query input to lie inside
+the closed interval from the smallest to largest verified task-local anchor
+input. If any query extrapolates beyond that interval, the scorer withholds
+the entire projected vector even when the finite-evidence gate passes. The
+default is false, preserving the frozen v1 scoring behavior. A future cohort
+must freeze the policy explicitly before inference.
+
+This is a necessary coverage check for interpolation in one-dimensional input
+space, not proof of applicability. A hidden regime change can still lie
+between anchors, so the count-only summary records
+`hidden_change_between_anchors_ruled_out: false`. It affects only offline
+shadow scoring; resident response flow and historical gate decisions remain
+unchanged. The frozen v1 plan and score are preserved and have not been
+rescored. In that fixture, stable and anchor-invisible queries both sit
+outside their anchor spans; enabling this constraint would withhold both
+vectors, while detected-shift withholding already occurs at the anchor-fit
+gate. No model-facing cohort has yet measured the accuracy or coverage
+tradeoff.
+
+## Frozen Hermes comparison — no behavioral result
+
+The next behavioral question is whether task-local examples improve the raw
+model answers on the current task. Use paired prompts for each fresh task:
+both arms receive the same historical examples, 12 query inputs, response
+format, model, and generation settings; only the treatment arm receives three
+verified current-task anchors. Keep three strata separate:
+
+1. **Stable:** anchors and queries follow the same relation as history, with
+   anchors spanning the query range.
+2. **Detected shift:** history follows the old relation, while anchors and
+   queries follow the changed relation; anchors span the query range.
+3. **Anchor-invisible shift:** anchors remain in the old regime while queries
+   lie beyond the predeclared change point and outside the anchor span.
+
+The 18-pair allocation (six per stratum) was frozen in a private v4 plan. It
+specifies 36 model calls and 216 query slots per arm. This is a descriptive
+cohort, not a powered or inferential study. Primary outcomes are paired raw
+correct counts and abstentions. Relation-report accuracy, relation-consistent
+answers, gate passes, spatially eligible coverage, projected correctness, and
+withholding remain separate endpoints. Projected answers are not model answers;
+held-out query outputs are excluded from prompts, gate inputs, and stopping
+rules. The exact seed, query vectors, model identity/options, prompt digests,
+roster, and scoring bindings are privately frozen. The public status and
+failure record is in
+[`STATUS.md`](../artifacts/experiments/task-local-anchor-hermes-comparison-20261205/STATUS.md).
+
+The first launch failed before run-root allocation because the WSL process
+could not import the repository package. With `PYTHONPATH` corrected, the
+runner allocated the one-shot root and the first governed request was deferred
+with `phase_mismatch`; the persisted receipt reports no backend completion and
+zero output bytes. The block ended with zero verified answer receipts, and no
+other prompts were submitted. The frozen v4 attempt is therefore an execution
+failure, not a behavioral result. Its no-retry/no-replacement policy remains in
+force; it must not be replayed. The runner now binds the actual `runtime`
+lifecycle phase, and the private scorer validates complete receipt sets before
+opening the private task key. Caught block failures also write a
+cohort-level terminal with completed, failed, and not-started block states;
+this change does not backfill v4. Any future model comparison requires its own
+newly frozen plan and explicit decision to run; the CPU fixtures and this
+incomplete attempt do not substitute for model evidence.
+
+The current developmental session permits at most 32 calls. The frozen plan
+allocated the 18 pairs in two sessions of nine pairs, with three pairs from
+each stratum per session, keeping each pair together. It alternates
+control/treatment order across pairs, uses one fresh single-turn request per
+arm, and keeps the same pinned model identity and generation settings across
+both sessions. The session boundary is a block in the analysis. The scorer's
+spatial coverage option applies only to the shadow-projection endpoint; it
+does not gate or rewrite the raw answer comparison.

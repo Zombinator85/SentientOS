@@ -95,9 +95,16 @@ def execute_intervention(*, owner: Any, writeback: Any, authority: Any,
     verified_pairs = writeback.inspect_completed_records()
     verified_by_id = {record.record_id: (record, receipt)
         for record, receipt in verified_pairs}
+    # The in-memory append result may contain tuples while the durable JSON
+    # reload contains lists. ``inspect_completed_records`` has already
+    # revalidated each record and receipt digest, so compare those canonical
+    # identities instead of Python container representation equality.
     if (len(verified_pairs) != 2 or any(
-            verified_by_id.get(item["record"].record_id) !=
-                (item["record"], item["receipt"]) for item in fixtures)):
+            (persisted := verified_by_id.get(item["record"].record_id)) is None
+            or persisted[0].record_digest != item["record"].record_digest
+            or persisted[1].receipt_id != item["receipt"].receipt_id
+            or persisted[1].receipt_digest != item["receipt"].receipt_digest
+            for item in fixtures)):
         raise SyntheticConflictExecutionError("fixture_writeback_verification_failed")
     owner._save_state({
         "schema": STATE_SCHEMA,

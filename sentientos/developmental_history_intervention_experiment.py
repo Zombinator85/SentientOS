@@ -2645,8 +2645,14 @@ class DevelopmentalExperimentStore:
             raise DevelopmentalHistoryInterventionError("objective_cohort_recovery_mismatch")
         return value
 
-    def load_run(self, run_id: str) -> dict[str, Any]:
+    def load_run(self, run_id: str, *,
+            ephemeral_companion_responses: Mapping[str, Mapping[str, Any]] | None = None
+            ) -> dict[str, Any]:
         prefix = "devexp-run-"
+        if (ephemeral_companion_responses is not None
+                and not isinstance(ephemeral_companion_responses, Mapping)):
+            raise DevelopmentalHistoryInterventionError(
+                "run_artifact_ephemeral_response_bindings_invalid")
         if (not isinstance(run_id, str) or len(run_id) != len(prefix) + 24
                 or not run_id.startswith(prefix)
                 or any(character not in "0123456789abcdef" for character in run_id[len(prefix):])):
@@ -2850,9 +2856,6 @@ class DevelopmentalExperimentStore:
                         raise DevelopmentalHistoryInterventionError(
                             "run_artifact_companion_receipt_output_unverified")
                 if validation_status == "validated":
-                    if output_text is None and rootless_identity:
-                        raise DevelopmentalHistoryInterventionError(
-                            "run_artifact_companion_receipt_output_unverified")
                     if output_text is not None:
                         try:
                             output_value = _strict_experiment_json_loads(output_text)
@@ -2861,6 +2864,37 @@ class DevelopmentalExperimentStore:
                         response = (output_value.get("response")
                             if isinstance(output_value, Mapping) else None)
                         if (not isinstance(response, str)
+                                or digest_payload({"text": response})
+                                    != decision.get("response_digest")):
+                            raise DevelopmentalHistoryInterventionError(
+                                "run_artifact_companion_response_digest_unverified")
+                    elif rootless_identity:
+                        # Some governed experiments intentionally omit raw
+                        # invocation output from durable receipts. The resident
+                        # owner may supply its already-parsed response in
+                        # memory for this immediate reload; bind it to the
+                        # verified receipt and decision without persisting it.
+                        transient = (ephemeral_companion_responses.get(
+                            condition_id) if isinstance(
+                                ephemeral_companion_responses, Mapping) else None)
+                        transient_fields = {"response", "output_digest",
+                            "inference_receipt_id", "inference_receipt_digest"}
+                        response = (transient.get("response")
+                            if isinstance(transient, Mapping) else None)
+                        if (not isinstance(transient, Mapping)
+                                or set(transient) != transient_fields
+                                or not isinstance(response, str)
+                                or transient.get("output_digest")
+                                    != verified_receipt.get("output_digest")
+                                or transient.get("output_digest")
+                                    != decision.get("output_digest")
+                                or transient.get("inference_receipt_id")
+                                    != verified_receipt.get("receipt_id")
+                                or transient.get("inference_receipt_digest")
+                                    != verified_receipt.get("receipt_digest")
+                                or verified_receipt.get("output_truncated") is not False
+                                or type(verified_receipt.get("output_size_bytes")) is not int
+                                or verified_receipt.get("output_size_bytes") <= 0
                                 or digest_payload({"text": response})
                                     != decision.get("response_digest")):
                             raise DevelopmentalHistoryInterventionError(

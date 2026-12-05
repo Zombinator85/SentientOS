@@ -12,7 +12,7 @@ import secrets
 import stat
 import subprocess
 import sys
-from typing import Any, cast
+from typing import Any, Mapping, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -662,7 +662,8 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
                 if key != "audit_digest"}
             if (prior_audit.get("schema_version") not in {
                     "sentientos.variable_mapping_history_candidate_audit:v3",
-                    "sentientos.variable_mapping_history_candidate_audit:v4"}
+                    "sentientos.variable_mapping_history_candidate_audit:v4",
+                    "sentientos.variable_mapping_source_execution_audit:v1"}
                     or prior_audit.get("audit_digest")
                         != audit_digest(audit_body)
                     or prior_audit.get("cohort_plan_digest")
@@ -679,6 +680,21 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
                             is not False):
                 raise ValueError(
                     "variable_mapping_source_prior_cohort_audit_invalid")
+            if (prior_audit.get("schema_version") ==
+                    "sentientos.variable_mapping_source_execution_audit:v1"):
+                status_counts = prior_audit.get("slot_status_counts")
+                if (prior_audit.get("answer_values_retained") is not False
+                        or not isinstance(prior_audit.get("ledger_digest"), str)
+                        or not prior_audit["ledger_digest"].startswith("sha256:")
+                        or not isinstance(status_counts, Mapping)
+                        or set(status_counts) != {
+                            "completed", "terminal_failure", "unallocated"}
+                        or any(type(value) is not int or value < 0
+                            for value in status_counts.values())
+                        or sum(status_counts.values())
+                            != prior.get("source_slot_count")):
+                    raise ValueError(
+                        "variable_mapping_source_prior_execution_audit_invalid")
             if any(binding["cohort_plan_digest"]
                     == prior["cohort_plan_digest"]
                     for binding in prior_cohort_bindings):
@@ -949,19 +965,19 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
             if bindings:
                 raise ValueError("variable_mapping_source_prior_cohort_evidence_invalid")
         elif prior_evidence.get("status") == "verified_prior_cohort_audits":
-            plan_digests = [row.get("cohort_plan_digest")
+            prior_plan_digests = [row.get("cohort_plan_digest")
                 for row in bindings if isinstance(row, dict)]
-            if (len(plan_digests) != len(bindings) or not bindings
+            if (len(prior_plan_digests) != len(bindings) or not bindings
                     or any(set(row) != {"cohort_plan_digest", "audit_digest"}
                         or not isinstance(row.get("cohort_plan_digest"), str)
-                        or re.fullmatch(r"[0-9a-f]{64}",
+                        or re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}",
                             row["cohort_plan_digest"], flags=re.ASCII) is None
                         or not isinstance(row.get("audit_digest"), str)
-                        or re.fullmatch(r"[0-9a-f]{64}",
+                        or re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}",
                             row["audit_digest"], flags=re.ASCII) is None
                         for row in bindings)
-                    or len(set(plan_digests)) != len(plan_digests)
-                    or plan_digests != sorted(plan_digests)):
+                    or len(set(prior_plan_digests)) != len(prior_plan_digests)
+                    or prior_plan_digests != sorted(prior_plan_digests)):
                 raise ValueError("variable_mapping_source_prior_cohort_evidence_invalid")
         else:
             raise ValueError("variable_mapping_source_prior_cohort_evidence_invalid")

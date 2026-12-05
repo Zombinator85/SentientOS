@@ -1306,6 +1306,7 @@ def _load_variable_mapping_source_task_execution_context(
         return Path(value).expanduser()
 
     from scripts.prepare_variable_mapping_source_task import (
+        SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA,
         SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA,
         SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
         active_model_configuration_digest,
@@ -1329,7 +1330,8 @@ def _load_variable_mapping_source_task_execution_context(
             "variable_mapping_source_task_plan_replay_failed") from exc
     if cohort_plan.get("schema_version") not in {
             SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
-            SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA}:
+            SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA,
+            SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA}:
         raise RootlessExperimentalError(
             "variable_mapping_source_cohort_source_unbound")
     try:
@@ -2775,7 +2777,8 @@ def _condition_probe_value(
 
 
 def _objective_probe_transition_summary(
-        evaluations: list[Mapping[str, Any]]) -> dict[str, Any]:
+        evaluations: list[Mapping[str, Any]], *,
+        probe_inputs: Sequence[int] | None = None) -> dict[str, Any]:
     """Compare oracle correctness by probe while keeping answer values out."""
     expected_conditions = ("history_present", "history_withheld", "history_restored")
     if (len(evaluations) != len(expected_conditions)
@@ -2924,6 +2927,20 @@ def _objective_probe_transition_summary(
         ordered_inputs = current_inputs
         correctness_by_condition[condition_id] = correctness
         abstention_by_condition[condition_id] = abstentions
+    if probe_inputs is not None:
+        if (not isinstance(probe_inputs, (list, tuple))
+                or not probe_inputs
+                or any(type(value) is not int for value in probe_inputs)
+                or len(set(probe_inputs)) != len(probe_inputs)
+                or expected_probe_count != len(probe_inputs)):
+            raise RootlessExperimentalError(
+                "objective_probe_score_alignment_invalid")
+        descriptor_inputs = tuple(probe_inputs)
+        if ordered_inputs is None:
+            ordered_inputs = descriptor_inputs
+        elif ordered_inputs != descriptor_inputs:
+            raise RootlessExperimentalError(
+                "objective_probe_score_alignment_invalid")
     if ordered_inputs is None:
         return {
             "condition_order": list(expected_conditions),
@@ -3035,7 +3052,18 @@ def _objective_acquisition_summary(run: Mapping[str, Any]) -> dict[str, Any]:
     # Rebuild probe-level comparisons from the three score artifacts every
     # time. A persisted summary is useful for display, but must not substitute
     # for validating score-row shape, probe alignment, and correct-count totals.
-    recomputed_probe_outcomes = _objective_probe_transition_summary(scores)
+    protocol = run.get("protocol")
+    task_descriptor = (protocol.get("objective_task_descriptor")
+        if isinstance(protocol, Mapping) else None)
+    probe_inputs = (task_descriptor.get("probe_inputs")
+        if isinstance(task_descriptor, Mapping) else None)
+    if (isinstance(task_descriptor, Mapping)
+            and task_descriptor.get("task_digest") != evaluation_rows[0].get("task_digest")):
+        raise RootlessExperimentalError(
+            "objective_family_acquisition_task_binding_invalid")
+    recomputed_probe_outcomes = _objective_probe_transition_summary(
+        scores, probe_inputs=probe_inputs if isinstance(probe_inputs, (list, tuple))
+            else None)
     persisted_evaluation = run.get("objective_evaluation")
     persisted_probe_outcomes = (persisted_evaluation.get("probe_level_outcomes")
         if isinstance(persisted_evaluation, Mapping) else None)
@@ -9535,7 +9563,9 @@ def run() -> dict[str, Any]:
                         objective_transfer_evaluation["probe_level_outcomes"])
                         if isinstance(objective_transfer_evaluation.get(
                             "probe_level_outcomes"), Mapping) else
-                        _objective_probe_transition_summary(objective_transfer_scores),
+                        _objective_probe_transition_summary(
+                            objective_transfer_scores,
+                            probe_inputs=transfer_probe_inputs),
                     "authority": False,
                     "action_executed": False,
                     "performance_improvement_established": False,

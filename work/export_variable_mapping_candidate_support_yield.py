@@ -72,17 +72,42 @@ def _source_support_summary(audit: dict[str, Any],
     _verified_body_digest(audit, "audit_digest")
     _verified_body_digest(vectors, "artifact_digest")
     source_binding = vectors.get("source_audit")
+    source_task_count = audit.get("source_task_count")
+    source_runs_per_pair = audit.get("source_runs_per_pair", 2)
+    vector_schema = ("sentientos.variable_mapping_source_answer_vectors:v1"
+        if source_runs_per_pair == 2 else
+        "sentientos.variable_mapping_source_answer_vectors:v2")
     if (not isinstance(source_binding, dict)
             or source_binding.get("saved_digest") != audit["audit_digest"]
-            or source_binding.get("reconstruction_relation")
-                != "saved_audit_reconstructed_with_current_source_runs_per_pair_field"
+            or source_binding.get("reconstruction_relation") not in {
+                "saved_audit_exactly_reconstructed",
+                "saved_audit_reconstructed_with_current_source_runs_per_pair_field"}
             or audit.get("pair_count") != 18
-            or audit.get("source_task_count") != 36
-            or audit.get("source_runs_per_pair") not in {None, 2}
+            or type(source_runs_per_pair) is not int
+            or source_runs_per_pair not in {2, 3}
+            or source_task_count != 18 * source_runs_per_pair
+            or audit.get("schema_version") != (
+                "sentientos.variable_mapping_history_candidate_audit:v3"
+                if source_runs_per_pair == 2 else
+                "sentientos.variable_mapping_history_candidate_audit:v4")
+            or vectors.get("schema_version") != vector_schema
+            or vectors.get("source_task_count",
+                source_binding.get("source_task_count")) != source_task_count
+            or vectors.get("source_runs_per_pair",
+                source_binding.get("source_runs_per_pair"))
+                    != source_runs_per_pair
+            or source_binding.get("source_task_count") != source_task_count
+            or source_binding.get("source_runs_per_pair") != source_runs_per_pair
             or audit.get("authority") is not False
             or audit.get("inference_performed") is not False
             or audit.get("relation_values_probe_values_and_answers_retained") is not False
+            or vectors.get("source_inference_performed") is not True
+            or vectors.get("inference_performed_during_export") is not False
             or vectors.get("held_out_tasks_or_answers_included") is not False
+            or vectors.get("probe_values_included") is not False
+            or vectors.get("mapping_ids_or_parameters_included") is not False
+            or vectors.get("pair_linkage_included") is not False
+            or vectors.get("prompt_text_or_task_keys_included") is not False
             or vectors.get("authority") is not False):
         raise ValueError("support_yield_source_binding_invalid")
     pairs = audit.get("pairs")
@@ -106,18 +131,12 @@ def _source_support_summary(audit: dict[str, Any],
         if status == "insufficient_positive_support":
             additional_inputs += max(0, SUPPORT_THRESHOLD - count)
 
-    expected_statuses = {
-        "unscorable_source_record_unavailable": 1,
-        "insufficient_positive_support": 15,
-        "non_integer_affine_support": 0,
-        "conflicting_positive_support": 0,
-        "candidate_matches_task": 2,
-        "candidate_differs_from_task": 0,
-    }
-    if statuses != expected_statuses:
-        raise ValueError("support_yield_status_counts_unexpected")
-    return {
-        "schema_version": "sentientos.variable_mapping_candidate_support_yield:v1",
+    if sum(statuses.values()) != 18:
+        raise ValueError("support_yield_status_total_invalid")
+    report = {
+        "schema_version": ("sentientos.variable_mapping_candidate_support_yield:v1"
+            if source_runs_per_pair == 2 else
+            "sentientos.variable_mapping_candidate_support_yield:v2"),
         "source_candidate_audit_digest": audit["audit_digest"],
         "source_answer_vectors_artifact_digest": vectors["artifact_digest"],
         "cohort_plan_digest": audit["cohort_plan_digest"],
@@ -139,6 +158,9 @@ def _source_support_summary(audit: dict[str, Any],
         "authority": False,
         "artifact_digest": "",
     }
+    if source_runs_per_pair == 3:
+        report["source_runs_per_pair"] = source_runs_per_pair
+    return report
 
 
 def main() -> int:

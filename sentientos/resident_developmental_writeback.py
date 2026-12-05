@@ -85,9 +85,10 @@ MAX_DEVELOPMENTAL_EXPERIMENT_SELECTED_EVIDENCE_BYTES = 10_240
 MAX_COMPANION_COMPARISON_SELECTED_EVIDENCE_BYTES = 14_336
 MAX_COMPANION_COMPARISON_INPUT_CHARS = 18_432
 # A bounded task-family trial gains provenance and receipt chronology when it
-# is projected through the authenticated owner. Keep that extra envelope
-# allowance limited to the validated historical-only trial shape.
-MAX_OBJECTIVE_TASK_FAMILY_SELECTED_EVIDENCE_BYTES = 16_384
+# is projected through the authenticated owner. Fourteen-probe source runs
+# need more room for their receipt-bound examples, while remaining limited to
+# one validated historical-only trial shape.
+MAX_OBJECTIVE_TASK_FAMILY_SELECTED_EVIDENCE_BYTES = 32_768
 # A scored objective-family trial carries three matched outputs, evaluator
 # scores, per-probe outcomes, and exact model identity. Its selected fact is
 # bounded separately from the smaller generic developmental-experiment shape.
