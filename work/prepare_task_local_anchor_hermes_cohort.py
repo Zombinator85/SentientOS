@@ -150,6 +150,7 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
                     for arm in ("control", "treatment")},
             }
             task_rows.append(task_row)
+            condition_rows.append(task_row)
             query_outputs = [task.output_for(value) for value in QUERY_INPUTS]
             current_relation = [multiplier,
                 offset + (delta if stratum != "stable" else 0)]
