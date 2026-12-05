@@ -34,7 +34,7 @@ MAX_IDLE_GPU_UTILIZATION = 35
 PINNED_MODEL_NAME = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
 PINNED_MODEL_DIGEST = (
     "sha256:ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989")
-PINNED_OLLAMA_VERSION = "0.12.9"
+PINNED_OLLAMA_VERSION = "0.40.16"
 
 
 def _digest(value: object) -> str:
