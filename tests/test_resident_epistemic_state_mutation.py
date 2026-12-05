@@ -42,7 +42,7 @@ def setup(tmp_path):
         admission_verifier=RuntimeAdmissionVerifier(definitions=AUTHORITY_DEFINITIONS, ledger=ledger),
         current_sequence=lambda: 10, receipt_root=tmp_path / "controller")
     binding = make_evidence_binding(proposition_id=proposition.proposition_id,
-        source_artifact_id="observation-1", source_digest="sha256:source", source_schema="sensor:v1",
+        source_artifact_id="observation-1", source_digest=state_module.digest("observation-1"), source_schema="sensor:v1",
         source_class="operator_observation", observation_time="2026-01-01T00:00:00Z",
         evidence_relation="supports", dependency_kind="independently_sourced_observation",
         dependency_group="operator-1", upstream_binding_ids=(), freshness="current",
@@ -131,14 +131,14 @@ def test_separate_admissions_append_update_and_prior_only_projection(tmp_path) -
 def test_projection_preserves_latest_correction_and_newest_candidate(tmp_path) -> None:
     owner, proposition, _authority, _controller, first_binding, _proof = setup(tmp_path)
     second_binding = make_evidence_binding(proposition_id=proposition.proposition_id,
-        source_artifact_id="observation-2", source_digest="sha256:source-2",
+        source_artifact_id="observation-2", source_digest=state_module.digest("observation-2"),
         source_schema="sensor:v1", source_class="operator_observation",
         observation_time="2026-01-02T00:00:00Z", evidence_relation="supports",
         dependency_kind="independently_sourced_observation",
         dependency_group="operator-2", upstream_binding_ids=(), freshness="current",
         reliability_posture="supports")
     third_binding = make_evidence_binding(proposition_id=proposition.proposition_id,
-        source_artifact_id="observation-3", source_digest="sha256:source-3",
+        source_artifact_id="observation-3", source_digest=state_module.digest("observation-3"),
         source_schema="sensor:v1", source_class="operator_observation",
         observation_time="2026-01-03T00:00:00Z", evidence_relation="supports",
         dependency_kind="independently_sourced_observation",
@@ -585,21 +585,17 @@ def test_invalid_update_tick_is_rejected_before_state_intent(tmp_path) -> None:
 def test_naive_evidence_source_time_is_rejected_before_intent(tmp_path) -> None:
     owner, proposition, _authority, controller, _binding, _proof = setup(tmp_path)
     naive_time = "2026-01-01T00:00:00"
-    binding = make_evidence_binding(
-        proposition_id=proposition.proposition_id, source_artifact_id="naive-time-observation",
-        source_digest="sha256:source", source_schema="sensor:v1",
-        source_class="operator_observation", observation_time=naive_time,
-        evidence_relation="supports", dependency_kind="independently_sourced_observation",
-        dependency_group="operator-naive-time", upstream_binding_ids=(), freshness="current",
-        reliability_posture="supports")
-    proof = make_epistemic_evidence_source_proof(
-        source_artifact_id=binding.source_artifact_id, source_digest=binding.source_digest,
-        source_schema=binding.source_schema, source_class=binding.source_class,
-        recorded_at=naive_time, adapter_id="test-adapter:v1", provenance_id="operator:naive-time")
-    with pytest.raises(EpistemicMutationError, match="source_proof_recorded_at_invalid"):
-        controller.append_evidence_binding(
-            binding=binding, source_proof=proof, admission=None,  # type: ignore[arg-type]
-            operation_id="naive-time-operation", correlation_id="naive-time")
+    with pytest.raises(EpistemicStateError,
+            match="evidence_binding_observation_time_invalid"):
+        make_evidence_binding(
+            proposition_id=proposition.proposition_id,
+            source_artifact_id="naive-time-observation",
+            source_digest=state_module.digest("naive-time-observation"),
+            source_schema="sensor:v1", source_class="operator_observation",
+            observation_time=naive_time, evidence_relation="supports",
+            dependency_kind="independently_sourced_observation",
+            dependency_group="operator-naive-time", upstream_binding_ids=(),
+            freshness="current", reliability_posture="supports")
     assert list(controller.intent_root.glob("*.json")) == []
     assert list((owner.root / "bindings").glob("*.json")) == []
 
@@ -607,24 +603,17 @@ def test_naive_evidence_source_time_is_rejected_before_intent(tmp_path) -> None:
 def test_unknown_offset_evidence_source_time_is_rejected_before_intent(tmp_path) -> None:
     owner, proposition, _authority, controller, _binding, _proof = setup(tmp_path)
     unknown_offset_time = "2026-01-01T00:00:00-00:00"
-    binding = make_evidence_binding(
-        proposition_id=proposition.proposition_id,
-        source_artifact_id="unknown-offset-observation",
-        source_digest="sha256:source", source_schema="sensor:v1",
-        source_class="operator_observation", observation_time=unknown_offset_time,
-        evidence_relation="supports", dependency_kind="independently_sourced_observation",
-        dependency_group="operator-unknown-offset", upstream_binding_ids=(),
-        freshness="current", reliability_posture="supports")
-    proof = make_epistemic_evidence_source_proof(
-        source_artifact_id=binding.source_artifact_id,
-        source_digest=binding.source_digest, source_schema=binding.source_schema,
-        source_class=binding.source_class, recorded_at=unknown_offset_time,
-        adapter_id="test-adapter:v1", provenance_id="operator:unknown-offset")
-    with pytest.raises(EpistemicMutationError,
-            match="source_proof_recorded_at_invalid"):
-        controller.append_evidence_binding(
-            binding=binding, source_proof=proof, admission=None,  # type: ignore[arg-type]
-            operation_id="unknown-offset-operation", correlation_id="unknown-offset")
+    with pytest.raises(EpistemicStateError,
+            match="evidence_binding_observation_time_invalid"):
+        make_evidence_binding(
+            proposition_id=proposition.proposition_id,
+            source_artifact_id="unknown-offset-observation",
+            source_digest=state_module.digest("unknown-offset-observation"),
+            source_schema="sensor:v1", source_class="operator_observation",
+            observation_time=unknown_offset_time, evidence_relation="supports",
+            dependency_kind="independently_sourced_observation",
+            dependency_group="operator-unknown-offset", upstream_binding_ids=(),
+            freshness="current", reliability_posture="supports")
     assert list(controller.intent_root.glob("*.json")) == []
     assert list((owner.root / "bindings").glob("*.json")) == []
 
