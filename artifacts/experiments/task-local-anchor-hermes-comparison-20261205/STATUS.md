@@ -70,3 +70,25 @@ detected-shift cases; stable and anchor-invisible cases each included 12 wrong
 answers. This is a mixed synthetic result: anchors caused more answers, but
 those answers were not reliably correct. It does not establish learning or
 generalization.
+
+## Post-hoc verified-anchor shadow projection
+
+`anchor_shadow_gate_v1.json` is a separate CPU-only analysis of the completed
+v6 receipts. It independently replayed the published score digest before
+opening the private scoring key. From the three task-oracle-verified anchors,
+it fit one exact integer-affine relation and projected a full task vector only
+when every query fell inside the closed span of the anchors. The shadow fit
+projected 12 of 18 task vectors (six stable and six detected-shift tasks),
+yielding 144/144 correct projected answers; it withheld the six
+anchor-invisible-shift vectors (72 queries). In the model-facing anchor arm,
+24 of those projected outputs were already correct, 12 replaced wrong outputs,
+and 108 replaced abstentions. The control arm abstained on all 216 probes.
+
+This is an oracle-verified software shadow, not a Hermes answer or a runtime
+gate. It shows that deterministic relation extraction from verified examples
+is a candidate worth evaluating separately from asking Hermes to calculate
+the relation. It does not justify answer replacement: a hidden regime change
+inside the anchor span can still defeat the fit, and the oracle verification
+used here is unavailable in ordinary deployment. The report retains aggregate
+counts and digests only; projected values and raw responses remain private.
+The v6 cohort remains separate from the arithmetic-procedure cohort.

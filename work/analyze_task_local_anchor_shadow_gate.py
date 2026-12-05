@@ -63,7 +63,8 @@ def _fit_integer_affine(examples: object) -> tuple[int, int] | None:
 
 def analyze(*, plan: dict[str, Any], receipts: list[dict[str, Any]],
         material_by_pair: dict[str, Any], plan_digest: str,
-        source_score: dict[str, Any]) -> dict[str, Any]:
+        source_score: dict[str, Any],
+        supersedes_analysis_digest: str | None = None) -> dict[str, Any]:
     recomputed_score = _score(plan=plan, receipts=receipts,
         material_by_pair=material_by_pair, plan_digest=plan_digest)
     if (source_score.get("plan_digest") != plan_digest
@@ -189,8 +190,6 @@ def analyze(*, plan: dict[str, Any], receipts: list[dict[str, Any]],
         "schema_version": "sentientos.task_local_anchor_shadow_gate_analysis:v2",
         "plan_digest": plan_digest,
         "source_score_digest": source_score["score_digest"],
-        "supersedes_analysis_digest": (
-            "sha256:2292f856fdd1646615fbd13f4dd110f4a75f8b6fff0c5f936e96312a5b7fce6f"),
         "gate": {
             "minimum_distinct_verified_anchor_inputs": 3,
             "all_anchors_must_fit_one_exact_integer_affine_relation": True,
@@ -225,6 +224,14 @@ def analyze(*, plan: dict[str, Any], receipts: list[dict[str, Any]],
             "not evidence of real-model arithmetic or production applicability",
         ],
     }
+    if supersedes_analysis_digest is not None:
+        if (not isinstance(supersedes_analysis_digest, str)
+                or len(supersedes_analysis_digest) != 71
+                or not supersedes_analysis_digest.startswith("sha256:")
+                or any(char not in "0123456789abcdef"
+                    for char in supersedes_analysis_digest[7:])):
+            raise ValueError("anchor_shadow_superseded_digest_invalid")
+        body["supersedes_analysis_digest"] = supersedes_analysis_digest
     return {**body, "analysis_digest": _canonical_digest(body)}
 
 
@@ -236,6 +243,7 @@ def main() -> int:
     parser.add_argument("--experiment-root", type=Path, required=True)
     parser.add_argument("--source-score", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--supersedes-analysis-digest")
     args = parser.parse_args()
     root = args.repository_root.resolve(strict=True)
     plan_path = Path(os.path.abspath(args.plan)).resolve(strict=True)
@@ -253,7 +261,8 @@ def main() -> int:
     source_score = _read_json(args.source_score)
     report = analyze(plan=plan, receipts=receipts,
         material_by_pair=material, plan_digest=plan_digest,
-        source_score=source_score)
+        source_score=source_score,
+        supersedes_analysis_digest=args.supersedes_analysis_digest)
     report.pop("analysis_digest", None)
     report["analysis_implementation"] = {
         "script_source_digest": "sha256:" + hashlib.sha256(
