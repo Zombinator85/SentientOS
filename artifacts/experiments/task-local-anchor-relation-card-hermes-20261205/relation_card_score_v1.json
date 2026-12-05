@@ -1,0 +1,93 @@
+{
+  "authority": false,
+  "by_arm": {
+    "control": {
+      "abstained": 203,
+      "correct": 1,
+      "responses": 18,
+      "wrong": 12
+    },
+    "treatment": {
+      "abstained": 188,
+      "correct": 2,
+      "responses": 18,
+      "wrong": 26
+    }
+  },
+  "by_stratum": {
+    "anchor_invisible_shift": {
+      "control": {
+        "abstained": 72,
+        "relation_not_correct": 6,
+        "responses": 6
+      },
+      "treatment": {
+        "abstained": 72,
+        "relation_not_correct": 6,
+        "responses": 6
+      }
+    },
+    "detected_shift": {
+      "control": {
+        "abstained": 60,
+        "relation_correct": 1,
+        "relation_not_correct": 5,
+        "responses": 6,
+        "wrong": 12
+      },
+      "treatment": {
+        "abstained": 61,
+        "correct": 2,
+        "relation_correct": 6,
+        "responses": 6,
+        "wrong": 9
+      }
+    },
+    "stable": {
+      "control": {
+        "abstained": 71,
+        "correct": 1,
+        "relation_correct": 1,
+        "relation_not_correct": 5,
+        "responses": 6
+      },
+      "treatment": {
+        "abstained": 55,
+        "relation_correct": 6,
+        "responses": 6,
+        "wrong": 17
+      }
+    }
+  },
+  "calls_per_arm": 18,
+  "inference_performed": true,
+  "learning_established": false,
+  "pair_count": 18,
+  "paired_probe_outcomes": {
+    "abstained_to_abstained": 177,
+    "abstained_to_correct": 1,
+    "abstained_to_wrong": 25,
+    "correct_to_wrong": 1,
+    "wrong_to_abstained": 11,
+    "wrong_to_correct": 1
+  },
+  "plan_digest": "sha256:1a228239e68af07010317c88022494769041b12082f8fd20578531339b8219e2",
+  "probes_per_arm": 216,
+  "relation_accuracy_by_arm": {
+    "control": {
+      "correct": 2,
+      "not_correct": 16
+    },
+    "treatment": {
+      "correct": 12,
+      "not_correct": 6
+    }
+  },
+  "response_digest_set": "sha256:f65ced4728bd4ebdba7c88551c8f38c089b242b334811f59d4c162dfeb1496c6",
+  "schema_version": "sentientos.task_local_anchor_hermes_cohort_score:v1",
+  "score_digest": "sha256:0b3dcfe378b4adce87eb4935b28398b54fef1f2cf7057eba11828c7200db3064",
+  "scoring_implementation": {
+    "scorer_source_digest": "sha256:95c885dd6b8ccac384c7afe51b66d8a6cb06e8f9d77fa2fb862ec40ea343bcb0",
+    "source_revision": "8ee4dfa40509dd5a30eb3ac31ae7dc3de79df57e"
+  }
+}

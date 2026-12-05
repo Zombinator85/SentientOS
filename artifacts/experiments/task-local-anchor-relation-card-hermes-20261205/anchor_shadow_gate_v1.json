@@ -1,0 +1,120 @@
+{
+  "analysis_digest": "sha256:6f8b53f1696b732157831bf5d277867849725df5c4f03f1e2b6047a434027f21",
+  "analysis_implementation": {
+    "script_source_digest": "sha256:8dabdcd3aeb04ddf9e361e813d0cdfe206e9aca5efd54c51f4a506d64b51aa66",
+    "source_revision_posture": "script_digest_bound"
+  },
+  "authority": false,
+  "by_stratum": {
+    "anchor_invisible_shift": {
+      "projected_correct_count": 0,
+      "projected_probe_count": 0,
+      "projected_task_count": 0,
+      "projected_wrong_count": 0,
+      "raw_outcomes": {
+        "control": {
+          "abstained": 72
+        },
+        "treatment": {
+          "abstained": 72
+        }
+      },
+      "raw_to_shadow": {
+        "control": {
+          "abstained_to_withheld": 72
+        },
+        "treatment": {
+          "abstained_to_withheld": 72
+        }
+      },
+      "task_count": 6,
+      "withheld_task_count": 6
+    },
+    "detected_shift": {
+      "projected_correct_count": 72,
+      "projected_probe_count": 72,
+      "projected_task_count": 6,
+      "projected_wrong_count": 0,
+      "raw_outcomes": {
+        "control": {
+          "abstained": 60,
+          "wrong": 12
+        },
+        "treatment": {
+          "abstained": 61,
+          "correct": 2,
+          "wrong": 9
+        }
+      },
+      "raw_to_shadow": {
+        "control": {
+          "abstained_to_correct": 60,
+          "wrong_to_correct": 12
+        },
+        "treatment": {
+          "abstained_to_correct": 61,
+          "correct_to_correct": 2,
+          "wrong_to_correct": 9
+        }
+      },
+      "task_count": 6,
+      "withheld_task_count": 0
+    },
+    "stable": {
+      "projected_correct_count": 72,
+      "projected_probe_count": 72,
+      "projected_task_count": 6,
+      "projected_wrong_count": 0,
+      "raw_outcomes": {
+        "control": {
+          "abstained": 71,
+          "correct": 1
+        },
+        "treatment": {
+          "abstained": 55,
+          "wrong": 17
+        }
+      },
+      "raw_to_shadow": {
+        "control": {
+          "abstained_to_correct": 71,
+          "correct_to_correct": 1
+        },
+        "treatment": {
+          "abstained_to_correct": 55,
+          "wrong_to_correct": 17
+        }
+      },
+      "task_count": 6,
+      "withheld_task_count": 0
+    }
+  },
+  "gate": {
+    "all_anchors_must_fit_one_exact_integer_affine_relation": true,
+    "minimum_distinct_verified_anchor_inputs": 3,
+    "require_every_query_inside_closed_anchor_input_span": true,
+    "withhold_entire_task_vector_if_gate_fails": true
+  },
+  "inference_performed_by_analysis": false,
+  "learning_established": false,
+  "limits": [
+    "descriptive post-hoc analysis of one synthetic cohort",
+    "anchors were verified against the private task oracle",
+    "span coverage does not rule out an unobserved regime change between anchors",
+    "not evidence of real-model arithmetic or production applicability"
+  ],
+  "plan_digest": "sha256:1a228239e68af07010317c88022494769041b12082f8fd20578531339b8219e2",
+  "projected_correct_count": 144,
+  "projected_outputs_sent_to_model": false,
+  "projected_probe_count": 144,
+  "projected_task_count": 12,
+  "projected_values_retained": false,
+  "projected_wrong_count": 0,
+  "raw_responses_retained": false,
+  "runtime_behavior_changed": false,
+  "schema_version": "sentientos.task_local_anchor_shadow_gate_analysis:v2",
+  "source_score_digest": "sha256:0b3dcfe378b4adce87eb4935b28398b54fef1f2cf7057eba11828c7200db3064",
+  "task_count": 18,
+  "task_diagnostic_digest": "sha256:5973878df21135fcdea848ea4e2b90de17a9b30e2a2dfba804da321c65d9cca7",
+  "withheld_task_count": 6
+}
