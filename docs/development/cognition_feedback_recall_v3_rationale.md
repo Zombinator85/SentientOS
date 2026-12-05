@@ -94,3 +94,30 @@ The controlled intervention now exposes `persist_output_text_in_invocation_recei
 ## Reusable RFC 3161 verification
 
 `tools/verify_rfc3161_attestation.py` verifies a timestamp over the exact bytes of a plan, checks the pinned DigiCert root and intermediate fingerprints, and emits a bounded machine-readable report. Running it against the current synthetic-conflict preregistration returned `verified: true` with plan digest `162633f9e22e85ba7f7a38b29aa5eac1c3836376de1546e9e8f69034542df3ed`; it explicitly reports `launch_authorized: false`. The same verifier can authenticate a future execution-plan timestamp, but the plan still must bind the finalized runner and model identity and pass the live GPU availability gate before inference.
+
+## Execution status (2026-12-05)
+
+One externally timestamped execution plan was verified for run
+`rootless-cognition-cycle-25ac3545f54948915506`, bound to runner commit
+`e881a004e35ae2378b0e69e157783bea06e0132d`, source-tree digest
+`e7551b385981c89584b01913be65d041dd673b7024f2d84c5debbba99359f701`, and
+the pinned Hermes 4 14B manifest. Its execution-plan SHA-256 is
+`092980c43f51ac59753b466759f64c7fac2d7a49f019163da452445362776205`.
+
+The run wrote the two synthetic fixture records and completed three model
+invocations before stopping with
+`run_artifact_companion_receipt_output_unverified`. The invocation receipts
+retain output digests and sizes, not response text, as required by this
+protocol. No six-call result or score was produced, so the model's responses
+and behavior on this task remain unknown. The private run and timestamp
+artifacts remain in experiment custody; no prompt or response text is
+published here.
+
+The failure exposed two source defects. Commit `e881a004e35` compares
+reloaded fixture and receipt identities rather than their tuple/list Python
+representations. Commit `33699155e61` lets the resident owner bind its
+already-parsed response in memory to the verified receipt and decision while
+keeping raw output out of durable files. Both changes were syntax-checked;
+the failed run was not replayed, and the new loader path has not yet been
+behaviorally exercised. Any future run needs a new source-bound, timestamped
+plan and a distinct run ID.
