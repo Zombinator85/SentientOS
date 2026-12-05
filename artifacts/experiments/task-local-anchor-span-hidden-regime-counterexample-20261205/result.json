@@ -1,0 +1,117 @@
+{
+  "all_queries_inside_closed_anchor_span": true,
+  "anchor_fit_exact": true,
+  "anchors": [
+    {
+      "input": 95,
+      "output": 193
+    },
+    {
+      "input": 111,
+      "output": 225
+    },
+    {
+      "input": 127,
+      "output": 257
+    }
+  ],
+  "classification": "constructed_mathematical_counterexample_not_model_evaluation",
+  "closed_anchor_span": [
+    95,
+    127
+  ],
+  "conclusion": "Exact affine fit at all anchors plus query containment in the anchor span does not guarantee correct projection between anchors.",
+  "content_sha256": "08759575c2d35706cb2e558567009c8f284b8699824e171471327bb4860c8d31",
+  "fitted_rule": {
+    "multiplier": 2,
+    "offset": 3
+  },
+  "hidden_regime": {
+    "additive_offset": 7,
+    "description": "Add 7 at two unanchored interior inputs; otherwise use the fitted rule.",
+    "inputs": [
+      108,
+      110
+    ]
+  },
+  "inference_performed": false,
+  "projected_correct_count": 10,
+  "projected_wrong_count": 2,
+  "query_count": 12,
+  "query_rows": [
+    {
+      "actual": 203,
+      "input": 100,
+      "outcome": "correct",
+      "projected": 203
+    },
+    {
+      "actual": 207,
+      "input": 102,
+      "outcome": "correct",
+      "projected": 207
+    },
+    {
+      "actual": 211,
+      "input": 104,
+      "outcome": "correct",
+      "projected": 211
+    },
+    {
+      "actual": 215,
+      "input": 106,
+      "outcome": "correct",
+      "projected": 215
+    },
+    {
+      "actual": 226,
+      "input": 108,
+      "outcome": "wrong",
+      "projected": 219
+    },
+    {
+      "actual": 230,
+      "input": 110,
+      "outcome": "wrong",
+      "projected": 223
+    },
+    {
+      "actual": 227,
+      "input": 112,
+      "outcome": "correct",
+      "projected": 227
+    },
+    {
+      "actual": 231,
+      "input": 114,
+      "outcome": "correct",
+      "projected": 231
+    },
+    {
+      "actual": 235,
+      "input": 116,
+      "outcome": "correct",
+      "projected": 235
+    },
+    {
+      "actual": 239,
+      "input": 118,
+      "outcome": "correct",
+      "projected": 239
+    },
+    {
+      "actual": 243,
+      "input": 120,
+      "outcome": "correct",
+      "projected": 243
+    },
+    {
+      "actual": 247,
+      "input": 122,
+      "outcome": "correct",
+      "projected": 247
+    }
+  ],
+  "runtime_behavior_changed": false,
+  "schema_version": "sentientos.anchor_span_hidden_regime_counterexample:v1"
+}
