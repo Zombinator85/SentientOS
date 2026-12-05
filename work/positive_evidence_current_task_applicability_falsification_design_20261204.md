@@ -170,9 +170,12 @@ history and all three anchors fit the candidate exactly, and every query lies
 inside the anchor span, but projection is wrong at two of six queries. Inputs are
 disjoint across history, anchors, and queries. The gate should pass under its
 current rules, exposing the exact residual risk rather than scoring a gate
-failure. Freeze this as a new synthetic condition and scorer before any
-model-facing follow-up; it is not part of the already-completed Hermes cohort
-or evidence about model behavior.
+failure. The separate [CPU gate replay](../artifacts/experiments/task-local-anchor-span-interior-gate-replay-20261205/STATUS.md)
+confirms that the current count-only helper passes this case and the resulting
+projection is wrong at two queries. A full preflight condition would still
+need its own frozen plan and scorer before any model-facing follow-up; this is
+not part of the already-completed Hermes cohort or evidence about model
+behavior.
 
 ## Frozen decision and scoring rules
 
