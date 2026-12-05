@@ -3337,7 +3337,7 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     abstention_projection = _task_family_history_prompt_projection(
         abstention_projection_context, condition_id="history_present",
         task_family_id="integer_affine_prediction", task_probe_inputs=(8, 9),
-        governed_request_prompt_digest=cognition_digest({
+        governed_request_prompt_digest=digest_payload({
             "prompt": abstention_projection_prompt}),
         prompt=abstention_projection_prompt)
     assert abstention_projection["prior_abstained_example_count"] == 1
@@ -4204,9 +4204,19 @@ def test_unsettled_score_bound_outcomes_change_later_strategy_use_after_restart(
         cognition.writeback.store.get(stable_feedback.written_record_id).candidate,
         task_family_id="integer_affine_prediction")
     assert stable_experience["source_task_digest"] == repeated_task_digest
-    assert stable_experience["controlled_task_effect"].get(
-        "effect_classification") == "history_favorable", stable_experience[
-            "controlled_task_effect"]
+    stable_effect = stable_experience["controlled_task_effect"]
+    assert stable_effect.get("effect_classification") == "history_favorable", {
+        "effect": {key: stable_effect.get(key) for key in (
+            "posture", "scope", "learning_established", "historical_only",
+            "current_truth", "authority")},
+        "condition_outcomes": [{key: row.get(key) for key in (
+            "condition_id", "evaluator", "score_schema_version", "score_status",
+            "score_correct", "correct_count", "probe_count", "answered_count",
+            "abstained_count", "score_digest", "inference_receipt_id",
+            "inference_receipt_digest", "historical_only", "current_truth",
+            "authority")}
+            for row in stable_experience["condition_outcomes"]],
+    }
 
     _, adverse_request, _ = stage_request(config_path=config_path,
         request_id="conflict-decision-adverse-repeat", task=repeated_task)
@@ -5286,7 +5296,8 @@ def test_same_model_probe_suite_partial_scores_reach_later_cognition(tmp_path: P
     fake.objective_mode = "partial"
     fake.objective_plan_root = tmp_path / "state" / "developmental_experiments" / "protocols"
     fake.history_interpretation = "Historical examples: input 1 produced 5; input 2 produced 8."
-    task = ObjectivePredictionTask(3, 2, 7, (8, 9, 10))
+    task = ObjectivePredictionTask(3, 2, 7, (8, 9, 10),
+        task_family_id="integer_affine_prediction")
     cognition, _ = owner(tmp_path, comparison=True, invoker=fake, objective_task=task)
     seeded = cognition.run_tick(snapshot=snapshot(), tick_id="probe-suite-seed")
     assert seeded.written_record_id
