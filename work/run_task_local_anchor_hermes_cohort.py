@@ -99,12 +99,17 @@ def _read_json(path: Path) -> dict[str, Any]:
 
 
 def _verify_plan(*, plan: dict[str, Any], repository_root: Path) -> str:
-    from work.task_local_anchor_evidence import task_local_anchor_response_schema
+    from work.task_local_anchor_evidence import (
+        TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE,
+        task_local_anchor_response_schema)
 
     claimed = plan.get("plan_digest")
     semantic = {key: value for key, value in plan.items() if key != "plan_digest"}
     revision = plan.get("source_revision")
-    if (plan.get("schema_version") != "sentientos.task_local_anchor_hermes_cohort:v3"
+    schema_version = plan.get("schema_version")
+    if (schema_version not in {
+                "sentientos.task_local_anchor_hermes_cohort:v3",
+                "sentientos.task_local_anchor_hermes_cohort:v4"}
             or not isinstance(claimed, str)
             or not isinstance(revision, str) or _REV.fullmatch(revision) is None
             or _digest(semantic) != claimed
@@ -175,7 +180,20 @@ def _verify_plan(*, plan: dict[str, Any], repository_root: Path) -> str:
         anchors = json.dumps(row["anchor_examples"], sort_keys=True,
             separators=(",", ":"))
         line = "Current-task verified examples: " + anchors
-        if control.replace("Current-task verified examples: []", line, 1) != treatment:
+        response_format = control.rsplit("\n", 1)[-1]
+        expected_treatment = (control.replace(
+            "\n" + response_format,
+            "\n" + TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE + "\n"
+            + response_format, 1)
+            if schema_version == "sentientos.task_local_anchor_hermes_cohort:v4"
+            else control.replace("Current-task verified examples: []", line, 1))
+        if (schema_version == "sentientos.task_local_anchor_hermes_cohort:v4"
+                and (control.count(line) != 1
+                    or plan.get("comparison") !=
+                        "same_verified_anchors_with_or_without_explicit_affine_arithmetic_procedure"
+                    or plan.get("changed_prompt_component") !=
+                        "one_explicit_current_task_arithmetic_procedure_instruction")
+                or expected_treatment != treatment):
             raise ValueError("hermes_cohort_prompt_pair_mismatch")
         history_inputs = {item["input"] for item in row["history_positive_examples"]}
         anchor_inputs = {item["input"] for item in row["anchor_examples"]}

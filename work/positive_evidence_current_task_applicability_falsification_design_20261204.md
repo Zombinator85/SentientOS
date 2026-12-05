@@ -506,6 +506,44 @@ coverage constraint applies only to the shadow-projection endpoint; it does
 not gate or rewrite the raw answer comparison. Any follow-up behavioral cohort
 requires a fresh plan and separate analysis.
 
+## Follow-up question: explicit arithmetic procedure
+
+The v6 treatment already asked Hermes to infer a relation that fits every
+current-task example and check each answer against it. The relation was
+correct in only 3 of 18 treatment tasks, while the answer vector contained 24
+correct and 24 wrong values across 216 probes. A useful next comparison is
+whether an explicit arithmetic procedure improves application of the same
+anchors, rather than whether anchors change behavior at all.
+
+The v7 paired design keeps all three verified anchors in both arms. The
+baseline prompt is the v6 anchor-conditioned prompt. The treatment adds only
+this ordered method: derive an integer slope from two anchors with distinct
+inputs, derive the intercept, verify the relation against every anchor, then
+calculate and check each target. It retains stable, detected-shift, and
+anchor-invisible-shift strata. The new query range and history/anchor inputs
+are disjoint from v6. Relation accuracy is a primary endpoint beside paired
+answer correctness, wrong answers, and abstentions. Results must stay
+stratified because anchor-invisible shifts are not identifiable from the
+provided context.
+
+The v7 protocol completed one fresh 18-pair / 36-call cohort on the pinned
+Hermes model and WSL Ollama 0.40.16 endpoint. Across 216 probes per arm, the
+anchor-only baseline returned 14 correct, 48 wrong, and 154 abstained answers.
+The procedure arm returned 0 correct, 3 wrong, and 213 abstained answers; the
+inferred relation was not exact on any task in either arm. The paired counts
+were 47 wrong-to-abstain and 12 correct-to-abstain, with two baseline-correct
+probes becoming wrong and one wrong probe remaining wrong. This supports only
+a descriptive selective-withholding effect in the synthetic cohort. It did
+not improve answer accuracy or establish relation learning. See the
+[`procedure comparison status`](../artifacts/experiments/task-local-anchor-procedure-hermes-20261205/STATUS.md)
+and sanitized [`v4 score`](../artifacts/experiments/task-local-anchor-procedure-hermes-20261205/result_v1.json).
+
+At the task-pair level, 3/18 baseline tasks had any correct answer and 6/18
+had any wrong answer; with the arithmetic procedure, 0/18 had any correct
+answer and 3/18 had any wrong answer. Entire vectors were abstained on in
+11/18 baseline tasks and 15/18 procedure tasks. The per-probe counts are
+nested within these task units.
+
 The current developmental session permits at most 32 calls. The frozen plan
 allocated the 18 pairs in two sessions of nine pairs, with three pairs from
 each stratum per session, keeping each pair together. It alternates

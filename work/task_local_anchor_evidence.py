@@ -22,6 +22,16 @@ from work.negative_guidance_intervention import digest
 ANCHOR_EVIDENCE_SCHEMA = "sentientos.task_local_anchor_evidence:v1"
 ANCHOR_CONDITION_DESCRIPTOR_SCHEMA = (
     "sentientos.task_local_anchor_condition_descriptor:v1")
+TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE = (
+    "Use this arithmetic procedure on the current-task examples: choose two "
+    "examples with different inputs and calculate multiplier = (second "
+    "output - first output) / (second input - first input). If the result is "
+    "not an integer, abstain on every target. Calculate offset = first "
+    "output - multiplier * first input. Check that this multiplier and offset "
+    "reproduce every current-task example. If any example does not fit, set "
+    "inferred_relation to null and abstain on every target. Otherwise "
+    "calculate each target as multiplier * input + offset and check the "
+    "arithmetic before returning the answer vector.")
 MIN_TASK_LOCAL_ANCHORS = 3
 MAX_TASK_LOCAL_ANCHORS = 16
 MAX_TASK_VALUE_ABS = 1_000_000

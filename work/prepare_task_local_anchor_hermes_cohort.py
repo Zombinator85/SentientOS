@@ -22,23 +22,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from work.negative_guidance_intervention import digest
 from work.task_local_anchor_evidence import (
     PiecewiseShiftObjectiveTask,
+    TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE,
     build_anchor_conditioned_task_descriptor,
     build_task_local_anchor_evidence,
     task_local_anchor_response_schema,
 )
 
 
-PLAN_SCHEMA = "sentientos.task_local_anchor_hermes_cohort:v3"
-KEY_SCHEMA = "sentientos.task_local_anchor_hermes_scoring_key:v3"
+PLAN_SCHEMA = "sentientos.task_local_anchor_hermes_cohort:v4"
+KEY_SCHEMA = "sentientos.task_local_anchor_hermes_scoring_key:v4"
 MODEL_NAME = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
 MODEL_MANIFEST_DIGEST = (
     "ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989")
 PAIR_COUNT = 18
 STRATA = ("stable", "detected_shift", "anchor_invisible_shift")
-QUERY_INPUTS = tuple(range(10, 34, 2))
-HISTORY_INPUTS = (-2, -1, 0)
-SHIFT_ANCHORS = (9, 21, 33)
-INVISIBLE_ANCHORS = (3, 6, 9)
+QUERY_INPUTS = tuple(range(40, 64, 2))
+HISTORY_INPUTS = (1, 2, 3)
+SHIFT_ANCHORS = (35, 51, 67)
+INVISIBLE_ANCHORS = (7, 12, 17)
 _HEX = re.compile(r"[0-9a-f]{64}\Z")
 _REV = re.compile(r"[0-9a-f]{40}\Z")
 
@@ -68,15 +69,19 @@ def _prompt_pair(*, task: PiecewiseShiftObjectiveTask,
         descriptor["anchor_examples"], sort_keys=True, separators=(",", ":"))
     if treatment_question.count(anchor_line) != 1:
         raise ValueError("hermes_cohort_anchor_prompt_binding_invalid")
-    control_question = treatment_question.replace(anchor_line,
-        "Current-task verified examples: []", 1)
     response_contract = descriptor["answer_format"]
+    baseline = treatment_question + "\n" + response_contract
+    procedure = (treatment_question + "\n"
+        + TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE + "\n" + response_contract)
     prompts = {
-        "control": control_question + "\n" + response_contract,
-        "treatment": treatment_question + "\n" + response_contract,
+        "control": baseline,
+        "treatment": procedure,
     }
-    if prompts["control"].replace("Current-task verified examples: []",
-            anchor_line, 1) != prompts["treatment"]:
+    if (prompts["control"].count(anchor_line) != 1
+            or prompts["treatment"] != prompts["control"].replace(
+                "\n" + response_contract,
+                "\n" + TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE
+                + "\n" + response_contract, 1)):
         raise ValueError("hermes_cohort_prompt_pair_not_matched")
     return prompts
 
@@ -116,7 +121,7 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
             pair_index = len(condition_rows)
             pair_id = f"{stratum}-{pair_index + 1:02d}"
             shift_start = (None if stratum == "stable" else
-                8 if stratum == "detected_shift" else 10)
+                34 if stratum == "detected_shift" else 34)
             task = PiecewiseShiftObjectiveTask(
                 multiplier=multiplier,
                 offset=offset,
@@ -204,7 +209,7 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
     }
     plan_semantic = {
         "schema_version": PLAN_SCHEMA,
-        "cohort_id": "task-local-anchor-hermes-20261205-v3",
+        "cohort_id": "task-local-anchor-procedure-hermes-20261205-v1",
         "source_revision": revision,
         "source_bindings": source_bindings,
         "seed": seed,
@@ -218,10 +223,12 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
         "task_family": "synthetic_piecewise_integer_affine",
         "model": model,
         "response_contract": "integer_answers_and_inferred_affine_relation_json:v2",
+        "comparison": "same_verified_anchors_with_or_without_explicit_affine_arithmetic_procedure",
+        "changed_prompt_component": "one_explicit_current_task_arithmetic_procedure_instruction",
         "response_schema": task_local_anchor_response_schema(
             len(QUERY_INPUTS)),
         "spatial_shadow_coverage_required": True,
-        "primary_endpoint": "paired_raw_correct_count_and_abstentions",
+        "primary_endpoint": "paired_inferred_relation_accuracy_and_raw_answer_correctness",
         "retry_or_replacement": False,
         "task_pairs": task_rows,
         "model_inference": False,

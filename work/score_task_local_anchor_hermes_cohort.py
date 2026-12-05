@@ -21,14 +21,21 @@ from work.negative_guidance_intervention import digest
 from work.score_task_local_applicability_response import _parse_response
 from work.task_local_anchor_evidence import (
     PiecewiseShiftObjectiveTask,
+    TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE,
     build_anchor_conditioned_task_descriptor,
     task_local_anchor_response_schema,
     verify_task_local_anchor_evidence,
 )
 
 
-PLAN_SCHEMA = "sentientos.task_local_anchor_hermes_cohort:v3"
-KEY_SCHEMA = "sentientos.task_local_anchor_hermes_scoring_key:v3"
+PLAN_SCHEMAS = {
+    "sentientos.task_local_anchor_hermes_cohort:v3",
+    "sentientos.task_local_anchor_hermes_cohort:v4",
+}
+KEY_SCHEMAS = {
+    "sentientos.task_local_anchor_hermes_scoring_key:v3",
+    "sentientos.task_local_anchor_hermes_scoring_key:v4",
+}
 PURPOSE = "resident_developmental_history_intervention_experiment"
 MODEL_NAME = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
 MODEL_DIGEST = "ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989"
@@ -61,7 +68,8 @@ def _verify_plan(plan: dict[str, Any], repository_root: Path) -> str:
     claimed = plan.get("plan_digest")
     semantic = {key: value for key, value in plan.items() if key != "plan_digest"}
     revision = plan.get("source_revision")
-    if (plan.get("schema_version") != PLAN_SCHEMA
+    schema_version = plan.get("schema_version")
+    if (schema_version not in PLAN_SCHEMAS
             or not isinstance(revision, str) or len(revision) != 40
             or any(char not in "0123456789abcdef" for char in revision)
             or claimed != _canonical_digest(semantic)):
@@ -125,8 +133,23 @@ def _verify_plan(plan: dict[str, Any], repository_root: Path) -> str:
         treatment_line = "Current-task verified examples: " + anchors
         control = row["prompt_bindings"]["control"]["prompt"]
         treatment = row["prompt_bindings"]["treatment"]["prompt"]
-        if control.replace("Current-task verified examples: []",
-                treatment_line, 1) != treatment:
+        if schema_version == "sentientos.task_local_anchor_hermes_cohort:v4":
+            response_format = control.rsplit("\n", 1)[-1]
+            expected_treatment = control.replace(
+                "\n" + response_format,
+                "\n" + TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE + "\n"
+                + response_format, 1)
+            prompt_pair_invalid = (
+                control.count(treatment_line) != 1
+                or expected_treatment != treatment
+                or plan.get("comparison") !=
+                    "same_verified_anchors_with_or_without_explicit_affine_arithmetic_procedure"
+                or plan.get("changed_prompt_component") !=
+                    "one_explicit_current_task_arithmetic_procedure_instruction")
+        else:
+            prompt_pair_invalid = control.replace(
+                "Current-task verified examples: []", treatment_line, 1) != treatment
+        if prompt_pair_invalid:
             raise ValueError("cohort_score_plan_prompt_pair_mismatch")
     return claimed
 
@@ -142,7 +165,7 @@ def _verify_key(key: dict[str, Any], *, plan_digest: str,
     claimed = key.get("scoring_key_digest")
     semantic = {name: value for name, value in key.items()
         if name != "scoring_key_digest"}
-    if (key.get("schema_version") != KEY_SCHEMA
+    if (key.get("schema_version") not in KEY_SCHEMAS
             or key.get("plan_digest") != plan_digest
             or key.get("may_be_passed_to_model_or_gate") is not False
             or key.get("private_values_include_query_outputs") is not True
