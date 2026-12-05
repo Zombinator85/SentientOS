@@ -3254,6 +3254,8 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     assert acquisition_examples
     assert "active_model_identity" not in family_fact["payload"]
     assert family_fact["payload"]["active_model_identity_digest"]
+    assert family_fact["payload"]["active_model_identity_projection_posture"] == (
+        "verified_source_identity_map_omitted_digest_bound_to_record:v1")
     projected_examples = _task_family_history_examples(admitted.candidate,
         task_family_id="integer_affine_prediction")
     assert len(projected_examples) == 1
@@ -5485,7 +5487,8 @@ def test_cognition_event_time_rejects_rfc3339_unknown_offset() -> None:
 
 def test_final_score_checkpoints_recover_run_after_precommit_interruption(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = FakeInvoker()
+    fake = InstallationCustodyFakeInvoker()
+    _bind_fixture_installation_custody(tmp_path, fake)
     fake.active_model_identity = {"provider": "fixture", "model": "task-family"}
     fake.objective_plan_root = tmp_path / "state" / "developmental_experiments" / "protocols"
     fake.history_interpretation = "Historical examples: input 1 produced 5; input 2 produced 8."
@@ -14739,7 +14742,8 @@ def test_sentientosd_consumes_staged_objective_once_without_recurring_owner_conf
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
         isolated_governed_runtime_roots: None) -> None:
     monkeypatch.delenv("SENTIENTOS_RESIDENT_DEVELOPMENTAL_COGNITION_CONFIG", raising=False)
-    fake = FakeInvoker()
+    fake = InstallationCustodyFakeInvoker()
+    _bind_fixture_installation_custody(tmp_path / "cognition", fake)
     fake.history_interpretation = "Historical examples: input 1 produced 5; input 2 produced 8."
     fake.objective_plan_root = tmp_path / "cognition" / "state" / "developmental_experiments" / "protocols"
     cognition, _ = owner(tmp_path / "cognition", comparison=True, invoker=fake)

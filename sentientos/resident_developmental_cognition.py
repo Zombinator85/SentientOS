@@ -4748,10 +4748,16 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                 and "projection_schema_version" not in score_semantic)
         active_model_identity = payload.get("active_model_identity")
         active_model_identity_digest = payload.get("active_model_identity_digest")
-        model_identity_bound = (isinstance(active_model_identity, Mapping)
+        model_identity_bound = ((isinstance(active_model_identity, Mapping)
             and bool(active_model_identity)
             and isinstance(active_model_identity_digest, str)
             and active_model_identity_digest == _digest(dict(active_model_identity)))
+            or (active_model_identity is None
+                and isinstance(active_model_identity_digest, str)
+                and re.fullmatch(r"sha256:[0-9a-f]{64}",
+                    active_model_identity_digest) is not None
+                and payload.get("active_model_identity_projection_posture") ==
+                    "verified_source_identity_map_omitted_digest_bound_to_record:v1"))
         if (not isinstance(score, Mapping)
                 or score.get("schema_version") not in {
                     "sentientos.objective_task_score:v3",
