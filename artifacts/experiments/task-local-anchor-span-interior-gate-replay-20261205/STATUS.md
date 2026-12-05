@@ -11,3 +11,5 @@ python work/replay_anchor_span_interior_shift_gate.py
 ```
 
 The serialized decision retains only finite-evidence counts, provenance digests, and posture. The public synthetic query rows are included to make the counterexample inspectable. No model inference occurs and no runtime behavior changes.
+
+At repository snapshot `181eb365b6b81ce39b3683e2ca682e9278aa7bc3`, a tracked-source search found no references to the applicability gate under `sentientos/`; calls are confined to `work/` analysis tools. The demonstrated false pass therefore identifies a shadow-analysis limitation and is not currently connected to resident answer generation.
