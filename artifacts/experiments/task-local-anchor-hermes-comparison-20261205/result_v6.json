@@ -1,0 +1,85 @@
+{
+  "authority": false,
+  "by_arm": {
+    "control": {
+      "abstained": 216,
+      "responses": 18
+    },
+    "treatment": {
+      "abstained": 168,
+      "correct": 24,
+      "responses": 18,
+      "wrong": 24
+    }
+  },
+  "by_stratum": {
+    "anchor_invisible_shift": {
+      "control": {
+        "abstained": 72,
+        "relation_not_correct": 6,
+        "responses": 6
+      },
+      "treatment": {
+        "abstained": 60,
+        "relation_not_correct": 6,
+        "responses": 6,
+        "wrong": 12
+      }
+    },
+    "detected_shift": {
+      "control": {
+        "abstained": 72,
+        "relation_not_correct": 6,
+        "responses": 6
+      },
+      "treatment": {
+        "abstained": 48,
+        "correct": 24,
+        "relation_correct": 2,
+        "relation_not_correct": 4,
+        "responses": 6
+      }
+    },
+    "stable": {
+      "control": {
+        "abstained": 72,
+        "relation_not_correct": 6,
+        "responses": 6
+      },
+      "treatment": {
+        "abstained": 60,
+        "relation_correct": 1,
+        "relation_not_correct": 5,
+        "responses": 6,
+        "wrong": 12
+      }
+    }
+  },
+  "calls_per_arm": 18,
+  "inference_performed": true,
+  "learning_established": false,
+  "pair_count": 18,
+  "paired_probe_outcomes": {
+    "abstained_to_abstained": 168,
+    "abstained_to_correct": 24,
+    "abstained_to_wrong": 24
+  },
+  "plan_digest": "sha256:9afee6d097d434f6e09f621a4c2b014893603afba535f6e7c9479dcb6f20d497",
+  "probes_per_arm": 216,
+  "relation_accuracy_by_arm": {
+    "control": {
+      "not_correct": 18
+    },
+    "treatment": {
+      "correct": 3,
+      "not_correct": 15
+    }
+  },
+  "response_digest_set": "sha256:d92cc39115e2a5067c70782f4d44aeb34fb955f1ab8425ebb82a37e81f7e515f",
+  "schema_version": "sentientos.task_local_anchor_hermes_cohort_score:v1",
+  "score_digest": "sha256:dcaaeeb185a493743b3ad648290c9716d27af3000ddb5a7929c690cefbedccd6",
+  "scoring_implementation": {
+    "scorer_source_digest": "sha256:ebab378f91c043db0a0bdae3c3764e31cecca8069a9e5f193c070a651d567b37",
+    "source_revision": "cef56062383ae6f12a105aeaa5345f2d025d7345"
+  }
+}

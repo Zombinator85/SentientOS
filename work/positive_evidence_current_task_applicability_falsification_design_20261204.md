@@ -1,9 +1,9 @@
 # Current-task applicability falsification design
 
-**Status:** design draft with a partial synthetic CPU preflight
-**Model-facing cohort:** private plan frozen; first request deferred before backend entry; no answer data
-**Prepared:** 2026-12-04
-**Execution boundary:** one governed Hermes request was attempted; no backend generation completed.
+**Status:** design draft with synthetic CPU preflight and completed descriptive v6 Hermes cohort
+**Model-facing cohort:** v4 and v5 are terminal failures; v6 completed 36/36 governed calls and was scored
+**Prepared:** 2026-12-04; status updated 2026-12-05
+**Execution boundary:** v6 used local Hermes inference on synthetic tasks; no resident response path or live memory was changed.
 
 ## Motivation
 
@@ -456,10 +456,11 @@ unchanged. The frozen v1 plan and score are preserved and have not been
 rescored. In that fixture, stable and anchor-invisible queries both sit
 outside their anchor spans; enabling this constraint would withhold both
 vectors, while detected-shift withholding already occurs at the anchor-fit
-gate. No model-facing cohort has yet measured the accuracy or coverage
-tradeoff.
+gate. The later v6 Hermes cohort measured raw-answer accuracy for anchor
+prompts, but it did not measure shadow-projection coverage with this optional
+spatial constraint.
 
-## Frozen Hermes comparison — no behavioral result
+## Frozen Hermes comparison — v6 behavioral result
 
 The next behavioral question is whether task-local examples improve the raw
 model answers on the current task. Use paired prompts for each fresh task:
@@ -474,32 +475,36 @@ verified current-task anchors. Keep three strata separate:
 3. **Anchor-invisible shift:** anchors remain in the old regime while queries
    lie beyond the predeclared change point and outside the anchor span.
 
-The 18-pair allocation (six per stratum) was frozen in a private v4 plan. It
-specifies 36 model calls and 216 query slots per arm. This is a descriptive
-cohort, not a powered or inferential study. Primary outcomes are paired raw
-correct counts and abstentions. Relation-report accuracy, relation-consistent
-answers, gate passes, spatially eligible coverage, projected correctness, and
-withholding remain separate endpoints. Projected answers are not model answers;
-held-out query outputs are excluded from prompts, gate inputs, and stopping
-rules. The exact seed, query vectors, model identity/options, prompt digests,
-roster, and scoring bindings are privately frozen. The public status and
-failure record is in
+An earlier private v4 plan specified 18 pairs and 36 model calls, but its
+one-shot run stopped after a phase-mismatch deferral with zero completed model
+outputs. It remains terminal and was not replayed. A fresh v5 plan attempted
+one call; Hermes generation reached its 512-token limit and the runner rejected
+the truncated response and an incorrect receipt-status label. V5 is also
+terminal, with zero verified answer receipts; the other prompts were not
+submitted.
+
+Protocol v3 added a governed task-specific JSON Schema to both arms and fixed
+the receipt-status comparison. Its fresh v6 plan completed 36/36 calls across
+two session blocks. The plan and key remained private during inference; the
+scorer opened the key only after the full receipt set completed. The sanitized
+result is [`result_v6.json`](../artifacts/experiments/task-local-anchor-hermes-comparison-20261205/result_v6.json),
+and the public run history is in
 [`STATUS.md`](../artifacts/experiments/task-local-anchor-hermes-comparison-20261205/STATUS.md).
 
-The first launch failed before run-root allocation because the WSL process
-could not import the repository package. With `PYTHONPATH` corrected, the
-runner allocated the one-shot root and the first governed request was deferred
-with `phase_mismatch`; the persisted receipt reports no backend completion and
-zero output bytes. The block ended with zero verified answer receipts, and no
-other prompts were submitted. The frozen v4 attempt is therefore an execution
-failure, not a behavioral result. Its no-retry/no-replacement policy remains in
-force; it must not be replayed. The runner now binds the actual `runtime`
-lifecycle phase, and the private scorer validates complete receipt sets before
-opening the private task key. Caught block failures also write a
-cohort-level terminal with completed, failed, and not-started block states;
-this change does not backfill v4. Any future model comparison requires its own
-newly frozen plan and explicit decision to run; the CPU fixtures and this
-incomplete attempt do not substitute for model evidence.
+Across 216 probes per arm, the control abstained on all 216. The anchor
+treatment produced 24 correct answers, 24 wrong answers, and 168 abstentions.
+The paired probe outcomes were 168 abstain-to-abstain, 24 abstain-to-correct,
+and 24 abstain-to-wrong. All correct answers came from detected-shift cases;
+stable and anchor-invisible cases each included 12 wrong answers. The anchor
+prompt changed response behavior in this synthetic cohort, but the answers
+were not reliably correct. This is descriptive evidence for one model, prompt,
+and task family; it establishes neither learning nor generalization.
+
+V4 and v5 remain preserved, terminal failure records. V6's completed model
+answers are separate from offline shadow projections. The optional spatial
+coverage constraint applies only to the shadow-projection endpoint; it does
+not gate or rewrite the raw answer comparison. Any follow-up behavioral cohort
+requires a fresh plan and separate analysis.
 
 The current developmental session permits at most 32 calls. The frozen plan
 allocated the 18 pairs in two sessions of nine pairs, with three pairs from

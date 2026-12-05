@@ -99,10 +99,12 @@ def _read_json(path: Path) -> dict[str, Any]:
 
 
 def _verify_plan(*, plan: dict[str, Any], repository_root: Path) -> str:
+    from work.task_local_anchor_evidence import task_local_anchor_response_schema
+
     claimed = plan.get("plan_digest")
     semantic = {key: value for key, value in plan.items() if key != "plan_digest"}
     revision = plan.get("source_revision")
-    if (plan.get("schema_version") != "sentientos.task_local_anchor_hermes_cohort:v2"
+    if (plan.get("schema_version") != "sentientos.task_local_anchor_hermes_cohort:v3"
             or not isinstance(claimed, str)
             or not isinstance(revision, str) or _REV.fullmatch(revision) is None
             or _digest(semantic) != claimed
@@ -115,6 +117,8 @@ def _verify_plan(*, plan: dict[str, Any], repository_root: Path) -> str:
                 != PINNED_MODEL_DIGEST
             or plan.get("model", {}).get("ollama_version")
                 != PINNED_OLLAMA_VERSION
+            or plan.get("response_schema")
+                != task_local_anchor_response_schema(12)
             or plan.get("pairs_per_session_block") != 9
             or plan.get("calls_per_session_block") != 18):
         raise ValueError("hermes_cohort_plan_binding_invalid")
@@ -348,6 +352,7 @@ def _run_block(*, plan: dict[str, Any], plan_digest: str, block: int,
                     lifecycle_phase=plan["model"]["generation"][
                         "lifecycle_phase"],
                     expected_output_format="json",
+                    structured_output_schema=plan["response_schema"],
                     budget=LocalModelInvocationBudget(
                         max_input_chars=MAX_PROMPT_CHARS,
                         max_output_chars=MAX_OUTPUT_CHARS,
@@ -356,6 +361,13 @@ def _run_block(*, plan: dict[str, Any], plan_digest: str, block: int,
                         max_calls_per_correlation=1),
                     upstream_evidence={
                         "task_local_anchor_hermes_cohort_plan_digest": plan_digest,
+                        "objective_task_plan_digest": row[
+                            "task_descriptor_digest"],
+                        "objective_task_response_shape": "suite",
+                        "objective_task_probe_count": len(row["query_inputs"]),
+                        "objective_task_allow_abstention": True,
+                        "objective_task_include_confidence": False,
+                        "objective_task_include_inferred_relation": True,
                         "source_revision": plan["source_revision"],
                         "pair_id": row["pair_id"],
                         "stratum": row["stratum"],
@@ -384,7 +396,7 @@ def _run_block(*, plan: dict[str, Any], plan_digest: str, block: int,
                         "retry_or_replacement": False,
                     })
                     raise
-                if (receipt.status != "completed" or receipt.fallback_occurred
+                if (receipt.status != "admitted_completed" or receipt.fallback_occurred
                         or receipt.output_truncated or not isinstance(receipt.output_text, str)
                         or not receipt.output_text.strip()):
                     _append_event(journal_path, {

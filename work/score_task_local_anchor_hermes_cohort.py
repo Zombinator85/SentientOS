@@ -22,12 +22,13 @@ from work.score_task_local_applicability_response import _parse_response
 from work.task_local_anchor_evidence import (
     PiecewiseShiftObjectiveTask,
     build_anchor_conditioned_task_descriptor,
+    task_local_anchor_response_schema,
     verify_task_local_anchor_evidence,
 )
 
 
-PLAN_SCHEMA = "sentientos.task_local_anchor_hermes_cohort:v2"
-KEY_SCHEMA = "sentientos.task_local_anchor_hermes_scoring_key:v2"
+PLAN_SCHEMA = "sentientos.task_local_anchor_hermes_cohort:v3"
+KEY_SCHEMA = "sentientos.task_local_anchor_hermes_scoring_key:v3"
 PURPOSE = "resident_developmental_history_intervention_experiment"
 MODEL_NAME = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
 MODEL_DIGEST = "ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989"
@@ -93,6 +94,8 @@ def _verify_plan(plan: dict[str, Any], repository_root: Path) -> str:
             or plan.get("model", {}).get("model_manifest_digest")
                 != "sha256:" + MODEL_DIGEST):
         raise ValueError("cohort_score_plan_policy_invalid")
+    if plan.get("response_schema") != task_local_anchor_response_schema(12):
+        raise ValueError("cohort_score_response_schema_invalid")
     pair_ids = set()
     for row in rows:
         if (not isinstance(row, dict)
@@ -220,13 +223,22 @@ def _verify_complete_run(*, plan: dict[str, Any], plan_digest: str,
                     or receipt.get("purpose") != PURPOSE
                     or row is None or arm not in ARMS
                     or row.get("session_block") != block
-                    or expected_prompt_digest != prompt_digest
+                    or (not isinstance(expected_prompt_digest, str)
+                        or expected_prompt_digest.removeprefix("sha256:")
+                            != prompt_digest)
                     or upstream.get("task_local_anchor_hermes_cohort_plan_digest")
                         != plan_digest
                     or upstream.get("source_revision") != plan["source_revision"]
-                    or upstream.get("task_digest") != pair[0]["task_digest"]
-                    or upstream.get("stratum") != pair[0]["stratum"]
-                    or upstream.get("prompt_digest") != prompt_digest
+                    or upstream.get("objective_task_plan_digest")
+                        != row["task_descriptor_digest"]
+                    or upstream.get("objective_task_response_shape") != "suite"
+                    or upstream.get("objective_task_probe_count") != 12
+                    or upstream.get("objective_task_allow_abstention") is not True
+                    or upstream.get("objective_task_include_confidence") is not False
+                    or upstream.get("objective_task_include_inferred_relation") is not True
+                    or upstream.get("task_digest") != row["task_digest"]
+                    or upstream.get("stratum") != row["stratum"]
+                    or upstream.get("prompt_digest") != expected_prompt_digest
                     or upstream.get("private_scoring_key_opened") is not False
                     or linkage.get("cohort_id") != plan["cohort_id"]
                     or linkage.get("session_block") != block
@@ -381,6 +393,16 @@ def main() -> int:
         raise ValueError("cohort_score_key_roster_invalid")
     report = _score(plan=plan, receipts=receipts,
         material_by_pair=material, plan_digest=plan_digest)
+    scorer_revision = subprocess.run(["git", "rev-parse", "HEAD"],
+        cwd=root, check=True, capture_output=True, text=True,
+        timeout=10).stdout.strip()
+    report.pop("score_digest", None)
+    report["scoring_implementation"] = {
+        "source_revision": scorer_revision,
+        "scorer_source_digest": "sha256:" + hashlib.sha256(
+            Path(__file__).read_bytes()).hexdigest(),
+    }
+    report["score_digest"] = _canonical_digest(report)
     output = Path(os.path.abspath(args.output))
     if output == experiment_root or experiment_root in output.parents:
         raise ValueError("cohort_score_output_must_remain_outside_private_workspace")

@@ -32,3 +32,41 @@ opened for v4.
 The runner now writes a cohort-level terminal record on a caught block failure,
 including completed, failed, and not-started block states. This improves future
 failure auditability; it does not backfill or alter the preserved v4 run.
+
+`plan_v5.json` was generated in private custody against source revision
+`cd7a8ffef46ab5a0583c5e5930612b21a12e00e0`. Its first session block attempted
+one Hermes call. The backend completed generation, but Ollama stopped at the
+512-token limit and marked the output truncated. The runner also compared the
+receipt status with the wrong success label (`completed` instead of
+`admitted_completed`), so it rejected the receipt. The run is sealed as
+`execution_incomplete_no_retry` with zero verified answer receipts; the second
+block and remaining prompts were not submitted. The private response is not
+copied here, v5 cannot be scored, and v4 remains untouched.
+
+The next protocol revision fixes the receipt status comparison, adds a
+task-specific, governed JSON Schema to both arms, and binds its objective-task
+response metadata into request receipts. The schema constrains the answer to
+the planned answer vector and inferred relation while preserving the existing
+512-token ceiling. It is a new protocol; it does not authorize replay of v5.
+
+The v6 cohort completed 36 of 36 governed calls across two session blocks.
+Every invocation receipt passed the runner's verification; the private key was
+not opened during inference. The first two CPU scoring passes caught scorer-side
+digest normalization mismatches and an incorrect metadata lookup. No result
+was emitted by either pass. The corrected scorer then verified the full receipt
+roster and produced the sanitized [v6 score](result_v6.json).
+
+The frozen v6 plan is bound to source commit
+`2a51cd0b9b072cb02549b72011948c1565c7b66f`, retained by tag
+`task-local-anchor-v6-plan-source`. The successful scoring implementation is
+bound to commit `cef56062383ae6f12a105aeaa5345f2d025d7345`, retained by tag
+`task-local-anchor-v6-scorer`; the score also records the scorer file digest.
+
+Across 216 target probes per arm, the control abstained on all 216. The
+task-anchor treatment produced 24 correct answers, 24 wrong answers, and 168
+abstentions. Paired probe outcomes were 168 abstain-to-abstain, 24
+abstain-to-correct, and 24 abstain-to-wrong. All 24 correct answers came from
+detected-shift cases; stable and anchor-invisible cases each included 12 wrong
+answers. This is a mixed synthetic result: anchors caused more answers, but
+those answers were not reliably correct. It does not establish learning or
+generalization.
