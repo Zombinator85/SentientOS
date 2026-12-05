@@ -4216,6 +4216,14 @@ def test_unsettled_score_bound_outcomes_change_later_strategy_use_after_restart(
             "inference_receipt_digest", "historical_only", "current_truth",
             "authority")}
             for row in stable_experience["condition_outcomes"]],
+        "source_score_rows": [{key: row.get(key) for key in (
+            "condition_id", "schema_version", "task_digest", "evaluator",
+            "score_digest", "correct_count", "probe_count", "answered_count",
+            "abstained_count")}
+            for row in stable_run.get("objective_scores", ()) if isinstance(row, Mapping)],
+        "source_condition_rows": [{key: row.get(key) for key in (
+            "condition_id", "inference_receipt_id", "inference_receipt_digest")}
+            for row in stable_run.get("conditions", ()) if isinstance(row, Mapping)],
     }
 
     _, adverse_request, _ = stage_request(config_path=config_path,
