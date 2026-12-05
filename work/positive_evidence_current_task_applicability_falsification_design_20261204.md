@@ -506,6 +506,31 @@ coverage constraint applies only to the shadow-projection endpoint; it does
 not gate or rewrite the raw answer comparison. Any follow-up behavioral cohort
 requires a fresh plan and separate analysis.
 
+## Follow-up question: explicit arithmetic procedure
+
+The v6 treatment already asked Hermes to infer a relation that fits every
+current-task example and check each answer against it. The relation was
+correct in only 3 of 18 treatment tasks, while the answer vector contained 24
+correct and 24 wrong values across 216 probes. A useful next comparison is
+whether an explicit arithmetic procedure improves application of the same
+anchors, rather than whether anchors change behavior at all.
+
+The v7 paired design keeps all three verified anchors in both arms. The
+baseline prompt is the v6 anchor-conditioned prompt. The treatment adds only
+this ordered method: derive an integer slope from two anchors with distinct
+inputs, derive the intercept, verify the relation against every anchor, then
+calculate and check each target. It retains stable, detected-shift, and
+anchor-invisible-shift strata. The new query range and history/anchor inputs
+are disjoint from v6. Relation accuracy is a primary endpoint beside paired
+answer correctness, wrong answers, and abstentions. Results must stay
+stratified because anchor-invisible shifts are not identifiable from the
+provided context.
+
+The v7 protocol is currently being implemented. Its private plan must be
+frozen against a committed source revision before inference; no v7 calls or
+outcomes are reported yet. See the public
+[`procedure comparison status`](../artifacts/experiments/task-local-anchor-procedure-hermes-20261205/STATUS.md).
+
 The current developmental session permits at most 32 calls. The frozen plan
 allocated the 18 pairs in two sessions of nine pairs, with three pairs from
 each stratum per session, keeping each pair together. It alternates
