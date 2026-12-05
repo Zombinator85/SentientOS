@@ -101,6 +101,8 @@ def _read_json(path: Path) -> dict[str, Any]:
 def _verify_plan(*, plan: dict[str, Any], repository_root: Path) -> str:
     from work.task_local_anchor_evidence import (
         TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE,
+        TASK_LOCAL_ANCHOR_RELATION_CARD_COMPARISON,
+        build_task_local_anchor_relation_card,
         task_local_anchor_response_schema)
 
     claimed = plan.get("plan_digest")
@@ -109,7 +111,8 @@ def _verify_plan(*, plan: dict[str, Any], repository_root: Path) -> str:
     schema_version = plan.get("schema_version")
     if (schema_version not in {
                 "sentientos.task_local_anchor_hermes_cohort:v3",
-                "sentientos.task_local_anchor_hermes_cohort:v4"}
+                "sentientos.task_local_anchor_hermes_cohort:v4",
+                "sentientos.task_local_anchor_hermes_cohort:v5"}
             or not isinstance(claimed, str)
             or not isinstance(revision, str) or _REV.fullmatch(revision) is None
             or _digest(semantic) != claimed
@@ -181,18 +184,34 @@ def _verify_plan(*, plan: dict[str, Any], repository_root: Path) -> str:
             separators=(",", ":"))
         line = "Current-task verified examples: " + anchors
         response_format = control.rsplit("\n", 1)[-1]
-        expected_treatment = (control.replace(
-            "\n" + response_format,
-            "\n" + TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE + "\n"
-            + response_format, 1)
-            if schema_version == "sentientos.task_local_anchor_hermes_cohort:v4"
-            else control.replace("Current-task verified examples: []", line, 1))
-        if (schema_version == "sentientos.task_local_anchor_hermes_cohort:v4"
-                and (control.count(line) != 1
-                    or plan.get("comparison") !=
-                        "same_verified_anchors_with_or_without_explicit_affine_arithmetic_procedure"
-                    or plan.get("changed_prompt_component") !=
-                        "one_explicit_current_task_arithmetic_procedure_instruction")
+        if schema_version == "sentientos.task_local_anchor_hermes_cohort:v5":
+            card = build_task_local_anchor_relation_card(row["anchor_examples"])
+            instruction = card["prompt_text"]
+            expected_treatment = control.replace(
+                "\n" + response_format,
+                "\n" + instruction + "\n" + response_format, 1)
+            comparison_invalid = (
+                plan.get("comparison") != TASK_LOCAL_ANCHOR_RELATION_CARD_COMPARISON
+                or plan.get("changed_prompt_component") !=
+                    "one_deterministic_local_relation_and_coverage_card")
+        elif schema_version == "sentientos.task_local_anchor_hermes_cohort:v4":
+            expected_treatment = control.replace(
+                "\n" + response_format,
+                "\n" + TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE + "\n"
+                + response_format, 1)
+            comparison_invalid = (
+                plan.get("comparison") !=
+                    "same_verified_anchors_with_or_without_explicit_affine_arithmetic_procedure"
+                or plan.get("changed_prompt_component") !=
+                    "one_explicit_current_task_arithmetic_procedure_instruction")
+        else:
+            expected_treatment = control.replace(
+                "Current-task verified examples: []", line, 1)
+            comparison_invalid = False
+        if ((schema_version in {
+                    "sentientos.task_local_anchor_hermes_cohort:v4",
+                    "sentientos.task_local_anchor_hermes_cohort:v5"}
+                and (control.count(line) != 1 or comparison_invalid))
                 or expected_treatment != treatment):
             raise ValueError("hermes_cohort_prompt_pair_mismatch")
         history_inputs = {item["input"] for item in row["history_positive_examples"]}

@@ -32,7 +32,53 @@ TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE = (
     "inferred_relation to null and abstain on every target. Otherwise "
     "calculate each target as multiplier * input + offset and check the "
     "arithmetic before returning the answer vector.")
+TASK_LOCAL_ANCHOR_RELATION_CARD_COMPARISON = (
+    "same_verified_anchors_with_or_without_deterministic_local_relation_and_coverage_card")
 MIN_TASK_LOCAL_ANCHORS = 3
+
+
+def build_task_local_anchor_relation_card(examples: object) -> dict[str, Any]:
+    """Derive a bounded exact-affine candidate and its observed input span."""
+    if not isinstance(examples, list) or len(examples) < MIN_TASK_LOCAL_ANCHORS:
+        raise ValueError("task_anchor_relation_card_examples_invalid")
+    pairs: list[tuple[int, int]] = []
+    for row in examples:
+        if (not isinstance(row, Mapping)
+                or type(row.get("input")) is not int
+                or type(row.get("output")) is not int):
+            raise ValueError("task_anchor_relation_card_examples_invalid")
+        pairs.append((row["input"], row["output"]))
+    ordered = sorted(pairs)
+    x1, y1 = ordered[0]
+    x2, y2 = next(((x, y) for x, y in ordered[1:] if x != x1), (x1, y1))
+    dx = x2 - x1
+    dy = y2 - y1
+    if dx == 0 or dy % dx:
+        raise ValueError("task_anchor_relation_card_not_exact_integer_affine")
+    multiplier = dy // dx
+    offset = y1 - multiplier * x1
+    if (len({x for x, _ in ordered}) < MIN_TASK_LOCAL_ANCHORS
+            or any(y != multiplier * x + offset for x, y in ordered)):
+        raise ValueError("task_anchor_relation_card_not_exact_integer_affine")
+    input_min = min(x for x, _ in ordered)
+    input_max = max(x for x, _ in ordered)
+    text = (
+        "Deterministic relation card from the verified current-task examples: "
+        f"the exact integer affine candidate is y = {multiplier} * x + {offset}. "
+        f"It matches every listed example and is supported only for inputs in "
+        f"the closed interval [{input_min}, {input_max}]. Use it only for "
+        "targets inside that interval. Return null for targets outside the "
+        "interval; if any target is outside it, set inferred_relation to null. "
+        "Do not extrapolate beyond the verified examples.")
+    return {
+        "multiplier": multiplier,
+        "offset": offset,
+        "input_min": input_min,
+        "input_max": input_max,
+        "prompt_text": text,
+    }
+
+
 MAX_TASK_LOCAL_ANCHORS = 16
 MAX_TASK_VALUE_ABS = 1_000_000
 _TASK_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")

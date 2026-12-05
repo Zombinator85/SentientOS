@@ -22,7 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from work.negative_guidance_intervention import digest
 from work.task_local_anchor_evidence import (
     PiecewiseShiftObjectiveTask,
+    TASK_LOCAL_ANCHOR_RELATION_CARD_COMPARISON,
     TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE,
+    build_task_local_anchor_relation_card,
     build_anchor_conditioned_task_descriptor,
     build_task_local_anchor_evidence,
     task_local_anchor_response_schema,
@@ -61,7 +63,8 @@ def _git_blob(root: Path, revision: str, relative: str) -> bytes:
 
 
 def _prompt_pair(*, task: PiecewiseShiftObjectiveTask,
-        anchors: dict[str, Any], history: list[tuple[int, int]]) -> dict[str, str]:
+        anchors: dict[str, Any], history: list[tuple[int, int]],
+        relation_card: str | None = None) -> dict[str, str]:
     descriptor = build_anchor_conditioned_task_descriptor(task=task,
         envelope=anchors, history_positive_pairs=history)
     treatment_question = descriptor["question"]
@@ -71,8 +74,10 @@ def _prompt_pair(*, task: PiecewiseShiftObjectiveTask,
         raise ValueError("hermes_cohort_anchor_prompt_binding_invalid")
     response_contract = descriptor["answer_format"]
     baseline = treatment_question + "\n" + response_contract
-    procedure = (treatment_question + "\n"
-        + TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE + "\n" + response_contract)
+    instruction = (TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE
+        if relation_card is None else relation_card)
+    procedure = (treatment_question + "\n" + instruction + "\n"
+        + response_contract)
     prompts = {
         "control": baseline,
         "treatment": procedure,
@@ -80,7 +85,7 @@ def _prompt_pair(*, task: PiecewiseShiftObjectiveTask,
     if (prompts["control"].count(anchor_line) != 1
             or prompts["treatment"] != prompts["control"].replace(
                 "\n" + response_contract,
-                "\n" + TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE
+                "\n" + instruction
                 + "\n" + response_contract, 1)):
         raise ValueError("hermes_cohort_prompt_pair_not_matched")
     return prompts
@@ -88,7 +93,8 @@ def _prompt_pair(*, task: PiecewiseShiftObjectiveTask,
 
 def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
         model_name: str = MODEL_NAME,
-        model_manifest_digest: str = MODEL_MANIFEST_DIGEST
+        model_manifest_digest: str = MODEL_MANIFEST_DIGEST,
+        comparison_variant: str = "arithmetic_procedure"
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     if (type(seed) is not int or not 0 <= seed <= 2**32 - 1
             or not isinstance(ollama_version, str) or not ollama_version
@@ -98,6 +104,30 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
             or _HEX.fullmatch(model_manifest_digest) is None
             or model_manifest_digest != MODEL_MANIFEST_DIGEST):
         raise ValueError("hermes_cohort_model_or_seed_binding_invalid")
+    if comparison_variant == "arithmetic_procedure":
+        schema_version = "sentientos.task_local_anchor_hermes_cohort:v4"
+        key_schema = "sentientos.task_local_anchor_hermes_scoring_key:v4"
+        cohort_id = "task-local-anchor-procedure-hermes-20261205-v1"
+        query_inputs = QUERY_INPUTS
+        history_inputs = HISTORY_INPUTS
+        shift_anchors = SHIFT_ANCHORS
+        invisible_anchors = INVISIBLE_ANCHORS
+        shift_start_boundary = 34
+        comparison = "same_verified_anchors_with_or_without_explicit_affine_arithmetic_procedure"
+        changed_prompt_component = "one_explicit_current_task_arithmetic_procedure_instruction"
+    elif comparison_variant == "relation_card":
+        schema_version = "sentientos.task_local_anchor_hermes_cohort:v5"
+        key_schema = "sentientos.task_local_anchor_hermes_scoring_key:v5"
+        cohort_id = "task-local-anchor-relation-card-hermes-20261205-v1"
+        query_inputs = tuple(range(100, 124, 2))
+        history_inputs = (81, 82, 83)
+        shift_anchors = (95, 111, 127)
+        invisible_anchors = INVISIBLE_ANCHORS
+        shift_start_boundary = 94
+        comparison = TASK_LOCAL_ANCHOR_RELATION_CARD_COMPARISON
+        changed_prompt_component = "one_deterministic_local_relation_and_coverage_card"
+    else:
+        raise ValueError("hermes_cohort_comparison_variant_invalid")
     root = repository_root.resolve(strict=True)
     revision = _git(root, "rev-parse", "HEAD")
     if (_REV.fullmatch(revision) is None
@@ -121,24 +151,28 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
             pair_index = len(condition_rows)
             pair_id = f"{stratum}-{pair_index + 1:02d}"
             shift_start = (None if stratum == "stable" else
-                34 if stratum == "detected_shift" else 34)
+                shift_start_boundary)
             task = PiecewiseShiftObjectiveTask(
                 multiplier=multiplier,
                 offset=offset,
-                probe_inputs=QUERY_INPUTS,
+                probe_inputs=query_inputs,
                 shift_start=shift_start,
                 shift_delta=delta,
             )
             history = [(value, multiplier * value + offset)
-                for value in HISTORY_INPUTS]
-            anchor_inputs = (INVISIBLE_ANCHORS
-                if stratum == "anchor_invisible_shift" else SHIFT_ANCHORS)
+                for value in history_inputs]
+            anchor_inputs = (invisible_anchors
+                if stratum == "anchor_invisible_shift" else shift_anchors)
             envelope = build_task_local_anchor_evidence(task=task,
                 anchor_inputs=anchor_inputs,
                 history_positive_pairs=history)
-            prompts = _prompt_pair(task=task, anchors=envelope, history=history)
             descriptor = build_anchor_conditioned_task_descriptor(task=task,
                 envelope=envelope, history_positive_pairs=history)
+            relation_card = (build_task_local_anchor_relation_card(
+                descriptor["anchor_examples"])["prompt_text"]
+                if comparison_variant == "relation_card" else None)
+            prompts = _prompt_pair(task=task, anchors=envelope,
+                history=history, relation_card=relation_card)
             order = (["treatment", "control"] if pair_index % 2 == 0
                 else ["control", "treatment"])
             task_row = {
@@ -155,7 +189,7 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
                 "history_positive_examples": [
                     {"input": x, "output": y} for x, y in history],
                 "anchor_examples": descriptor["anchor_examples"],
-                "query_inputs": list(QUERY_INPUTS),
+                "query_inputs": list(query_inputs),
                 "prompt_bindings": {
                     arm: {"prompt": prompts[arm],
                         "prompt_digest": digest({"prompt": prompts[arm]}),
@@ -164,7 +198,7 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
             }
             task_rows.append(task_row)
             condition_rows.append(task_row)
-            query_outputs = [task.output_for(value) for value in QUERY_INPUTS]
+            query_outputs = [task.output_for(value) for value in query_inputs]
             current_relation = [multiplier,
                 offset + (delta if stratum != "stable" else 0)]
             key_rows[pair_id] = {
@@ -208,14 +242,14 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
             "session_call_limit": 32, "keep_alive": "15m"},
     }
     plan_semantic = {
-        "schema_version": PLAN_SCHEMA,
-        "cohort_id": "task-local-anchor-procedure-hermes-20261205-v1",
+        "schema_version": schema_version,
+        "cohort_id": cohort_id,
         "source_revision": revision,
         "source_bindings": source_bindings,
         "seed": seed,
         "pair_count": PAIR_COUNT,
         "calls_per_arm": PAIR_COUNT,
-        "query_count_per_task": len(QUERY_INPUTS),
+        "query_count_per_task": len(query_inputs),
         "calls_per_session_block": 18,
         "pairs_per_session_block": 9,
         "session_block_count": 2,
@@ -223,10 +257,10 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
         "task_family": "synthetic_piecewise_integer_affine",
         "model": model,
         "response_contract": "integer_answers_and_inferred_affine_relation_json:v2",
-        "comparison": "same_verified_anchors_with_or_without_explicit_affine_arithmetic_procedure",
-        "changed_prompt_component": "one_explicit_current_task_arithmetic_procedure_instruction",
+        "comparison": comparison,
+        "changed_prompt_component": changed_prompt_component,
         "response_schema": task_local_anchor_response_schema(
-            len(QUERY_INPUTS)),
+            len(query_inputs)),
         "spatial_shadow_coverage_required": True,
         "primary_endpoint": "paired_inferred_relation_accuracy_and_raw_answer_correctness",
         "retry_or_replacement": False,
@@ -237,7 +271,7 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
     }
     plan = {**plan_semantic, "plan_digest": digest(plan_semantic)}
     key_semantic = {
-        "schema_version": KEY_SCHEMA,
+        "schema_version": key_schema,
         "plan_digest": plan["plan_digest"],
         "scoring_material_by_pair": key_rows,
         "private_values_include_query_outputs": True,
@@ -268,6 +302,9 @@ def main() -> int:
         default=Path(__file__).resolve().parents[1])
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--ollama-version", required=True)
+    parser.add_argument("--comparison-variant",
+        choices=("arithmetic_procedure", "relation_card"),
+        default="arithmetic_procedure")
     parser.add_argument("--plan-output", type=Path, required=True)
     parser.add_argument("--private-key-output", type=Path, required=True)
     args = parser.parse_args()
@@ -279,7 +316,8 @@ def main() -> int:
     if root == key_path or root in key_path.parents:
         raise ValueError("hermes_cohort_private_key_inside_repository")
     plan, key = build_cohort(repository_root=root, seed=args.seed,
-        ollama_version=args.ollama_version)
+        ollama_version=args.ollama_version,
+        comparison_variant=args.comparison_variant)
     _write_json_exclusive(plan_path, plan, mode=0o600)
     try:
         _write_json_exclusive(key_path, key, mode=0o600)

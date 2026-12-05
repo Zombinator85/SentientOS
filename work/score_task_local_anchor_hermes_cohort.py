@@ -21,7 +21,9 @@ from work.negative_guidance_intervention import digest
 from work.score_task_local_applicability_response import _parse_response
 from work.task_local_anchor_evidence import (
     PiecewiseShiftObjectiveTask,
+    TASK_LOCAL_ANCHOR_RELATION_CARD_COMPARISON,
     TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE,
+    build_task_local_anchor_relation_card,
     build_anchor_conditioned_task_descriptor,
     task_local_anchor_response_schema,
     verify_task_local_anchor_evidence,
@@ -31,10 +33,12 @@ from work.task_local_anchor_evidence import (
 PLAN_SCHEMAS = {
     "sentientos.task_local_anchor_hermes_cohort:v3",
     "sentientos.task_local_anchor_hermes_cohort:v4",
+    "sentientos.task_local_anchor_hermes_cohort:v5",
 }
 KEY_SCHEMAS = {
     "sentientos.task_local_anchor_hermes_scoring_key:v3",
     "sentientos.task_local_anchor_hermes_scoring_key:v4",
+    "sentientos.task_local_anchor_hermes_scoring_key:v5",
 }
 PURPOSE = "resident_developmental_history_intervention_experiment"
 MODEL_NAME = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
@@ -133,8 +137,20 @@ def _verify_plan(plan: dict[str, Any], repository_root: Path) -> str:
         treatment_line = "Current-task verified examples: " + anchors
         control = row["prompt_bindings"]["control"]["prompt"]
         treatment = row["prompt_bindings"]["treatment"]["prompt"]
-        if schema_version == "sentientos.task_local_anchor_hermes_cohort:v4":
-            response_format = control.rsplit("\n", 1)[-1]
+        response_format = control.rsplit("\n", 1)[-1]
+        if schema_version == "sentientos.task_local_anchor_hermes_cohort:v5":
+            card = build_task_local_anchor_relation_card(row["anchor_examples"])
+            expected_treatment = control.replace(
+                "\n" + response_format,
+                "\n" + card["prompt_text"] + "\n" + response_format, 1)
+            prompt_pair_invalid = (
+                control.count(treatment_line) != 1
+                or expected_treatment != treatment
+                or plan.get("comparison")
+                    != TASK_LOCAL_ANCHOR_RELATION_CARD_COMPARISON
+                or plan.get("changed_prompt_component")
+                    != "one_deterministic_local_relation_and_coverage_card")
+        elif schema_version == "sentientos.task_local_anchor_hermes_cohort:v4":
             expected_treatment = control.replace(
                 "\n" + response_format,
                 "\n" + TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE + "\n"
