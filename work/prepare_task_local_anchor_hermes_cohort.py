@@ -182,6 +182,7 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
     source_paths = (
         "work/prepare_task_local_anchor_hermes_cohort.py",
         "work/run_task_local_anchor_hermes_cohort.py",
+        "work/score_task_local_anchor_hermes_cohort.py",
         "work/task_local_anchor_evidence.py",
         "work/score_task_local_applicability_response.py",
     )
@@ -193,7 +194,8 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
         "model_name": model_name,
         "model_manifest_digest": "sha256:" + model_manifest_digest,
         "ollama_version": ollama_version,
-        "generation": {"temperature": 0, "top_p": 1,
+        "generation": {"lifecycle_phase": "runtime",
+            "temperature": 0, "top_p": 1,
             "max_new_tokens": 512, "context_tokens": 8192,
             "max_output_chars": 4000, "timeout_seconds": 180,
             "backend_seed": 42, "gpu_layers": 24, "num_threads": 5,
@@ -262,11 +264,13 @@ def main() -> int:
     root = args.repository_root.resolve(strict=True)
     plan_path = args.plan_output.resolve()
     key_path = args.private_key_output.resolve()
+    if plan_path == root or root in plan_path.parents:
+        raise ValueError("hermes_cohort_private_plan_outside_repository_required")
     if root == key_path or root in key_path.parents:
         raise ValueError("hermes_cohort_private_key_inside_repository")
     plan, key = build_cohort(repository_root=root, seed=args.seed,
         ollama_version=args.ollama_version)
-    _write_json_exclusive(plan_path, plan, mode=0o644)
+    _write_json_exclusive(plan_path, plan, mode=0o600)
     try:
         _write_json_exclusive(key_path, key, mode=0o600)
     except Exception:

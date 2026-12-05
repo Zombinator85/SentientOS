@@ -119,6 +119,7 @@ def _verify_plan(*, plan: dict[str, Any], repository_root: Path) -> str:
             or plan.get("calls_per_session_block") != 18):
         raise ValueError("hermes_cohort_plan_binding_invalid")
     expected_generation = {
+        "lifecycle_phase": "runtime",
         "temperature": 0, "top_p": 1, "max_new_tokens": 512,
         "context_tokens": 8192, "max_output_chars": MAX_OUTPUT_CHARS,
         "timeout_seconds": CALL_TIMEOUT_SECONDS, "backend_seed": 42,
@@ -131,6 +132,7 @@ def _verify_plan(*, plan: dict[str, Any], repository_root: Path) -> str:
     required_bindings = {
         "work/prepare_task_local_anchor_hermes_cohort.py",
         "work/run_task_local_anchor_hermes_cohort.py",
+        "work/score_task_local_anchor_hermes_cohort.py",
         "work/task_local_anchor_evidence.py",
         "work/score_task_local_applicability_response.py",
     }
@@ -292,6 +294,10 @@ def _run_block(*, plan: dict[str, Any], plan_digest: str, block: int,
             root=session_root,
             session_binding=session_binding,
             gpu_layers=GPU_LAYERS)
+        kernel_phase = getattr(session.invoker.kernel, "phase", None)
+        if getattr(kernel_phase, "value", kernel_phase) != plan[
+                "model"]["generation"]["lifecycle_phase"]:
+            raise ValueError("hermes_cohort_governance_phase_mismatch")
         if (session.active_model_identity.get("model_content_sha256")
                 != plan["model"]["model_manifest_digest"].removeprefix("sha256:")
                 or session.active_model_identity.get("engine") != "ollama"
@@ -339,7 +345,8 @@ def _run_block(*, plan: dict[str, Any], plan_digest: str, block: int,
                     prompt=prompt_entry["prompt"],
                     caller="task_local_anchor_hermes_cohort",
                     correlation_id=correlation,
-                    lifecycle_phase="maintenance",
+                    lifecycle_phase=plan["model"]["generation"][
+                        "lifecycle_phase"],
                     expected_output_format="json",
                     budget=LocalModelInvocationBudget(
                         max_input_chars=MAX_PROMPT_CHARS,
@@ -459,7 +466,13 @@ def _run_block(*, plan: dict[str, Any], plan_digest: str, block: int,
 def run_cohort(*, plan_path: Path, repository_root: Path,
         experiment_workspace: Path) -> dict[str, Any]:
     repository_root = repository_root.resolve(strict=True)
-    plan = _read_json(plan_path)
+    plan_candidate = Path(os.path.abspath(plan_path))
+    if plan_candidate.is_symlink():
+        raise ValueError("hermes_cohort_plan_symlink_invalid")
+    plan_file = plan_candidate.resolve(strict=True)
+    if plan_file == repository_root or repository_root in plan_file.parents:
+        raise ValueError("hermes_cohort_private_plan_outside_repository_required")
+    plan = _read_json(plan_file)
     plan_digest = _verify_plan(plan=plan, repository_root=repository_root)
     os.environ["SENTIENTOS_ROOTLESS_EXPERIMENT_WORKSPACE"] = str(
         experiment_workspace.resolve(strict=True))
