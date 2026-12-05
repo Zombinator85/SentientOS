@@ -621,4 +621,6 @@ checks the append-only ledger, and binds the 1 terminal failure plus 53
 unallocated slots by digest. It records counts and digests only; the failed
 run's receipts and outputs remain in private custody. A successor plan can
 bind this distinct execution-audit schema without claiming that the cohort was
-completed or that learning was established.
+completed or that learning was established. A serial executor now consumes a
+verified schedule, writes a private append-only ledger and per-slot logs, and
+stops on the first failed slot; an existing ledger cannot be resumed.

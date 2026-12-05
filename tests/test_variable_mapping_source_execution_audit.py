@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import sys
+from types import SimpleNamespace
 
 import pytest
 
 from work import audit_variable_mapping_source_execution as execution_audit
+from work import run_variable_mapping_source_execution_schedule as schedule_runner
 
 pytestmark = pytest.mark.no_legacy_skip
 
@@ -112,3 +115,111 @@ def test_audit_rejects_retry_of_a_terminal_slot(tmp_path: Path,
         execution_audit.audit(cohort_plan_path=plan, roster_path=roster,
             key_path=key, schedule_path=schedule_path,
             ledger_path=ledger_path)
+
+
+def test_schedule_runner_stops_after_first_failed_slot(tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "private"
+    root.mkdir(mode=0o700)
+    root.chmod(0o700)
+    plan_dir = root / "plans"
+    task_dir = plan_dir / "source-task-plans"
+    roster_dir = root / "roster"
+    history = root / "history"
+    workspace = root / "workspace"
+    manifest_dir = root / "manifest"
+    pilot = root / "pilot"
+    for directory in (plan_dir, task_dir, roster_dir, history, workspace,
+            manifest_dir, pilot):
+        directory.mkdir(mode=0o700)
+        directory.chmod(0o700)
+    cohort_path = plan_dir / "source-cohort-plan.json"
+    roster_path = roster_dir / "roster.json"
+    key_path = roster_dir / "key"
+    manifest_path = manifest_dir / "model.json"
+    schedule_path = pilot / "schedule.json"
+    for path in (cohort_path, roster_path, key_path, manifest_path):
+        path.write_text("{}", encoding="utf-8")
+        path.chmod(0o600)
+    schedule = {
+        "schedule_digest": "sha256:" + "a" * 64,
+        "cohort_plan_digest": "sha256:" + "e" * 64,
+        "source_slot_count": 2,
+        "planned_model_invocation_count": 6,
+        "batches": [{"batch_index": 1, "slots": [
+            {"run_id": "run-1", "plan_path": "source-task-plans/one.json",
+             "plan_digest": "sha256:" + "b" * 64, "source_run_index": 1},
+            {"run_id": "run-2", "plan_path": "source-task-plans/two.json",
+             "plan_digest": "sha256:" + "c" * 64, "source_run_index": 1},
+        ]}],
+        "source_history_boundary_digest": "sha256:" + "d" * 64,
+    }
+    schedule_path.write_text(json.dumps(schedule), encoding="utf-8")
+    schedule_path.chmod(0o600)
+    one = task_dir / "one.json"
+    two = task_dir / "two.json"
+    for path in (one, two):
+        path.write_text("{}", encoding="utf-8")
+        path.chmod(0o600)
+    cohort = {
+        "cohort_plan_digest": "sha256:" + "e" * 64,
+        "roster_digest": "sha256:" + "f" * 64,
+        "source_history_boundary_digest": schedule[
+            "source_history_boundary_digest"],
+        "source_repository_revision": "1" * 40,
+        "source_slot_count": 2,
+        "pair_count": 1,
+        "model_configuration": {
+            "model_name": "pinned-model",
+            "model_manifest_digest": "sha256:" + "9" * 64,
+            "model_manifest_size": 2,
+            "backend_seed": 42,
+            "gpu_layers": 32,
+        },
+        "execution_limits": {"inference_timeout_seconds": 180},
+    }
+    monkeypatch.setattr(schedule_runner,
+        "load_verified_source_cohort_plan", lambda **_kwargs: cohort)
+    monkeypatch.setattr(schedule_runner,
+        "build_schedule", lambda **_kwargs: schedule)
+    monkeypatch.setattr(schedule_runner, "stream_sha256",
+        lambda _path: ("9" * 64, 2))
+    monkeypatch.setattr(schedule_runner, "load_verified_source_task_plan",
+        lambda *, plan_path, **_kwargs: ({
+            "plan_digest": schedule["batches"][0]["slots"][
+                0 if plan_path.name == "one.json" else 1]["plan_digest"],
+            "run_id": "run-1" if plan_path.name == "one.json" else "run-2",
+        }, None))
+
+    calls: list[dict[str, object]] = []
+    def fail_first_slot(command, **kwargs):
+        calls.append({"command": command, "env": kwargs["env"]})
+        return SimpleNamespace(returncode=7)
+    monkeypatch.setattr(schedule_runner.subprocess, "run", fail_first_slot)
+
+    ledger_path = pilot / "ledger.jsonl"
+    logs_directory = pilot / "logs"
+    result = schedule_runner.execute(cohort_plan_path=cohort_path,
+        roster_path=roster_path, key_path=key_path,
+        schedule_path=schedule_path, history_root=history,
+        model_manifest=manifest_path, model_name="pinned-model",
+        backend_seed=42, gpu_layers=32, workspace=workspace,
+        python_executable=Path(sys.executable), ledger_path=ledger_path,
+        logs_directory=logs_directory)
+
+    assert result["slots_started"] == 1
+    assert result["slots_completed"] == 0
+    assert result["terminal_failures"] == 1
+    assert result["slots_unallocated"] == 1
+    assert len(calls) == 1
+    assert calls[0]["env"]["SENTIENTOS_HERMES_GPU_AVAILABLE_FOR_CYCLE"] == "run-1"
+    monkeypatch.setattr(execution_audit, "build_schedule",
+        lambda **_kwargs: schedule)
+    import scripts.prepare_variable_mapping_source_task as plan_module
+    monkeypatch.setattr(plan_module, "load_verified_source_cohort_plan",
+        lambda **_kwargs: cohort)
+    audit_report = execution_audit.audit(cohort_plan_path=cohort_path,
+        roster_path=roster_path, key_path=key_path,
+        schedule_path=schedule_path, ledger_path=ledger_path)
+    assert audit_report["slot_status_counts"] == {
+        "completed": 0, "terminal_failure": 1, "unallocated": 1}
