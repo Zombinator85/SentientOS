@@ -43,12 +43,13 @@ from work.capture_ordinary_chat_independent_transfer_preflight import (
     capture_preflight,
 )
 from work.run_sibling_chat_recall import (
-    BASE, MODEL_MANIFESTS, VerifiedChat, get_api, model_server, read,
+    BASE, VerifiedChat, get_api, model_server, read,
 )
 
 
-MODEL = "sentientos-hermes4:14b-q4km"
-MODEL_MANIFEST_SHA256 = MODEL_MANIFESTS[MODEL]
+MODEL = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
+MODEL_MANIFEST_SHA256 = (
+    "ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989")
 GPU_LAYERS = 24
 _HEX = re.compile(r"[0-9a-f]{64}")
 MAX_REVIEWED_ARTIFACT_BYTES = 16 * 1024 * 1024
