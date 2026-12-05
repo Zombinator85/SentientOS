@@ -72,3 +72,39 @@ change. Anchor-span coverage cannot rule out a hidden regime change inside the
 span, and this single synthetic cohort does not establish general applicability
 or production safety. See the answer-free [v2 aggregate report](anchor_shadow_gate_v2.json)
 for per-stratum counts and provenance digests.
+
+## Rejected-rule vector-check outcomes
+
+The original frozen 12-probe comparison has a completed private run. An
+independent CPU replay of its receipts and frozen plan reproduced score digest
+`sha256:4d63ffa175391cc56dcf8fd129e2b7c6529df0b082a282277070f023e0613668`.
+Both arms abstained on all 12 probes, so this pair did not test whether the
+instruction prevents a repeated error. The answer-free [score report](../../rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_score_recomputed_20261130.json)
+records the result.
+
+In a later exploratory five-pair counterbalance with identical selected
+history within each task, the instruction changed 43 of 60 paired answers.
+The omitted-check arm had 18 correct, 41 other errors, one repeated rejected
+error, and no abstentions. The check-present arm had one correct, 46 other
+errors, two repeated rejected errors, and 11 abstentions. The descriptive
+difference was 17 fewer correct answers and 11 more abstentions with the
+check. The sole control repetition was not prevented. This pilot was selected
+after an earlier result and has no inferential significance test; it cannot
+establish a causal effect or learning. See the [answer-free aggregate](../../rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_five_pair_descriptive_counterbalance_20261201.json).
+
+A separate six-pair follow-up used a distinct task-commitment key and must not
+be pooled with that pilot. Across its six valid tasks, the omitted-check arm
+had 8 correct, 41 other errors, no repeated rejected errors, and 23
+abstentions; the check-present arm had 5 correct, 44 other errors, no repeated
+rejected errors, and 23 abstentions. No control answer repeated the rejected
+rule, so this cohort provided no opportunity to estimate prevention. Two more
+pairs had inference but were unscorable, and one pair was excluded before
+inference. The [answer-free follow-up summary](../../rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_v1_followup_six_pair_descriptive_summary_20261202.json)
+retains the cohort boundary, counts, and summary digest.
+
+These small, descriptive cohorts show that the check can change answers, but
+they do not show an accuracy benefit. The original pair was uninformative due
+to abstention; the five-pair pilot scored worse with the check; and the
+separate follow-up also had fewer correct answers while lacking a rejected-rule
+opportunity. Keep the cohorts separate. No result establishes learning,
+generalization, or runtime authority.
