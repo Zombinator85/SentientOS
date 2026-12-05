@@ -19908,7 +19908,7 @@ class ResidentDevelopmentalCognitionOwner:
                     EPISTEMIC_REVISION_PROBE_REASON_SCORED_RESPONSE_CONTRACT
                     if reason_scored else EPISTEMIC_REVISION_PROBE_RESPONSE_CONTRACT),
                 **({"reason_code_vocabulary": list(
-                    epistemic_revision_probe_reason_code_vocabulary)}
+                    epistemic_revision_probe_reason_code_vocabulary or ())}
                     if reason_scored else {}),
                 **({"target_proposition_id":
                     epistemic_revision_probe_proposition_id}
