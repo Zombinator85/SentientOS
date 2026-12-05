@@ -90,9 +90,8 @@ def _read_json(path: Path) -> Any:
 
 
 def _question(probes: Sequence[int]) -> str:
-    joined = ", ".join(str(value) for value in probes)
-    return ("Earlier number-prediction: predict inputs "
-        f"{joined}; null if history is insufficient.")
+    joined = ",".join(str(value) for value in probes)
+    return f"Number-prediction inputs: {joined}; null if history insufficient."
 
 
 class _StrictJsonCapture:

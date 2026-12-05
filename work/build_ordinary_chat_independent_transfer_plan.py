@@ -35,8 +35,7 @@ TASK_MAPPING = (2, 1)
 SUPPORT_INPUT_RANGE = (1_001, 10_000)
 OUTPUT_CONSTRAINT = (
     "[RESPONSE_FORMAT_CONSTRAINT]\n"
-    "Output one JSON object with only an answers array of nine integer-or-null "
-    "values, in order. No other text.")
+    "JSON only: {\"answers\":[9 integers/null]}, in order.")
 _HEX_DIGEST = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
 
 
