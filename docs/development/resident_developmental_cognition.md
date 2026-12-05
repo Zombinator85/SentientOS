@@ -4587,7 +4587,7 @@ Cycle143 remains the first planned slot, and cycle144 needs a verified cycle143 
 boundary before continuation preflight, and model execution remains paused
 while the operator uses the GPU.
 
-### Campaign71: larger preregistered cross-range sample
+## Campaign71: larger preregistered cross-range sample
 
 Campaign71 freezes 12 wide-range transfer probes per cycle in schema-v10 plan
 [plan_v1.json](../../artifacts/experiments/rootless-history-campaign-20261124000000000071/plan_v1.json),
@@ -4622,7 +4622,7 @@ attempt. Campaign71 produced no model outcome, and its two planned cycles are
 not replications or evidence of learning.
 
 
-### Campaign72: wider transfer projection bound
+## Campaign72: wider transfer projection bound
 
 Campaign72 used the complete 256 MiB source fingerprint bound and the frozen
 12-probe schema-v10 design. Its plan digest is
@@ -4644,7 +4644,7 @@ projections of 32,367, 15,922, and 25,729 bytes, each within the 32 KiB cap.
 This repairs projection capacity while retaining the comparison evidence; it
 does not change the failed cycle or create an outcome that was not recorded.
 
-### Campaign73: acquisition persisted, transfer retrieval missed
+## Campaign73: acquisition persisted, transfer retrieval missed
 
 Campaign73 preregistered cycles149 and150 from the retained post-cycle147
 history boundary. Cycle149 passed CPU preflight and owner preview. Its
@@ -4697,7 +4697,7 @@ Hermes and all other GPU-dependent runs are paused while the operator is using
 the GPU. A fresh preregistration is required before any subsequent inference
 attempt.
 
-### Campaign74: compact typed confidence summaries
+## Campaign74: compact typed confidence summaries
 
 The numeric affine history packet now has a bounded form for score-bound
 examples. It keeps the source record identity, exact input/output example,
@@ -4726,7 +4726,7 @@ started, and no transfer or learning claim follows from making the history
 representation smaller. Hermes and other GPU-dependent testing remain paused
 while the operator uses the GPU.
 
-### Campaign75: budget replay with the full source-family set
+## Campaign75: budget replay with the full source-family set
 
 The CPU budget replay now uses the transfer task's declared wide-range and
 low-range history families, so the two source anchors are projected with the
@@ -4752,7 +4752,7 @@ aggregate strategy; the earlier pre-inference required-record gate remains in
 force. No model was invoked, and this estimate alone establishes neither
 transfer nor learning.
 
-### Campaign76: compact suffix budget restored on CPU
+## Campaign76: compact suffix budget restored on CPU
 
 A further compaction pass reduced the three required cycle149 packets to 8,525
 characters while preserving source-run identity, model-identity binding,
@@ -4778,7 +4778,7 @@ no transfer, durable learning, or developmental improvement is established.
 Hermes and other GPU-dependent testing remain paused while the operator uses
 the GPU.
 
-### Campaign77: receipt projection schema compatibility
+## Campaign77: receipt projection schema compatibility
 
 Inspection of the failed cycle149 transfer found a valid owner receipt using
 `sentientos.task_family_history_prompt_projection:v33`. Its request-prompt
@@ -4800,7 +4800,7 @@ representation can fit the three-record suffix, but an owner preview against
 the current implementation is still needed to establish that selection. No
 model was invoked, and no transfer or durable learning is established.
 
-### Campaign78: exact required-history owner preview
+## Campaign78: exact required-history owner preview
 
 The cycle149 audit showed that the owner projected four family records, but
 budget fitting kept only the two newest anchors: an intervening confidence and
@@ -4830,7 +4830,7 @@ input limit; it does not establish model attention, a transfer result, durable
 learning, or developmental improvement. No inference ran, and Hermes/GPU tests
 remain paused.
 
-### Campaign79: bind the pre-inference transfer gate to record contents
+## Campaign79: bind the pre-inference transfer gate to record contents
 
 The cycle150 owner preview previously established the exact selected IDs and
 matching present/restored prompt digests, but the runner's durable gate did not
@@ -4849,7 +4849,7 @@ preview's source pin did not verify the new gate. No model was invoked, and
 Hermes/GPU-dependent testing remained paused. This integrity improvement
 establishes no transfer outcome or developmental learning.
 
-### Campaign80: re-pin and verify the updated transfer preflight
+## Campaign80: re-pin and verify the updated transfer preflight
 
 A follow-up no-inference preview is pinned to the current implementation and
 verified. Its plan is
@@ -4868,7 +4868,7 @@ current source. This verifies source-level owner composition and lineage for
 the transfer gate; it does not run the transfer, establish model attention, or
 prove learning. No model was loaded or invoked.
 
-### Campaign81: persist measured owner prompt sizes
+## Campaign81: persist measured owner prompt sizes
 
 The current-source owner preview previously retained prompt digests without
 the corresponding measured sizes, leaving the input-budget claim dependent on
@@ -4892,7 +4892,7 @@ implementation bindings. These measurements establish prompt composition and
 budget fit only; no model was loaded or invoked, and no transfer or learning
 claim is established.
 
-### Campaign82: bind prompt-size evidence to each condition
+## Campaign82: bind prompt-size evidence to each condition
 
 Review of the v3 prompt-size report verifier found that it validated size
 ranges and condition keys but did not cryptographically bind each size to the
@@ -4915,7 +4915,7 @@ conditions. This strengthens the integrity and auditability of the measured
 prompt-size evidence; it establishes no model attention, transfer result, or
 learning. No model was loaded or invoked.
 
-### Campaign83: audit source evidence against held-out transfer probes
+## Campaign83: audit source evidence against held-out transfer probes
 
 Before any cycle150 inference, a read-only audit reopened the 86-file cycle149
 history boundary and checked the three preflight-selected records against the
@@ -4943,7 +4943,7 @@ below supersedes that limitation. The remaining evidence posture is that
 validated owner receipts do not independently attest backend execution. No
 inference ran.
 
-### Campaign84: recompute source scores from original runs
+## Campaign84: recompute source scores from original runs
 
 The three source run artifacts were located in their persisted cycle trees.
 Each run was reloaded through `DevelopmentalExperimentStore.load_run` with its
@@ -4965,7 +4965,7 @@ rechecked. This closes the compact-score recomputation gap but does not provide
 independent backend observation, establish model attention, or demonstrate
 transfer or durable learning. No model was loaded or invoked.
 
-### Campaign85: bind score-bound examples to owner prompt projections
+## Campaign85: bind score-bound examples to owner prompt projections
 
 The cycle150 owner preview now persists an answer-free per-record projection
 summary alongside its existing prompt and request digests. For every selected
@@ -4994,7 +4994,7 @@ evidence of prompt construction and record delivery, not evidence that a model
 attended to or learned from those examples. Report origin is not independently
 attested. No inference ran.
 
-### Campaign86: reconcile prompt projections to recomputed source scores
+## Campaign86: reconcile prompt projections to recomputed source scores
 
 A follow-up CPU-only audit links the cycle150 owner prompt projection summary to
 the source-run reconciliation in Campaign84. For each of the three projected
@@ -5014,7 +5014,7 @@ and owner-payload digest verification. This strengthens the link from
 persisted scored outcomes to constructed prompts; it still cannot establish
 model attention, behavioral transfer, or durable learning. No inference ran.
 
-### Campaign87: diagnose pre-inference history budget failures
+## Campaign87: diagnose pre-inference history budget failures
 
 A CPU-only sensitivity preview replaced the older wide-range record in the
 prepared three-record history with an existing same-family record as a size
@@ -5050,7 +5050,7 @@ with digest
 The owner preview verifies against the current implementation; it still makes
 no claim about attention, transfer, or durable learning. No inference ran.
 
-### Campaign88: bind prompt sizes into owner preview evidence
+## Campaign88: bind prompt sizes into owner preview evidence
 
 The owner preview now carries prompt character and UTF-8 byte counts inside each
 condition's digest-bound owner evidence. The offline verifier requires those
@@ -5079,7 +5079,7 @@ It binds the measured prompts to the independently recomputed source score
 records. The new failure diagnostic remains unexercised by a live cycle; no
 inference ran and learning is not established.
 
-### Campaign89: make transfer prompt-budget failures directly interpretable
+## Campaign89: make transfer prompt-budget failures directly interpretable
 
 The bounded pre-inference failure diagnostic now includes the active owner
 character limit and the over-limit character count for both the history-present
@@ -5103,7 +5103,7 @@ cannot verify the new behavior. Cycle150 and Cycle151 remain unstarted. No
 Hermes inference or live cycle was run while the GPU is reserved by the
 operator.
 
-### Campaign90: independently check persisted preflight failure evidence
+## Campaign90: independently check persisted preflight failure evidence
 
 Added
 `work/verify_rootless_transfer_history_preflight_failure.py` to check future
@@ -5119,7 +5119,7 @@ Running it against the mounted Cycle149 artifact returns
 historical context, not validation of the new v2 diagnostic. No GPU inference or
 live cycle was used.
 
-### Campaign91: replan and preview against the current implementation
+## Campaign91: replan and preview against the current implementation
 
 The earlier Cycle150 plan no longer matched the current experiment source after
 the transfer pre-inference gate and its verifier were updated. Since Cycle150
@@ -5149,7 +5149,7 @@ integrity only. Report origin is not independently attested; they do not show
 model attention, transfer, or learning. Cycles 152 and 153 remain unstarted;
 Hermes and all GPU inference stayed paused.
 
-### Campaign92: screen acquisition overlap and match a Qwen target
+## Campaign92: screen acquisition overlap and match a Qwen target
 
 An extended CPU-only seed screen examined 64 consecutive alternate task seeds
 against the frozen Cycle149 history. It found no acquisition seed with zero
@@ -5188,7 +5188,7 @@ model was loaded. Cycles 154 and 155, like 152 and 153, remain unstarted; no
 inference or learning claim is made. The acquisition overlap finding is a
 design constraint to resolve before describing future acquisition as novel.
 
-### Campaign93: preserve task-family semantics while resolving acquisition overlap
+## Campaign93: preserve task-family semantics while resolving acquisition overlap
 
 The Cycle152 Hermes and Cycle154 Qwen owner preflights both confirm that the
 planned acquisition probes overlap prompt-visible history. Their held-out
@@ -5213,7 +5213,7 @@ that condition before any model is loaded. The planned v7 transfer work can
 continue to answer its narrower held-out transfer question, but it must not be
 reported as novel-acquisition evidence. No GPU inference was performed.
 
-### Campaign94: preregister v8 novel acquisition and transfer
+## Campaign94: preregister v8 novel acquisition and transfer
 
 A new task-family version addresses Campaign92's acquisition overlap without
 changing v7. The registered mapping remains `output = 2 * input + 1`; v8 samples
@@ -5265,7 +5265,7 @@ not recognize. Campaign95 below adds the configured Hermes alias and rebuilds
 the source-pinned plans before producing a pair-level verification record.
 
 
-### Campaign95: verify a matched v8 model-target pair
+## Campaign95: verify a matched v8 model-target pair
 
 The matched-target verifier now recognizes the configured
 `sentientos-hermes4:14b-q4km` alias alongside the existing canonical Hermes
@@ -5295,7 +5295,7 @@ different artifact from Qwen. Cycles 160–163 remain unstarted. No model was
 loaded, and the pair establishes neither behavioral transfer nor durable
 learning.
 
-### Campaign96: persist the acquisition novelty decision in cycle evidence
+## Campaign96: persist the acquisition novelty decision in cycle evidence
 
 The v8 runtime preflight now emits receipt schema v3. Alongside transfer
 history overlap, it binds the acquisition overlap measurement and the boolean
@@ -5327,7 +5327,7 @@ validation and source-pinned preflight verification establish protocol
 integrity for planning, not model attention, transfer behavior, or durable
 learning.
 
-### Campaign97: expose acquisition novelty in chain audits
+## Campaign97: expose acquisition novelty in chain audits
 
 Campaign audit schema v11 and its chain rows now expose acquisition status for
 v8 cycles: whether the preflight receipt verified, whether the overlap was
@@ -5356,7 +5356,7 @@ The v11 campaign audit schema passes Draft 2020-12 schema validation. Cycles
 been produced. This turn verifies plans, owner projections, and pair bindings;
 it does not establish model behavior or learning.
 
-### Campaign98: reconstruct the v3 gate from frozen history on CPU
+## Campaign98: reconstruct the v3 gate from frozen history on CPU
 
 An offline reconstruction script now rebuilds the planned Cycle168 v3
 preflight receipt directly from the frozen Cycle149 history bytes. It checks
@@ -5372,7 +5372,7 @@ a runtime receipt, does not create Cycle168, and did not load a model or perform
 inference. Consequently it establishes protocol reproducibility against the
 saved history snapshot, not model behavior, transfer, or durable learning.
 
-### Campaign99: cross-check paired novelty gates from frozen history
+## Campaign99: cross-check paired novelty gates from frozen history
 
 The same CPU-only reconstruction was run against the paired Qwen Cycle170
 plan. It independently reprojected the same frozen Cycle149 history and
@@ -5384,7 +5384,7 @@ runtime receipt was emitted. This cross-target check confirms that both
 prepared plans derive the same novelty decision from the shared history
 snapshot; it does not provide a model comparison or learning evidence.
 
-### Campaign100: verify saved reconstruction artifacts and plan bindings
+## Campaign100: verify saved reconstruction artifacts and plan bindings
 
 A standalone verifier and a Draft 2020-12 schema now validate persisted CPU
 reconstruction artifacts. The verifier checks both the outer reconstruction
@@ -5397,7 +5397,7 @@ overlap. This verifier checks artifact integrity and plan binding; it does not
 reopen the history bytes or independently recompute overlap. That remains the
 separate reconstruction step's evidence.
 
-### Campaign101: expand novel-range transfer coverage to 12 probes
+## Campaign101: expand novel-range transfer coverage to 12 probes
 
 The v8 novel-range plan now supports an explicit transfer probe count in
 schema v12. The runtime already consumes this planned count; the plan schema,
@@ -5423,7 +5423,7 @@ not demonstrate model behavior, transfer, or learning. Cycles176–179 remain
 unstarted. No model was loaded or invoked, and independent preregistration
 timing is not attested.
 
-### Campaign102: verify exact three-condition v12 runtime previews
+## Campaign102: verify exact three-condition v12 runtime previews
 
 The current runtime owner was exercised in no-inference preview mode for
 Cycles176 and178. The verifier independently reconstructed both reports and
@@ -5442,7 +5442,7 @@ This confirms exact prompt construction and budget fit only. Report origin is
 not independently attested, no model was loaded, and no transfer or learning
 claim follows from these previews.
 
-### Campaign103: check campaign evidence portability across environments
+## Campaign103: check campaign evidence portability across environments
 
 The Campaign87 matched-target and Campaign87/88 runtime-preview verifiers were
 rerun from the Windows workspace without loading a model. The matched-target
@@ -5461,7 +5461,7 @@ cross-environment verification, transfer the original digest-matched manifests
 into the Windows experiment custody root and provide the verifier dependency.
 No model was loaded, no inference was run, and the campaign remains unstarted.
 
-### Campaign104: verify the matched preflights against the pinned source
+## Campaign104: verify the matched preflights against the pinned source
 
 The original WSL data root was reachable from Windows. Cycle149's history
 snapshot contains 86 files (1,150,574 bytes) and reconstructs the exact
@@ -5501,7 +5501,7 @@ manifests, and the shared history boundary. It does not load a model, run
 inference, establish transfer or learning, or attest independent
 preregistration timing. The result has no model authority.
 
-### Campaign105: compare the history delivered to both target prompts
+## Campaign105: compare the history delivered to both target prompts
 
 The [runtime-preview parity audit](../../artifacts/experiments/resident-history-budget-campaign87-v8-hermes-12probe/matched_runtime_owner_preview_parity_v1.json)
 joins the verified Cycle176 Hermes and Cycle178 Qwen no-inference previews to
@@ -5593,7 +5593,7 @@ To repeat the read-only parity check without writing another receipt:
 py analysis/verify_matched_runtime_owner_previews.py --pair artifacts/experiments/resident-history-budget-campaign87-v8-hermes-12probe/matched_model_target_pair_v2.json --left-preview artifacts/experiments/resident-history-budget-campaign87-v8-hermes-12probe/cycle176_runtime_owner_preview_v1.json --right-preview artifacts/experiments/resident-history-budget-campaign88-v8-qwen-12probe/cycle178_runtime_owner_preview_v1.json --pinned-preview-replay artifacts/experiments/resident-history-budget-campaign87-v8-hermes-12probe/matched_model_target_runtime_preview_replay_v1.json
 ```
 
-### Campaign106: freeze a cross-model shared-task preflight pair
+## Campaign106: freeze a cross-model shared-task preflight pair
 
 The CPU-only [matched task commitment pair](../../artifacts/experiments/matched-task-commitment-20261124-v4/matched_pair_verification_v2.json)
 verifies two v7 historical-examples preflights against the same completed
@@ -5644,7 +5644,7 @@ validate preflight comparability only. No target model was invoked, so this
 pair provides no evidence of learning, transfer, or surviving cognitive
 continuity.
 
-### Campaign107: constrain both previews to the same verified history
+## Campaign107: constrain both previews to the same verified history
 
 The v4 parity audit showed that target-conditioned retrieval selected different
 history sets, so the next CPU-only step froze their intersection as an explicit
@@ -5718,7 +5718,7 @@ CPU preflight. That gap is closed by the later identity-neutral preflight
 below. The original v5 pair remains ineligible because its reports predate the
 policy and its prompt digests differ.
 
-### 2026-11-25: identity-neutral matched CPU preflight
+## 2026-11-25: identity-neutral matched CPU preflight
 
 The policy is now exercised against the same v7 wide-range objective task for
 the archived Hermes and Qwen targets. Initial no-policy previews showed that
@@ -5750,7 +5750,7 @@ The resulting proof is included in run resource evidence. This prevents a later
 scored run from silently using a different history set than the CPU parity
 reproduction; it does not establish behavioral parity or learning.
 
-### Current-source identity-neutral cross-model replay (2026-11-26)
+## Current-source identity-neutral cross-model replay (2026-11-26)
 
 After the cycle runner added a per-cycle GPU-availability confirmation, the
 Hermes and Qwen owner preflights were reconstructed from the clean WSL source
@@ -5778,7 +5778,7 @@ prompt parity only. It does not prove either model uses the history or that
 cognitive continuity survives model replacement. The two-seed execution-plan
 refresh and its remaining evidence limits are recorded below.
 
-### Current-source two-seed cross-model execution plans (2026-11-26)
+## Current-source two-seed cross-model execution plans (2026-11-26)
 
 The follow-up restored the `Ubuntu-24.04` WSL workspace and used a clean LF
 source worktree at commit `d735b62f`. This matters because the Windows checkout
@@ -5899,7 +5899,7 @@ restricted WSL state rather than the repository, so later scoring can reuse the
 same committed task. These stronger bindings still establish only comparable
 inputs; model behavior and durable learning require a later governed run.
 
-### 2026-11-25: strategy-pair protocol digest compatibility
+## 2026-11-25: strategy-pair protocol digest compatibility
 
 The CPU-only accumulated-strategy inclusion preflight exposed a versioned
 digest reconstruction mismatch before any inference. Resident developmental
@@ -5922,7 +5922,7 @@ persist this protocol and execute both arms through the paired coordinator.
 No model was loaded and no inference occurred during this preflight.
 Hermes/GPU testing remains paused while the GPU is in use.
 
-### 2026-11-25: accumulated-strategy evidence summary
+## 2026-11-25: accumulated-strategy evidence summary
 
 The strategy-inclusion preview now reports a digest-bound, redacted evidence
 summary for the exact aggregate strategy under comparison. The owner derives it
@@ -5946,7 +5946,7 @@ inspectable before inference; it does not show that the strategy improves
 answers or establishes durable learning. Hermes/GPU testing remains paused
 while the GPU is in use.
 
-### 2026-11-25: cross-model strategy provenance and resumable commitment
+## 2026-11-25: cross-model strategy provenance and resumable commitment
 
 The accumulated-strategy summary now reports supporting source-run identity
 relations. The aggregate strategy compaction is v4 and the evidence summary is
@@ -5969,7 +5969,7 @@ scoring against an unbound alternate key; it does not establish behavioral
 improvement. No model was loaded or invoked. Hermes/GPU testing remains paused
 while the GPU is in use.
 
-### 2026-11-25: CPU verification of the persisted strategy preflight
+## 2026-11-25: CPU verification of the persisted strategy preflight
 
 Added a reusable [preflight verifier](../../scripts/verify_resident_strategy_inclusion_preflight.py)
 for the journal-backed strategy-inclusion CPU preflight. It reloads the saved
@@ -5985,7 +5985,7 @@ and learning as false. This closes the preflight-resumption audit gap; it does
 not evaluate either intervention arm or demonstrate learning. No GPU-dependent
 work was performed.
 
-### 2026-11-25: live owner accepts committed strategy protocol v4
+## 2026-11-25: live owner accepts committed strategy protocol v4
 
 The persisted strategy preflight uses protocol v4 because it binds the private
 task-plan and answer-key commitments. The resident one-shot owner path still
@@ -5996,7 +5996,7 @@ live task, request, and tick bindings. This aligns the audited protocol with the
 execution boundary; it does not execute a model call or establish behavioral
 improvement. Syntax parsing passed, and GPU-dependent testing remains paused.
 
-### 2026-11-25: rootless strategy-pair execution handoff
+## 2026-11-25: rootless strategy-pair execution handoff
 
 The rootless Ollama cognition runner now accepts a frozen strategy-inclusion
 preflight through `SENTIENTOS_HERMES_STRATEGY_INCLUSION_PREVIEW_PATH` and its
@@ -6034,7 +6034,7 @@ verification and the strategy-arm receipt validator. The scan is limited to
 matches fail closed, so restart recovery cannot silently issue a duplicate arm
 call.
 
-### 2026-11-25: versioned strategy request-digest postures
+## 2026-11-25: versioned strategy request-digest postures
 
 The rootless strategy runner needs a preregistered request digest that remains
 stable across session restarts without weakening authority checks. Strategy
@@ -6169,7 +6169,7 @@ or invalid pairs remain in the report and suppress the primary aggregate.
 Syntax compilation and CLI help passed; no completed behavioral scores exist
 yet, so end-to-end analysis remains pending those runs.
 
-### 2026-11-26 strategy-inclusion execution attempts
+## 2026-11-26 strategy-inclusion execution attempts
 
 The v11 launch used cycle ID
 `rootless-cognition-cycle-20261125000000000008` and stopped in
@@ -6346,7 +6346,7 @@ coverage changes.
 Future attempts should use a clean WSL worktree when the interactive Windows
 checkout has accumulated unrelated untracked artifacts.
 
-### Evidence gate for the prepared three-probe strategy-inclusion pair
+## Evidence gate for the prepared three-probe strategy-inclusion pair
 
 The v11 protocol is intentionally a first behavioral manipulation check. Its
 three transfer probes estimate behavior on one frozen task instance; they do
@@ -6366,7 +6366,7 @@ strategy and transfers to held-out task instances. These are future evidence
 requirements, not results of v11. No model call is needed to establish this
 interpretation boundary.
 
-### Can a fresh ordinary chat see the prior number-task experience?
+## Can a fresh ordinary chat see the prior number-task experience?
 
 On November 25, a CPU replay prepared the same ordinary-chat question with two
 fresh transcripts. One resident reopened a temporary copy of the 30-record
@@ -6417,7 +6417,7 @@ using the root of cycle `rootless-cognition-cycle-20261124000000000009`.
 The reports retain the input sets, ranked record IDs, inventory and prompt
 digests, and the separate enlarged-budget diagnostic. [Before repair](../../artifacts/experiments/ordinary-chat-retention-20261125/before.json) · [After repair](../../artifacts/experiments/ordinary-chat-retention-20261125/after.json)
 
-### Scored observations in a fresh chat
+## Scored observations in a fresh chat
 
 The next CPU replay used the same 30-record archive, target identity and original
 question. Ordinary chat now indexes the type of a previously scored integer
@@ -6474,7 +6474,7 @@ for these prompts. Behavioral retention, attribution to the acquisition
 experience and transfer across model replacements still require measured
 responses under matched histories. [Service replay and source bindings](../../artifacts/experiments/ordinary-chat-retention-20261125/scored_rows_service_v2.json)
 
-### Ordinary chat after two different acquisitions from one starting history
+## Ordinary chat after two different acquisitions from one starting history
 
 Two archived residents inherited the same 39 records and writeback receipts,
 admission ledger and recovery checkpoint from cycle 54. Each added one
@@ -6505,7 +6505,7 @@ ordinary chat inference boundary. Whether the acquired difference changes a
 model's response or improves a later decision remains an open behavioral
 question. [After the change](../../artifacts/experiments/ordinary-chat-retention-20261125/sibling_history_after.json)
 
-### CPU behavioral replay of the sibling histories
+## CPU behavioral replay of the sibling histories
 
 Qwen2.5 1.5B Instruct ran through the ordinary chat service and its local
 inference governor. Both acquisition branches, the common parent and the

@@ -1,0 +1,30 @@
+{
+  "schema_version": "sentientos.federated_semantic_similarity_audit_attempt_correction:v1",
+  "recorded_at_utc": "2026-12-01T01:30:53Z",
+  "corrects_attempt_artifacts": [
+    {
+      "path": "federated_semantic_history_comparison_cpu_minilm_budget16k_score_audit_20261201.json",
+      "file_sha256": "deaed63a8945550855a19b3936c2ebc9de9743a62c24323b1b324f485aa936f1",
+      "comparison_digest": "sha256:8e5d68b23205745966fadeaf5acdff60ea93de7ced69f29e97d7449c7d225abf"
+    },
+    {
+      "path": "federated_semantic_similarity_audit_20261201.json",
+      "file_sha256": "71dc641dec1ac9f7705b6d62e43ae9b6d04fddc82d272d360d37e3f9b49597ec",
+      "recorded_audit_digest": "sha256:sha256:f797db0958a84e79b62fcbde8e9b8d02428ff990ce2902ad1c12c7c2560c7ea4"
+    }
+  ],
+  "disposition": "preserved_incomplete_attempt",
+  "failure_cause": "The cognition-cycle virtual environment lacked sentence-transformers; pinned CPU encoding returned model_unavailable, so all 60 queries fell back to lexical selection and produced zero cosine score rows.",
+  "audit_format_defect": "The initial sidecar prefixed digest_payload output a second time; its recorded audit_digest is malformed.",
+  "valid_replay_artifacts": {
+    "comparison": "federated_semantic_history_comparison_cpu_minilm_budget16k_score_audit_20261201_v2.json",
+    "score_audit": "federated_semantic_similarity_audit_20261201_v2.json",
+    "distribution_analysis": "federated_semantic_similarity_floor_distribution_20261201.json",
+    "score_audit_digest": "sha256:724913720aa5083672079676167c08d5f1d16d6a489fcac60ba1c555b221910a",
+    "distribution_analysis_digest": "sha256:1f28fe7c409f7ecfa1e117997c6e030f6e5b04ecb2ab53b8a4c5b5af969de3a4"
+  },
+  "inference_performed": false,
+  "generative_model_invoked": false,
+  "cuda_used": false,
+  "authority": false
+}

@@ -1,0 +1,64 @@
+{
+  "schema_version": "sentientos.federated_semantic_anchor_rank_audit:v1",
+  "federated_manifest_digest": "sha256:0839f14c2cd8c2f5bd8cd008a1de8874f3d550e0632dd7a1156a8315d39e83af",
+  "query_set_digest": "sha256:7d2849adb59428b019ac01c2de663d33134902de9304e9d27b94a823d984357f",
+  "comparison_digest": "sha256:120c4ee4eaf8c2d0095ebbbbbb3319c439b3b72de8c20edaf8249e9469e3bd94",
+  "score_audit_digest": "sha256:724913720aa5083672079676167c08d5f1d16d6a489fcac60ba1c555b221910a",
+  "retrieval_implementation_digest": "sha256:d8bfc046e47859383726126c8c7ac4d44c05ab54a2f05b99dc56d07accedb887",
+  "semantic_embedder_identity_digest": "sha256:bee56ccdccb76b59049b50af5299c959816a7305a88ac55b9be1db2bf60d157e",
+  "cosine_floor_millionths": 250000,
+  "source_record_count": 71,
+  "strata": {
+    "lexical_distractor": {
+      "query_count": 20,
+      "anchor_above_floor_count": 18,
+      "anchor_selected_by_lexical_count": 1,
+      "anchor_selected_by_semantic_count": 0,
+      "anchor_within_common_k_by_cosine_count": 1,
+      "anchor_within_top8_by_cosine_count": 3,
+      "cosine_rank_min": 1,
+      "cosine_rank_max": 71,
+      "cosine_tie_query_count": 0,
+      "mean_common_k": 3.2,
+      "mean_best_competition_rank": 21.85
+    },
+    "no_applicable_history": {
+      "query_count": 20,
+      "anchor_above_floor_count": 0,
+      "anchor_selected_by_lexical_count": 1,
+      "anchor_selected_by_semantic_count": 1,
+      "anchor_within_common_k_by_cosine_count": 1,
+      "anchor_within_top8_by_cosine_count": 4,
+      "cosine_rank_min": 3,
+      "cosine_rank_max": 64,
+      "cosine_tie_query_count": 0,
+      "mean_common_k": 3.1,
+      "mean_best_competition_rank": 29.05
+    },
+    "paraphrased_experience": {
+      "query_count": 20,
+      "anchor_above_floor_count": 20,
+      "anchor_selected_by_lexical_count": 1,
+      "anchor_selected_by_semantic_count": 1,
+      "anchor_within_common_k_by_cosine_count": 3,
+      "anchor_within_top8_by_cosine_count": 5,
+      "cosine_rank_min": 1,
+      "cosine_rank_max": 53,
+      "cosine_tie_query_count": 0,
+      "mean_common_k": 4.4,
+      "mean_best_competition_rank": 22.35
+    }
+  },
+  "interpretation": {
+    "rank_basis": "cosine_similarity_only;ties_reported_as_best_competition_rank",
+    "selection_policy_also_uses_lexical_polarity_and_prompt_budget": true,
+    "anchor_coverage_is_independent_relevance_truth": false,
+    "reviewer_independence_established": false,
+    "gate_qualification": "not_evaluated",
+    "cuda_used_by_this_analysis": false,
+    "generative_model_invoked": false,
+    "learning_established": false,
+    "authority": false
+  },
+  "analysis_digest": "sha256:b0e23a918fd3da351f4084d0eccd2c4224556af3ef6b384e2321edcd4eca390c"
+}
