@@ -263,6 +263,8 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
         "plan_digest": _canonical_digest(dict(plan)),
         "prior_exposure_inputs_digest": plan[
             "prior_exposure_inputs_digest"],
+        "prior_exposure_source_manifest_digest": plan[
+            "prior_exposure_source_manifest_digest"],
         "prior_exposure_inventory_status": plan[
             "prior_exposure_inventory_status"],
         "source_claim_bundle_digest": _canonical_digest(claims),

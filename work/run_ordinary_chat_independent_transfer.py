@@ -229,6 +229,8 @@ def validate_frozen_artifacts(plan: Mapping[str, Any], preflight: Mapping[str, A
                 != plan.get("prior_exposure_inputs_digest")
             or preflight.get("prior_exposure_inventory_status")
                 != plan.get("prior_exposure_inventory_status")
+            or preflight.get("prior_exposure_source_manifest_digest")
+                != plan.get("prior_exposure_source_manifest_digest")
             or plan.get("inference_performed") is not False):
         raise ValueError("owner preflight does not bind this inference-free plan")
     expected_sources = _source_hashes(repository_root)

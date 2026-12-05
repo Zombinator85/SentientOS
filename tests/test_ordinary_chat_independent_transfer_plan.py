@@ -99,7 +99,7 @@ def test_independent_transfer_plan_rejects_invalid_seeds():
         except ValueError:
             continue
         raise AssertionError(f"invalid seed accepted: {seed!r}")
-    with pytest.raises(ValueError, match="must be supplied before inference"):
+    with pytest.raises(ValueError, match="reviewable prior exposure inventory"):
         validate_prior_exposure_inventory(build_plan(20261130)[0],
             require_supplied=True)
 
@@ -109,8 +109,8 @@ def test_prior_exposure_inventory_excludes_published_probes_from_heldout_plan():
     plan, _ = build_plan(20261130, prior_exposure_inputs=exposed)
     assert plan["prior_exposure_inputs"] == sorted(exposed)
     assert plan["prior_exposure_inventory_status"] == (
-        "caller_supplied_not_independently_authenticated")
-    assert validate_prior_exposure_inventory(plan, require_supplied=True) == sorted(exposed)
+        "caller_supplied_without_source_manifest")
+    assert validate_prior_exposure_inventory(plan, require_supplied=False) == sorted(exposed)
     planned = {probe for task in plan["tasks"]
         for session in task["probe_inputs"].values()
         for tier in session.values() for probe in tier}
@@ -119,7 +119,7 @@ def test_prior_exposure_inventory_excludes_published_probes_from_heldout_plan():
     tampered = copy.deepcopy(plan)
     tampered["tasks"][0]["probe_inputs"]["immediate"]["near"][0] = 10_001
     with pytest.raises(ValueError, match="overlap a prior exposure"):
-        validate_prior_exposure_inventory(tampered, require_supplied=True)
+        validate_prior_exposure_inventory(tampered, require_supplied=False)
 
 
 def _source_supports():
@@ -267,8 +267,31 @@ def test_source_claim_collector_fixture_wires_three_cycle_bindings(tmp_path, mon
 
 def test_owner_capture_preflight_binds_all_trials_without_inference(tmp_path, monkeypatch):
     claims = _source_supports()
+    exposed_inputs = [10_001, 50_000, 200_000]
+    inventory_manifest = {
+        "schema": "sentientos.ordinary_chat_prior_probe_exposure_source_manifest:v1",
+        "task_family_id": "rootless_integer_affine_transfer_novel_range_v8",
+        "repository_revision": "a" * 40,
+        "artifact_root": "artifacts/experiments",
+        "collector_script_sha256": "sha256:" + "b" * 64,
+        "tracked_json_artifact_count": 1,
+        "family_literal_artifact_count": 1,
+        "unscoped_literal_artifact_count": 0,
+        "recognized_probe_input_value_count_with_repeats": len(exposed_inputs),
+        "unique_prior_probe_input_count": len(exposed_inputs),
+        "unique_prior_probe_inputs_digest": _canonical_digest(sorted(exposed_inputs)),
+        "source_artifacts": [{
+            "artifact": "artifacts/experiments/fixture.json",
+            "artifact_sha256": "sha256:" + "c" * 64,
+            "scoped_object_count": 1,
+            "distinct_probe_input_count": len(exposed_inputs),
+            "probe_input_values_digest": _canonical_digest(sorted(exposed_inputs)),
+        }],
+    }
+    inventory_manifest_digest = _canonical_digest(inventory_manifest)
     plan, _ = build_plan(20261130, source_supports=claims,
-        prior_exposure_inputs=[10_001, 50_000, 200_000])
+        prior_exposure_inputs=exposed_inputs,
+        prior_exposure_source_manifest=inventory_manifest)
     cycles = []
     for index in range(3):
         cycle = tmp_path / f"cycle-{index}"
@@ -347,6 +370,8 @@ def test_owner_capture_preflight_binds_all_trials_without_inference(tmp_path, mo
         "sentientos.ordinary_chat_independent_transfer_owner_preflight:v2")
     assert result["prior_exposure_inputs_digest"] == (
         plan["prior_exposure_inputs_digest"])
+    assert result["prior_exposure_source_manifest_digest"] == (
+        inventory_manifest_digest)
     assert result["capture_binding"]["capture_count"] == 24
     assert result["inference_performed"] is False
     plan_bytes = json.dumps(plan, sort_keys=True).encode("utf-8")

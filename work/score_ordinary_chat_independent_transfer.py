@@ -106,10 +106,11 @@ def score_run(plan: Mapping[str, Any], scoring_key: Mapping[str, Any],
         raise ValueError("plan support-evidence status is invalid")
     exposure_status = plan.get("prior_exposure_inventory_status")
     exposure_inputs = (plan.get("prior_exposure_inputs")
-        if exposure_status == "caller_supplied_not_independently_authenticated"
-        else None)
+        if exposure_status != "not_supplied" else None)
     rebuilt_plan, rebuilt_key = build_plan(seed, source_supports=source_supports,
-        prior_exposure_inputs=exposure_inputs)
+        prior_exposure_inputs=exposure_inputs,
+        prior_exposure_source_manifest=plan.get(
+            "prior_exposure_source_manifest"))
     if dict(plan) != rebuilt_plan or dict(scoring_key) != rebuilt_key:
         raise ValueError("plan or scoring key differs from deterministic construction")
 

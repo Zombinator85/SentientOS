@@ -58,11 +58,63 @@ def validate_prior_exposure_inventory(plan: dict[str, Any], *,
             or plan.get("prior_exposure_inputs_digest")
                 != _canonical_digest(values)):
         raise ValueError("prior exposure input inventory is invalid")
-    if require_supplied and status != "caller_supplied_not_independently_authenticated":
-        raise ValueError("prior exposure inventory must be supplied before inference")
-    if status not in {"not_supplied",
-            "caller_supplied_not_independently_authenticated"}:
+    manifest_digest = plan.get("prior_exposure_source_manifest_digest")
+    manifest = plan.get("prior_exposure_source_manifest")
+    manifest_artifacts = (manifest.get("source_artifacts")
+        if isinstance(manifest, dict) else None)
+    valid_artifacts = (isinstance(manifest_artifacts, list)
+        and all(isinstance(row, dict)
+            and isinstance(row.get("artifact"), str)
+            and row.get("artifact", "").startswith("artifacts/experiments/")
+            and isinstance(row.get("artifact_sha256"), str)
+            and _HEX_DIGEST.fullmatch(row["artifact_sha256"]) is not None
+            and type(row.get("scoped_object_count")) is int
+            and row["scoped_object_count"] >= 0
+            and type(row.get("distinct_probe_input_count")) is int
+            and row["distinct_probe_input_count"] >= 0
+            and isinstance(row.get("probe_input_values_digest"), str)
+            and _HEX_DIGEST.fullmatch(row["probe_input_values_digest"]) is not None
+            for row in manifest_artifacts)
+        and [row["artifact"] for row in manifest_artifacts]
+            == sorted({row["artifact"] for row in manifest_artifacts}))
+    valid_manifest = (isinstance(manifest, dict)
+        and manifest.get("schema") ==
+            "sentientos.ordinary_chat_prior_probe_exposure_source_manifest:v1"
+        and manifest.get("task_family_id") == TASK_FAMILY_ID
+        and isinstance(manifest.get("repository_revision"), str)
+        and re.fullmatch(r"[0-9a-f]{40}", manifest["repository_revision"]) is not None
+        and manifest.get("artifact_root") == "artifacts/experiments"
+        and isinstance(manifest.get("collector_script_sha256"), str)
+        and _HEX_DIGEST.fullmatch(manifest["collector_script_sha256"]) is not None
+        and manifest.get("unscoped_literal_artifact_count") == 0
+        and type(manifest.get("tracked_json_artifact_count")) is int
+        and manifest["tracked_json_artifact_count"] >= 0
+        and type(manifest.get("family_literal_artifact_count")) is int
+        and manifest["family_literal_artifact_count"] == len(manifest_artifacts)
+        and manifest["tracked_json_artifact_count"]
+            >= manifest["family_literal_artifact_count"]
+        and type(manifest.get("recognized_probe_input_value_count_with_repeats")) is int
+        and manifest["recognized_probe_input_value_count_with_repeats"] >= 0
+        and manifest["recognized_probe_input_value_count_with_repeats"] >= len(values)
+        and valid_artifacts
+        and manifest.get("unique_prior_probe_input_count") == len(values)
+        and manifest.get("unique_prior_probe_inputs_digest")
+            == _canonical_digest(values)
+        and isinstance(manifest_digest, str)
+        and _HEX_DIGEST.fullmatch(manifest_digest) is not None
+        and manifest_digest == _canonical_digest(manifest))
+    expected_status = ("not_supplied" if status == "not_supplied" else
+        "caller_supplied_without_source_manifest" if not valid_manifest else
+        "caller_supplied_with_source_manifest_not_independently_authenticated")
+    if (status != expected_status
+            or (status == "not_supplied"
+                and (values or manifest_digest is not None or manifest is not None))
+            or (status == "caller_supplied_without_source_manifest"
+                and (manifest_digest is not None or manifest is not None))):
         raise ValueError("prior exposure inventory status is invalid")
+    if require_supplied and status != (
+            "caller_supplied_with_source_manifest_not_independently_authenticated"):
+        raise ValueError("reviewable prior exposure inventory is required before inference")
     exposed = set(values)
     for task in plan.get("tasks", []):
         for session_probes in task.get("probe_inputs", {}).values():
@@ -183,7 +235,8 @@ def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dic
 
 
 def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None,
-        prior_exposure_inputs: list[int] | tuple[int, ...] | None = None
+        prior_exposure_inputs: list[int] | tuple[int, ...] | None = None,
+        prior_exposure_source_manifest: dict[str, Any] | None = None
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Return a draft plan, excluding known prior exposures from held-out probes."""
     if type(seed) is not int or not 0 <= seed < 2**128:
@@ -196,6 +249,13 @@ def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None
                 or len(set(prior_exposure_inputs)) != len(prior_exposure_inputs))):
         raise ValueError("prior exposure input inventory is invalid")
     prior_exposures = sorted(prior_exposure_inputs or ())
+    if prior_exposure_source_manifest is not None and (
+            prior_exposure_inputs is None
+            or not isinstance(prior_exposure_source_manifest, dict)):
+        raise ValueError("prior exposure source manifest is invalid")
+    prior_exposure_source_manifest_digest = (
+        _canonical_digest(prior_exposure_source_manifest)
+        if prior_exposure_source_manifest is not None else None)
     prior_exposure_set = set(prior_exposures)
     normalized_source_claims = (_validate_source_supports(source_supports)
         if source_supports is not None else None)
@@ -325,9 +385,14 @@ def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None
         "probe_count_per_call": 9,
         "prior_exposure_inputs": prior_exposures,
         "prior_exposure_inputs_digest": _canonical_digest(prior_exposures),
+        "prior_exposure_source_manifest": prior_exposure_source_manifest,
+        "prior_exposure_source_manifest_digest": (
+            prior_exposure_source_manifest_digest),
         "prior_exposure_inventory_status": (
-            "caller_supplied_not_independently_authenticated"
-            if prior_exposure_inputs is not None else "not_supplied"),
+            "not_supplied" if prior_exposure_inputs is None else
+            "caller_supplied_without_source_manifest"
+            if prior_exposure_source_manifest_digest is None else
+            "caller_supplied_with_source_manifest_not_independently_authenticated"),
         "output_constraint": OUTPUT_CONSTRAINT,
         "output_constraint_sha256": hashlib.sha256(
             OUTPUT_CONSTRAINT.encode("utf-8")).hexdigest(),
