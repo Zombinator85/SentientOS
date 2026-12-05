@@ -422,9 +422,13 @@ the `preflight_envelope_digest_bound_no_oracle_replay` posture. This makes the
 v3 replay's caller-attestation boundary explicit in reusable code instead of
 leaving envelope validation only in its runner. The v4 CPU replay is
 [`receipt_path_replay_v4.json`](../artifacts/experiments/task-local-applicability-receipt-path-replay-20261205/receipt_path_replay_v4.json);
-it also rejects a tampered anchor digest and an injected task-mapping field.
-No model backend is called, and anchor truth is still not independently
-verified by the gate process.
+it is bound to source revision `74a8800bcfec01f98afcfedda6579fc3306f02d8`
+and report digest
+`sha256:4132e34bf5cc0bbd979cd36d6deb71f1a4d5aee2fc258dabd1ef5e139ee9c780`.
+It reproduces the three gate outcomes, rejects a tampered anchor digest and an
+injected task-mapping field, and uses distinct planner and gate processes. No
+model backend is called, and anchor truth is still not independently verified
+by the gate process.
 
 This draft supplies neither an execution authorization nor a sample-size
 claim. Any Hermes run is a separate future action after CPU preflight and an

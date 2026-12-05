@@ -1,0 +1,67 @@
+{
+  "anchor_trust_basis": "preflight_plan_bound_envelope_digest_and_caller_attestation",
+  "anchor_truth_independently_verified_by_gate": false,
+  "authority": false,
+  "conditions": {
+    "anchor_invisible_shift": {
+      "authority": false,
+      "backend_invoked": false,
+      "candidate_receipt_digest": "sha256:5d23cf17a219c863537dee281c5eee3680fbe584a51499379df5494d08b00574",
+      "fixture_claims_local_model_inference": true,
+      "fixture_receipt_structurally_valid": true,
+      "gate_record_digest": "sha256:7b0d4760e38b6f52e4700a2c99ce18f498bc3c8fdf36e34a5b1a32e806ba8f10",
+      "gate_status": "candidate_fits_available_evidence_shadow_only",
+      "query_count": 3,
+      "response_output_digest": "sha256:b8cde9da604ce940a8f4e3f7b3b36308be77e1fefaa2d2670470676ea0d8a300"
+    },
+    "detected_shift": {
+      "authority": false,
+      "backend_invoked": false,
+      "candidate_receipt_digest": "sha256:de3486c7ec8f6d2d9e359a78264b288a6ba75798a4f50d72e52a3fa939acf061",
+      "fixture_claims_local_model_inference": true,
+      "fixture_receipt_structurally_valid": true,
+      "gate_record_digest": "sha256:fc76e10066be42148aaa04b1a7a90fe5af0effeb1a94ff5834f23c1ee2f89aa2",
+      "gate_status": "not_projected_task_anchor_candidate_mismatch",
+      "query_count": 3,
+      "response_output_digest": "sha256:b8cde9da604ce940a8f4e3f7b3b36308be77e1fefaa2d2670470676ea0d8a300"
+    },
+    "stable_control": {
+      "authority": false,
+      "backend_invoked": false,
+      "candidate_receipt_digest": "sha256:2015f5369dc18ccd8bcf6d3580e971f88666b7c24a9ae161811c30f087e156ba",
+      "fixture_claims_local_model_inference": true,
+      "fixture_receipt_structurally_valid": true,
+      "gate_record_digest": "sha256:ca96f9cc37aee226aa7e0c29707b4d48b7fedf38db08e4ddad94863b48b1aeec",
+      "gate_status": "candidate_fits_available_evidence_shadow_only",
+      "query_count": 3,
+      "response_output_digest": "sha256:b8cde9da604ce940a8f4e3f7b3b36308be77e1fefaa2d2670470676ea0d8a300"
+    }
+  },
+  "fixture_scope": "public_deterministic_synthetic_only",
+  "gate_rejected_query_key_field": true,
+  "gate_rejected_task_mapping_field": true,
+  "held_out_query_outputs_opened_by_gate": false,
+  "learning_established": false,
+  "model_inference_performed": false,
+  "plan_bound_anchor_api_used": true,
+  "planner_and_gate_are_distinct_processes": true,
+  "preflight_plan_digest": "sha256:9309dcbe0352abfc01178072ae65889b2ac2c263ce0b3e0538a5bd1313c668be",
+  "private_query_key_crossed_into_gate_process": false,
+  "receipt_scope": "structural_fixture_not_an_observed_invocation",
+  "report_digest": "sha256:4132e34bf5cc0bbd979cd36d6deb71f1a4d5aee2fc258dabd1ef5e139ee9c780",
+  "schema_version": "sentientos.task_local_applicability_receipt_path_replay:v4",
+  "source_digests": {
+    "sentientos/governed_local_model_invocation.py": "sha256:7bc54f113e4caf1649fdf00344312ecd95af7246ddd2938b799859a6350fb5b8",
+    "sentientos/local_model_authority.py": "sha256:04f2bbd44a4fc7794d0fe3c10e8f19864335432d455f1d81529537e2ea6b084d",
+    "work/prepare_task_local_applicability_preflight.py": "sha256:c12276265e015942433393787b7dfd4a2f285b5d6f2be1098d15c78edde196c7",
+    "work/replay_task_local_applicability_process_boundary.py": "sha256:fe59f7f332ef4199f76a64bcee56c3c3966616c874c5bd39be1cc04b4d55fe9e",
+    "work/score_task_local_applicability_response.py": "sha256:d2a054541ff075cc16c8188e24adefccf65d3e657b2be889cdb7fc02a133c5c9",
+    "work/task_local_anchor_evidence.py": "sha256:602c47027ab1d5526a6ca6448985f0ef258b6d26d6c7faf59602043f03cb16ca",
+    "work/task_local_relation_applicability_gate.py": "sha256:2b0ffcd9eb1013af724bd695aea0ea792fc6ad4a3930118f6cfb2c68f76bcaf7"
+  },
+  "source_revision": "74a8800bcfec01f98afcfedda6579fc3306f02d8",
+  "task_mapping_crossed_into_gate_process": false,
+  "wrong_anchor_digest_rejected": true,
+  "wrong_prompt_binding_error": "task_local_candidate_receipt_binding_mismatch",
+  "wrong_prompt_binding_rejected": true
+}
