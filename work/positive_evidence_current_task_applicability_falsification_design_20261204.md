@@ -158,6 +158,22 @@ preflight exercised three planned slots, with the stable slot unscorable
 because its gate record failed before commitment. This partial synthetic
 result is not model-facing behavioral evidence.
 
+### Supplemental in-span falsifier for a future preflight
+
+The threshold-shift fixture above cannot express a regime that changes and
+then returns to the anchor-supported rule between anchors. Preserve the
+completed cohort and its frozen plan; a future CPU preflight can add this
+separate condition using historical support `[(-5, -9), (-4, -7), (-3, -5)]`
+for `y = 2x + 1`, anchors `[(0, 1), (4, 9), (8, 17)]`, and queries
+`[1, 2, 3, 5, 6, 7]`. Define the task to add 7 only at inputs 2 and 6. The
+history and all three anchors fit the candidate exactly, and every query lies
+inside the anchor span, but projection is wrong at two of six queries. Inputs are
+disjoint across history, anchors, and queries. The gate should pass under its
+current rules, exposing the exact residual risk rather than scoring a gate
+failure. Freeze this as a new synthetic condition and scorer before any
+model-facing follow-up; it is not part of the already-completed Hermes cohort
+or evidence about model behavior.
+
 ## Frozen decision and scoring rules
 
 1. Apply the existing history gate unchanged: require its minimum number of
