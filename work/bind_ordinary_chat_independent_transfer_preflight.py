@@ -7,7 +7,7 @@ from typing import Any, Mapping, Sequence
 
 from work.build_ordinary_chat_independent_transfer_plan import (
     ARMS, SESSIONS, TIERS, OUTPUT_CONSTRAINT, _canonical_digest,
-    _score_bound_evidence_digest,
+    _score_bound_evidence_digest, validate_prior_exposure_inventory,
 )
 from sentientos.cognition_retrieval import (
     derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
@@ -26,7 +26,7 @@ _HEX_DIGEST = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
 def bind_preflight(plan: Mapping[str, Any],
         captures: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Validate 24 prompt captures without invoking or loading a model."""
-    if (plan.get("schema") != "sentientos.ordinary_chat_independent_transfer_plan_draft:v1"
+    if (plan.get("schema") != "sentientos.ordinary_chat_independent_transfer_plan_draft:v2"
             or plan.get("status") != "cpu_design_only_not_frozen"
             or plan.get("support_evidence_status")
                 not in {"synthetic_fixture_only_not_score_bound",
@@ -36,6 +36,7 @@ def bind_preflight(plan: Mapping[str, Any],
             or plan.get("output_constraint_sha256") != _output_constraint_digest()
             or len(captures) != plan.get("call_count")):
         raise ValueError("draft plan or prompt capture count is invalid")
+    validate_prior_exposure_inventory(dict(plan), require_supplied=False)
 
     expected_order = [(
         row["task_id"], row["session"], row["arm"])

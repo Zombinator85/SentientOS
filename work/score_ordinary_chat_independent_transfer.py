@@ -72,7 +72,7 @@ def score_run(plan: Mapping[str, Any], scoring_key: Mapping[str, Any],
     """
     if (not isinstance(plan, Mapping) or not isinstance(scoring_key, Mapping)
             or not isinstance(run, Mapping)
-            or plan.get("schema") != "sentientos.ordinary_chat_independent_transfer_plan_draft:v1"
+            or plan.get("schema") != "sentientos.ordinary_chat_independent_transfer_plan_draft:v2"
             or plan.get("status") != "cpu_design_only_not_frozen"
             or scoring_key.get("schema")
                 != "sentientos.ordinary_chat_independent_transfer_scoring_key:v1"
@@ -104,7 +104,12 @@ def score_run(plan: Mapping[str, Any], scoring_key: Mapping[str, Any],
                 "examples": task.get("support_examples")})
     else:
         raise ValueError("plan support-evidence status is invalid")
-    rebuilt_plan, rebuilt_key = build_plan(seed, source_supports=source_supports)
+    exposure_status = plan.get("prior_exposure_inventory_status")
+    exposure_inputs = (plan.get("prior_exposure_inputs")
+        if exposure_status == "caller_supplied_not_independently_authenticated"
+        else None)
+    rebuilt_plan, rebuilt_key = build_plan(seed, source_supports=source_supports,
+        prior_exposure_inputs=exposure_inputs)
     if dict(plan) != rebuilt_plan or dict(scoring_key) != rebuilt_key:
         raise ValueError("plan or scoring key differs from deterministic construction")
 

@@ -46,6 +46,32 @@ def _canonical_digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
+def validate_prior_exposure_inventory(plan: dict[str, Any], *,
+        require_supplied: bool) -> list[int]:
+    """Validate the plan's prior-exposure denylist and held-out disjointness."""
+    values = plan.get("prior_exposure_inputs")
+    status = plan.get("prior_exposure_inventory_status")
+    if (not isinstance(values, list)
+            or any(type(value) is not int or value < 0 or value > 1_000_000
+                for value in values)
+            or values != sorted(set(values))
+            or plan.get("prior_exposure_inputs_digest")
+                != _canonical_digest(values)):
+        raise ValueError("prior exposure input inventory is invalid")
+    if require_supplied and status != "caller_supplied_not_independently_authenticated":
+        raise ValueError("prior exposure inventory must be supplied before inference")
+    if status not in {"not_supplied",
+            "caller_supplied_not_independently_authenticated"}:
+        raise ValueError("prior exposure inventory status is invalid")
+    exposed = set(values)
+    for task in plan.get("tasks", []):
+        for session_probes in task.get("probe_inputs", {}).values():
+            for probes in session_probes.values():
+                if exposed.intersection(probes):
+                    raise ValueError("held-out probes overlap a prior exposure")
+    return values
+
+
 def _fixed_rule(multiplier: int, offset: int) -> str:
     return f"output = {multiplier:+04d} * input {offset:+05d}"
 
@@ -156,12 +182,21 @@ def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dic
     return normalized
 
 
-def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None
+def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None,
+        prior_exposure_inputs: list[int] | tuple[int, ...] | None = None
         ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Return a public draft plan and private key, optionally bound to 3 source claims."""
+    """Return a draft plan, excluding known prior exposures from held-out probes."""
     if type(seed) is not int or not 0 <= seed < 2**128:
         raise ValueError("seed must be an unsigned 128-bit integer")
     rng = random.Random(seed)
+    if (prior_exposure_inputs is not None
+            and (not isinstance(prior_exposure_inputs, (list, tuple))
+                or any(type(value) is not int or value < 0 or value > 1_000_000
+                    for value in prior_exposure_inputs)
+                or len(set(prior_exposure_inputs)) != len(prior_exposure_inputs))):
+        raise ValueError("prior exposure input inventory is invalid")
+    prior_exposures = sorted(prior_exposure_inputs or ())
+    prior_exposure_set = set(prior_exposures)
     normalized_source_claims = (_validate_source_supports(source_supports)
         if source_supports is not None else None)
 
@@ -216,7 +251,7 @@ def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None
             support_examples)
 
         probe_sets: dict[str, dict[str, list[int]]] = {}
-        reserved = set(support_inputs) | used_probe_inputs
+        reserved = set(support_inputs) | used_probe_inputs | prior_exposure_set
         expected: dict[str, dict[str, list[int]]] = {}
         for session in SESSIONS:
             probe_sets[session], expected[session] = {}, {}
@@ -275,7 +310,7 @@ def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None
         "tasks": private_tasks,
     }
     plan = {
-        "schema": "sentientos.ordinary_chat_independent_transfer_plan_draft:v1",
+        "schema": "sentientos.ordinary_chat_independent_transfer_plan_draft:v2",
         "status": "cpu_design_only_not_frozen",
         "support_evidence_status": ("synthetic_fixture_only_not_score_bound"
             if normalized_source_claims is None else "source_claims_supplied_not_authenticated"),
@@ -288,6 +323,11 @@ def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None
         "arms": list(ARMS),
         "tiers": list(TIERS),
         "probe_count_per_call": 9,
+        "prior_exposure_inputs": prior_exposures,
+        "prior_exposure_inputs_digest": _canonical_digest(prior_exposures),
+        "prior_exposure_inventory_status": (
+            "caller_supplied_not_independently_authenticated"
+            if prior_exposure_inputs is not None else "not_supplied"),
         "output_constraint": OUTPUT_CONSTRAINT,
         "output_constraint_sha256": hashlib.sha256(
             OUTPUT_CONSTRAINT.encode("utf-8")).hexdigest(),
@@ -298,4 +338,5 @@ def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None
         "trial_order": trial_order,
         "outcome_categories": ["correct", "wrong", "abstained", "invalid_output"],
     }
+    validate_prior_exposure_inventory(plan, require_supplied=False)
     return plan, private_key
