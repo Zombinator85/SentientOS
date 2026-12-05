@@ -1,9 +1,9 @@
 # Current-task applicability falsification design
 
-**Status:** design draft with a partial synthetic CPU preflight  
-**Model-facing cohort:** not frozen or executed  
-**Prepared:** 2026-12-04  
-**Execution boundary:** CPU design and preflight only; no Hermes inference.
+**Status:** design draft with a partial synthetic CPU preflight
+**Model-facing cohort:** private plan frozen; first request deferred before backend entry; no answer data
+**Prepared:** 2026-12-04
+**Execution boundary:** one governed Hermes request was attempted; no backend generation completed.
 
 ## Motivation
 
@@ -67,7 +67,10 @@ fixed-mapping, it does not exercise the history-conditioned candidate path,
 and the descriptor supplies only two points. The experimental helper now
 provides a separate task-commitment-bound anchor set with at least three
 distinct inputs, a shifted-task fixture, and an anchor-conditioned prompt
-descriptor. No frozen cohort/receipt reader consumes it yet, and it remains
+descriptor. The private Hermes cohort builder uses the descriptor to create
+paired control/treatment prompts, and the private cohort scorer can replay its
+task and anchor commitments after validating a complete receipt set. The run
+did not complete, so this path has not produced behavioral evidence. It remains
 disconnected from resident response flow.
 
 ## Identifiability limit
@@ -456,7 +459,7 @@ vectors, while detected-shift withholding already occurs at the anchor-fit
 gate. No model-facing cohort has yet measured the accuracy or coverage
 tradeoff.
 
-## Proposed Hermes comparison — not frozen
+## Frozen Hermes comparison — no behavioral result
 
 The next behavioral question is whether task-local examples improve the raw
 model answers on the current task. Use paired prompts for each fresh task:
@@ -471,23 +474,36 @@ verified current-task anchors. Keep three strata separate:
 3. **Anchor-invisible shift:** anchors remain in the old regime while queries
    lie beyond the predeclared change point and outside the anchor span.
 
-An initial 18-pair allocation (six per stratum) would use 36 model calls and
-216 query slots per arm. It is a descriptive cohort, not a powered or
-inferential study. Primary outcomes are paired raw correct counts and
-abstentions. Report relation-report accuracy, relation-consistent answers,
-gate passes, spatially eligible coverage, projected correctness, and
-withholding separately. Do not treat projected answers as model answers, and
-do not use held-out query outputs in prompts, gate inputs, or stopping rules.
-Preserve each attempted pair without retries. Exact task seeds, query vectors,
-model identity/options, prompt digests, roster, and scoring bindings still need
-to be frozen in a new preflight before any Hermes call; the previous CPU
-fixtures and historical score are not substitutes for that preflight.
+The 18-pair allocation (six per stratum) was frozen in a private v4 plan. It
+specifies 36 model calls and 216 query slots per arm. This is a descriptive
+cohort, not a powered or inferential study. Primary outcomes are paired raw
+correct counts and abstentions. Relation-report accuracy, relation-consistent
+answers, gate passes, spatially eligible coverage, projected correctness, and
+withholding remain separate endpoints. Projected answers are not model answers;
+held-out query outputs are excluded from prompts, gate inputs, and stopping
+rules. The exact seed, query vectors, model identity/options, prompt digests,
+roster, and scoring bindings are privately frozen. The public status and
+failure record is in
+[`STATUS.md`](../artifacts/experiments/task-local-anchor-hermes-comparison-20261205/STATUS.md).
 
-The current developmental session permits at most 32 calls. Run the 18 pairs
-in two sessions of nine pairs (three pairs from each stratum per session),
-keeping each pair together. Alternate control/treatment order across pairs,
-use one fresh single-turn request per arm, and keep the same pinned model
-identity and generation settings across both sessions. Freeze and report the
-session boundary as a block in the analysis. Enable the scorer's spatial
-coverage option only for the shadow-projection endpoint; it does not gate or
-rewrite the raw answer comparison.
+The first launch failed before run-root allocation because the WSL process
+could not import the repository package. With `PYTHONPATH` corrected, the
+runner allocated the one-shot root and the first governed request was deferred
+with `phase_mismatch`; the persisted receipt reports no backend completion and
+zero output bytes. The block ended with zero verified answer receipts, and no
+other prompts were submitted. The frozen v4 attempt is therefore an execution
+failure, not a behavioral result. Its no-retry/no-replacement policy remains in
+force; it must not be replayed. The runner now binds the actual `runtime`
+lifecycle phase, and the private scorer validates complete receipt sets before
+opening the private task key. Any future model comparison requires its own
+newly frozen plan and explicit decision to run; the CPU fixtures and this
+incomplete attempt do not substitute for model evidence.
+
+The current developmental session permits at most 32 calls. The frozen plan
+allocated the 18 pairs in two sessions of nine pairs, with three pairs from
+each stratum per session, keeping each pair together. It alternates
+control/treatment order across pairs, uses one fresh single-turn request per
+arm, and keeps the same pinned model identity and generation settings across
+both sessions. The session boundary is a block in the analysis. The scorer's
+spatial coverage option applies only to the shadow-projection endpoint; it
+does not gate or rewrite the raw answer comparison.
