@@ -3289,8 +3289,8 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     abstention_score = next(item for item in abstention_payload["objective_scores"]
         if item["condition_id"] == "history_present")
     assert abstention_score["schema_version"] == "sentientos.objective_task_score:v5"
-    abstention_score["status"] = "incorrect"
-    abstention_score["correct"] = False
+    abstention_score["status"] = "selective"
+    abstention_score["correct"] = None
     abstention_score["correct_count"] -= 1
     abstention_score["answered_count"] -= 1
     abstention_score["abstained_count"] += 1
@@ -4197,8 +4197,9 @@ def test_unsettled_score_bound_outcomes_change_later_strategy_use_after_restart(
         cognition.writeback.store.get(stable_feedback.written_record_id).candidate,
         task_family_id="integer_affine_prediction")
     assert stable_experience["source_task_digest"] == repeated_task_digest
-    assert stable_experience["controlled_task_effect"]["effect_classification"] == (
-        "history_favorable")
+    assert stable_experience["controlled_task_effect"].get(
+        "effect_classification") == "history_favorable", stable_experience[
+            "controlled_task_effect"]
 
     _, adverse_request, _ = stage_request(config_path=config_path,
         request_id="conflict-decision-adverse-repeat", task=repeated_task)

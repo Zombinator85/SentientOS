@@ -2488,7 +2488,9 @@ def _developmental_history_interpretation_projection(
     projected_objective_evaluation = original.get("objective_evaluation")
     objective_evaluation_source_digest = None
     objective_evaluation_projection_posture = None
-    if family_projection:
+    if (family_projection or
+            (isinstance(projected_objective_evaluation, Mapping)
+                and isinstance(original.get("objective_task_descriptor"), Mapping))):
         (projected_objective_evaluation,
             objective_evaluation_source_digest,
             objective_evaluation_projection_posture) = (
@@ -2525,7 +2527,7 @@ def _developmental_history_interpretation_projection(
         "current_truth": False, "authority": False,
         "learning_established": False, "reconstruction_time_is_event_time": False,
     }
-    if family_projection:
+    if objective_evaluation_source_digest is not None:
         summary["objective_evaluation_source_digest"] = (
             objective_evaluation_source_digest)
         summary["objective_evaluation_projection_posture"] = (
