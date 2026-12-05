@@ -27,6 +27,7 @@ MAX_TASK_LOCAL_ANCHORS = 16
 MAX_TASK_VALUE_ABS = 1_000_000
 _TASK_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _VERIFICATION_SEAL = object()
+_PLAN_BOUND_VERIFICATION_SEAL = object()
 
 
 class ObjectiveTaskOracle(Protocol):
@@ -109,6 +110,18 @@ class VerifiedTaskAnchorEvidence:
     examples: tuple[tuple[int, int], ...]
     verification_posture: str = (
         "recomputed_from_salted_objective_task_oracle")
+    _verification_seal: object = field(default=None, repr=False, compare=False)
+
+
+@dataclass(frozen=True)
+class PlanBoundTaskAnchorEvidence:
+    """Digest-bound anchors whose truth was not replayed against the oracle."""
+
+    task_digest: str
+    evidence_digest: str
+    examples: tuple[tuple[int, int], ...]
+    verification_posture: str = (
+        "preflight_envelope_digest_bound_no_oracle_replay")
     _verification_seal: object = field(default=None, repr=False, compare=False)
 
 
@@ -255,6 +268,66 @@ def verify_task_local_anchor_evidence(*, envelope: Mapping[str, Any],
         _verification_seal=_VERIFICATION_SEAL)
 
 
+def verify_plan_bound_task_local_anchor_evidence(*, envelope: Mapping[str, Any],
+        expected_task_digest: str, expected_evidence_digest: str,
+        history_positive_pairs: Sequence[tuple[int, int]],
+        query_inputs: Sequence[int]) -> PlanBoundTaskAnchorEvidence:
+    """Check a plan-bound anchor envelope without accessing its task oracle.
+
+    This validates integrity and disjointness only. The returned evidence
+    object makes the weaker trust posture explicit to downstream gates.
+    """
+    required_fields = {
+        "schema_version", "source_task_digest", "anchor_count",
+        "anchor_examples", "evidence_provenance", "anchor_evidence_digest",
+    }
+    if (not isinstance(envelope, Mapping)
+            or set(envelope) != required_fields
+            or not isinstance(expected_task_digest, str)
+            or _TASK_DIGEST.fullmatch(expected_task_digest) is None
+            or not isinstance(expected_evidence_digest, str)
+            or _TASK_DIGEST.fullmatch(expected_evidence_digest) is None
+            or envelope.get("schema_version") != ANCHOR_EVIDENCE_SCHEMA
+            or envelope.get("source_task_digest") != expected_task_digest
+            or envelope.get("anchor_evidence_digest") != expected_evidence_digest
+            or envelope.get("evidence_provenance") !=
+                "deterministic_fixture_oracle_not_physical_measurement"):
+        raise ValueError("task_anchor_plan_binding_invalid")
+    rows = envelope.get("anchor_examples")
+    if (not isinstance(rows, list)
+            or not MIN_TASK_LOCAL_ANCHORS <= len(rows) <= MAX_TASK_LOCAL_ANCHORS
+            or envelope.get("anchor_count") != len(rows)
+            or any(not isinstance(row, Mapping)
+                or set(row) != {"input", "output"}
+                or type(row.get("input")) is not int
+                or type(row.get("output")) is not int
+                or abs(row["input"]) > MAX_TASK_VALUE_ABS
+                or abs(row["output"]) > MAX_TASK_VALUE_ABS
+                for row in rows)):
+        raise ValueError("task_anchor_plan_examples_invalid")
+    semantic = {key: value for key, value in envelope.items()
+        if key != "anchor_evidence_digest"}
+    if digest(semantic) != expected_evidence_digest:
+        raise ValueError("task_anchor_plan_digest_mismatch")
+    examples = tuple((row["input"], row["output"]) for row in rows)
+    anchor_inputs = [probe for probe, _answer in examples]
+    history = _normalize_pairs(history_positive_pairs,
+        code="task_anchor_history_pairs_invalid")
+    probes = _normalize_inputs(query_inputs,
+        code="task_anchor_query_inputs_invalid")
+    history_inputs = {probe for probe, _answer in history}
+    if (len(set(anchor_inputs)) != len(anchor_inputs)
+            or history_inputs.intersection(anchor_inputs)
+            or set(probes).intersection(anchor_inputs)
+            or history_inputs.intersection(probes)):
+        raise ValueError("task_anchor_plan_input_overlap")
+    return PlanBoundTaskAnchorEvidence(
+        task_digest=expected_task_digest,
+        evidence_digest=expected_evidence_digest,
+        examples=examples,
+        _verification_seal=_PLAN_BOUND_VERIFICATION_SEAL)
+
+
 def build_anchor_conditioned_task_descriptor(*, task: ObjectiveTaskOracle,
         envelope: Mapping[str, Any],
         history_positive_pairs: Sequence[tuple[int, int]]) -> dict[str, Any]:
@@ -347,3 +420,9 @@ def is_verified_task_local_anchor_evidence(value: object) -> bool:
     """Check that the evidence object came through this module's replay path."""
     return (isinstance(value, VerifiedTaskAnchorEvidence)
         and value._verification_seal is _VERIFICATION_SEAL)
+
+
+def is_plan_bound_task_local_anchor_evidence(value: object) -> bool:
+    """Check for structural plan-envelope verification, without oracle proof."""
+    return (isinstance(value, PlanBoundTaskAnchorEvidence)
+        and value._verification_seal is _PLAN_BOUND_VERIFICATION_SEAL)

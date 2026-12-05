@@ -36,19 +36,20 @@ from sentientos.rootless_experimental_local_model import (
 )
 from work.bind_ordinary_chat_independent_transfer_preflight import bind_preflight
 from work.build_ordinary_chat_independent_transfer_plan import (
-    _canonical_digest,
+    _canonical_digest, validate_prior_exposure_inventory,
 )
 from work.capture_ordinary_chat_independent_transfer_preflight import (
     CAPTURE_SOURCE_FILES, _generation_settings, _question, build_trial_owner,
     capture_preflight,
 )
 from work.run_sibling_chat_recall import (
-    BASE, MODEL_MANIFESTS, VerifiedChat, get_api, model_server, read,
+    BASE, VerifiedChat, get_api, model_server, read,
 )
 
 
-MODEL = "sentientos-hermes4:14b-q4km"
-MODEL_MANIFEST_SHA256 = MODEL_MANIFESTS[MODEL]
+MODEL = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
+MODEL_MANIFEST_SHA256 = (
+    "ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989")
 GPU_LAYERS = 24
 _HEX = re.compile(r"[0-9a-f]{64}")
 MAX_REVIEWED_ARTIFACT_BYTES = 16 * 1024 * 1024
@@ -219,11 +220,18 @@ def validate_frozen_artifacts(plan: Mapping[str, Any], preflight: Mapping[str, A
             or _sha256(plan_bytes) != expected_plan_sha256
             or _sha256(preflight_bytes) != expected_preflight_sha256):
         raise ValueError("reviewed plan or owner-preflight file hash does not match")
+    validate_prior_exposure_inventory(dict(plan), require_supplied=True)
     if (preflight.get("schema")
-            != "sentientos.ordinary_chat_independent_transfer_owner_preflight:v1"
+            != "sentientos.ordinary_chat_independent_transfer_owner_preflight:v2"
             or preflight.get("status") != "owner_prompts_captured_no_inference"
             or preflight.get("inference_performed") is not False
             or preflight.get("plan_digest") != _canonical_digest(dict(plan))
+            or preflight.get("prior_exposure_inputs_digest")
+                != plan.get("prior_exposure_inputs_digest")
+            or preflight.get("prior_exposure_inventory_status")
+                != plan.get("prior_exposure_inventory_status")
+            or preflight.get("prior_exposure_source_manifest_digest")
+                != plan.get("prior_exposure_source_manifest_digest")
             or plan.get("inference_performed") is not False):
         raise ValueError("owner preflight does not bind this inference-free plan")
     expected_sources = _source_hashes(repository_root)

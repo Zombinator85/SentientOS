@@ -15,6 +15,7 @@ from typing import Any
 
 from work.task_local_anchor_evidence import (
     MIN_TASK_LOCAL_ANCHORS,
+    is_plan_bound_task_local_anchor_evidence,
     is_verified_task_local_anchor_evidence)
 from work.negative_guidance_intervention import digest
 
@@ -112,7 +113,9 @@ def verify_frozen_task_local_decision(*, decision: object,
         raise ValueError("task_local_gate_decision_provenance_incomplete")
     if ("task_anchor_verification_posture" in decision
             and decision["task_anchor_verification_posture"] !=
-                "recomputed_from_salted_objective_task_oracle"):
+                "recomputed_from_salted_objective_task_oracle"
+            and decision["task_anchor_verification_posture"] !=
+                "preflight_envelope_digest_bound_no_oracle_replay"):
         raise ValueError("task_local_gate_decision_provenance_invalid")
     expected_source_digests = {
         "history_evidence_digest": expected_history_evidence_digest,
@@ -309,4 +312,51 @@ def assess_verified_task_local_applicability(*,
         task_anchor_evidence.evidence_digest)
     decision["task_anchor_verification_posture"] = (
         task_anchor_evidence.verification_posture)
+    return _finalize_decision(decision)
+
+
+def assess_plan_bound_task_local_applicability(*,
+        candidate_relation: object,
+        history_positive_pairs: object,
+        history_evidence_verified: object,
+        history_evidence_digest: str,
+        candidate_source_digest: str,
+        candidate_source_kind: str,
+        task_anchor_evidence: object) -> dict[str, Any]:
+    """Gate on digest-bound anchors without claiming oracle truth verification."""
+    if not is_plan_bound_task_local_anchor_evidence(task_anchor_evidence):
+        return assess_task_local_applicability(
+            candidate_relation=candidate_relation,
+            history_positive_pairs=history_positive_pairs,
+            history_evidence_verified=history_evidence_verified,
+            task_anchor_pairs=None,
+            task_anchor_evidence_verified=False)
+    if (not isinstance(history_evidence_digest, str)
+            or _DIGEST.fullmatch(history_evidence_digest) is None
+            or not isinstance(candidate_source_digest, str)
+            or _DIGEST.fullmatch(candidate_source_digest) is None
+            or not isinstance(candidate_source_kind, str)
+            or candidate_source_kind not in {
+                "validated_model_receipt", "predeclared_fixture_relation"}):
+        return assess_task_local_applicability(
+            candidate_relation=None,
+            history_positive_pairs=history_positive_pairs,
+            history_evidence_verified=False,
+            task_anchor_pairs=task_anchor_evidence.examples,
+            task_anchor_evidence_verified=True)
+    decision = assess_task_local_applicability(
+        candidate_relation=candidate_relation,
+        history_positive_pairs=history_positive_pairs,
+        history_evidence_verified=history_evidence_verified,
+        task_anchor_pairs=task_anchor_evidence.examples,
+        task_anchor_evidence_verified=True)
+    decision.update({
+        "history_evidence_digest": history_evidence_digest,
+        "candidate_source_digest": candidate_source_digest,
+        "candidate_source_kind": candidate_source_kind,
+        "task_anchor_source_task_digest": task_anchor_evidence.task_digest,
+        "task_anchor_evidence_digest": task_anchor_evidence.evidence_digest,
+        "task_anchor_verification_posture": (
+            task_anchor_evidence.verification_posture),
+    })
     return _finalize_decision(decision)

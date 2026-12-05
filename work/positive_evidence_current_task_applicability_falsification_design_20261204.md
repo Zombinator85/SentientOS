@@ -344,6 +344,92 @@ exercise upstream history-receipt verification, model-generated candidates,
 resident response integration, or production tasks. The original failed slot
 remains failed and unretried; no frozen cohort result was replaced.
 
+## Receipt-bound CPU path replay — 2026-12-05
+
+The scorer now has a separate structural replay for the receipt-bound path:
+[`replay_task_local_applicability_receipt_path.py`](replay_task_local_applicability_receipt_path.py).
+Its aggregate-only report is
+[`receipt_path_replay_v1.json`](../artifacts/experiments/task-local-applicability-receipt-path-replay-20261205/receipt_path_replay_v1.json),
+bound to source revision `f5fb5674a66993427d524d708d1057c971df0eb9` and report
+digest `sha256:cb320641cf4d61c42361629bf5638c8387a901f4e82b83f7fba9bd0c307e0dc0`.
+It reconstructs a source-bound plan, validates self-consistent synthetic
+receipt envelopes against the frozen request, prompt, model-identity, and task
+plan digests, then binds the extracted candidate to each frozen condition.
+A wrong prompt digest is rejected. The stable and anchor-invisible fixtures
+pass the finite-evidence gate; the detected-shift fixture is withheld because
+its anchors contradict the candidate.
+
+These are receipt-shape fixtures, not observed invocation receipts: no backend
+was called, although the constructed envelope's schema says
+`local_model_inference: true` to exercise the admitted-completion contract.
+The gate builder did not receive or read held-out query outputs. The trusted
+plan builder did return a separate private scoring-key object in the same
+replay process; this demonstrates API-level exclusion only, not process-level
+answer-key isolation. The replay does not authenticate real receipt custody,
+measure model behavior, connect the gate to resident response flow, or
+establish learning, production safety, or applicability beyond the available
+finite evidence.
+
+### Process-separated receipt replay — 2026-12-05
+
+Version 2 moves plan preparation and gate evaluation into separate child
+processes. The preparation process returns only the public plan and task
+material needed to verify anchors; its held-out scoring key is not serialized
+to the orchestrator or passed to the gate process. The gate process rejects
+an injected `query_key` field. The aggregate report is
+[`receipt_path_replay_v2.json`](../artifacts/experiments/task-local-applicability-receipt-path-replay-20261205/receipt_path_replay_v2.json),
+bound to source revision `aa160666e686e5db39f1c9e25468e175a0fbd231` and report
+digest `sha256:05bda9e21e28221deae08e38f7751934259b5013dccafdf119af414956875e59`.
+It reproduces the stable pass, detected-shift withholding, anchor-invisible
+pass, and wrong-prompt rejection from v1 while confirming separate processes
+and no query-key fields in the gate input.
+
+The receipt is still a self-consistent synthetic envelope, not an observed
+model invocation; no backend was called. A later source audit found that v2's
+gate material included the hidden task specification and commitment nonce.
+Although it omitted a literal query-key field, the gate could derive held-out
+answers from that mapping. Therefore v2 did **not** establish query-answer
+isolation; its `held_out_query_outputs_opened_by_gate: false` field described
+direct reads only and was too broad as an isolation claim. The historical v2
+artifact is retained unchanged.
+
+### Corrected process-separated receipt replay — 2026-12-05
+
+Version 3 removes task specifications and commitment nonces from the gate
+input. The gate receives the public plan and synthetic receipt fixtures,
+checks anchor-envelope shape and digest bindings, then evaluates the listed
+anchor pairs. It cannot independently recompute those anchor outputs from the
+private task oracle; the report states this limitation explicitly. The
+aggregate report is
+[`receipt_path_replay_v3.json`](../artifacts/experiments/task-local-applicability-receipt-path-replay-20261205/receipt_path_replay_v3.json).
+It is bound to source revision `5bc82f8cb9126260877ee2cec25efe77c37303f8`
+and report digest
+`sha256:b326fbc26be95d5689b2b847a0a6651f5e3983993d647d1a18f7b7be5ad0c529`.
+The stable and anchor-invisible fixtures pass; the detected-shift fixture is
+withheld. The replay called no model backend.
+
+The v3 replay remains a structural fixture exercise. It does not authenticate
+real receipt custody, establish independent anchor truth in the gate process,
+exercise model-generated candidates, connect the gate to resident response
+flow, or measure behavioral benefit or production applicability.
+
+### Reusable plan-bound anchor gate — 2026-12-05
+
+The anchor module now exposes a sealed `PlanBoundTaskAnchorEvidence` path for
+digest, shape, value-bound, and input-disjointness checks that intentionally
+does not access the private task oracle. A matching gate entry point records
+the `preflight_envelope_digest_bound_no_oracle_replay` posture. This makes the
+v3 replay's caller-attestation boundary explicit in reusable code instead of
+leaving envelope validation only in its runner. The v4 CPU replay is
+[`receipt_path_replay_v4.json`](../artifacts/experiments/task-local-applicability-receipt-path-replay-20261205/receipt_path_replay_v4.json);
+it is bound to source revision `74a8800bcfec01f98afcfedda6579fc3306f02d8`
+and report digest
+`sha256:4132e34bf5cc0bbd979cd36d6deb71f1a4d5aee2fc258dabd1ef5e139ee9c780`.
+It reproduces the three gate outcomes, rejects a tampered anchor digest and an
+injected task-mapping field, and uses distinct planner and gate processes. No
+model backend is called, and anchor truth is still not independently verified
+by the gate process.
+
 This draft supplies neither an execution authorization nor a sample-size
 claim. Any Hermes run is a separate future action after CPU preflight and an
 available GPU window.

@@ -6,6 +6,7 @@ import pytest
 
 from work.build_ordinary_chat_independent_transfer_plan import (
     ARMS, SESSIONS, TIERS, _canonical_digest, build_plan,
+    validate_prior_exposure_inventory,
 )
 from work.score_ordinary_chat_independent_transfer import score_run
 from work.bind_ordinary_chat_independent_transfer_preflight import bind_preflight
@@ -16,6 +17,7 @@ from sentientos.cognition_retrieval import (
     derive_ordinary_chat_integer_affine_hypothesis,
     derive_ordinary_chat_integer_affine_negative_control,
 )
+from sentientos.local_model_authority import digest_payload
 
 
 def test_independent_transfer_plan_is_deterministic_and_keeps_probe_sets_disjoint():
@@ -97,6 +99,27 @@ def test_independent_transfer_plan_rejects_invalid_seeds():
         except ValueError:
             continue
         raise AssertionError(f"invalid seed accepted: {seed!r}")
+    with pytest.raises(ValueError, match="reviewable prior exposure inventory"):
+        validate_prior_exposure_inventory(build_plan(20261130)[0],
+            require_supplied=True)
+
+
+def test_prior_exposure_inventory_excludes_published_probes_from_heldout_plan():
+    exposed = [200_000, 10_001, 50_000]
+    plan, _ = build_plan(20261130, prior_exposure_inputs=exposed)
+    assert plan["prior_exposure_inputs"] == sorted(exposed)
+    assert plan["prior_exposure_inventory_status"] == (
+        "caller_supplied_without_source_manifest")
+    assert validate_prior_exposure_inventory(plan, require_supplied=False) == sorted(exposed)
+    planned = {probe for task in plan["tasks"]
+        for session in task["probe_inputs"].values()
+        for tier in session.values() for probe in tier}
+    assert not planned.intersection(exposed)
+
+    tampered = copy.deepcopy(plan)
+    tampered["tasks"][0]["probe_inputs"]["immediate"]["near"][0] = 10_001
+    with pytest.raises(ValueError, match="overlap a prior exposure"):
+        validate_prior_exposure_inventory(tampered, require_supplied=False)
 
 
 def _source_supports():
@@ -119,6 +142,9 @@ def _source_supports():
             "source_cycle_preregistration_digest": _canonical_digest({"prereg": index}),
             "source_cycle_terminal_digest": _canonical_digest({"terminal": index}),
             "source_history_manifest_digest": _canonical_digest({"history": index}),
+            "source_active_model_identity_digest": _canonical_digest(
+                {"identity": index}),
+            "source_model_content_sha256": "sha256:" + "a" * 64,
             "source_fact_id": f"fact-source-{index}",
             "task_family_id": "rootless_integer_affine_transfer_novel_range_v8",
             "examples": examples,
@@ -209,7 +235,7 @@ def test_source_claim_collector_fixture_wires_three_cycle_bindings(tmp_path, mon
         index = int(cycle.name.rsplit("-", 1)[1])
         record = Record(index)
         reg = {"run_id": f"run-{index}", "preregistration_digest": "a" * 64}
-        return reg, {"terminal_status": "completed"}, {}, {}, {"history": index}
+        return reg, {"status": "completed"}, {}, {}, {"history": index}
 
     monkeypatch.setattr(claim_collector, "_read_receipt",
         lambda cycle: (None, {"request": {"request_id": "bound"}}))
@@ -218,7 +244,10 @@ def test_source_claim_collector_fixture_wires_three_cycle_bindings(tmp_path, mon
     monkeypatch.setattr(claim_collector, "_owner", lambda root, *args:
         Owner(int(root.parent.name.rsplit("-", 1)[1]) - 1))
     monkeypatch.setattr(claim_collector, "_ordinary_chat_integer_experiences",
-        lambda candidate: [{"source_fact_id": "source-fact"}])
+        lambda candidate: [{"source_fact_id": "source-fact",
+            "source_active_model_identity": {"model_content_sha256": "b" * 64},
+            "source_active_model_identity_digest": "sha256:" + digest_payload(
+                {"model_content_sha256": "b" * 64})}])
     monkeypatch.setattr(claim_collector, "added_experience", lambda owner, record, receipt, reg: {
         "record_id": reg["run_id"], "record_digest": "b" * 64,
         "receipt_digest": "c" * 64, "source_run_digest": "d" * 64,
@@ -238,7 +267,31 @@ def test_source_claim_collector_fixture_wires_three_cycle_bindings(tmp_path, mon
 
 def test_owner_capture_preflight_binds_all_trials_without_inference(tmp_path, monkeypatch):
     claims = _source_supports()
-    plan, _ = build_plan(20261130, source_supports=claims)
+    exposed_inputs = [10_001, 50_000, 200_000]
+    inventory_manifest = {
+        "schema": "sentientos.ordinary_chat_prior_probe_exposure_source_manifest:v1",
+        "task_family_id": "rootless_integer_affine_transfer_novel_range_v8",
+        "repository_revision": "a" * 40,
+        "artifact_root": "artifacts/experiments",
+        "collector_script_sha256": "sha256:" + "b" * 64,
+        "tracked_json_artifact_count": 1,
+        "family_literal_artifact_count": 1,
+        "unscoped_literal_artifact_count": 0,
+        "recognized_probe_input_value_count_with_repeats": len(exposed_inputs),
+        "unique_prior_probe_input_count": len(exposed_inputs),
+        "unique_prior_probe_inputs_digest": _canonical_digest(sorted(exposed_inputs)),
+        "source_artifacts": [{
+            "artifact": "artifacts/experiments/fixture.json",
+            "artifact_sha256": "sha256:" + "c" * 64,
+            "scoped_object_count": 1,
+            "distinct_probe_input_count": len(exposed_inputs),
+            "probe_input_values_digest": _canonical_digest(sorted(exposed_inputs)),
+        }],
+    }
+    inventory_manifest_digest = _canonical_digest(inventory_manifest)
+    plan, _ = build_plan(20261130, source_supports=claims,
+        prior_exposure_inputs=exposed_inputs,
+        prior_exposure_source_manifest=inventory_manifest)
     cycles = []
     for index in range(3):
         cycle = tmp_path / f"cycle-{index}"
@@ -307,9 +360,18 @@ def test_owner_capture_preflight_binds_all_trials_without_inference(tmp_path, mo
 
     monkeypatch.setattr(prompt_capture, "_service_request", fake_service_request)
     result = prompt_capture.capture_preflight(plan, cycles, scratch,
-        model_identity={"model": "fixture"}, generation_config={"temperature": 0},
+        model_identity={"model": "fixture", "model_content_sha256": "a" * 64},
+        generation_config={"max_new_tokens": 160, "temperature": 0,
+            "top_p": 1.0, "top_k": None, "repetition_penalty": None,
+            "seed": 20261130},
         context_window_tokens=4096, prompt_char_limit=4096)
     assert result["status"] == "owner_prompts_captured_no_inference"
+    assert result["schema"] == (
+        "sentientos.ordinary_chat_independent_transfer_owner_preflight:v2")
+    assert result["prior_exposure_inputs_digest"] == (
+        plan["prior_exposure_inputs_digest"])
+    assert result["prior_exposure_source_manifest_digest"] == (
+        inventory_manifest_digest)
     assert result["capture_binding"]["capture_count"] == 24
     assert result["inference_performed"] is False
     plan_bytes = json.dumps(plan, sort_keys=True).encode("utf-8")
@@ -378,7 +440,8 @@ def test_independent_transfer_scorer_separates_wrong_abstained_invalid_and_missi
 
 def _prompt_captures(plan):
     tasks = {row["task_id"]: row for row in plan["tasks"]}
-    identity = {"provider": "fixture", "model": "offline-test-model"}
+    identity = {"provider": "fixture", "model": "offline-test-model",
+        "model_content_sha256": "a" * 64}
     generation = {"temperature": 0, "max_new_tokens": 160}
     captures = []
     for trial in plan["trial_order"]:

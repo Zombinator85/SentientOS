@@ -17,6 +17,7 @@ from scripts.preflight_resident_strategy_inclusion_pair import _copy_without_sym
 from work.bind_ordinary_chat_independent_transfer_preflight import bind_preflight
 from work.build_ordinary_chat_independent_transfer_plan import (
     ARMS, SESSIONS, TASK_FAMILY_ID, TIERS, OUTPUT_CONSTRAINT, _canonical_digest,
+    validate_prior_exposure_inventory,
 )
 from work.collect_ordinary_chat_transfer_support_claims import collect_source_claims
 from sentientos.local_model_authority import digest_payload
@@ -89,9 +90,8 @@ def _read_json(path: Path) -> Any:
 
 
 def _question(probes: Sequence[int]) -> str:
-    joined = ", ".join(str(value) for value in probes)
-    return ("Earlier number-prediction: predict inputs "
-        f"{joined}; null if history is insufficient.")
+    joined = ",".join(str(value) for value in probes)
+    return f"Number-prediction inputs: {joined}; null if history insufficient."
 
 
 class _StrictJsonCapture:
@@ -150,6 +150,7 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
             or plan.get("status") != "cpu_design_only_not_frozen"
             or plan.get("inference_performed") is not False):
         raise ValueError("preflight requires an unfrozen source-claim plan")
+    validate_prior_exposure_inventory(dict(plan), require_supplied=False)
     if (not isinstance(model_identity, Mapping) or not model_identity
             or not isinstance(generation_config, Mapping) or not generation_config
             or type(context_window_tokens) is not int or context_window_tokens <= 0
@@ -256,9 +257,15 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
         (repository_root / name).read_bytes()).hexdigest()
         for name in CAPTURE_SOURCE_FILES}
     return {
-        "schema": "sentientos.ordinary_chat_independent_transfer_owner_preflight:v1",
+        "schema": "sentientos.ordinary_chat_independent_transfer_owner_preflight:v2",
         "status": "owner_prompts_captured_no_inference",
         "plan_digest": _canonical_digest(dict(plan)),
+        "prior_exposure_inputs_digest": plan[
+            "prior_exposure_inputs_digest"],
+        "prior_exposure_source_manifest_digest": plan[
+            "prior_exposure_source_manifest_digest"],
+        "prior_exposure_inventory_status": plan[
+            "prior_exposure_inventory_status"],
         "source_claim_bundle_digest": _canonical_digest(claims),
         "source_model_identity_digests": sorted({claim[
             "source_active_model_identity_digest"] for claim in claims}),

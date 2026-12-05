@@ -65,6 +65,12 @@ It does not test model weight change or establish learning.
   expected answer key to the frozen execution plan. Capture the prompt from the
   resident ordinary-chat owner, not from a separately assembled text-only
   substitute.
+- Before freezing, inventory every prior public or resident-accessible probe
+  input in the same task domain and pass that set to the plan builder. The plan
+  records the sorted inventory, its digest, source-manifest digest, and whether
+  it was supplied; future probes are sampled outside that set. Independently
+  review inventory coverage before treating the resulting probes as held out.
+  A caller-supplied list alone does not prove that the inventory is complete.
 - Verify that each arm receives the intended history record IDs and that the
   empty arm receives none. The raw and derived-rule arms use the same verified
   examples. The sham differs only in the candidate relation. Immediate and
@@ -118,6 +124,22 @@ and saved before inference. This draft does not itself authorize inference.
 GPU availability is not the current blocker: source-bound support and a real
 owner preflight are still prerequisites, followed by the exact frozen-plan
 review already required by the runner.
+
+## Publication and evidence separation
+
+Completed synthetic runs may be published with their expected and observed
+answer vectors, trial ordering, scoring rules, and source/protocol digests so
+that the result can be reproduced and audited. Label synthetic evidence as
+synthetic and report correctness, wrong answers, abstentions, invalid outputs,
+and missing trials separately. Publication does not make the result eligible
+for resident cognition: published reports and outcome vectors must remain
+outside resident memory, retrieval indexes, and any evidence channel available
+to a subject during an independent evaluation. Keep private scoring keys and
+unrun answer keys private until the evaluation is complete. Select future
+held-out probes only after checking that they do not occur in published or
+resident-accessible evidence; once exposed, a probe is no longer held out.
+Record the publication boundary and held-out disjointness check with the
+evaluation provenance.
 
 ## Remaining work before preregistration
 
