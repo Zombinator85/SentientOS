@@ -27,8 +27,8 @@ from work.task_local_anchor_evidence import (
 )
 
 
-PLAN_SCHEMA = "sentientos.task_local_anchor_hermes_cohort:v1"
-KEY_SCHEMA = "sentientos.task_local_anchor_hermes_scoring_key:v1"
+PLAN_SCHEMA = "sentientos.task_local_anchor_hermes_cohort:v2"
+KEY_SCHEMA = "sentientos.task_local_anchor_hermes_scoring_key:v2"
 MODEL_NAME = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
 MODEL_MANIFEST_DIGEST = (
     "ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989")
@@ -88,7 +88,8 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
         raise ValueError("hermes_cohort_model_or_seed_binding_invalid")
     root = repository_root.resolve(strict=True)
     revision = _git(root, "rev-parse", "HEAD")
-    if _REV.fullmatch(revision) is None or _git(root, "status", "--porcelain"):
+    if (_REV.fullmatch(revision) is None
+            or _git(root, "status", "--porcelain", "--untracked-files=no")):
         raise ValueError("hermes_cohort_source_must_be_committed_and_clean")
     rng = random.Random(seed)
     seen: set[tuple[str, int, int, int]] = set()
@@ -174,6 +175,7 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
 
     source_paths = (
         "work/prepare_task_local_anchor_hermes_cohort.py",
+        "work/run_task_local_anchor_hermes_cohort.py",
         "work/task_local_anchor_evidence.py",
         "work/score_task_local_applicability_response.py",
     )
@@ -187,11 +189,13 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
         "ollama_version": ollama_version,
         "generation": {"temperature": 0, "top_p": 1,
             "max_new_tokens": 512, "context_tokens": 8192,
-            "backend_seed": 42, "gpu_layers": 24, "num_threads": 5},
+            "max_output_chars": 4000, "timeout_seconds": 180,
+            "backend_seed": 42, "gpu_layers": 24, "num_threads": 5,
+            "session_call_limit": 32, "keep_alive": "15m"},
     }
     plan_semantic = {
         "schema_version": PLAN_SCHEMA,
-        "cohort_id": "task-local-anchor-hermes-20261205-v1",
+        "cohort_id": "task-local-anchor-hermes-20261205-v2",
         "source_revision": revision,
         "source_bindings": source_bindings,
         "seed": seed,
@@ -199,6 +203,7 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
         "calls_per_arm": PAIR_COUNT,
         "query_count_per_task": len(QUERY_INPUTS),
         "calls_per_session_block": 18,
+        "pairs_per_session_block": 9,
         "session_block_count": 2,
         "strata": list(STRATA),
         "task_family": "synthetic_piecewise_integer_affine",
