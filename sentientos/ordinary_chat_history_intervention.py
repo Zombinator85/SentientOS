@@ -12,7 +12,7 @@ import hashlib
 import re
 import secrets
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence, cast
 
 from .conversation_session import (
     build_ordinary_chat_history_intervention_prompts,
@@ -492,10 +492,18 @@ def verify_ordinary_chat_history_score_artifact(artifact: Mapping[str, Any], *,
             "sample_id", "output_digest", "scorer_identity_digest", "blinding_posture",
             "score_payload", "authority", "score_artifact_id", "score_artifact_digest"}:
         raise ValueError("ordinary_chat_history_score_artifact_invalid")
+    sample_id = artifact.get("sample_id")
+    output_digest = artifact.get("output_digest")
+    scorer_identity_digest = artifact.get("scorer_identity_digest")
+    score_payload = artifact.get("score_payload")
+    if (not isinstance(sample_id, str)
+            or not isinstance(output_digest, str)
+            or not isinstance(scorer_identity_digest, str)
+            or not isinstance(score_payload, Mapping)):
+        raise ValueError("ordinary_chat_history_score_artifact_invalid")
     rebuilt = build_ordinary_chat_history_score_artifact(protocol=protocol,
-        sample_id=artifact.get("sample_id"), output_digest=artifact.get("output_digest"),
-        scorer_identity_digest=artifact.get("scorer_identity_digest"),
-        score_payload=artifact.get("score_payload"))
+        sample_id=sample_id, output_digest=output_digest,
+        scorer_identity_digest=scorer_identity_digest, score_payload=score_payload)
     if dict(artifact) != rebuilt:
         raise ValueError("ordinary_chat_history_score_artifact_digest_mismatch")
     score_semantics_verified = False
@@ -738,9 +746,12 @@ def verify_ordinary_chat_history_intervention_result(result: Mapping[str, Any], 
         invocation_receipt_verifier: Callable[..., Mapping[str, Any]] | None = None
         ) -> dict[str, Any]:
     """Check result links and, when supplied, bound durable score artifacts."""
+    conditions = result.get("conditions")
+    if not isinstance(conditions, Mapping):
+        raise ValueError("ordinary_chat_history_result_conditions_invalid")
     rebuilt = build_ordinary_chat_history_intervention_result(
         protocol=protocol, prompt_bundle=prompt_bundle,
-        conditions=result.get("conditions") if isinstance(result, Mapping) else None)
+        conditions=conditions)
     if (dict(result) != rebuilt
             or result.get("schema_version") != RESULT_SCHEMA
             or result.get("protocol_id") != protocol.get("protocol_id")
@@ -1156,17 +1167,20 @@ def build_ordinary_chat_history_intervention_cohort_summary(
                     != set(PLANNED_COMPARISONS)):
             raise ValueError("ordinary_chat_history_cohort_schedule_invalid")
         seen_indices.add(trial_index)
-        identity = tuple(evaluation.get(key) for key in identity_fields)
+        raw_identity = tuple(evaluation.get(key) for key in identity_fields)
         if (any(not isinstance(value, str) or _HEX_DIGEST.fullmatch(value) is None
-                    for value in identity[1:])
-                or not isinstance(identity[0], str)
-                or _SESSION_ID.fullmatch(identity[0]) is None):
+                    for value in raw_identity[1:])
+                or not isinstance(raw_identity[0], str)
+                or _SESSION_ID.fullmatch(raw_identity[0]) is None):
             raise ValueError("ordinary_chat_history_cohort_identity_invalid")
+        identity = cast(tuple[str, ...], raw_identity)
         if cohort_identity is None:
             cohort_identity = identity
         elif identity != cohort_identity:
             raise ValueError("ordinary_chat_history_cohort_identity_mismatch")
         normalized.append(evaluation)
+    if cohort_identity is None:
+        raise ValueError("ordinary_chat_history_cohort_identity_invalid")
     ordered = sorted(normalized, key=lambda item: item["trial_index"])
     indices = [item["trial_index"] for item in ordered]
     if indices != list(range(len(indices))):
@@ -1343,11 +1357,11 @@ def build_ordinary_chat_history_intervention_cohort_summary(
             for probe_id in order_probe_ids:
                 probe_rows = [probe for probe in order_probe_outcomes
                     if probe["probe_id"] == probe_id]
-                probe_transitions: dict[str, int] = {}
+                order_pair_counts: dict[str, int] = {}
                 for probe in probe_rows:
                     pair = (probe["favored_outcome"] + "_vs_"
                         + probe["reference_outcome"])
-                    probe_transitions[pair] = probe_transitions.get(pair, 0) + 1
+                    order_pair_counts[pair] = order_pair_counts.get(pair, 0) + 1
                 order_probe_summaries.append({
                     "probe_id": probe_id,
                     "paired_trial_count": len(probe_rows),
@@ -1359,7 +1373,7 @@ def build_ordinary_chat_history_intervention_cohort_summary(
                         for probe in probe_rows),
                     "correctness_delta_sum": sum(
                         probe["correctness_delta"] for probe in probe_rows),
-                    "outcome_pair_counts": probe_transitions,
+                    "outcome_pair_counts": order_pair_counts,
                 })
             order_strata.append({
                 "condition_order": list(condition_order),
@@ -1561,6 +1575,8 @@ def execute_ordinary_chat_history_intervention(*, protocol: Mapping[str, Any],
         scoring_plan, protocol=protocol, prompt_bundle=prompt_bundle)
     store.claim_execution(protocol=protocol, prompt_bundle=prompt_bundle)
     prompts = prompt_bundle.get("prompts")
+    if not isinstance(prompts, Mapping):
+        raise ValueError("ordinary_chat_history_runner_prompt_bundle_invalid")
     outputs: dict[str, str] = {}
     condition_evidence: dict[str, dict[str, str]] = {}
     for condition in protocol_check["condition_order"]:
