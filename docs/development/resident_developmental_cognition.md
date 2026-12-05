@@ -9869,5 +9869,15 @@ history conditions, bound to their source receipts. It excludes private
 mapping identities, task keys, probes, prompts, and task-to-pair linkage. The
 published evidence is not available to resident cognition as history or prompt
 material. Future held-out evaluation inputs and answers remain private and
-uncontaminated. The full design and limitations are in
+uncontaminated. A reproducible, answer-free
+[paired outcome summary](../../artifacts/experiments/variable_mapping_source_answer_vector_analysis_20261205.json)
+counts 13 correct, 52 wrong, and 7 abstentions with history present, compared
+with 12 correct, 54 wrong, and 6 abstentions with history withheld, across 72
+probes. In the paired probe comparison, one outcome moved from wrong to
+correct, three from wrong to abstention, and two from abstention to wrong.
+Present and restored answer vectors match on 33 of 36 source tasks. These
+descriptive differences do not establish a causal benefit or model learning;
+the summary is reproducible with
+[`analyze_variable_mapping_source_answer_vectors.py`](../../work/analyze_variable_mapping_source_answer_vectors.py).
+The full design and limitations are in
 `work/history_derived_relation_candidate_validation_design_20261204.md`.

@@ -1,0 +1,84 @@
+{
+  "answer_vectors_included": false,
+  "artifact_digest": "sha256:ede47538725be858a6b986e4384b21e5c805240d3598bc3408cc02de88367d8c",
+  "causal_or_learning_claim": false,
+  "conditions": {
+    "history_present": {
+      "abstain": 7,
+      "correct": 13,
+      "wrong": 52
+    },
+    "history_restored": {
+      "abstain": 7,
+      "correct": 13,
+      "wrong": 52
+    },
+    "history_withheld": {
+      "abstain": 6,
+      "correct": 12,
+      "wrong": 54
+    }
+  },
+  "held_out_material_included": false,
+  "paired_probe_transitions": {
+    "counts": [
+      {
+        "count": 12,
+        "from": "correct",
+        "to": "correct"
+      },
+      {
+        "count": 0,
+        "from": "correct",
+        "to": "wrong"
+      },
+      {
+        "count": 0,
+        "from": "correct",
+        "to": "abstain"
+      },
+      {
+        "count": 1,
+        "from": "wrong",
+        "to": "correct"
+      },
+      {
+        "count": 50,
+        "from": "wrong",
+        "to": "wrong"
+      },
+      {
+        "count": 3,
+        "from": "wrong",
+        "to": "abstain"
+      },
+      {
+        "count": 0,
+        "from": "abstain",
+        "to": "correct"
+      },
+      {
+        "count": 2,
+        "from": "abstain",
+        "to": "wrong"
+      },
+      {
+        "count": 4,
+        "from": "abstain",
+        "to": "abstain"
+      }
+    ],
+    "from": "history_withheld",
+    "to": "history_present"
+  },
+  "probe_count": 72,
+  "resident_history_input": false,
+  "schema_version": "sentientos.variable_mapping_source_vector_analysis:v1",
+  "source_artifact_digest": "sha256:7567a75bc903f467874e2881ffd9e054bf0e3c3b185b05169eab0b284128aeb8",
+  "source_task_count": 36,
+  "task_answer_stability": {
+    "all_three_conditions_equal": 18,
+    "present_equals_restored": 33,
+    "task_count": 36
+  }
+}
