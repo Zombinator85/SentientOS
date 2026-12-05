@@ -293,7 +293,7 @@ def _run_block(*, plan: dict[str, Any], plan_digest: str, block: int,
             session_binding=session_binding,
             gpu_layers=GPU_LAYERS)
         if (session.active_model_identity.get("model_content_sha256")
-                != plan["model"]["model_manifest_digest"]
+                != plan["model"]["model_manifest_digest"].removeprefix("sha256:")
                 or session.active_model_identity.get("engine") != "ollama"
                 or session.active_model_identity.get("fallback") is not False):
             raise ValueError("hermes_cohort_active_model_identity_mismatch")
