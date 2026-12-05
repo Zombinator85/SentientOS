@@ -77,7 +77,7 @@ def _validate_paths(*, cohort_plan_path: Path, roster_path: Path,
             raise ValueError("variable_mapping_execution_input_inside_repository")
     for directory in (cohort_plan_path.parent, roster_path.parent,
             key_path.parent, schedule_path.parent, history_root,
-            workspace, workspace.parent, model_manifest.parent):
+            workspace, model_manifest.parent):
         _require_private_directory(directory)
     for path in (ledger_path, logs_directory):
         resolved = path.resolve(strict=False)
