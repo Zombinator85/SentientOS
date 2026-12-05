@@ -48,3 +48,10 @@ task-specific, governed JSON Schema to both arms, and binds its objective-task
 response metadata into request receipts. The schema constrains the answer to
 the planned answer vector and inferred relation while preserving the existing
 512-token ceiling. It is a new protocol; it does not authorize replay of v5.
+
+The v6 cohort completed 36 of 36 governed calls across two session blocks.
+Every invocation receipt passed the runner's verification; the private key was
+not opened during inference. The first CPU scoring pass caught a scorer-side
+digest normalization mismatch and an incorrect metadata lookup. No result was
+emitted by that pass. A scorer correction is being recorded separately before
+the private key is reopened for scoring.

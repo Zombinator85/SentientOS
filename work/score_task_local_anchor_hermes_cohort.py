@@ -223,19 +223,21 @@ def _verify_complete_run(*, plan: dict[str, Any], plan_digest: str,
                     or receipt.get("purpose") != PURPOSE
                     or row is None or arm not in ARMS
                     or row.get("session_block") != block
-                    or expected_prompt_digest != prompt_digest
+                    or (not isinstance(expected_prompt_digest, str)
+                        or expected_prompt_digest.removeprefix("sha256:")
+                            != prompt_digest)
                     or upstream.get("task_local_anchor_hermes_cohort_plan_digest")
                         != plan_digest
                     or upstream.get("source_revision") != plan["source_revision"]
                     or upstream.get("objective_task_plan_digest")
-                        != pair[0]["task_descriptor_digest"]
+                        != row["task_descriptor_digest"]
                     or upstream.get("objective_task_response_shape") != "suite"
                     or upstream.get("objective_task_probe_count") != 12
                     or upstream.get("objective_task_allow_abstention") is not True
                     or upstream.get("objective_task_include_confidence") is not False
                     or upstream.get("objective_task_include_inferred_relation") is not True
-                    or upstream.get("task_digest") != pair[0]["task_digest"]
-                    or upstream.get("stratum") != pair[0]["stratum"]
+                    or upstream.get("task_digest") != row["task_digest"]
+                    or upstream.get("stratum") != row["stratum"]
                     or upstream.get("prompt_digest") != prompt_digest
                     or upstream.get("private_scoring_key_opened") is not False
                     or linkage.get("cohort_id") != plan["cohort_id"]
@@ -391,6 +393,16 @@ def main() -> int:
         raise ValueError("cohort_score_key_roster_invalid")
     report = _score(plan=plan, receipts=receipts,
         material_by_pair=material, plan_digest=plan_digest)
+    scorer_revision = subprocess.run(["git", "rev-parse", "HEAD"],
+        cwd=root, check=True, capture_output=True, text=True,
+        timeout=10).stdout.strip()
+    report.pop("score_digest", None)
+    report["scoring_implementation"] = {
+        "source_revision": scorer_revision,
+        "scorer_source_digest": "sha256:" + hashlib.sha256(
+            Path(__file__).read_bytes()).hexdigest(),
+    }
+    report["score_digest"] = _canonical_digest(report)
     output = Path(os.path.abspath(args.output))
     if output == experiment_root or experiment_root in output.parents:
         raise ValueError("cohort_score_output_must_remain_outside_private_workspace")
