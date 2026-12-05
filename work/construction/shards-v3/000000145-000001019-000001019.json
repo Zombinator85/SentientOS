@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "shard_sequence": 145,
+  "first_sequence": 1019,
+  "last_sequence": 1019,
+  "predecessor": {
+    "kind": "v3-shard",
+    "path": "work/construction/shards-v3/000000144-000001018-000001018.json",
+    "bytes": 1959,
+    "sha256": "b534fd4249760752af7e294e0d8df1488424278fb5ccb4a89c8cb280b32bb700",
+    "git_blob_sha": "abe6361ac063e9977c019d3d56a12ec9ec7aab8b",
+    "shard_sequence": 144,
+    "first_sequence": 1018,
+    "last_sequence": 1018
+  },
+  "segments": [
+    {
+      "sequence": 1019,
+      "path": "work/construction/segments/1019-restore-frozen-custody-and-append-late-november-notes.md",
+      "bytes": 4442,
+      "sha256": "06486264773dcc571c33cc2c4214ee40c8ad521d063477ff61abefd1d3ab3067",
+      "predecessor": "segment-sha256:926510c7ba14e59c99ee34c24422f8fb9759cc1c58a94b9c52a071670b5406ad",
+      "source_commit": "06b93b615bdf1cad3e4d414980a210f0cde9c6ef",
+      "source_tree": "54a7c08a88aed912e4cbdeb40536ec3817333e72",
+      "source_candidate_commit": "a7c0c5e65e51fa93a4ea07226a0b91a7a118de4a",
+      "source_candidate_tree": "f9e15c9a3342ce94dea9453fabdd1b2d0dee558f",
+      "evidence_path": "work/construction/evidence/1019-frozen-custody-restoration.json",
+      "evidence_bytes": 1549,
+      "evidence_sha256": "3218279abaf65827d03fb20469c0a5cb0a1a861aeaa6d6b3a45e4edcb93e9f45"
+    }
+  ],
+  "checkpoint_transition": {
+    "schema_version": 1,
+    "predecessor": {
+      "sequence": 1018,
+      "path": "work/construction/active_checkpoint_v3.md",
+      "bytes": 1135,
+      "sha256": "818e9ae85c3bbf41449ba80b235624be5000069d3a644c5beff8476c8f3d57b2",
+      "git_blob_sha": "1fd81f3863069c30ff84abf119f582378db3b6d5",
+      "source_commit": "06b93b615bdf1cad3e4d414980a210f0cde9c6ef",
+      "source_tree": "54a7c08a88aed912e4cbdeb40536ec3817333e72"
+    },
+    "current": {
+      "sequence": 1019,
+      "path": "work/construction/active_checkpoint_v3.md",
+      "bytes": 1138,
+      "sha256": "abc553f4ad43d21d95e426eac4debc3192a9c66004f22833d5d6e1478b7d9147",
+      "git_blob_sha": "15476d9c1b23bb5081ec3a1f26c18bfb6bf3e1ae"
+    }
+  }
+}
