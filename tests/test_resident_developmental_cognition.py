@@ -10308,6 +10308,7 @@ def test_ordinary_developmental_history_projection_is_read_only_and_lexical(
         question=question, max_input_chars=budget)
 
     assert context is not None
+    assert context["selection"]["selection_basis_posture"] == "complete_per_packet"
     prompt = assemble_local_chat_context(**chat_args, developmental_history_context=context)
     assert ("west sensor calibration drift" in prompt
             and len(prompt) <= MAX_ORDINARY_CHAT_PROMPT_CHARS)
