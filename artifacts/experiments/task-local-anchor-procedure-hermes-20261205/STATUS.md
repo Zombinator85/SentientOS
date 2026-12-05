@@ -49,3 +49,26 @@ correct answer. It did not teach Hermes to infer the intended relation. The
 cohort is synthetic, one-shot, and cannot affect resident cognition or runtime
 authority. Private task keys and raw receipts remain outside the repository.
 The GPU model was unloaded after inference.
+
+## Post-hoc anchor-span shadow analysis
+
+`anchor_shadow_gate_v2.json` records a separate deterministic shadow analysis
+of the same frozen v4 cohort. It fits one exact integer-affine relation to the
+three oracle-verified current-task anchors, and projects the 12 query answers
+only when every query input lies within the closed span of those anchors. It
+withholds the entire task vector when the relation does not fit or a query is
+outside that span. The analysis replays the published raw score against the
+verified receipts before producing its aggregate report; its script source is
+bound by digest. V2 supersedes the earlier analysis report, whose transition
+labels were not sufficiently specific.
+
+The gate projected 12/18 task vectors and withheld 6/18. All 144 projected
+answers were correct in this constructed cohort; the 72 queries from the six
+anchor-invisible-shift tasks were withheld. The 12 projected tasks comprise
+all six stable tasks and all six detected-shift tasks. This is a post-hoc
+oracle-assisted calculation, not a Hermes result: projected values were not
+sent to the model, inference was not performed, and runtime behavior did not
+change. Anchor-span coverage cannot rule out a hidden regime change inside the
+span, and this single synthetic cohort does not establish general applicability
+or production safety. See the answer-free [v2 aggregate report](anchor_shadow_gate_v2.json)
+for per-stratum counts and provenance digests.
