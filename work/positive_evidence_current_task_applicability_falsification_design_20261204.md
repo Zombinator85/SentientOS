@@ -495,7 +495,9 @@ other prompts were submitted. The frozen v4 attempt is therefore an execution
 failure, not a behavioral result. Its no-retry/no-replacement policy remains in
 force; it must not be replayed. The runner now binds the actual `runtime`
 lifecycle phase, and the private scorer validates complete receipt sets before
-opening the private task key. Any future model comparison requires its own
+opening the private task key. Caught block failures also write a
+cohort-level terminal with completed, failed, and not-started block states;
+this change does not backfill v4. Any future model comparison requires its own
 newly frozen plan and explicit decision to run; the CPU fixtures and this
 incomplete attempt do not substitute for model evidence.
 

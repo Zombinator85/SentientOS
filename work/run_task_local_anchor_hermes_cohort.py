@@ -539,16 +539,59 @@ def run_cohort(*, plan_path: Path, repository_root: Path,
         "authority": False,
     })
     block_results = []
-    for current_block in blocks:
-        block_results.append(_run_block(plan=plan,
-            plan_digest=plan_digest,
-            block=current_block,
-            experiment_root=EXPERIMENT_ROOT,
-            model_manifest_path=manifest_path,
-            runtime_bundle=runtime_bundle,
-            gpu_snapshot=gpu))
+    try:
+        for current_block in blocks:
+            block_results.append(_run_block(plan=plan,
+                plan_digest=plan_digest,
+                block=current_block,
+                experiment_root=EXPERIMENT_ROOT,
+                model_manifest_path=manifest_path,
+                runtime_bundle=runtime_bundle,
+                gpu_snapshot=gpu))
+    except BaseException as exc:
+        current_block = blocks[len(block_results)]
+        failed_run_id = (
+            f"task-anchor-{plan_digest[7:19]}-block-{current_block}")
+        failed_terminal_path = (EXPERIMENT_ROOT / plan["cohort_id"]
+            / failed_run_id / "block_terminal.json")
+        failed_block_status = "execution_terminal_unavailable"
+        failed_verified_receipts = 0
+        try:
+            failed_block_terminal = _read_json(failed_terminal_path)
+            failed_block_status = failed_block_terminal.get(
+                "status", failed_block_status)
+            count = failed_block_terminal.get("verified_receipt_count", 0)
+            if type(count) is int and count >= 0:
+                failed_verified_receipts = count
+        except (OSError, ValueError):
+            pass
+        verified_count = (sum(row["verified_receipt_count"]
+            for row in block_results) + failed_verified_receipts)
+        statuses = [row["status"] for row in block_results]
+        statuses.append(failed_block_status)
+        statuses.extend("not_started" for _ in blocks[len(statuses):])
+        incomplete_terminal = {
+            "schema_version": "sentientos.task_local_anchor_hermes_cohort_terminal:v1",
+            "status": "execution_incomplete_no_retry",
+            "plan_digest": plan_digest,
+            "block_statuses": statuses,
+            "completed_session_block_count": len(block_results),
+            "verified_receipt_count": verified_count,
+            "failure_type": type(exc).__name__,
+            "private_scoring_key_read": False,
+            "retry_or_replacement": False,
+            "model_inference": True if verified_count else None,
+            "model_inference_posture": (
+                "verified_successful_receipts_present" if verified_count else
+                "not_established_from_verified_successful_receipts"),
+            "authority": False,
+        }
+        _write_exclusive(cohort_root / "cohort_terminal.json",
+            incomplete_terminal)
+        raise
     terminal = {
         "schema_version": "sentientos.task_local_anchor_hermes_cohort_terminal:v1",
+        "status": "completed",
         "plan_digest": plan_digest,
         "block_statuses": [row["status"] for row in block_results],
         "verified_receipt_count": sum(row["verified_receipt_count"]

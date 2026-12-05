@@ -28,3 +28,7 @@ outcome. The failed one-shot run and all private receipts are preserved.
 The current scorer is bound into future frozen plans. It will refuse to score
 v4 because v4 is incomplete and predates that scorer binding; no answer key was
 opened for v4.
+
+The runner now writes a cohort-level terminal record on a caught block failure,
+including completed, failed, and not-started block states. This improves future
+failure auditability; it does not backfill or alter the preserved v4 run.

@@ -169,7 +169,8 @@ def _verify_complete_run(*, plan: dict[str, Any], plan_digest: str,
     cohort = experiment_root / plan["cohort_id"]
     digest_root = cohort / plan_digest.removeprefix("sha256:")
     terminal = _read_json(digest_root / "cohort_terminal.json")
-    if (terminal.get("plan_digest") != plan_digest
+    if (terminal.get("status") != "completed"
+            or terminal.get("plan_digest") != plan_digest
             or terminal.get("block_statuses") != ["completed", "completed"]
             or terminal.get("verified_receipt_count") != 36
             or terminal.get("private_scoring_key_read") is not False
