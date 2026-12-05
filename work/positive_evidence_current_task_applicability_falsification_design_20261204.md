@@ -482,3 +482,12 @@ Preserve each attempted pair without retries. Exact task seeds, query vectors,
 model identity/options, prompt digests, roster, and scoring bindings still need
 to be frozen in a new preflight before any Hermes call; the previous CPU
 fixtures and historical score are not substitutes for that preflight.
+
+The current developmental session permits at most 32 calls. Run the 18 pairs
+in two sessions of nine pairs (three pairs from each stratum per session),
+keeping each pair together. Alternate control/treatment order across pairs,
+use one fresh single-turn request per arm, and keep the same pinned model
+identity and generation settings across both sessions. Freeze and report the
+session boundary as a block in the analysis. Enable the scorer's spatial
+coverage option only for the shadow-projection endpoint; it does not gate or
+rewrite the raw answer comparison.
