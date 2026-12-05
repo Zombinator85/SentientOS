@@ -514,8 +514,13 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             ablation_target == "correct_subset_application_instruction")
         if variable_mapping_task:
             generated_task = objective_task
-            if (type(generated_task) is not ObjectivePredictionTask
-                    or generated_task.task_family_id !=
+            if not isinstance(generated_task, ObjectivePredictionTask):
+                raise ValueError(
+                    "variable_mapping_objective_task_contract_invalid")
+            if type(generated_task) is not ObjectivePredictionTask:
+                raise ValueError(
+                    "variable_mapping_objective_task_contract_invalid")
+            if (generated_task.task_family_id !=
                         VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY
                     or generated_task.requires_task_family_history is not True
                     or generated_task.family_contract_version != 5
@@ -696,7 +701,7 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                 raise ValueError("vector_check_owner_binding_mismatch")
             vector_arms = ("vector_check_present", "vector_check_omitted")
             if arm_order[0] == "examples_omitted":
-                vector_arms = tuple(reversed(vector_arms))
+                vector_arms = (vector_arms[1], vector_arms[0])
             # Keep the full protocols, which include the probe inputs, inside the owner.
             # Verify the public digests by rebuilding from the journaled private task.
             arm_bindings = {arm: {key: row[key] for key in ("execution_tick_id",
@@ -733,7 +738,7 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             correct_subset_arms = (
                 "correct_subset_rule_present", "correct_subset_rule_omitted")
             if arm_order[0] == "examples_omitted":
-                correct_subset_arms = tuple(reversed(correct_subset_arms))
+                correct_subset_arms = (correct_subset_arms[1], correct_subset_arms[0])
             arm_bindings = {arm: {key: row[key] for key in ("execution_tick_id",
                 "protocol_digest", "objective_task_plan_digest")}
                 for arm, row in preview["owner_protocols"].items()}
@@ -780,7 +785,7 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             application_arms = (
                 "application_instruction_present", "application_instruction_omitted")
             if arm_order[0] == "examples_omitted":
-                application_arms = tuple(reversed(application_arms))
+                application_arms = (application_arms[1], application_arms[0])
             arm_bindings = {arm: {key: row[key] for key in (
                 "execution_tick_id", "protocol_digest",
                 "objective_task_plan_digest")}
@@ -1269,6 +1274,8 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
     protocol = saved["historical_examples_protocol"]
     validate_historical_examples_protocol(protocol=protocol)
     arm_order_seed = saved.get("arm_order_seed")
+    if not isinstance(arm_order_seed, str) or not arm_order_seed:
+        raise ValueError("historical_examples_preflight_arm_order_seed_invalid")
     if protocol.get("conditions") != list(
             _randomized_arm_order(arm_order_seed)):
         raise ValueError("historical_examples_preflight_arm_order_mismatch")

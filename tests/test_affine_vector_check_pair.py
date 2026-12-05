@@ -41,7 +41,8 @@ def test_all_abstentions_and_malformed_output_score_differently():
     assert summary["answered_count"] == summary["brier_scored_answer_count"] == 0
     output = "{}"
     score = _objective_score(plan, output, digest({"output": output}))
-    with pytest.raises(ValueError, match="unscorable"):
+    with pytest.raises(ValueError,
+            match="vector_check_answer_vector_malformed_or_missing"):
         classify(score, expected, probes, probes)
 
 
