@@ -1,0 +1,129 @@
+{
+  "answer_key_digest": "sha256:64b6664dd71b1b87f763c362ef4171993effb3ceecabcdd98459b37d65590fb8",
+  "answered_counts": {
+    "negative_guidance_omitted": 12,
+    "negative_guidance_present": 0
+  },
+  "authority": false,
+  "confidence_brier_squared_error_sums": {
+    "negative_guidance_omitted": 1200000000,
+    "negative_guidance_present": 0
+  },
+  "confidence_scored_counts": {
+    "negative_guidance_omitted": 12,
+    "negative_guidance_present": 0
+  },
+  "correct_counts": {
+    "negative_guidance_omitted": 0,
+    "negative_guidance_present": 0
+  },
+  "coverage_basis_points": {
+    "negative_guidance_omitted": 10000,
+    "negative_guidance_present": 0
+  },
+  "discordant_probe_count": 0,
+  "exact_two_sided_mcnemar_p_value_fraction": {
+    "denominator": 1,
+    "numerator": 1
+  },
+  "independent_scorer_attested": false,
+  "learning_established": false,
+  "model_reported_rule_diagnostics": {
+    "negative_guidance_omitted": {
+      "answered_count": 12,
+      "answers_consistent_with_reported_relation_count": 0,
+      "diagnostic_category": "reported_relation_disagrees_with_task_oracle",
+      "private_reasoning_established": false,
+      "relation_values_retained": false,
+      "reported_relation_matches_task_oracle": false,
+      "reported_relation_present": true
+    },
+    "negative_guidance_present": {
+      "answered_count": 0,
+      "answers_consistent_with_reported_relation_count": null,
+      "diagnostic_category": "relation_not_reported",
+      "private_reasoning_established": false,
+      "relation_values_retained": false,
+      "reported_relation_matches_task_oracle": null,
+      "reported_relation_present": false
+    }
+  },
+  "omitted_minus_present_correct_count": 0,
+  "owner_score_digest": "sha256:ecaa3aea89bc0befd7104b7071d364bd521226a97930c6409f080d6a187671f7",
+  "owner_score_mismatch_fields": [],
+  "owner_score_recomputed_match": true,
+  "paired_correctness_transition_counts": {
+    "both_correct": 0,
+    "neither_correct": 12,
+    "omitted_only_correct": 0,
+    "present_only_correct": 0
+  },
+  "paired_probe_outcomes": [
+    {
+      "negative_guidance_omitted": "incorrect",
+      "negative_guidance_present": "abstained",
+      "probe_binding_digest": "sha256:7e947f3ed79505f77d711562a0034187a0f04e48399538ee341ffb2eb2452796"
+    },
+    {
+      "negative_guidance_omitted": "incorrect",
+      "negative_guidance_present": "abstained",
+      "probe_binding_digest": "sha256:3e7f487a2cb48bf7c38a781c8007619742ee5d69ce94dee0d07b4cc7a9fc8b21"
+    },
+    {
+      "negative_guidance_omitted": "incorrect",
+      "negative_guidance_present": "abstained",
+      "probe_binding_digest": "sha256:0d66f2abfcc28ffb9a17533a7284f6603908b26742c03a060abe1fc2f98fd56b"
+    },
+    {
+      "negative_guidance_omitted": "incorrect",
+      "negative_guidance_present": "abstained",
+      "probe_binding_digest": "sha256:88cc07b5cbceb4bd0fbef40d8bfb78101ce28b09dc7fe8822565cbbaa3f13485"
+    },
+    {
+      "negative_guidance_omitted": "incorrect",
+      "negative_guidance_present": "abstained",
+      "probe_binding_digest": "sha256:664423c3e0057be42f38fb06a42e759d4642a1958012975ae35ceb7ce6f8958e"
+    },
+    {
+      "negative_guidance_omitted": "incorrect",
+      "negative_guidance_present": "abstained",
+      "probe_binding_digest": "sha256:c46f06b2dbc566e869f4f07bee818182eadff9f06e7ba245d453c6d8c4d8b2d5"
+    },
+    {
+      "negative_guidance_omitted": "incorrect",
+      "negative_guidance_present": "abstained",
+      "probe_binding_digest": "sha256:327a80d2c9d8185e9bb78fd6129deaa23900549b9dc5b554de75d3b38e4e3766"
+    },
+    {
+      "negative_guidance_omitted": "incorrect",
+      "negative_guidance_present": "abstained",
+      "probe_binding_digest": "sha256:0cf959b7a976960365b5f5e1a7f04bf4a64c4080c9998de45fd7349449b873ec"
+    },
+    {
+      "negative_guidance_omitted": "incorrect",
+      "negative_guidance_present": "abstained",
+      "probe_binding_digest": "sha256:bc1efc56af35852793f13f50346334dd636442f4c3acc4d43486c02fc058a377"
+    },
+    {
+      "negative_guidance_omitted": "incorrect",
+      "negative_guidance_present": "abstained",
+      "probe_binding_digest": "sha256:a2373ecf0da5eb89f458f37da57b3e2f9c9d9e89f0c4c516fbe947b6fb2f90e1"
+    },
+    {
+      "negative_guidance_omitted": "incorrect",
+      "negative_guidance_present": "abstained",
+      "probe_binding_digest": "sha256:0c1e9576b252937dd6db9aa8d15a7f258cfc301a6ec15858ba62087ff39ba19c"
+    },
+    {
+      "negative_guidance_omitted": "incorrect",
+      "negative_guidance_present": "abstained",
+      "probe_binding_digest": "sha256:7a80bde84754e7a25225d5c64cdd561dd2b254f25484c7a262efc9f72096311a"
+    }
+  ],
+  "probe_count": 12,
+  "protocol_digest": "sha256:015207cd3c45e93e254144be9a7822bb6b004ba86b229187caecf9321e7986fb",
+  "raw_prompts_and_model_outputs_excluded": true,
+  "schema_version": "sentientos.negative_guidance_shadow_score:v2",
+  "scoring_implementation": "separate_deterministic_shadow_reimplementation",
+  "shadow_score_digest": "sha256:2922313f419851786d7b42b3e81eb267d1de2d83dbd79fb490e4f6388b1098a0"
+}

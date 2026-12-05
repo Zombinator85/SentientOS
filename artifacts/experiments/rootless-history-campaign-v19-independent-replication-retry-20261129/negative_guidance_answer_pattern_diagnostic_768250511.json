@@ -1,0 +1,45 @@
+{
+  "schema_version": "sentientos.negative_guidance_answer_pattern_diagnostic:v1",
+  "run_id": "rootless-cognition-cycle-0ab757e1a6b3161ec25",
+  "preflight_protocol_digest": "sha256:0ab757e1a6b3161ec25d41e9776681b22f11fd6437ee1909a45e7716758825c5",
+  "runtime_protocol_digest": "sha256:0b4a8c82cedfb74c84e1da440e3c5065a06845bf54d9534bcb8d2154e99d52b7",
+  "owner_score_digest": "sha256:8b89072f8c164625cdfd57b1730d527212efebd686d72e8099896522c39a4bc5",
+  "probe_count": 12,
+  "evidence_exposure": {
+    "selected_history_record_count": 2,
+    "retained_per_record_candidate_strategy_count": 2,
+    "removed_score_bound_incorrect_example_count": 13,
+    "candidate_strategies_unchanged_between_arms": true,
+    "source": "verified compact-context preflight preview"
+  },
+  "by_arm": {
+    "negative_guidance_present": {
+      "answered_count": 12,
+      "distinct_integer_answer_count": 11,
+      "input_copy_match_count": 0,
+      "integer_affine_fit_status": "no_single_integer_affine_fit",
+      "answered_incorrect_count": 12,
+      "confidence_brier_squared_error_sum_basis_points_squared": 1200000000,
+      "mean_brier_score_millionths": 1000000,
+      "max_confidence_answer_count_derived_from_maximal_brier_sum": 12
+    },
+    "negative_guidance_omitted": {
+      "answered_count": 1,
+      "distinct_integer_answer_count": 1,
+      "input_copy_match_count": 0,
+      "integer_affine_fit_status": "insufficient_answered_inputs",
+      "answered_incorrect_count": 1,
+      "confidence_brier_squared_error_sum_basis_points_squared": 100000000,
+      "mean_brier_score_millionths": 1000000,
+      "max_confidence_answer_count_derived_from_maximal_brier_sum": 1
+    }
+  },
+  "calibration_interpretation": "Every answered response was incorrect. Each arm's Brier sum equals the maximum possible error for its scored-answer count, which mathematically implies every answered confidence was 10000 basis points.",
+  "paired_answer_patterns": {
+    "both_arms_answered_same_probe_count": 1,
+    "same_answer_on_both_answered_count": 0,
+    "different_answer_on_both_answered_count": 1
+  },
+  "source_posture": "aggregate captured during the completed run; raw receipt values are no longer retained in this artifact",
+  "privacy_posture": "No prompts or answer values are retained."
+}

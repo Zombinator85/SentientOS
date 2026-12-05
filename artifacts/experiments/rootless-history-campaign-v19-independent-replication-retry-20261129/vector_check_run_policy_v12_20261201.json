@@ -1,0 +1,1074 @@
+{
+  "invocation_resource_checks": [
+    {
+      "cpu_utilization_percent": 5.7,
+      "disk_free_bytes": 152642617344,
+      "disk_utilization_percent": 92.365209,
+      "during_inference_gpu_sample_attempt_count": 45,
+      "during_inference_gpu_sample_failures_or_omissions": 0,
+      "during_inference_gpu_samples": [
+        {
+          "gpu_utilization_percent": 0,
+          "memory_free_mib": 11571,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 543,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:14.219921+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.5
+        },
+        {
+          "gpu_utilization_percent": 4,
+          "memory_free_mib": 11562,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 552,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:15.295907+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 50.2
+        },
+        {
+          "gpu_utilization_percent": 0,
+          "memory_free_mib": 11468,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 646,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:16.339559+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 50.3
+        },
+        {
+          "gpu_utilization_percent": 1,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:17.382260+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 51.0
+        },
+        {
+          "gpu_utilization_percent": 1,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:18.429817+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 51.3
+        },
+        {
+          "gpu_utilization_percent": 1,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:19.476354+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 50.9
+        },
+        {
+          "gpu_utilization_percent": 1,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:20.517507+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 50.9
+        },
+        {
+          "gpu_utilization_percent": 1,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:21.562589+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 51.0
+        },
+        {
+          "gpu_utilization_percent": 9,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:22.611088+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 49.1
+        },
+        {
+          "gpu_utilization_percent": 8,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:23.656771+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 49.0
+        },
+        {
+          "gpu_utilization_percent": 10,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:24.702176+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 49.0
+        },
+        {
+          "gpu_utilization_percent": 8,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:25.748141+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.8
+        },
+        {
+          "gpu_utilization_percent": 7,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:26.793600+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.8
+        },
+        {
+          "gpu_utilization_percent": 11,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:27.836053+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.9
+        },
+        {
+          "gpu_utilization_percent": 9,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:28.880718+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 49.0
+        },
+        {
+          "gpu_utilization_percent": 8,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:29.925725+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.8
+        },
+        {
+          "gpu_utilization_percent": 11,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:30.969772+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 49.0
+        },
+        {
+          "gpu_utilization_percent": 10,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:32.013105+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.8
+        },
+        {
+          "gpu_utilization_percent": 9,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:33.060650+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.8
+        },
+        {
+          "gpu_utilization_percent": 8,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:34.105239+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.8
+        },
+        {
+          "gpu_utilization_percent": 10,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:37.778353+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.8
+        },
+        {
+          "gpu_utilization_percent": 9,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:38.823613+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.7
+        },
+        {
+          "gpu_utilization_percent": 8,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:39.868540+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.8
+        },
+        {
+          "gpu_utilization_percent": 10,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:40.912719+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.8
+        },
+        {
+          "gpu_utilization_percent": 9,
+          "memory_free_mib": 5040,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 7074,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:41.959849+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.7
+        },
+        {
+          "gpu_utilization_percent": 4,
+          "memory_free_mib": 4048,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8066,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:43.011097+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.6
+        },
+        {
+          "gpu_utilization_percent": 0,
+          "memory_free_mib": 3866,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8248,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:44.080547+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 50.8
+        },
+        {
+          "gpu_utilization_percent": 0,
+          "memory_free_mib": 3854,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8260,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:45.140814+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 49.6
+        },
+        {
+          "gpu_utilization_percent": 1,
+          "memory_free_mib": 3842,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8272,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:46.197323+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 51.4
+        },
+        {
+          "gpu_utilization_percent": 76,
+          "memory_free_mib": 3832,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8282,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:47.255981+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 56.7
+        },
+        {
+          "gpu_utilization_percent": 80,
+          "memory_free_mib": 3832,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8282,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:48.311338+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 61.0
+        },
+        {
+          "gpu_utilization_percent": 87,
+          "memory_free_mib": 3832,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8282,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:49.363219+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 60.9
+        },
+        {
+          "gpu_utilization_percent": 92,
+          "memory_free_mib": 3832,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8282,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:50.407701+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 61.5
+        },
+        {
+          "gpu_utilization_percent": 73,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:51.456384+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 60.0
+        },
+        {
+          "gpu_utilization_percent": 76,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:52.507358+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 63.4
+        },
+        {
+          "gpu_utilization_percent": 100,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:53.556954+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 63.7
+        },
+        {
+          "gpu_utilization_percent": 66,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:54.605509+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 60.8
+        },
+        {
+          "gpu_utilization_percent": 100,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:55.650480+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 63.7
+        },
+        {
+          "gpu_utilization_percent": 25,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:56.699936+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 60.0
+        },
+        {
+          "gpu_utilization_percent": 24,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:57.763420+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 60.3
+        },
+        {
+          "gpu_utilization_percent": 36,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:58.822411+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 55.5
+        },
+        {
+          "gpu_utilization_percent": 38,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:46:59.873501+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 55.0
+        },
+        {
+          "gpu_utilization_percent": 23,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:47:00.925765+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 54.5
+        },
+        {
+          "gpu_utilization_percent": 21,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:47:01.974301+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 53.7
+        },
+        {
+          "gpu_utilization_percent": 40,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:47:03.026698+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 53.2
+        }
+      ],
+      "during_inference_gpu_sampling_interval_seconds": 1.0,
+      "during_inference_gpu_sampling_status": "sampled",
+      "during_inference_model_placement_samples": [
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "status": "not_resident"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        }
+      ],
+      "effective_preinference_gpu_utilization_percent": 0.0,
+      "evaluation_id": "hre_29808a91a2e4b1a7c02e57ed",
+      "gate_status": "passed",
+      "gpu_layers_requested": 32,
+      "gpu_memory_free_mib": 11571,
+      "gpu_memory_sample_scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+      "gpu_memory_sample_source": "nvidia-smi",
+      "gpu_memory_total_mib": 12288,
+      "gpu_sampled_at": "2026-12-01T06:46:12.688616+00:00",
+      "gpu_temperature_celsius": 48.5,
+      "gpu_temperature_limit_celsius": 82,
+      "gpu_utilization_percent": 0.0,
+      "gpu_utilization_sample_scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+      "gpu_utilization_sample_source": "nvidia-smi",
+      "host_gpu_utilization_telemetry_missing": false,
+      "inference_sequence": 1,
+      "invocation_finished_at": "2026-12-01T06:47:03.128083+00:00",
+      "invocation_started_at": "2026-12-01T06:46:13.143787+00:00",
+      "low_memory_abort_after_call": false,
+      "low_memory_sample_streak": 0,
+      "model_gpu_placement_status": "gpu_offload_observed",
+      "model_placement_sample_failures": 0,
+      "model_resident_at_preflight": false,
+      "model_stop_attempted": false,
+      "nvidia_smi_gpu_utilization_percent": 0,
+      "observed_at": "2026-12-01T06:46:12.506068+00:00",
+      "post_inference_gpu_sample": {
+        "gpu_utilization_percent": 21,
+        "memory_free_mib": 3828,
+        "memory_total_mib": 12288,
+        "memory_used_mib": 8286,
+        "name": "NVIDIA GeForce RTX 3060",
+        "sampled_at": "2026-12-01T06:47:03.169317+00:00",
+        "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+        "source": "nvidia-smi",
+        "temperature_celsius": 53.2
+      },
+      "preinference_gpu_samples": [
+        {
+          "attempt": 1,
+          "direct_gpu_utilization_percent": 0,
+          "effective_gpu_utilization_percent": 0.0,
+          "host_gpu_utilization_percent": 0.0,
+          "memory_free_mib": 11571,
+          "sampled_at": "2026-12-01T06:46:12.688616+00:00",
+          "source": "nvidia-smi",
+          "temperature_celsius": 48.5
+        }
+      ],
+      "preinference_gpu_utilization_limit_percent": 25.0,
+      "pressure_labels": [
+        "disk_pressure",
+        "sensor_unavailable"
+      ],
+      "ram_utilization_percent": 6.4,
+      "required_gpu_headroom_bytes": 11149237184,
+      "source_provenance_preinference": {
+        "matches_run_start": true,
+        "observed_provenance_digest": "sha256:ab40f6d9a7f136feecc053e1133c4349bce73ad8498215a786de09e5fb59f068",
+        "run_start_provenance_digest": "sha256:ab40f6d9a7f136feecc053e1133c4349bce73ad8498215a786de09e5fb59f068",
+        "status": "observed",
+        "worktree_content_digest": "e7551b385981c89584b01913be65d041dd673b7024f2d84c5debbba99359f701",
+        "worktree_content_status": "complete"
+      },
+      "thermal_abort_after_call": false,
+      "thermal_hot_sample_streak": 0,
+      "vram_utilization_percent": 4.418945
+    },
+    {
+      "cpu_utilization_percent": 4.1,
+      "disk_free_bytes": 152643584000,
+      "disk_utilization_percent": 92.36516,
+      "during_inference_gpu_sample_attempt_count": 8,
+      "during_inference_gpu_sample_failures_or_omissions": 0,
+      "during_inference_gpu_samples": [
+        {
+          "gpu_utilization_percent": 100,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:47:13.090320+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 59.2
+        },
+        {
+          "gpu_utilization_percent": 16,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:47:14.146054+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 55.2
+        },
+        {
+          "gpu_utilization_percent": 25,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:47:15.206160+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 54.3
+        },
+        {
+          "gpu_utilization_percent": 18,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:47:16.266276+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 52.0
+        },
+        {
+          "gpu_utilization_percent": 24,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:47:17.344609+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 51.8
+        },
+        {
+          "gpu_utilization_percent": 27,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:47:18.404996+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 50.5
+        },
+        {
+          "gpu_utilization_percent": 25,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:47:19.462189+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 50.0
+        },
+        {
+          "gpu_utilization_percent": 30,
+          "memory_free_mib": 3828,
+          "memory_total_mib": 12288,
+          "memory_used_mib": 8286,
+          "name": "NVIDIA GeForce RTX 3060",
+          "sampled_at": "2026-12-01T06:47:20.524757+00:00",
+          "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+          "source": "nvidia-smi",
+          "temperature_celsius": 50.6
+        }
+      ],
+      "during_inference_gpu_sampling_interval_seconds": 1.0,
+      "during_inference_gpu_sampling_status": "sampled",
+      "during_inference_model_placement_samples": [
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        },
+        {
+          "model_name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+          "size_bytes": 10577552341,
+          "size_vram_bytes": 7968516996,
+          "status": "gpu_offloaded"
+        }
+      ],
+      "effective_preinference_gpu_utilization_percent": 2.0,
+      "evaluation_id": "hre_0c08285cb58dba9b8277ac18",
+      "gate_status": "passed",
+      "gpu_layers_requested": 32,
+      "gpu_memory_free_mib": 3828,
+      "gpu_memory_sample_scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+      "gpu_memory_sample_source": "nvidia-smi",
+      "gpu_memory_total_mib": 12288,
+      "gpu_sampled_at": "2026-12-01T06:47:08.942874+00:00",
+      "gpu_temperature_celsius": 49.4,
+      "gpu_temperature_limit_celsius": 82,
+      "gpu_utilization_percent": 2.0,
+      "gpu_utilization_sample_scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+      "gpu_utilization_sample_source": "nvidia-smi",
+      "host_gpu_utilization_telemetry_missing": false,
+      "inference_sequence": 2,
+      "invocation_finished_at": "2026-12-01T06:47:21.488411+00:00",
+      "invocation_started_at": "2026-12-01T06:47:09.412849+00:00",
+      "low_memory_abort_after_call": false,
+      "low_memory_sample_streak": 0,
+      "model_gpu_placement_status": "gpu_offload_observed",
+      "model_placement_sample_failures": 0,
+      "model_resident_at_preflight": true,
+      "model_stop_attempted": false,
+      "nvidia_smi_gpu_utilization_percent": 2,
+      "observed_at": "2026-12-01T06:47:08.785512+00:00",
+      "post_inference_gpu_sample": {
+        "gpu_utilization_percent": 33,
+        "memory_free_mib": 3828,
+        "memory_total_mib": 12288,
+        "memory_used_mib": 8286,
+        "name": "NVIDIA GeForce RTX 3060",
+        "sampled_at": "2026-12-01T06:47:21.536934+00:00",
+        "scope": "host_wide_invocation_boundary_sample_not_process_attributed",
+        "source": "nvidia-smi",
+        "temperature_celsius": 50.0
+      },
+      "preinference_gpu_samples": [
+        {
+          "attempt": 1,
+          "direct_gpu_utilization_percent": 2,
+          "effective_gpu_utilization_percent": 2.0,
+          "host_gpu_utilization_percent": 2.0,
+          "memory_free_mib": 3828,
+          "sampled_at": "2026-12-01T06:47:08.942874+00:00",
+          "source": "nvidia-smi",
+          "temperature_celsius": 49.4
+        }
+      ],
+      "preinference_gpu_utilization_limit_percent": 25.0,
+      "pressure_labels": [
+        "disk_pressure",
+        "sensor_unavailable"
+      ],
+      "ram_utilization_percent": 10.9,
+      "required_gpu_headroom_bytes": 1073741824,
+      "source_provenance_preinference": {
+        "matches_run_start": true,
+        "observed_provenance_digest": "sha256:ab40f6d9a7f136feecc053e1133c4349bce73ad8498215a786de09e5fb59f068",
+        "run_start_provenance_digest": "sha256:ab40f6d9a7f136feecc053e1133c4349bce73ad8498215a786de09e5fb59f068",
+        "status": "observed",
+        "worktree_content_digest": "e7551b385981c89584b01913be65d041dd673b7024f2d84c5debbba99359f701",
+        "worktree_content_status": "complete"
+      },
+      "thermal_abort_after_call": false,
+      "thermal_hot_sample_streak": 0,
+      "vram_utilization_percent": 67.431641
+    }
+  ],
+  "learning_established": false,
+  "observation_ids": {
+    "vector_check_omitted": "devcog-8efe8eda8409ba0d291ae834",
+    "vector_check_present": "devcog-ffd45c11c339988402a96c0b"
+  },
+  "preload_resource_check": {
+    "cpu_utilization_percent": 2.5,
+    "disk_free_bytes": 152642613248,
+    "disk_utilization_percent": 92.365209,
+    "evaluation_id": "hre_e8eef26a8496cb50d4ca6600",
+    "gpu_layers_requested": 32,
+    "gpu_memory_free_mib": 11571,
+    "gpu_memory_total_mib": 12288,
+    "gpu_owner_availability_confirmation": {
+      "confirmation_source": "per_cycle_environment_assertion",
+      "confirmed_at": "2026-12-01T06:45:56.738722+00:00",
+      "cycle_id": "rootless-cognition-cycle-4a35f8b706950887ab5d",
+      "schema_version": "sentientos.gpu_owner_availability_confirmation:v1",
+      "status": "operator_confirmed_available_for_cycle",
+      "telemetry_substitutes_for_confirmation": false
+    },
+    "gpu_utilization_percent": 0.0,
+    "observed_at": "2026-12-01T06:45:58.513299+00:00",
+    "pressure_labels": [
+      "disk_pressure",
+      "sensor_unavailable"
+    ],
+    "ram_utilization_percent": 6.4,
+    "vram_utilization_percent": 4.418945
+  },
+  "preregistration_digest": "4bf8ad91b285848c21c54536c696ca4284e06eb277ccad9fb19c262a3bc99eda",
+  "residency_verification": {
+    "checks": 1,
+    "status": "target_model_not_resident"
+  },
+  "run_id": "rootless-cognition-cycle-4a35f8b706950887ab5d",
+  "schema_version": "sentientos.affine_vector_check_run:v1",
+  "score_digest": "sha256:85b26c88209d99e656e575342036aaa5eff183b3db28aa28640ca3d9643b57a3",
+  "score_path": "/home/zombinator/.local/state/sentientos-cognition-followup-20261122-wsl/sentientos-data/rootless-experimental/developmental-cognition-cycles/rootless-cognition-cycle-4a35f8b706950887ab5d/vector-check-score.json",
+  "source_provenance_at_completion": {
+    "observation_status": "observed",
+    "repository_revision": "b71a742b855c2c9087416a78eb3a7dc5bdd78a58",
+    "schema_version": "sentientos.source_revision_provenance:v2",
+    "worktree_clean": true,
+    "worktree_content_digest": "e7551b385981c89584b01913be65d041dd673b7024f2d84c5debbba99359f701",
+    "worktree_content_digest_algorithm": "sha256_framed_tracked_git_diff_and_untracked_file_tree_v3",
+    "worktree_content_status": "complete",
+    "worktree_paths_retained": false,
+    "worktree_status_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "worktree_status_entry_count": 0
+  },
+  "status": "completed",
+  "treatment_minus_control_correct_count": 0
+}

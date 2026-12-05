@@ -1,0 +1,18 @@
+{
+  "analysis_plan_digest": "sha256:15fe69357d58555bb552f5aa624b268705dc85d485111fc900beafc0aad3dc11",
+  "governed_invocation_count": 2,
+  "gpu_offload_observed_on_every_invocation": true,
+  "inference_performed": true,
+  "learning_established": false,
+  "owner_score_matches_cpu_recomputed_score": true,
+  "preregistration_digest": "sha256:16a82e924d5055852e47945552e06b9a76f42c223264c18de662073de989829d",
+  "run_id": "rootless-cognition-cycle-15fe69357d58555bb552",
+  "schema_version": "sentientos.affine_vector_check_run_summary:v1",
+  "score_digest": "sha256:44b5717366ad3e0e95826d66dd2a052bf78d650741222417f795b846d8c28130",
+  "source_revision": "3d26b142a6297c1d39210dba96a88cc104f67ba7",
+  "source_worktree_clean": true,
+  "source_worktree_content_status": "complete",
+  "status": "completed",
+  "summary_digest": "sha256:ee70290b6a65dae743f443444b9eb2e045f589810d49db1f4709ab0ffb679f7c",
+  "target_model_residency_after_run": "target_model_not_resident"
+}

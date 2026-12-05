@@ -1,0 +1,126 @@
+{
+  "analysis_is_descriptive": true,
+  "arms": {
+    "hypothesis_omitted": {
+      "abstained": 22,
+      "answered": 98,
+      "correct": 33,
+      "incorrect": 65
+    },
+    "hypothesis_present": {
+      "abstained": 33,
+      "answered": 87,
+      "correct": 44,
+      "incorrect": 43
+    }
+  },
+  "authority": false,
+  "history_record_set_digest": "sha256:45c0a9e77368c6565cafc8fd120e8ebfcb1ceb5fce60a325cea07d3fb791bf6b",
+  "interpretation_limits": [
+    "ten_independent_task_instances_only",
+    "no_inferential_significance_test",
+    "not_evidence_of_reliable_generalization_or_learning"
+  ],
+  "learning_established": false,
+  "omitted_to_present_outcome_transitions": {
+    "abstained": {
+      "abstained": 11,
+      "correct": 10,
+      "incorrect": 1
+    },
+    "correct": {
+      "abstained": 0,
+      "correct": 33,
+      "incorrect": 0
+    },
+    "incorrect": {
+      "abstained": 22,
+      "correct": 1,
+      "incorrect": 42
+    }
+  },
+  "pair_count": 10,
+  "pair_scores": [
+    {
+      "analysis_plan_digest": "sha256:998462d3dae6e3aa35d32916298649cc5580b929250e6c152b94f615b9188a48",
+      "owner_pair_preview_digest": "sha256:2c4edb6ca09562491e24540fd2c59b2363d9ba499054c52517fb7f1c1b97d988",
+      "run_id": "rootless-cognition-cycle-998462d3dae6e3aa35d3",
+      "score_digest": "sha256:845667077995c633e4087b5cb9a84d42c2c508169fc017a846cc15c1b4ced074",
+      "task_generation_seed": 768250534
+    },
+    {
+      "analysis_plan_digest": "sha256:4e1971f3e6ef21f4fb7436fa07a2d7f8fd12d6496f25963b8566cff3ada352ab",
+      "owner_pair_preview_digest": "sha256:f8705b82400fa1ab70f82d3913b0d30fca686e2b9a9ce737b9540130567a7109",
+      "run_id": "rootless-cognition-cycle-4e1971f3e6ef21f4fb74",
+      "score_digest": "sha256:0c9c18e7eb10ecc324db13d20749d5c2c173d854be4902dd329b36f7e653fc35",
+      "task_generation_seed": 768250537
+    },
+    {
+      "analysis_plan_digest": "sha256:fac248ffbdd81cc1b13a4d23481b2cdece63ba0435b9a2c37210960969aa2cbe",
+      "owner_pair_preview_digest": "sha256:f9b1ebbf92d6a8af0be58f89cb462e4ebaea151912a27cf9b89827d6a9130ea0",
+      "run_id": "rootless-cognition-cycle-fac248ffbdd81cc1b13a",
+      "score_digest": "sha256:ee7d079268503b330b31e3e48f79f0715a747a259e7ad7ad07c9e1455657b877",
+      "task_generation_seed": 768250538
+    },
+    {
+      "analysis_plan_digest": "sha256:28816bfa8fe4b3a0988f1234474f2a948c2253841df6729cd032ceb810fa1e50",
+      "owner_pair_preview_digest": "sha256:2a50064e7325fca1c2ecd1073450bcfacdc702fd2cb857702dac6acbdd2ebe00",
+      "run_id": "rootless-cognition-cycle-28816bfa8fe4b3a0988f",
+      "score_digest": "sha256:0d73b12f5a3dccd19bebd37d355c34879dc5cc159affb1e1351ea86d9ef935bf",
+      "task_generation_seed": 768250539
+    },
+    {
+      "analysis_plan_digest": "sha256:70cac280cc5145157de73056b5db96cc3bd6450b1954f1f79a4a01eb2ba75289",
+      "owner_pair_preview_digest": "sha256:36282eb7177cc5cae0f0668a2362c5f99f76f411db3392c3d947c18cf8270651",
+      "run_id": "rootless-cognition-cycle-70cac280cc5145157de7",
+      "score_digest": "sha256:83989d600df976a728d8a218642c48e3b1e60cca9fa099996b26c452438c4dc4",
+      "task_generation_seed": 768250543
+    },
+    {
+      "analysis_plan_digest": "sha256:40d35b6c7a1de7cc0f5e3db17826c7c705f785fb67b4105c13d245bef4b56389",
+      "owner_pair_preview_digest": "sha256:d232c5977207cecea8d3d2207810b6834ce83be5570dd8bd4a36eb12ace72468",
+      "run_id": "rootless-cognition-cycle-40d35b6c7a1de7cc0f5e",
+      "score_digest": "sha256:806eab6243b189898e07810a4c3ceb195d39f13cb5c3fc38cedd8a95b36258c9",
+      "task_generation_seed": 768250546
+    },
+    {
+      "analysis_plan_digest": "sha256:ce037e12ef4636015bacc3d27b7831efb35ffe18700fd64bc6fe4f4a08aedb24",
+      "owner_pair_preview_digest": "sha256:5091aa664e46513d1585591b8004565c27e7cdad06755182dd4b997006cc5724",
+      "run_id": "rootless-cognition-cycle-ce037e12ef4636015bac",
+      "score_digest": "sha256:353d4f418990f0ac4ed04a1251a63b9842c785f5e3528976b25979ca80fbc10a",
+      "task_generation_seed": 768250547
+    },
+    {
+      "analysis_plan_digest": "sha256:928c01fb96f72f6c199dcde47e354df53288dc5b904c6582f76fb29b265ee70b",
+      "owner_pair_preview_digest": "sha256:2511438e09779ce90ecf12733e241c4a7f1e56b36621cd15bd312fb320d75ec8",
+      "run_id": "rootless-cognition-cycle-928c01fb96f72f6c199d",
+      "score_digest": "sha256:bd4fa794b2dec7a928334bbc18ada4bb19457f282bc14f614dee286b5a873d86",
+      "task_generation_seed": 768250548
+    },
+    {
+      "analysis_plan_digest": "sha256:601e2a5209c3e0285101ff6777c87c7f1d103d2701dbef33894e494a49cddb82",
+      "owner_pair_preview_digest": "sha256:3149354cd236c8a5a95b04a2091a62a678c294d469b061483f3fe47ce45b891b",
+      "run_id": "rootless-cognition-cycle-601e2a5209c3e0285101",
+      "score_digest": "sha256:54cd19eec5e7836d3ec885e916fdfdef1ce2989e03fdc02a9f331648d8695798",
+      "task_generation_seed": 768250550
+    },
+    {
+      "analysis_plan_digest": "sha256:d0bdd19a9c89ed0b4780a30504dca27c0ea5451ced263f58d307bf5305eb1451",
+      "owner_pair_preview_digest": "sha256:826340aa1a35c3ec60a438e0dd50607dfdb1f3f474e7691f9f91fd14e608dab9",
+      "run_id": "rootless-cognition-cycle-d0bdd19a9c89ed0b4780",
+      "score_digest": "sha256:b44e4e839b0ebc36e5170b9d3d5fd24705b5868e72368138e6379340e7e39452",
+      "task_generation_seed": 768250551
+    }
+  ],
+  "present_minus_omitted": {
+    "abstained": 11,
+    "answered": -11,
+    "correct": 11,
+    "incorrect": -22
+  },
+  "probe_count_per_pair": 12,
+  "response_contract_version": 1,
+  "schema_version": "sentientos.correct_subset_rule_v1_ten_pair_descriptive_summary:v1",
+  "task_family_id": "rootless_integer_affine_transfer_wide_range_v7",
+  "total_probe_slots_per_arm": 120
+}

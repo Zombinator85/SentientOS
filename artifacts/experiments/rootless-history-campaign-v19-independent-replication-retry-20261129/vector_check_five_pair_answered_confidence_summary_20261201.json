@@ -1,0 +1,130 @@
+{
+  "analysis_plan_digests": {
+    "768250515": "sha256:55291b0a1e0d9afbfe40ba0b73127062227891e96fbd89d86740cb169c188ff3",
+    "768250518": "sha256:89be0b8163975d871246027ba5d1f3e28bc1ebde899e678c2573b7879c73197b",
+    "768250519": "sha256:1f1d3df3bd686cb37aacd21fdd30f8b1af91c338665022ef1a5f2fbf9535a78d",
+    "768250522": "sha256:15fe69357d58555bb552f5aa624b268705dc85d485111fc900beafc0aad3dc11",
+    "768250524": "sha256:e6552acf4f20b7f8cda2fa90f494fc2c0161740e24e38724b01604bcea6682c8"
+  },
+  "answered_only_mean_brier_score_present_minus_omitted_rounded_8dp": 0.26989388,
+  "brier_squared_error_scale": 100000000,
+  "by_arm": {
+    "vector_check_omitted": {
+      "abstained_count": 0,
+      "answered_count": 60,
+      "answered_only_mean_brier_score_rounded_8dp": 0.7,
+      "brier_scored_answer_count": 60,
+      "brier_squared_error_sum_basis_points_squared": 4200000000,
+      "correct_count": 18
+    },
+    "vector_check_present": {
+      "abstained_count": 11,
+      "answered_count": 49,
+      "answered_only_mean_brier_score_rounded_8dp": 0.96989388,
+      "brier_scored_answer_count": 49,
+      "brier_squared_error_sum_basis_points_squared": 4752480000,
+      "correct_count": 1
+    }
+  },
+  "calibration_established": false,
+  "causal_effect_established": false,
+  "confidence_scale_basis_points": 10000,
+  "generalization_established": false,
+  "inference_performed": false,
+  "interpretation": "Answered-only Brier summary; abstentions are excluded from its denominator. The reminder answered 49/60 versus 60/60 without it. This selected subset comparison is descriptive and is not a calibration diagnosis or causal estimate.",
+  "learning_established": false,
+  "per_task": {
+    "768250515": {
+      "vector_check_omitted": {
+        "abstained_count": 0,
+        "answered_count": 12,
+        "brier_scored_answer_count": 12,
+        "brier_squared_error_sum_basis_points_squared": 1200000000,
+        "correct_count": 0
+      },
+      "vector_check_present": {
+        "abstained_count": 0,
+        "answered_count": 12,
+        "brier_scored_answer_count": 12,
+        "brier_squared_error_sum_basis_points_squared": 1200000000,
+        "correct_count": 0
+      }
+    },
+    "768250518": {
+      "vector_check_omitted": {
+        "abstained_count": 0,
+        "answered_count": 12,
+        "brier_scored_answer_count": 12,
+        "brier_squared_error_sum_basis_points_squared": 1200000000,
+        "correct_count": 0
+      },
+      "vector_check_present": {
+        "abstained_count": 0,
+        "answered_count": 12,
+        "brier_scored_answer_count": 12,
+        "brier_squared_error_sum_basis_points_squared": 1100000000,
+        "correct_count": 1
+      }
+    },
+    "768250519": {
+      "vector_check_omitted": {
+        "abstained_count": 0,
+        "answered_count": 12,
+        "brier_scored_answer_count": 12,
+        "brier_squared_error_sum_basis_points_squared": 200000000,
+        "correct_count": 10
+      },
+      "vector_check_present": {
+        "abstained_count": 0,
+        "answered_count": 12,
+        "brier_scored_answer_count": 12,
+        "brier_squared_error_sum_basis_points_squared": 1152480000,
+        "correct_count": 0
+      }
+    },
+    "768250522": {
+      "vector_check_omitted": {
+        "abstained_count": 0,
+        "answered_count": 12,
+        "brier_scored_answer_count": 12,
+        "brier_squared_error_sum_basis_points_squared": 400000000,
+        "correct_count": 8
+      },
+      "vector_check_present": {
+        "abstained_count": 11,
+        "answered_count": 1,
+        "brier_scored_answer_count": 1,
+        "brier_squared_error_sum_basis_points_squared": 100000000,
+        "correct_count": 0
+      }
+    },
+    "768250524": {
+      "vector_check_omitted": {
+        "abstained_count": 0,
+        "answered_count": 12,
+        "brier_scored_answer_count": 12,
+        "brier_squared_error_sum_basis_points_squared": 1200000000,
+        "correct_count": 0
+      },
+      "vector_check_present": {
+        "abstained_count": 0,
+        "answered_count": 12,
+        "brier_scored_answer_count": 12,
+        "brier_squared_error_sum_basis_points_squared": 1200000000,
+        "correct_count": 0
+      }
+    }
+  },
+  "privacy_posture": "No prompts, probes, answer values, confidence values, or model-reported relations are retained.",
+  "probe_count_per_task": 12,
+  "schema_version": "sentientos.affine_vector_check_five_pair_confidence_summary:v1",
+  "score_digests": {
+    "768250515": "sha256:0010ee55765e56a9e02c89aa377cda826e1f9bf6361196d4d3561e3dc389e592",
+    "768250518": "sha256:a05e078b6eb1f9766d771a89d7e4b5ab96a3fbab08dbff212acd36d0f822a3d1",
+    "768250519": "sha256:fd5b4125ce8a476cd7ac023662274638e657057a628d5645754dade7fd8a1ea7",
+    "768250522": "sha256:44b5717366ad3e0e95826d66dd2a052bf78d650741222417f795b846d8c28130",
+    "768250524": "sha256:838772f31252814102d30a8126221e5cd0653d070e61c265731ba94324b7bcb0"
+  },
+  "summary_digest": "sha256:f50dd28dd74edff5e3c42126075d6e09bcc4f149f76475aa1918d8a2e6653634",
+  "task_pair_count": 5
+}

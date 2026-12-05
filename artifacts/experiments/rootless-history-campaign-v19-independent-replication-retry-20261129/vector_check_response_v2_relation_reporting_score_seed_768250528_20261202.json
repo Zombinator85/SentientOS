@@ -1,0 +1,98 @@
+{
+  "analysis_plan_digest": "sha256:b64f774f387439fde2b14d5c17506c4604f5ad5fe0dfaff0b0e8769cb5d4f249",
+  "by_arm": {
+    "vector_check_omitted": {
+      "answered_confidence_brier_squared_error_sum": 1200000000,
+      "answered_count": 12,
+      "answered_matches_to_rejected_prediction": 12,
+      "brier_scored_answer_count": 12,
+      "complete_vector_repeats_rejected_prediction": true,
+      "model_reported_rule_diagnostics": {
+        "answered_count": 12,
+        "answers_consistent_with_reported_relation_count": 0,
+        "diagnostic_category": "reported_relation_matches_oracle_some_answers_disagree",
+        "private_reasoning_established": false,
+        "relation_values_retained": false,
+        "reported_relation_matches_task_oracle": true,
+        "reported_relation_present": true
+      },
+      "objective_score_digest": "sha256:27b6a3a343adfb82f51fc685415a965d400f196ef949d090f30468b73c9d9f46",
+      "outcome_counts": {
+        "abstained": 0,
+        "correct": 0,
+        "other_error": 0,
+        "repeated_rejected_error": 12
+      },
+      "receipt_digest": "df6efb94befa2287f84a103ef46e37083eef122ce83993b178681ac6ac8ca7a8",
+      "request_digest": "e1918e603ccd4ffad7058a7562f59db992577a43e4c4808e429bfff32b43e4de"
+    },
+    "vector_check_present": {
+      "answered_confidence_brier_squared_error_sum": 1200000000,
+      "answered_count": 12,
+      "answered_matches_to_rejected_prediction": 12,
+      "brier_scored_answer_count": 12,
+      "complete_vector_repeats_rejected_prediction": true,
+      "model_reported_rule_diagnostics": {
+        "answered_count": 12,
+        "answers_consistent_with_reported_relation_count": 0,
+        "diagnostic_category": "reported_relation_matches_oracle_some_answers_disagree",
+        "private_reasoning_established": false,
+        "relation_values_retained": false,
+        "reported_relation_matches_task_oracle": true,
+        "reported_relation_present": true
+      },
+      "objective_score_digest": "sha256:27b6a3a343adfb82f51fc685415a965d400f196ef949d090f30468b73c9d9f46",
+      "outcome_counts": {
+        "abstained": 0,
+        "correct": 0,
+        "other_error": 0,
+        "repeated_rejected_error": 12
+      },
+      "receipt_digest": "e768742a04a1b8a1f5af1151f680dcfb93cbcb052e462d10f31547e9b3f570ee",
+      "request_digest": "78767d077ca7ca72d21f69bad49c062211b3c95908bf179b1dd2c2d367dfb3d9"
+    }
+  },
+  "control_to_treatment_outcome_counts": {
+    "abstained": {
+      "abstained": 0,
+      "correct": 0,
+      "other_error": 0,
+      "repeated_rejected_error": 0
+    },
+    "correct": {
+      "abstained": 0,
+      "correct": 0,
+      "other_error": 0,
+      "repeated_rejected_error": 0
+    },
+    "other_error": {
+      "abstained": 0,
+      "correct": 0,
+      "other_error": 0,
+      "repeated_rejected_error": 0
+    },
+    "repeated_rejected_error": {
+      "abstained": 0,
+      "correct": 0,
+      "other_error": 0,
+      "repeated_rejected_error": 12
+    }
+  },
+  "inference_performed": true,
+  "interpretability": {
+    "answerability_gate": "met",
+    "control_answered_count": 12,
+    "control_repeated_rejected_error_count": 12,
+    "effect_on_answering_interpretable": true,
+    "learning_established": false,
+    "rejected_rule_opportunity_gate": "met",
+    "rejected_rule_repetition_prevention_interpretable": true
+  },
+  "learning_established": false,
+  "preregistration_digest": "84d0f3fad5b87c15c631bd1625e834c8da7a668232cc6f327bf099e9ceea0c03",
+  "probe_count": 12,
+  "run_id": "rootless-cognition-cycle-b64f774f387439fde2b1",
+  "schema_version": "sentientos.affine_vector_check_pair_score:v2",
+  "score_digest": "sha256:d3d936b03e4425172bcdd700ce3de0ca7ffebc0799fd4625714e3e0fd889530d",
+  "treatment_minus_control_correct_count": 0
+}

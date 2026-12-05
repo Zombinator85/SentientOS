@@ -37,7 +37,7 @@ held-out test after the mapping instruction is removed.
 ## Evidence and reproduction
 
 The result package is
-[`cuda-hermes-recall-factorial-full-v2`](../../artifacts/experiments/ordinary-chat-retention-20261125/cuda-hermes-recall-factorial-full-v2/).
+`cuda-hermes-recall-factorial-full-v2` (artifact not included in this public evidence set).
 Its `run-manifest.json` records four completed arms with inference performed
 and `learning_established: false`. The independent verifier rechecked the
 frozen arm plans, source-history match, capture checksums, and response scores;
@@ -226,7 +226,7 @@ The refreshed v10 preflight was bound to Hermes 4 14B Q4_K_M at content
 digest `f6a766d405cbb73f9ba64a59b8fb29a3418d0da0b6fad15a0ca70687413ce0ce`,
 using Ollama 0.40.16 and 24 GPU layers. The reviewed execution-plan SHA-256 is
 `30b5b1bdbec8e6cc702a67ebd8eb8940063032194cd40513c3f4bfdb3b18cddb`.
-The compact [run evidence package](../../artifacts/experiments/ordinary-chat-retention-20261125/source-near-transfer-distance-ladder-blinded-affine-candidate-v10-run-evidence-prompt-limit-9216/)
+The compact run evidence package (artifact not included in this public evidence set)
 contains the frozen plan, all 12 receipt-bound results, preflight binding, and
 CPU-only
 [independent score](../../artifacts/experiments/ordinary-chat-retention-20261125/source-near-transfer-distance-ladder-blinded-affine-candidate-v10-run-evidence-prompt-limit-9216/independent-score.json).
@@ -252,7 +252,7 @@ The refreshed report records `learning_established: false`.
 
 ### Candidate-free baseline and the next durability gate
 
-The earlier [novel-range history-only run](../../artifacts/experiments/ordinary-chat-retention-20261125/hermes-novel-transfer-run-v1/)
+The earlier novel-range history-only run (artifact not included in this public evidence set)
 also scored 0/12 exact answers; only one of its four responses met the strict
 JSON contract. Its [independent score](../../artifacts/experiments/ordinary-chat-retention-20261125/hermes-novel-transfer-run-v1/independent-score.json)
 and [history diagnostic](../../artifacts/experiments/ordinary-chat-retention-20261125/hermes-novel-transfer-run-v1/evidence-diagnostic.json)

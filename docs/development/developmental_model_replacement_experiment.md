@@ -40,7 +40,7 @@ manifest integrity behavior exercised here; they do not authenticate the
 external source projection or show that any model used the mapped facts.
 
 The corrected private report is
-[context-v3-artifact-exercise-canonical-write.json](../../../sentientos-data/rootless-experimental/model-replacement-v3-context-verification-20261128/context-v3-artifact-exercise-canonical-write.json)
+context-v3-artifact-exercise-canonical-write.json (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `76d9e8787c17bcd4f8829ebb06169c26793fb86e69ded6be09d1f0faf5518df0`). It
 binds source commit `e072c94030e24e9cc1bd541d69f7f68617dacd75` and
@@ -53,7 +53,7 @@ The first harness attempt serialized the mutated artifact as indented JSON,
 which violated the store's canonical-byte requirement and was rejected early
 with `context_artifact_invalid`. That result did not exercise the v3 binding
 checks and is retained separately as
-[context-v3-artifact-exercise.json](../../../sentientos-data/rootless-experimental/model-replacement-v3-context-verification-20261128/context-v3-artifact-exercise.json)
+context-v3-artifact-exercise.json (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `a23ac0e2945dffde7ef20b77cdf10fa362a4eab6415a1f4b9c2e596d97ae8ae1`). The
 corrected harness rewrote tampered manifests using the store's canonical JSON
@@ -328,7 +328,7 @@ python3 tools/exercise_model_replacement_context_v3_artifact.py --output /privat
 A single CPU-only run on 2026-11-28 verified round-trip reload, ordered bindings,
 absence of raw projection payload, all five tamper outcomes, and pristine reload
 after each mutation. The report is
-[context-v3-artifact-exercise-reproducible.json](../../../sentientos-data/rootless-experimental/model-replacement-v3-context-verification-20261128/context-v3-artifact-exercise-reproducible.json)
+context-v3-artifact-exercise-reproducible.json (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `cc1ebef127f2ccf18bf7a0c5e1d858cb807e595fd1a45fd3f152e43b54c78948`). The tool
 SHA-256 is `b0321cfa7588d5d8c761f5c4d9d8943ac7a4cb5e088fca4c2ec4d9b70ee0e886`.

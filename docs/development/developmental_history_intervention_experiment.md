@@ -572,14 +572,14 @@ The empty initial-history bundle digest is
 
 Before any cycle launch, the exact `campaign-plan.json` bytes were submitted to
 four OpenTimestamps calendars using client v0.8.0. The local proof is
-[campaign-plan.json.ots](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-source-acquisition-v21-empty-boundary-20261128/campaign-plan.json.ots)
+campaign-plan.json.ots (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `3ae83e0966f3c045b54fc5ba95f34cb9200f8402cd16cfdf6335e4d9cc2cd7d0`); it
 binds the plan file SHA-256
 `5ba34f5e787fc9d6b3e74d32fc226cb8cc448812d22dd5a5e7e12b55834aed67`.
 Immediate verification reports pending Bitcoin confirmation for all four
 calendar attestations. The private
-[timestamp receipt](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-source-acquisition-v21-empty-boundary-20261128/preregistration-timestamp-receipt.json)
+timestamp receipt (artifact not included in this public evidence set)
 (mode 0600) records those responses. Until a proof is upgraded and verified
 against a Bitcoin block, independent preregistration timing remains
 unestablished and the frozen plan's timing flag remains false. The proof was
@@ -635,11 +635,11 @@ python3 tools/verify_rootless_source_seed_design_audit.py \
 This verifies the planned input coverage only. Correctness, source eligibility,
 and learning remain unobserved.
 
-A private [launch card](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-source-acquisition-v21-empty-boundary-20261128/cycle-launch-card-v1.json)
+A private launch card (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `ae684f95d9e99a4f5e96511aceeeb308e6f03d6a4650da6ba3c2a5c8d491a889`) now
 binds the exact plan, empty history bundle, and cycle-0 preflight. Its saved
-[verification report](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-source-acquisition-v21-empty-boundary-20261128/cycle-launch-card-verification-v1.json)
+verification report (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `631f70220fab536a59a888beb7a0377545a91d7ea9801db365a3c13a20c02ebb`)
 verified the cycle-0 preflight and left cycle 1 blocked pending its predecessor.
@@ -651,7 +651,7 @@ inference. GPU telemetry does not identify which process owns that utilization.
 At 2026-11-28 08:01 UTC, launch verification v4 reported cycle 0 eligible
 (0% utilization, exact model identity and implementation pins verified, and
 the cycle-0 preflight verified); it did not load a model. The private report
-([cycle-launch-card-verification-v4.json](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-source-acquisition-v21-empty-boundary-20261128/cycle-launch-card-verification-v4.json),
+(cycle-launch-card-verification-v4.json (artifact not included in this public evidence set),
 mode 0600) has SHA-256
 `2c32b16dd50695f7f3a520d248ed635d28e74b4b282b3e91dd4400206e4b7aa4`. An
 initial runner attempt stopped before model invocation because its Python
@@ -664,7 +664,7 @@ unmatched recovered record was an owner-feedback child writeback correlated to
 a verified observation of the completed `later-companion-decision` tick. The
 recovery sorter handled ordinary tick records but rejected this separately
 identified feedback child before reaching its existing feedback-specific
-recovery logic. The private [failure artifact](../../../sentientos-data/rootless-experimental/developmental-cognition-cycles/rootless-cognition-cycle-1fb0d83097d130e01c45/cycle-failure.json)
+recovery logic. The private failure artifact (artifact not included in this public evidence set)
 (mode 0600) has SHA-256
 `e0d9448f25d8e52caf053e12c61f1b6ae7eaca596514fb1cc97e5c945462f928`. The
 incomplete cycle root and receipt set are retained for diagnosis; the campaign
@@ -698,7 +698,7 @@ and its independent reconstruction returned `status=verified`.
 
 The exact v22 plan bytes were submitted to four OpenTimestamps calendars before
 inference. The private
-[campaign-plan.json.ots](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-source-acquisition-v22-feedback-ordering-20261128/campaign-plan.json.ots)
+campaign-plan.json.ots (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `87a6b753c45feec690727eab7c826b1d7eb3ad420ca1318c376afa6e8b7e84a8a`), binding
 plan file SHA-256
@@ -707,7 +707,7 @@ Calendar submissions have been accepted, but Bitcoin confirmation has not yet
 been verified, so independently established preregistration timing remains
 false.
 
-The private [launch card](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-source-acquisition-v22-feedback-ordering-20261128/cycle-launch-card-v1.json)
+The private launch card (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `6dfe66d8dbfbe30aebe06e284ba381df1c49c42e69ee8088c634da2b56e5484f`) binds
 the plan, empty history bundle, source commit, and verified cycle-0 preflight.
@@ -726,7 +726,7 @@ frozen v22 plan after a cycle-specific operator GPU confirmation. It recorded
 21 governed inference receipts, verified source provenance at repository
 revision `af138e0d824782c496596d2f7fda5155f4081e02`, and released Hermes
 (`target_model_not_resident`). Its private
-[cycle result](../../../sentientos-data/rootless-experimental/developmental-cognition-cycles/rootless-cognition-cycle-e799f95c996351d4090f/cycle-result.json)
+cycle result (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `54715a6fd51c39c76fce952b14780efdbc223eba13c685a5dcd1fe80850e3ce4`)
 records no authority, real action, or performance-improvement claim.
@@ -741,7 +741,7 @@ decision contrast is invalid despite present/restored output-digest agreement.
 The later new-action transfer check was skipped because no new action-consequence
 record met its evidence precondition.
 
-The private [cycle-0 prefix-chain audit](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-source-acquisition-v22-feedback-ordering-20261128/cycle0-prefix-chain-audit-v1.json)
+The private cycle-0 prefix-chain audit (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `8cea22809cd9467c367ad14c2faae383199306e4b0112d423baa885880ddc708`)
 verified append-only history, the seed boundary, runtime admissions, cognition
@@ -749,10 +749,10 @@ recovery state, and the completed cycle-0 plan binding. It covers one of two
 planned cycles; the campaign remains incomplete.
 
 The CPU-only cycle-1 owner preflight and its independent verification are
-[here](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-source-acquisition-v22-feedback-ordering-20261128/cycle1-owner-preflight.json)
+here (artifact not included in this public evidence set)
 (report SHA-256
 `f3d7544ba3a02a5d4b57854fb676f8ce1ae7289e97ce2bf44a28598465c0f06e`) and
-[here](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-source-acquisition-v22-feedback-ordering-20261128/cycle1-owner-preflight-verification.json)
+here (artifact not included in this public evidence set)
 (SHA-256
 `8eea6e820f367f42cb9980924dff32503f6b4c7045a0a0bdceb69d960bcafa6f`).
 The preflight verified the append-only predecessor, current source pins, and
@@ -765,10 +765,10 @@ the launch-card verifier passed the v6 seed bundle to a loader that supports
 only the wide- and novel-range families. The verifier now passes that bundle
 only for those supported families. The write-once v2 launch card and refreshed
 verification are
-[here](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-source-acquisition-v22-feedback-ordering-20261128/cycle-launch-card-v2.json)
+here (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `3255330af98db3c894aac1dbbdc0a1429bb297bb76379e1d7051c94ca63f2acf`) and
-[here](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-source-acquisition-v22-feedback-ordering-20261128/cycle-launch-card-verification-v4.json)
+here (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `398b41c95eadd5911aeeee19b4697ee325d71cc3071dcaef33b7a6376f2ca028`).
 At verification, cycle 1 alone was launch-eligible; no cycle-1 inference had
@@ -781,7 +781,7 @@ unattested.
 
 Cycle 1, `rootless-cognition-cycle-7252a5a251c37a0a7c40`, completed from the
 same frozen plan and source revision `cc50cb1c4c38cb69b5d7acd2f9107017e72f9774`.
-Its private [cycle result](../../../sentientos-data/rootless-experimental/developmental-cognition-cycles/rootless-cognition-cycle-7252a5a251c37a0a7c40/cycle-result.json)
+Its private cycle result (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `e83a3ccffb0a2e042afcb296b58ef534811df3ff33e294c5538eba7c3176670a`)
 records 3/3 correct acquisition probes and 39 admitted, completed inference receipts.
@@ -803,7 +803,7 @@ action-consequence record met its evidence precondition. Cross-cycle owner
 feedback recall was also not run because its prior-feedback reference was
 unavailable. No action was executed and no authority was granted.
 
-The private [two-cycle chain audit](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-source-acquisition-v22-feedback-ordering-20261128/cycle0-1-prefix-chain-audit-v1.json)
+The private two-cycle chain audit (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `0050177eabd4de772a6efd1ce6ef44475e4541863a5fe646670959af8d95f435`)
 verifies both planned cycles, append-only history, seed boundary, runtime
@@ -841,7 +841,7 @@ independently attested.
 Cycle 0, `rootless-cognition-cycle-5a776eaf2a0e75d8d931`, reached
 `objective_cross_range_history_enabled_competence_writeback` and then stopped
 incomplete with `objective_family_transfer_accumulated_strategy_invalid`.
-The exact, private [failure artifact](../../../sentientos-data/rootless-experimental/developmental-cognition-cycles/rootless-cognition-cycle-5a776eaf2a0e75d8d931/cycle-failure.json)
+The exact, private failure artifact (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `709783686ada7bc42fd9f61528aa034c9aaa224d0513a222a0e98a3801630184`)
 shows that the current history projector emitted
@@ -853,7 +853,7 @@ a schema-compatibility defect in the experiment path, not a transfer result.
 
 The runner performed governed unload and its final residency check reported
 `target_model_not_resident`; host GPU use returned to 607 MiB and 0–1%. The
-private [failure-chain audit](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/wide-range-cross-range-v23-v22-source-20261128/cycle0-failure-chain-audit-v1.json)
+private failure-chain audit (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `58ee8e3b1a56cbe0e60427323962ada3e1ed1ebeb38a5e6949fa50f224862dc1`)
 verifies append-only history, runtime admissions, and cognition recovery for
@@ -879,7 +879,7 @@ new cycle IDs and seeds, and the verified final v22 history boundary
 The plan digest is
 `1209ee625e8bdcff1b6e97400139018c61c64ce1c4d6191e5bf83982d762613d`.
 Both planned cycles completed, including the cross-range projection/writeback
-stage that rejected v23. The private [two-cycle chain audit](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/wide-range-cross-range-v24-strategy-v11-20261128/cycle0-1-prefix-chain-audit-v1.json)
+stage that rejected v23. The private two-cycle chain audit (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `4bc1bfd422ec6ca0ef5936660f4826894decc2ae3227a540be016b0d173c588d`, audit
 digest `a4586853321d76b0f3bc0461dceda42efd83676d41ece7a7d354ff42f0039b76`)
@@ -1043,7 +1043,7 @@ recovery boundary digest
 (`a832a50d29caa4cc9ba639af2c1f2ddf014bda32efbaf344f98f753df8eeb23a`) to
 the cycle-0 preflight. The runner validates and copies these state boundaries
 separately; the history bundle alone is not a runnable state image.
-The private [seed-state cross-check report](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-feedback-v17-v5-owner-recall-20261128/cycle0-seed-state-verification-v1.json)
+The private seed-state cross-check report (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `8f713631e5784e8621c5cdd73600aebbe5bbe122e02b35f5c20b53af90f2e78a`)
 preserves the matched file and state-boundary digests.
@@ -1060,14 +1060,14 @@ that exact record and receipt binding before cycle 1 is permitted to invoke a
 model.
 
 The private
-[launch card](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-feedback-v17-v5-owner-recall-20261128/cycle-launch-card-v1.json)
+launch card (artifact not included in this public evidence set)
 (mode 0600, SHA-256
 `51d92eca80b8a23cac268802198aebc73a327674868b4f80d0dcf9c9e32233f0))
 binds the plan, private history bundle, source campaign audit, and cycle-0
 preflight. The CPU launch-card verifier returned `status=verified` and
 confirmed the source chain, all 2,558 current implementation pins, model
 identity, and cycle-0 preflight. Its gate report is
-[here](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-feedback-v17-v5-owner-recall-20261128/cycle-launch-card-verification-v1.json)
+here (artifact not included in this public evidence set)
 (mode 0600). At verification, GPU utilization was 56%, above the 25% ceiling,
 and no operator confirmation was present. Cycle 1 also remains closed until
 cycle 0 completes and its feedback record/receipt receive a sequential
@@ -1080,7 +1080,7 @@ pin check. The utility is operational tooling, so it was moved to `tools/`,
 outside the pinned cognition implementation. A fresh CPU `verify-plan` then
 returned `operation=verified`, all 2,558 source pins and both model identities
 matched, and the plan digest remained unchanged. Its private report
-([plan-source-verification-v2.json](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-feedback-v17-v5-owner-recall-20261128/plan-source-verification-v2.json),
+(plan-source-verification-v2.json (artifact not included in this public evidence set),
 mode 0600) has SHA-256
 `ed2feb894c9c1b4c93997c3eb2ecce0b858cd8a73de8255829293b0b6c7bcae5`.
 No model was loaded and no inference occurred.
@@ -1111,7 +1111,7 @@ preflight establishes prompt construction and isolation only, not recall,
 correctness, learning, or transfer.
 
 The private
-[preflight report](../../../sentientos-data/rootless-experimental/cognition-goal-20261127/low-range-feedback-v17-v5-owner-recall-20261128/cycle0-feedback-preview-v2.json)
+preflight report (artifact not included in this public evidence set)
 (mode 0600) records preview digest
 `sha256:5c435884256743713ce8745d52426c101a5d927aabd995b893c6fcb43c6cef90`.
 

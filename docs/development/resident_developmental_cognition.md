@@ -5461,7 +5461,7 @@ cross-environment verification, transfer the original digest-matched manifests
 into the Windows experiment custody root and provide the verifier dependency.
 No model was loaded, no inference was run, and the campaign remains unstarted.
 
-## Campaign104: verify the matched preflights against the pinned source
+## Campaign104: verify the matched preflights against the pinned source {#campaign104-verify-the-matched-preflights-against-the-pinned-source}
 
 The original WSL data root was reachable from Windows. Cycle149's history
 snapshot contains 86 files (1,150,574 bytes) and reconstructs the exact
@@ -5770,7 +5770,7 @@ identity out of the shared prompt. Audit digest:
 `sha256:308cb615a7d5e2aa57e4bb2e089ba6f6ba12436eecf5ebf9d95f83e579d03357`.
 
 The six files in
-[`identity-neutral-owner-gate-preflight-20261126`](../../artifacts/experiments/identity-neutral-owner-gate-preflight-20261126/)
+`identity-neutral-owner-gate-preflight-20261126` (artifact not included in this public evidence set)
 preserve both reports, their verifications, the pair receipt, and the parity
 audit. No model was loaded or invoked, no runtime condition was created, and
 learning and authority remain false. This establishes current-source owner
@@ -5811,7 +5811,7 @@ The frozen cycle IDs, in task-seed order, are `592bae58895244a78566` and
 `213f7c6c602c4a71abd5` for Hermes, then `b839e396debd4ec3a0be` and
 `c17201efc98f485da836` for Qwen. The reports, cohorts, analysis plans,
 execution plans, and slot audits are preserved in the
-[`identity-neutral-current-source-refresh-lf-20261126` artifact directory](../../artifacts/experiments/identity-neutral-current-source-refresh-lf-20261126/).
+`identity-neutral-current-source-refresh-lf-20261126` artifact directory (artifact not included in this public evidence set).
 
 #### Correction after reading the arm journals
 
@@ -6147,7 +6147,7 @@ v13 preflight path, and journal root
 As with v12, keep the v11 backend seed and model identity. No arm has run;
 these three task instances are prepared, not behavioral replications yet.
 
-The [matched-task analysis protocol](strategy_inclusion_matched_task_analysis_protocol_v1.json)
+The matched-task analysis protocol (artifact not included in this public evidence set)
 is frozen before inference and digest-bound from the three-instance series
 record. Its unit of analysis is the task instance: report each included-minus-
 omitted exact-count difference separately, then aggregate all nine probes only
@@ -6579,7 +6579,7 @@ after retrieval and context validation. It leaves the selected history,
 selection digest, and retrieval question unchanged. The new
 `--preflight-only` mode saves the fully captured plan and an explicit no-inference
 status record without starting generation. The independently verified
-[v5 preflight](../../artifacts/experiments/ordinary-chat-retention-20261125/cpu-sibling-recall-explicit-mapping-preflight-v5/)
+v5 preflight (artifact not included in this public evidence set)
 contains eight planned trials: five history exposures each retain the same
 single scored record as the archived comparison, and the empty-history controls
 remain empty. Prompts range from 7,812 to 7,819 characters. The pinned model was
@@ -6588,7 +6588,7 @@ The first full v5 attempt used the unchanged two-thread, 120-second CPU
 configuration and timed out on its first trial after 120,361 ms. Its governed
 receipt records a terminated timeout, zero output bytes, no fallback, and zero
 VRAM according to the isolated server's live placement report. The
-[timeout artifact](../../artifacts/experiments/ordinary-chat-retention-20261125/cpu-sibling-recall-explicit-mapping-timeout-v5/)
+timeout artifact (artifact not included in this public evidence set)
 passes an independent receipt verifier. The runner now preserves failure
 records automatically; the record for this first attempt was reconstructed
 from its governed receipt. At this point the matched model comparison remained
@@ -6605,7 +6605,7 @@ answer, the mapping arm was not run. These records show that a smaller model
 does not resolve the current CPU timeout; they establish no result about
 cross-model cognitive continuity or the mapping intervention. Both preflights
 and the timeout receipt are in the
-[qwen3 probe artifact](../../artifacts/experiments/ordinary-chat-retention-20261125/cpu-sibling-recall-qwen3-06b-probe-v1/).
+qwen3 probe artifact (artifact not included in this public evidence set).
 
 ## Matched Hermes CUDA recall probe (2026-11-26)
 
@@ -6652,11 +6652,11 @@ improvement, model-independent continuity, or a general performance gain. The
 next useful step is an independent replication on a fresh task family with a
 held-out transfer condition.
 
-The [control preflight](../../artifacts/experiments/ordinary-chat-retention-20261125/cuda-hermes-recall-control-preflight-v3/),
-[mapping preflight](../../artifacts/experiments/ordinary-chat-retention-20261125/cuda-hermes-recall-mapping-preflight-v3/),
-[empty-inline diagnostic](../../artifacts/experiments/ordinary-chat-retention-20261125/cuda-hermes-recall-empty-inline-diagnostic-v1/),
-[control run](../../artifacts/experiments/ordinary-chat-retention-20261125/cuda-hermes-recall-control-full-v1/),
-and [mapping run](../../artifacts/experiments/ordinary-chat-retention-20261125/cuda-hermes-recall-mapping-full-v1/)
+The control preflight (artifact not included in this public evidence set),
+mapping preflight (artifact not included in this public evidence set),
+empty-inline diagnostic (artifact not included in this public evidence set),
+control run (artifact not included in this public evidence set),
+and mapping run (artifact not included in this public evidence set)
 contain independently verifiable plans and results plus checksummed complete
 capture archives.
 
@@ -6701,8 +6701,8 @@ through v5 retain their original prompt construction and verification rules.
 The runner rejects combining v6 with the older single-condition diagnostic,
 which has no v6 schema for binding the output contract.
 
-The [control preflight](../../artifacts/experiments/ordinary-chat-retention-20261125/cuda-hermes-recall-control-strict-preflight-v1/)
-and [mapped preflight](../../artifacts/experiments/ordinary-chat-retention-20261125/cuda-hermes-recall-mapping-strict-preflight-v1/)
+The control preflight (artifact not included in this public evidence set)
+and mapped preflight (artifact not included in this public evidence set)
 each pass the independent v6 preflight verifier. Both use the same pinned
 Hermes model identity, Ollama v0.40.16 preflight runtime,
 configuration, output contract, user questions, source report, profiles, and
@@ -6733,10 +6733,10 @@ evidence. Each arm plans eight trials; all four expose the same five
 single-record history conditions.
 
 The [matrix verifier](../../work/verify_sibling_chat_recall_preflight_matrix.py)
-checks all four plans together. The refreshed [baseline control](../../artifacts/experiments/ordinary-chat-retention-20261125/cuda-hermes-recall-control-baseline-preflight-v2/)
-and [baseline mapping](../../artifacts/experiments/ordinary-chat-retention-20261125/cuda-hermes-recall-mapping-baseline-preflight-v2/)
-preflights match the refreshed [strict control](../../artifacts/experiments/ordinary-chat-retention-20261125/cuda-hermes-recall-control-strict-preflight-v2/)
-and [strict mapping](../../artifacts/experiments/ordinary-chat-retention-20261125/cuda-hermes-recall-mapping-strict-preflight-v2/)
+checks all four plans together. The refreshed baseline control (artifact not included in this public evidence set)
+and baseline mapping (artifact not included in this public evidence set)
+preflights match the refreshed strict control (artifact not included in this public evidence set)
+and strict mapping (artifact not included in this public evidence set)
 preflights on model/runtime/task bindings and source evidence. Mapping is the
 only history-treatment difference; the strict instruction is added to the
 final model prompt only after retrieval. The [factorial preanalysis record](../../artifacts/experiments/ordinary-chat-retention-20261125/cuda-hermes-recall-factorial-preanalysis-v1.json)
@@ -6917,7 +6917,7 @@ extra prose. The right-child JSON payload included one numeric prediction, but
 it was incorrect. This run supplies no positive held-out transfer evidence.
 The plan, raw outputs, four governed receipts, source snapshots, and separate
 score are preserved in the
-[run artifact](../../artifacts/experiments/ordinary-chat-retention-20261125/hermes-novel-transfer-run-v1/).
+run artifact (artifact not included in this public evidence set).
 The isolated Ollama server was stopped after scoring, returning GPU memory to
 its prior idle level.
 
@@ -7027,7 +7027,7 @@ show no transfer under this model and prompt setup; they do not establish that
 the system can never transfer. The strict-format failure remains a separate
 limitation, although lenient payload scoring also found no correct answers.
 
-The [full run artifact](../../artifacts/experiments/ordinary-chat-retention-20261125/balanced-transfer-distance-ladder-hermes-full-v1/)
+The full run artifact (artifact not included in this public evidence set)
 contains the frozen plan, six raw outputs, six governed receipts, independent
 score, payload diagnostic, and code snapshots. The isolated Ollama server is
 stopped and GPU memory has returned to its idle baseline.
@@ -7041,7 +7041,7 @@ questions, probe order, model identity, generation settings, or GPU placement.
 The [frozen plan](../../artifacts/experiments/ordinary-chat-retention-20261125/balanced-transfer-distance-ladder-hermes-strict-full-v1/frozen-plan.json),
 preflight and execution bindings, six governed inference receipts,
 independent score, and source snapshots are preserved with the
-[full run artifact](../../artifacts/experiments/ordinary-chat-retention-20261125/balanced-transfer-distance-ladder-hermes-strict-full-v1/).
+full run artifact (artifact not included in this public evidence set).
 
 All six constrained responses were valid JSON, improving strict-format
 compliance from `0/6` in the unconstrained run to `6/6`. Content accuracy
@@ -7127,7 +7127,7 @@ The CPU-only model-bound plan preflight for treatment v3 completed on
 It made no model invocation or inference and recorded zero resident VRAM. The
 six assembled prompts retained the same history/empty evidence separation as
 the model-free preflight; the longest was 7,991 characters, under the 8,000
-character history-prompt bound. Its [frozen plan and source snapshots](../../artifacts/experiments/ordinary-chat-retention-20261125/balanced-transfer-distance-ladder-hermes-rule-derivation-preflight-v3/)
+character history-prompt bound. Its frozen plan and source snapshots (artifact not included in this public evidence set)
 preserve the exact treatment. The isolated CPU-only Ollama process was stopped
 after preflight. The completed execution above used an isolated server on
 `127.0.0.1:11436` with GPU visibility enabled; it was stopped afterward.
@@ -7136,8 +7136,8 @@ The strict-format control was rescored with the strengthened v2 independent
 scorer. It reconfirmed `0/3` correct for both arms at each distance while
 independently validating that history matched the preflight and the empty arm
 exposed no history. The new [evidence-audited control score](../../artifacts/experiments/ordinary-chat-retention-20261125/balanced-transfer-distance-ladder-hermes-strict-full-v1/independent-score-evidence-v2.json)
-is stored alongside, without replacing, the original score. The [completed
-derivation run package](../../artifacts/experiments/ordinary-chat-retention-20261125/balanced-transfer-distance-ladder-hermes-rule-derivation-full-v1/)
+is stored alongside, without replacing, the original score. The completed
+derivation run package (artifact not included in this public evidence set)
 preserves the frozen plan, raw results, six governed receipts, independent
 score, and paired comparison. The isolated inference server was stopped after
 the run and GPU usage returned to its idle baseline. A separate [payload
@@ -7157,7 +7157,7 @@ bound the treatment to plan hash
 `24bd4e3e072d185ed29b6dadcde6fcb5bcb048da0d37ec277d8469e8ae67e4e5`, exposed
 the same three history examples only in history prompts, kept every prompt
 below 8,000 characters (maximum 7,957), and recorded no inference or resident
-VRAM. The [frozen preflight and source snapshots](../../artifacts/experiments/ordinary-chat-retention-20261125/balanced-transfer-distance-ladder-hermes-explicit-rule-preflight-v1/)
+VRAM. The frozen preflight and source snapshots (artifact not included in this public evidence set)
 preserve the exact plan.
 
 With the mapping supplied, lenient payload recovery scored `18/18` correct
@@ -7177,7 +7177,7 @@ using the mapping from retrieved examples under this task prompt, with a
 separate history-associated format lapse in the middle condition. It does not
 show that the history caused the calibration successes, since the mapping was
 provided to both arms, and it is not evidence of durable learning. The
-[complete calibration package](../../artifacts/experiments/ordinary-chat-retention-20261125/balanced-transfer-distance-ladder-hermes-explicit-rule-full-v1/)
+complete calibration package (artifact not included in this public evidence set)
 contains the frozen plan, six governed receipts, independent score,
 comparison, and payload diagnostic. The isolated inference server was stopped
 afterward; GPU memory returned to its idle baseline.
@@ -7227,7 +7227,7 @@ coincided with guesses in the nearest and farthest tiers without improving
 accuracy. This single deterministic pass does not establish durable learning
 or a general causal effect; each arm/tier has one trial. The isolated Ollama
 server was stopped and GPU memory returned to the 1,140 MiB desktop baseline.
-The [full run package](../../artifacts/experiments/ordinary-chat-retention-20261125/source-near-transfer-distance-ladder-hermes-full-v1/)
+The full run package (artifact not included in this public evidence set)
 contains the plan, raw outputs, six governed receipts, independently
 reproduced score, and source references.
 
@@ -7243,7 +7243,7 @@ returned valid but incorrect guesses `[13, 14, 15]`, `[17, 18, 19]`, and
 historical facts, despite the independent prompt validator confirming the
 support record was present in each history prompt. Rule-derivation wording
 therefore did not make the stored examples usable and reduced history-arm
-format adherence. The [derivation package](../../artifacts/experiments/ordinary-chat-retention-20261125/source-near-transfer-distance-ladder-hermes-derivation-full-v1/)
+format adherence. The derivation package (artifact not included in this public evidence set)
 preserves the separate receipts, score, payload diagnostic, and comparison.
 
 The ordinary-chat reader now gives a compact field guide for retrieved
@@ -7296,7 +7296,7 @@ kept empty prompts free of history and rendering. The model-bound prompts
 selected the source record and included both representations at 7,974
 characters.
 
-The pinned Hermes [record-linked rendering package](../../artifacts/experiments/ordinary-chat-retention-20261125/source-near-transfer-distance-ladder-hermes-record-linked-rendering-v1/)
+The pinned Hermes record-linked rendering package (artifact not included in this public evidence set)
 was compared with the concise-guidance structured-only run. The comparison
 verified the same model identity, generation/GPU settings, probes, task order,
 structured support rows, empty prompts, non-history prompt, and strict JSON
@@ -7785,7 +7785,7 @@ answer-vector instruction.
 
 ### Running the frozen rejected-rule comparison
 
-The [analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_analysis_plan_v1.json)
+The analysis plan (artifact not included in this public evidence set)
 defines one paired task with 12 probes per response. Its primary measure is
 the change in the number correct across all 12 probes. The transition table
 tracks correct answers, repeats of the rejected rule, other wrong answers,
@@ -7862,7 +7862,7 @@ helps Hermes avoid that error while solving the task.
 Both governed receipts passed the frozen CPU scorer, per-call resource gates
 passed with GPU offload observed, and the runner verified the target model was
 no longer resident after completion. The concise
-[measured outcome](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_measured_outcome_v1.json)
+measured outcome (artifact not included in this public evidence set)
 preserves the run, score, prompt-pair, and receipt digests without copying raw
 model output. One paired task establishes no repeated-task benefit.
 
@@ -7872,7 +7872,7 @@ frozen owner pair and its verification record agree on the full digest, and
 the recomputed score from the recovered WSL receipts confirms the measured
 zero difference. The original outcome remains preserved; the exact pointer
 correction and evidence hashes are recorded in
-[`vector_check_measured_outcome_correction_v1.json`](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_measured_outcome_correction_v1.json).
+`vector_check_measured_outcome_correction_v1.json` (artifact not included in this public evidence set).
 Using the run's source revision `9435744f56b6fdbb26fe8bf685c5d38ee59fe5f9`,
 the CPU scorer reconstructed both prompts, validated both receipts, and
 reproduced the score. Its digest matches both the run's saved score and the
@@ -7896,7 +7896,7 @@ answers correct was among the five omissions. A different-model v7 record with
 omitted. The treatment therefore asked Hermes to check the rejected v7 rule
 against correct v6 examples, without the available same-family outcome
 contrast. This does not explain the all-abstain result, but it limits what the
-pair tested. The [history coverage audit](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_history_coverage_audit_20261130.json)
+pair tested. The history coverage audit (artifact not included in this public evidence set)
 preserves the eight record IDs, model-identity digests, score counts, and
 selection status. A future fresh plan should preserve a compact same-family
 performance contrast when available, label model identity, and explicitly
@@ -7915,7 +7915,7 @@ low-range v6 anchor to that set fit at 27,568/27,240 characters and carried
 both v6 and v7 strategies. Requesting four records instead caused the binder
 to omit the v7 success and return the original three-record history. Combining
 both v7 alternatives likewise omitted the same-model record. The
-[candidate history-set previews](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_candidate_history_set_previews_20261130_v2.json)
+candidate history-set previews (artifact not included in this public evidence set)
 bind these sizes and delivered-record digests to the pinned source revision.
 These previews identify a more informative next history set; they do not
 measure how Hermes would answer with it.
@@ -7937,10 +7937,10 @@ identity without loading it or allocating a run slot. The new order puts
 check-present before check-omitted, counterbalancing the earlier executed
 pair's omitted-then-present order. This revision retains the exact task digest,
 history set, and prompt digests of the earlier, still-unrun plan; that plan is
-superseded and must not be used. The [counterbalanced pair audit](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250509_counterbalanced_audit_20261130.json),
-[prompt preview](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250509_counterbalanced_prompt_preview_20261130.json),
-[analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250509_counterbalanced_analysis_plan_20261130.json),
-and [execution preflight](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250509_counterbalanced_execution_preflight_20261130.json)
+superseded and must not be used. The counterbalanced pair audit (artifact not included in this public evidence set),
+prompt preview (artifact not included in this public evidence set),
+analysis plan (artifact not included in this public evidence set),
+and execution preflight (artifact not included in this public evidence set)
 bind the inputs, history, prompts, scoring plan, and runner check. Seed search
 started at `768250507`; the first two candidates each overlapped the prior task
 once, and `768250509` was the first candidate with zero overlap against both
@@ -7972,7 +7972,7 @@ v12 was added at `47118923889`. The check loaded no model, performed no
 inference, used no GPU, and allocated no run slot. The old pair remains
 historically preserved but is not launchable; create and freeze a new task and
 prompt pair against the current retrieval policy before scheduling GPU time.
-See the [preflight status record](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_counterbalanced_preflight_status_20261130.json).
+See the preflight status record (artifact not included in this public evidence set).
 
 After that run completes, the recorded receipts can be scored on CPU with:
 
@@ -8013,9 +8013,9 @@ The derived-rule arm answered 9/9 and got 5 correct; raw history answered 6/9
 with no correct answers; the sham answered 9/9 with no correct answers; and
 the empty arm abstained on 9/9. This makes the observed accuracy difference
 separable from answer coverage in this one task.
-The [CPU reverification record](../../artifacts/experiments/ordinary-chat-retention-20261125/ordinary-chat-candidate-rule-cpu-reverification-20261130.json)
+The CPU reverification record (artifact not included in this public evidence set)
 binds the preflight, plan, result, original score, recomputed score, and scorer;
-the [recomputed score](../../artifacts/experiments/ordinary-chat-retention-20261125/ordinary-chat-candidate-rule-cpu-recomputed-score-20261130.json)
+the recomputed score (artifact not included in this public evidence set)
 is retained separately for direct inspection. Reproduce it from the repository
 root with:
 
@@ -8038,7 +8038,7 @@ sampled replication with the same four arms, followed by a later ordinary-chat
 turn that tests whether retained history still supports the rule without
 replaying the acquisition examples.
 
-A CPU-only [held-out source-near preflight](../../artifacts/experiments/ordinary-chat-retention-20261125/source-near-held-out-affine-candidate-preflight-v11.json)
+A CPU-only held-out source-near preflight (artifact not included in this public evidence set)
 now prepares a fresh probe set for that comparison. It uses three inputs in
 each of the near, middle, and far tiers, disjoint from archived history and
 prior probes. The four arms are raw history, the score-derived candidate, a
@@ -8048,7 +8048,7 @@ preflight reproduces under the pinned CPU verifier. This is only prompt
 preparation: no model-bound execution plan or inference was created, and the
 12-call comparison remains unrun while GPU time is reserved.
 
-The [analysis plan](../../artifacts/experiments/ordinary-chat-retention-20261125/source-near-held-out-affine-candidate-analysis-plan-v1.json)
+The analysis plan (artifact not included in this public evidence set)
 binds interpretation to the exact preflight digest. Its primary endpoint is
 the aggregate derived-history minus sham-history exact-answer count over nine
 probes. Scorer v3 sets exact counts and contrasts to null for invalid JSON or
@@ -8075,7 +8075,7 @@ The CPU audit rescored five earlier source-near variants and the later
 four-arm derived-candidate run from each variant's pinned preflight, execution
 plan, result, and governed receipts. All six recomputations reproduced the
 archived per-tier answer vectors, exact counts, and JSON-validity outcomes.
-The [audit record](../../artifacts/experiments/ordinary-chat-retention-20261125/ordinary-chat-history-variants-cpu-audit-20261130.json)
+The audit record (artifact not included in this public evidence set)
 contains each source digest and arm-level answerability, correctness,
 abstention, invalid-output, and unscorable counts.
 
@@ -8103,7 +8103,7 @@ required arm-tier output is invalid. CPU rescoring of all six archived runs
 preserved the answer counts for valid outputs and reclassified the three
 malformed rule-derivation history outputs as unscorable. The four-arm candidate
 run retained the valid +5/9 derived-versus-sham contrast. The
-[six-run scorer v3 audit](../../artifacts/experiments/ordinary-chat-retention-20261125/ordinary-chat-history-variants-scorer-v3-cpu-audit-20261130.json)
+six-run scorer v3 audit (artifact not included in this public evidence set)
 binds scores to each source preflight, run plan, result, and governed receipt.
 No model was invoked. The held-out preflight and analysis plan above were
 regenerated and rebound to scorer v3 before any future inference.
@@ -8113,7 +8113,7 @@ score-bound v8 source records with at least three correct examples each. A
 CPU scan of the archived v8 cycles found two completed acquisitions, but both
 source scores had zero correct examples. Neither qualifies as support, so a
 source-bound independent v8 transfer plan is not yet buildable. The
-[source-support scan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/v8_source_support_scan_20261130.json)
+source-support scan (artifact not included in this public evidence set)
 records both cycle-result digests and the exact gate; a new acquisition run
 with correct score-bound support is required before that replication can be
 frozen.
@@ -8161,15 +8161,15 @@ single paired task. The execution runner's CPU readiness check verified both
 prompts, matched model identity without loading the model, and allocated no run
 slot. The task is ready for a later GPU window, but no effect on Hermes answers
 has been measured. See the [analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_analysis_plan_policy_v12_20261201.json),
-[runner readiness report](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_run_readiness_check_20261201.json),
-and [fresh-pair status](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_policy_v12_fresh_pair_status_20261201.json).
+runner readiness report (artifact not included in this public evidence set),
+and fresh-pair status (artifact not included in this public evidence set).
 
 The CPU-only runner readiness check was repeated after source advanced to
 `b71a742b855c2c9087416a78eb3a7dc5bdd78a58`. It reconstructed both frozen
 prompts, matched the configured model identity without loading the model, and
 confirmed that no run slot was allocated. The pair remains ready but unrun;
 the refreshed evidence is recorded in
-[`vector_check_run_readiness_refresh_20261201_b71a.json`](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_run_readiness_refresh_20261201_b71a.json).
+`vector_check_run_readiness_refresh_20261201_b71a.json` (artifact not included in this public evidence set).
 
 Historical canonical-memory recall now also recognizes the grammatical past
 question form “what did I use to …”. The previous detector accepted “used to”
@@ -8303,7 +8303,7 @@ backend marked neither call token-limited and both stopped normally, so this
 is a plausible confound for the all-abstain result, not a proven cause. The
 later negative-guidance pair also had a fully abstaining arm with 6,784 prompt
 tokens, so lower context use alone does not explain abstention. The
-[answer-free headroom audit](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_context_headroom_audit_20261201.json)
+answer-free headroom audit (artifact not included in this public evidence set)
 records the measured token counts and caveat.
 
 Future CPU preflights for vector-check pairs now default to a 24,000-character
@@ -8320,8 +8320,8 @@ outcomes on the new task. Both prompts fit the 24,000-character cap at 23,392
 and 23,064 characters. The task has 12 probes, with zero exact overlap against
 the earlier vector-check task and zero overlap against the 64-record history.
 The arm order is omission then presence, reversing the prior pair. The
-[answer-free preflight summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250515_context_limited_preflight_20261201.json)
-and [frozen analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250515_context_limited_analysis_plan_20261201.json)
+answer-free preflight summary (artifact not included in this public evidence set)
+and frozen analysis plan (artifact not included in this public evidence set)
 bind the selected contrast, prompts, task, scoring endpoints, and interpretability
 gates. The model was not loaded and no inference occurred during preflight.
 The plan requires the omitted-instruction control to answer at least one probe
@@ -8332,7 +8332,7 @@ learning or generalization.
 The CPU readiness check then passed against the pinned `3d26b142` source
 worktree. It reconstructed both prompts, matched the Hermes identity without
 loading the model, and confirmed that the new one-shot run slot was unallocated.
-The answer-free [readiness record](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250515_readiness_20261201.json)
+The answer-free readiness record (artifact not included in this public evidence set)
 binds that check to the frozen plan. No inference had occurred when readiness
 was recorded.
 
@@ -8350,7 +8350,7 @@ the observed correctness count. One pair does not establish a general effect,
 learning, or transfer. The
 [run summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250515_run_summary_20261201.json),
 [CPU-recomputed score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250515_score_recomputed_20261201.json),
-and [answer-pattern diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250515_answer_pattern_diagnostic_20261201.json)
+and answer-pattern diagnostic (artifact not included in this public evidence set)
 retain aggregate outcomes and digests without prompts or answer values.
 
 A second task was prepared after seeing the first pair's result, so it is a
@@ -8362,14 +8362,14 @@ failed record and same-family correct-history contrast remain selected, and
 the prompts fit the 24,000-character cap at 23,398 and 23,070 characters. Two
 preflight-only candidates were excluded before inference: one did not
 reconstruct under the scorer's response-contract check, and one overlapped a
-previous task. The [answer-free preflight summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250518_context_limited_preflight_20261201.json)
-and [analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250518_counterbalanced_analysis_plan_20261201.json)
+previous task. The answer-free preflight summary (artifact not included in this public evidence set)
+and analysis plan (artifact not included in this public evidence set)
 bind this new task before readiness or inference. Its preflight used no model
 and no GPU.
 
 The pinned-source CPU readiness check passed: both prompts reconstructed, the
 Hermes identity matched without model load, and the one-shot run slot remained
-unallocated. The answer-free [readiness record](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250518_readiness_20261201.json)
+unallocated. The answer-free readiness record (artifact not included in this public evidence set)
 binds the check to this counterbalanced plan. No inference had occurred when it
 was recorded.
 
@@ -8384,7 +8384,7 @@ opportunity gate was not, so this task cannot assess prevention of that
 specific error. The
 [run summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250518_run_summary_20261201.json),
 [CPU-recomputed score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250518_score_recomputed_20261201.json),
-and [answer-pattern diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250518_answer_pattern_diagnostic_20261201.json)
+and answer-pattern diagnostic (artifact not included in this public evidence set)
 retain aggregate counts and digests only.
 
 Across the two disjoint tasks using the same model and selected history set,
@@ -8395,7 +8395,7 @@ outcome categories differed on only one: an other error became correct in the
 second pair. This is a descriptive two-task counterbalance selected after the
 first result, not confirmatory evidence of a causal benefit, learning, or
 generalization. The
-[combined comparison](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_two_pair_descriptive_counterbalance_20261201.json)
+combined comparison (artifact not included in this public evidence set)
 records the reversed orders, disjointness, outcome transitions, and limits.
 
 A third exploratory task was prepared after observing both pairs. Seed
@@ -8404,15 +8404,15 @@ check-present then check-omitted. Its 12 probes are disjoint from both executed
 tasks, the two preflight-only candidates, and the source history. The same
 failed-rule record and same-model correct-history contrast remain selected;
 both prompts stay under the 24,000-character cap. Its
-[answer-free preflight summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250519_context_limited_preflight_20261201.json)
-and [analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250519_counterbalanced_analysis_plan_20261201.json)
+answer-free preflight summary (artifact not included in this public evidence set)
+and analysis plan (artifact not included in this public evidence set)
 freeze the task and scoring before readiness or inference. This follow-up is
 exploratory, not a confirmatory replication; no model was loaded during
 preflight.
 
 The pinned-source CPU readiness check passed for seed `768250519`: it
 reconstructed both prompts, matched the Hermes identity without model load,
-and confirmed the run slot was unallocated. Its answer-free [readiness record](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250519_readiness_20261201.json)
+and confirmed the run slot was unallocated. Its answer-free readiness record (artifact not included in this public evidence set)
 binds the check to the frozen plan. No inference had occurred when readiness
 was recorded.
 
@@ -8427,7 +8427,7 @@ post-result exploratory task; it does not establish a general or causal effect.
 The
 [run summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250519_run_summary_20261201.json),
 [CPU-recomputed score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250519_score_recomputed_20261201.json),
-and [answer-pattern diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250519_answer_pattern_diagnostic_20261201.json)
+and answer-pattern diagnostic (artifact not included in this public evidence set)
 retain aggregates and digests, not raw answers.
 
 Across the three exploratory tasks, check-present produced 1/36 correct and
@@ -8451,14 +8451,14 @@ default instead of the task's v2 contract. The verifier now carries the
 contract version from the private task into reconstruction; the failed seed
 remains unrun. The
 same selected history and correct/wrong contrast remain, and both prompts fit
-the 24,000-character cap. The [answer-free preflight summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250522_context_limited_preflight_20261201.json)
-and [analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250522_counterbalanced_analysis_plan_20261201.json)
+the 24,000-character cap. The answer-free preflight summary (artifact not included in this public evidence set)
+and analysis plan (artifact not included in this public evidence set)
 freeze the fourth task before readiness or inference. The order split is now
 balanced two pairs each way; the task remains exploratory and post-result.
 
 The pinned-source CPU readiness check passed: it reconstructed both prompts,
 matched the Hermes identity without model load, and confirmed the one-shot
-slot was unallocated. The answer-free [readiness record](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250522_readiness_20261201.json)
+slot was unallocated. The answer-free readiness record (artifact not included in this public evidence set)
 binds the check to the frozen plan. No inference had occurred when readiness
 was recorded.
 
@@ -8472,7 +8472,7 @@ control answered all 12; the rejected-rule opportunity gate was not met because
 the control did not repeat the rule. The
 [run summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250522_run_summary_20261201.json),
 [CPU-recomputed score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250522_score_recomputed_20261201.json),
-and [answer-pattern diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250522_answer_pattern_diagnostic_20261201.json)
+and answer-pattern diagnostic (artifact not included in this public evidence set)
 retain aggregate outcomes and digests only.
 
 The four-task order-balanced description is check-present 1/48 correct versus
@@ -8495,8 +8495,8 @@ uses check-omitted then check-present order, with 12 probes disjoint from all
 executed vector-check tasks and the retained history. One probe overlaps the
 unrun seed-`768250516` preview, which never invoked the model. The same
 selected history and correct/wrong contrast remain, and both prompts fit the
-24,000-character cap. Its [answer-free preflight summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250524_context_limited_preflight_20261201.json)
-and [analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250524_counterbalanced_analysis_plan_20261201.json)
+24,000-character cap. Its answer-free preflight summary (artifact not included in this public evidence set)
+and analysis plan (artifact not included in this public evidence set)
 freeze this post-result exploratory task. No inference occurred during
 preflight.
 
@@ -8507,7 +8507,7 @@ no rejected-rule repeats, and no input-copy matches; the answers were identical
 on all 12 probes. The answerability gate was met, while the rejected-rule
 opportunity gate was not. The [run summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250524_run_summary_20261201.json),
 [CPU-recomputed score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250524_score_recomputed_20261201.json),
-and [answer-pattern diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_fresh_seed_768250524_answer_pattern_diagnostic_20261201.json)
+and answer-pattern diagnostic (artifact not included in this public evidence set)
 retain aggregate outcomes and digests only.
 
 Across five exploratory tasks, check-present scored 1/60 correct and answered
@@ -8525,7 +8525,7 @@ preserves task-level outcomes, gate status, order, and privacy posture. The
 [answered-confidence supplement](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_five_pair_answered_confidence_summary_20261201.json)
 binds the secondary scores to all five CPU-recomputed task scores.
 
-A response-v2 follow-up is now frozen in the [preview](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_response_v2_relation_reporting_preview_seed_768250528_20261202.json), [verification](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_response_v2_relation_reporting_verification_seed_768250528_20261202.json), and [analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_response_v2_relation_reporting_analysis_plan_seed_768250528_20261202.json).
+A response-v2 follow-up is now frozen in the preview (artifact not included in this public evidence set), verification (artifact not included in this public evidence set), and analysis plan (artifact not included in this public evidence set).
 Seed `768250528` has 12 probes with no overlap against the 64-record history,
 uses the same two selected records in both arms, and changes only the vector-
 check instruction. The response contract asks for the inferred affine rule as
@@ -8537,7 +8537,7 @@ CPU runner check reconstructed both prompts and matched the pinned Hermes
 identity without loading the model, using the GPU, or allocating the run slot.
 It ran from an isolated source worktree because the main checkout's unrelated
 untracked `node_modules` symlink prevents source-provenance certification. The
-answer-free [readiness record](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_response_v2_relation_reporting_readiness_seed_768250528_20261202.json)
+answer-free readiness record (artifact not included in this public evidence set)
 binds the check to revision `9ea6bce32dff1186cb462e408fba1e3f77fd5f9b` with
 complete worktree content. Its private task plan is stored in the WSL journal
 at `sentientos-data/rootless-experimental/affine-vector-check-response-v2-20261202/journal`.
@@ -8578,7 +8578,7 @@ new wording made the answer vector consistent with a mistaken self-reported
 rule; it did not improve answer correctness. This is one paired result, not a
 general effect estimate. The stronger wording remains an experimental
 intervention and is not adopted as ordinary-chat guidance. The completed run
-[`rootless-cognition-cycle-bbce7816d616f7185ec3`](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_consistency_response_v2_run_seed_768250529_20261202.json)
+`rootless-cognition-cycle-bbce7816d616f7185ec3` (artifact not included in this public evidence set)
 records complete source-worktree provenance and observed GPU offload. The CPU
 scorer reconstructed the aggregate from both receipts and verified the saved
 canonical score against the frozen analysis plan. The inferred relation is
@@ -8590,7 +8590,7 @@ not become a durable rule.
 
 ### Negative-example history ablation plan (2026-12-01)
 
-A separate follow-up is frozen in the [analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_analysis_plan_20261201.json).
+A separate follow-up is frozen in the analysis plan (artifact not included in this public evidence set).
 It compares retaining versus omitting prior incorrect examples from the
 selected history on 12 fresh probes. The plan binds the 64-record history,
 task, private answer-key commitment, exact prompts, source receipt, Hermes
@@ -8608,7 +8608,7 @@ attempt failed before the first governed inference: the owner tried to build
 a legacy v1 request digest for the response-v2 task, whose legacy descriptor
 intentionally rejects v2. It produced zero governed invocations and zero
 same-run receipts; the run ID is consumed and cannot be retried. The terminal
-record is the [pre-inference failure status](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_terminal_status_20261201.json).
+record is the pre-inference failure status (artifact not included in this public evidence set).
 This attempt establishes no behavioral effect, learning, or authority. A code
 repair and a new protocol are required for a future run.
 
@@ -8621,7 +8621,7 @@ both prompts, verified the owner bindings, and found zero overlap with the
 omission arm removes 13 prior incorrect examples. Prompt sizes are 23,800 and
 21,280 characters against a 24,000-character cap. The frozen arm order is
 omission then presence; this single pair does not separate order effects. The
-answer-free [analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_analysis_plan_seed_768250512_20261201.json)
+answer-free analysis plan (artifact not included in this public evidence set)
 binds the new protocol and scoring rules. It was prepared without model load or
 inference. The earlier failed run remains terminal and its one-shot ID is not
 reused.
@@ -8630,7 +8630,7 @@ The pinned-source CPU readiness check also passed for this fresh pair. It
 reconstructed both prompts, matched the Hermes manifest without loading the
 model, found the c332 source worktree content complete, and confirmed that the
 new one-shot run slot was still unallocated. The answer-free
-[readiness record](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_readiness_seed_768250512_20261201.json)
+readiness record (artifact not included in this public evidence set)
 preserves those bindings. No inference had occurred when it was written.
 
 The fresh pair then completed both governed calls and the runner verified
@@ -8646,16 +8646,16 @@ matched it, but neither answer vector was consistent with its reported
 relation. No relation values or raw outputs are retained. The arm order was
 omitted then present, so order effects remain inseparable; this descriptive
 pair establishes no general benefit, learning, or authority. See the
-[run summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_run_summary_seed_768250512_20261201.json),
+run summary (artifact not included in this public evidence set),
 [shadow score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_shadow_score_seed_768250512_20261201.json),
-and [answer-pattern diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_answer_pattern_diagnostic_seed_768250512_20261201.json).
+and answer-pattern diagnostic (artifact not included in this public evidence set).
 
 A follow-up used fresh task seed `768250513` to reverse the arm order. The
 probe-disjointness audit found zero inputs reused across the two tasks. This
 was selected after observing seed `768250512`, so it is a descriptive
 counterbalance rather than a preregistered replication. The answer-free
-[plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_analysis_plan_seed_768250513_20261201.json)
-and [readiness record](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_readiness_seed_768250513_20261201.json)
+plan (artifact not included in this public evidence set)
+and readiness record (artifact not included in this public evidence set)
 freeze and verify the new prompts before inference. Hermes completed both
 governed calls and was unloaded; CPU shadow scoring reproduced the owner
 score. In this pair, the negative-guidance-present arm abstained on all 12
@@ -8663,9 +8663,9 @@ probes, while the omitted arm answered all 12 and got none correct. The
 omitted-minus-present correctness difference was zero. The omitted arm
 reported a relation that disagreed with the task oracle; the present arm did
 not report a relation. The
-[run summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_run_summary_seed_768250513_20261201.json),
+run summary (artifact not included in this public evidence set),
 [shadow score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_shadow_score_seed_768250513_20261201.json),
-and [answer-pattern diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_answer_pattern_diagnostic_seed_768250513_20261201.json)
+and answer-pattern diagnostic (artifact not included in this public evidence set)
 retain counts and digests, not prompts, probe values, relation values, or raw
 answers.
 
@@ -8676,7 +8676,7 @@ first result, and there are only two task instances. The aggregate is
 descriptive: no significance test, effect, learning, or generalization is
 established. The
 [cross-pair comparison](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_descriptive_counterbalance_20261201.json)
-and [probe-disjointness audit](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_probe_disjointness_seed_768250512_768250513_20261201.json)
+and probe-disjointness audit (artifact not included in this public evidence set)
 record that limitation explicitly.
 
 An answer-free [response-dynamics comparison](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_pair_response_dynamics_counterbalance_20261201.json)
@@ -8748,7 +8748,7 @@ derived from the three scored correct examples, a same-width sham candidate,
 and empty history. It used three disjoint probes at each of three input
 distances, for 12 governed calls. The pinned Hermes artifact was
 `f6a766d405cbb73f9ba64a59b8fb29a3418d0da0b6fad15a0ca70687413ce0ce`; the
-answer-free [analysis plan](../../artifacts/experiments/ordinary-chat-retention-20261125/source-near-held-out-affine-candidate-analysis-plan-v8.json)
+answer-free analysis plan (artifact not included in this public evidence set)
 binds the final model plan before inference. Independent preregistration
 timing is not attested.
 
@@ -8765,7 +8765,7 @@ candidate-minus-sham contrast was +7/9. The distance breakdown was:
 Across all tiers, raw history answered six and abstained on three; empty
 history also answered six and abstained on three. The candidate answered all
 nine, with seven correct and two wrong. The sham answered all nine and got all
-nine wrong. The CPU [score report](../../artifacts/experiments/ordinary-chat-retention-20261125/source-near-held-out-affine-candidate-score-20261201-v2.json)
+nine wrong. The CPU score report (artifact not included in this public evidence set)
 keeps counts and receipt bindings without establishing learning.
 
 The positive candidate-versus-sham contrast directionally reproduces the
@@ -8780,7 +8780,7 @@ digests still bind the actual live calls. Two earlier live attempts stopped
 before model generation and contributed no answers. A separate answer-only
 shadow scorer parsed the 12 captured model strings and recomputed outcomes from
 the task-family oracle; it agrees with the score report on every arm-by-tier
-count. The [shadow-score artifact](../../artifacts/experiments/ordinary-chat-retention-20261125/source-near-held-out-affine-candidate-shadow-score-20261201-v1.json)
+count. The shadow-score artifact (artifact not included in this public evidence set)
 binds the raw run plan, shadow scorer source, and reference score digest. This
 is an implementation-level scoring cross-check, not an independent scientific
 replication.
@@ -8798,7 +8798,7 @@ the model's reported relation against the three evaluator-correct history
 examples. It fit zero of three in both arms. The omitted-check arm's answers
 were not consistent with that relation; the check-present arm's 12 answers
 all were. The reusable CPU [history-fit scorer](../../work/diagnose_affine_reported_relation_history_fit.py)
-revalidated the frozen plan and both receipts, then reproduced the [diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_consistency_history_fit_diagnostic_recomputed_seed_768250529_20261202.json).
+revalidated the frozen plan and both receipts, then reproduced the diagnostic (artifact not included in this public evidence set).
 It retains aggregate counts and opaque source-reference digests, not example,
 answer, or relation values. This supports a concrete gate for any future
 strategy proposal: a self-reported rule that fits no source-bound correct
@@ -8841,14 +8841,14 @@ fit from the score-bound rows. Recomputing that helper separately on the two
 selected source records yields one exact fit from the record with three correct
 rows among four; the other record has zero correct rows among twelve and yields
 no fit. This confirms that the path can surface the supported candidate without
-pooling examples across records. The answer-free [per-record diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_history_fit_diagnostic_seed_768250529_20261202.json)
+pooling examples across records. The answer-free per-record diagnostic (artifact not included in this public evidence set)
 binds those counts to the frozen preview, the verified parent score diagnostic,
 and both selected record digests; its saved output reproduced exactly. It does
 not measure whether the candidate improves answers. Resident config schema v6 exposes this opt-in
 through `ordinary_chat_correct_subset_affine_hypothesis_enabled`; schemas v1-v5
 retain their previous behavior, and the v6 setting must be an explicit boolean.
 The feature defaults off, and no answer-quality claim is made for this prompt
-path. The [versioned history-fit diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_consistency_history_fit_diagnostic_v2_seed_768250529_20261202.json)
+path. The versioned history-fit diagnostic (artifact not included in this public evidence set)
 records this history's three-of-16 outcome balance and whether the existing
 strict candidate path could activate. The earlier v1 diagnostic remains a
 frozen count-only result for the reported-rule fit.
@@ -8874,9 +8874,9 @@ The frozen CPU preview binds two prompts to the same two history records and
 12 fresh probes; the treatment includes one score-derived hypothesis and the
 control removes only that hypothesis. Prompt reconstruction verified the
 single-field ablation, a 26,000-character prompt budget, and zero exact probe
-overlap with the 64-record checkpoint. See the [prompt preview](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_rule_prompt_preview_seed_768250531_20261202_v2.json),
-[preview verification](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_rule_prompt_preview_verification_seed_768250531_20261202.json),
-and [frozen analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_rule_analysis_plan_seed_768250531_20261202_v2.json).
+overlap with the 64-record checkpoint. See the prompt preview (artifact not included in this public evidence set),
+preview verification (artifact not included in this public evidence set),
+and frozen analysis plan (artifact not included in this public evidence set).
 
 Hermes ran both registered prompts with 32 GPU layers and was released after
 the pair. Both responses abstained on all 12 probes: 0 answered, 0 correct,
@@ -9095,7 +9095,7 @@ correct-subset hypothesis matched the evaluator's task rule in all 18 tasks.
 None of the 216 held-out probe values in this cohort fell inside the
 hypothesis's historical support range. The hypothesis therefore represented
 correct extrapolation evidence for this task family, but Hermes usually did
-not turn it into correct answers. The [alignment diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_rule_followup_hypothesis_alignment_diagnostic_20261202.json)
+not turn it into correct answers. The alignment diagnostic (artifact not included in this public evidence set)
 retains only match flags and support-overlap counts; it retains no relation or
 answer values and makes no learning claim.
 The task generator defines this family with a fixed rule, so this evidence
@@ -9107,12 +9107,12 @@ binds each result to its preview, analysis-plan, and score digests. Per-pair
 allowlists, previews, verifications, plans, and receipt-bound scores are stored
 alongside it. Seven tasks were excluded before inference for held-out probe
 overlap, and one pair was unscorable after inference because its answer list
-did not match the frozen probe count; these are retained in the [overlap
-exclusions](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_rule_followup_overlap_exclusions_20261202.json)
-and [unscorable-run record](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_rule_followup_unscorable_seed_768250602_20261202.json).
+did not match the frozen probe count; these are retained in the overlap
+exclusions (artifact not included in this public evidence set)
+and unscorable-run record (artifact not included in this public evidence set).
 An earlier setup batch was excluded before inference after it omitted the
 required prompt budget or encountered a concurrent source-provenance change;
-the [setup attrition record](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_rule_followup_setup_attrition_20261202.json)
+the setup attrition record (artifact not included in this public evidence set)
 keeps those attempts separate. Hermes was released after each completed or
 incomplete run.
 
@@ -9120,8 +9120,8 @@ As a secondary descriptive measure, normalized mean Brier score among answered
 probes was 857,143 millionths with the hypothesis omitted (147 answers) and
 797,297 millionths with it present (148 answers), a present-minus-omitted
 difference of -59,846 millionths. This answered-only aggregate does not establish
-calibration and uses the same small, fixed-family cohort. The [calibration
-diagnostic](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_rule_followup_calibration_diagnostic_20261202.json)
+calibration and uses the same small, fixed-family cohort. The calibration
+diagnostic (artifact not included in this public evidence set)
 binds those totals to the 18 score digests.
 
 ### Original correct-subset application cohort (17 of 18 pairs complete)
@@ -9192,8 +9192,8 @@ pairs remaining toward the planned target of 18. Seed 768250634 had only an
 unbound CPU preview at that point; it was later included in the verified-ready
 set. The [partial series summary](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_partial_series_summary_seed_768250620-631_20261202.json)
 binds the aggregate to all 11 receipt-bound per-pair scores and records the
-attrition at that snapshot. The [first frozen preview](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_prompt_preview_seed_768250620_20261202_run_v1.json)
-and [score](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/correct_subset_application_pair_score_seed_768250620_20261202_run_v1.json)
+attrition at that snapshot. The first frozen preview (artifact not included in this public evidence set)
+and score (artifact not included in this public evidence set)
 retain the initial pair's prompt and outcome digests.
 
 The later run roots show that six of the seven ready plans completed. A CPU

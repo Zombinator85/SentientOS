@@ -1,0 +1,86 @@
+{
+  "schema_version": "sentientos.all_null_pair_context_usage:v1",
+  "context_tokens": 8192,
+  "configured_max_new_tokens": 512,
+  "runs": [
+    {
+      "run_id": "rootless-cognition-cycle-4a35f8b706950887ab5d",
+      "score_digest": "sha256:85b26c88209d99e656e575342036aaa5eff183b3db28aa28640ca3d9643b57a3",
+      "arms": [
+        {
+          "condition": "vector_check_omitted",
+          "request_id": "lmreq-26618833e88e66f8314629b2",
+          "prompt_digest": "sha256:fa52ac6c1e7d38a15a8efc177ecd731ed7cb8874c0e02668c13ac1cf22613b71",
+          "prompt_chars": 26933,
+          "prompt_tokens": 7964,
+          "completion_tokens": 63,
+          "context_tokens_remaining_after_prompt": 228,
+          "context_tokens_remaining_after_completion": 165,
+          "token_limit_reached": false,
+          "finish_reason": "stop",
+          "output_truncated": false,
+          "inference_receipt_id": "lmrec-7f17a082639d50c82df2999b",
+          "inference_receipt_digest": "sha256:7f17a082639d50c82df2999b191c1cce315439bf34263e2d335978c4c665d816"
+        },
+        {
+          "condition": "vector_check_present",
+          "request_id": "lmreq-5c2f113abb11323dcdff559c",
+          "prompt_digest": "sha256:976d5e7243c91be4d11f21066b9ba15f35d25b5727784bdf72a4a002dd5b49f1",
+          "prompt_chars": 27261,
+          "prompt_tokens": 8023,
+          "completion_tokens": 63,
+          "context_tokens_remaining_after_prompt": 169,
+          "context_tokens_remaining_after_completion": 106,
+          "token_limit_reached": false,
+          "finish_reason": "stop",
+          "output_truncated": false,
+          "inference_receipt_id": "lmrec-6154ee1d8c59b46c06fd7b25",
+          "inference_receipt_digest": "sha256:6154ee1d8c59b46c06fd7b25a8b87f4e0363858007e0fde9a60ff257b5c713c7"
+        }
+      ],
+      "scored_outcome": "both arms abstained on all 12 probes"
+    },
+    {
+      "run_id": "rootless-cognition-cycle-df6e9f43b89f68eaa188",
+      "score_digest": "sha256:c60f33dfaba6967c9bbdb8af78f50bc1907b817217110912fd4a4224397e03da",
+      "arms": [
+        {
+          "condition": "negative_guidance_omitted",
+          "request_id": "lmreq-0048285bd24a4724bcb129fb",
+          "prompt_digest": "sha256:a1ad08c8f3bb4792c5571eeb814c2e217f3baa3aa53792ca43b1228e7d0b3d28",
+          "prompt_chars": 24783,
+          "prompt_tokens": 7105,
+          "completion_tokens": 63,
+          "context_tokens_remaining_after_prompt": 1087,
+          "context_tokens_remaining_after_completion": 1024,
+          "token_limit_reached": false,
+          "finish_reason": "stop",
+          "output_truncated": false,
+          "inference_receipt_id": "lmrec-cffb75ad32c3dfa22c1b6876",
+          "inference_receipt_digest": "sha256:cffb75ad32c3dfa22c1b6876a86c0c9ce7fde56dd44fc6344b3a01123273a88c"
+        },
+        {
+          "condition": "negative_guidance_present",
+          "request_id": "lmreq-8a8421cecf065a258213735f",
+          "prompt_digest": "sha256:eaefca89d4d0312c10168d2ef350575df8ac181475b60b0a6b1acb478c90b262",
+          "prompt_chars": 27303,
+          "prompt_tokens": 8020,
+          "completion_tokens": 63,
+          "context_tokens_remaining_after_prompt": 172,
+          "context_tokens_remaining_after_completion": 109,
+          "token_limit_reached": false,
+          "finish_reason": "stop",
+          "output_truncated": false,
+          "inference_receipt_id": "lmrec-e6e99fad1914444a0d27e417",
+          "inference_receipt_digest": "sha256:e6e99fad1914444a0d27e41750e2d22e2635ba23918c39300ac63356fdd81cd8"
+        }
+      ],
+      "scored_outcome": "both arms abstained on all 12 probes"
+    }
+  ],
+  "interpretation": "All four outputs finished normally without a token-limit or output-truncation signal. This rules out output truncation as the explanation for these all-abstain outcomes. The two history-present prompts consumed 8,020 and 8,023 of 8,192 context tokens, leaving 172 and 169 tokens before generation; the configured 512-token maximum therefore was not fully available for those requests. In the negative-guidance pair, removing the negative examples reduced prompt usage by 915 tokens but did not change the all-abstain outcome. This does not isolate a causal effect of prompt length or establish why the model abstained.",
+  "raw_prompts_and_model_outputs_included": false,
+  "learning_established": false,
+  "improvement_established": false,
+  "authority": false
+}

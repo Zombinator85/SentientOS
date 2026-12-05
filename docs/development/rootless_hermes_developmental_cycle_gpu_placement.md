@@ -1827,7 +1827,7 @@ in the second episode, so this campaign establishes neither durable learning
 nor a stable performance benefit. Hermes unloaded after the second cycle; the
 GPU returned to the idle baseline.
 
-## Fixed-mapping v6 replication campaign
+## Fixed-mapping v6 replication campaign {#fixed-mapping-v6-replication-campaign}
 
 Campaign `rootless-history-campaign-4e092c83fada7a3dba01` continued from the
 last completed cycle above. Its immutable plan is preserved at
@@ -1861,7 +1861,7 @@ and
 [`cycle 2 audit`](../../artifacts/experiments/rootless_cognition_cycle_baf4c2d89e35592a4c01/retrospective_acquisition_history_audit_v17.json).
 Hermes unloaded after cycle 2; GPU use returned to 0% and memory to 892 MiB.
 
-### Accumulated-strategy projection follow-up
+### Accumulated-strategy projection follow-up {#accumulated-strategy-projection-follow-up}
 
 Inspecting the v17 projection fields shows that cycle 1's transfer receipt
 bound an explicit `no_candidate_in_projection` result for both
@@ -1884,7 +1884,7 @@ unchanged and treat a skipped transfer as missing evidence, not a negative
 transfer result. This isolates whether accumulated evidence reaches the
 reasoning context before spending another GPU cycle on a comparison.
 
-### Two-run accumulated-history follow-up plan
+### Two-run accumulated-history follow-up plan {#two-run-accumulated-history-follow-up-plan}
 
 The completed v6 acquisition records supply a concrete setup for that check.
 Cycle 1's receipt-verified acquisition used inputs `[3, 4, 5]` and scored all
@@ -1923,7 +1923,7 @@ learning. The second planned cycle can assess whether any candidate survives a
 new acquisition and whether a later transfer comparison qualifies under the
 unchanged baseline threshold.
 
-### Offline anchor audit of the prepared boundary
+### Offline anchor audit of the prepared boundary {#offline-anchor-audit-of-the-prepared-boundary}
 
 The plan's exact initial history root was re-audited without inference using
 [`audit_task_family_history_anchor_coverage.py`](../../work/audit_task_family_history_anchor_coverage.py).
@@ -1946,7 +1946,7 @@ unestablished. The answer-free audit is preserved at
 [`initial_history_anchor_audit_v3.json`](../../artifacts/experiments/rootless_history_campaign_9cc30cb351fa44ad9d51/initial_history_anchor_audit_v3.json),
 digest `648e81084d45ce40c71c79631fb026dc0fd8e8841c2b13fb88b67cefe4901370`.
 
-### Prompt audit of the next transfer cycle
+### Prompt audit of the next transfer cycle {#prompt-audit-of-the-next-transfer-cycle}
 
 The GPU-backed follow-up used a fresh two-cycle plan, campaign
 `rootless-history-campaign-975971fcfac690515967`, plan digest
@@ -1973,7 +1973,7 @@ durable learning or authority is established. The answer-free, digest-bound
 records the three validator results and their limits. The second cycle in the
 plan has not run.
 
-### Additional retained records in transfer retrieval
+### Additional retained records in transfer retrieval {#additional-retained-records-in-transfer-retrieval}
 
 A later fresh plan, campaign `rootless-history-campaign-6a8c5606c73665926428`,
 used plan digest
@@ -1998,7 +1998,7 @@ contains the answer-free receipt and projection bindings. The campaign did not
 complete: its next planned launch stopped in model preflight before inference,
 so there is no second cycle result to compare.
 
-### Correct-example-aware history ranking
+### Correct-example-aware history ranking {#correct-example-aware-history-ranking}
 
 The retrieval audit found that the exact-probe match `devrec-d476d487664a5dc051c71d75`
 had no usable evaluator-correct examples, while the same available set included
@@ -4448,7 +4448,7 @@ is exactly zero. This cohort does not show an accuracy benefit from including
 the selected historical examples. Durable learning, general transfer, and
 model independence remain unestablished. Full score and independent
 verification artifacts are in
-[`identity-neutral-journal-recovery-20261125-terminal-binding-v1`](../../artifacts/experiments/identity-neutral-journal-recovery-20261125-terminal-binding-v1/).
+`identity-neutral-journal-recovery-20261125-terminal-binding-v1` (artifact not included in this public evidence set).
 
 ### Higher-resolution transfer cohort and saturated in-family probes (2026-11-25)
 
@@ -4479,7 +4479,7 @@ The model-free preflight extensions are in
 matched-task reconstruction is in
 [`verify_matched_task_commitment_pair.py`](../../analysis/verify_matched_task_commitment_pair.py),
 and the verified score artifacts are in
-[`identity-neutral-journal-recovery-20261125-wide-power-v1`](../../artifacts/experiments/identity-neutral-journal-recovery-20261125-wide-power-v1/).
+`identity-neutral-journal-recovery-20261125-wide-power-v1` (artifact not included in this public evidence set).
 
 ### Empty-history acquisition bootstrap failure (2026-11-27)
 
@@ -4890,7 +4890,7 @@ audit and sanitized outcome summary passed `verify-existing`. Artifacts:
 [campaign audit](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/campaign_audit_v1.json)
 and [answer-free outcome summary](../../artifacts/experiments/rootless-history-campaign-186e22d3c32c3755dfba/campaign_outcome_summary_v1.json).
 
-### v19 plan support for a larger acquisition sample
+### v19 plan support for a larger acquisition sample {#v19-plan-support-for-a-larger-acquisition-sample}
 
 The v18 outcome exposed a bottleneck: three acquisition probes can leave the
 history-present arm with no accurate examples, which correctly blocks transfer
@@ -5091,9 +5091,9 @@ readiness path. Its first identity check rejected the default model alias and
 seed; using the source-bound Hermes model and backend seed then matched the
 pinned identity without loading a model or allocating a run slot.
 
-The [verified preview](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_compact_context_preflight_768250511_v3.json),
-[verification](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_compact_context_verification_768250511_v3.json),
-and [predeclared analysis plan](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_compact_context_analysis_plan_768250511.json)
+The verified preview (artifact not included in this public evidence set),
+verification (artifact not included in this public evidence set),
+and predeclared analysis plan (artifact not included in this public evidence set)
 bind the pair and its answerability and correctness-floor gates. The completed
 run answered 12/12 with negative examples present and 1/12 with them omitted;
 neither arm was correct on any probe. Thus the answerability gate passed but
@@ -5220,8 +5220,8 @@ strategy and both arms' no-imitation instruction unchanged. The arms differed
 only in `developmental_history`; the present and omitted prompts measured
 23,902 and 21,382 characters under the 24,000-character cap. All 12 task
 probes were disjoint from the source history. Independent owner reconstruction
-verified both prompt digests and the execution protocol. The [preflight](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_rulecheck_seed_768250515_preflight_20261201.json)
-and [verification](../../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/negative_guidance_rulecheck_seed_768250515_verification_20261201.json)
+verified both prompt digests and the execution protocol. The preflight (artifact not included in this public evidence set)
+and verification (artifact not included in this public evidence set)
 contain no raw prompts or model answers. No model was loaded or invoked, and no
 runtime condition was created; whether the stronger check changes answers is
 still unmeasured.
