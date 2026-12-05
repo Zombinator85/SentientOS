@@ -3246,15 +3246,19 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     admitted = cognition.writeback.store.get(feedback.written_record_id)
     family_fact = next(fact for fact in admitted.candidate["selected_facts"]
         if fact["payload"].get("objective_task_family") == "integer_affine_prediction")
-    assert family_fact["payload"]["acquisition_examples"]
-    assert family_fact["payload"]["active_model_identity"] == fake.active_model_identity
+    from sentientos.resident_developmental_cognition import (
+        _projected_task_family_acquisition_examples, _task_family_history_examples,
+    )
+    acquisition_examples = _projected_task_family_acquisition_examples(
+        family_fact["payload"])
+    assert acquisition_examples
+    assert "active_model_identity" not in family_fact["payload"]
     assert family_fact["payload"]["active_model_identity_digest"]
-    from sentientos.resident_developmental_cognition import _task_family_history_examples
     projected_examples = _task_family_history_examples(admitted.candidate,
         task_family_id="integer_affine_prediction")
     assert len(projected_examples) == 1
     assert projected_examples[0]["source_fact_id"] == family_fact["fact_id"]
-    assert projected_examples[0]["source_active_model_identity"] == fake.active_model_identity
+    assert projected_examples[0]["source_active_model_identity"] is None
     assert projected_examples[0]["source_active_model_identity_digest"] == \
         family_fact["payload"]["active_model_identity_digest"]
     assert projected_examples[0]["model_identity_binding_posture"] == \
@@ -3264,7 +3268,7 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     assert projected_examples[0]["examples"] == [{
         "probe_input": row["probe_input"], "observed_answer": row["observed_answer"],
         "evaluator_correct": row["evaluator_correct"], "abstained": False}
-        for row in family_fact["payload"]["acquisition_examples"]]
+        for row in acquisition_examples]
     # Counterfactually turn one exact v4 source-score row into an abstention,
     # then carry it through the production candidate projector and history
     # prompt assembler. Its correctness remains unknown at every stage.
@@ -3278,6 +3282,8 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     abstention_fact = next(fact for fact in abstention_candidate["selected_facts"]
         if fact["fact_id"] == family_fact["fact_id"])
     abstention_payload = abstention_fact["payload"]
+    abstention_payload["acquisition_examples"] = copy.deepcopy(
+        acquisition_examples)
     abstention_score = next(item for item in abstention_payload["objective_scores"]
         if item["condition_id"] == "history_present")
     assert abstention_score["schema_version"] == "sentientos.objective_task_score:v5"
@@ -3304,7 +3310,7 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     [abstention_experience] = _task_family_history_examples(
         abstention_candidate, task_family_id="integer_affine_prediction")
     assert abstention_experience["examples"][0] == {
-        "probe_input": family_fact["payload"]["acquisition_examples"][0]["probe_input"],
+        "probe_input": acquisition_examples[0]["probe_input"],
         "observed_answer": None, "evaluator_correct": None, "abstained": True}
     abstention_packet = _history_context_packet({
         "record_id": admitted.record_id, "record_digest": admitted.record_digest,
@@ -8536,7 +8542,7 @@ def test_development_chat_configuration_hosts_resident_cognition_owner(
         turns = app.sessions.load(session_id)["turns"]
         assert turns[-1]["linkage"]["response_origin"] == "resident_developmental_cognition"
         assert turns[-1]["linkage"]["inference_receipt_id"].startswith("lmrec-")
-        assert turns[-1]["linkage"]["cognition_evidence_ids"]
+        assert turns[-1]["linkage"]["cognition_evidence_ids"] == []
         assert turns[-1]["linkage"]["cognition_history_record_ids"] == [seed.written_record_id]
         assert turns[-1]["linkage"]["cognition_self_model_claim_ids"] == []
         assert screen_text not in json.dumps(app.sessions.load(session_id))
