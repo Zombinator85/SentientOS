@@ -1,0 +1,37 @@
+{
+  "claims": {
+    "authority": false,
+    "causal_effect_established": false,
+    "current_truth": false,
+    "model_independent_continuity_established": false,
+    "performance_improvement_established": false,
+    "persistent_learning_established": false,
+    "transfer_established": false
+  },
+  "gpu": {
+    "layers": 32,
+    "operator_available": true,
+    "owner_confirmation_run_id": "rootless-cognition-cycle-1bdb056e9dc937584b95"
+  },
+  "launch_authorized": true,
+  "model": {
+    "identity_sha256": "ca59527e3a208a19fdf45ebe3f03fc178596f5947780d431eac99b1496626ea6",
+    "manifest_sha256": "ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989",
+    "name": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
+  },
+  "plan_id": "synthetic-conflict-execution-20261205-1bdb056e9dc937584b95",
+  "protocol": {
+    "protocol_id": "synthetic-conflict-history-resident-v1",
+    "sha256": "36c3698bd7faec824e6f18a15d143a10054b780bf497b5d664f5d0f2a6be7e00"
+  },
+  "protocol_preregistration": {
+    "plan_sha256": "162633f9e22e85ba7f7a38b29aa5eac1c3836376de1546e9e8f69034542df3ed",
+    "timestamp_response_sha256": "816984152c31b76651ef2a2c3342cc382dddf52d178bbb87a116caf938bc8f70"
+  },
+  "run_id": "rootless-cognition-cycle-1bdb056e9dc937584b95",
+  "runner": {
+    "repository_revision": "b5570772c1c60fffd4af8ecab26513d1bb46f5fd",
+    "source_tree_sha256": "e7551b385981c89584b01913be65d041dd673b7024f2d84c5debbba99359f701"
+  },
+  "schema_version": "sentientos.synthetic_conflict_execution_plan:v1"
+}
