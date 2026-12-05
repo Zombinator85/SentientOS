@@ -1306,6 +1306,7 @@ def _load_variable_mapping_source_task_execution_context(
         return Path(value).expanduser()
 
     from scripts.prepare_variable_mapping_source_task import (
+        SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA,
         SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA,
         SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
         active_model_configuration_digest,
@@ -1329,7 +1330,8 @@ def _load_variable_mapping_source_task_execution_context(
             "variable_mapping_source_task_plan_replay_failed") from exc
     if cohort_plan.get("schema_version") not in {
             SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
-            SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA}:
+            SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA,
+            SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA}:
         raise RootlessExperimentalError(
             "variable_mapping_source_cohort_source_unbound")
     try:
