@@ -15,11 +15,12 @@ from typing import Any, Mapping
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.prepare_variable_mapping_source_task import (
+    _read_private_plan,
     _require_private_directory,
+    _write_private_plan,
 )
 from work.negative_guidance_intervention import digest
 from work.rootless_history_boundary_campaign import (
-    _persist_or_verify,
     _require_output_outside,
 )
 from work.variable_mapping_source_execution_schedule import build as build_schedule
@@ -241,8 +242,13 @@ def main() -> int:
     report = audit(cohort_plan_path=args.cohort_plan, roster_path=args.roster,
         key_path=args.key, schedule_path=args.schedule,
         ledger_path=args.ledger)
-    print(_persist_or_verify(report, args.output,
-        verify_existing=args.verify_existing))
+    if args.verify_existing:
+        if _read_private_plan(args.output) != report:
+            raise ValueError("variable_mapping_execution_audit_mismatch")
+        print("verified")
+    else:
+        _write_private_plan(args.output, report)
+        print("created")
     return 0
 
 
