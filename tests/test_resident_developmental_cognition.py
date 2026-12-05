@@ -3294,6 +3294,8 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     abstention_score["correct_count"] -= 1
     abstention_score["answered_count"] -= 1
     abstention_score["abstained_count"] += 1
+    abstention_score["probe_results"][0].update({
+        "observed_answer": None, "correct": None, "abstained": True})
     synthetic_answers = [None if index == 0 else item["observed_answer"]
         for index, item in enumerate(abstention_payload["acquisition_examples"])]
     synthetic_output = json.dumps({"answers": synthetic_answers}, separators=(",", ":"))
@@ -3405,7 +3407,8 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     substituted_model_identity = copy.deepcopy(admitted.candidate)
     substituted_model_fact = next(fact for fact in substituted_model_identity["selected_facts"]
         if fact["fact_id"] == family_fact["fact_id"])
-    substituted_model_fact["payload"]["active_model_identity"]["model_id"] = "other-model"
+    substituted_model_fact["payload"]["active_model_identity_projection_posture"] = (
+        "unverified_identity_map_omission")
     assert _task_family_history_examples(substituted_model_identity,
         task_family_id="integer_affine_prediction")[0][
             "model_identity_binding_posture"] == "source_model_identity_unbound"
@@ -5488,8 +5491,8 @@ def test_cognition_event_time_rejects_rfc3339_unknown_offset() -> None:
 def test_final_score_checkpoints_recover_run_after_precommit_interruption(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake = InstallationCustodyFakeInvoker()
-    _bind_fixture_installation_custody(tmp_path, fake)
     fake.active_model_identity = {"provider": "fixture", "model": "task-family"}
+    _bind_fixture_installation_custody(tmp_path, fake)
     fake.objective_plan_root = tmp_path / "state" / "developmental_experiments" / "protocols"
     fake.history_interpretation = "Historical examples: input 1 produced 5; input 2 produced 8."
     task = ObjectivePredictionTask(multiplier=3, offset=2, probe_input=7,

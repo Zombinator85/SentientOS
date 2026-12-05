@@ -2530,16 +2530,16 @@ def _developmental_history_interpretation_projection(
             objective_evaluation_source_digest)
         summary["objective_evaluation_projection_posture"] = (
             objective_evaluation_projection_posture)
-        active_identity = original.get("active_model_identity")
-        active_identity_digest = original.get("active_model_identity_digest")
-        if (isinstance(active_identity, Mapping) and active_identity
-                and active_identity_digest == _digest(dict(active_identity))):
-            # The immutable source payload and run digest retain the full map.
-            # Resident history only needs its verified digest, which keeps the
-            # selected evidence inside its strict byte budget.
-            summary.pop("active_model_identity", None)
-            summary["active_model_identity_projection_posture"] = (
-                "verified_source_identity_map_omitted_digest_bound_to_record:v1")
+    active_identity = original.get("active_model_identity")
+    active_identity_digest = original.get("active_model_identity_digest")
+    if (isinstance(active_identity, Mapping) and active_identity
+            and active_identity_digest == _digest(dict(active_identity))):
+        # The immutable source payload and run digest retain the full map.
+        # Resident history needs its verified digest, which keeps selected
+        # evidence compact without weakening same-model comparisons.
+        summary.pop("active_model_identity", None)
+        summary["active_model_identity_projection_posture"] = (
+            "verified_source_identity_map_omitted_digest_bound_to_record:v1")
     if companion_decisions is not None:
         # The protocol's verified identity digest is sufficient for exact
         # model matching on later context assembly; retaining the full mapping
