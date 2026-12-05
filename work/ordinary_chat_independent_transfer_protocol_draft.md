@@ -119,6 +119,22 @@ GPU availability is not the current blocker: source-bound support and a real
 owner preflight are still prerequisites, followed by the exact frozen-plan
 review already required by the runner.
 
+## Publication and evidence separation
+
+Completed synthetic runs may be published with their expected and observed
+answer vectors, trial ordering, scoring rules, and source/protocol digests so
+that the result can be reproduced and audited. Label synthetic evidence as
+synthetic and report correctness, wrong answers, abstentions, invalid outputs,
+and missing trials separately. Publication does not make the result eligible
+for resident cognition: published reports and outcome vectors must remain
+outside resident memory, retrieval indexes, and any evidence channel available
+to a subject during an independent evaluation. Keep private scoring keys and
+unrun answer keys private until the evaluation is complete. Select future
+held-out probes only after checking that they do not occur in published or
+resident-accessible evidence; once exposed, a probe is no longer held out.
+Record the publication boundary and held-out disjointness check with the
+evaluation provenance.
+
 ## Remaining work before preregistration
 
 1. **CPU scaffold only:** `work/build_ordinary_chat_independent_transfer_plan.py`
