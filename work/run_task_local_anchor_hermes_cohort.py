@@ -77,6 +77,18 @@ def _git(root: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
+def _git_blob(root: Path, revision: str, relative: str) -> bytes:
+    result = subprocess.run(["git", "show", f"{revision}:{relative}"],
+        cwd=root, check=True, capture_output=True, timeout=15)
+    return result.stdout
+
+
+def _git_source_is_clean(root: Path, revision: str, relative: str) -> bool:
+    result = subprocess.run(["git", "diff", "--quiet", revision, "--", relative],
+        cwd=root, check=False, capture_output=True, timeout=15)
+    return result.returncode == 0
+
+
 def _read_json(path: Path) -> dict[str, Any]:
     if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_PLAN_BYTES:
         raise ValueError("hermes_cohort_plan_file_invalid")
@@ -128,10 +140,10 @@ def _verify_plan(*, plan: dict[str, Any], repository_root: Path) -> str:
         if (not isinstance(relative, str) or not relative.startswith("work/")
                 or not isinstance(expected, str) or not expected.startswith("sha256:")):
             raise ValueError("hermes_cohort_source_binding_invalid")
-        blob = _git(repository_root, "show", f"{revision}:{relative}").encode("utf-8")
+        blob = _git_blob(repository_root, revision, relative)
         actual = "sha256:" + hashlib.sha256(blob).hexdigest()
-        current = (repository_root / relative).read_bytes()
-        if actual != expected or "sha256:" + hashlib.sha256(current).hexdigest() != expected:
+        if actual != expected or not _git_source_is_clean(
+                repository_root, revision, relative):
             raise ValueError("hermes_cohort_source_digest_mismatch")
     rows = plan.get("task_pairs")
     if (not isinstance(rows, list) or len(rows) != 18

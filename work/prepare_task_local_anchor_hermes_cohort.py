@@ -52,6 +52,12 @@ def _git(root: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
+def _git_blob(root: Path, revision: str, relative: str) -> bytes:
+    result = subprocess.run(["git", "show", f"{revision}:{relative}"],
+        cwd=root, check=True, capture_output=True, timeout=15)
+    return result.stdout
+
+
 def _prompt_pair(*, task: PiecewiseShiftObjectiveTask,
         anchors: dict[str, Any], history: list[tuple[int, int]]) -> dict[str, str]:
     descriptor = build_anchor_conditioned_task_descriptor(task=task,
@@ -181,7 +187,7 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
     )
     source_bindings = {}
     for relative in source_paths:
-        blob = _git(root, "show", f"{revision}:{relative}").encode("utf-8")
+        blob = _git_blob(root, revision, relative)
         source_bindings[relative] = _sha256(blob)
     model = {
         "model_name": model_name,
