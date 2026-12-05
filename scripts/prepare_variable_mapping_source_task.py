@@ -965,9 +965,9 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
             if bindings:
                 raise ValueError("variable_mapping_source_prior_cohort_evidence_invalid")
         elif prior_evidence.get("status") == "verified_prior_cohort_audits":
-            plan_digests = [row.get("cohort_plan_digest")
+            prior_plan_digests = [row.get("cohort_plan_digest")
                 for row in bindings if isinstance(row, dict)]
-            if (len(plan_digests) != len(bindings) or not bindings
+            if (len(prior_plan_digests) != len(bindings) or not bindings
                     or any(set(row) != {"cohort_plan_digest", "audit_digest"}
                         or not isinstance(row.get("cohort_plan_digest"), str)
                         or re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}",
@@ -976,8 +976,8 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
                         or re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}",
                             row["audit_digest"], flags=re.ASCII) is None
                         for row in bindings)
-                    or len(set(plan_digests)) != len(plan_digests)
-                    or plan_digests != sorted(plan_digests)):
+                    or len(set(prior_plan_digests)) != len(prior_plan_digests)
+                    or prior_plan_digests != sorted(prior_plan_digests)):
                 raise ValueError("variable_mapping_source_prior_cohort_evidence_invalid")
         else:
             raise ValueError("variable_mapping_source_prior_cohort_evidence_invalid")
