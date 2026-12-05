@@ -151,6 +151,7 @@ from sentientos.developmental_model_replacement_experiment import (
     ObjectivePredictionTask,
     ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY,
     ROOTLESS_INTEGER_AFFINE_NOVEL_TRANSFER_TASK_FAMILY,
+    VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
     ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY,
     rootless_integer_affine_transfer_task_pair,
 )
@@ -179,7 +180,6 @@ from sentientos.local_model import (
 from sentientos.governed_local_model_invocation import validate_receipt
 from sentientos.local_runtime_provisioning import semantic_digest as runtime_digest
 from sentientos.resident_developmental_cognition import (
-    MAX_RESIDENT_COGNITION_TIMEOUT_SECONDS,
     MAX_COGNITION_REQUEST_QUESTION_CHARS,
     TASK_FAMILY_NEGATIVE_EXAMPLE_GUIDANCE_SCHEMA,
     TASK_FAMILY_PRIOR_INCORRECT_EXAMPLE_INSTRUCTION,
@@ -190,6 +190,7 @@ from sentientos.resident_developmental_cognition import (
     objective_request_payload,
     objective_task_for_request, stage_objective_request)
 from sentientos.resident_developmental_writeback import (
+    MAX_RESIDENT_COGNITION_TIMEOUT_SECONDS,
     OWNER_COGNITION_FEEDBACK_INTERPRETATION,
     OWNER_COGNITION_FEEDBACK_PROVENANCE_KIND,
     DevelopmentalHistoryStore, DevelopmentalWritebackError,
@@ -864,6 +865,12 @@ def _read_historical_pair_json(path: Path, *, code: str) -> dict[str, Any]:
     return value
 
 
+def _required_configured_path(value: Any, *, code: str) -> Path:
+    if not isinstance(value, str) or not value.strip():
+        raise RootlessExperimentalError(code)
+    return Path(value).expanduser()
+
+
 def _synthetic_conflict_execution_paths() -> tuple[Path, Path] | None:
     plan_raw = os.environ.get(SYNTHETIC_CONFLICT_EXECUTION_PLAN_ENV)
     timestamp_raw = os.environ.get(SYNTHETIC_CONFLICT_EXECUTION_TIMESTAMP_ENV)
@@ -888,6 +895,13 @@ def _load_historical_pair_execution_context() -> dict[str, Any] | None:
         HISTORICAL_PAIR_RIGHT_PREFLIGHT_VERIFICATION_ENV)}
     required = (HISTORICAL_PAIR_PLAN_ENV, HISTORICAL_PAIR_COHORT_ENV,
         HISTORICAL_PAIR_ANALYSIS_ENV, HISTORICAL_PAIR_JOURNAL_ENV)
+    def configured_path(name: str) -> Path:
+        value = configured.get(name)
+        if not isinstance(value, str) or not value.strip():
+            raise RootlessExperimentalError(
+                "historical_examples_pair_execution_environment_incomplete")
+        return Path(value).expanduser()
+
     if all(configured[name] is None for name in required):
         if any(configured[name] is not None for name in (
                 HISTORICAL_PAIR_PARITY_AUDIT_ENV,
@@ -900,26 +914,36 @@ def _load_historical_pair_execution_context() -> dict[str, Any] | None:
             raise RootlessExperimentalError(
                 "historical_examples_pair_execution_environment_incomplete")
         return None
-    if (any(not isinstance(configured[name], str)
-            or not configured[name].strip() for name in required)
-            or any(configured[name] is not None and
-                (not isinstance(configured[name], str)
-                    or not configured[name].strip()) for name in (
-                        HISTORICAL_PAIR_PARITY_AUDIT_ENV,
-                        HISTORICAL_PAIR_ALLOWLIST_ENV,
-                        HISTORICAL_PAIR_VERIFICATION_ENV,
-                        HISTORICAL_PAIR_LEFT_PREFLIGHT_ENV,
-                        HISTORICAL_PAIR_RIGHT_PREFLIGHT_ENV,
-                        HISTORICAL_PAIR_LEFT_PREFLIGHT_VERIFICATION_ENV,
-                        HISTORICAL_PAIR_RIGHT_PREFLIGHT_VERIFICATION_ENV))):
+    required_values_valid = True
+    for name in required:
+        value = configured[name]
+        if not isinstance(value, str) or not value.strip():
+            required_values_valid = False
+            break
+    optional_names = (
+        HISTORICAL_PAIR_PARITY_AUDIT_ENV,
+        HISTORICAL_PAIR_ALLOWLIST_ENV,
+        HISTORICAL_PAIR_VERIFICATION_ENV,
+        HISTORICAL_PAIR_LEFT_PREFLIGHT_ENV,
+        HISTORICAL_PAIR_RIGHT_PREFLIGHT_ENV,
+        HISTORICAL_PAIR_LEFT_PREFLIGHT_VERIFICATION_ENV,
+        HISTORICAL_PAIR_RIGHT_PREFLIGHT_VERIFICATION_ENV)
+    optional_values_valid = True
+    for name in optional_names:
+        value = configured[name]
+        if value is not None and (
+                not isinstance(value, str) or not value.strip()):
+            optional_values_valid = False
+            break
+    if not required_values_valid or not optional_values_valid:
         raise RootlessExperimentalError(
             "historical_examples_pair_execution_environment_incomplete")
-    plan = _read_historical_pair_json(Path(configured[HISTORICAL_PAIR_PLAN_ENV]),
+    plan = _read_historical_pair_json(configured_path(HISTORICAL_PAIR_PLAN_ENV),
         code="historical_examples_pair_plan")
-    cohort = _read_historical_pair_json(Path(configured[HISTORICAL_PAIR_COHORT_ENV]),
+    cohort = _read_historical_pair_json(configured_path(HISTORICAL_PAIR_COHORT_ENV),
         code="historical_examples_pair_cohort")
     analysis_plan = _read_historical_pair_json(
-        Path(configured[HISTORICAL_PAIR_ANALYSIS_ENV]),
+        configured_path(HISTORICAL_PAIR_ANALYSIS_ENV),
         code="historical_examples_pair_analysis")
     trials = plan.get("trials")
     if not isinstance(trials, list) or not trials:
@@ -981,8 +1005,10 @@ def _load_historical_pair_execution_context() -> dict[str, Any] | None:
         code="historical_examples_pair_source_receipt")
     receipt_valid, _receipt_reasons = validate_receipt(source_receipt)
     source_request = source_receipt.get("request")
-    source_model_identity = (source_request.get("active_model_identity")
-        if isinstance(source_request, Mapping) else None)
+    if not isinstance(source_request, Mapping):
+        raise RootlessExperimentalError(
+            "historical_examples_pair_source_model_identity_invalid")
+    source_model_identity = source_request.get("active_model_identity")
     if (not receipt_valid
             or source_receipt.get("receipt_id") != plan["source_receipt_id"]
             or source_receipt.get("receipt_digest")
@@ -1049,6 +1075,9 @@ def _load_historical_pair_execution_context() -> dict[str, Any] | None:
         elif isinstance(source_model_configuration, Mapping):
             source_configuration_payload = source_model_configuration.get(
                 "payload")
+            if not isinstance(source_configuration_payload, Mapping):
+                raise RootlessExperimentalError(
+                    "historical_examples_pair_source_configuration_payload_invalid")
             try:
                 source_configuration_digest = (
                     candidate_configuration_digest_from_payload(
@@ -1071,7 +1100,7 @@ def _load_historical_pair_execution_context() -> dict[str, Any] | None:
         else:
             raise RootlessExperimentalError(
                 "historical_examples_pair_source_configuration_payload_invalid")
-    journal_root = Path(configured[HISTORICAL_PAIR_JOURNAL_ENV]).expanduser()
+    journal_root = configured_path(HISTORICAL_PAIR_JOURNAL_ENV)
     _no_symlink_path(journal_root)
     if not journal_root.is_dir():
         raise RootlessExperimentalError(
@@ -1269,6 +1298,13 @@ def _load_variable_mapping_source_task_execution_context(
             for value in configured.values()):
         raise RootlessExperimentalError(
             "variable_mapping_source_task_environment_incomplete")
+    def configured_path(name: str) -> Path:
+        value = configured.get(name)
+        if not isinstance(value, str) or not value.strip():
+            raise RootlessExperimentalError(
+                "variable_mapping_source_task_environment_incomplete")
+        return Path(value).expanduser()
+
     from scripts.prepare_variable_mapping_source_task import (
         SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA,
         SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
@@ -1278,21 +1314,16 @@ def _load_variable_mapping_source_task_execution_context(
         load_verified_source_task_plan,
         source_history_boundary_digest,
     )
-    from scripts.preflight_resident_historical_examples_pair import (
-        VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
-    )
     try:
         plan, task = load_verified_source_task_plan(
-            plan_path=Path(configured[VARIABLE_MAPPING_SOURCE_TASK_PLAN_ENV]),
-            roster_path=Path(configured[VARIABLE_MAPPING_SOURCE_TASK_ROSTER_ENV]),
-            key_path=Path(configured[VARIABLE_MAPPING_SOURCE_TASK_KEY_ENV]))
+            plan_path=configured_path(VARIABLE_MAPPING_SOURCE_TASK_PLAN_ENV),
+            roster_path=configured_path(VARIABLE_MAPPING_SOURCE_TASK_ROSTER_ENV),
+            key_path=configured_path(VARIABLE_MAPPING_SOURCE_TASK_KEY_ENV))
         cohort_plan = load_verified_source_cohort_plan(
-            cohort_plan_path=Path(configured[
-                VARIABLE_MAPPING_SOURCE_COHORT_PLAN_ENV]),
-            target_plan_path=Path(configured[
-                VARIABLE_MAPPING_SOURCE_TASK_PLAN_ENV]),
-            roster_path=Path(configured[VARIABLE_MAPPING_SOURCE_TASK_ROSTER_ENV]),
-            key_path=Path(configured[VARIABLE_MAPPING_SOURCE_TASK_KEY_ENV]))
+            cohort_plan_path=configured_path(VARIABLE_MAPPING_SOURCE_COHORT_PLAN_ENV),
+            target_plan_path=configured_path(VARIABLE_MAPPING_SOURCE_TASK_PLAN_ENV),
+            roster_path=configured_path(VARIABLE_MAPPING_SOURCE_TASK_ROSTER_ENV),
+            key_path=configured_path(VARIABLE_MAPPING_SOURCE_TASK_KEY_ENV))
     except (OSError, KeyError, TypeError, ValueError, RuntimeError) as exc:
         raise RootlessExperimentalError(
             "variable_mapping_source_task_plan_replay_failed") from exc
@@ -1583,7 +1614,8 @@ def _load_negative_guidance_execution_context() -> dict[str, Any] | None:
             for value in configured.values()):
         raise RootlessExperimentalError(
             "negative_guidance_execution_environment_incomplete")
-    report_path = Path(configured["preview"]).expanduser()
+    report_path = _required_configured_path(configured.get("preview"),
+        code="negative_guidance_execution_environment_incomplete")
     _no_symlink_path(report_path)
     report = _read_historical_pair_json(report_path,
         code="negative_guidance_preview_report")
@@ -1631,7 +1663,8 @@ def _load_negative_guidance_execution_context() -> dict[str, Any] | None:
             "sha256:"):
         raise RootlessExperimentalError(
             "negative_guidance_preregistration_digest_mismatch")
-    journal_root = Path(configured["journal"]).expanduser()
+    journal_root = _required_configured_path(configured.get("journal"),
+        code="negative_guidance_execution_environment_incomplete")
     _no_symlink_path(journal_root)
     if not journal_root.is_dir():
         raise RootlessExperimentalError(
@@ -1741,7 +1774,8 @@ def _load_strategy_inclusion_execution_context() -> dict[str, Any] | None:
             for value in configured.values()):
         raise RootlessExperimentalError(
             "strategy_inclusion_execution_environment_incomplete")
-    report_path = Path(configured["preview"]).expanduser()
+    report_path = _required_configured_path(configured.get("preview"),
+        code="strategy_inclusion_execution_environment_incomplete")
     _no_symlink_path(report_path)
     report = _read_historical_pair_json(report_path,
         code="strategy_inclusion_preview_report")
@@ -1768,7 +1802,8 @@ def _load_strategy_inclusion_execution_context() -> dict[str, Any] | None:
     source_cycle_root = (workspace / "sentientos-data" /
         "rootless-experimental" / "developmental-cognition-cycles" /
         cycle_root_id)
-    journal_root = Path(configured["journal"]).expanduser()
+    journal_root = _required_configured_path(configured.get("journal"),
+        code="strategy_inclusion_execution_environment_incomplete")
     _no_symlink_path(journal_root)
     if not journal_root.is_dir():
         raise RootlessExperimentalError(
@@ -1901,7 +1936,7 @@ def _write_private_json_exclusive(path: Path, value: Mapping[str, Any]) -> None:
 
 
 def _persist_historical_pair_preload_binding(
-        context: Mapping[str, Any]) -> str | None:
+        context: dict[str, Any]) -> str | None:
     binding = context.get("identity_neutral_history_binding")
     if binding is None:
         return None
@@ -1928,7 +1963,8 @@ def _persist_historical_pair_preload_binding(
     path = RUN_ROOT / "historical_pair_identity_neutral_preload_binding.json"
     _write_private_json_exclusive(path, receipt)
     context["identity_neutral_preload_binding_path"] = str(path)
-    return receipt["receipt_digest"]
+    receipt_digest = receipt.get("receipt_digest")
+    return receipt_digest if isinstance(receipt_digest, str) else None
 
 
 def _resident_history_seed_rechecked(evidence: Mapping[str, Any]) -> bool:
@@ -2564,12 +2600,15 @@ def _execute_strategy_inclusion_pair_slot(*, context: Mapping[str, Any],
                 request_semantic = {key: value for key, value in request.items()
                     if key not in {"request_id", "request_digest",
                         "raw_prompt_stored", "ephemeral_prompt_handling"}}
+                binding_posture = frozen_protocol.get(
+                    "request_digest_binding_posture")
+                if not isinstance(binding_posture, str):
+                    continue
                 try:
                     canonical_digest = (
                         canonical_strategy_invocation_request_digest(
                             request_semantic,
-                            binding_posture=frozen_protocol.get(
-                                "request_digest_binding_posture")))
+                            binding_posture=binding_posture))
                 except StrategyInclusionInterventionError:
                     continue
                 for candidate_arm, expected_digest in expected.items():
@@ -2577,6 +2616,9 @@ def _execute_strategy_inclusion_pair_slot(*, context: Mapping[str, Any],
                         continue
                     receipt_id = receipt.get("receipt_id")
                     receipt_digest = receipt.get("receipt_digest")
+                    if (not isinstance(receipt_id, str)
+                            or not isinstance(receipt_digest, str)):
+                        continue
                     if (expected_receipt_id is not None
                             and receipt_id != expected_receipt_id
                             or expected_receipt_digest is not None
@@ -2725,6 +2767,13 @@ def _objective_condition_score(condition: Mapping[str, Any]) -> Any:
     return condition.get("score")
 
 
+def _condition_probe_value(
+        values: Mapping[str, Sequence[Any] | None], condition_id: str,
+        probe_index: int) -> Any | None:
+    condition_values = values[condition_id]
+    return None if condition_values is None else condition_values[probe_index]
+
+
 def _objective_probe_transition_summary(
         evaluations: list[Mapping[str, Any]]) -> dict[str, Any]:
     """Compare oracle correctness by probe while keeping answer values out."""
@@ -2735,7 +2784,7 @@ def _objective_probe_transition_summary(
         raise RootlessExperimentalError("objective_probe_conditions_incomplete")
     ordered_inputs: tuple[int, ...] | None = None
     correctness_by_condition: dict[str, list[bool | None] | None] = {}
-    abstention_by_condition: dict[str, list[bool | None] | None] = {}
+    abstention_by_condition: dict[str, list[bool] | None] = {}
     unavailable_conditions: list[str] = []
     expected_probe_count: int | None = None
     task_digest: str | None = None
@@ -2889,8 +2938,7 @@ def _objective_probe_transition_summary(
     probe_outcomes: list[dict[str, Any]] = []
     for index, probe_input in enumerate(ordered_inputs):
         present, withheld, restored = (
-            (correctness_by_condition[condition_id][index]
-                if correctness_by_condition[condition_id] is not None else None)
+            _condition_probe_value(correctness_by_condition, condition_id, index)
             for condition_id in expected_conditions)
         if type(present) is not bool or type(withheld) is not bool:
             history_transition = "unscoreable"
@@ -2906,8 +2954,10 @@ def _objective_probe_transition_summary(
             else "differs_from_history_present")
         answerability_by_condition = {
             condition_id: (
-                not abstention_by_condition[condition_id][index]
-                if abstention_by_condition[condition_id] is not None else None)
+                not condition_abstained
+                if (condition_abstained := _condition_probe_value(
+                    abstention_by_condition, condition_id, index)) is not None
+                else None)
             for condition_id in expected_conditions}
         present_answerable = answerability_by_condition["history_present"]
         withheld_answerable = answerability_by_condition["history_withheld"]
@@ -2929,12 +2979,12 @@ def _objective_probe_transition_summary(
             "probe_index": index,
             "probe_input": probe_input,
             "correctness_by_condition": {
-                condition_id: (correctness_by_condition[condition_id][index]
-                    if correctness_by_condition[condition_id] is not None else None)
+                condition_id: _condition_probe_value(
+                    correctness_by_condition, condition_id, index)
                 for condition_id in expected_conditions},
             "abstention_by_condition": {
-                condition_id: (abstention_by_condition[condition_id][index]
-                    if abstention_by_condition[condition_id] is not None else None)
+                condition_id: _condition_probe_value(
+                    abstention_by_condition, condition_id, index)
                 for condition_id in expected_conditions},
             "history_present_vs_withheld": history_transition,
             "restoration_vs_present": restoration,
@@ -3041,7 +3091,9 @@ def _objective_acquisition_summary(run: Mapping[str, Any]) -> dict[str, Any]:
         if isinstance(row, Mapping)) if isinstance(retained_examples, list) else 0)
     baseline_qualified = (type(withheld_correct_count) is int
         and withheld_correct_count >= required_competence_count)
-    if any(count is None for count in condition_correct_counts):
+    if (type(correct_count) is not int
+            or type(withheld_correct_count) is not int
+            or type(restored_correct_count) is not int):
         baseline_classification = "one_or_more_condition_outcomes_unscoreable"
     elif not baseline_qualified:
         baseline_classification = "baseline_competence_not_demonstrated"
@@ -3085,6 +3137,9 @@ def _objective_transfer_eligibility(acquisition_summary: Mapping[str, Any]) -> d
         raise RootlessExperimentalError(
             "objective_family_acquisition_accuracy_count_invalid")
     probe_count = acquisition_summary.get("probe_count")
+    if type(probe_count) is not int or probe_count < 1:
+        raise RootlessExperimentalError(
+            "objective_family_acquisition_probe_count_invalid")
     required = _minimum_accurate_examples_for_affine_transfer(probe_count)
     baseline_qualified = acquisition_summary.get("baseline_competence_qualified")
     if type(baseline_qualified) is not bool:
@@ -3211,7 +3266,7 @@ def _objective_transfer_observations(
             "history_present", "history_withheld", "history_restored"}:
         raise RootlessExperimentalError(
             "objective_family_transfer_observation_lineage_incomplete")
-    exposed_record_ids: list[str] = []
+    exposed_record_ids: list[list[str]] = []
     for condition_id in ("history_present", "history_restored"):
         retrieved_ids = observations[condition_id].get("retrieved_record_ids", [])
         if (not isinstance(retrieved_ids, (list, tuple))
@@ -3617,6 +3672,7 @@ def _objective_task_family_prompt_delivery_evidence(
             "schema_version")
         anchors = accumulated_strategy.get(
             "independent_input_anchor_run_digests")
+        anchor_values = anchors if isinstance(anchors, list) else []
         anchor_digest = accumulated_strategy.get(
             "independent_input_anchor_run_digests_digest")
         run_counts = accumulated_strategy.get("supporting_run_input_counts")
@@ -3624,6 +3680,8 @@ def _objective_task_family_prompt_delivery_evidence(
         anchor_rows = ([row for row in run_counts if isinstance(row, Mapping)
                 and row.get("independent_input_anchor") is True]
             if isinstance(run_counts, list) else [])
+        anchor_run_digests = [row["source_run_digest"] for row in anchor_rows
+            if isinstance(row.get("source_run_digest"), str)]
         compact_strategy_projection = projection.get("schema_version") in {
             "sentientos.task_family_history_prompt_projection:v32",
             "sentientos.task_family_history_prompt_projection:v33",
@@ -3681,8 +3739,8 @@ def _objective_task_family_prompt_delivery_evidence(
                 or len({row["source_run_digest"] for row in run_counts})
                     != len(run_counts)
                 or len(anchor_rows) != 2
-                or sorted(row.get("source_run_digest") for row in anchor_rows)
-                    != sorted(anchors)
+                or sorted(anchor_run_digests)
+                    != sorted(anchor_values)
                 or any(type(row.get("distinct_input_count")) is not int
                     or row["distinct_input_count"] < 1 for row in anchor_rows)
                 or type(accumulated_strategy.get(
@@ -3746,8 +3804,9 @@ def _objective_task_family_prompt_delivery_evidence(
         if condition_id == "history_withheld":
             accumulated_strategy_status = "withheld_condition_candidate_absent"
     negative_count = projection.get("prior_incorrect_example_count")
-    negative_guidance = upstream.get(
+    negative_guidance = (upstream.get(
         "task_family_negative_example_prompt_guidance")
+        if isinstance(upstream, Mapping) else None)
     negative_guidance_verified = False
     negative_guidance_digest = None
     if negative_count is not None:
@@ -3953,6 +4012,7 @@ def _objective_task_family_prompt_delivery_evidence(
                 "legacy_unmeasured"),
         "exact_probe_reuse_posture": (
             "exact_probe_reuse_detected" if overlap_schema
+                and type(probe_overlap_count) is int
                 and probe_overlap_count > 0 else
             "no_exact_probe_reuse_detected" if overlap_schema
                 and overlap_measurement_complete is True else
@@ -4630,12 +4690,12 @@ def _worktree_content_fingerprint(root: Path, *,
                     continue
                 # The fingerprint hashes exact file bytes. Windows C-runtime
                 # descriptors can otherwise translate CRLF during os.read.
-                flags = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                open_flags = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
                     | getattr(os, "O_BINARY", 0))
-                descriptor = os.open(candidate, flags)
+                file_descriptor = os.open(candidate, open_flags)
                 try:
-                    opened = os.fstat(descriptor)
-                    if not stat.S_ISREG(opened.st_mode):
+                    opened_stat = os.fstat(file_descriptor)
+                    if not stat.S_ISREG(opened_stat.st_mode):
                         return {"worktree_content_status": "untracked_entry_not_regular_file",
                             "worktree_content_digest": None,
                             "worktree_content_digest_algorithm": None}
@@ -4643,43 +4703,43 @@ def _worktree_content_fingerprint(root: Path, *,
                     # change-time values for the same file. Keep the stable
                     # identity, size, write-time, and mode comparison here;
                     # the repeated handle stat below still checks change time.
-                    if (opened.st_dev != metadata.st_dev
-                            or opened.st_ino != metadata.st_ino
-                            or opened.st_size != metadata.st_size
-                            or opened.st_mtime_ns != metadata.st_mtime_ns
-                            or opened.st_mode != metadata.st_mode):
+                    if (opened_stat.st_dev != metadata.st_dev
+                            or opened_stat.st_ino != metadata.st_ino
+                            or opened_stat.st_size != metadata.st_size
+                            or opened_stat.st_mtime_ns != metadata.st_mtime_ns
+                            or opened_stat.st_mode != metadata.st_mode):
                         return {"worktree_content_status": "untracked_file_changed_during_fingerprint",
                             "worktree_content_digest": None,
                             "worktree_content_digest_algorithm": None}
-                    if (opened.st_size > _SOURCE_FINGERPRINT_MAX_BYTES
-                            or total_bytes + opened.st_size + len(raw_path)
+                    if (opened_stat.st_size > _SOURCE_FINGERPRINT_MAX_BYTES
+                            or total_bytes + opened_stat.st_size + len(raw_path)
                                 > _SOURCE_FINGERPRINT_MAX_BYTES):
                         return {"worktree_content_status": "size_limit_exceeded",
                             "worktree_content_digest": None,
                             "worktree_content_digest_algorithm": None}
                     add_frame(b"untracked_path", raw_path)
-                    digest.update((opened.st_mode & 0o7777).to_bytes(4, "big"))
-                    digest.update(opened.st_size.to_bytes(8, "big"))
-                    remaining = opened.st_size
+                    digest.update((opened_stat.st_mode & 0o7777).to_bytes(4, "big"))
+                    digest.update(opened_stat.st_size.to_bytes(8, "big"))
+                    remaining = opened_stat.st_size
                     while remaining:
-                        chunk = os.read(descriptor, min(65_536, remaining))
+                        chunk = os.read(file_descriptor, min(65_536, remaining))
                         if not chunk:
                             return {"worktree_content_status": "untracked_file_changed_during_fingerprint",
                                 "worktree_content_digest": None,
                                 "worktree_content_digest_algorithm": None}
                         digest.update(chunk)
                         remaining -= len(chunk)
-                    after = os.fstat(descriptor)
-                    if (after.st_size != opened.st_size
-                            or after.st_mtime_ns != opened.st_mtime_ns
-                            or after.st_ctime_ns != opened.st_ctime_ns
-                            or after.st_mode != opened.st_mode):
+                    after = os.fstat(file_descriptor)
+                    if (after.st_size != opened_stat.st_size
+                            or after.st_mtime_ns != opened_stat.st_mtime_ns
+                            or after.st_ctime_ns != opened_stat.st_ctime_ns
+                            or after.st_mode != opened_stat.st_mode):
                         return {"worktree_content_status": "untracked_file_changed_during_fingerprint",
                             "worktree_content_digest": None,
                             "worktree_content_digest_algorithm": None}
-                    total_bytes += opened.st_size + len(raw_path)
+                    total_bytes += opened_stat.st_size + len(raw_path)
                 finally:
-                    os.close(descriptor)
+                    os.close(file_descriptor)
             except (OSError, UnicodeError, OverflowError):
                 return unavailable
         return {"worktree_content_status": "complete",
@@ -5356,7 +5416,7 @@ def _verify_model_released(model_name: str, *, timeout_seconds: float = 20.0
         time.sleep(0.5)
 
 
-def _bounded_failure_code(exc: Exception) -> str | None:
+def _bounded_failure_code(exc: BaseException) -> str | None:
     """Extract a safe validator code without retaining dynamic error detail."""
     for attribute in ("code", "reason_code", "reason"):
         value = getattr(exc, attribute, None)
@@ -5504,15 +5564,18 @@ def _incomplete_task_family_prompt_projection_evidence(
             and row.get("prompt_packet_serialization_present") is True
             for row in records))
     if records_valid:
-        records_valid = len({row["record_id"] for row in records}) == len(records)
-        records_valid = (records_valid
-            and type(projection.get("selected_record_count")) is int
-            and projection["selected_record_count"] >= 0
-            and type(projection.get("task_relevant_record_count")) is int
-            and projection["task_relevant_record_count"] == len(records)
-            and type(projection.get("task_relevant_example_count")) is int
-            and projection["task_relevant_example_count"] == sum(
-                row["example_count"] for row in records))
+        if not isinstance(records, list):
+            records_valid = False
+        else:
+            records_valid = len({row["record_id"] for row in records}) == len(records)
+            records_valid = (records_valid
+                and type(projection.get("selected_record_count")) is int
+                and projection["selected_record_count"] >= 0
+                and type(projection.get("task_relevant_record_count")) is int
+                and projection["task_relevant_record_count"] == len(records)
+                and type(projection.get("task_relevant_example_count")) is int
+                and projection["task_relevant_example_count"] == sum(
+                    row["example_count"] for row in records))
     if not records_valid:
         records = []
     selection = upstream.get("developmental_history_selection")
@@ -5551,9 +5614,9 @@ def _incomplete_task_family_prompt_projection_evidence(
             and isinstance(row.get("record_id"), str)
             and isinstance(row.get("record_digest"), str)}
         if isinstance(selected, (list, tuple)) else set())
-    projection_refs_selected = (records_valid and all(
-        (row["record_id"], row["record_digest"]) in selected_ref_pairs
-        for row in records))
+    projection_refs_selected = (records_valid and isinstance(records, list)
+        and all((row["record_id"], row["record_digest"]) in selected_ref_pairs
+            for row in records))
     treatment_matches = (expected_treatment is not None
         and projection.get("treatment") == expected_treatment)
     projection_contract_matches = (
@@ -5627,7 +5690,7 @@ def _incomplete_task_family_prompt_projection_evidence(
             "record_digest": row["record_digest"],
             "prompt_packet_digest": row["prompt_packet_digest"],
             "prompt_packet_serialization_present": True} for row in records]
-            if records_valid else []),
+            if records_valid and isinstance(records, list) else []),
         "raw_prompt_and_answer_values_included": False,
         "governed_receipt_verification_performed": False,
         "scope": "receipt_file_projection_binding_observation_not_receipt_verification_or_model_attention",
@@ -6461,7 +6524,7 @@ def _objective_family_acquisition_readiness(run_payload: Mapping[str, Any]) -> d
     abstained_count = 0
     rows_valid = (isinstance(probes, list) and isinstance(results, list)
         and required > 0 and len(results) == required)
-    if rows_valid:
+    if rows_valid and isinstance(results, list) and isinstance(probes, list):
         for index, item in enumerate(results):
             if (not isinstance(item, Mapping)
                     or type(item.get("probe_input")) is not int
@@ -6484,7 +6547,7 @@ def _objective_family_acquisition_readiness(run_payload: Mapping[str, Any]) -> d
                 rows_valid = False
                 break
     row_outcomes_valid = False
-    if isinstance(evaluation, Mapping) and rows_valid:
+    if isinstance(evaluation, Mapping) and rows_valid and isinstance(results, list):
         observed_correct = sum(item.get("correct") is True for item in results)
         row_outcomes_valid = (
             evaluation.get("probe_count") == required
@@ -7571,6 +7634,9 @@ def run() -> dict[str, Any]:
     global RUN_PREREGISTRATION_DIGEST
     global RUN_SOURCE_PROVENANCE_AT_END, HISTORY_SEED_EVIDENCE
     global ACTIVE_HISTORY_CAMPAIGN_BINDING
+    # Missing runtime dependencies must fail before model pinning, residency,
+    # resource admission, or experimental state is touched.
+    _require_experiment_runtime_dependencies()
     PRE_ACTION_DECISION_EVIDENCE = None
     RUN_FAILURE_DIAGNOSTIC = None
     INITIAL_HISTORY_BOOTSTRAP_EVIDENCE = None
@@ -7679,11 +7745,6 @@ def run() -> dict[str, Any]:
                 or utilization > _MAX_PREINFERENCE_GPU_UTILIZATION_PERCENT):
             raise RootlessExperimentalError(
                 "historical_examples_pair_gpu_busy_before_slot_allocation")
-    # Resolve all no-load pinning and scheduling evidence before optional
-    # runtime dependencies. A missing telemetry/scoring package must not hide
-    # a stale model identity; dependency enforcement still precedes run-root
-    # allocation and every model load.
-    _require_experiment_runtime_dependencies()
     source_provenance_at_start = _source_provenance()
     if (source_provenance_at_start != RUN_SOURCE_PROVENANCE
             or source_provenance_at_start.get("observation_status") != "observed"
@@ -8026,7 +8087,8 @@ def run() -> dict[str, Any]:
                     inference_resource_evidence=inference_resource_evidence,
                     source_provenance_at_start=source_provenance_at_start)
             if pair_execution_context.get("mode") == "correct_subset_application":
-                from work.score_correct_subset_application_pair import score_run
+                from work.score_correct_subset_application_pair import (
+                    score_run as score_correct_subset_application_pair)
                 prepared = pair_execution_context["prepared"]
                 if not _resident_history_seed_rechecked(HISTORY_SEED_EVIDENCE):
                     raise RootlessExperimentalError(
@@ -8039,11 +8101,12 @@ def run() -> dict[str, Any]:
                     snapshot=snapshot, objective_task=prepared[2],
                     preview=prepared[1], analysis=prepared[0],
                     verification=pair_execution_context["verification"])
-                score = score_run(prepared, RUN_ROOT)
+                application_score = score_correct_subset_application_pair(
+                    prepared, RUN_ROOT)
                 for arm, observation_id in observations.items():
                     observation = owner.verified_cognition_observation(
                         observation_id)
-                    if observation["inference_receipt_digest"] != score[
+                    if observation["inference_receipt_digest"] != application_score[
                             "by_arm"][arm]["receipt_digest"]:
                         raise RootlessExperimentalError(
                             "correct_subset_application_observation_receipt_mismatch")
@@ -8066,14 +8129,15 @@ def run() -> dict[str, Any]:
                         "correct_subset_application_model_release_unverified")
                 _set_run_stage("complete_result_persistence")
                 _write_private_json_exclusive(
-                    RUN_ROOT / "correct-subset-application-score.json", score)
+                    RUN_ROOT / "correct-subset-application-score.json", application_score)
                 result = {
                     "schema_version":
                         "sentientos.correct_subset_application_pair_run:v1",
                     "status": "completed", "run_id": RUN_ID,
-                    "score_digest": score["score_digest"],
+                    "score_digest": application_score["score_digest"],
                     "application_instruction_present_minus_omitted_correct_count":
-                        score["application_instruction_present_minus_omitted_correct_count"],
+                        application_score[
+                            "application_instruction_present_minus_omitted_correct_count"],
                     "score_path": str(RUN_ROOT /
                         "correct-subset-application-score.json"),
                     "residency_verification": release,
@@ -8089,7 +8153,8 @@ def run() -> dict[str, Any]:
                     RUN_ROOT / "correct-subset-application-run.json", result)
                 return result
             if pair_execution_context.get("mode") == "variable_mapping_application":
-                from work.score_variable_mapping_application_pair import score
+                from work.score_variable_mapping_application_pair import (
+                    score as score_variable_mapping_application_pair)
                 prepared = pair_execution_context["prepared"]
                 if not _resident_history_seed_rechecked(HISTORY_SEED_EVIDENCE):
                     raise RootlessExperimentalError(
@@ -8102,7 +8167,7 @@ def run() -> dict[str, Any]:
                     snapshot=snapshot, objective_task=prepared[2],
                     preview=prepared[1], analysis=prepared[0],
                     verification=pair_execution_context["verification"])
-                score_report = score(
+                score_report = score_variable_mapping_application_pair(
                     cohort_plan_path=pair_execution_context["cohort_plan_path"],
                     pair_id=pair_execution_context["pair_id"],
                     preview_path=Path(os.environ[
@@ -8170,7 +8235,8 @@ def run() -> dict[str, Any]:
                     RUN_ROOT / "variable-mapping-application-run.json", result)
                 return result
             if pair_execution_context.get("mode") == "correct_subset_rule":
-                from work.score_correct_subset_rule_pair import score_run
+                from work.score_correct_subset_rule_pair import (
+                    score_run as score_correct_subset_rule_pair)
                 prepared = pair_execution_context["prepared"]
                 if not _resident_history_seed_rechecked(HISTORY_SEED_EVIDENCE):
                     raise RootlessExperimentalError(
@@ -8182,11 +8248,11 @@ def run() -> dict[str, Any]:
                 observations = owner.run_frozen_correct_subset_rule_pair(
                     snapshot=snapshot, objective_task=prepared[2],
                     preview=prepared[1], analysis=prepared[0])
-                score = score_run(prepared, RUN_ROOT)
+                rule_score = score_correct_subset_rule_pair(prepared, RUN_ROOT)
                 for arm, observation_id in observations.items():
                     observation = owner.verified_cognition_observation(
                         observation_id)
-                    if observation["inference_receipt_digest"] != score[
+                    if observation["inference_receipt_digest"] != rule_score[
                             "by_arm"][arm]["receipt_digest"]:
                         raise RootlessExperimentalError(
                             "correct_subset_rule_observation_receipt_mismatch")
@@ -8209,14 +8275,15 @@ def run() -> dict[str, Any]:
                         "correct_subset_rule_model_release_unverified")
                 _set_run_stage("complete_result_persistence")
                 _write_private_json_exclusive(
-                    RUN_ROOT / "correct-subset-rule-score.json", score)
+                    RUN_ROOT / "correct-subset-rule-score.json", rule_score)
                 result = {
                     "schema_version":
                         "sentientos.correct_subset_rule_pair_run:v1",
                     "status": "completed", "run_id": RUN_ID,
-                    "score_digest": score["score_digest"],
+                    "score_digest": rule_score["score_digest"],
                     "correct_subset_rule_present_minus_omitted_correct_count":
-                        score["correct_subset_rule_present_minus_omitted_correct_count"],
+                        rule_score[
+                            "correct_subset_rule_present_minus_omitted_correct_count"],
                     "score_path": str(RUN_ROOT /
                         "correct-subset-rule-score.json"),
                     "residency_verification": release,
@@ -8232,7 +8299,8 @@ def run() -> dict[str, Any]:
                     RUN_ROOT / "correct-subset-rule-run.json", result)
                 return result
             if pair_execution_context.get("mode") == "vector_check":
-                from work.score_affine_vector_check_pair import score_run
+                from work.score_affine_vector_check_pair import (
+                    score_run as score_affine_vector_check_pair)
                 prepared = pair_execution_context["prepared"]
                 if not _resident_history_seed_rechecked(HISTORY_SEED_EVIDENCE):
                     raise RootlessExperimentalError("vector_check_seed_unverified")
@@ -8247,10 +8315,11 @@ def run() -> dict[str, Any]:
                     pair_result.source_example_relation_fit_by_arm)
                 answer_relation_consistency_by_arm = (
                     pair_result.answer_relation_consistency_by_arm)
-                score = score_run(prepared, RUN_ROOT)
+                vector_score = score_affine_vector_check_pair(prepared, RUN_ROOT)
                 for arm, observation_id in observations.items():
                     observation = owner.verified_cognition_observation(observation_id)
-                    if observation["inference_receipt_digest"] != score["by_arm"][arm]["receipt_digest"]:
+                    if (observation["inference_receipt_digest"]
+                            != vector_score["by_arm"][arm]["receipt_digest"]):
                         raise RootlessExperimentalError("vector_check_observation_receipt_mismatch")
                 if (len(inference_resource_evidence) != 2
                         or any(item.get("gate_status") != "passed" or not
@@ -8266,10 +8335,13 @@ def run() -> dict[str, Any]:
                 if release["status"] != "target_model_not_resident":
                     raise RootlessExperimentalError("vector_check_model_release_unverified")
                 _set_run_stage("complete_result_persistence")
-                _write_private_json_exclusive(RUN_ROOT / "vector-check-score.json", score)
+                _write_private_json_exclusive(
+                    RUN_ROOT / "vector-check-score.json", vector_score)
                 result = {"schema_version": "sentientos.affine_vector_check_run:v2",
-                    "status": "completed", "run_id": RUN_ID, "score_digest": score["score_digest"],
-                    "treatment_minus_control_correct_count": score["treatment_minus_control_correct_count"],
+                    "status": "completed", "run_id": RUN_ID,
+                    "score_digest": vector_score["score_digest"],
+                    "treatment_minus_control_correct_count": vector_score[
+                        "treatment_minus_control_correct_count"],
                     "score_path": str(RUN_ROOT / "vector-check-score.json"), "residency_verification": release,
                     "observation_ids": observations, "preregistration_digest": RUN_PREREGISTRATION_DIGEST,
                     "preload_resource_check": initial_resource_evidence,
@@ -8672,25 +8744,30 @@ def run() -> dict[str, Any]:
                 continue_after_no_action = True
                 RUN_FAILURE_DIAGNOSTIC = None
             else:
+                diagnostic_decision = (cognitive_decision
+                    if isinstance(cognitive_decision, Mapping) else {})
                 raise RootlessExperimentalError(
                     "pre_action_cognition_proposal_unverified: "
                     + json.dumps({
-                        "status": cognitive_decision.get("status"),
-                        "owner_rejection_code": cognitive_decision.get(
+                        "status": diagnostic_decision.get("status"),
+                        "owner_rejection_code": diagnostic_decision.get(
                             "failure_code"),
-                        "lineage": cognitive_decision.get(
+                        "lineage": diagnostic_decision.get(
                             "response_lineage_verified"),
-                        "disposition": cognitive_decision.get("disposition"),
-                        "evidence_ids": cognitive_decision.get("evidence_ids"),
-                        "history_record_ids": cognitive_decision.get(
+                        "disposition": diagnostic_decision.get("disposition"),
+                        "evidence_ids": diagnostic_decision.get("evidence_ids"),
+                        "history_record_ids": diagnostic_decision.get(
                             "history_record_ids"),
-                        "response_digest": cognitive_decision.get(
+                        "response_digest": diagnostic_decision.get(
                             "response_digest"),
                         "raw_response_included": False,
                     }, sort_keys=True))
         first = None
         durable = None
         if continue_after_no_action:
+            prior_decision_evidence = (PRE_ACTION_DECISION_EVIDENCE
+                if isinstance(PRE_ACTION_DECISION_EVIDENCE, dict) else {})
+            PRE_ACTION_DECISION_EVIDENCE = prior_decision_evidence
             decision_response = None
             proposal = None
             prediction_consistent = None
@@ -8698,21 +8775,21 @@ def run() -> dict[str, Any]:
                 "schema_version": "sentientos.no_action_cognition_continuation_evidence:v1",
                 "classification": (
                     "owner_rejected_inference_no_action"
-                    if PRE_ACTION_DECISION_EVIDENCE.get("classification")
+                    if prior_decision_evidence.get("classification")
                         == "owner_rejected_completed_inference_no_action"
                     else "owner_ask_or_abstention_no_action"),
                 "pre_action_decision_classification": (
-                    PRE_ACTION_DECISION_EVIDENCE.get("classification")),
+                    prior_decision_evidence.get("classification")),
                 "decision_validated": (
-                    PRE_ACTION_DECISION_EVIDENCE.get(
+                    prior_decision_evidence.get(
                         "response_lineage_verified") is True),
                 "rejection_diagnostic_verified": (
-                    PRE_ACTION_DECISION_EVIDENCE.get("classification")
+                    prior_decision_evidence.get("classification")
                         == "owner_rejected_completed_inference_no_action"),
                 "clarification_outcome": (
-                    PRE_ACTION_DECISION_EVIDENCE.get(
+                    prior_decision_evidence.get(
                         "clarification_attempt", {}).get("followup_outcome")
-                    if isinstance(PRE_ACTION_DECISION_EVIDENCE.get(
+                    if isinstance(prior_decision_evidence.get(
                         "clarification_attempt"), Mapping) else None),
                 "action_executed": False,
                 "synthetic_action_simulated": False,
@@ -8835,11 +8912,14 @@ def run() -> dict[str, Any]:
                 decision_owner.verified_cognition_observation(
                     bootstrap.cognition_observation_ids[0])
                 if len(bootstrap.cognition_observation_ids) == 1 else None)
+            bootstrap_observation_digest = (
+                bootstrap_observation.get("observation_digest")
+                if isinstance(bootstrap_observation, Mapping) else None)
             bootstrap_receipt = (
                 decision_owner.verified_cognition_invocation_receipt(
                     bootstrap.cognition_observation_ids[0],
-                    bootstrap_observation.get("observation_digest"))
-                if isinstance(bootstrap_observation, Mapping) else None)
+                    bootstrap_observation_digest)
+                if isinstance(bootstrap_observation_digest, str) else None)
             if (bootstrap.status != "completed"
                     or not isinstance(bootstrap.written_record_id, str)
                     or not isinstance(bootstrap.writeback_receipt_id, str)
@@ -9273,14 +9353,18 @@ def run() -> dict[str, Any]:
                             for record_id in missing_restored_history_ids],
                         "history_present_prompt_digest": present_prompt_digest,
                         "history_restored_prompt_digest": restored_prompt_digest,
-                        "history_present_prompt_chars": present_preview.get(
-                            "prompt_chars"),
-                        "history_present_prompt_utf8_bytes": present_preview.get(
-                            "prompt_utf8_bytes"),
-                        "history_restored_prompt_chars": restored_preview.get(
-                            "prompt_chars"),
-                        "history_restored_prompt_utf8_bytes": restored_preview.get(
-                            "prompt_utf8_bytes"),
+                        "history_present_prompt_chars": (
+                            present_preview.get("prompt_chars")
+                            if isinstance(present_preview, Mapping) else None),
+                        "history_present_prompt_utf8_bytes": (
+                            present_preview.get("prompt_utf8_bytes")
+                            if isinstance(present_preview, Mapping) else None),
+                        "history_restored_prompt_chars": (
+                            restored_preview.get("prompt_chars")
+                            if isinstance(restored_preview, Mapping) else None),
+                        "history_restored_prompt_utf8_bytes": (
+                            restored_preview.get("prompt_utf8_bytes")
+                            if isinstance(restored_preview, Mapping) else None),
                         "prompt_limit_chars": owner.max_inference_input_chars,
                         "history_present_prompt_over_limit_chars": max(0,
                             present_prompt_chars
@@ -9486,6 +9570,9 @@ def run() -> dict[str, Any]:
                         "scope": "single_model_synthetic_exact_scored_task_family_transfer",
                     }
                 if cross_range_eligibility["eligible"]:
+                    if not isinstance(cross_range_protocol, Mapping):
+                        raise RootlessExperimentalError(
+                            "cross_range_protocol_binding_missing")
                     probe_level_outcomes = objective_transfer_evaluation.get(
                         "probe_level_outcomes")
                     score_digests_by_condition = {
@@ -10087,6 +10174,12 @@ def run() -> dict[str, Any]:
             })
         transfer_conditions: list[Mapping[str, Any]] = []
         if transfer_readiness["eligible"]:
+            if first is None or not first.written_record_id:
+                raise RootlessExperimentalError(
+                    "history_transfer_acquisition_record_missing")
+            if type(HISTORY_INTERVENTION_TRIAL_INDEX) is not int:
+                raise RootlessExperimentalError(
+                    "history_transfer_trial_index_missing")
             # Ground only the new action-choice comparison in a current synthetic
             # target observation. Acquisition and historical recall keep their
             # existing evidence sets and limits.
@@ -10168,11 +10261,13 @@ def run() -> dict[str, Any]:
         transfer_classification = transfer_qualification["classification"]
         feedback_recall_snapshot = WorldStateBoardBuilder().build(
             (), manifest_id=("rootless-feedback-recall-empty-evidence-" + RUN_ID))
+        feedback_trial_index = (HISTORY_INTERVENTION_TRIAL_INDEX
+            if type(HISTORY_INTERVENTION_TRIAL_INDEX) is int else 0)
         cross_cycle_owner_feedback_recall = (
             _run_cross_cycle_owner_feedback_recall(
                 owner=intervention_owner, snapshot=feedback_recall_snapshot,
                 tick_id=RUN_ID + ":cross-cycle-owner-feedback-recall",
-                trial_index=HISTORY_INTERVENTION_TRIAL_INDEX,
+                trial_index=feedback_trial_index,
                 preregistered=(campaign_plan is not None
                     and campaign_cycle_index > 0
                     and RUN_PREREGISTRATION_DIGEST is not None

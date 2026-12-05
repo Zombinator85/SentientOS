@@ -833,8 +833,19 @@ def _writeback_input_limit(facts: Sequence[Mapping[str, Any]]) -> int:
     if (_selected_fact_byte_limit(facts)
             == MAX_MODEL_REPLACEMENT_CAMPAIGN_SELECTED_EVIDENCE_BYTES):
         return MAX_MODEL_REPLACEMENT_CAMPAIGN_INPUT_CHARS
-    if (_selected_fact_byte_limit(facts)
-            == MAX_MODEL_REPLACEMENT_SCORED_SELECTED_EVIDENCE_BYTES):
+    if (len(facts) == 1
+            and _selected_fact_byte_limit(facts)
+                == MAX_MODEL_REPLACEMENT_SCORED_SELECTED_EVIDENCE_BYTES
+            and isinstance(facts[0].get("source"), Mapping)
+            and facts[0]["source"].get("kind") == "embodiment"
+            and isinstance(facts[0].get("subject"), Mapping)
+            and facts[0]["subject"].get("subject_kind")
+                == "developmental_model_replacement_experiment"
+            and isinstance(facts[0].get("payload"), Mapping)
+            and isinstance(facts[0]["payload"].get("interpretation_projection"), Mapping)
+            and facts[0]["payload"]["interpretation_projection"].get(
+                "schema_version")
+                == "sentientos.model_replacement_interpretation_projection:v6"):
         return MAX_MODEL_REPLACEMENT_SCORED_INPUT_CHARS
     return (52_000 if _selected_fact_byte_limit(facts) == 48_000 else 8000)
 
