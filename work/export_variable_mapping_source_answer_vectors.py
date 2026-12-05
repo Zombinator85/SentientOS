@@ -40,6 +40,16 @@ ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = (ROOT / "artifacts" / "experiments").resolve()
 SOURCE_RUN_CONDITIONS = (
     "history_present", "history_withheld", "history_restored")
+SOURCE_COHORT_SHAPES = {
+    "sentientos.variable_mapping_source_cohort_plan:v4": {
+        "source_slots": 36, "source_runs_per_pair": 2,
+        "probes_per_source_task": 2, "artifact_schema":
+            "sentientos.variable_mapping_source_answer_vectors:v1"},
+    "sentientos.variable_mapping_source_cohort_plan:v6": {
+        "source_slots": 54, "source_runs_per_pair": 3,
+        "probes_per_source_task": 14, "artifact_schema":
+            "sentientos.variable_mapping_source_answer_vectors:v2"},
+}
 MAX_RECEIPT_BYTES = 16 * 1024 * 1024
 MAX_OUTPUT_BYTES = 1024
 
@@ -185,13 +195,17 @@ def export_vectors(*, source_root: Path, cycle_root: Path,
         roster_path=roster_path,
         key_path=key_path)
     source_slots = cohort.get("source_slots")
-    if (cohort.get("schema_version") !=
-            "sentientos.variable_mapping_source_cohort_plan:v4"
-            or cohort.get("source_slot_count") != 36
+    cohort_shape = SOURCE_COHORT_SHAPES.get(cohort.get("schema_version"))
+    expected_source_slots = (cohort_shape["source_slots"]
+        if cohort_shape is not None else None)
+    if (cohort_shape is None
+            or cohort.get("source_slot_count") != expected_source_slots
             or cohort.get("pair_count") != 18
-            or not isinstance(source_slots, list) or len(source_slots) != 36
+            or not isinstance(source_slots, list)
+            or len(source_slots) != expected_source_slots
             or any(type(slot.get("source_run_index")) is not int
-                or slot["source_run_index"] not in {1, 2}
+                or not 1 <= slot["source_run_index"]
+                    <= cohort_shape["source_runs_per_pair"]
                 for slot in source_slots if isinstance(slot, Mapping))
             or any(not isinstance(slot, Mapping) for slot in source_slots)):
         raise ValueError("source_vector_source_only_cohort_required")
@@ -224,8 +238,9 @@ def export_vectors(*, source_root: Path, cycle_root: Path,
     audit_relation = _verified_legacy_audit_relation(saved_audit, current_audit)
     if (current_audit.get("cohort_plan_digest") !=
             cohort.get("cohort_plan_digest")
-            or current_audit.get("source_task_count") != 36
-            or current_audit.get("source_runs_per_pair") != 2
+            or current_audit.get("source_task_count") != expected_source_slots
+            or current_audit.get("source_runs_per_pair")
+                != cohort_shape["source_runs_per_pair"]
             or current_audit.get("inference_performed") is not False
             or current_audit.get("authority") is not False):
         raise ValueError("source_vector_candidate_audit_scope_invalid")
@@ -251,7 +266,8 @@ def export_vectors(*, source_root: Path, cycle_root: Path,
             raise ValueError("source_vector_answer_contract_unsupported")
         specification = task.specification()
         probes = specification.get("probe_inputs")
-        if (not isinstance(probes, list) or len(probes) != 2
+        if (not isinstance(probes, list)
+                or len(probes) != cohort_shape["probes_per_source_task"]
                 or any(type(value) is not int for value in probes)):
             raise ValueError("source_vector_private_probe_shape_invalid")
         expected = [task.multiplier * value + task.offset for value in probes]
@@ -263,7 +279,9 @@ def export_vectors(*, source_root: Path, cycle_root: Path,
             raise ValueError("source_vector_task_commitment_missing")
         trial_ref = "source-trial-" + hashlib.sha256(
             (cohort["cohort_plan_digest"] + ":" + task_digest
-                + ":public-answer-vector-v1").encode("ascii")).hexdigest()[:24]
+                + ":public-answer-vector-"
+                + cohort_shape["artifact_schema"].rsplit(":", 1)[1]
+                ).encode("ascii")).hexdigest()[:24]
         if trial_ref in trial_refs:
             raise ValueError("source_vector_trial_reference_collision")
         trial_refs.add(trial_ref)
@@ -333,7 +351,8 @@ def export_vectors(*, source_root: Path, cycle_root: Path,
             "conditions": condition_records,
         })
 
-    if (len(records) != 36 or len(trial_refs) != 36
+    if (len(records) != expected_source_slots
+            or len(trial_refs) != expected_source_slots
             or len(model_manifest_digests) != 1
             or len(model_identity_digests) != 1
             or len(model_configuration_digests) != 1
@@ -344,7 +363,7 @@ def export_vectors(*, source_root: Path, cycle_root: Path,
     records.sort(key=lambda row: row["trial_ref"])
 
     body: dict[str, Any] = {
-        "schema_version": "sentientos.variable_mapping_source_answer_vectors:v1",
+        "schema_version": cohort_shape["artifact_schema"],
         "scope": "synthetic_variable_mapping_source_tasks_with_observed_local_model_outputs",
         "source_cohort_plan_digest": cohort["cohort_plan_digest"],
         "source_repository_revision": current_audit["source_repository_revision"],
@@ -378,7 +397,14 @@ def export_vectors(*, source_root: Path, cycle_root: Path,
         "learning_established": False,
         "authority": False,
     }
-    if (len(body["records"]) != 36
+    if cohort_shape["artifact_schema"] == (
+            "sentientos.variable_mapping_source_answer_vectors:v2"):
+        body.update({
+            "source_task_count": expected_source_slots,
+            "source_runs_per_pair": cohort_shape["source_runs_per_pair"],
+            "probes_per_source_task": cohort_shape["probes_per_source_task"],
+        })
+    if (len(body["records"]) != expected_source_slots
             or any(set(row) != {"trial_ref", "expected_answers", "conditions"}
                 or set(row["conditions"]) != set(SOURCE_RUN_CONDITIONS)
                 or any(set(value) != {"response_status", "observed_answers",
@@ -392,7 +418,8 @@ def export_vectors(*, source_root: Path, cycle_root: Path,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-root", type=Path, required=True,
-        help="owner-private v7 cohort root containing plans, roster, and audit")
+        help="owner-private v4 or v6 source cohort root containing plans, "
+            "roster, and audit")
     parser.add_argument("--cycle-root", type=Path, required=True,
         help="owner-private developmental-cognition-cycles root")
     parser.add_argument("--output", type=Path, required=True,
