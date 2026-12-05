@@ -5350,20 +5350,10 @@ print(json.dumps({"run_id":run["run_id"],"objective_evaluation":run["objective_e
     assert [item["correct_count"] for item in retained["objective_scores"]] == [2, 0, 2]
     projected_comparison = retained["history_intervention_summary"]
     source_comparison = records[0]["payload"]["history_intervention_summary"]
-    assert projected_comparison["classification"] == source_comparison["classification"]
-    assert projected_comparison["present_vs_withheld_difference_observed"] == source_comparison[
-        "present_vs_withheld_difference_observed"]
-    assert projected_comparison["restored_vs_withheld_difference_observed"] == source_comparison[
-        "restored_vs_withheld_difference_observed"]
-    assert projected_comparison["restored_matches_present"] == source_comparison[
-        "restored_matches_present"]
-    assert len(projected_comparison["measurements"]) == 2
-    assert [(item["measurement_id"], item["measurement_digest"],
-        item["observable_difference"], item["interpretation"])
-        for item in projected_comparison["measurements"]] == [
-            (item["measurement_id"], item["measurement_digest"],
-                item["observable_difference"], item["interpretation"])
-            for item in source_comparison["measurements"]]
+    assert projected_comparison == {
+        "classification": source_comparison["classification"],
+        "claims_posture": source_comparison["claims_posture"],
+    }
     assert retained["execution_evidence_posture"] == (
         "one_or_more_conditions_simulated_or_no_backend_entry")
     assert all(item["receipt_identity_verified"] is True
