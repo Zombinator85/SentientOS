@@ -9862,7 +9862,12 @@ among available candidates. This is descriptive source-candidate accuracy; it
 does not establish model learning or held-out answer improvement. The report
 digest is
 `sha256:10156ae63b63502902f5c585c30eb43c77ece96b7f4a052de10d22dc5440197c`.
-The report publishes aggregate counts only; private mapping identities, task
-keys, probes, answer vectors, and held-out evaluation materials remain outside
-the resident-accessible source tree. The full design and limitations are in
+The source-only synthetic answer vectors are published for reproducibility in
+[`variable_mapping_source_answer_vectors_20261205.json`](../../artifacts/experiments/variable_mapping_source_answer_vectors_20261205.json).
+The supplement contains expected answers and observed answers for the three
+history conditions, bound to their source receipts. It excludes private
+mapping identities, task keys, probes, prompts, and task-to-pair linkage. The
+published evidence is not available to resident cognition as history or prompt
+material. Future held-out evaluation inputs and answers remain private and
+uncontaminated. The full design and limitations are in
 `work/history_derived_relation_candidate_validation_design_20261204.md`.
