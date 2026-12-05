@@ -538,6 +538,12 @@ not improve answer accuracy or establish relation learning. See the
 [`procedure comparison status`](../artifacts/experiments/task-local-anchor-procedure-hermes-20261205/STATUS.md)
 and sanitized [`v4 score`](../artifacts/experiments/task-local-anchor-procedure-hermes-20261205/result_v1.json).
 
+At the task-pair level, 3/18 baseline tasks had any correct answer and 6/18
+had any wrong answer; with the arithmetic procedure, 0/18 had any correct
+answer and 3/18 had any wrong answer. Entire vectors were abstained on in
+11/18 baseline tasks and 15/18 procedure tasks. The per-probe counts are
+nested within these task units.
+
 The current developmental session permits at most 32 calls. The frozen plan
 allocated the 18 pairs in two sessions of nine pairs, with three pairs from
 each stratum per session, keeping each pair together. It alternates

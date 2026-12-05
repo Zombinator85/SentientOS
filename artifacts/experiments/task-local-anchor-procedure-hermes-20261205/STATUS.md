@@ -37,6 +37,12 @@ receipt audit found 11 null and 7 nonmatching relations in the baseline, versus
 15 null and 3 nonmatching relations with the procedure; neither arm supplied
 answers when its relation was null.
 
+Counting each task pair as the experimental unit, 3/18 baseline tasks had at
+least one correct answer and 6/18 had at least one wrong answer; the procedure
+arm had 0/18 with any correct answer and 3/18 with any wrong answer. Entire
+answer vectors were abstained on in 11/18 baseline tasks and 15/18 procedure
+tasks. The probe counts above are nested within these 18 task units.
+
 This is a selective-withholding result, not an accuracy gain: the procedure
 greatly reduced wrong answers by abstaining more, but it also removed every
 correct answer. It did not teach Hermes to infer the intended relation. The
