@@ -9862,6 +9862,18 @@ among available candidates. This is descriptive source-candidate accuracy; it
 does not establish model learning or held-out answer improvement. The report
 digest is
 `sha256:10156ae63b63502902f5c585c30eb43c77ece96b7f4a052de10d22dc5440197c`.
+The source audit's answer-free support-yield projection shows why candidate
+coverage is low: of the 15 insufficient-support mappings, 9 have zero verified
+distinct positive inputs and 6 have one. The two supported mappings had three
+and four distinct positive inputs, respectively, and both candidates matched
+their task rules. The candidate fitter requires at least three distinct
+positive inputs; reaching that minimum across the 15 insufficient mappings
+would require at least 39 additional distinct positive examples, assuming each
+new example adds a distinct input. That count does not guarantee a consistent
+fit. This points to verified-example supply as the next bottleneck and does not
+justify weakening the fit gate. See the digest-bound
+[support-yield summary](../../artifacts/experiments/variable_mapping_candidate_support_yield_20261205.json)
+and its [exporter](../../work/export_variable_mapping_candidate_support_yield.py).
 The source-only synthetic answer vectors are published for reproducibility in
 [`variable_mapping_source_answer_vectors_20261205.json`](../../artifacts/experiments/variable_mapping_source_answer_vectors_20261205.json).
 The supplement contains expected answers and observed answers for the three

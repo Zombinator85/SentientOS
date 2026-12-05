@@ -1,0 +1,41 @@
+{
+  "additional_support_count_is_not_a_candidate_fit_guarantee": true,
+  "answers_or_probe_values_included": false,
+  "artifact_digest": "sha256:6fc97d0967efcd49b7db56958cc1ee8c9872d0e4c0cec1e4d4e642fb5c834c0f",
+  "authority": false,
+  "candidate_status_counts": {
+    "candidate_differs_from_task": 0,
+    "candidate_matches_task": 2,
+    "conflicting_positive_support": 0,
+    "insufficient_positive_support": 15,
+    "non_integer_affine_support": 0,
+    "unscorable_source_record_unavailable": 1
+  },
+  "cohort_plan_digest": "sha256:3af4825b973067851fe40eb462d6368c06265cb4437c52363486846416b27d97",
+  "distinct_positive_input_counts_by_status": {
+    "candidate_matches_task": {
+      "3": 1,
+      "4": 1
+    },
+    "insufficient_positive_support": {
+      "0": 9,
+      "1": 6
+    },
+    "unscorable_source_record_unavailable": {
+      "0": 1
+    }
+  },
+  "held_out_material_included": false,
+  "inference_performed": false,
+  "mapping_count": 18,
+  "mapping_ids_or_parameters_included": false,
+  "minimum_additional_distinct_positive_inputs_for_insufficient_mappings": 39,
+  "minimum_distinct_positive_inputs_for_candidate": 3,
+  "resident_history_input": false,
+  "schema_version": "sentientos.variable_mapping_candidate_support_yield:v1",
+  "source_answer_vectors_artifact_digest": "sha256:7567a75bc903f467874e2881ffd9e054bf0e3c3b185b05169eab0b284128aeb8",
+  "source_candidate_audit_digest": "sha256:10156ae63b63502902f5c585c30eb43c77ece96b7f4a052de10d22dc5440197c",
+  "source_repository_revision": "07c5dbe992786f813613a45729cdc68c16061953",
+  "source_task_count": 36,
+  "task_ids_or_pair_linkage_included": false
+}
