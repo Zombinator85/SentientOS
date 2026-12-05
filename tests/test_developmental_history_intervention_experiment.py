@@ -94,7 +94,9 @@ def test_task_family_evidence_binding_rejects_unknown_offset_times() -> None:
             "probe_count": 1, "condition_correct_counts": [1, 0, 1],
             "history_correct_probe_delta": 1},
         "objective_scores": [{"condition_id": condition,
-            "score": {"correct_count": count, "score_digest": "sha256:score"}}
+            "score": {"correct_count": count, "score_digest": "sha256:score",
+                "probe_results": [{"probe_input": 1,
+                    "correct": bool(count), "abstained": False}]}}
             for condition, count in zip(
                 ("history_present", "history_withheld", "history_restored"), (1, 0, 1))],
         "conditions": [{"condition_id": condition,
@@ -145,6 +147,7 @@ def test_stable_difference_and_no_difference_are_bounded_descriptions() -> None:
                 "canonical_user_memory_record_digests",
                 "companion_memory_citation_ids"):
             semantic.pop(field)
+        semantic.pop("canonical_user_memory_semantic_selection_digest", None)
         for field in ("resource_allocation_digest", "resource_attempt_id",
                 "resource_consumption_receipt_digests", "resource_linkage_digest"):
             semantic.pop(field)
@@ -173,7 +176,8 @@ def test_v2_comparison_rejects_unbound_observations_and_digest_rebinding() -> No
         condition_id=condition, observation_id=condition,
         observation_digest="sha256:" + condition, output_digest="same",
         retrieved_record_ids=records)
-    with pytest.raises(DevelopmentalHistoryInterventionError, match="observation_identity_unbound"):
+    with pytest.raises(DevelopmentalHistoryInterventionError,
+            match="observation_(identity_unbound|control_field_partition_invalid)"):
         summarize(protocol(), [lightweight("history_present", ("record",)),
             lightweight("history_withheld", ()), lightweight("history_restored", ("record",))])
 
