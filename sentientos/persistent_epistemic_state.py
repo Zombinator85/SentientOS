@@ -483,6 +483,23 @@ class EvidenceBinding:
         return value
 
 
+def _is_undated_context_binding(binding: EvidenceBinding) -> bool:
+    return (binding.observation_time == "undated"
+        and binding.evidence_relation == "contextualizes"
+        and binding.dependency_kind == "unknown_dependency"
+        and binding.dependency_group is None
+        and not binding.upstream_binding_ids
+        and binding.freshness == "unknown"
+        and _has_false_authority(binding.authority))
+
+
+def _observation_time_order_key(value: str) -> tuple[int, datetime]:
+    """Order unknown times before dated evidence without fabricating chronology."""
+    if value == "undated":
+        return (0, datetime.min.replace(tzinfo=timezone.utc))
+    return (1, _aware_instant(value).astimezone(timezone.utc))
+
+
 def make_evidence_binding(**kwargs: Any) -> EvidenceBinding:
     kwargs.setdefault("authority", dict(FALSE_AUTHORITY))
     if (kwargs.get("unverified_context_text") is not None
@@ -510,10 +527,11 @@ def make_evidence_binding(**kwargs: Any) -> EvidenceBinding:
             or (raw.superseded_by is not None
                 and not _valid_identity(raw.superseded_by, "evidence"))):
         raise EpistemicStateError("evidence_binding_shape_invalid")
-    try:
-        _aware_instant(raw.observation_time)
-    except ValueError as exc:
-        raise EpistemicStateError("evidence_binding_observation_time_invalid") from exc
+    if not _is_undated_context_binding(raw):
+        try:
+            _aware_instant(raw.observation_time)
+        except ValueError as exc:
+            raise EpistemicStateError("evidence_binding_observation_time_invalid") from exc
     group = raw.dependency_group
     if group is not None:
         try:
@@ -1667,8 +1685,8 @@ def validate_cognitive_projection(projection: EpistemicCognitiveProjection | Map
                     raise EpistemicStateError(
                         "epistemic_semantic_unverified_context_join_invalid")
                 context_bindings.append(context_binding)
-            context_chronology = [(_aware_instant(item.observation_time).astimezone(
-                timezone.utc), item.binding_id) for item in context_bindings]
+            context_chronology = [(_observation_time_order_key(item.observation_time),
+                item.binding_id) for item in context_bindings]
             if (context_chronology != sorted(context_chronology)
                     or len({item.binding_id for item in context_bindings})
                         != len(context_bindings)):
@@ -3102,12 +3120,12 @@ class PersistentEpistemicStateOwner:
                     or _is_embodied_lineage_context(binding))
                 and not binding.withdrawn and binding.superseded_by is None]
             pending_context.sort(key=lambda item: (
-                _aware_instant(item.observation_time).astimezone(timezone.utc),
+                _observation_time_order_key(item.observation_time),
                 item.binding_id))
             ranked_context = sorted(pending_context,
                 key=lambda item: item.binding_id)
-            ranked_context.sort(key=lambda item: _aware_instant(
-                item.observation_time).astimezone(timezone.utc), reverse=True)
+            ranked_context.sort(key=lambda item: _observation_time_order_key(
+                item.observation_time), reverse=True)
             ranked_context.sort(key=lambda item: len(context_query_terms
                 & _epistemic_query_terms(item.unverified_context_text or "")),
                 reverse=True)

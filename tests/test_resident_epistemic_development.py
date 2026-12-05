@@ -1015,6 +1015,7 @@ def test_unverified_embodiment_assertion_stays_contextual_and_unknown(tmp_path):
     }, evidence_relation="supports", dependency_kind="independently_sourced_observation",
        independence_basis="sensor-owner")
     _, binding = runtime._adapt(board, fact, rule)
+    assert binding.observation_time == "undated"
     assert binding.evidence_relation == "contextualizes"
     assert binding.dependency_kind == "unknown_dependency"
     assert binding.dependency_group is None
@@ -1045,7 +1046,7 @@ def test_recent_software_launch_is_historical_context_not_current_evidence() -> 
     snapshot = WorldStateBoardBuilder(clock=lambda: datetime.fromisoformat(NOW)).build([record])
     fact = snapshot.facts[0]
     rule = EpistemicDevelopmentRule(
-        "rule-launch", "proposition-launch", "a" * 64, {}, "supports",
+        "rule-launch", "proposition:" + "a" * 24, "a" * 64, {}, "supports",
         "independently_sourced_observation", "source_observation")
 
     _proof, binding = ResidentEpistemicDevelopmentRuntime._adapt(snapshot, fact, rule)
@@ -1073,7 +1074,7 @@ def test_running_model_observation_preserves_observation_time_not_load_time() ->
     }
     snapshot = WorldStateBoardBuilder(clock=lambda: datetime.fromisoformat(NOW)).build([record])
     rule = EpistemicDevelopmentRule(
-        "rule-model", "proposition-model", "a" * 64, {}, "supports",
+        "rule-model", "proposition:" + "b" * 24, "a" * 64, {}, "supports",
         "independently_sourced_observation", "serving_owner_observation")
     _proof, binding = ResidentEpistemicDevelopmentRuntime._adapt(snapshot, snapshot.facts[0], rule)
     assert binding.observation_time == NOW
@@ -1103,7 +1104,7 @@ def test_stale_observation_cannot_become_current_by_declaring_freshness() -> Non
     assert fact.source.staleness == "stale"
 
     rule = EpistemicDevelopmentRule(
-        "rule-model", "proposition-model", "a" * 64, {}, "supports",
+        "rule-model", "proposition:" + "b" * 24, "a" * 64, {}, "supports",
         "independently_sourced_observation", "serving_owner_observation")
     proof, binding = ResidentEpistemicDevelopmentRuntime._adapt(snapshot, fact, rule)
     assert proof.recorded_at == observed_at
@@ -1151,7 +1152,7 @@ def test_running_model_without_recorded_observation_time_is_not_current() -> Non
     }
     snapshot = WorldStateBoardBuilder(clock=lambda: datetime.fromisoformat(NOW)).build([record])
     rule = EpistemicDevelopmentRule(
-        "rule-model", "proposition-model", "a" * 64, {}, "supports",
+        "rule-model", "proposition:" + "b" * 24, "a" * 64, {}, "supports",
         "independently_sourced_observation", "serving_owner_observation")
     _proof, binding = ResidentEpistemicDevelopmentRuntime._adapt(snapshot, snapshot.facts[0], rule)
     assert binding.observation_time == "undated"
@@ -1175,7 +1176,7 @@ def test_transition_retention_marker_is_undated_context_not_current_support() ->
     }
     snapshot = WorldStateBoardBuilder(clock=lambda: datetime.fromisoformat(NOW)).build([record])
     rule = EpistemicDevelopmentRule(
-        "rule-retention", "proposition-retention", "a" * 64, {}, "supports",
+        "rule-retention", "proposition:" + "c" * 24, "a" * 64, {}, "supports",
         "independently_sourced_observation", "software_transition_owner")
     _proof, binding = ResidentEpistemicDevelopmentRuntime._adapt(snapshot, snapshot.facts[0], rule)
     assert binding.observation_time == "undated"
