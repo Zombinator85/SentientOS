@@ -24,11 +24,12 @@ from work.task_local_anchor_evidence import (
     PiecewiseShiftObjectiveTask,
     build_anchor_conditioned_task_descriptor,
     build_task_local_anchor_evidence,
+    task_local_anchor_response_schema,
 )
 
 
-PLAN_SCHEMA = "sentientos.task_local_anchor_hermes_cohort:v2"
-KEY_SCHEMA = "sentientos.task_local_anchor_hermes_scoring_key:v2"
+PLAN_SCHEMA = "sentientos.task_local_anchor_hermes_cohort:v3"
+KEY_SCHEMA = "sentientos.task_local_anchor_hermes_scoring_key:v3"
 MODEL_NAME = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
 MODEL_MANIFEST_DIGEST = (
     "ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989")
@@ -203,7 +204,7 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
     }
     plan_semantic = {
         "schema_version": PLAN_SCHEMA,
-        "cohort_id": "task-local-anchor-hermes-20261205-v2",
+        "cohort_id": "task-local-anchor-hermes-20261205-v3",
         "source_revision": revision,
         "source_bindings": source_bindings,
         "seed": seed,
@@ -216,7 +217,9 @@ def build_cohort(*, repository_root: Path, seed: int, ollama_version: str,
         "strata": list(STRATA),
         "task_family": "synthetic_piecewise_integer_affine",
         "model": model,
-        "response_contract": "integer_answers_and_inferred_affine_relation_json:v1",
+        "response_contract": "integer_answers_and_inferred_affine_relation_json:v2",
+        "response_schema": task_local_anchor_response_schema(
+            len(QUERY_INPUTS)),
         "spatial_shadow_coverage_required": True,
         "primary_endpoint": "paired_raw_correct_count_and_abstentions",
         "retry_or_replacement": False,
