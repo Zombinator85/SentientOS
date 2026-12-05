@@ -600,3 +600,25 @@ support and task bindings, unique probes, prompt contrast, model configuration,
 and output bindings. Then preregister the cohort and keep it separate from both
 fixed-mapping cohorts. Until those gates pass and a new plan is frozen, no pair
 from this draft should be run.
+
+### Fourteen-probe writeback bound incident (2026-12-05)
+
+The first slot of the frozen three-run source cohort reached Hermes inference,
+then failed while selecting its bounded objective-family evidence: the encoded
+fact was 17,086 bytes against a 16,384-byte limit. The slot is terminal; it was
+not retried. The other 53 slots remain unallocated. The failed run and its raw
+receipts remain in private custody, and no answer or probe vector was published.
+
+This exposed a mismatch between the 14-probe source-task format and the
+objective-family writeback envelope. The configured envelope is now 32,768
+bytes, still limited to one validated objective-family fact. That change has
+not yet been validated against a representative 14-probe payload. The frozen
+cohort remains pinned to its original source revision and cannot be resumed
+after the attempted slot; a successor must use fresh task commitments and bind
+the incomplete cohort as prior evidence before new inference. A CPU-only,
+answer-free execution audit now reconstructs the frozen schedule from its plan,
+checks the append-only ledger, and binds the 1 terminal failure plus 53
+unallocated slots by digest. It records counts and digests only; the failed
+run's receipts and outputs remain in private custody. A successor plan can
+bind this distinct execution-audit schema without claiming that the cohort was
+completed or that learning was established.

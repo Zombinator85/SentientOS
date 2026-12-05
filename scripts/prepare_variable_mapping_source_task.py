@@ -662,7 +662,8 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
                 if key != "audit_digest"}
             if (prior_audit.get("schema_version") not in {
                     "sentientos.variable_mapping_history_candidate_audit:v3",
-                    "sentientos.variable_mapping_history_candidate_audit:v4"}
+                    "sentientos.variable_mapping_history_candidate_audit:v4",
+                    "sentientos.variable_mapping_source_execution_audit:v1"}
                     or prior_audit.get("audit_digest")
                         != audit_digest(audit_body)
                     or prior_audit.get("cohort_plan_digest")
@@ -679,6 +680,21 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
                             is not False):
                 raise ValueError(
                     "variable_mapping_source_prior_cohort_audit_invalid")
+            if (prior_audit.get("schema_version") ==
+                    "sentientos.variable_mapping_source_execution_audit:v1"):
+                status_counts = prior_audit.get("slot_status_counts")
+                if (prior_audit.get("answer_values_retained") is not False
+                        or not isinstance(prior_audit.get("ledger_digest"), str)
+                        or not prior_audit["ledger_digest"].startswith("sha256:")
+                        or not isinstance(status_counts, Mapping)
+                        or set(status_counts) != {
+                            "completed", "terminal_failure", "unallocated"}
+                        or any(type(value) is not int or value < 0
+                            for value in status_counts.values())
+                        or sum(status_counts.values())
+                            != prior.get("source_slot_count")):
+                    raise ValueError(
+                        "variable_mapping_source_prior_execution_audit_invalid")
             if any(binding["cohort_plan_digest"]
                     == prior["cohort_plan_digest"]
                     for binding in prior_cohort_bindings):
