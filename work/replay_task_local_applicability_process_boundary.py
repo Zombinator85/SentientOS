@@ -23,7 +23,6 @@ from work.prepare_task_local_applicability_preflight import (
 from work.replay_task_local_applicability_receipt_path import (
     ANCHOR_NONCES,
     EXPECTED_STATUS,
-    FIXTURE_MODEL_IDENTITY,
     SOURCE_PATHS as RECEIPT_SOURCE_PATHS,
     _make_fixture_receipt,
 )
@@ -43,6 +42,11 @@ OUTPUT = ROOT / (
     "artifacts/experiments/task-local-applicability-receipt-path-replay-"
     "20261205/receipt_path_replay_v2.json")
 GATE_MATERIAL_SCHEMA = "sentientos.task_local_applicability_gate_material:v1"
+FIXTURE_MODEL_IDENTITY = {
+    "provider": "fixture",
+    "model": "task-applicability-receipt-shape",
+    "fixture_backend_called": False,
+}
 FORBIDDEN_QUERY_KEY_FIELDS = {
     "expected_query_outputs", "query_outputs", "query_key",
     "query_key_path", "answer_key", "held_out_answers",
