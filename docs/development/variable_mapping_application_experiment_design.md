@@ -641,3 +641,29 @@ model. That slot is terminal and was not retried; its answer-free audit records
 1 terminal failure and 53 unallocated slots. The executor now preserves the
 virtualenv launcher path. The next plan must bind all three incomplete audits
 and use fresh commitments.
+
+### Historical candidate fits versus held-out application status (2026-12-05)
+
+The answer-free candidate-support audit of the earlier 36-task source cohort
+found two candidate fits matching their private task mappings, 15 mappings with
+insufficient positive support, and one unscorable source mapping. This is
+source-only evidence; it contains no held-out model application result and
+does not open the variable-mapping application gate. The report is
+`artifacts/experiments/variable_mapping_candidate_support_yield_20261205.json`.
+
+Keep that older source cohort separate from the later v3 54-slot source
+extension. The v3 schedule's first slot failed after inference at the selected
+evidence size bound; two successor launches then failed before inference in
+the execution environment. Each attempt is terminal, and none may be retried
+under its existing task commitment. The design requires a fresh successor to
+bind all three answer-free terminal audits and use fresh task commitments.
+
+The currently mounted private experiment custody contains the 36-slot schema-v2
+plan in the `frozen-source-cohort-v5` directory and one excluded pre-inference
+attempt. The offline verifier reconstructs all 18 pairs and 36 slots and reports
+`inference_performed: false`. The plan lacks repository-revision and
+history-boundary bindings, so it cannot establish source lineage. The three
+successor audit files and successor plan are also absent. No held-out
+application schedule can be reconstructed from the current custody. Keep the
+candidate fits as a historical source-side finding until the required private
+audit lineage is recovered or a new, fully bound source cohort is prepared.
