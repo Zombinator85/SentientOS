@@ -20,5 +20,8 @@ only sees anchors outside the changed query region.
 The source implementation is under development. No v7 plan has been frozen,
 no model calls have been made, and no outcome is available yet. The cohort is
 one-shot, has no retry or replacement, and cannot affect resident cognition or
-runtime authority. Private task keys and raw receipts must remain outside the
-repository.
+runtime authority. The host's Ollama API currently reports version 0.12.9;
+this run will bind to that observed version. The v6 plan used a different
+runtime version, so cross-cohort outcome differences cannot be attributed only
+to the prompt change. Private task keys and raw receipts must remain outside
+the repository.
