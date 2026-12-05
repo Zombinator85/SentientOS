@@ -128,3 +128,16 @@ mapping shifts. The [shadow score](../../rootless-history-campaign-v19-independe
 records its exploratory posture and digests. Together with the anchor-span
 analysis above, this makes deterministic, fail-closed answer verification a
 useful next cognition question, but not a production result.
+
+## Runtime boundary audit
+
+At the current mainline base, the resident owner computes answer-to-reported-
+relation consistency only for authorized objective historical-example
+interventions that request a relation report. It stores the resulting counts
+in the completed experiment tick; strategy-arm runs retain no canonical memory
+record. History-derived answer projections are separately labeled
+`verified_positive_history_shadow_only_not_used_for_model_response`. The
+current path records these diagnostics but does not suppress or replace a
+model answer when they disagree. Any answer gate therefore requires a separate
+design and multi-cohort evidence; the existing diagnostics do not implement
+one.
