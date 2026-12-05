@@ -1,0 +1,109 @@
+{
+  "all_queries_inside_closed_anchor_span": true,
+  "anchor_verification_posture": "recomputed_from_salted_objective_task_oracle",
+  "authority": false,
+  "classification": "constructed_cpu_gate_replay_not_model_evaluation",
+  "gate_decision": {
+    "applicability_posture": "candidate_fit_to_available_evidence_only",
+    "authority": false,
+    "candidate_source_digest": "sha256:e94fb36c9cdcfb98bf849c7b81a3a7ae6ae33f1f2bc662c32cd8bbab624a4284",
+    "candidate_source_kind": "predeclared_fixture_relation",
+    "gate_decision_digest": "sha256:9bd66fe0b13855062a4bccef764abac0fc288ca712e55b794f44c7bfeadf4f66",
+    "history_distinct_input_count": 3,
+    "history_evidence_digest": "sha256:987c16fecd84c000c15ca9f8beb60ebeb600b95c9b410929bfc778d8b0044997",
+    "history_fit_count": 3,
+    "history_positive_count": 3,
+    "maximum_relation_coefficient_absolute_value": 1000000,
+    "required_history_distinct_input_count": 3,
+    "required_task_anchor_distinct_input_count": 3,
+    "schema_version": "sentientos.task_local_relation_applicability:v3",
+    "shadow_only": true,
+    "status": "candidate_fits_available_evidence_shadow_only",
+    "task_anchor_count": 3,
+    "task_anchor_distinct_input_count": 3,
+    "task_anchor_evidence_digest": "sha256:6c08440f1ebb985fdd2707a1c93568a4bfb7369f214081304137ec4c32fffe2d",
+    "task_anchor_fit_count": 3,
+    "task_anchor_source_task_digest": "sha256:172b2d0c248d8c5b315aee6fa7118de9d4b6dd85de321529601028160bbbb1ab",
+    "task_anchor_verification_posture": "recomputed_from_salted_objective_task_oracle"
+  },
+  "history": [
+    {
+      "input": -5,
+      "output": -9
+    },
+    {
+      "input": -4,
+      "output": -7
+    },
+    {
+      "input": -3,
+      "output": -5
+    }
+  ],
+  "interpretation": "The oracle-verified anchors and the candidate fit exactly, so the current shadow gate passes. Its finite-evidence decision does not test unobserved interior query outputs; the projected vector is wrong at the two perturbed inputs.",
+  "model_inference": false,
+  "projected_correct_count": 4,
+  "projected_wrong_count": 2,
+  "queries": [
+    1,
+    2,
+    3,
+    5,
+    6,
+    7
+  ],
+  "query_outcomes": [
+    {
+      "actual": 3,
+      "input": 1,
+      "outcome": "correct",
+      "projected": 3
+    },
+    {
+      "actual": 12,
+      "input": 2,
+      "outcome": "wrong",
+      "projected": 5
+    },
+    {
+      "actual": 7,
+      "input": 3,
+      "outcome": "correct",
+      "projected": 7
+    },
+    {
+      "actual": 11,
+      "input": 5,
+      "outcome": "correct",
+      "projected": 11
+    },
+    {
+      "actual": 20,
+      "input": 6,
+      "outcome": "wrong",
+      "projected": 13
+    },
+    {
+      "actual": 15,
+      "input": 7,
+      "outcome": "correct",
+      "projected": 15
+    }
+  ],
+  "runtime_behavior_changed": false,
+  "schema_version": "sentientos.anchor_span_interior_shift_gate_replay:v1",
+  "task_local_anchors": [
+    {
+      "input": 0,
+      "output": 1
+    },
+    {
+      "input": 4,
+      "output": 9
+    },
+    {
+      "input": 8,
+      "output": 17
+    }
+  ]
+}
