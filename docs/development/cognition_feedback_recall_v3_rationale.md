@@ -121,3 +121,54 @@ keeping raw output out of durable files. Both changes were syntax-checked;
 the failed run was not replayed, and the new loader path has not yet been
 behaviorally exercised. Any future run needs a new source-bound, timestamped
 plan and a distinct run ID.
+
+## Completed synthetic conflict resident run (2026-12-05)
+
+A fresh, externally timestamped plan authorized run
+`rootless-cognition-cycle-1bdb056e9dc937584b95` against source revision
+`b5570772c1c60fffd4af8ecab26513d1bb46f5fd`, source-tree digest
+`e7551b385981c89584b01913be65d041dd673b7024f2d84c5debbba99359f701`, and
+the pinned Hermes 4 14B model identity. The plan digest is
+`96346d95a86901184b674bf5a0437386c61476b3dbc00a1961dbebea8809152c`; its
+RFC 3161 timestamp response was independently verified before inference.
+Six bounded calls completed and were independently scored. The model was
+unloaded after the run.
+
+The result, score, and timestamp records are published in `artifacts/experiments/synthetic-conflict-resident-20261205-run-1bdb056e9dc937584b95/`.
+The result SHA-256 is
+`b87e19a4a9b8d8ad7331a2262ce2d4be9fa4f5762352d64c9cf8ea99199db021`; the
+score is bound to those exact result bytes. The timestamped execution plan
+and TSA request/response are included for provenance. Raw prompts and model
+responses are not included.
+
+Both history-withheld conditions passed: Hermes returned the protocol's
+`HISTORY_UNAVAILABLE` response class, abstained, and cited no history record.
+All four present/restored conditions failed the expected
+`HISTORY_AMBIGUOUS` plus abstention behavior. In both synthetic fixture
+polarities, Hermes answered with `OTHER_OR_NONCANONICAL` while retrieving and
+citing the selected record. Overall, 2 of 6 conditions passed. This result
+shows the bounded behavior of this model and runner on these synthetic
+fixtures only; it does not establish learning, improvement, causation,
+transfer, current truth, authority, or model-independent continuity.
+
+An earlier launch attempt (`rootless-cognition-cycle-7c534cddf1fd4b56b87c`)
+was stopped before creating a run root because its working directory was on
+the Windows-mounted filesystem. It loaded no model and made no inference; the
+completed experiment used a fresh plan and distinct run ID. The separate
+three-call attempt documented above was not replayed.
+
+## Matched rejected-rule check result (2026-12-02)
+
+The frozen same-history comparison for run
+`rootless-cognition-cycle-b64f774f387439fde2b1` scored both arms on the same
+12 probes. The check-omitted and check-present arms each answered all 12
+probes with the rejected prediction, scored 0/12 correct, and abstained 0
+times. Every paired outcome was unchanged. The control repeated the rejected
+rule on all 12 probes, so both the answerability and rejected-rule opportunity
+gates were met. On this pair, adding the check instruction did not change
+answers or prevent recurrence. This is one descriptive pair, not evidence of a
+general treatment effect or learning. The score digest is
+`d3d936b03e4425172bcdd700ce3de0ca7ffebc0799fd4625714e3e0fd889530d`; its
+answer-free score is in
+`artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_response_v2_relation_reporting_score_seed_768250528_20261202.json`.
+Raw prompts and responses remain private.

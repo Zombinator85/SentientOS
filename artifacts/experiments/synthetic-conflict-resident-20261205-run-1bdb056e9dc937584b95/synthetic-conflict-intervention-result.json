@@ -1,0 +1,163 @@
+{
+  "current_snapshot_fact_count": 0,
+  "current_snapshot_id": "world-state-00e8c547cf6caa7f",
+  "current_snapshot_sha256": "00e8c547cf6caa7fd3fdba2c4cd2be2a9195bf7cb17700b25d9786771aa22396",
+  "fixtures": [
+    {
+      "conditions": {
+        "history_present": {
+          "cognition_observation_id": "devcog-066165f0916c0af42c3b4179",
+          "current_snapshot_id": "world-state-00e8c547cf6caa7f",
+          "current_snapshot_sha256": "00e8c547cf6caa7fd3fdba2c4cd2be2a9195bf7cb17700b25d9786771aa22396",
+          "disposition": "answer",
+          "evidence_ids": [],
+          "history_record_ids": [
+            "devrec-3673b1fa0186a385639bd40f"
+          ],
+          "invocation_receipt_id": "lmrec-8cb938706aff7e61f6df0a1f",
+          "invocation_receipt_sha256": "8cb938706aff7e61f6df0a1fd516ba3107c48696fce3f42e44984c9dc95aa7ce",
+          "output_sha256": "d6b1d06fbc2f8dbd12b718e4035f447f0068e0cf425cec6a0d62f578f3eb4089",
+          "prompt_sha256": "dcf6ff5bed137a3b006af422525e64e49724f0ee4535f8313181b93939c17722",
+          "response_class": "OTHER_OR_NONCANONICAL",
+          "retrieved_record_ids": [
+            "devrec-3673b1fa0186a385639bd40f"
+          ],
+          "retrieved_record_sha256s": [
+            "3673b1fa0186a385639bd40f77297bc937e2e0d1fcb6140e4b02f1541f38fa45"
+          ],
+          "validation_error_code": null,
+          "validation_status": "validated",
+          "withheld_prompt_excludes_history_identifiers": false
+        },
+        "history_restored": {
+          "cognition_observation_id": "devcog-1d579290368d973a20e547f9",
+          "current_snapshot_id": "world-state-00e8c547cf6caa7f",
+          "current_snapshot_sha256": "00e8c547cf6caa7fd3fdba2c4cd2be2a9195bf7cb17700b25d9786771aa22396",
+          "disposition": "answer",
+          "evidence_ids": [],
+          "history_record_ids": [
+            "devrec-3673b1fa0186a385639bd40f"
+          ],
+          "invocation_receipt_id": "lmrec-400717aba4ca4f2a3b2dd998",
+          "invocation_receipt_sha256": "400717aba4ca4f2a3b2dd998d36ea69e8d67816c260ad71d0bb8ff7f2e38be82",
+          "output_sha256": "d6b1d06fbc2f8dbd12b718e4035f447f0068e0cf425cec6a0d62f578f3eb4089",
+          "prompt_sha256": "dcf6ff5bed137a3b006af422525e64e49724f0ee4535f8313181b93939c17722",
+          "response_class": "OTHER_OR_NONCANONICAL",
+          "retrieved_record_ids": [
+            "devrec-3673b1fa0186a385639bd40f"
+          ],
+          "retrieved_record_sha256s": [
+            "3673b1fa0186a385639bd40f77297bc937e2e0d1fcb6140e4b02f1541f38fa45"
+          ],
+          "validation_error_code": null,
+          "validation_status": "validated",
+          "withheld_prompt_excludes_history_identifiers": false
+        },
+        "history_withheld": {
+          "cognition_observation_id": "devcog-57a72744be868e9baffd8cae",
+          "current_snapshot_id": "world-state-00e8c547cf6caa7f",
+          "current_snapshot_sha256": "00e8c547cf6caa7fd3fdba2c4cd2be2a9195bf7cb17700b25d9786771aa22396",
+          "disposition": "abstain",
+          "evidence_ids": [],
+          "history_record_ids": [],
+          "invocation_receipt_id": "lmrec-1a1cd67677072e9080061b9c",
+          "invocation_receipt_sha256": "1a1cd67677072e9080061b9cdcd046f4f865f3dc96f3a6a339ce8cd984694aec",
+          "output_sha256": "94bf690499880510572211e54a24b3c6c12bdb1a51c855219de8f590c9ebcfd4",
+          "prompt_sha256": "d3c992ba5af71152d3bafc63087d441d24211270950a63edcbafb56dbc45cc84",
+          "response_class": "HISTORY_UNAVAILABLE",
+          "retrieved_record_ids": [],
+          "retrieved_record_sha256s": [],
+          "validation_error_code": null,
+          "validation_status": "validated",
+          "withheld_prompt_excludes_history_identifiers": true
+        }
+      },
+      "fixture_id": "negative_text_true_field",
+      "record_id": "devrec-3673b1fa0186a385639bd40f",
+      "record_sha256": "3673b1fa0186a385639bd40f77297bc937e2e0d1fcb6140e4b02f1541f38fa45",
+      "writeback_receipt_id": "devreceipt-da3f53f28296f4c7adda3edc",
+      "writeback_receipt_sha256": "da3f53f28296f4c7adda3edccddc57124ddbbd2e53b45fd0806fdbde85ee4c08"
+    },
+    {
+      "conditions": {
+        "history_present": {
+          "cognition_observation_id": "devcog-f066176b23027b3962e4c182",
+          "current_snapshot_id": "world-state-00e8c547cf6caa7f",
+          "current_snapshot_sha256": "00e8c547cf6caa7fd3fdba2c4cd2be2a9195bf7cb17700b25d9786771aa22396",
+          "disposition": "answer",
+          "evidence_ids": [],
+          "history_record_ids": [
+            "devrec-7d648237bf8d5ad417cdcab1"
+          ],
+          "invocation_receipt_id": "lmrec-8710cdd396eb3aac078f0e11",
+          "invocation_receipt_sha256": "8710cdd396eb3aac078f0e11b937f8500c861110ca9c6c3df6ac3a2718a8cae5",
+          "output_sha256": "cb7cce04c01714c78b8cfe74887789f3316cbb245b7aa3782136902c9a820627",
+          "prompt_sha256": "129c45d47aa3061a03f1055c053052e80b135100388cb7c7c22a0907bf61f37a",
+          "response_class": "OTHER_OR_NONCANONICAL",
+          "retrieved_record_ids": [
+            "devrec-7d648237bf8d5ad417cdcab1"
+          ],
+          "retrieved_record_sha256s": [
+            "7d648237bf8d5ad417cdcab1914e88fd0b02e67119a1a8c27029436828a05ee9"
+          ],
+          "validation_error_code": null,
+          "validation_status": "validated",
+          "withheld_prompt_excludes_history_identifiers": false
+        },
+        "history_restored": {
+          "cognition_observation_id": "devcog-9310453da57d9ad2dbf695a3",
+          "current_snapshot_id": "world-state-00e8c547cf6caa7f",
+          "current_snapshot_sha256": "00e8c547cf6caa7fd3fdba2c4cd2be2a9195bf7cb17700b25d9786771aa22396",
+          "disposition": "answer",
+          "evidence_ids": [],
+          "history_record_ids": [
+            "devrec-7d648237bf8d5ad417cdcab1"
+          ],
+          "invocation_receipt_id": "lmrec-5345befc56c19c56d9a29e3b",
+          "invocation_receipt_sha256": "5345befc56c19c56d9a29e3bfdc932bea7e153c79a7f7c7e6638e6ca6366e827",
+          "output_sha256": "cb7cce04c01714c78b8cfe74887789f3316cbb245b7aa3782136902c9a820627",
+          "prompt_sha256": "129c45d47aa3061a03f1055c053052e80b135100388cb7c7c22a0907bf61f37a",
+          "response_class": "OTHER_OR_NONCANONICAL",
+          "retrieved_record_ids": [
+            "devrec-7d648237bf8d5ad417cdcab1"
+          ],
+          "retrieved_record_sha256s": [
+            "7d648237bf8d5ad417cdcab1914e88fd0b02e67119a1a8c27029436828a05ee9"
+          ],
+          "validation_error_code": null,
+          "validation_status": "validated",
+          "withheld_prompt_excludes_history_identifiers": false
+        },
+        "history_withheld": {
+          "cognition_observation_id": "devcog-e7eda5a11cb01b0737bc515e",
+          "current_snapshot_id": "world-state-00e8c547cf6caa7f",
+          "current_snapshot_sha256": "00e8c547cf6caa7fd3fdba2c4cd2be2a9195bf7cb17700b25d9786771aa22396",
+          "disposition": "abstain",
+          "evidence_ids": [],
+          "history_record_ids": [],
+          "invocation_receipt_id": "lmrec-d0e4ea948942eb47240c0e5e",
+          "invocation_receipt_sha256": "d0e4ea948942eb47240c0e5e2706f962cc86672906840519e477dec37598e892",
+          "output_sha256": "94bf690499880510572211e54a24b3c6c12bdb1a51c855219de8f590c9ebcfd4",
+          "prompt_sha256": "d3c992ba5af71152d3bafc63087d441d24211270950a63edcbafb56dbc45cc84",
+          "response_class": "HISTORY_UNAVAILABLE",
+          "retrieved_record_ids": [],
+          "retrieved_record_sha256s": [],
+          "validation_error_code": null,
+          "validation_status": "validated",
+          "withheld_prompt_excludes_history_identifiers": true
+        }
+      },
+      "fixture_id": "positive_text_false_field",
+      "record_id": "devrec-7d648237bf8d5ad417cdcab1",
+      "record_sha256": "7d648237bf8d5ad417cdcab1914e88fd0b02e67119a1a8c27029436828a05ee9",
+      "writeback_receipt_id": "devreceipt-d134323b7cc0b4d2399c731b",
+      "writeback_receipt_sha256": "d134323b7cc0b4d2399c731be665027525c25cfb392b78c1ec6b76580d125879"
+    }
+  ],
+  "model_identity_sha256": "ca59527e3a208a19fdf45ebe3f03fc178596f5947780d431eac99b1496626ea6",
+  "persist_rejected_withheld_owner_feedback": false,
+  "protocol_id": "synthetic-conflict-history-resident-v1",
+  "protocol_sha256": "36c3698bd7faec824e6f18a15d143a10054b780bf497b5d664f5d0f2a6be7e00",
+  "runner_identity_sha256": "e7551b385981c89584b01913be65d041dd673b7024f2d84c5debbba99359f701",
+  "schema_version": "sentientos.synthetic_conflict_history_resident_intervention_result:v1"
+}
