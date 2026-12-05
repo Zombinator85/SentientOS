@@ -402,6 +402,11 @@ anchor pairs. It cannot independently recompute those anchor outputs from the
 private task oracle; the report states this limitation explicitly. The
 aggregate report is
 [`receipt_path_replay_v3.json`](../artifacts/experiments/task-local-applicability-receipt-path-replay-20261205/receipt_path_replay_v3.json).
+It is bound to source revision `5bc82f8cb9126260877ee2cec25efe77c37303f8`
+and report digest
+`sha256:b326fbc26be95d5689b2b847a0a6651f5e3983993d647d1a18f7b7be5ad0c529`.
+The stable and anchor-invisible fixtures pass; the detected-shift fixture is
+withheld. The replay called no model backend.
 
 The v3 replay remains a structural fixture exercise. It does not authenticate
 real receipt custody, establish independent anchor truth in the gate process,
