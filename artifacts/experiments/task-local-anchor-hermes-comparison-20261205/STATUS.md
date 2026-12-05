@@ -32,3 +32,19 @@ opened for v4.
 The runner now writes a cohort-level terminal record on a caught block failure,
 including completed, failed, and not-started block states. This improves future
 failure auditability; it does not backfill or alter the preserved v4 run.
+
+`plan_v5.json` was generated in private custody against source revision
+`cd7a8ffef46ab5a0583c5e5930612b21a12e00e0`. Its first session block attempted
+one Hermes call. The backend completed generation, but Ollama stopped at the
+512-token limit and marked the output truncated. The runner also compared the
+receipt status with the wrong success label (`completed` instead of
+`admitted_completed`), so it rejected the receipt. The run is sealed as
+`execution_incomplete_no_retry` with zero verified answer receipts; the second
+block and remaining prompts were not submitted. The private response is not
+copied here, v5 cannot be scored, and v4 remains untouched.
+
+The next protocol revision fixes the receipt status comparison, adds a
+task-specific, governed JSON Schema to both arms, and binds its objective-task
+response metadata into request receipts. The schema constrains the answer to
+the planned answer vector and inferred relation while preserving the existing
+512-token ceiling. It is a new protocol; it does not authorize replay of v5.

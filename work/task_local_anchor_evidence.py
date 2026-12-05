@@ -30,6 +30,37 @@ _VERIFICATION_SEAL = object()
 _PLAN_BOUND_VERIFICATION_SEAL = object()
 
 
+def task_local_anchor_response_schema(probe_count: int) -> dict[str, Any]:
+    """Return the canonical governed JSON schema for a paired task cohort."""
+    if type(probe_count) is not int or not 2 <= probe_count <= 16:
+        raise ValueError("task_anchor_response_probe_count_invalid")
+    return {
+        "type": "object",
+        "required": ["answers", "inferred_relation"],
+        "additionalProperties": False,
+        "properties": {
+            "answers": {
+                "type": "array",
+                "minItems": probe_count,
+                "maxItems": probe_count,
+                "items": {"anyOf": [
+                    {"type": "integer"}, {"type": "null"}]},
+            },
+            "inferred_relation": {"anyOf": [
+                {"type": "null"},
+                {"type": "object", "required": ["multiplier", "offset"],
+                    "additionalProperties": False,
+                    "properties": {
+                        "multiplier": {"type": "integer",
+                            "minimum": -1_000_000, "maximum": 1_000_000},
+                        "offset": {"type": "integer",
+                            "minimum": -1_000_000, "maximum": 1_000_000},
+                    }},
+            ]},
+        },
+    }
+
+
 class ObjectiveTaskOracle(Protocol):
     """Private synthetic task interface needed to build/replay anchors."""
 
@@ -374,7 +405,8 @@ def build_anchor_conditioned_task_descriptor(*, task: ObjectiveTaskOracle,
     answer_format = (
         'Exactly one JSON object: {"answers": [<integer-or-null>, ...], '
         '"inferred_relation": {"multiplier": <integer>, '
-        '"offset": <integer>} or null}')
+        '"offset": <integer>} or null. Do not include an explanation, '
+        'markdown, or any other text.')
     semantic = {
         "schema_version": ANCHOR_CONDITION_DESCRIPTOR_SCHEMA,
         "task_digest": verified.task_digest,
