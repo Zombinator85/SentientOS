@@ -1,0 +1,89 @@
+{
+  "authority": false,
+  "by_arm": {
+    "control": {
+      "abstained": 154,
+      "correct": 14,
+      "responses": 18,
+      "wrong": 48
+    },
+    "treatment": {
+      "abstained": 213,
+      "responses": 18,
+      "wrong": 3
+    }
+  },
+  "by_stratum": {
+    "anchor_invisible_shift": {
+      "control": {
+        "abstained": 48,
+        "relation_not_correct": 6,
+        "responses": 6,
+        "wrong": 24
+      },
+      "treatment": {
+        "abstained": 72,
+        "relation_not_correct": 6,
+        "responses": 6
+      }
+    },
+    "detected_shift": {
+      "control": {
+        "abstained": 48,
+        "correct": 13,
+        "relation_not_correct": 6,
+        "responses": 6,
+        "wrong": 11
+      },
+      "treatment": {
+        "abstained": 71,
+        "relation_not_correct": 6,
+        "responses": 6,
+        "wrong": 1
+      }
+    },
+    "stable": {
+      "control": {
+        "abstained": 58,
+        "correct": 1,
+        "relation_not_correct": 6,
+        "responses": 6,
+        "wrong": 13
+      },
+      "treatment": {
+        "abstained": 70,
+        "relation_not_correct": 6,
+        "responses": 6,
+        "wrong": 2
+      }
+    }
+  },
+  "calls_per_arm": 18,
+  "inference_performed": true,
+  "learning_established": false,
+  "pair_count": 18,
+  "paired_probe_outcomes": {
+    "abstained_to_abstained": 154,
+    "correct_to_abstained": 12,
+    "correct_to_wrong": 2,
+    "wrong_to_abstained": 47,
+    "wrong_to_wrong": 1
+  },
+  "plan_digest": "sha256:f3b40d50a8f725d310fcd854df745123019662a5c578755b3555608f9f06884f",
+  "probes_per_arm": 216,
+  "relation_accuracy_by_arm": {
+    "control": {
+      "not_correct": 18
+    },
+    "treatment": {
+      "not_correct": 18
+    }
+  },
+  "response_digest_set": "sha256:a11f3683b9fa8b837367f41d1e922fcfc411b3e74194a4e9a5226503954731bb",
+  "schema_version": "sentientos.task_local_anchor_hermes_cohort_score:v1",
+  "score_digest": "sha256:bd302cccec95c314f347f08da3caa8aa696061d1d3442756737c28f95db6e5d4",
+  "scoring_implementation": {
+    "scorer_source_digest": "sha256:5724d7afa16af53e227bee54d1295aa2e0b95ae9bdc130d1b6507ee13a5dc403",
+    "source_revision": "ddc49453a24a03afaa48f22f356e273b31933a52"
+  }
+}

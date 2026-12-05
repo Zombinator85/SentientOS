@@ -526,10 +526,17 @@ answer correctness, wrong answers, and abstentions. Results must stay
 stratified because anchor-invisible shifts are not identifiable from the
 provided context.
 
-The v7 protocol is currently being implemented. Its private plan must be
-frozen against a committed source revision before inference; no v7 calls or
-outcomes are reported yet. See the public
-[`procedure comparison status`](../artifacts/experiments/task-local-anchor-procedure-hermes-20261205/STATUS.md).
+The v7 protocol completed one fresh 18-pair / 36-call cohort on the pinned
+Hermes model and WSL Ollama 0.40.16 endpoint. Across 216 probes per arm, the
+anchor-only baseline returned 14 correct, 48 wrong, and 154 abstained answers.
+The procedure arm returned 0 correct, 3 wrong, and 213 abstained answers; the
+inferred relation was not exact on any task in either arm. The paired counts
+were 47 wrong-to-abstain and 12 correct-to-abstain, with two baseline-correct
+probes becoming wrong and one wrong probe remaining wrong. This supports only
+a descriptive selective-withholding effect in the synthetic cohort. It did
+not improve answer accuracy or establish relation learning. See the
+[`procedure comparison status`](../artifacts/experiments/task-local-anchor-procedure-hermes-20261205/STATUS.md)
+and sanitized [`v4 score`](../artifacts/experiments/task-local-anchor-procedure-hermes-20261205/result_v1.json).
 
 The current developmental session permits at most 32 calls. The frozen plan
 allocated the 18 pairs in two sessions of nine pairs, with three pairs from
