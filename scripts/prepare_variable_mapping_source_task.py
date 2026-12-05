@@ -954,10 +954,10 @@ def load_verified_source_cohort_plan(*, cohort_plan_path: Path,
             if (len(plan_digests) != len(bindings) or not bindings
                     or any(set(row) != {"cohort_plan_digest", "audit_digest"}
                         or not isinstance(row.get("cohort_plan_digest"), str)
-                        or re.fullmatch(r"[0-9a-f]{64}",
+                        or re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}",
                             row["cohort_plan_digest"], flags=re.ASCII) is None
                         or not isinstance(row.get("audit_digest"), str)
-                        or re.fullmatch(r"[0-9a-f]{64}",
+                        or re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}",
                             row["audit_digest"], flags=re.ASCII) is None
                         for row in bindings)
                     or len(set(plan_digests)) != len(plan_digests)
