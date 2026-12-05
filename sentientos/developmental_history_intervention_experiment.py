@@ -3329,8 +3329,7 @@ class DevelopmentalExperimentStore:
                             "evaluator", "confidence_basis_points",
                             "brier_squared_error_sum_basis_points_squared",
                             "brier_scored_answer_count") if key in source_score}
-                            if family_scored_experience
-                            and item["condition_id"] == "history_present" else {}),
+                            if family_scored_experience else {}),
                         "score_digest": source_score["score_digest"],
                         "status": source_score["status"],
                         "correct": source_score["correct"]}

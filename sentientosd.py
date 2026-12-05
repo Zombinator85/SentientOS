@@ -3218,6 +3218,22 @@ class RuntimeMaintenanceSurfaces:
                             remaining_bindings = max(0, max_bindings
                                 - task_family_new_bindings)
                             if needed_bindings > remaining_bindings:
+                                cohort_handled_ids.update(item[0] for item in group)
+                                task_family_binding_deferred_propositions.add(
+                                    matched_rule.proposition_id)
+                                outcome_rows.append({
+                                    "cohort_id": cohort_id,
+                                    "cohort_digest": cohort["cohort_digest"],
+                                    "run_ids": [item[0] for item in group],
+                                    "run_digests": [item[1] for item in group],
+                                    "cohort_schedule_block": cohort["schedule_block"],
+                                    "status": "unresolved",
+                                    "reason": "task_family_binding_limit_reached",
+                                    "retry_posture": "next_maintenance_tick",
+                                    "required_new_binding_count": needed_bindings,
+                                    "remaining_new_binding_count": remaining_bindings,
+                                    "authority": False, "current_truth": False,
+                                })
                                 continue
                             try:
                                 outcome = runtime.process_verified_task_family_cohort(

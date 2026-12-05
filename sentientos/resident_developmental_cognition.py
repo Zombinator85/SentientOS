@@ -3005,6 +3005,7 @@ def _compact_task_family_history_example(example: Mapping[str, Any]) -> dict[str
                     "schema_version": (
                         "sentientos.controlled_task_effect_prompt_summary:v1"),
                     "posture": effect.get("posture"),
+                    "comparison_digest": effect.get("comparison_digest"),
                 }
                 for field in ("effect_classification",
                         "restored_matches_present_score", "probe_count"):
@@ -4384,13 +4385,19 @@ def _task_family_model_applicability(example: Mapping[str, Any], *,
     source_digest = example.get("source_active_model_identity_digest")
     target_digest = (_digest(dict(target_model_identity))
         if isinstance(target_model_identity, Mapping) and target_model_identity else None)
-    source_bound = (isinstance(source, Mapping) and bool(source)
-        and isinstance(source_digest, str) and source_digest == _digest(dict(source)))
+    source_identity_omitted = (
+        example.get("model_identity_binding_posture")
+            == "protocol_bound_source_identity"
+        and source is None)
+    source_bound = (isinstance(source_digest, str)
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", source_digest) is not None
+        and ((isinstance(source, Mapping) and bool(source)
+                and source_digest == _digest(dict(source)))
+            or (source is None and source_identity_omitted)))
     if not source_bound or target_digest is None:
         relation = "model_identity_unbound"
         posture = "model_identity_unbound_oracle_examples_only_performance_unproven"
-    elif (isinstance(source, Mapping) and isinstance(target_model_identity, Mapping)
-            and dict(source) == dict(target_model_identity)):
+    elif source_digest == target_digest:
         relation = "same_active_model_identity"
         posture = "same_family_same_model_task_scope_unverified"
     else:
@@ -11808,6 +11815,38 @@ def _epistemic_revision_probe_packet_view(
     }
 
 
+def _compact_epistemic_packet_for_prompt(
+        packet: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep decision relevant binding fields when a full packet exceeds input budget."""
+    bindings = packet.get("active_evidence_bindings")
+    if not isinstance(bindings, (list, tuple)):
+        return dict(packet)
+    columns = ("binding_id", "source_artifact_id", "source_digest", "source_class",
+        "observation_time", "evidence_relation", "dependency_kind",
+        "dependency_group", "upstream_binding_ids", "freshness",
+        "reliability_posture", "withdrawn", "superseded_by", "authority")
+    compact = {key: value for key, value in packet.items()
+        if key not in {"active_evidence_bindings", "removed_evidence_history"}}
+    compact["active_evidence_bindings"] = [
+        {key: row.get(key) for key in columns if key in row}
+        for row in bindings if isinstance(row, Mapping)]
+    compact["active_evidence_binding_detail_omission"] = {
+        "schema_version": "sentientos.epistemic_binding_prompt_compaction:v1",
+        "binding_count": len(bindings),
+        "full_bindings_digest": _digest(list(bindings)),
+        "posture": "owner_packet_digest_binds_omitted_binding_fields",
+    }
+    removed = packet.get("removed_evidence_history")
+    if isinstance(removed, (list, tuple)) and removed:
+        compact["removed_evidence_history_compaction"] = {
+            "count": len(removed), "digest": _digest(list(removed)),
+            "posture": "withdrawn_history_retained_by_owner_and_digest_bound",
+        }
+    compact["prompt_compaction_posture"] = (
+        "full_owner_packet_digest_bound_relation_and_dependency_fields_retained:v1")
+    return compact
+
+
 def _epistemic_revision_probe_relevance_query(
         projection: EpistemicCognitiveProjection,
         proposition_id: str | None = None) -> str:
@@ -12146,6 +12185,14 @@ def _bind_epistemic_context(*, context: Mapping[str, Any],
             instruction = candidate.get("instruction")
             candidate["instruction"] = (instruction + temporal_instruction
                 if isinstance(instruction, str) else temporal_instruction.strip())
+        if (not is_epistemic_revision_probe
+                and len(json.dumps(candidate, sort_keys=True,
+                    separators=(",", ":"))) > max_input_chars):
+            prior["semantic_packets"] = [
+                _compact_epistemic_packet_for_prompt(packet)
+                for packet in consumed]
+            prior["prompt_compaction_posture"] = (
+                "full_packets_exceeded_input_budget_relation_fields_retained:v1")
         probe = candidate.get("epistemic_revision_probe")
         if (isinstance(probe, Mapping)
                 and probe.get("response_contract")

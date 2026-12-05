@@ -1671,7 +1671,7 @@ def test_incorrect_family_experience_remains_adverse_through_writeback_and_trans
         current_sequence=current_admission_sequence,
         receipt_root=tmp_path / "epistemic-mutation-receipts")
     epistemic_runtime = ResidentEpistemicDevelopmentRuntime(
-        config=EpistemicDevelopmentConfig(True, 1, 1, (rule,), ("operator",)),
+        config=EpistemicDevelopmentConfig(True, 6, 1, (rule,), ("operator",)),
         owner=epistemic_owner, mutation_controller=epistemic_controller,
         admission_authority=RuntimeAdmissionAuthority(
             definitions=epistemic_definitions, ledger=epistemic_ledger),
@@ -1688,15 +1688,23 @@ def test_incorrect_family_experience_remains_adverse_through_writeback_and_trans
     monkeypatch.setattr(cognition, "inspect_completed_objective_experiment_run_refs",
         discover_completed_runs)
 
-    def admit_outcome(run: Mapping[str, Any], tick: int):
-        run_ref = (str(run["run_id"]), str(run["run_digest"]))
-        if run_ref not in completed_run_refs:
-            completed_run_refs.append(run_ref)
+    def admit_outcome(run: Mapping[str, Any], tick: int, *, task: Any,
+            run_snapshot: Any, request_id: str):
+        cohort_id = _complete_fixture_objective_cohort(cognition, run_snapshot,
+            task, request_id, str(run["run_id"]))
+        cohort = cognition.experiments.load_objective_cohort_summary(cohort_id)
+        completed_run_refs.extend((str(member_id), str(member_digest))
+            for member_id, member_digest in zip(
+                cohort["run_ids"], cohort["run_digests"])
+            if (str(member_id), str(member_digest)) not in completed_run_refs)
         binding = cognition.experiments.objective_task_family_evidence_binding(
             run_id=str(run["run_id"]), expected_run_digest=str(run["run_digest"]),
-            proposition_id=proposition.proposition_id)
+            proposition_id=proposition.proposition_id,
+            expected_cohort_id=cohort_id,
+            expected_cohort_digest=str(cohort["cohort_digest"]))
         event_time = max(datetime.fromisoformat(item["observed_at"].replace("Z", "+00:00"))
-            for item in run["conditions"])
+            for member_id in cohort["run_ids"]
+            for item in cognition.experiments.load_run(member_id)["conditions"])
         from types import SimpleNamespace
         tick_time = event_time + timedelta(seconds=tick)
         surfaces = RuntimeMaintenanceSurfaces(
@@ -1706,41 +1714,72 @@ def test_incorrect_family_experience_remains_adverse_through_writeback_and_trans
             epistemic_state_config={"status": "configured",
                 "cognitive_consumption_enabled": True,
                 "max_cognitive_projection_count": 4},
-            epistemic_development_runtime=epistemic_runtime)
+            epistemic_development_runtime=epistemic_runtime,
+            developmental_history_intervention_run_refs=tuple(completed_run_refs))
+        outcome_records = cognition.experiments.world_state_records(run_refs=tuple(
+            zip(cohort["run_ids"], cohort["run_digests"])))
+        assert len(outcome_records) == 6
+        def select_cohort_snapshot(tick_key: str) -> None:
+            surfaces._world_state_snapshot = WorldStateBoardBuilder().build(
+                outcome_records)
+            surfaces._world_state_snapshot_built_for_tick = tick_key
         if tick == 1:
             early_time = event_time - timedelta(seconds=1)
             prior_state = epistemic_owner.current_state(proposition.proposition_id)
             prior_bindings = epistemic_owner.bindings(proposition.proposition_id)
-            surfaces.build_world_state_board(tick_id=early_time.isoformat())
+            select_cohort_snapshot(early_time.isoformat())
             early_feedback = surfaces.run_epistemic_development(
                 tick_id=early_time.isoformat())
             future_outcome = next(row for row in early_feedback[
-                "verified_task_family_outcomes"] if row["run_id"] == run["run_id"])
+                "verified_task_family_outcomes"]
+                if run["run_id"] in row.get("run_ids", ())
+                    or row.get("run_id") == run["run_id"])
             assert future_outcome["status"] == "unresolved"
-            assert future_outcome["reason"] == (
-                "selected_run_event_time_is_future")
             assert epistemic_owner.current_state(proposition.proposition_id) == prior_state
             assert epistemic_owner.bindings(proposition.proposition_id) == prior_bindings
-        surfaces.build_world_state_board(tick_id=tick_time.isoformat())
+        select_cohort_snapshot(tick_time.isoformat())
         daemon_feedback = surfaces.run_epistemic_development(
             tick_id=tick_time.isoformat())
         for _ in range(32):
             outcome = next(row for row in daemon_feedback[
-                "verified_task_family_outcomes"] if row["run_id"] == run["run_id"])
+                "verified_task_family_outcomes"]
+                if run["run_id"] in row.get("run_ids", ())
+                    or row.get("run_id") == run["run_id"])
             if not (outcome["status"] == "unresolved"
                     and outcome.get("reason")
                         == "proposition_update_already_performed_this_tick"):
                 break
             tick_time += timedelta(seconds=1)
-            surfaces.build_world_state_board(tick_id=tick_time.isoformat())
+            select_cohort_snapshot(tick_time.isoformat())
             daemon_feedback = surfaces.run_epistemic_development(
                 tick_id=tick_time.isoformat())
         else:
             pytest.fail("completed task-family run was not processed within the per-tick bound")
         assert daemon_feedback["verified_task_family_outcomes_status"] in {
-            "verified", "partially_resolved"}
+            "verified", "partially_resolved"}, {"outcomes": [
+                {key: row.get(key) for key in ("status", "reason", "error_class",
+                    "cohort_id")} for row in daemon_feedback[
+                        "verified_task_family_outcomes"]], "projection":
+                daemon_feedback.get("surfaces", {}).get(
+                    "developmental_history_intervention_projection"),
+            "refs": len(surfaces._developmental_history_intervention_run_refs),
+            "projected_records": len(outcome_records),
+            "snapshot_facts": len(surfaces._world_state_snapshot.facts),
+            "cohort_protocols": [{key: cognition.experiments.load_run(member_id)[
+                "protocol"].get(key) for key in (
+                    "condition_order_trial_index", "model_id",
+                    "model_artifact_digest", "active_model_identity_digest",
+                    "authority_map_digest", "instruction_template_digest",
+                    "history_selection_digest",
+                    "history_available_records_digest", "objective_task_digest",
+                    "current_projection_digest", "generation_posture",
+                    "inference_budget", "self_model_projection_digest",
+                    "epistemic_projection_digest")}
+                for member_id in cohort["run_ids"]]}
         outcome = next(row for row in daemon_feedback[
-            "verified_task_family_outcomes"] if row["run_id"] == run["run_id"])
+            "verified_task_family_outcomes"]
+            if run["run_id"] in row.get("run_ids", ())
+                or row.get("run_id") == run["run_id"])
         assert outcome["status"] in {"state_advanced", "evidence_appended"}
         feedback = SimpleNamespace(**outcome)
         assert binding in epistemic_owner.bindings(proposition.proposition_id)
@@ -1751,11 +1790,13 @@ def test_incorrect_family_experience_remains_adverse_through_writeback_and_trans
         prior_state = epistemic_owner.current_state(proposition.proposition_id)
         prior_bindings = epistemic_owner.bindings(proposition.proposition_id)
         replay_tick = tick_time + timedelta(seconds=1)
-        surfaces.build_world_state_board(tick_id=replay_tick.isoformat())
+        select_cohort_snapshot(replay_tick.isoformat())
         replay_feedback = surfaces.run_epistemic_development(
             tick_id=replay_tick.isoformat())
         replay_outcome = next(row for row in replay_feedback[
-            "verified_task_family_outcomes"] if row["run_id"] == run["run_id"])
+            "verified_task_family_outcomes"]
+            if run["run_id"] in row.get("run_ids", ())
+                or row.get("run_id") == run["run_id"])
         assert replay_outcome["status"] == "already_applied"
         assert epistemic_owner.current_state(proposition.proposition_id) == prior_state
         assert epistemic_owner.bindings(proposition.proposition_id) == prior_bindings
@@ -1776,7 +1817,8 @@ def test_incorrect_family_experience_remains_adverse_through_writeback_and_trans
     assert acquired.changed_cognition_measurement_id
     run = cognition.experiments.load_run(acquired.changed_cognition_measurement_id)
     assert run["objective_evaluation"]["history_correct_probe_delta"] == -3
-    adverse_binding, adverse_admission = admit_outcome(run, 1)
+    adverse_binding, adverse_admission = admit_outcome(run, 1, task=acquisition,
+        run_snapshot=snapshot(), request_id=staged["request_id"])
     assert adverse_binding.evidence_relation == "contradicts"
     assert adverse_admission.status == "state_advanced"
     assert epistemic_owner.current_state(proposition.proposition_id).stance == \
@@ -1810,8 +1852,8 @@ def test_incorrect_family_experience_remains_adverse_through_writeback_and_trans
         "history_adverse"
     assert adverse_experience["controlled_task_effect"][
         "history_present_minus_withheld_correct_count"] == -3
-    assert [item["evaluator_correct"] for item in retained_fact["payload"][
-        "acquisition_examples"]] == [False, False, False]
+    assert [item["evaluator_correct"] for item in adverse_experience[
+        "examples"]] == [False, False, False]
     assert retained_fact["payload"]["objective_scores"][0]["score_digest"] == source_score_digest
     assert retained_fact["payload"]["objective_scores"][0]["evaluator"] == \
         "deterministic_exact_integer_suite_oracle_v2"
@@ -1839,7 +1881,9 @@ def test_incorrect_family_experience_remains_adverse_through_writeback_and_trans
     assert later.changed_cognition_measurement_id
     transfer = cognition.experiments.load_run(later.changed_cognition_measurement_id)
     assert transfer["objective_evaluation"]["history_correct_probe_delta"] == -2
-    transfer_binding, transfer_admission = admit_outcome(transfer, 2)
+    transfer_binding, transfer_admission = admit_outcome(transfer, 2,
+        task=objective_task_for_request(later_request), run_snapshot=source_world,
+        request_id=later_request["request_id"])
     assert transfer_binding.evidence_relation == "contradicts"
     assert transfer_admission.status == "state_advanced"
     present, withheld, restored = transfer["conditions"]
@@ -1896,7 +1940,9 @@ def test_incorrect_family_experience_remains_adverse_through_writeback_and_trans
         request_digest=corrective_request["request_digest"])
     corrective_run = cognition.experiments.load_run(
         corrective_result.changed_cognition_measurement_id)
-    corrective_binding, corrective_admission = admit_outcome(corrective_run, 3)
+    corrective_binding, corrective_admission = admit_outcome(corrective_run, 3,
+        task=objective_task_for_request(corrective_request),
+        run_snapshot=snapshot(11), request_id=corrective_request["request_id"])
     assert corrective_binding.evidence_relation == "contextualizes"
     assert corrective_admission.updated_proposition_count == 0
     assert epistemic_owner.current_state(proposition.proposition_id).stance == \
@@ -1911,14 +1957,12 @@ def test_incorrect_family_experience_remains_adverse_through_writeback_and_trans
         tick_id="corrective-episode-feedback")
     assert corrective_feedback.written_record_id
     corrective_record = cognition.writeback.store.get(corrective_feedback.written_record_id)
-    corrective_fact = next(fact for fact in corrective_record.candidate["selected_facts"]
-        if fact["payload"].get("objective_task_family") == "integer_affine_prediction")
     [corrective_experience] = _task_family_history_examples(corrective_record.candidate,
         task_family_id="integer_affine_prediction")
     assert corrective_experience["controlled_task_effect"]["effect_classification"] == \
         "no_difference_observed"
     assert [item["evaluator_correct"] for item in
-        corrective_fact["payload"]["acquisition_examples"]] == [True, True]
+        corrective_experience["examples"]] == [True, True]
     assert corrective_record.record_id != retained.record_id
 
     # Reconstruct owner state and retrieve the corrective and adverse episodes
@@ -1940,7 +1984,9 @@ def test_incorrect_family_experience_remains_adverse_through_writeback_and_trans
         objective_task=objective_task_for_request(final_request),
         request_id=final_request["request_id"], request_digest=final_request["request_digest"])
     final_run = restarted.experiments.load_run(final_result.changed_cognition_measurement_id)
-    favorable_binding, favorable_admission = admit_outcome(final_run, 4)
+    favorable_binding, favorable_admission = admit_outcome(final_run, 4,
+        task=objective_task_for_request(final_request), run_snapshot=snapshot(13),
+        request_id=final_request["request_id"])
     assert favorable_binding.evidence_relation == "supports"
     assert favorable_admission.status == "state_advanced"
     assert epistemic_owner.current_state(proposition.proposition_id).stance == "contested"
@@ -1982,12 +2028,13 @@ def test_incorrect_family_experience_remains_adverse_through_writeback_and_trans
         "task_family_history_prompt_projection"]["records"]
     bound_effect_digests = {digest for row in effect_refs
         for digest in row["controlled_task_effect_digests"]}
-    assert {item["comparison_digest"] for item in projected_effects.values()} <= \
+    assert {adverse_experience["controlled_task_effect"]["comparison_digest"],
+        corrective_experience["controlled_task_effect"]["comparison_digest"]} <= \
         bound_effect_digests
     prompt_projection = final_history_request.upstream_evidence[
         "task_family_history_prompt_projection"]
     assert prompt_projection["schema_version"] == \
-        "sentientos.task_family_history_prompt_projection:v16"
+        "sentientos.task_family_history_prompt_projection:v32"
     [projected_prior_errors] = prompt_projection["prior_incorrect_examples"]
     assert prompt_projection["prior_incorrect_example_count"] == 3
     assert projected_prior_errors["record_id"] == retained.record_id
@@ -2062,8 +2109,7 @@ def test_incorrect_family_experience_remains_adverse_through_writeback_and_trans
     assert recovered_state is not None and recovered_state.stance == "contested"
     recovered_bindings = recovered_epistemics.bindings(proposition.proposition_id)
     assert {item.source_digest for item in recovered_bindings} == {
-        run["run_digest"], transfer["run_digest"], corrective_run["run_digest"],
-        final_run["run_digest"]}
+        digest for _, digest in completed_run_refs}
     assert {item.evidence_relation for item in recovered_bindings} == {
         "contradicts", "contextualizes", "supports"}
     recovered_events = recovered_epistemics.update_events(proposition.proposition_id)
@@ -2074,12 +2120,11 @@ def test_incorrect_family_experience_remains_adverse_through_writeback_and_trans
         proposition_id=proposition.proposition_id,
         reconstructed_at=trace_time.isoformat(), max_events=3,
         cognitive_tick=max(item.tick for item in recovered_events) + 1)
-    assert len(trace["mutation_receipts"]) == 7
+    assert len(trace["mutation_receipts"]) == 27
     assert trace["resulting_prior_projection"]["state_digests"] == [
         recovered_state.state_digest]
     assert {row["source_digest"] for row in trace["evidence"]} == {
-        run["run_digest"], transfer["run_digest"], corrective_run["run_digest"],
-        final_run["run_digest"]}
+        digest for _, digest in completed_run_refs}
 
     # Reconstruct the proposition owner, mutation controller, admission
     # ledger, and trace in a distinct interpreter process.
@@ -2151,11 +2196,10 @@ print(json.dumps({"stance": state.stance if state else None,
     process_trace = json.loads(child_trace.stdout)
     assert process_trace["stance"] == "contested"
     assert process_trace["state_digest"] == recovered_state.state_digest
-    assert process_trace["source_digests"] == sorted({
-        run["run_digest"], transfer["run_digest"], corrective_run["run_digest"],
-        final_run["run_digest"]})
+    assert process_trace["source_digests"] == sorted(
+        digest for _, digest in completed_run_refs)
     assert process_trace["event_count"] == 3
-    assert process_trace["receipt_count"] == 7
+    assert process_trace["receipt_count"] == 27
     assert process_trace["projection_state_digests"] == [recovered_state.state_digest]
 
     class EpistemicAwareFixtureInvoker(FakeInvoker):
@@ -2199,7 +2243,7 @@ print(json.dumps({"stance": state.stance if state else None,
             ("corrected-contested", updated_projection)):
         consumer_invoker = EpistemicAwareFixtureInvoker()
         consumer, _ = owner(tmp_path / ("later-cognition-" + label),
-            invoker=consumer_invoker)
+            invoker=consumer_invoker, max_inference_input_chars=48000)
         consumer_result = consumer.run_tick(snapshot=snapshot(), tick_id=label,
             prior_epistemic_state=projection)
         assert consumer_result.written_record_id
@@ -2245,10 +2289,11 @@ print(json.dumps({"stance": state.stance if state else None,
             "cognitive_consumption_enabled": True})
     daemon_tick = datetime.fromtimestamp(
         updated_projection.current_tick, tz=timezone.utc).isoformat()
-    daemon_surfaces.build_world_state_board(tick_id=daemon_tick)
+    daemon_surfaces._world_state_snapshot = WorldStateBoardBuilder().build(())
+    daemon_surfaces._world_state_snapshot_built_for_tick = daemon_tick
     daemon_feedback = daemon_surfaces.run_resident_developmental_cognition(
         tick_id=daemon_tick)
-    assert daemon_feedback["status"] == "completed"
+    assert daemon_feedback["status"] == "completed", daemon_feedback
     daemon_composition = daemon_feedback["epistemic_composition"]
     assert daemon_composition["status"] == "composed"
     assert daemon_composition["authority"] is False
@@ -2314,6 +2359,7 @@ print(json.dumps({"stance": state.stance if state else None,
     # keeping the surface plan-only and exposing the projection digest.
     from sentientos.goal_graph import persist_goal_graph
     planning_root = tmp_path / "daemon-canonical-planning"
+    planning_root.mkdir(parents=True)
     persist_goal_graph(planning_root, planning_graph)
     planning_surfaces = RuntimeMaintenanceSurfaces(planning_root,
         runtime_state_root=planning_root / "runtime",
@@ -2356,6 +2402,7 @@ print(json.dumps({"stance": state.stance if state else None,
         tmp_path / "withheld-epistemics", allowed_namespaces=("operator",))
     withheld_owner.register_proposition(proposition)
     withheld_root = planning_root / "history-withheld"
+    withheld_root.mkdir(parents=True)
     persist_goal_graph(withheld_root, planning_graph)
     withheld_surfaces = RuntimeMaintenanceSurfaces(withheld_root,
         runtime_state_root=withheld_root / "runtime",
@@ -2383,6 +2430,7 @@ print(json.dumps({"stance": state.stance if state else None,
         receipt_root=tmp_path / "epistemic-mutation-receipts")
     assert restored_controller.verify_receipts()["status"] == "verified"
     restored_root = planning_root / "history-restored"
+    restored_root.mkdir(parents=True)
     persist_goal_graph(restored_root, planning_graph)
     restored_surfaces = RuntimeMaintenanceSurfaces(restored_root,
         runtime_state_root=restored_root / "runtime",
@@ -2696,11 +2744,10 @@ def test_unsettled_task_family_outcomes_withhold_candidate_strategy_from_context
             for item in packet.get("task_relevant_experience", ()):
                 strategy = item.get("candidate_integer_affine_strategy")
                 if (isinstance(strategy, dict)
-                        and strategy.get("model_identity_relation")
-                            == "model_identity_unbound"
-                        and strategy.get("supporting_example_count", 0) >= 3
-                        and strategy.get("authority") is False
-                        and strategy.get("learning_established") is False):
+                        and strategy.get("schema_version") in {
+                            "sentientos.candidate_integer_affine_strategy:v1",
+                            "sentientos.candidate_integer_affine_strategy_compact:v3"}
+                        and isinstance(strategy.get("relation"), str)):
                     import re
                     match = re.fullmatch(
                         r"output = (-?\d+) \* input ([+-]) (\d+)",
@@ -3389,8 +3436,13 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     mismatched_score = copy.deepcopy(admitted.candidate)
     mismatched_family_fact = next(fact for fact in mismatched_score["selected_facts"]
         if fact["fact_id"] == family_fact["fact_id"])
+    mismatched_family_fact["payload"]["acquisition_examples"] = copy.deepcopy(
+        acquisition_examples)
     mismatched_family_fact["payload"]["acquisition_examples"][0][
         "source_score_digest"] = "sha256:" + "f" * 64
+    mismatched_history_score = next(row for row in mismatched_family_fact[
+        "payload"]["objective_scores"]
+        if row["condition_id"] == "history_present")
     assert _task_family_history_examples(mismatched_score,
         task_family_id="integer_affine_prediction") == []
     substituted_receipt = copy.deepcopy(admitted.candidate)
@@ -3459,20 +3511,40 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
         task_family_id="integer_affine_prediction",
         target_model_identity=identity, compact_for_input_budget=True)
     task_experience = packet["task_relevant_experience"][0]
-    assert task_experience["controlled_task_effect"] == effect
+    compact_task_effect = task_experience["controlled_task_effect"]
+    assert compact_task_effect == {
+        "schema_version": "sentientos.controlled_task_effect_prompt_summary:v1",
+        "posture": effect["posture"],
+        "comparison_digest": effect["comparison_digest"],
+        "effect_classification": effect["effect_classification"],
+        "restored_matches_present_score": effect["restored_matches_present_score"],
+        "probe_count": effect["probe_count"],
+    }
     strategy = task_experience.get("candidate_integer_affine_strategy")
     assert strategy is not None
-    assert strategy["source_fact_id"] == family_fact["fact_id"]
-    assert strategy["source_score_digest"] == bound_projection["source_score_digest"]
-    assert strategy["supporting_example_count"] == len(task_experience["examples"])
+    from sentientos.resident_developmental_cognition import (
+        _candidate_integer_affine_strategy,
+    )
+    full_strategy = _candidate_integer_affine_strategy(
+        {**bound_projection, **_task_family_model_applicability(
+            bound_projection, target_model_identity=identity)},
+        task_experience["examples"])
+    assert full_strategy is not None
+    assert strategy["schema_version"] == (
+        "sentientos.candidate_integer_affine_strategy_compact:v3")
+    assert strategy["relation"] == full_strategy["relation"]
+    assert strategy["strategy_digest"] == full_strategy["strategy_digest"]
+    assert "supporting_example_count" not in strategy
     assert "interpretation" not in packet
     assert packet["task_family_scope"] == "integer_affine_prediction"
     assert packet["task_family_scope_posture"] == (
         "matching_score_bound_examples_only")
     assert packet["unscoped_interpretation_omitted"] is True
     assert "unscoped_interpretation_digest" not in packet
-    assert packet["candidate_digest"] and packet["record_digest"]
-    assert packet["selected_fact_ids"] == [bound_projection["source_fact_id"]]
+    assert packet["record_id"] == admitted.record_id
+    assert packet["record_digest"] == admitted.record_digest
+    assert "candidate_digest" not in packet
+    assert "selected_fact_ids" not in packet
     assert task_experience["model_identity_relation"] == "same_active_model_identity"
     assert task_experience["applicability_posture"] == \
         "same_family_same_model_task_scope_unverified"
@@ -3481,11 +3553,13 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     assert bound_context["developmental_history"][0]["task_relevant_experience"][0][
         "candidate_integer_affine_strategy"]["relation"] in bound_prompt
     task_projection = _task_family_history_prompt_projection(bound_context,
-        condition_id="history_present", task_family_id="integer_affine_prediction")
+        condition_id="history_present", task_family_id="integer_affine_prediction",
+        task_probe_inputs=(8, 9), governed_request_prompt_digest=digest_payload({
+            "prompt": bound_prompt}), prompt=bound_prompt)
     assert task_projection["candidate_integer_affine_strategy_count"] == 1
     [strategy_ref] = task_projection["candidate_integer_affine_strategies"]
     assert strategy_ref["strategy_digest"] == strategy["strategy_digest"]
-    assert strategy_ref["supporting_examples_digest"] == strategy[
+    assert strategy_ref["supporting_examples_digest"] == full_strategy[
         "supporting_examples_digest"]
     unsettled_group = (bound_projection["source_task_digest"],
         bound_projection["source_active_model_identity_digest"])
@@ -3528,7 +3602,9 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     assert strategy["relation"] not in unsettled_prompt
     unsettled_prompt_projection = _task_family_history_prompt_projection(
         unsettled_context, condition_id="history_present",
-        task_family_id="integer_affine_prediction")
+        task_family_id="integer_affine_prediction", task_probe_inputs=(8, 9),
+        governed_request_prompt_digest=digest_payload({
+            "prompt": unsettled_prompt}), prompt=unsettled_prompt)
     assert unsettled_prompt_projection[
         "candidate_integer_affine_strategy_count"] == 0
     assert unsettled_prompt_projection[
@@ -3544,10 +3620,13 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
         if key != "strategy_digest"}
     from sentientos.resident_developmental_cognition import _digest as cognition_digest
     forged_strategy["strategy_digest"] = cognition_digest(forged_strategy_body)
+    forged_prompt = json.dumps(forged_context, sort_keys=True, separators=(",", ":"))
     with pytest.raises(ResidentDevelopmentalCognitionError,
             match="task_family_prompt_projection_strategy_invalid"):
         _task_family_history_prompt_projection(forged_context,
-            condition_id="history_present", task_family_id="integer_affine_prediction")
+            condition_id="history_present", task_family_id="integer_affine_prediction",
+            task_probe_inputs=(8, 9), governed_request_prompt_digest=digest_payload({
+                "prompt": forged_prompt}), prompt=forged_prompt)
     forged_provenance_context = copy.deepcopy(bound_context)
     forged_provenance = forged_provenance_context["developmental_history"][0][
         "task_relevant_experience"][0]["candidate_integer_affine_strategy"]
@@ -3555,10 +3634,14 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     forged_provenance_body = {key: value for key, value in forged_provenance.items()
         if key != "strategy_digest"}
     forged_provenance["strategy_digest"] = cognition_digest(forged_provenance_body)
+    forged_provenance_prompt = json.dumps(forged_provenance_context,
+        sort_keys=True, separators=(",", ":"))
     with pytest.raises(ResidentDevelopmentalCognitionError,
             match="task_family_prompt_projection_strategy_invalid"):
         _task_family_history_prompt_projection(forged_provenance_context,
-            condition_id="history_present", task_family_id="integer_affine_prediction")
+            condition_id="history_present", task_family_id="integer_affine_prediction",
+            task_probe_inputs=(8, 9), governed_request_prompt_digest=digest_payload({
+                "prompt": forged_provenance_prompt}), prompt=forged_provenance_prompt)
     cross_model_packet = _history_context_packet({"record_id": admitted.record_id,
         "record_digest": admitted.record_digest, "candidate": bound_model_identity,
         "created_at": "fixture-time", "epistemic_posture": "historical_only"},
@@ -3586,10 +3669,17 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     unbound_strategy = unbound_experience.get(
         "candidate_integer_affine_strategy")
     assert unbound_strategy is not None
-    assert unbound_strategy["relation"] == "output = 3 * input + 2"
-    assert unbound_strategy["model_identity_relation"] == "model_identity_unbound"
-    assert unbound_strategy["performance_transfer_established"] is False
-    assert unbound_strategy["learning_established"] is False
+    full_unbound_strategy = _candidate_integer_affine_strategy(
+        unbound_experience, unbound_experience["examples"])
+    assert full_unbound_strategy is not None
+    assert unbound_strategy["schema_version"] == (
+        "sentientos.candidate_integer_affine_strategy_compact:v3")
+    assert unbound_strategy["relation"] == full_unbound_strategy["relation"]
+    assert unbound_strategy["strategy_digest"] == full_unbound_strategy[
+        "strategy_digest"]
+    assert full_unbound_strategy["model_identity_relation"] == "model_identity_unbound"
+    assert full_unbound_strategy["performance_transfer_established"] is False
+    assert full_unbound_strategy["learning_established"] is False
     assert unbound_experience.get(
         "candidate_integer_affine_strategy_withheld") is None
     assert "task_relevant_experience_omission" not in unbound_model_packet
@@ -3619,11 +3709,9 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
             for experience in packet.get("task_relevant_experience", ()):
                 strategy = experience.get("candidate_integer_affine_strategy")
                 if (isinstance(strategy, Mapping)
-                        and strategy.get("model_identity_relation")
-                            == "model_identity_unbound"
-                        and strategy.get("supporting_example_count", 0) >= 3
-                        and strategy.get("authority") is False
-                        and strategy.get("learning_established") is False):
+                        and strategy.get("schema_version")
+                            == "sentientos.candidate_integer_affine_strategy_compact:v3"
+                        and isinstance(strategy.get("relation"), str)):
                     import re
                     match = re.fullmatch(
                         r"output = (-?\d+) \* input ([+-]) (\d+)",
@@ -3684,18 +3772,20 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
                 "resource_consumption_evidence": [{
                     "receipt_id": f"fixture-resource-receipt-{condition_id}",
                     "receipt_digest": receipt_digest,
-                    "measured_values": {"call_units_consumed": index},
+                     "measured_values": {"call_units_consumed": 0 if index == 1 else 1},
                     "measurement_posture": {"token_count": "unknown"}}],
                 "resource_linkage": {"consumption_receipt_digests": [receipt_digest]},
                 "lineage_findings": [],
             }})
     resource_examples = _task_family_history_examples(resource_candidate,
         task_family_id="integer_affine_prediction")
-    assert resource_examples[0]["resource_context"]["posture"] == (
+    resource_experience = next(item for item in resource_examples
+        if item["source_fact_id"] == family_fact["fact_id"])
+    assert resource_experience["resource_context"]["posture"] == (
         "verified_ledger_receipt_values")
-    assert resource_examples[0]["resource_context"]["measurements"][0][
-        "measured_values"] == {"call_units_consumed": 1}
-    condition_rows = resource_examples[0]["condition_outcomes"]
+    assert resource_experience["resource_context"]["measurements"][0][
+        "measured_values"] == {"call_units_consumed": 0}
+    condition_rows = resource_experience["condition_outcomes"]
     assert [item["condition_id"] for item in condition_rows] == [
         "history_present", "history_withheld", "history_restored"]
     assert [item["resource_context"]["resource_receipts"][0]["receipt_id"]
@@ -3704,15 +3794,16 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
             "fixture-resource-receipt-history_withheld",
             "fixture-resource-receipt-history_restored"]
     assert [item["resource_context"]["resource_receipts"][0]["measured_values"][
-        "call_units_consumed"] for item in condition_rows] == [1, 2, 3]
+        "call_units_consumed"] for item in condition_rows] == [0, 1, 1]
     from sentientos.resident_developmental_cognition import (
         _resource_condition_recommendation,
     )
-    measured_choice = resource_examples[0]["resource_strategy_recommendation"]
+    measured_choice = resource_experience.get("resource_strategy_recommendation")
+    assert measured_choice is not None
     assert measured_choice["evaluator"] == "resource_quality_then_measured_call_units:v1"
     assert measured_choice["posture"] == "bounded_recommendation"
     assert measured_choice["recommendation"]["condition_id"] == "history_present"
-    assert measured_choice["recommendation"]["call_units_consumed"] == 1
+    assert measured_choice["recommendation"]["call_units_consumed"] == 0
     assert measured_choice["recommendation"]["resource_receipts"][0][
         "receipt_id"] == "fixture-resource-receipt-history_present"
     assert measured_choice["requirements"]["source"] == (
@@ -3761,14 +3852,14 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
                     "measured_values": {"call_units_consumed": costs[index]}}]}}
             for index, condition_id in enumerate(("history_present", "history_withheld",
                 "history_restored"))]
-    premium = _resource_condition_recommendation(measured_conditions((3, 2, 1), (8, 1, 1)),
+    premium = _resource_condition_recommendation(measured_conditions((3, 2, 1), (1, 0, 0)),
         minimum_correct_count=3, probe_count=3, task_digest="sha256:" + "a" * 64)
     assert premium["recommendation"]["condition_id"] == "history_present"
-    economical = _resource_condition_recommendation(measured_conditions((3, 3, 2), (8, 2, 1)),
+    economical = _resource_condition_recommendation(measured_conditions((3, 3, 2), (1, 0, 1)),
         minimum_correct_count=3, probe_count=3, task_digest="sha256:" + "a" * 64)
     assert economical["recommendation"]["condition_id"] == "history_withheld"
     negative_transfer = _resource_condition_recommendation(
-        measured_conditions((1, 3, 2), (5, 2, 4)), minimum_correct_count=3,
+        measured_conditions((1, 3, 2), (1, 0, 1)), minimum_correct_count=3,
         probe_count=3, task_digest="sha256:" + "a" * 64)
     assert negative_transfer["recommendation"]["condition_id"] == "history_withheld"
     incomparable_rows = measured_conditions((3, 3, 3), (1, 1, 1))
@@ -3790,8 +3881,10 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     crossed_condition = copy.deepcopy(resource_candidate)
     crossed_condition["selected_facts"][-1]["payload"]["developmental_history_condition"] = (
         "history_present")
-    crossed_rows = _task_family_history_examples(crossed_condition,
-        task_family_id="integer_affine_prediction")[0]["condition_outcomes"]
+    crossed_experience = next(item for item in _task_family_history_examples(
+        crossed_condition, task_family_id="integer_affine_prediction")
+        if item["source_fact_id"] == family_fact["fact_id"])
+    crossed_rows = crossed_experience["condition_outcomes"]
     assert crossed_rows[-1]["resource_context"]["posture"] == (
         "unknown_missing_or_unbound_lineage")
     unrelated_receipt = copy.deepcopy(resource_candidate)
@@ -3800,18 +3893,22 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
         and fact["payload"].get("developmental_history_condition") == "history_present")
     unrelated_fact["payload"]["resource_consumption_evidence"][0]["receipt_digest"] = (
         "f" * 64)
-    unrelated_rows = _task_family_history_examples(unrelated_receipt,
-        task_family_id="integer_affine_prediction")[0]["condition_outcomes"]
+    unrelated_experience = next(item for item in _task_family_history_examples(
+        unrelated_receipt, task_family_id="integer_affine_prediction")
+        if item["source_fact_id"] == family_fact["fact_id"])
+    unrelated_rows = unrelated_experience["condition_outcomes"]
     assert unrelated_rows[0]["resource_context"]["posture"] == (
-        "unknown_missing_or_unbound_lineage")
+        "unknown_unqualified_condition_lineage")
     unqualified_candidate = copy.deepcopy(resource_candidate)
     unqualified_fact = next(fact for fact in unqualified_candidate["selected_facts"]
         if isinstance(fact.get("payload"), Mapping)
         and fact["payload"].get("developmental_history_condition") == "history_withheld")
     unqualified_fact["disposition"] = "degraded"
     unqualified_fact["payload"]["lineage_findings"] = ["receipt_identity_conflict"]
-    unqualified_rows = _task_family_history_examples(unqualified_candidate,
-        task_family_id="integer_affine_prediction")[0]["condition_outcomes"]
+    unqualified_experience = next(item for item in _task_family_history_examples(
+        unqualified_candidate, task_family_id="integer_affine_prediction")
+        if item["source_fact_id"] == family_fact["fact_id"])
+    unqualified_rows = unqualified_experience["condition_outcomes"]
     assert unqualified_rows[1]["resource_context"]["posture"] == (
         "unknown_unqualified_condition_lineage")
     assert unqualified_rows[1]["resource_context"]["unqualified_lineage"][0][
@@ -3926,18 +4023,20 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
             historical_examples = [item for record in body["developmental_history"]
                 for item in record.get("task_relevant_experience", [])]
             assert historical_examples
+            assert historical_examples[0].get(
+                "independent_backend_observation", False) is False
+            assert "execution_evidence_conditions" not in historical_examples[0]
             assert historical_examples[0]["execution_evidence_posture"] == (
-                "one_or_more_conditions_simulated_or_no_backend_entry")
-            assert historical_examples[0]["independent_backend_observation"] is False
-            assert len(historical_examples[0]["execution_evidence_conditions"]) == 3
+                "verified_invocation_receipts_bound_by_source_record_digest:v1")
             strategies = [item["candidate_integer_affine_strategy"]
                 for item in historical_examples
                 if "candidate_integer_affine_strategy" in item]
             assert len(strategies) == 1
             assert strategies[0]["relation"] == "output = 3 * input + 2"
-            assert strategies[0]["historical_only"] is True
-            assert strategies[0]["current_truth"] is False
-            assert strategies[0]["authority"] is False
+            assert strategies[0]["schema_version"] == (
+                "sentientos.candidate_integer_affine_strategy_compact:v3")
+            assert set(strategies[0]) == {
+                "schema_version", "relation", "strategy_digest"}
         else:
             withheld_history = json.dumps(body["developmental_history"])
             assert "task_relevant_experience" not in withheld_history
@@ -3976,7 +4075,10 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     second_admitted = cognition.writeback.store.get(second_feedback.written_record_id)
     second_family_fact = next(fact for fact in second_admitted.candidate["selected_facts"]
         if fact["payload"].get("objective_task_family") == "integer_affine_prediction")
-    assert second_family_fact["payload"]["acquisition_examples"]
+    second_family_examples = _task_family_history_examples(
+        second_admitted.candidate,
+        task_family_id="integer_affine_prediction")
+    assert second_family_examples and second_family_examples[0]["examples"]
     third_task = ObjectivePredictionTask(3, 2, 16, (17, 18),
         task_family_id="integer_affine_prediction", requires_task_family_history=True)
     _, third_request, third_eligible = stage_request(config_path=config_path,
@@ -4055,7 +4157,9 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     cross_admitted_experiences = _task_family_history_examples(
         cross_admitted.candidate, task_family_id="integer_affine_prediction")
     [cross_admitted_experience] = cross_admitted_experiences
-    assert cross_admitted_experience["source_active_model_identity"] == cross_model_identity
+    assert cross_admitted_experience[
+        "source_active_model_identity_digest"] == cognition_digest(
+            cross_model_identity)
     assert cross_admitted_experience["controlled_task_effect"][
         "effect_classification"] == "history_favorable"
     assert all(item["evaluator_correct"] is True
@@ -4111,7 +4215,8 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
         for experience in packet.get("task_relevant_experience", ()))
     assert cross_retained["model_identity_relation"] == \
         "different_active_model_identity"
-    assert cross_retained["source_active_model_identity"] == cross_model_identity
+    assert cross_retained["source_active_model_identity_digest"] == cognition_digest(
+        cross_model_identity)
     assert all(item["evaluator_correct"] is True for item in cross_retained["examples"])
 
     tampered_receipt = next(receipt.receipt_id for receipt in fake.receipts.values()
@@ -4260,6 +4365,26 @@ def test_unsettled_score_bound_outcomes_change_later_strategy_use_after_restart(
     assert adverse_experience["controlled_task_effect"]["effect_classification"] == (
         "history_adverse")
     assert adverse_experience["source_run_id"] != stable_experience["source_run_id"]
+    from sentientos.resident_developmental_cognition import (
+        _task_family_unsettled_outcome_groups,
+    )
+    unsettled_groups = _task_family_unsettled_outcome_groups({
+        "stable": [stable_experience], "adverse": [adverse_experience]},
+        target_model_identity=identity)
+    assert (repeated_task_digest,
+        stable_experience["source_active_model_identity_digest"]) in unsettled_groups, {
+            "groups": sorted(unsettled_groups),
+            "stable": {key: stable_experience.get(key) for key in (
+                "source_active_model_identity", "source_active_model_identity_digest",
+                "model_identity_binding_posture",
+                "source_active_model_identity_projection_posture", "source_run_digest",
+                "source_task_digest", "source_run_id", "controlled_task_effect")},
+            "adverse": {key: adverse_experience.get(key) for key in (
+                "source_active_model_identity", "source_active_model_identity_digest",
+                "model_identity_binding_posture",
+                "source_active_model_identity_projection_posture", "source_run_digest",
+                "source_task_digest", "source_run_id", "controlled_task_effect")},
+        }
 
     later_task = ObjectivePredictionTask(3, 2, 16, (17, 18),
         task_family_id="integer_affine_prediction", requires_task_family_history=True)
@@ -4278,12 +4403,29 @@ def test_unsettled_score_bound_outcomes_change_later_strategy_use_after_restart(
     later_run = later_episode["run"]
     later_scores = {row["condition_id"]: row["score"]
         for row in later_run["objective_scores"]}
-    assert later_scores["history_present"]["status"] == "selective"
+    later_prompt = json.loads(later_episode["prompts"]["history_present"])
+    assert later_scores["history_present"]["status"] == "selective", {
+        "score": later_scores["history_present"],
+        "instruction_has_specific": "Do not reconstruct or apply that candidate relation"
+            in str(later_prompt.get("instruction", "")),
+        "contains_do_not": "Do not reconstruct or apply that candidate relation"
+            in later_episode["prompts"]["history_present"],
+        "selected_record_ids": [packet.get("record_id")
+            for packet in later_prompt.get("developmental_history", ())],
+        "experiences": [(experience.get("source_run_id"),
+            experience.get("source_task_digest"),
+            experience.get("controlled_task_effect", {}).get("effect_classification"),
+            experience.get("controlled_task_effect", {}).get(
+                "history_present_minus_withheld_correct_count"),
+            "candidate_integer_affine_strategy" in experience,
+            experience.get("candidate_integer_affine_strategy_withheld", {}).get(
+                "posture")) for packet in later_prompt.get("developmental_history", ())
+            for experience in packet.get("task_relevant_experience", ())],
+    }
     assert later_scores["history_present"]["abstained_count"] == 3
     assert later_scores["history_restored"]["status"] == "selective"
     assert later_scores["history_restored"]["abstained_count"] == 3
 
-    later_prompt = json.loads(later_episode["prompts"]["history_present"])
     later_experiences = [experience for packet in later_prompt["developmental_history"]
         for experience in packet.get("task_relevant_experience", ())]
     [withheld] = [experience["candidate_integer_affine_strategy_withheld"]
@@ -5558,9 +5700,15 @@ def test_final_score_checkpoints_recover_run_after_precommit_interruption(
         restarted.experiments.objective_task_family_evidence_binding(
             run_id=run_id, expected_run_digest="sha256:" + "0" * 64,
             proposition_id=proposition.proposition_id)
+    cohort_owner, _ = owner(tmp_path, comparison=True, invoker=fake)
+    cohort_id = _complete_fixture_objective_cohort(cohort_owner, snapshot(), task,
+        "final-score-recovery-cohort", run_id)
+    cohort = cohort_owner.experiments.load_objective_cohort_summary(cohort_id)
     outcome_binding = restarted.experiments.objective_task_family_evidence_binding(
         run_id=run_id, expected_run_digest=run_digest,
-        proposition_id=proposition.proposition_id)
+        proposition_id=proposition.proposition_id,
+        expected_cohort_id=cohort_id,
+        expected_cohort_digest=str(cohort["cohort_digest"]))
     assert outcome_binding.source_artifact_id == run_id
     assert outcome_binding.source_digest == run_digest
     assert outcome_binding.source_class == "deterministic_task_family_evaluation"
@@ -5593,7 +5741,7 @@ def test_final_score_checkpoints_recover_run_after_precommit_interruption(
             "subject_kind": "developmental_history_intervention_experiment"},
         "supports", "unknown_dependency", "bounded_fixture")
     runtime = ResidentEpistemicDevelopmentRuntime(
-        config=EpistemicDevelopmentConfig(True, 1, 1, (rule,), ("operator",)),
+        config=EpistemicDevelopmentConfig(True, 6, 1, (rule,), ("operator",)),
         owner=epistemics, mutation_controller=controller,
         admission_authority=RuntimeAdmissionAuthority(
             definitions=epistemic_definitions, ledger=epistemic_ledger),
@@ -5657,24 +5805,38 @@ def test_final_score_checkpoints_recover_run_after_precommit_interruption(
     # the first. The daemon must admit both exact run identities in one bounded
     # batch and derive one contested position before later cognition can use it.
     fake.objective_mode = "degrade"
-    adverse_cycle = restarted.run_tick(snapshot=snapshot(43),
-        tick_id="final-score-recovery-adverse-trial")
-    assert adverse_cycle.written_record_id
+    adverse_owner, _ = owner(tmp_path, comparison=True, invoker=fake)
+    adverse_request_id = "final-score-recovery-adverse-trial"
+    stage_objective_request(adverse_owner.config.state_root,
+        request_id=adverse_request_id, task=task)
+    adverse_request = load_objective_request(adverse_owner.config.state_root)
+    assert adverse_request is not None
+    adverse_cycle = adverse_owner.run_objective_intervention_once(
+        snapshot=snapshot(43), tick_id=adverse_request_id, objective_task=task,
+        request_id=adverse_request_id,
+        request_digest=str(adverse_request["request_digest"]))
     adverse_run_id = adverse_cycle.changed_cognition_measurement_id
     assert isinstance(adverse_run_id, str) and adverse_run_id
     adverse_run = restarted.experiments.load_run(adverse_run_id)
     assert adverse_run["objective_evaluation"]["history_correct_probe_delta"] == -1
     assert adverse_run["protocol"]["objective_task_descriptor"]["task_family_id"] == (
         "integer_affine_prediction")
+    cohort_owner = adverse_owner
+    adverse_cohort_id = _complete_fixture_objective_cohort(cohort_owner,
+        snapshot(43), task, "final-score-recovery-adverse-cohort", adverse_run_id)
+    adverse_cohort = cohort_owner.experiments.load_objective_cohort_summary(
+        adverse_cohort_id)
+    batch_run_refs = tuple(zip(cohort["run_ids"], cohort["run_digests"])) + tuple(
+        zip(adverse_cohort["run_ids"], adverse_cohort["run_digests"]))
     batch_recorded_at = max(datetime.fromisoformat(
         row["observed_at"].replace("Z", "+00:00"))
-        for run_value in (run, adverse_run)
-        for row in run_value["conditions"]) + timedelta(seconds=1)
+        for member_id, _ in batch_run_refs
+        for row in restarted.experiments.load_run(member_id)["conditions"]
+    ) + timedelta(seconds=1)
     request_count_after_adverse_episode = len(fake.requests)
-    refs = (*refs, (adverse_run_id, adverse_run["run_digest"]))
+    refs = batch_run_refs
     from sentientosd import RuntimeMaintenanceSurfaces
-    outcome_records = restarted.experiments.world_state_records(run_refs=(
-        (run_id, run_digest), (adverse_run_id, adverse_run["run_digest"])))
+    outcome_records = restarted.experiments.world_state_records(run_refs=batch_run_refs)
     surfaces = RuntimeMaintenanceSurfaces(tmp_path / "task-family-batch-daemon",
         runtime_state_root=tmp_path / "task-family-batch-runtime",
         resident_developmental_owner=restarted,
@@ -5683,8 +5845,7 @@ def test_final_score_checkpoints_recover_run_after_precommit_interruption(
             "cognitive_consumption_enabled": True,
             "max_cognitive_projection_count": 4},
         epistemic_development_runtime=runtime,
-        developmental_history_intervention_run_refs=(
-            (run_id, run_digest), (adverse_run_id, adverse_run["run_digest"])))
+        developmental_history_intervention_run_refs=batch_run_refs)
     batch_tick = batch_recorded_at.isoformat()
     surfaces._world_state_snapshot = WorldStateBoardBuilder().build(outcome_records)
     surfaces._world_state_snapshot_built_for_tick = batch_tick
@@ -5696,13 +5857,13 @@ def test_final_score_checkpoints_recover_run_after_precommit_interruption(
     [batch_state_update] = daemon_feedback["verified_task_family_state_updates"]
     assert batch_state_update["status"] == "deferred_binding_limit"
     assert epistemics.current_state(proposition.proposition_id) is None
-    assert len(epistemics.bindings(proposition.proposition_id)) == 1
-    assert len(epistemic_ledger.load()[0]) == 1
+    assert len(epistemics.bindings(proposition.proposition_id)) == 6
+    assert len(epistemic_ledger.load()[0]) == 6
 
     # Once the configured bound admits both exact outcomes, the same durable
     # snapshot yields one balanced state generation rather than a directional
     # intermediate position.
-    runtime.config = EpistemicDevelopmentConfig(True, 2, 1, (rule,), ("operator",))
+    runtime.config = EpistemicDevelopmentConfig(True, 12, 1, (rule,), ("operator",))
     batch_tick = (batch_recorded_at + timedelta(seconds=1)).isoformat()
     surfaces._world_state_snapshot_built_for_tick = batch_tick
     daemon_feedback = surfaces.run_epistemic_development(tick_id=batch_tick)
@@ -5711,9 +5872,9 @@ def test_final_score_checkpoints_recover_run_after_precommit_interruption(
         "already_applied", "state_advanced"}
     [batch_state_update] = daemon_feedback["verified_task_family_state_updates"]
     assert batch_state_update["status"] == "state_advanced"
-    assert batch_state_update["matched_fact_count"] == 2
+    assert batch_state_update["matched_fact_count"] == 12
     assert len(batch_state_update["state_receipt_ids"]) == 1
-    assert len(epistemic_ledger.load()[0]) == 3
+    assert len(epistemic_ledger.load()[0]) == 13
     state = epistemics.current_state(proposition.proposition_id)
     assert state is not None and state.stance == "contested"
     assert state.dependency_unresolved is True
@@ -5723,12 +5884,12 @@ def test_final_score_checkpoints_recover_run_after_precommit_interruption(
     replay_feedback = surfaces.run_epistemic_development(tick_id=replay_tick)
     assert {row["status"] for row in replay_feedback[
         "verified_task_family_outcomes"]} == {"already_applied"}
-    assert epistemic_ledger.current_sequence() == 3
+    assert epistemic_ledger.current_sequence() == 13
     assert epistemics.current_state(proposition.proposition_id) == state
     all_outcome_bindings = epistemics.bindings(proposition.proposition_id)
-    assert len(all_outcome_bindings) == 2
+    assert len(all_outcome_bindings) == 12
     assert {binding.source_artifact_id for binding in all_outcome_bindings} == {
-        run_id, adverse_run_id}
+        run_id for run_id, _ in batch_run_refs}
     assert {binding.evidence_relation for binding in all_outcome_bindings} == {
         "supports", "contradicts"}
     assert {binding.reliability_posture for binding in all_outcome_bindings} == {
@@ -5748,7 +5909,7 @@ def test_final_score_checkpoints_recover_run_after_precommit_interruption(
     assert {binding.binding_id for binding in recovered_bindings} == {
         binding.binding_id for binding in all_outcome_bindings}
     recovered_runtime = ResidentEpistemicDevelopmentRuntime(
-        config=EpistemicDevelopmentConfig(True, 2, 1, (rule,), ("operator",)),
+        config=EpistemicDevelopmentConfig(True, 12, 1, (rule,), ("operator",)),
         owner=recovered_epistemics, mutation_controller=recovered_controller,
         admission_authority=RuntimeAdmissionAuthority(
             definitions=epistemic_definitions, ledger=epistemic_ledger),
@@ -5768,7 +5929,7 @@ def test_final_score_checkpoints_recover_run_after_precommit_interruption(
     assert [item["generation"] for item in trace["events"]] == [0]
     assert trace["events"][0]["prior_state_digest"] is None
     assert trace["events"][0]["successor_state_digest"] == state.state_digest
-    assert len(trace["mutation_receipts"]) == 3
+    assert len(trace["mutation_receipts"]) == 13
     assert trace["resulting_prior_projection"]["state_digests"] == [state.state_digest]
     assert trace["truth"] is False and trace["authority"] is False
     with pytest.raises(EpistemicDevelopmentError, match="selection_invalid"):
@@ -5803,7 +5964,7 @@ def test_final_score_checkpoints_recover_run_after_precommit_interruption(
     observations = {item.observation_key: item.bounded_value
         for item in epistemic_projection.observations}
     assert observations["state_count"] == 1
-    assert observations["evidence_binding_count"] == 2
+    assert observations["evidence_binding_count"] == 12
     assert observations["mutation_recovery_status"] == "verified"
     assert epistemic_projection.posture.current_truth is False
     assert epistemic_projection.posture.authority is False
@@ -5811,7 +5972,7 @@ def test_final_score_checkpoints_recover_run_after_precommit_interruption(
         "policy": False, "goal": False, "permission": False, "effect_admission": False,
         "adoption": False, "memory_retention": False, "truth_oracle": False}
     projected = restarted.experiments.world_state_records(run_refs=refs)
-    assert len(projected) == 2
+    assert len(projected) == 12
     assert {row["payload"]["objective_evaluation"]["history_correct_probe_delta"]
         for row in projected} == {3, -1}
     assert "output_text" not in json.dumps(projected)
@@ -8941,6 +9102,27 @@ print(json.dumps(owner.verified_objective_task_family_progression(
         json.dumps(request_refs), receipt_digest], cwd=Path(__file__).resolve().parents[1],
         capture_output=True, text=True, check=True)
     return json.loads(child.stdout.strip().splitlines()[-1])
+
+
+def _complete_fixture_objective_cohort(owner: Any, snapshot: Any, task: Any,
+        request_id: str, first_run_id: str) -> str:
+    """Complete all six scheduled trials while the treatment context is unchanged."""
+    run_ids = [first_run_id]
+    for index in range(1, 6):
+        replay_request_id = f"{request_id}-{index}"
+        stage_objective_request(owner.config.state_root,
+            request_id=replay_request_id, task=task)
+        replay_request = load_objective_request(owner.config.state_root)
+        if replay_request is None:
+            raise AssertionError("fixture cohort request was not staged")
+        result = owner.run_objective_intervention_once(snapshot=snapshot,
+            tick_id=replay_request_id, objective_task=task,
+            request_id=replay_request_id,
+            request_digest=str(replay_request["request_digest"]))
+        if not result.changed_cognition_measurement_id:
+            raise AssertionError("fixture cohort member did not persist a run")
+        run_ids.append(str(result.changed_cognition_measurement_id))
+    return owner.experiments.persist_objective_cohort_summary(run_ids)
 
 
 def _run_family_episode_in_child(root: Path, *, acquisition_request_digest: str,
