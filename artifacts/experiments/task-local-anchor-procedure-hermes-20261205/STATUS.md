@@ -108,3 +108,23 @@ to abstention; the five-pair pilot scored worse with the check; and the
 separate follow-up also had fewer correct answers while lacking a rejected-rule
 opportunity. Keep the cohorts separate. No result establishes learning,
 generalization, or runtime authority.
+
+## Relation-reporting variant and history-derived shadow candidate
+
+In a separate one-task relation-reporting comparison, both arms answered all
+12 probes with the same rejected prediction: 0 correct and 12 repeated
+rejected-rule errors per arm. The model also reported a relation matching the
+task oracle, while none of its answers was consistent with that relation. This
+is an observed output diagnostic, not evidence about private reasoning. The
+[answer-free pair score](../../rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_response_v2_relation_reporting_score_seed_768250528_20261202.json)
+retains the counts and score digest.
+
+A later post-hoc shadow calculation derived a candidate from three positive
+history examples and scored its projected vector as 12/12 correct for this
+task. The candidate values were not retained or sent to Hermes; the endpoint
+was not preregistered and no runtime behavior changed. This is one synthetic
+task and does not establish that history-derived projection is safe when a
+mapping shifts. The [shadow score](../../rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_response_v2_relation_reporting_history_candidate_shadow_score_20261204.json)
+records its exploratory posture and digests. Together with the anchor-span
+analysis above, this makes deterministic, fail-closed answer verification a
+useful next cognition question, but not a production result.
