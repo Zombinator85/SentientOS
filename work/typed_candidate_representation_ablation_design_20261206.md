@@ -246,27 +246,31 @@ A CPU-only inventory of one archived history set surfaced 21 objective runs
 from `rootless_integer_affine_transfer_wide_range_v7`, with 21 distinct task
 digests and 85 probes total. Recomputing each run and condition-score digest,
 checking task binding, common probe sets, and score counts with the existing
-answer-free partial-transfer score verifier succeeded for all 21 runs. Eighteen
-runs had distinct output digests across the three history conditions. This is
-useful evidence that the archive contains varied task episodes for a later
-contrastive source set; differing outputs alone do not establish which
-behavioral rule is correct or useful.
+answer-free partial-transfer score verifier succeeded for all 21 runs. The
+protocol semantic digests and stored protocol/run bindings, all 21 task-plan
+digests, 63 independently recomputed condition scores, and 63 inference
+receipts with request/output bindings also verified. The normal store reader
+declined the WSL archive path at its ACL custody boundary; the read-only audit
+used the existing semantic, oracle, and receipt verifiers directly and retained
+source file hashes.
 
-Do not admit these episodes to an induction packet from the summary records or
-digest checks alone. Before selection, bind each proposed example to its
-source record, original task plan, independent answer key/evaluator, condition
-score, model invocation receipt, and retained source-file digest. Recompute the
-correct/wrong label from the frozen oracle and verify the receipt-to-output
-binding. The current runtime protocol loader rejected the sampled archived
-protocol artifact, so the archive needs a version-aware verifier or a
-documented migration that preserves the original bytes and lineage. Until that
-gate passes, retain the already frozen v4/v5 source set unchanged and treat the
-21-run inventory as a lead, not accepted source evidence.
+One verified same-task comparison scored 12/12 with history present and 1/12
+with history withheld; the withheld condition abstained on 11 probes. Both
+conditions used the same 12 probes. These historical probes are in the
+registered target range [10, 1000], while in-task demonstrations use [2, 9].
+The old v5 context projected only the latter as source input and would have
+misdescribed these episodes. The new v6 context records demonstration ranges,
+historical scored-probe ranges, and future target ranges as separate roles. It
+also requires future task digests to be disjoint. The historical and future
+target ranges overlap numerically, so held-out integrity depends on fresh task
+digests and probes, not range separation.
 
-When admitted, select cases across distinct task digests and include both
-successful and failed outcomes. Keep task-family applicability context
-separate from per-episode evidence, disclose source input ranges, and confirm
-that candidate conditions are grounded in the source episodes. This is the
-direct bridge from contrastive experience abstraction to AutoGuide-style
-applicability without allowing an outcome summary or a task-family label to
-stand in for evidence.
+The private v6 packet selects two matched probes from that run under history-
+present and history-withheld conditions: three cases are correct and one is an
+abstention, counted as not correct by the exact-answer metric. Its source intake
+receipt binds the run, plan, protocol, score, and inference receipts. The packet
+is 2,349 tokens under the 4,096-token context, preserves the local prompt
+template, and contains no target answer keys or future target probes. The v4/v5
+packets remain unchanged. No candidate has been generated and no inference was
+performed; this only establishes a provenance-bound extraction request, not
+that extracted guidance improves later answers.

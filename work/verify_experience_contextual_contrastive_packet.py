@@ -1,0 +1,320 @@
+"""Verify a v6 experience packet and its private token/source-intake bindings."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+from work.contrastive_candidate_induction import (
+    _PACKET_SCHEMA_V6,
+    digest,
+    project_verified_history_example,
+)
+from work.verify_rootless_partial_transfer_score_audit import _score_summary
+from work.verify_contrastive_candidate_packet_rebinding import (
+    _read_json,
+    _semantic_digest,
+    _verify_packet,
+)
+from sentientos.developmental_history_intervention_experiment import (
+    DevelopmentalHistoryInterventionProtocol,
+    _digest as _experiment_digest,
+    verify_protocol,
+)
+from sentientos.developmental_model_replacement_experiment import (
+    _verify_objective_score,
+)
+from sentientos.governed_local_model_invocation import validate_receipt
+
+
+def _canonical_request(packet: dict[str, Any]) -> bytes:
+    return json.dumps(packet["request"], ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def _source_file(root: Path, *parts: str) -> Path:
+    candidate = root.joinpath(*parts)
+    try:
+        candidate.resolve(strict=True).relative_to(root.resolve(strict=True))
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ValueError("experience_source_path_invalid") from exc
+    current = root
+    for part in parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("experience_source_symlink_forbidden")
+    if not candidate.is_file():
+        raise ValueError("experience_source_file_missing")
+    return candidate
+
+
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _verify_source_intake(*, archive_root: Path, packet: dict[str, Any],
+        intake: dict[str, Any]) -> None:
+    provenance_rows = intake.get("source_provenance")
+    if not isinstance(provenance_rows, list) or len(provenance_rows) != 1:
+        raise ValueError("experience_source_provenance_invalid")
+    source = provenance_rows[0]
+    cycle_name = source.get("source_cycle_directory")
+    run_id = source.get("source_run_id")
+    if (not isinstance(cycle_name, str) or not cycle_name.startswith(
+            "rootless-cognition-cycle-") or "/" in cycle_name or "\\" in cycle_name
+            or not isinstance(run_id, str) or not run_id.startswith("devexp-run-")):
+        raise ValueError("experience_source_identity_invalid")
+    cycle = (cycle_name,)
+    run_path = _source_file(archive_root, *cycle, "resident-cognition", "state",
+        "developmental_experiments", "runs", run_id + ".json")
+    run_raw = run_path.read_bytes()
+    run = json.loads(run_raw.decode("utf-8"))
+    task = run.get("protocol", {}).get("objective_task_descriptor", {})
+    if (_sha256_file(run_path) != source.get("source_run_file_sha256")
+            or "sha256:" + _sha256_file(run_path) != source.get(
+                "source_record_digest")
+            or run.get("run_id") != run_id
+            or run.get("run_digest") != source.get("source_run_digest")
+            or task.get("task_digest") != source.get("source_task_digest")
+            or task.get("task_family_id") != packet.get("task_family_id")
+            or task.get("requires_task_family_history") is not True):
+        raise ValueError("experience_source_run_binding_invalid")
+    _score_summary(run, expected_run_id=run_id, source_run={
+        "task_digest": task["task_digest"],
+        "task_family_id": task["task_family_id"],
+    })
+
+    protocol_payload = run["protocol"]
+    protocol_values = dict(protocol_payload)
+    tuple_fields = ("current_fact_ids", "record_ids", "record_digests",
+        "condition_order", "planned_comparisons", "non_claims",
+        "epistemic_state_digests", "epistemic_evidence_set_digests",
+        "self_model_claim_ids", "self_model_claim_digests")
+    for key in tuple_fields:
+        protocol_values[key] = tuple(protocol_values.get(key, ()))
+    protocol = DevelopmentalHistoryInterventionProtocol(**protocol_values)
+    verify_protocol(protocol)
+    protocol_path = _source_file(archive_root, *cycle, "resident-cognition", "state",
+        "developmental_experiments", "protocols", protocol.protocol_id + ".json")
+    stored_protocol = json.loads(protocol_path.read_text(encoding="utf-8"))
+    if (stored_protocol != protocol_payload
+            or protocol.protocol_id != source.get("protocol_id")
+            or protocol.protocol_digest != source.get("protocol_digest")
+            or _sha256_file(protocol_path) != source.get("protocol_file_sha256")):
+        raise ValueError("experience_source_protocol_binding_invalid")
+
+    plan_path = _source_file(archive_root, *cycle, "resident-cognition", "state",
+        "developmental_experiments", "protocols",
+        "objective-task-plan-" + protocol.protocol_id + ".json")
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    semantic = {key: value for key, value in plan.items() if key != "plan_digest"}
+    public = {key: value for key, value in semantic.items()
+        if key not in {"task", "task_commitment_nonce"}}
+    if (plan.get("plan_digest") != _experiment_digest(public)
+            or plan.get("protocol_id") != protocol.protocol_id
+            or plan.get("protocol_digest") != protocol.protocol_digest
+            or plan.get("authority") is not False
+            or _sha256_file(plan_path) != source.get("task_plan_file_sha256")
+            or plan.get("plan_digest") != source.get("task_plan_digest")):
+        raise ValueError("experience_source_task_plan_invalid")
+
+    score_rows = {row.get("condition_id"): row
+        for row in run.get("objective_scores", []) if isinstance(row, dict)}
+    conditions = {row.get("condition_id"): row
+        for row in run.get("conditions", []) if isinstance(row, dict)}
+    if set(score_rows) != {"history_present", "history_withheld", "history_restored"}:
+        raise ValueError("experience_source_condition_set_invalid")
+    for condition_id, row in score_rows.items():
+        _verify_objective_score(plan, row["score"],
+            row["invocation_output_digest"],
+            output_truncated=row.get("output_truncated", False))
+    selected_conditions = {"history_present", "history_withheld"}
+    if ({condition: row["score"]["score_digest"] for condition, row in score_rows.items()
+            if condition in selected_conditions}
+            != source.get("condition_score_digests")):
+        raise ValueError("experience_source_score_digest_mismatch")
+    expected_counts = {condition: {
+        key: score_rows[condition]["score"].get(key)
+        for key in ("probe_count", "correct_count", "answered_count",
+            "abstained_count")}
+        for condition in selected_conditions}
+    if expected_counts != source.get("condition_counts"):
+        raise ValueError("experience_source_condition_counts_mismatch")
+
+    receipt_rows = source.get("inference_receipts")
+    if not isinstance(receipt_rows, list) or len(receipt_rows) != 3:
+        raise ValueError("experience_source_receipts_invalid")
+    receipt_refs = {row.get("condition_id"): row for row in receipt_rows
+        if isinstance(row, dict)}
+    for condition_id, condition in conditions.items():
+        receipt_ref = receipt_refs.get(condition_id)
+        if not isinstance(receipt_ref, dict):
+            raise ValueError("experience_source_receipt_condition_missing")
+        receipt_path = _source_file(archive_root, *cycle,
+            "inference-custody", "receipts", str(condition.get(
+                "inference_receipt_id")) + ".json")
+        receipt_raw = receipt_path.read_bytes()
+        receipt = json.loads(receipt_raw.decode("utf-8"))
+        valid, reasons = validate_receipt(receipt)
+        request = receipt.get("request", {})
+        if (not valid or reasons
+                or _sha256_file(receipt_path) != receipt_ref.get(
+                    "receipt_file_sha256")
+                or receipt.get("receipt_id") != condition.get("inference_receipt_id")
+                or receipt.get("receipt_digest") != condition.get(
+                    "inference_receipt_digest")
+                or receipt.get("receipt_digest") != receipt_ref.get("receipt_digest")
+                or receipt.get("output_digest") != condition.get("output_digest")
+                or request.get("request_id") != condition.get("request_id")
+                or request.get("request_digest") != condition.get("request_digest")
+                or request.get("active_model_identity") != condition.get(
+                    "active_model_identity")):
+            raise ValueError("experience_source_receipt_binding_invalid")
+
+    for case in packet["source_cases"]:
+        case_context = json.loads(case["context_summary"])
+        condition_id = case_context["source_condition_id"]
+        input_value = case_context["probe_input"]
+        score = score_rows[condition_id]["score"]
+        matches = [row for row in score["probe_results"]
+            if row.get("probe_input") == input_value]
+        if len(matches) != 1:
+            raise ValueError("experience_source_probe_not_unique")
+        result = matches[0]
+        observed = result.get("observed_answer")
+        abstained = observed is None or result.get("abstained") is True
+        projected = project_verified_history_example(
+            task_family_id=packet["task_family_id"],
+            record_id=f"{run_id}:{condition_id}",
+            record_digest="sha256:" + _sha256_file(run_path),
+            source_task_digest=task["task_digest"],
+            source_score_digest=score["score_digest"],
+            source_condition_id=condition_id,
+            example={"probe_input": input_value,
+                "observed_answer": observed,
+                "evaluator_correct": result.get("correct") is True,
+                "abstained": abstained})
+        if projected != case:
+            raise ValueError("experience_source_case_projection_mismatch")
+
+
+def verify_experience_packet(*, packet_path: Path, context_path: Path,
+        intake_path: Path, prior_packet_path: Path, prior_prompt_path: Path,
+        prompt_path: Path, token_audit_path: Path,
+        archive_root: Path | None = None) -> dict[str, Any]:
+    packet = _read_json(packet_path)
+    context = _read_json(context_path)
+    intake = _read_json(intake_path)
+    prior_packet = _read_json(prior_packet_path)
+    token_audit = _read_json(token_audit_path)
+    _verify_packet(packet, _PACKET_SCHEMA_V6)
+    if (context != packet.get("experience_context")
+            or intake.get("schema_version") !=
+                "sentientos.contrastive_source_intake:v1"
+            or _semantic_digest(intake, "intake_digest") !=
+                intake.get("intake_digest")
+            or intake.get("packet_digest") != packet.get("packet_digest")
+            or intake.get("source_cases_digest") !=
+                packet.get("source_cases_digest")
+            or intake.get("source_case_evidence_digests") != [
+                case.get("evidence_digest") for case in packet["source_cases"]]
+            or intake.get("source_case_count") != len(packet["source_cases"])
+            or intake.get("source_probe_count") != len({
+                (case.get("source_task_digest"),
+                    json.loads(case["context_summary"]).get("probe_input"))
+                for case in packet["source_cases"]})
+            or intake.get("source_record_count") != 1
+            or intake.get("source_task_digest_count") != 1
+            or intake.get("success_case_count") !=
+                packet.get("success_case_count")
+            or intake.get("failure_case_count") !=
+                packet.get("failure_case_count")
+            or intake.get("future_target_probe_values_included") is not False
+            or intake.get("model_inference_performed") is not False):
+        raise ValueError("experience_source_intake_binding_invalid")
+    if archive_root is not None:
+        _verify_source_intake(archive_root=archive_root, packet=packet,
+            intake=intake)
+
+    prior_prompt = prior_prompt_path.read_bytes()
+    prompt = prompt_path.read_bytes()
+    prior_request = _canonical_request(prior_packet)
+    request = _canonical_request(packet)
+    if (prior_prompt.count(prior_request) != 1
+            or prompt.count(request) != 1):
+        raise ValueError("experience_prompt_request_missing_or_duplicated")
+    prior_prefix, prior_suffix = prior_prompt.split(prior_request)
+    prefix, suffix = prompt.split(request)
+    if (prefix != prior_prefix or suffix != prior_suffix):
+        raise ValueError("experience_prompt_template_changed")
+
+    prompt_digest = "sha256:" + hashlib.sha256(prompt).hexdigest()
+    _semantic_digest(token_audit, "audit_digest")
+    context_digest = packet["experience_context"]["context_digest"]
+    if (token_audit.get("schema_version") !=
+            "sentientos.contrastive_candidate_prompt_token_audit:v2"
+            or token_audit.get("packet_digest") != packet["packet_digest"]
+            or token_audit.get("request_digest") != packet["request_digest"]
+            or token_audit.get("request_utf8_bytes") !=
+                packet["request_utf8_bytes"]
+            or token_audit.get("experience_context_digest") != context_digest
+            or token_audit.get("prompt_digest") != prompt_digest
+            or token_audit.get("prompt_utf8_bytes") != len(prompt)
+            or token_audit.get("answer_keys_included") is not False
+            or token_audit.get("source_answer_values_included") is not True
+            or token_audit.get("held_out_material_included") is not False
+            or token_audit.get("inference_performed") is not False
+            or token_audit.get("target_probe_values_included") is not False
+            or token_audit.get("model_tag") != "sentientos-hermes4:14b-q4km"
+            or token_audit.get("model_blob_digest") !=
+                "sha256:7ad9be1e446e3da0c149fdf55284c90be666d3e13c6e2581587853f4f9538073"
+            or token_audit.get("model_blob_size") != 9001753536
+            or token_audit.get("ollama_template_digest") !=
+                "sha256:13584952422bdecb614b2071ce16c7e4fa90b37c89d7b99fec2c206d690c4292"
+            or token_audit.get("tokenizer_build") !=
+                "llama.cpp b13016 Windows x64 CPU"
+            or token_audit.get("tokenizer_archive_digest") !=
+                "sha256:7e207a3cc9308f053f217bbf8b4f073625cff47bc48a54e6cf1132afb2a892aa"
+            or token_audit.get("prompt_template") !=
+                "exact local Ollama template rendered with no system message"
+            or type(token_audit.get("token_count")) is not int
+            or type(token_audit.get("model_context_tokens")) is not int
+            or token_audit.get("model_context_tokens") != 4096
+            or token_audit.get("tokenizer_options") != {
+                "add_bos": "model_default", "cuda_visible_devices": "",
+                "parse_special": True, "threads": 1}
+            or token_audit["token_count"] > token_audit["model_context_tokens"]):
+        raise ValueError("experience_token_audit_binding_invalid")
+    return {"status": "experience_packet_bindings_verified",
+        "packet_digest": packet["packet_digest"],
+        "source_cases_digest": packet["source_cases_digest"],
+        "experience_context_digest": context_digest,
+        "source_case_count": len(packet["source_cases"]),
+        "source_probe_count": intake["source_probe_count"],
+        "source_provenance_verified": archive_root is not None,
+        "token_count": token_audit["token_count"],
+        "model_context_tokens": token_audit["model_context_tokens"],
+        "inference_performed": False}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    for name in ("packet", "context", "intake", "prior-packet", "prior-prompt",
+            "prompt", "token-audit"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--archive-root", type=Path)
+    args = parser.parse_args()
+    result = verify_experience_packet(packet_path=args.packet,
+        context_path=args.context, intake_path=args.intake,
+        prior_packet_path=args.prior_packet,
+        prior_prompt_path=args.prior_prompt, prompt_path=args.prompt,
+        token_audit_path=args.token_audit,
+        archive_root=args.archive_root)
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
