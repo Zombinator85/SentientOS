@@ -2,8 +2,8 @@
 
 This CPU-only preflight reads prompt text files only. It does not construct
 tasks, read answer keys, call a model, or claim that the prompt content is
-methodologically valid. It assembles complete serving-template prompts from
-one shared prefix, one arm-specific treatment block, and one shared suffix.
+methodologically valid. It renders a restricted, pinned Hermes Ollama template
+for one system message and one user message, with no tools or prior turns.
 """
 from __future__ import annotations
 
@@ -37,6 +37,9 @@ TOKENIZER_EXE_SHA256 = (
     "663c3c2cbe440325a925884a17610399d8e2d640d8244648a7fb510da3cd8d1c")
 MODEL_BLOB_SHA256 = (
     "7ad9be1e446e3da0c149fdf55284c90be666d3e13c6e2581587853f4f9538073")
+HERMES_OLLAMA_TEMPLATE_SHA256 = (
+    "2d54db2b9bb29ce7db54fea63a891f5859603813c555b1f88b5e0994652897f9")
+PROMPT_RENDERER = "ollama_hermes_single_system_user_v1"
 CORE_ARMS = frozenset({
     "no_history", "raw_experience", "sham_memory", "proposition",
     "prescription", "conditional_prescription", "full_typed",
@@ -46,6 +49,7 @@ _SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _TOKEN_TOTAL = re.compile(r"Total number of tokens:\s*(\d+)\s*\Z")
 _TEMPLATE_BLOCK = re.compile(
     r"(?ms)^TEMPLATE \"\"\"(.*?)\"\"\"\s*(?=^PARAMETER\b|\Z)")
+_SYSTEM_DIRECTIVE = re.compile(r"(?m)^SYSTEM(?:\s|$)")
 
 
 def _sha256_file(path: Path) -> str:
@@ -79,13 +83,13 @@ def _verify_private_directory(path: Path) -> Path:
 def _read_prompt_files(prompt_dir: Path) -> dict[str, bytes]:
     prompt_dir = _verify_private_directory(prompt_dir)
     if os.name == "nt":
-        rows = read_regular_files(prompt_dir, max_entries=10,
+        rows = read_regular_files(prompt_dir, max_entries=11,
             max_file_bytes=1_048_576, max_total_bytes=4_194_304,
             suffix=".txt", require_private_acl=True)
     else:
         rows = []
         entries = sorted(prompt_dir.iterdir(), key=lambda item: item.name)
-        if (len(entries) > 10 or any(item.is_symlink() or not item.is_file()
+        if (len(entries) > 11 or any(item.is_symlink() or not item.is_file()
                 or item.suffix != ".txt" for item in entries)):
             raise ValueError("prompt_audit_prompt_directory_contents_invalid")
         total = 0
@@ -106,12 +110,37 @@ def _read_prompt_files(prompt_dir: Path) -> dict[str, bytes]:
             raise ValueError("prompt_audit_prompt_not_utf8") from exc
         prompts[arm] = raw
     arms = set(prompts)
-    if not {"common_prefix", "common_suffix"}.issubset(arms):
+    if not {"common_system", "common_prefix", "common_suffix"}.issubset(arms):
         raise ValueError("prompt_audit_shared_frame_missing")
-    arms -= {"common_prefix", "common_suffix"}
+    arms -= {"common_system", "common_prefix", "common_suffix"}
     if not CORE_ARMS.issubset(arms) or arms - CORE_ARMS - OPTIONAL_ARMS:
         raise ValueError("prompt_audit_arm_set_invalid")
     return prompts
+
+
+def _render_pinned_hermes_prompt(*, template_digest: str,
+        system_content: bytes, user_content: bytes) -> bytes:
+    """Render the pinned template for exactly one system and one user turn.
+
+    The template digest check is the compatibility boundary. This renderer
+    deliberately rejects other templates instead of approximating their Go
+    template behavior.
+    """
+    if template_digest != "sha256:" + HERMES_OLLAMA_TEMPLATE_SHA256:
+        raise ValueError("prompt_audit_unsupported_ollama_template")
+    if not isinstance(system_content, bytes) or not isinstance(user_content, bytes):
+        raise ValueError("prompt_audit_message_content_invalid")
+    system_content.decode("utf-8", errors="strict")
+    user_content.decode("utf-8", errors="strict")
+    rendered = bytearray()
+    if system_content:
+        rendered.extend(b"<|im_start|>system\n")
+        rendered.extend(system_content)
+        rendered.extend(b"\n\n<|im_end|>")
+    rendered.extend(b"<|im_start|>user\n")
+    rendered.extend(user_content)
+    rendered.extend(b"<|im_end|>\n<|im_start|>assistant\n<think>\n")
+    return bytes(rendered)
 
 
 def _token_count(*, prompt: bytes, tokenizer: Path, model: Path,
@@ -169,7 +198,8 @@ def _ollama_template_identity(*, ollama_path: Path, model_tag: str,
     from_rows = [line[5:].strip() for line in result.stdout.splitlines()
         if line.startswith("FROM ")]
     template_match = _TEMPLATE_BLOCK.search(result.stdout)
-    if len(from_rows) != 1 or template_match is None:
+    if (len(from_rows) != 1 or template_match is None
+            or _SYSTEM_DIRECTIVE.search(result.stdout) is not None):
         raise ValueError("prompt_audit_ollama_modelfile_shape_invalid")
     try:
         resolved_model = Path(from_rows[0]).resolve(strict=True)
@@ -212,6 +242,7 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
     resolved_tag, template_digest = _ollama_template_identity(
         ollama_path=ollama_path, model_tag=model_tag, model_path=model)
     prompt_parts = _read_prompt_files(prompt_dir)
+    common_system = prompt_parts.pop("common_system")
     common_prefix = prompt_parts["common_prefix"]
     common_suffix = prompt_parts["common_suffix"]
     prompt_parts.pop("common_prefix")
@@ -220,7 +251,11 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
         raise ValueError("prompt_audit_shared_frame_empty")
     arm_rows: list[dict[str, Any]] = []
     for arm in sorted(prompt_parts):
-        raw = common_prefix + prompt_parts[arm] + common_suffix
+        user_content = common_prefix + prompt_parts[arm] + common_suffix
+        raw = _render_pinned_hermes_prompt(
+            template_digest=template_digest,
+            system_content=common_system,
+            user_content=user_content)
         token_count = _token_count(prompt=raw, tokenizer=tokenizer,
             model=model, temp_dir=prompt_dir)
         arm_rows.append({
@@ -240,13 +275,24 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
         raise ValueError("prompt_audit_duplicate_prompts")
     body = {
         "schema_version": "sentientos.token_matched_representation_prompt_audit:v1",
-        "status": "complete_prompt_token_parity_verified",
+        "status": "pinned_ollama_template_prompt_token_parity_verified",
         "task_block_digest": task_block_digest,
         "template_digest": template_digest,
         "ollama_model_tag": resolved_tag,
         "template_identity_source": "ollama_show_modelfile_bound_to_model_blob",
-        "prompt_rendering_posture":
-            "caller_supplied_shared_frames_host_concatenated_not_go_template_rendered",
+        "prompt_rendering_posture": "exact_pinned_template_rendered",
+        "prompt_renderer": PROMPT_RENDERER,
+        "prompt_shape": {
+            "system_message": "shared common_system.txt; omitted when empty",
+            "messages": "exactly one user message",
+            "tools": "none",
+            "prior_turns": "none",
+            "assistant_generation_prefix": "<|im_start|>assistant\\n<think>\\n",
+        },
+        "template_rendering_verified": True,
+        "modelfile_system_directive": "absent",
+        "common_system_digest": "sha256:" + hashlib.sha256(
+            common_system).hexdigest(),
         "common_prefix_digest": "sha256:" + hashlib.sha256(
             common_prefix).hexdigest(),
         "common_suffix_digest": "sha256:" + hashlib.sha256(

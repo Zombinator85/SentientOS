@@ -591,17 +591,19 @@ arm is conditional on a future candidate with qualifying conflict evidence.
 No Hermes inference or held-out material was used.
 
 [`audit_token_matched_representation_prompts.py`](audit_token_matched_representation_prompts.py)
-now provides the exact-token preflight: it reads a shared task/template prefix,
-a shared answer-contract suffix, and the seven named treatment blocks (plus an
-optional qualifying conflict block) from an owner-private directory. It
-assembles and tokenizes every complete prompt with the hash-pinned CPU
-tokenizer/model, reads the installed Ollama Modelfile without inference, and
-verifies that its `FROM` path resolves to the same pinned model blob. It binds
-the exact template digest, enforces equal counts and context/generation
-reserve, and writes only prompt hashes and counts. It does not execute Ollama's
-Go template engine; the caller-supplied shared frames must be reviewed against
-the bound Modelfile. The tool does not validate their meaning or inspect
-treatment text for answer-key leakage; those remain separate freeze reviews.
+now renders the pinned Hermes Ollama template for exactly one optional system
+message and one user message, with no tools or prior turns. The private prompt
+directory supplies common_system.txt, the shared user-content prefix and
+suffix, and the seven named treatment blocks (plus an optional qualifying
+conflict block). The renderer accepts only the audited template digest and
+rejects a changed template or any Modelfile SYSTEM directive. It tokenizes
+the resulting full serving prompt with the hash-pinned CPU tokenizer/model,
+verifies that the Modelfile FROM path resolves to the same pinned model blob,
+enforces equal counts and context/generation reserve, and writes only prompt
+hashes and counts. This is a fixed-shape renderer for that exact template, not
+a general Go-template interpreter. The tool does not validate prompt meaning
+or inspect treatment text for answer-key leakage; those remain separate freeze
+reviews.
 
 A synthetic CPU tokenizer probe showed why final prompts must be recounted:
 the test string tokenized to 11 tokens, with one trailing newline to 12, ten
