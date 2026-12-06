@@ -1,6 +1,7 @@
 """Project answer-free context from a registered objective task family."""
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -168,3 +169,67 @@ def verify_registered_task_family_source_probe_experience_context(
         raise ValueError("registered_source_probe_experience_context_invalid") from None
     if dict(value) != expected:
         raise ValueError("registered_source_probe_experience_context_digest_mismatch")
+
+
+def build_variable_mapping_source_experience_context(
+        task_family_id: str, source_cases: list[Mapping[str, Any]]) -> dict[str, Any]:
+    """Bind variable-mapping source episodes without assuming one shared map."""
+    if task_family_id != "integer_affine_prediction" or not isinstance(
+            source_cases, list) or len(source_cases) < 2:
+        raise ValueError("variable_mapping_source_context_inputs_invalid")
+    by_task: dict[str, list[int]] = {}
+    for case in source_cases:
+        if not isinstance(case, Mapping):
+            raise ValueError("variable_mapping_source_context_case_invalid")
+        try:
+            context = json.loads(case["context_summary"])
+        except (KeyError, TypeError, json.JSONDecodeError):
+            raise ValueError("variable_mapping_source_context_case_invalid") from None
+        task_digest = case.get("source_task_digest")
+        probe = context.get("probe_input")
+        if (context.get("task_family_id") != task_family_id
+                or context.get("source_task_digest") != task_digest
+                or context.get("source_condition_id") != "history_present"
+                or not isinstance(task_digest, str)
+                or len(task_digest) != 71 or not task_digest.startswith("sha256:")
+                or type(probe) is not int):
+            raise ValueError("variable_mapping_source_context_case_scope_invalid")
+        by_task.setdefault(task_digest, []).append(probe)
+    if len(by_task) < 2:
+        raise ValueError("variable_mapping_source_context_requires_distinct_tasks")
+    source_tasks = [{
+        "source_task_digest": task_digest,
+        "source_probe_input_range": [min(probes), max(probes)],
+        "source_probe_count": len(probes),
+    } for task_digest, probes in sorted(by_task.items())]
+    body = {
+        "schema_version": "sentientos.variable_mapping_source_experience_context:v1",
+        "task_family_id": task_family_id,
+        "task_kind": "integer_input_output_prediction",
+        "transformation_class": "integer_affine_mapping",
+        "mapping_scope": "one_hidden_mapping_per_source_task_digest",
+        "source_tasks": source_tasks,
+        "historical_evidence_role": "independently_scored_source_stage_probes",
+        "history_conditions_included": ["history_present"],
+        "mapping_values_included": False,
+        "observed_response_values_included": True,
+        "answer_keys_included": False,
+        "future_target_probe_values_included": False,
+        "future_target_task_digest_disjointness_required": True,
+    }
+    return {**body, "context_digest": digest(body)}
+
+
+def verify_variable_mapping_source_experience_context(value: object, *,
+        expected_task_family_id: str,
+        source_cases: list[Mapping[str, Any]]) -> None:
+    """Rebuild the per-task source scope from cases and require exact equality."""
+    if not isinstance(value, Mapping):
+        raise ValueError("variable_mapping_source_context_invalid")
+    try:
+        expected = build_variable_mapping_source_experience_context(
+            expected_task_family_id, source_cases)
+    except (TypeError, ValueError):
+        raise ValueError("variable_mapping_source_context_invalid") from None
+    if dict(value) != expected:
+        raise ValueError("variable_mapping_source_context_digest_mismatch")

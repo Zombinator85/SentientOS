@@ -11,6 +11,7 @@ from work.contrastive_candidate_induction import (
     _PACKET_SCHEMA_V6,
     _PACKET_SCHEMA_V7,
     _PACKET_SCHEMA_V8,
+    _PACKET_SCHEMA_V9,
     _condition_aware_case,
     digest,
     project_verified_history_example,
@@ -300,10 +301,50 @@ def _verify_source_intake(*, archive_root: Path, packet: dict[str, Any],
                 "evaluator_correct": result.get("correct") is True,
                 "abstained": abstained})
         if packet.get("schema_version") in {_PACKET_SCHEMA_V7,
-                _PACKET_SCHEMA_V8}:
+                _PACKET_SCHEMA_V8, _PACKET_SCHEMA_V9}:
             projected = _condition_aware_case(projected)
         if projected != case:
             raise ValueError("experience_source_case_projection_mismatch")
+
+
+def _verify_multi_source_intake(*, archive_root: Path,
+        packet: dict[str, Any], intake: dict[str, Any]) -> None:
+    """Reopen every source run in a v3 multi-run intake independently."""
+    provenance_rows = intake.get("source_provenance")
+    cases = packet.get("source_cases")
+    if (not isinstance(provenance_rows, list) or not provenance_rows
+            or not isinstance(cases, list)):
+        raise ValueError("experience_multi_source_provenance_invalid")
+    rows_by_run: dict[str, dict[str, Any]] = {}
+    for source in provenance_rows:
+        if not isinstance(source, dict):
+            raise ValueError("experience_multi_source_row_invalid")
+        run_id = source.get("source_run_id")
+        if not isinstance(run_id, str) or run_id in rows_by_run:
+            raise ValueError("experience_multi_source_run_duplicate")
+        rows_by_run[run_id] = source
+    cases_by_run: dict[str, list[dict[str, Any]]] = {
+        run_id: [] for run_id in rows_by_run}
+    for case in cases:
+        if not isinstance(case, dict):
+            raise ValueError("experience_multi_source_case_invalid")
+        record_id = case.get("record_id")
+        if not isinstance(record_id, str) or ":" not in record_id:
+            raise ValueError("experience_multi_source_case_identity_invalid")
+        run_id, _condition = record_id.rsplit(":", 1)
+        source = rows_by_run.get(run_id)
+        if (source is None or case.get("source_task_digest") !=
+                source.get("source_task_digest")):
+            raise ValueError("experience_multi_source_case_binding_invalid")
+        cases_by_run[run_id].append(case)
+    if any(not selected for selected in cases_by_run.values()):
+        raise ValueError("experience_multi_source_case_set_incomplete")
+    for run_id, source in rows_by_run.items():
+        source_packet = dict(packet)
+        source_packet["source_cases"] = cases_by_run[run_id]
+        _verify_source_intake(archive_root=archive_root,
+            packet=source_packet,
+            intake={"source_provenance": [source]})
 
 
 def verify_experience_packet(*, packet_path: Path, context_path: Path,
@@ -319,12 +360,20 @@ def verify_experience_packet(*, packet_path: Path, context_path: Path,
     token_audit = _read_json(token_audit_path)
     packet_schema = packet.get("schema_version")
     if packet_schema not in {_PACKET_SCHEMA_V6, _PACKET_SCHEMA_V7,
-            _PACKET_SCHEMA_V8}:
+            _PACKET_SCHEMA_V8, _PACKET_SCHEMA_V9}:
         raise ValueError("experience_packet_schema_invalid")
     _verify_packet(packet, packet_schema)
     intake_rebinding_digest = None
+    is_multi_source_intake = (packet_schema in {_PACKET_SCHEMA_V8,
+        _PACKET_SCHEMA_V9} and
+        intake.get("schema_version") == "sentientos.contrastive_source_intake:v3")
+    multi_source_rows = intake.get("source_provenance")
+    multi_source_count = (len(multi_source_rows)
+        if is_multi_source_intake and isinstance(multi_source_rows, list)
+        else -1)
     expected_intake_schema = ("sentientos.contrastive_source_intake:v2"
         if packet_schema == _PACKET_SCHEMA_V7 else
+        "sentientos.contrastive_source_intake:v3" if is_multi_source_intake else
         "sentientos.contrastive_source_intake:v1")
     if packet_schema == _PACKET_SCHEMA_V7:
         if prior_intake_path is None or intake_rebinding_path is None:
@@ -349,8 +398,12 @@ def verify_experience_packet(*, packet_path: Path, context_path: Path,
                 (case.get("source_task_digest"),
                     json.loads(case["context_summary"]).get("probe_input"))
                 for case in packet["source_cases"]})
-            or intake.get("source_record_count") != 1
-            or intake.get("source_task_digest_count") != 1
+            or intake.get("source_record_count") != (
+                multi_source_count if is_multi_source_intake else 1)
+            or intake.get("source_task_digest_count") != (
+                len({case.get("source_task_digest")
+                    for case in packet["source_cases"]})
+                if is_multi_source_intake else 1)
             or intake.get("success_case_count") !=
                 packet.get("success_case_count")
             or intake.get("failure_case_count") !=
@@ -359,8 +412,12 @@ def verify_experience_packet(*, packet_path: Path, context_path: Path,
             or intake.get("model_inference_performed") is not False):
         raise ValueError("experience_source_intake_binding_invalid")
     if archive_root is not None:
-        _verify_source_intake(archive_root=archive_root, packet=packet,
-            intake=intake)
+        if is_multi_source_intake:
+            _verify_multi_source_intake(archive_root=archive_root,
+                packet=packet, intake=intake)
+        else:
+            _verify_source_intake(archive_root=archive_root, packet=packet,
+                intake=intake)
 
     prior_prompt = prior_prompt_path.read_bytes()
     prompt = prompt_path.read_bytes()

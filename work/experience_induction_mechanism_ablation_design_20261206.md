@@ -1,6 +1,6 @@
 # Experience-induction mechanism ablation
 
-**Status:** design draft; not preregistered or executed  
+**Status:** partial preflight complete; induction attempts timed out; target study not preregistered
 **Prepared:** 2026-12-06  
 **Scope:** CPU-side protocol; no inference, resident integration, or authority change
 
@@ -131,10 +131,25 @@ qualification and correction-lineage path.
 The seven core conditions are a proposed method-level study, not the
 representation ablation and not a completed eight-arm experiment. The explicit
 conflict condition is presently ineligible because the inspected checkpoint
-contains no independently certified qualifying conflict. The installed model
-and serving-template identities have been read-only verified for the separate
-representation preflight, but no private method-level prompts have been
-frozen or token-audited. No inference has been run for this design.
+contains no independently certified qualifying conflict. The five method-level
+candidate-generation prompts are now privately frozen and token-audited against
+one archive-reverified source set. It contains six score-bound cases, one
+success and one failure from each of three distinct variable-mapping tasks. The
+five rendered prompts match at 3,377 input tokens; the bounded SentientOS
+Ollama session has an 8,192-token context and a 256-token generation budget.
+
+Three 14B attempts were made without producing candidate text: the first was
+interrupted before a receipt was written, the second timed out on the 12-case
+packet, and the third timed out on the six-case packet. Ollama reports
+CPU-only execution and its server log records zero of
+41 layers offloaded to the RTX 3060. No method candidate was decoded, no target
+probe or scoring key was exposed, and no held-out evaluation was performed.
+Candidate induction therefore remains incomplete. The frozen candidate
+prompts and their audits remain in private custody. The installed model and
+serving-template identities were verified read-only. The published affine
+campaign directory explicitly excludes raw source runs, prompts, and private
+history bundles, so its public summaries cannot serve as archive-verified
+induction inputs by themselves.
 The published affine campaign directory explicitly excludes raw source runs,
 prompts, and private history bundles, so its public summaries cannot serve as
 archive-verified induction inputs by themselves.
@@ -151,17 +166,23 @@ an experiment packet or connected to resident retrieval.
 The [private packet preparation command](prepare_experience_induction_method_packets.py)
 loads one source packet and its archive verification audit, builds all five
 method packets from that exact input, and writes them into a new private
-directory for the parity auditor. It does not reopen archives itself; the
-source verifier must already have produced the audit.
+directory for the parity auditor. The new variable-mapping exporter and
+verifier select and reopen score-bound source cases from three distinct task
+records. They do not include target probes or answer keys. The packet
+preparation command does not reopen archives itself; the source verifier must
+already have produced the audit.
 
 The CPU-only [induction prompt auditor](audit_token_matched_experience_induction_packets.py)
 checks the five generated method packets before induction inference. It
 requires a private packet directory, identical embedded source packets and
 source-audit bindings, the pinned Hermes template/tokenizer/model, equal input
-token counts, and room for a frozen generation reserve. This audits only the
-five candidate-generation prompts; target-answer prompts still need the
-separate complete-block parity audit after candidates and held-out tasks are
-frozen.
+token counts, and room for a frozen generation reserve. The
+[rootless governed runner](run_experience_induction_methods.py) binds the
+frozen prompt packets, model, generation settings, and per-call receipts. It
+does not grant candidate authority or integrate candidates into resident
+cognition. This audits only candidate-generation prompts; target-answer
+prompts still need the separate complete-block parity audit after candidates
+and fresh held-out tasks are frozen.
 
 The repository already has a digest-bound unresolved-conflict certificate
 and non-authoritative projection, but neither is connected to the resident

@@ -36,6 +36,7 @@ from work.experience_induction_method_packets import (
 )
 from work.contrastive_candidate_induction import (
     build_source_probe_condition_aware_contrastive_candidate_induction_packet,
+    build_variable_mapping_source_contrastive_candidate_induction_packet,
 )
 from work.negative_guidance_intervention import digest
 
@@ -129,9 +130,15 @@ def _verify_packet(packet: dict[str, Any], *, method: str
             or not isinstance(source.get("source_cases"), list)):
         raise ValueError("induction_audit_source_packet_missing")
     try:
-        rebuilt = build_source_probe_condition_aware_contrastive_candidate_induction_packet(
-            task_family_id=source["task_family_id"],
-            verified_score_bound_cases=source["source_cases"])
+        if (source.get("schema_version") ==
+                "sentientos.contrastive_candidate_induction_packet:v9"):
+            rebuilt = build_variable_mapping_source_contrastive_candidate_induction_packet(
+                task_family_id=source["task_family_id"],
+                verified_score_bound_cases=source["source_cases"])
+        else:
+            rebuilt = build_source_probe_condition_aware_contrastive_candidate_induction_packet(
+                task_family_id=source["task_family_id"],
+                verified_score_bound_cases=source["source_cases"])
     except (TypeError, ValueError):
         raise ValueError("induction_audit_source_packet_invalid") from None
     if (source != rebuilt["request"]["source_packet"]

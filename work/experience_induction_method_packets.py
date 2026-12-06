@@ -17,6 +17,7 @@ from work.contrastive_candidate_induction import (
     _case_ref,
     _normalize_case,
     build_source_probe_condition_aware_contrastive_candidate_induction_packet,
+    build_variable_mapping_source_contrastive_candidate_induction_packet,
     digest,
 )
 
@@ -40,6 +41,11 @@ _METHODS = {
         "failed source responses and their evaluator outcomes. State a "
         "corrective lesson and when it may apply. Do not judge success "
         "yourself, infer an answer from a failure, or cite successful cases. "
+        "Separate observed evidence from inferred cause, and state when the "
+        "source does not establish a cause. Keep the lesson limited to the "
+        "scored context and distinguish a wrong answer from an abstention. "
+        "A failure does not prove the opposite rule; describe only what the "
+        "cited outcome supports. Avoid causal claims. "
         "Cite exact source evidence references. Return exactly: "
         '{"reflection": string, "cited_evidence": [source_reference]}'
     ),
@@ -48,8 +54,11 @@ _METHODS = {
         "from independently scored "
         "successes and failures. Focus on reusable patterns, not answers to "
         "individual probes. State limitations and invalidation conditions. "
+        "Keep each insight tied to its own source-task scope and do not "
+        "generalize across task digests without supporting evidence. "
         "Cite exact source evidence references; include at least one success "
-        "and one failure across the set. Return exactly: "
+        "and one failure across the set. Use evidence limits. Limit claims. "
+        "Return exactly: "
         '{"insights": [{"text": string, "supporting_evidence": '
         '[source_reference], "opposing_evidence": [source_reference], '
         '"invalidation_conditions": string}]}'
@@ -59,6 +68,10 @@ _METHODS = {
         "cases. State an evidence-grounded applicability condition and the "
         "strategy to use when it holds. Do not claim applicability outside "
         "the registered task context. Cite support and opposing source cases. "
+        "State when the guideline should not be selected. "
+        "Separate its selection condition from claims about why earlier "
+        "answers succeeded or failed. State observable conditions without "
+        "assuming user intent. State scope precisely. Avoid overreach. "
         "Return exactly: {"
         '"condition": string, "guideline": string, '
         '"supporting_evidence": [source_reference], '
@@ -69,7 +82,10 @@ _METHODS = {
         "Represent the scored cases as separate descriptive proposition and "
         "prescriptive guidance. Keep evidence links and applicability "
         "conditions explicit; do not merge the two knowledge types. Cite "
-        "support and opposing cases. Return exactly: {"
+        "support and opposing cases. Keep each predicate concise and checkable "
+        "against a future task contract. Do not present a proposition as an "
+        "instruction or a prescription as a verified fact. Mark both types "
+        "clearly. Keep types distinct. Return exactly: {"
         '"proposition": string, "prescription": string, '
         '"applicability_predicates": [string], '
         '"supporting_evidence": [source_reference], '
@@ -81,7 +97,10 @@ _METHODS = {
         "successful and failed source cases. The evaluator labels are "
         "authoritative for this packet; do not relabel outcomes. Keep each "
         "memory bounded to its cited evidence and state a reusable strategy "
-        "or failure warning. Return exactly: "
+        "or failure warning. Keep each item specific to its cited task scope; "
+        "do not turn one case into a universal rule. Keep success and failure "
+        "memories visibly distinct; do not merge their labels. Preserve the "
+        "evaluator labels exactly. Preserve label identity. Link. Return exactly: "
         '{"memories": [{"outcome_type": "success" or "failure", '
         '"lesson": string, "cited_evidence": [source_reference]}]}'
     ),
@@ -97,9 +116,15 @@ def _verified_source_packet(packet: object, *,
     if not isinstance(cases, list):
         raise ValueError("method_induction_source_cases_invalid")
     try:
-        rebuilt = build_source_probe_condition_aware_contrastive_candidate_induction_packet(
-            task_family_id=packet["task_family_id"],
-            verified_score_bound_cases=cases)
+        if (packet.get("schema_version") ==
+                "sentientos.contrastive_candidate_induction_packet:v9"):
+            rebuilt = build_variable_mapping_source_contrastive_candidate_induction_packet(
+                task_family_id=packet["task_family_id"],
+                verified_score_bound_cases=cases)
+        else:
+            rebuilt = build_source_probe_condition_aware_contrastive_candidate_induction_packet(
+                task_family_id=packet["task_family_id"],
+                verified_score_bound_cases=cases)
     except (TypeError, ValueError):
         raise ValueError("method_induction_source_packet_invalid") from None
     if (dict(packet) != rebuilt
@@ -283,9 +308,15 @@ def decode_experience_induction_method_output(*, text: str,
             or not isinstance(source_packet.get("source_cases"), list)):
         raise ValueError("method_induction_source_packet_missing")
     try:
-        rebuilt_packet = build_source_probe_condition_aware_contrastive_candidate_induction_packet(
-            task_family_id=source_packet["task_family_id"],
-            verified_score_bound_cases=source_packet["source_cases"])
+        if (source_packet.get("schema_version") ==
+                "sentientos.contrastive_candidate_induction_packet:v9"):
+            rebuilt_packet = build_variable_mapping_source_contrastive_candidate_induction_packet(
+                task_family_id=source_packet["task_family_id"],
+                verified_score_bound_cases=source_packet["source_cases"])
+        else:
+            rebuilt_packet = build_source_probe_condition_aware_contrastive_candidate_induction_packet(
+                task_family_id=source_packet["task_family_id"],
+                verified_score_bound_cases=source_packet["source_cases"])
     except (KeyError, TypeError, ValueError):
         raise ValueError("method_induction_source_packet_invalid") from None
     if (dict(source_packet) != rebuilt_packet["request"]["source_packet"]
