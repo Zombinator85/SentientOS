@@ -20,12 +20,15 @@ the prompt. Different correct outputs alone do not prove a conflict: the
 projection requires an upstream certificate that binds distinct claims,
 independent supporting scores, their incompatibility, and their shared
 applicability scope. It must not infer contradiction merely because outputs
-differ. The workbench projection in
+differ. The v2 workbench projection in
 [`explicit_conflict_projection.py`](explicit_conflict_projection.py) preserves
 the source lineage and bounded applicability label, omits answer values, and
-prescribes abstention while the conflict remains unresolved. It validates
-certificate shape and digests; it trusts caller assertions about score
-custody, incompatibility, and applicability.
+prescribes abstention while the conflict remains unresolved. Its certificate
+binds each evidence row to a source task, source condition, model identity,
+inference-receipt digest, and score digest; it requires different source-task
+sets for the competing claims and one shared source condition. It validates certificate shape and
+digests; it still trusts caller assertions about score custody, incompatibility,
+and applicability and does not reopen score receipts.
 
 ## Arms
 
