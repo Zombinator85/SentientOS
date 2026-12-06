@@ -261,14 +261,19 @@ requires frozen prompts and per-arm token counts. The existing 18-pair
 reminder cohort is relevant negative evidence, not a substitute for this
 representation ablation.
 
-The private v6 induction packet has since been expanded to eight score-bound
-cases across four matched probes from one historical task. The current prompt
-token audit reports 4,083 input tokens in a 4,096-token context. That leaves no
-practical generation allowance, so this packet is not inference-ready even
-though its input alone is under the context ceiling. Preserve it as source
-evidence; trim or compress a separately digested induction request and reserve
-explicit context for candidate output before any Hermes call. Four probes from
-one task remain one task-level evidence unit, not four independent replications.
+The private eight-case v6 packet remains preserved as source evidence; its
+4,083 input tokens in a 4,096-token context leave no practical generation
+allowance. A separately digested four-case request now selects two matched
+probes from that same task. It reproduces the earlier v6 packet digest and
+tokenizes to 2,349 input tokens, with a 1,024-token explicit generation reserve
+and 723 additional context tokens. Its v3 token audit records the reserve, and
+the v6 verifier now rejects requests whose input plus reserve exceeds context.
+No inference was performed. Four cases across two probes from one task still
+form one task-level evidence unit, not independent replications. This turn's
+Windows verification confirmed the private packet, prompt, context, intake,
+and token-audit bindings, but did not reopen the archived run; it therefore
+reports `source_provenance_verified: false` until the canonical archive root is
+available to the verifier.
 
 ## Archived source-evidence intake
 

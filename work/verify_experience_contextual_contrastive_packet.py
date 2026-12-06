@@ -253,40 +253,47 @@ def verify_experience_packet(*, packet_path: Path, context_path: Path,
     prompt_digest = "sha256:" + hashlib.sha256(prompt).hexdigest()
     _semantic_digest(token_audit, "audit_digest")
     context_digest = packet["experience_context"]["context_digest"]
-    if (token_audit.get("schema_version") !=
-            "sentientos.contrastive_candidate_prompt_token_audit:v2"
-            or token_audit.get("packet_digest") != packet["packet_digest"]
-            or token_audit.get("request_digest") != packet["request_digest"]
-            or token_audit.get("request_utf8_bytes") !=
-                packet["request_utf8_bytes"]
-            or token_audit.get("experience_context_digest") != context_digest
-            or token_audit.get("prompt_digest") != prompt_digest
-            or token_audit.get("prompt_utf8_bytes") != len(prompt)
-            or token_audit.get("answer_keys_included") is not False
-            or token_audit.get("source_answer_values_included") is not True
-            or token_audit.get("held_out_material_included") is not False
-            or token_audit.get("inference_performed") is not False
-            or token_audit.get("target_probe_values_included") is not False
-            or token_audit.get("model_tag") != "sentientos-hermes4:14b-q4km"
-            or token_audit.get("model_blob_digest") !=
-                "sha256:7ad9be1e446e3da0c149fdf55284c90be666d3e13c6e2581587853f4f9538073"
-            or token_audit.get("model_blob_size") != 9001753536
-            or token_audit.get("ollama_template_digest") !=
-                "sha256:13584952422bdecb614b2071ce16c7e4fa90b37c89d7b99fec2c206d690c4292"
-            or token_audit.get("tokenizer_build") !=
-                "llama.cpp b13016 Windows x64 CPU"
-            or token_audit.get("tokenizer_archive_digest") !=
-                "sha256:7e207a3cc9308f053f217bbf8b4f073625cff47bc48a54e6cf1132afb2a892aa"
-            or token_audit.get("prompt_template") !=
-                "exact local Ollama template rendered with no system message"
-            or type(token_audit.get("token_count")) is not int
-            or type(token_audit.get("model_context_tokens")) is not int
-            or token_audit.get("model_context_tokens") != 4096
-            or token_audit.get("tokenizer_options") != {
-                "add_bos": "model_default", "cuda_visible_devices": "",
-                "parse_special": True, "threads": 1}
-            or token_audit["token_count"] > token_audit["model_context_tokens"]):
-        raise ValueError("experience_token_audit_binding_invalid")
+    expected_audit_values = {
+        "schema_version": "sentientos.contrastive_candidate_prompt_token_audit:v3",
+        "packet_digest": packet["packet_digest"],
+        "request_digest": packet["request_digest"],
+        "request_utf8_bytes": packet["request_utf8_bytes"],
+        "experience_context_digest": context_digest,
+        "prompt_digest": prompt_digest,
+        "prompt_utf8_bytes": len(prompt),
+        "answer_keys_included": False,
+        "source_answer_values_included": True,
+        "held_out_material_included": False,
+        "inference_performed": False,
+        "target_probe_values_included": False,
+        "model_tag": "sentientos-hermes4:14b-q4km",
+        "model_blob_digest": "sha256:7ad9be1e446e3da0c149fdf55284c90be666d3e13c6e2581587853f4f9538073",
+        "model_blob_size": 9001753536,
+        "ollama_template_digest": "sha256:13584952422bdecb6144b2071ce16c7e4fa90b37c89d7b99fec2c206d690c4292",
+        "tokenizer_build": "llama.cpp b13016 Windows x64 CPU",
+        "tokenizer_archive_digest": "sha256:7e207a3cc9308f053f217bbf8b4f073625cff47bc48a54e6cf1132afb2a892aa",
+        "prompt_template": "exact local Ollama template rendered with no system message",
+        "model_context_tokens": 4096,
+        "tokenizer_options": {"add_bos": "model_default", "cuda_visible_devices": "", "parse_special": True, "threads": 1},
+    }
+    audit_mismatches = [key for key, expected in expected_audit_values.items()
+        if token_audit.get(key) != expected]
+    if type(token_audit.get("token_count")) is not int:
+        audit_mismatches.append("token_count_type")
+    if type(token_audit.get("generation_reserve_tokens")) is not int:
+        audit_mismatches.append("generation_reserve_tokens_type")
+    if (type(token_audit.get("generation_reserve_tokens")) is int
+            and token_audit["generation_reserve_tokens"] <= 0):
+        audit_mismatches.append("generation_reserve_tokens_value")
+    if (type(token_audit.get("token_count")) is int
+            and type(token_audit.get("generation_reserve_tokens")) is int
+            and token_audit["token_count"] + token_audit["generation_reserve_tokens"] > 4096):
+        audit_mismatches.append("generation_reserve_exceeds_context")
+    if (type(token_audit.get("token_count")) is int
+            and token_audit["token_count"] > 4096):
+        audit_mismatches.append("input_exceeds_context")
+    if audit_mismatches:
+        raise ValueError("experience_token_audit_binding_invalid:" + ",".join(audit_mismatches))
     return {"status": "experience_packet_bindings_verified",
         "packet_digest": packet["packet_digest"],
         "source_cases_digest": packet["source_cases_digest"],
@@ -295,6 +302,8 @@ def verify_experience_packet(*, packet_path: Path, context_path: Path,
         "source_probe_count": intake["source_probe_count"],
         "source_provenance_verified": archive_root is not None,
         "token_count": token_audit["token_count"],
+        "generation_reserve_tokens": token_audit[
+            "generation_reserve_tokens"],
         "model_context_tokens": token_audit["model_context_tokens"],
         "inference_performed": False}
 
