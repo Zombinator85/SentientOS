@@ -107,6 +107,136 @@ _METHODS = {
 }
 
 
+def experience_induction_method_output_schema(method: str, *,
+        source_packet: object) -> dict[str, Any]:
+    """Return the exact JSON shape required by the candidate decoder.
+
+    The schema constrains generation format only. The decoder still rechecks
+    source citations, score classes, applicability, and comparability.
+    """
+    if not isinstance(method, str) or method not in _METHODS:
+        raise ValueError("method_induction_method_invalid")
+    if (not isinstance(source_packet, Mapping)
+            or not isinstance(source_packet.get("source_cases"), list)):
+        raise ValueError("method_induction_schema_source_packet_invalid")
+    available_refs = [_case_ref(_normalize_case(case))
+        for case in source_packet["source_cases"]]
+
+    refs_by_task: dict[str, list[dict[str, Any]]] = {}
+    for reference in available_refs:
+        refs_by_task.setdefault(reference["source_task_digest"], []).append(
+            reference)
+
+    def references(outcomes: set[str]) -> dict[str, Any]:
+        values = [reference for reference in available_refs
+            if reference["outcome"] in outcomes]
+        if not values:
+            raise ValueError("method_induction_schema_references_missing")
+        return {"type": "array", "minItems": 1, "maxItems": 3,
+            "uniqueItems": True,
+            "items": {"type": "object", "enum": values}}
+
+    def text(maximum: int = 500) -> dict[str, Any]:
+        return {"type": "string", "minLength": 1,
+            "maxLength": maximum}
+
+    failed_refs = references(_FAILURE_OUTCOMES)
+    successful_refs = references(_SUCCESS_OUTCOMES)
+    comparable_tasks = [task_refs for task_refs in refs_by_task.values()
+        if any(ref["outcome"] in _SUCCESS_OUTCOMES for ref in task_refs)
+        and any(ref["outcome"] in _FAILURE_OUTCOMES for ref in task_refs)]
+    if method in {"expel_insight", "autoguide", "plugmem_typed"} \
+            and not comparable_tasks:
+        raise ValueError("method_induction_schema_comparable_task_missing")
+    if method == "reflexion":
+        properties = {"reflection": text(),
+            "cited_evidence": failed_refs}
+    elif method == "expel_insight":
+        scoped_insights = []
+        for task_refs in comparable_tasks:
+            task_success = {"type": "array", "minItems": 1,
+                "maxItems": 3, "uniqueItems": True,
+                "items": {"type": "object", "enum": [
+                    ref for ref in task_refs
+                    if ref["outcome"] in _SUCCESS_OUTCOMES]}}
+            task_failure = {"type": "array", "minItems": 1,
+                "maxItems": 3, "uniqueItems": True,
+                "items": {"type": "object", "enum": [
+                    ref for ref in task_refs
+                    if ref["outcome"] in _FAILURE_OUTCOMES]}}
+            scoped_insights.append({
+                "type": "object", "additionalProperties": False,
+                "required": ["text", "supporting_evidence",
+                    "opposing_evidence", "invalidation_conditions"],
+                "properties": {"text": text(),
+                    "supporting_evidence": task_success,
+                    "opposing_evidence": task_failure,
+                    "invalidation_conditions": text()},
+            })
+        properties = {"insights": {"type": "array", "minItems": 1,
+            "maxItems": 3, "items": {"anyOf": scoped_insights}}}
+    elif method == "autoguide":
+        properties = {}
+    elif method == "plugmem_typed":
+        properties = {}
+    else:
+        memories = []
+        for outcome_type, outcome_set in (("success", _SUCCESS_OUTCOMES),
+                ("failure", _FAILURE_OUTCOMES)):
+            memories.append({
+                "type": "object", "additionalProperties": False,
+                "required": ["outcome_type", "lesson", "cited_evidence"],
+                "properties": {"outcome_type": {"type": "string",
+                        "enum": [outcome_type]},
+                    "lesson": text(),
+                    "cited_evidence": {"type": "array", "minItems": 1,
+                        "maxItems": 1,
+                        "items": {"type": "object", "enum": [
+                            ref for ref in available_refs
+                            if ref["outcome"] in outcome_set]}}},
+            })
+        properties = {"memories": {"type": "array", "minItems": 1,
+            "maxItems": 6, "items": {"anyOf": memories}}}
+    if method in {"autoguide", "plugmem_typed"}:
+        alternatives = []
+        for task_refs in comparable_tasks:
+            max_evidence_refs = 1 if method == "autoguide" else 3
+            scoped_properties = ({"condition": text(), "guideline": text(),
+                "supporting_evidence": {"type": "array", "minItems": 1,
+                    "maxItems": max_evidence_refs, "uniqueItems": True,
+                    "items": {"type": "object", "enum": [
+                        ref for ref in task_refs
+                        if ref["outcome"] in _SUCCESS_OUTCOMES]}},
+                "opposing_evidence": {"type": "array", "minItems": 1,
+                    "maxItems": max_evidence_refs, "uniqueItems": True,
+                    "items": {"type": "object", "enum": [
+                        ref for ref in task_refs
+                        if ref["outcome"] in _FAILURE_OUTCOMES]}},
+                "invalidation_conditions": text()} if method == "autoguide"
+                else {"proposition": text(), "prescription": text(),
+                    "applicability_predicates": {"type": "array",
+                        "minItems": 1, "maxItems": _MAX_ITEMS,
+                        "items": text(500)},
+                    "supporting_evidence": {"type": "array", "minItems": 1,
+                        "maxItems": 3, "uniqueItems": True,
+                        "items": {"type": "object", "enum": [
+                            ref for ref in task_refs
+                            if ref["outcome"] in _SUCCESS_OUTCOMES]}},
+                    "opposing_evidence": {"type": "array", "minItems": 1,
+                        "maxItems": 3, "uniqueItems": True,
+                        "items": {"type": "object", "enum": [
+                            ref for ref in task_refs
+                            if ref["outcome"] in _FAILURE_OUTCOMES]}},
+                    "invalidation_conditions": text()})
+            alternatives.append({"type": "object",
+                "additionalProperties": False,
+                "required": list(scoped_properties),
+                "properties": scoped_properties})
+        return {"anyOf": alternatives}
+    return {"type": "object", "additionalProperties": False,
+        "required": list(properties), "properties": properties}
+
+
 def _verified_source_packet(packet: object, *,
         expected_packet_digest: str) -> dict[str, Any]:
     if not isinstance(packet, Mapping) or not isinstance(packet.get(

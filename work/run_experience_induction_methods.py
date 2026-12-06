@@ -9,16 +9,18 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
 import shutil
 import sys
 import uuid
+import urllib.parse
 import urllib.request
 from typing import Any
 
-_GENERATION_TOKENS = 256
+_GENERATION_TOKENS = 4096
 
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +34,22 @@ def _digest_file(path: Path) -> str:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             value.update(block)
     return value.hexdigest()
+
+
+def _validated_api_base(value: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError("experience_induction_ollama_endpoint_invalid")
+    parsed = urllib.parse.urlsplit(value)
+    try:
+        address = ipaddress.ip_address(parsed.hostname or "")
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("experience_induction_ollama_endpoint_invalid") from exc
+    if (parsed.scheme != "http" or not address.is_loopback
+            or parsed.username or parsed.password or parsed.path not in {"", "/"}
+            or parsed.query or parsed.fragment or port not in {11434, 11435}):
+        raise ValueError("experience_induction_ollama_endpoint_invalid")
+    return f"http://{address}:{port}"
 
 
 def _write_json(path: Path, value: Any) -> None:
@@ -61,7 +79,8 @@ def _private_child(parent: Path, name: str) -> Path:
 
 def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
         manifest_source: Path, model_tag: str, gpu_layers: int,
-        preceding_attempts: list[str]) -> dict[str, Any]:
+        preceding_attempts: list[str],
+        api_base: str = "http://127.0.0.1:11434") -> dict[str, Any]:
     from sentientos.local_model_authority import (
         ROOTLESS_EXPERIMENTAL_DEVELOPMENTAL_PURPOSE,
         ROOTLESS_EXPERIMENTAL_DEVELOPMENTAL_INVOCATION_PURPOSES,
@@ -79,8 +98,14 @@ def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
     )
     from work.experience_induction_method_packets import (
         decode_experience_induction_method_output,
+        experience_induction_method_output_schema,
+    )
+    from work.audit_token_matched_representation_prompts import (
+        _render_pinned_hermes_prompt,
     )
     from work.negative_guidance_intervention import digest
+
+    api_base = _validated_api_base(api_base)
 
     verify_private_experiment_directory(workspace)
     verify_private_experiment_directory(packet_dir)
@@ -104,12 +129,13 @@ def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
         raise ValueError("experience_induction_method_set_invalid")
 
     verified: dict[str, dict[str, Any]] = {}
+    encoded_requests: dict[str, bytes] = {}
     source_digest: str | None = None
     source_audit_digest: str | None = None
     source_cases_digest: str | None = None
     for method in sorted(packets):
         packet = packets[method]
-        source, _encoded = _verify_packet(packet, method=method)
+        source, encoded = _verify_packet(packet, method=method)
         if source_digest is None:
             source_digest = packet["source_packet_digest"]
             source_cases_digest = packet["source_cases_digest"]
@@ -120,11 +146,30 @@ def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
                     != source_audit_digest):
             raise ValueError("experience_induction_source_set_mismatch")
         verified[method] = source
+        encoded_requests[method] = encoded
     if (audit.get("source_packet_digest") != source_digest
             or audit.get("source_cases_digest") != source_cases_digest
             or audit.get("source_verification_audit_digest")
                 != source_audit_digest):
         raise ValueError("experience_induction_audit_source_mismatch")
+    audit_methods = audit.get("methods")
+    if not isinstance(audit_methods, list) or len(audit_methods) != len(packets):
+        raise ValueError("experience_induction_audit_method_set_invalid")
+    audit_rows = {row.get("method"): row for row in audit_methods
+        if isinstance(row, dict)}
+    if set(audit_rows) != set(packets):
+        raise ValueError("experience_induction_audit_method_set_invalid")
+    for method, packet in packets.items():
+        prompt = _render_pinned_hermes_prompt(
+            template_digest=audit.get("template_digest"),
+            system_content=b"", user_content=encoded_requests[method])
+        audit_row = audit_rows[method]
+        if (audit_row.get("prompt_digest") !=
+                "sha256:" + hashlib.sha256(prompt).hexdigest()
+                or audit_row.get("prompt_utf8_bytes") != len(prompt)
+                or audit_row.get("token_count") !=
+                    audit.get("common_input_token_count")):
+            raise ValueError("experience_induction_prompt_audit_binding_invalid")
 
     if (manifest_source.is_symlink() or not manifest_source.is_file()
             or not model_tag or len(model_tag) > 128
@@ -132,7 +177,7 @@ def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
         raise ValueError("experience_induction_model_configuration_invalid")
     manifest_digest = _digest_file(manifest_source)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    request = urllib.request.Request("http://127.0.0.1:11434/api/tags",
+    request = urllib.request.Request(api_base + "/api/tags",
         method="GET")
     with opener.open(request, timeout=5) as response:
         tags_payload = json.loads(response.read(1_048_576).decode("utf-8"))
@@ -141,12 +186,13 @@ def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
         and row.get("digest") == manifest_digest]
     if len(matching) != 1:
         raise ValueError("experience_induction_ollama_manifest_mismatch")
-    request = urllib.request.Request("http://127.0.0.1:11434/api/version",
+    request = urllib.request.Request(api_base + "/api/version",
         method="GET")
     with opener.open(request, timeout=5) as response:
         version_payload = json.loads(response.read(4096).decode("utf-8"))
     runtime_bundle = {
         "backend": "ollama-loopback",
+        "api_base": api_base,
         "version": str(version_payload.get("version", "unknown")),
         "model_manifest_digest": manifest_digest,
         "runtime_attestation": "local_observation_only",
@@ -185,7 +231,8 @@ def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
     session = RootlessExperimentalOllamaEpistemicSession(
         model_manifest_path=staged_manifest, model_name=model_tag,
         root=run_root, session_binding=session_binding,
-        developmental_cycle=True, gpu_layers=gpu_layers)
+        developmental_cycle=True, gpu_layers=gpu_layers,
+        ollama_api_base=api_base)
     try:
         identity = dict(session.observed_current_model_identity())
         preregistration = {
@@ -198,10 +245,15 @@ def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
             "model_context_tokens": 8192,
             "generation_reserve_tokens": _GENERATION_TOKENS,
             "max_new_tokens": _GENERATION_TOKENS,
+            "output_schema_digests": {method: digest(
+                experience_induction_method_output_schema(method,
+                    source_packet=packets[method]["request"]["source_packet"]))
+                for method in sorted(packets)},
             "temperature": 0,
             "top_p": 1,
             "backend_seed": 42,
             "gpu_layers": gpu_layers,
+            "api_base": api_base,
             "cpu_threads": 5,
             "keep_alive": "15m",
             "think": False,
@@ -242,9 +294,12 @@ def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
             packet = packets[method]
             source_packet, encoded_request = _verify_packet(packet, method=method)
             prompt = encoded_request.decode("utf-8", errors="strict")
+            output_schema = experience_induction_method_output_schema(method,
+                source_packet=packet["request"]["source_packet"])
+            output_schema_digest = digest(output_schema)
             correlation_id = "experience-induction-" + method + "-" + uuid.uuid4().hex[:16]
             budget = LocalModelInvocationBudget(
-                max_input_chars=48_000, max_output_chars=4000,
+                max_input_chars=48_000, max_output_chars=8000,
                 max_new_tokens=_GENERATION_TOKENS, timeout_seconds=180,
                 max_calls_per_correlation=1)
             request = session.build_request(
@@ -253,15 +308,18 @@ def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
                 correlation_id=correlation_id,
                 lifecycle_phase="experimental_induction",
                 expected_output_format="json", budget=budget,
+                structured_output_schema=output_schema,
                 upstream_evidence={
                     "source_packet_digest": source_digest,
                     "source_cases_digest": source_cases_digest,
                     "source_verification_audit_digest": source_audit_digest,
                     "method_packet_digest": packet["method_packet_digest"],
                     "prompt_audit_digest": audit_digest,
+                    "output_schema_digest": output_schema_digest,
                 },
                 linkage={"experiment_run_id": run_id,
                     "induction_method": method,
+                    "output_schema_digest": output_schema_digest,
                     "target_probes_included": False,
                     "answer_keys_included": False})
             receipt = session.invoke(request, persist=True,
@@ -274,6 +332,7 @@ def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
             row: dict[str, Any] = {
                 "method": method,
                 "method_packet_digest": packet["method_packet_digest"],
+                "output_schema_digest": output_schema_digest,
                 "request_id": request.request_id,
                 "request_digest": request.request_digest,
                 "receipt_id": receipt.receipt_id,
@@ -356,6 +415,7 @@ def main() -> int:
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--model-tag", required=True)
     parser.add_argument("--gpu-layers", type=int, default=0)
+    parser.add_argument("--api-base", default="http://127.0.0.1:11434")
     parser.add_argument("--preceding-attempt", action="append", default=[])
     args = parser.parse_args()
     workspace = args.workspace.resolve(strict=True)
@@ -367,7 +427,8 @@ def main() -> int:
             workspace=workspace,
             manifest_source=args.manifest.resolve(strict=True),
             model_tag=args.model_tag, gpu_layers=args.gpu_layers,
-            preceding_attempts=args.preceding_attempt)
+            preceding_attempts=args.preceding_attempt,
+            api_base=args.api_base)
     except (OSError, ValueError, RuntimeError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, sort_keys=True))

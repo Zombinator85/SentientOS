@@ -1,6 +1,6 @@
 # Experience-induction mechanism ablation
 
-**Status:** induction attempts timed out; a private held-out target block is frozen; no candidate or target evaluation exists
+**Status:** five source-only induction candidates are frozen; private held-out target block remains unevaluated
 **Prepared:** 2026-12-06  
 **Scope:** method comparison and held-out preparation; no resident integration or authority change
 
@@ -128,46 +128,36 @@ qualification and correction-lineage path.
 
 ## Readiness
 
-The seven core conditions are a proposed method-level study, not the
+The seven core conditions remain a proposed method-level study, not the
 representation ablation and not a completed eight-arm experiment. The explicit
-conflict condition is presently ineligible because the inspected checkpoint
-contains no independently certified qualifying conflict. The five method-level
-candidate-generation prompts are now privately frozen and token-audited against
-one archive-reverified source set. It contains six score-bound cases, one
-success and one failure from each of three distinct variable-mapping tasks. The
-five rendered prompts match at 3,377 input tokens; the bounded SentientOS
-Ollama session has an 8,192-token context and a 256-token generation budget.
+conflict condition is ineligible until independently verified evidence
+supports incompatible prescriptions under overlapping applicability. The five
+method prompts use one archive-reverified source set: six score-bound cases,
+one success and one failure from each of three variable-mapping tasks. Their
+rendered inputs match at 3,377 tokens. The latest inference audit reserves
+4,096 generation tokens inside an 8,192-token context; prompt bytes were
+reverified unchanged when that reserve was amended.
 
-Three 14B attempts were made without producing candidate text: the first was
-interrupted before a receipt was written, the second timed out on the 12-case
-packet, and the third timed out on the six-case packet. Ollama reports
-CPU-only execution and its server log records zero of
-41 layers offloaded to the RTX 3060. No method candidate was decoded, no target
-probe or scoring key was exposed, and no held-out evaluation was performed.
-Candidate induction therefore remains incomplete. The frozen candidate
-prompts and their audits remain in private custody. The installed model and
-serving-template identities were verified read-only. The published affine
-campaign directory explicitly excludes raw source runs, prompts, and private
-history bundles, so its public summaries cannot serve as archive-verified
-induction inputs by themselves.
+On 2026-12-06, the pinned Hermes 4 14B Q4_K_M model completed all five calls
+through an isolated Ollama CUDA sidecar on the RTX 3060. The exact model blob
+digest remained bound to the prior model observation. The latest complete run
+is `rootless-cognition-cycle-3a09db726ceb4fc695a0`, digest
+`sha256:68a5e4573af4addfc3064ea7a98bd00de1fac9a169b861d613ec9c666b3a706f`.
+All five outputs decoded into structurally valid, source-cited, non-authoritative
+candidate artifacts without truncation. Earlier 2,048-token/schema attempts and
+two 4,096-token attempts are retained as preceding attempts; those runs exposed
+truncation and duplicate-reference failure modes that informed the bounded
+schema changes. Candidate validity establishes only structure and source
+binding, not that a lesson is true or improves behavior.
 
-A separate target block has now been frozen privately from a fresh
-variable-mapping task. Its 12 probes do not overlap the 35 distinct source
-probe values reconstructed from the three source tasks, and it uses a mapping
-not used by those tasks. The public request contains no answer values; the
-oracle key is held in a sibling private directory. The verifier binds the
-block to the actual source-packet digest, reconstructs the target task from
-the private key, and reopens the three archived source task records. This
-preparation does not expose the target to candidate induction, run inference,
-or evaluate any method. The block is ready for a future matched evaluation
-only after candidate generation succeeds and target-answer prompts are
-independently frozen and audited.
-
-The pinned 14B model did not produce candidate text in three bounded attempts.
-Windows Ollama detected the RTX 3060 but selected its CPU backend and offloaded
-zero model layers; the two CPU attempts timed out at 180 seconds. The held-out
-block remains sealed and unevaluated. No resident cognition change or
-candidate authority follows from this preparation.
+A separate 12-probe target block remains frozen privately. It has zero overlap
+with the 35 source probe values and uses a mapping absent from the source tasks.
+Its public descriptor contains no answer values; the scoring key remains in a
+sibling private directory. The block verifier binds both files to the source
+packet and independently reopens the three archived source tasks. No target
+probe or answer key has entered induction. No target-answer prompts have yet
+been frozen, and no held-out evaluation has been performed. Candidate artifacts
+remain non-authoritative and have not been integrated into resident cognition.
 
 The CPU-side [method packet builder and output validator](experience_induction_method_packets.py)
 now constructs Reflexion, ExpeL-style, AutoGuide-style, PlugMem-style, and
@@ -175,8 +165,8 @@ ReasoningBank-style induction requests from the same source packet. It requires
 the archive verifier's receipt-and-score reopening audit, binds source
 references and request bytes, and returns non-authoritative artifacts. Its
 semantic validation is structural and citation-based; it cannot establish
-that a generated lesson is true or useful. It has not been exercised against
-an experiment packet or connected to resident retrieval.
+that a generated lesson is true or useful. It has now decoded one complete
+five-method induction run, while remaining disconnected from resident retrieval.
 
 The [private packet preparation command](prepare_experience_induction_method_packets.py)
 loads one source packet and its archive verification audit, builds all five

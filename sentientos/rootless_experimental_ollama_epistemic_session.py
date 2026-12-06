@@ -61,12 +61,13 @@ ROOTLESS_DEVELOPMENTAL_MAX_INPUT_CHARS = 48_000
 
 
 def _rootless_ollama_model_options(*, model_name: str,
-        manifest_digest: str, gpu_layers: int = 0) -> dict[str, Any]:
+        manifest_digest: str, gpu_layers: int = 0,
+        api_base: str = "http://127.0.0.1:11434") -> dict[str, Any]:
     """Bound experimental Ollama placement; acceleration is always explicit."""
     if type(gpu_layers) is not int or not 0 <= gpu_layers <= 128:
         raise RootlessExperimentalError("ollama_gpu_layer_limit_invalid")
     return {
-        "api_base": "http://127.0.0.1:11434",
+        "api_base": api_base,
         "model": model_name,
         "manifest_sha256": manifest_digest,
         "num_gpu": gpu_layers,
@@ -134,7 +135,8 @@ class RootlessExperimentalOllamaEpistemicSession(
                  root: Path, session_binding: Mapping[str, Any],
                  kernel_factory: Any | None = None,
                  developmental_cycle: bool = False,
-                 gpu_layers: int = 0) -> None:
+                 gpu_layers: int = 0,
+                 ollama_api_base: str = "http://127.0.0.1:11434") -> None:
         self.root = validate_experiment_root(root)
         self.experimental_profile = ("developmental_cognition_cycle"
             if developmental_cycle else "epistemic_revision")
@@ -146,7 +148,7 @@ class RootlessExperimentalOllamaEpistemicSession(
         # so the actual governed hosted-companion call can fit while keeping
         # the separate epistemic-revision profile at its existing bound.
         max_context_tokens = 8192 if developmental_cycle else MAX_CONTEXT_TOKENS
-        max_new_tokens = 512 if developmental_cycle else MAX_NEW_TOKENS
+        max_new_tokens = 4096 if developmental_cycle else MAX_NEW_TOKENS
         try:
             self.root.relative_to(EXPERIMENT_ROOT.resolve(strict=True))
         except (ValueError, OSError) as exc:
@@ -166,7 +168,8 @@ class RootlessExperimentalOllamaEpistemicSession(
                 or len(model_name) > 128):
             raise RootlessExperimentalError("ollama_experimental_model_binding_invalid")
         options = _rootless_ollama_model_options(model_name=model_name,
-            manifest_digest=manifest_digest, gpu_layers=gpu_layers)
+            manifest_digest=manifest_digest, gpu_layers=gpu_layers,
+            api_base=ollama_api_base)
         self.config = ModelConfig(
             [ModelCandidate(path, "ollama", model_name, options)],
             default_engine="ollama", max_context_tokens=max_context_tokens,
@@ -194,8 +197,8 @@ class RootlessExperimentalOllamaEpistemicSession(
         self._allowed_purposes = frozenset(required_purposes)
         self._max_input_chars = (ROOTLESS_DEVELOPMENTAL_MAX_INPUT_CHARS
             if developmental_cycle else MAX_PROMPT_CHARS)
-        self._max_output_chars = 4000 if developmental_cycle else MAX_OUTPUT_CHARS
-        self._max_new_tokens = 512 if developmental_cycle else MAX_NEW_TOKENS
+        self._max_output_chars = 8000 if developmental_cycle else MAX_OUTPUT_CHARS
+        self._max_new_tokens = 4096 if developmental_cycle else MAX_NEW_TOKENS
         self._max_timeout_seconds = MAX_CALL_TIMEOUT_SECONDS
         self._max_calls = (ROOTLESS_DEVELOPMENTAL_MAX_CALLS
             if developmental_cycle else 4)
@@ -220,8 +223,9 @@ class RootlessExperimentalOllamaEpistemicSession(
             "artifact_size_bytes": manifest_size, "artifact_path": str(path),
             "model_id": model_name,
             "schema_version": "sentientos.ollama_local_manifest_observation:v1"}
+        api_base = str(options["api_base"])
         request = urllib.request.Request(
-            "http://127.0.0.1:11434/api/version", method="GET")
+            api_base + "/api/version", method="GET")
         try:
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             with opener.open(request, timeout=5) as response:
@@ -231,6 +235,7 @@ class RootlessExperimentalOllamaEpistemicSession(
                 "ollama_runtime_observation_failed") from exc
         self.runtime_bundle = {
             "backend": "ollama-loopback",
+            "api_base": api_base,
             "version": str(payload.get("version", "unknown")),
             "model_manifest_digest": manifest_digest,
             "runtime_attestation": "local_observation_only"}
