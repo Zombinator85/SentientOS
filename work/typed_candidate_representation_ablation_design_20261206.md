@@ -710,3 +710,24 @@ epistemic evaluation time when a prior epistemic state is present. Thus
 temporal-freshness review cannot account for the changed prompts in this
 preview. This narrows the unresolved cause; it does not identify a replacement
 cause or make any of the frozen slots usable.
+
+### Runtime-seeded replacement cohort preparation
+
+The CPU preflight now has an opt-in `--runtime-seeded-preview` mode for vector
+check pairs. It copies the source history store, runtime admission ledger, and
+digest-bound cognition-recovery files using the runner's seed boundary, then
+rechecks all three source and destination boundaries before returning. The
+frozen report records that seed posture and its boundary digests; subsequent
+preflight verification rebuilds from the same posture. The ordinary full-tree
+preview path remains available for older protocols.
+
+A replacement six-pair cohort was prepared from the same 64-record source
+history with six new 12-probe tasks (seeds 633, 634, 636, 637, 645, and 646).
+The probes are disjoint from the complete source history and mutually disjoint
+across all six tasks. Each pair uses the same two allowlisted history records;
+the frozen treatment changes only the positive-evidence rejected-rule check.
+All six owner prompt pairs were rebuilt from the runner-seeded state, and all
+six runner CPU checks matched the pinned model identity before allocating a run
+slot. No model was loaded and no inference was performed. Their private
+previews, analysis plans, allowlists, and answer material remain in the
+experimental state directory. Hermes outcome measurement is still pending.
