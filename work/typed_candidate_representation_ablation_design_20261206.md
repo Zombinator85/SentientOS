@@ -27,6 +27,22 @@ testing these representations. [AutoGuide](https://proceedings.neurips.cc/paper_
 [ReasoningBank](https://openreview.net/forum?id=jL7fwchScm),
 [ReMe](https://aclanthology.org/2026.findings-acl.829/)
 
+The direct rejected-rule prompt check has already been tried in multiple
+separate exploratory cohorts. In the initial five-pair cohort, it produced no
+correct answers and increased repeats of the rejected rule (35/60 versus
+24/60). In the separate six-pair cohort, no control repeated that rule, so the
+cohort had no opportunity to measure prevention; its correct count was 5
+versus 8 without the check. A later, post-result three-task counterbalance
+produced 1/36 correct with the check and 10/36 without it, with identical
+coverage and one rejected-rule repeat per arm. That third cohort is exploratory
+and one task accounts for the large difference. These cohorts must remain
+separate and do not establish a general causal effect. Taken together, they
+are sufficient reason to stop treating a verbal reminder as the next
+development step. The relevant question is whether score-bound experience,
+distilled into a conditional prescription, changes behavior under a frozen
+matched comparison. See the [resident experiment record](../docs/development/resident_developmental_cognition.md#rejected-rule-vector-check-instruction-pilot)
+and the [answer-free cohort aggregate](../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_v1_answer_free_cohort_aggregate_20261202.json).
+
 ### Implementation and license boundary
 
 Reuse the published mechanisms, not their agent frameworks. AutoGuide's
