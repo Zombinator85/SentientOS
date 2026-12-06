@@ -373,7 +373,7 @@ def decode_experience_induction_method_output(*, text: str,
             "invalidation_conditions"}
         predicates = raw.get("applicability_predicates")
         if (set(raw) != expected or not isinstance(predicates, list)
-                or len(predicates) > _MAX_ITEMS):
+                or not 1 <= len(predicates) <= _MAX_ITEMS):
             raise ValueError("method_induction_plugmem_shape_invalid")
         output = {
             "proposition": _text(raw["proposition"], field="proposition"),

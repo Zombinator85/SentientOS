@@ -56,6 +56,12 @@ contrastive-input boundary. The planned representation ablation remains
 unexecuted; this note is not evidence that any imported mechanism improves
 Hermes behavior.
 
+The method-packet decoder now rejects a PlugMem-style prescription that omits
+all applicability predicates. This is a shape safeguard only: it ensures the
+candidate states a scope, but does not establish that the stated predicate is
+true or that the prescription improves later behavior. Predicate validation
+and resident integration remain future work behind independent evaluation.
+
 ## References
 
 - [AutoGuide, NeurIPS 2024 proceedings](https://proceedings.neurips.cc/paper_files/paper/2024/hash/d8efbb5dd415974eb095c3f06bff1f48-Abstract-Conference.html)
