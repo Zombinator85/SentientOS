@@ -97,6 +97,29 @@ none had conflicting correct answers on a shared probe. That is evidence that
 family membership alone does not establish applicability, not evidence that
 the candidates conflict. Do not combine such candidates as one rule unless a
 separate applicability binding supports that comparison.
+
+### Preserve task scope when projecting conflicts
+
+The runtime helper
+[`_task_family_conflicting_probe_inputs`](../sentientos/resident_developmental_cognition.py)
+currently groups evaluator-correct answer digests by numeric probe input across
+the task family, then removes guidance for any input with multiple answers.
+Its key omits the source task digest and history condition. That can suppress
+correct guidance from distinct tasks whose mappings legitimately differ; the
+helper is a conservative retrieval filter, not a validated conflict judgment.
+
+A developmental conflict projection must preserve the exact source task digest,
+probe, history condition, observed disposition, evaluator outcome, and evidence
+receipt references. A correct answer versus a scored wrong answer is positive
+and negative experience, not an unresolved knowledge conflict. A difference
+between history-present and history-withheld behavior is a measured condition
+contrast, not a contradiction; in particular, a withheld-condition abstention
+must not become a general abstention rule when applicable positive history is
+available. Only compare evidence within an exact task/probe scope, and keep a
+genuine unresolved conflict state separate from both negative guidance and
+condition effects. Fresh target task digests cannot inherit a conflict merely
+because their numeric probe matches an older task.
+
 Generate the full candidate once from those source cases, then freeze it and
 all ablation projections before opening any target answer key. The induction
 packet builder in [`contrastive_candidate_induction.py`](contrastive_candidate_induction.py)
