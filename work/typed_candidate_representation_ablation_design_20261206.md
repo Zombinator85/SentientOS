@@ -106,15 +106,28 @@ durable record/writeback-receipt binding and uses the existing history
 projection. It does not reopen original inference/scoring receipts or
 independently rescore outcomes; the packet labels this boundary explicitly.
 
+A subsequent CPU-only source audit reopened the exact private task plan, the
+original score artifact, and its archived inference receipt. The score digest
+and score-record digest recomputed; task and plan digests matched; every stored
+per-probe evaluator label and answer matched the source task oracle; all four
+packet cases matched their score rows; and the invocation receipt validated
+and bound the scored output digest. This is a reproducibility audit using the
+repository's objective oracle, not a second independent scoring
+implementation. The frozen packet remains unchanged and retains its original
+caller-asserted verification posture; this audit does not certify candidate
+truth or transfer applicability. An answer-free sidecar audit receipt is stored
+with the private packet under owner-only file permissions; it contains the
+source and score bindings plus the check outcomes, but no answers, raw model
+output, or held-out material.
+
 A CPU-only descriptive check of that private packet found three successful
 examples with three distinct inputs, which support one unique integer-affine
 fit, and one failed example whose answer is inconsistent with that fit. This
 shows that the frozen source packet contains a contrast for an induction
-proposal. It does not independently verify the underlying score custody, prove
-that the relation is true outside the source task, establish applicability to
-another task, or validate any model-generated candidate. The exact relation,
-examples, and private packet remain outside this design document and the
-repository.
+proposal. It does not prove that the relation is true outside the source task,
+establish applicability to another task, or validate any model-generated
+candidate. The exact relation, examples, and private packet remain outside
+this design document and the repository.
 
 The typed candidate contract permits an empty applicability-predicate list.
 This is deliberate: task-family membership and an opaque source-task digest do
