@@ -656,10 +656,14 @@ retried; the other five registered slots remain unrun. This is an execution
 integrity failure, not a model outcome, and yields no evidence about the
 positive-evidence instruction.
 
-The runner's CPU `--check` path still reports both saved requests verified, but
-that check validates model identity and frozen request bindings; it does not
-reconstruct the runtime prompts against the current cycle state. A future
-attempt needs a non-inference live-prompt preflight that exercises the same
+The runner's CPU `--check` path calls `prepare`, which verifies the saved
+preflight by rebuilding its prompts from a copy of the full source
+`resident-cognition` tree, then checks model identity and the saved request
+bindings. That reconstruction is useful, but it does not use the runner's
+narrower seeded state and therefore cannot certify execution-time prompt
+equality. The present-day reconstruction also fails against the frozen report,
+so no current `--check` success is claimed. A replacement experiment needs a
+non-inference preflight that exercises the same state-seeding and owner prompt
 reconstruction path used immediately before inference. The original cohort
 must remain frozen; any replacement previews require a new preregistered
 cohort and fresh disjoint probes. The private failure record is retained with
