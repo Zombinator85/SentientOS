@@ -86,7 +86,7 @@ will work.
 ## Candidate representation arms
 
 Use a complete-block design: each held-out task is answered once in each of
-the following eight arms. Keep the task, probe vector, history source set,
+the seven core arms below. Keep the task, probe vector, history source set,
 model identity, generation settings, output schema, and answer budget fixed
 within the block. Randomize arm order using a frozen schedule.
 
@@ -101,15 +101,30 @@ within the block. Randomize arm order using a frozen schedule.
    applicability predicates.
 6. **Conditional prescription:** the same procedure with explicit conditions
    for when it applies and when it does not.
-7. **Conflict policy:** the prespecified conflict/abstention rule and its
-   disposition, without unrelated descriptive detail.
-8. **Full typed candidate:** proposition, prescription, applicability
+7. **Full typed candidate:** proposition, prescription, applicability
    predicates, conflict/abstention policy, score-bound support and opposition,
    ordinary-task disposition, conflict disposition, and invalidation conditions.
 
-The prompt budget must be equalized with the pinned model tokenizer, not by
-character count alone. Preserve one shared answer schema and a common maximum
-context allocation. Record exact token counts and hashes for every arm before
+Add a conflict-policy arm only when the frozen source evidence contains a
+genuine, independently supported applicability overlap with incompatible
+prescriptions, and the candidate has a score-bound conflict policy. The current
+frozen candidate has no conflict policy, and its source packet does not
+establish such a conflict; the renderer therefore rejects that arm. Do not
+manufacture a conflict rule to complete a fixed arm count. When a qualifying
+candidate exists, preregister a separate conflict-handling comparison and keep
+its results distinct from the seven-arm representation study.
+
+The complete rendered prompts must have equal input-token counts under the
+pinned model tokenizer, not merely a shared maximum allocation. Keep the task,
+answer contract, and representation block at fixed boundaries; put any
+tokenizer-measured, whitespace-only padding between the representation block
+and the common answer contract so the shared task and output schema remain
+aligned. Re-tokenize the whole prompt after padding, including the serving
+template. Do not estimate padding from standalone block counts: the tokenizer
+does not add tokens linearly for repeated whitespace. If the serving path
+strips or rewrites that padding, stop preflight and use an explicitly
+preregistered token-budget/sham design instead of claiming equal prompt sizes.
+Record exact final prompt token counts and hashes for every arm before
 execution. If a tokenizer cannot be reproduced on CPU, the cohort is not ready
 for inference.
 
@@ -269,18 +284,19 @@ fill that gap with a guessed condition.
 
 Target task digests and probes must be fresh and absent from all selected
 source records, earlier public artifacts, and model-facing candidate content.
-The eight arms receive no held-out answers or evaluator feedback. Score every
+The seven core arms receive no held-out answers or evaluator feedback. Score every
 arm only after all calls in the frozen block finish. No target output becomes
 new source evidence for that same cohort.
 
 Start with three independently specified synthetic task families, each with
 18 held-out task blocks and 12 probes per task. Analyze each family separately;
-do not pool them into a single success claim. This is 432 answer calls plus
-three candidate-induction calls, before any failure-recovery allowance. The
-call count is a planning estimate, not an execution authorization or a claim
-about wall-clock duration. A family that cannot provide genuinely distinct
-applicability conditions and answer keys should not be counted as an
-independent family.
+do not pool them into a single success claim. The seven-arm core design is 378
+answer calls plus three candidate-induction calls, before any failure-recovery
+allowance. A qualifying conflict-policy study would add its own separately
+preregistered calls. These counts are planning estimates, not execution
+authorization or claims about wall-clock duration. A family that cannot
+provide genuinely distinct applicability conditions and answer keys should
+not be counted as an independent family.
 
 ## Outcomes and retention rule
 
@@ -333,7 +349,7 @@ receives resident, execution, or authority status. [ReMe primary paper](https://
 The workbench contract and packet builder are experimental and have not been
 connected to resident writeback. The frozen v4 and contextual v5 source-
 induction requests have exact CPU token counts, but neither candidate has
-been generated. No eight-arm plan, target task keys, ablation inference
+been generated. No seven-arm plan, target task keys, ablation inference
 receipts, or ablation score outputs have been created; that experiment still
 requires frozen prompts and per-arm token counts. The existing 18-pair
 reminder cohort is relevant negative evidence, not a substitute for this
@@ -569,6 +585,14 @@ counts are 91 raw-experience, 40 proposition, 63 prescription, 235 conditional
 prescription, and 726 full-typed tokens. These counts are not complete prompt
 budgets and show that the arms are not budget-matched. The private manifest and
 block digests are in the attached token audit. A frozen target task and template,
-equalized complete prompts, and the remaining no-history, sham, and
-conflict-policy arms are still required before the representation comparison
-can run. No Hermes inference or held-out material was used.
+equalized complete prompts, and the no-history and sham prompts are still
+required before the core representation comparison can run. A conflict-policy
+arm is conditional on a future candidate with qualifying conflict evidence.
+No Hermes inference or held-out material was used.
+
+A synthetic CPU tokenizer probe showed why final prompts must be recounted:
+the test string tokenized to 11 tokens, with one trailing newline to 12, ten
+newlines still to 12, and one hundred newlines to 15. This is only a raw
+tokenizer check, not a check of whitespace preservation through Ollama's
+serving template. The final prompt preflight must verify that boundary before
+relying on whitespace padding.
