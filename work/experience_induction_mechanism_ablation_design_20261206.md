@@ -1,8 +1,8 @@
 # Experience-induction mechanism ablation
 
-**Status:** partial preflight complete; induction attempts timed out; target study not preregistered
+**Status:** induction attempts timed out; a private held-out target block is frozen; no candidate or target evaluation exists
 **Prepared:** 2026-12-06  
-**Scope:** CPU-side protocol; no inference, resident integration, or authority change
+**Scope:** method comparison and held-out preparation; no resident integration or authority change
 
 ## Question
 
@@ -150,9 +150,24 @@ serving-template identities were verified read-only. The published affine
 campaign directory explicitly excludes raw source runs, prompts, and private
 history bundles, so its public summaries cannot serve as archive-verified
 induction inputs by themselves.
-The published affine campaign directory explicitly excludes raw source runs,
-prompts, and private history bundles, so its public summaries cannot serve as
-archive-verified induction inputs by themselves.
+
+A separate target block has now been frozen privately from a fresh
+variable-mapping task. Its 12 probes do not overlap the 35 distinct source
+probe values reconstructed from the three source tasks, and it uses a mapping
+not used by those tasks. The public request contains no answer values; the
+oracle key is held in a sibling private directory. The verifier binds the
+block to the actual source-packet digest, reconstructs the target task from
+the private key, and reopens the three archived source task records. This
+preparation does not expose the target to candidate induction, run inference,
+or evaluate any method. The block is ready for a future matched evaluation
+only after candidate generation succeeds and target-answer prompts are
+independently frozen and audited.
+
+The pinned 14B model did not produce candidate text in three bounded attempts.
+Windows Ollama detected the RTX 3060 but selected its CPU backend and offloaded
+zero model layers; the two CPU attempts timed out at 180 seconds. The held-out
+block remains sealed and unevaluated. No resident cognition change or
+candidate authority follows from this preparation.
 
 The CPU-side [method packet builder and output validator](experience_induction_method_packets.py)
 now constructs Reflexion, ExpeL-style, AutoGuide-style, PlugMem-style, and
