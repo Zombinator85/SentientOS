@@ -130,6 +130,24 @@ establish applicability to another task, or validate any model-generated
 candidate. The exact relation, examples, and private packet remain outside
 this design document and the repository.
 
+The four packet cases cover all four probes in that source task, so none is
+available as a held-out probe. The source family is present in SentientOS's
+fixed task-mapping registry. A transfer evaluation must therefore use a new
+task digest with fresh probes from that registered family; the independent
+protocol should establish applicability from its frozen task plan and family
+registry, while keeping the expected mapping out of the inducer's input and
+revealing it only to scoring after every arm has finished.
+
+The prepared source-induction request was tokenized on CPU against the exact
+installed Hermes GGUF and its local Ollama prompt template, with no system
+message: 2,133 tokens for 5,028 UTF-8 bytes. The model manifest sets a 4,096
+token context, leaving 1,963 tokens before generation. The tokenizer was the
+hash-verified Ubuntu x64 CPU asset from [llama.cpp b13016](https://github.com/ggml-org/llama.cpp/releases/tag/b13016);
+its input used the model-default BOS setting and parsed special tokens. An
+answer-free, owner-only token audit receipt and the exact rendered prompt are
+stored beside the private packet. This count covers only that induction
+request, not any of the eight ablation arms.
+
 The typed candidate contract permits an empty applicability-predicate list.
 This is deliberate: task-family membership and an opaque source-task digest do
 not establish semantic applicability. A candidate without evidence-grounded
@@ -179,8 +197,9 @@ candidate in this study receives resident, execution, or authority status.
 ## Current readiness
 
 The workbench contract and packet builder are experimental and have not been
-connected to resident writeback. The packet reports byte size only; it does
-not prove a model-token budget. No eight-arm plan, target task keys, inference
-receipts, or score outputs have been created. The existing 18-pair reminder
-cohort is relevant negative evidence, not a substitute for this
-representation ablation.
+connected to resident writeback. The source-induction request has an exact
+CPU token count, but its candidate has not been generated. No eight-arm plan,
+target task keys, ablation inference receipts, or ablation score outputs have
+been created; that experiment still requires frozen prompts and per-arm token
+counts. The existing 18-pair reminder cohort is relevant negative evidence,
+not a substitute for this representation ablation.
