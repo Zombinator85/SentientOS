@@ -50,6 +50,9 @@ _TOKEN_TOTAL = re.compile(r"Total number of tokens:\s*(\d+)\s*\Z")
 _TEMPLATE_BLOCK = re.compile(
     r"(?ms)^TEMPLATE \"\"\"(.*?)\"\"\"\s*(?=^PARAMETER\b|\Z)")
 _SYSTEM_DIRECTIVE = re.compile(r"(?m)^SYSTEM(?:\s|$)")
+_HERMES_CONTROL_TOKEN = re.compile(
+    rb"<\|(?:im_start|im_end|im_sep|ghissue|meta_sep|meta_start|fim_suffix|"
+    rb"ghreview|tool_sep)\|>")
 
 
 def _sha256_file(path: Path) -> str:
@@ -133,6 +136,9 @@ def _render_pinned_hermes_prompt(*, template_digest: str,
         raise ValueError("prompt_audit_message_content_invalid")
     system_content.decode("utf-8", errors="strict")
     user_content.decode("utf-8", errors="strict")
+    if (_HERMES_CONTROL_TOKEN.search(system_content)
+            or _HERMES_CONTROL_TOKEN.search(user_content)):
+        raise ValueError("prompt_audit_message_contains_control_token")
     rendered = bytearray()
     if system_content:
         rendered.extend(b"<|im_start|>system\n")

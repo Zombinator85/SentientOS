@@ -597,6 +597,7 @@ directory may supply common_system.txt, alongside the shared user-content
 prefix and suffix and the seven named treatment blocks (plus an optional
 qualifying conflict block). The renderer accepts only the audited template
 digest and rejects a changed template or any Modelfile SYSTEM directive. It
+rejects Hermes message/control tokens inside supplied message content, then
 tokenizes the resulting full serving prompt with the hash-pinned CPU
 tokenizer/model and verifies that the Modelfile FROM path resolves to the same
 pinned model blob. It enforces equal counts and context/generation reserve and writes only prompt
