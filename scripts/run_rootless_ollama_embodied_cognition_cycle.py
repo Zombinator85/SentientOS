@@ -4866,11 +4866,14 @@ def _verify_synthetic_conflict_execution_context(*, paths: tuple[Path, Path],
 
 
 def _runtime_observation(model_digest: str) -> tuple[dict[str, Any], str]:
-    request = urllib.request.Request("http://127.0.0.1:11434/api/version", method="GET")
+    api_base = _rootless_ollama_model_options(model_name=MODEL_NAME,
+        manifest_digest=model_digest, gpu_layers=GPU_LAYERS)["api_base"]
+    request = urllib.request.Request(api_base + "/api/version", method="GET")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(request, timeout=5) as response:
         payload = json.loads(response.read(4096).decode("utf-8"))
     observed = {"backend": "ollama-loopback",
+        "api_base": api_base,
         "version": str(payload.get("version", "unknown")),
         "model_manifest_digest": model_digest,
         "runtime_attestation": "local_observation_only"}

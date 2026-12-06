@@ -731,3 +731,15 @@ six runner CPU checks matched the pinned model identity before allocating a run
 slot. No model was loaded and no inference was performed. Their private
 previews, analysis plans, allowlists, and answer material remain in the
 experimental state directory. Hermes outcome measurement is still pending.
+
+The first live slot was subsequently allocated and stopped in
+`model_and_runtime_preflight` with `epistemic_session_evidence_binding_mismatch`.
+The model identity prediction matched, but the runner's runtime digest omitted
+the configured Ollama API base while the session digest included it. No model
+was resident and no inference was performed; the governed unload record
+confirmed `target_model_not_resident`. This slot is preserved and will not be
+retried, and the other five slots were not run. The frozen replacement cohort
+is unusable for inference. The runner now includes its configured API base in
+the runtime observation digest so future sessions bind the same runtime
+evidence shape. A new cohort must be frozen after this source revision before
+any Hermes comparison is attempted.
