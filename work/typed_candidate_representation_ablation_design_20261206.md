@@ -932,3 +932,23 @@ A next-family study therefore needs score-bound v8 source knowledge and a
 candidate whose applicability is justified before it can use that large clean
 target range. The answer-free capacity audit digest is
 `sha256:584374ac27eecae03a8b522b9c0875f2dbadd55667e5030d122b32323640a26d`.
+
+### Reproducible v8 failure-pattern audit
+
+The CPU-only [v8 failure-pattern auditor](audit_novel_range_failure_patterns.py)
+now independently reopens the two canonical task plans, all six condition
+score records, and all six governed invocation receipts. It recomputes each
+score against its task plan and checks the receipt's output and request
+bindings before examining answer patterns. The answer-free result confirms
+six incorrect outputs across 18 probe-answer pairs, zero input-copy pairs,
+zero vectors with a perfect integer-affine fit, zero tasks whose three
+condition vectors are identical, and zero truncated outputs. Its digest is
+`sha256:5ae1b1f2b864a21140295ded84b0ba8d083ea35973051de8b7800d5d376eca25`.
+
+This rules out using the initial v8 archive as evidence for a stable repeated
+wrong rule. It does not show the family is unlearnable or that no other
+structure exists. Do not induce an anti-rule from these six failures. The next
+high-value evidence should include independently scored successes and failures
+on fresh v8 source tasks, or a different family with a complete source contrast
+and fresh held-out capacity. Any candidate must remain non-authoritative until
+the held-out behavior comparison passes.
