@@ -261,6 +261,15 @@ requires frozen prompts and per-arm token counts. The existing 18-pair
 reminder cohort is relevant negative evidence, not a substitute for this
 representation ablation.
 
+The private v6 induction packet has since been expanded to eight score-bound
+cases across four matched probes from one historical task. The current prompt
+token audit reports 4,083 input tokens in a 4,096-token context. That leaves no
+practical generation allowance, so this packet is not inference-ready even
+though its input alone is under the context ceiling. Preserve it as source
+evidence; trim or compress a separately digested induction request and reserve
+explicit context for candidate output before any Hermes call. Four probes from
+one task remain one task-level evidence unit, not four independent replications.
+
 ## Archived source-evidence intake
 
 A CPU-only inventory of one archived history set surfaced 21 objective runs
