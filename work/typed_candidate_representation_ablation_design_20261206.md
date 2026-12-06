@@ -295,10 +295,10 @@ and 723 additional context tokens. Its v3 token audit records the reserve, and
 the v6 verifier now rejects requests whose input plus reserve exceeds context.
 No inference was performed. Four cases across two probes from one task still
 form one task-level evidence unit, not independent replications. This turn's
-Windows verification confirmed the private packet, prompt, context, intake,
-and token-audit bindings, but did not reopen the archived run; it therefore
-reports `source_provenance_verified: false` until the canonical archive root is
-available to the verifier.
+dedicated verifier reopened the archived run, protocol, task plan, score rows,
+inference receipts, and selected case projections against the canonical WSL
+archive. It reports `source_provenance_verified: true` and confirms the packet,
+prompt, context, intake, and token-audit bindings.
 
 ## Archived source-evidence intake
 
