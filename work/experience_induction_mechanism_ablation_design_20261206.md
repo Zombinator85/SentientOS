@@ -254,6 +254,20 @@ separately within each task-family/applicability scope. Set any minimum sample
 and utility threshold before inference. Do not infer utility from retrieval
 frequency alone, use source-induction outcomes as reuse outcomes, or delete a
 canonical memory from one small study.
+
+When a prompt contains multiple memories, the independently scored outcome is
+initially evidence about that co-exposed set, not each memory in isolation.
+Bind the sorted memory-digest set to an exposure-bundle digest and report its
+outcomes at bundle level. Do not copy one successful outcome onto every member
+as an individual utility score. Individual contribution requires a predeclared
+matched ablation or randomized exposure design that varies the candidate
+memory while holding the task, remaining prompt context, model identity, and
+scoring procedure fixed. Keep the with/without or assignment receipts and
+compare paired outcomes; where interactions or carryover prevent that
+comparison, retain bundle-level attribution and mark individual utility
+unidentified. This prevents co-retrieval frequency from being mistaken for
+causal contribution and gives ReMe-style refinement an evidence boundary
+compatible with SentientOS's independent evaluation path.
 - [Reflexion, NeurIPS 2023](https://proceedings.neurips.cc/paper_files/paper/2023/hash/1b44b878bb782e6954cd888628510e90-Abstract-Conference.html)
 - [ExpeL, AAAI 2024](https://ojs.aaai.org/index.php/AAAI/article/view/29936)
 - [AutoGuide, NeurIPS 2024](https://proceedings.neurips.cc/paper_files/paper/2024/hash/d8efbb5dd415974eb095c3f06bff1f48-Abstract-Conference.html)
