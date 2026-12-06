@@ -505,19 +505,28 @@ text; shape and digest checks cannot establish their meaning. The CPU-only
 [`bind_typed_candidate_scope.py`](bind_typed_candidate_scope.py) now creates a
 separate binding from the digest-verified v8 packet, the exact support/opposition
 citations, and the registered task-family context. It records the cited source
-task and history condition, cited input bounds, registered source-stage and
-future-target ranges, and marks transfer applicability `unverified`. It
-rejects mismatches between the candidate's own source-scope record and its
-cited cases. This gives a later ablation a structured provenance/applicability
-boundary for both deterministic and packet-cited extracted candidates without
-making proposed predicates authoritative or connecting them to resident
-cognition. Only the deterministic baseline binding has been instantiated so
-far.
+task and history condition, cited input bounds, and registered source-stage
+and future-target ranges. It separates whether the registered task contract
+places a target in the same mapping family from whether the candidate has
+demonstrated transfer performance. Its scope classifier returns
+`eligible_for_transfer_evaluation` only for a fresh task matching the family,
+task kind, transformation class, mapping scope, history condition, and
+registered target input range. It re-verifies the candidate and source-scope
+binding against the packet before classifying; the caller-supplied target
+context remains unauthenticated and must be bound by the later experiment.
+The classifier does not score the candidate. This gives deterministic and
+packet-cited extracted candidates structured scope handling without making
+proposed predicates authoritative or connecting them to resident cognition.
+Only the deterministic baseline binding has been instantiated so far.
 
-The private binding for the deterministic baseline was generated and
-recomputed successfully. Its digest is
+The initial v1 private binding is preserved unchanged; its digest is
 `sha256:c435bbfc2eccfc4cd1085bee80ac32ea7b2b3b0bff721045a5b046d0210945b9`.
-The sidecar verifier confirms packet integrity and citation consistency only;
-it does not reopen the original scoring receipts, decide semantic applicability,
-or evaluate future behavior. The binding remains in the private experimental
-attachment, alongside its candidate and source packet.
+The v2 binding separates the registered same-mapping-family transfer scope
+from candidate performance, which remains unmeasured. Its digest is
+`sha256:c1bdcca008b17424e028283088abcbb1970dd4968351c44e314edbf746595dce`.
+A synthetic scope-matcher invocation returned eligible-for-evaluation for a
+matching registered context; it is a code-path check, not an experiment or
+target-task result. The sidecar verifier confirms packet integrity and citation
+consistency only; it does not reopen the original scoring receipts or score
+future behavior. Both bindings remain in the private experimental attachment,
+alongside their candidate and source packet.
