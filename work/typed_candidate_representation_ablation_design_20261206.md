@@ -422,3 +422,24 @@ hashes match the frozen audit values. Packet digest:
 `sha256:bebcc65088796c5be2fa69669822c30791cbf5db408226ffa28cf8411db065fa`.
 No candidate has been generated and no inference was performed; whether a
 distilled rule improves later answers remains unmeasured.
+
+## Research integration boundary
+
+The audited mechanisms map onto distinct SentientOS layers: AutoGuide
+motivates context-qualified applicability; PlugMem motivates separating
+propositions from prescriptions; ExpeL and ReasoningBank motivate success/failure
+abstraction; and ReMe motivates measured refinement and pruning. These are
+workbench adaptations, not framework dependencies. The [ReMe paper](https://aclanthology.org/2026.findings-acl.829/)
+and [MemGuard paper](https://aclanthology.org/2026.emnlp-main.423/) both
+describe model-judged quality or utility signals in lifecycle operations.
+SentientOS should keep such judgments distinct from its independently scored
+evidence and custody receipts.
+
+The existing [persistent epistemic state](../docs/architecture/persistent_epistemic_state.md)
+already supplies immutable evidence lineage, attributable revisions, later-tick
+projection, and calibrated outcome history. This makes another memory store
+unnecessary. The current v8 candidate remains workbench-only and has no
+resident integration. The open engineering question is how to carry its
+condition-qualified, independently scored evidence into the existing retrieval
+and later-cognition path, then measure the effect before any qualified change
+to resident state.
