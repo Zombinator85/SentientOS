@@ -460,3 +460,24 @@ Its present four-case, single-run evidence does not qualify for resident
 strategy inclusion. Keep the two paths separate until the v8 candidate has
 been extracted and independently evaluated; then compare results through the
 existing paired intervention instead of adding another resident memory store.
+
+## Deterministic-fit baseline
+
+Before model extraction, a CPU-only baseline builder fits an integer-affine
+relation using only the v8 packet's exact-score-correct source examples. It
+requires at least three distinct source inputs, a same-task/same-condition
+score-rejected answered example, and rejects any score-rejected output that
+agrees with the fitted relation. It generated a typed provisional prescription
+for `output = 2 * input + 1`, with three support citations and one opposing
+citation. The applicability text limits direct support to the registered
+source-stage range and condition; transfer-stage use remains an unverified
+hypothesis.
+
+The private candidate artifact is bound to packet digest
+`sha256:bebcc65088796c5be2fa69669822c30791cbf5db408226ffa28cf8411db065fa`.
+Its candidate digest is
+`sha256:94ecef413a9b05583dcb34203b37f1897ea0b30b8eff46361196d32e4a55028e`.
+This is a deterministic extraction baseline, not an LLM-generated lesson,
+resident memory, or behavioral result. It gives later evaluation a concrete
+rule proposal while preserving the distinction between fitting source evidence
+and demonstrating that subsequent cognition follows the rule.
