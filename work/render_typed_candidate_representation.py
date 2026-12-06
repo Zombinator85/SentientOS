@@ -109,6 +109,11 @@ def render_typed_candidate_representation(*, representation: str,
             "PROPOSED PRESCRIPTION\n" + candidate["prescription"]
             + "\nRequired disposition: "
             + str(candidate["required_disposition"]))
+        blocks.append(
+            "ANSWER-TIME APPLICATION\n"
+            "Use this proposed procedure to derive the response for the "
+            "registered task scope. Before responding, check that the "
+            "response follows the procedure and required disposition.")
     elif representation == "conditional_prescription":
         if not isinstance(candidate.get("prescription"), str):
             raise ValueError("candidate_projection_prescription_missing")
@@ -123,6 +128,14 @@ def render_typed_candidate_representation(*, representation: str,
             "EXTRACTOR-PROPOSED APPLICABILITY CONDITIONS (UNVERIFIED)\n"
                 + ("\n".join("- " + item for item in predicates)
                     if predicates else "No extractor-proposed condition."),
+            "ANSWER-TIME APPLICATION\n"
+                "Before answering, compare the target with the registered "
+                "task-scope condition and the proposed applicability "
+                "conditions above. If they apply, use the prescription to "
+                "derive the response, then check that the response follows "
+                "the prescription and required disposition. If they do not "
+                "apply, do not force this candidate; follow the ordinary "
+                "task answer contract.",
             "PROPOSED PRESCRIPTION\n" + candidate["prescription"],
             "Required disposition: "
                 + str(candidate["required_disposition"]),
@@ -159,6 +172,15 @@ def render_typed_candidate_representation(*, representation: str,
                 for item in candidate["applicability_predicates"])
                 if candidate["applicability_predicates"]
                 else "No extractor-proposed condition."))
+        if candidate.get("prescription") is not None:
+            blocks.append(
+                "ANSWER-TIME APPLICATION\n"
+                "Apply the proposed prescription only when the registered "
+                "scope and applicable predicates match. Derive the response "
+                "using that procedure and check consistency before replying. "
+                "If the candidate does not apply, follow the ordinary task "
+                "answer contract. For an applicable unresolved conflict, use "
+                "the candidate's conflict disposition.")
         blocks.append(
             "SOURCE SCORE POSTURE\n"
             f"{len(candidate['supporting_evidence'])} score-correct cases; "

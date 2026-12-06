@@ -101,9 +101,16 @@ within the block. Randomize arm order using a frozen schedule.
 4. **Proposition:** the descriptive claim supported by the source episodes,
    without advice about what to do.
 5. **Prescription:** the recommended response procedure, without explicit
-   applicability predicates.
+   applicability predicates. Its renderer instructs the model to derive the
+   response with the procedure and check that the response follows it.
 6. **Conditional prescription:** the same procedure with explicit conditions
-   for when it applies and when it does not.
+   for when it applies and when it does not. Before answering, the renderer
+   instructs the model to compare the target with the registered scope and
+   candidate predicates, apply the procedure only when those conditions hold,
+   and check response consistency. If they do not hold, it directs the model
+   to use the ordinary task contract. The task-frozen scoring key, not a
+   model self-report, determines whether the candidate applied and whether
+   the answer followed it.
 7. **Full typed candidate:** proposition, prescription, applicability
    predicates, conflict/abstention policy, score-bound support and opposition,
    ordinary-task disposition, conflict disposition, and invalidation conditions.
