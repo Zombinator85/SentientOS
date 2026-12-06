@@ -49,7 +49,10 @@ def _read_method_packets(directory: Path) -> dict[str, dict[str, Any]]:
     if os.name == "nt":
         rows = read_regular_files(private, max_entries=5,
             max_file_bytes=32_768, max_total_bytes=131_072,
-            suffix=".json", require_private_acl=True)
+            suffix="", require_private_acl=True)
+        if (len(rows) != 5 or any(not name.endswith(".json")
+                for name, _ in rows)):
+            raise ValueError("induction_audit_packet_directory_invalid")
     else:
         entries = sorted(private.iterdir(), key=lambda item: item.name)
         if (len(entries) != 5 or any(item.is_symlink() or not item.is_file()
