@@ -16,7 +16,7 @@ from work.negative_guidance_intervention import digest
 from work.typed_developmental_candidate import verify_typed_development_candidate
 
 
-PACKET_SCHEMA = "sentientos.contrastive_candidate_induction_packet:v2"
+PACKET_SCHEMA = "sentientos.contrastive_candidate_induction_packet:v3"
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _SUCCESS_OUTCOMES = {"correct", "appropriate_abstention"}
 _FAILURE_OUTCOMES = {"wrong", "inappropriate_abstention"}
@@ -104,11 +104,12 @@ def project_verified_history_example(*, task_family_id: str,
                 for value in (record_digest, source_task_digest,
                     source_score_digest))
             or not isinstance(example, Mapping)
+            or set(example) not in ({"probe_input", "observed_answer",
+                "evaluator_correct"}, {"probe_input", "observed_answer",
+                "evaluator_correct", "abstained"})
             or type(example.get("probe_input")) is not int
             or type(example.get("observed_answer")) is not int
             or type(example.get("evaluator_correct")) is not bool
-            or example.get("source_score_digest") != source_score_digest
-            or example.get("source_condition") != "history_present"
             or ("abstained" in example and example.get("abstained") is not False)):
         raise ValueError("contrastive_candidate_verified_example_invalid")
     outcome = "correct" if example["evaluator_correct"] else "wrong"
@@ -119,7 +120,7 @@ def project_verified_history_example(*, task_family_id: str,
         "task_family_id": task_family_id,
         "source_task_digest": source_task_digest,
         "source_score_digest": source_score_digest,
-        "source_condition": "history_present",
+        "source_projection_posture": "upstream_task_family_history_example",
         "probe_input": example["probe_input"],
         "observed_answer": example["observed_answer"],
         "evaluator_correct": example["evaluator_correct"],
@@ -186,7 +187,7 @@ def build_contrastive_candidate_induction_packet(*, task_family_id: str,
         "failure_case_count": sum(row["outcome"] in _FAILURE_OUTCOMES
             for row in cases),
         "source_verification_posture": (
-            "caller_asserted_upstream_score_verification_not_reverified"),
+            "caller_asserted_receipt_bound_score_projection_not_independently_rescored"),
         "held_out_material_included": False,
         "answer_keys_included": False,
         "candidate_authority": False,
@@ -237,7 +238,7 @@ def verify_induced_candidate_against_packet(*, candidate: object,
             or packet.get("token_budget_posture") !=
                 "utf8_bytes_only_not_model_token_count"
             or packet.get("source_verification_posture") !=
-                "caller_asserted_upstream_score_verification_not_reverified"
+                "caller_asserted_receipt_bound_score_projection_not_independently_rescored"
             or not isinstance(packet.get("source_cases"), list)
             or type(packet.get("success_case_count")) is not int
             or type(packet.get("failure_case_count")) is not int

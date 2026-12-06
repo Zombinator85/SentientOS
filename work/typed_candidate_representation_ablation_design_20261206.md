@@ -67,9 +67,10 @@ for inference.
 
 ## Source and target separation
 
-For each task family, first identify independently scored source records and
-freeze their record, score, and outcome-evidence digests. Keep successes and
-failures in the source set; do not let the extractor assign outcome labels.
+For each task family, first identify receipt-bound source records with stored
+score projections and freeze their record, score, and outcome-evidence
+digests. Keep successes and failures in the source set; do not let the
+extractor assign outcome labels.
 The workbench candidate schema binds each cited example to its source task
 digest as well as its record and score digests. A read-only sweep of the current
 64-record checkpoint found four family/model groups with two different
@@ -82,9 +83,10 @@ Generate the full candidate once from those source cases, then freeze it and
 all ablation projections before opening any target answer key. The induction
 packet builder in [`contrastive_candidate_induction.py`](contrastive_candidate_induction.py)
 projects one upstream-verified history example at a time, binds source cases,
-and checks candidate citations. Its projection verifies shape and digest
-bindings, but upstream record and score verification remains the responsibility
-of the existing receipt readers.
+and checks candidate citations. The private packet preparation verifies each
+durable record/writeback-receipt binding and uses the existing history
+projection. It does not reopen original inference/scoring receipts or
+independently rescore outcomes; the packet labels this boundary explicitly.
 
 Target task digests and probes must be fresh and absent from all selected
 source records, earlier public artifacts, and model-facing candidate content.
