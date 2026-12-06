@@ -148,6 +148,12 @@ semantic validation is structural and citation-based; it cannot establish
 that a generated lesson is true or useful. It has not been exercised against
 an experiment packet or connected to resident retrieval.
 
+The [private packet preparation command](prepare_experience_induction_method_packets.py)
+loads one source packet and its archive verification audit, builds all five
+method packets from that exact input, and writes them into a new private
+directory for the parity auditor. It does not reopen archives itself; the
+source verifier must already have produced the audit.
+
 The CPU-only [induction prompt auditor](audit_token_matched_experience_induction_packets.py)
 checks the five generated method packets before induction inference. It
 requires a private packet directory, identical embedded source packets and
