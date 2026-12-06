@@ -591,14 +591,14 @@ arm is conditional on a future candidate with qualifying conflict evidence.
 No Hermes inference or held-out material was used.
 
 [`audit_token_matched_representation_prompts.py`](audit_token_matched_representation_prompts.py)
-now provides the post-render preflight: it reads the seven named core prompt
-files (and an optional qualifying conflict arm) from an owner-private directory,
-counts the complete prompts with the hash-pinned CPU tokenizer/model, enforces
-equal counts and context/generation reserve, and writes only prompt hashes and
-counts. It does not generate prompts or validate their semantic equivalence;
-the frozen task builder must still supply identical task and response-contract
-text across arms, and a separate review must confirm the prompts contain no
-answer key.
+now provides the exact-token preflight: it reads a shared task/template prefix,
+a shared answer-contract suffix, and the seven named treatment blocks (plus an
+optional qualifying conflict block) from an owner-private directory. It
+assembles and tokenizes every complete prompt with the hash-pinned CPU
+tokenizer/model, enforces equal counts and context/generation reserve, and
+writes only prompt hashes and counts. The shared framing is identical by
+construction, but this tool does not validate its meaning or inspect treatment
+text for answer-key leakage; those remain separate freeze reviews.
 
 A synthetic CPU tokenizer probe showed why final prompts must be recounted:
 the test string tokenized to 11 tokens, with one trailing newline to 12, ten

@@ -1,9 +1,9 @@
-"""Audit exact-token parity for private, already-rendered experiment prompts.
+"""Audit exact-token parity for private representation experiment prompts.
 
 This CPU-only preflight reads prompt text files only. It does not construct
 tasks, read answer keys, call a model, or claim that the prompt content is
-methodologically valid. The caller must render the complete serving-template
-prompt for each arm before using this audit.
+methodologically valid. It assembles complete serving-template prompts from
+one shared prefix, one arm-specific treatment block, and one shared suffix.
 """
 from __future__ import annotations
 
@@ -77,13 +77,13 @@ def _verify_private_directory(path: Path) -> Path:
 def _read_prompt_files(prompt_dir: Path) -> dict[str, bytes]:
     prompt_dir = _verify_private_directory(prompt_dir)
     if os.name == "nt":
-        rows = read_regular_files(prompt_dir, max_entries=8,
+        rows = read_regular_files(prompt_dir, max_entries=10,
             max_file_bytes=1_048_576, max_total_bytes=4_194_304,
             suffix=".txt", require_private_acl=True)
     else:
         rows = []
         entries = sorted(prompt_dir.iterdir(), key=lambda item: item.name)
-        if (len(entries) > 8 or any(item.is_symlink() or not item.is_file()
+        if (len(entries) > 10 or any(item.is_symlink() or not item.is_file()
                 or item.suffix != ".txt" for item in entries)):
             raise ValueError("prompt_audit_prompt_directory_contents_invalid")
         total = 0
@@ -104,6 +104,9 @@ def _read_prompt_files(prompt_dir: Path) -> dict[str, bytes]:
             raise ValueError("prompt_audit_prompt_not_utf8") from exc
         prompts[arm] = raw
     arms = set(prompts)
+    if not {"common_prefix", "common_suffix"}.issubset(arms):
+        raise ValueError("prompt_audit_shared_frame_missing")
+    arms -= {"common_prefix", "common_suffix"}
     if not CORE_ARMS.issubset(arms) or arms - CORE_ARMS - OPTIONAL_ARMS:
         raise ValueError("prompt_audit_arm_set_invalid")
     return prompts
@@ -150,7 +153,7 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
         tokenizer_path: Path, model_path: Path, template_digest: str,
         task_block_digest: str, model_context_tokens: int,
         generation_reserve_tokens: int) -> dict[str, Any]:
-    """Tokenize and bind complete prompt files without exposing their text."""
+    """Assemble, tokenize, and bind complete prompts without exposing text."""
     if (not isinstance(template_digest, str)
             or _SHA256.fullmatch(template_digest) is None
             or not isinstance(task_block_digest, str)
@@ -172,10 +175,16 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
             or model.stat().st_size != 9_001_753_536
             or _sha256_file(model) != MODEL_BLOB_SHA256):
         raise ValueError("prompt_audit_pinned_asset_identity_mismatch")
-    prompts = _read_prompt_files(prompt_dir)
+    prompt_parts = _read_prompt_files(prompt_dir)
+    common_prefix = prompt_parts["common_prefix"]
+    common_suffix = prompt_parts["common_suffix"]
+    prompt_parts.pop("common_prefix")
+    prompt_parts.pop("common_suffix")
+    if not common_prefix or not common_suffix:
+        raise ValueError("prompt_audit_shared_frame_empty")
     arm_rows: list[dict[str, Any]] = []
-    for arm in sorted(prompts):
-        raw = prompts[arm]
+    for arm in sorted(prompt_parts):
+        raw = common_prefix + prompt_parts[arm] + common_suffix
         token_count = _token_count(prompt=raw, tokenizer=tokenizer,
             model=model, temp_dir=prompt_dir)
         arm_rows.append({
@@ -198,6 +207,10 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
         "status": "complete_prompt_token_parity_verified",
         "task_block_digest": task_block_digest,
         "template_digest": template_digest,
+        "common_prefix_digest": "sha256:" + hashlib.sha256(
+            common_prefix).hexdigest(),
+        "common_suffix_digest": "sha256:" + hashlib.sha256(
+            common_suffix).hexdigest(),
         "tokenizer": {
             "build": TOKENIZER_BUILD,
             "archive_sha256": "sha256:" + TOKENIZER_ARCHIVE_SHA256,
