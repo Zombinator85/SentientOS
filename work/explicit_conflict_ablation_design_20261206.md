@@ -92,9 +92,14 @@ examples, no cross-task disagreement for the same probe, and no projected
 strategy claims. This set cannot supply the required conflict certificate;
 these counts do not establish that no qualifying source exists elsewhere.
 
-The pinned Hermes model is installed in Ollama, but the active Python
-environment has no `gguf`, `llama_cpp`, `tokenizers`, or `transformers` package,
-and neither `llama-tokenize` nor the worktree's expected tokenizer binary is
-available. No token counts were estimated from bytes or characters. Do not
-schedule inference until both the independent conflict-certificate path and
-exact CPU tokenizer accounting are available and frozen.
+The tokenizer gate is now resolved without inference: the pinned llama.cpp
+b13016 Windows x64 CPU tokenizer is available, and the 9 GB Hermes model blob
+matches the recorded SHA-256. Read-only Ollama inspection found that this blob
+is currently installed under `hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M`;
+the historical `sentientos-hermes4:14b-q4km` short tag is not currently
+registered. Candidate-representation context counts have been recorded in a
+separate audit, but they do not count any explicit-conflict prompt. The
+conflict study still lacks an independently verified conflict certificate and
+frozen conflict prompts, so it remains unready. Once those exist, tokenize the
+complete prompts through the current Ollama template and bind the resolved
+model blob digest before any inference.
