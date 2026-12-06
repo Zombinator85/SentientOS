@@ -138,15 +138,19 @@ protocol should establish applicability from its frozen task plan and family
 registry, while keeping the expected mapping out of the inducer's input and
 revealing it only to scoring after every arm has finished.
 
-The prepared source-induction request was tokenized on CPU against the exact
-installed Hermes GGUF and its local Ollama prompt template, with no system
-message: 2,133 tokens for 5,028 UTF-8 bytes. The model manifest sets a 4,096
-token context, leaving 1,963 tokens before generation. The tokenizer was the
-hash-verified Ubuntu x64 CPU asset from [llama.cpp b13016](https://github.com/ggml-org/llama.cpp/releases/tag/b13016);
-its input used the model-default BOS setting and parsed special tokens. An
-answer-free, owner-only token audit receipt and the exact rendered prompt are
-stored beside the private packet. This count covers only that induction
-request, not any of the eight ablation arms.
+The original frozen v3 source-induction request was tokenized on CPU against
+the exact installed Hermes GGUF and its local Ollama prompt template, with no
+system message: 2,133 tokens for 5,028 UTF-8 bytes. The packet remains
+unchanged. A v4 packet now carries the applicability fallback instruction,
+reuses the same four source cases and source-cases digest, and is linked to the
+verified v2 source audit by an answer-free rebinding receipt. Its rendered
+request is 2,185 tokens for 5,308 UTF-8 bytes, with 1,911 tokens remaining in
+the model manifest's 4,096-token context before generation. Both counts use
+the model-default BOS setting and special-token parsing. The v4 packet,
+rendered prompt, rebinding, and token audit are stored outside the repository
+under a Windows ACL granting access only to the current user. Tokenization used
+the hash-verified Windows x64 CPU asset from [llama.cpp b13016](https://github.com/ggml-org/llama.cpp/releases/tag/b13016).
+These counts cover only source induction, not the eight ablation arms.
 
 The typed candidate contract permits an empty applicability-predicate list.
 This is deliberate: task-family membership and an opaque source-task digest do
@@ -197,7 +201,7 @@ candidate in this study receives resident, execution, or authority status.
 ## Current readiness
 
 The workbench contract and packet builder are experimental and have not been
-connected to resident writeback. The source-induction request has an exact
+connected to resident writeback. The v4 source-induction request has an exact
 CPU token count, but its candidate has not been generated. No eight-arm plan,
 target task keys, ablation inference receipts, or ablation score outputs have
 been created; that experiment still requires frozen prompts and per-arm token
