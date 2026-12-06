@@ -1,0 +1,128 @@
+# Typed developmental candidate: representation ablation design
+
+**Status:** design draft; not preregistered or executed
+
+**Prepared:** 2026-12-06
+
+**Scope:** CPU-side design and source preparation only; no resident behavior change
+
+## Decision
+
+The next experiment should compare how score-verified experience is represented
+when the model answers a later task. It should not add another retrieval
+mechanism. Current SentientOS already retains evaluator-labeled successes and
+failures, rejected-rule diagnostics, task-family applicability metadata, and
+an experimental negative-guidance prompt path. The remaining hypothesis is
+that a concise, applicability-bounded prescription can govern behavior more
+reliably than raw examples or a generic instruction.
+
+This matches the reusable mechanisms in the research: AutoGuide distills
+conditional guidelines from contrastive experience; PlugMem distinguishes
+propositional from prescriptive knowledge; ReasoningBank distills from both
+successes and failures but relies on self-judged outcomes in its formulation;
+ReMe adds context-adaptive reuse and utility-based refinement. SentientOS
+should retain its own independent score custody and correction lineage while
+testing these representations. [AutoGuide](https://proceedings.neurips.cc/paper_files/paper/2024/hash/d8efbb5dd415974eb095c3f06bff1f48-Abstract-Conference.html),
+[PlugMem](https://proceedings.mlr.press/v306/yang26g.html),
+[ReasoningBank](https://openreview.net/forum?id=jL7fwchScm),
+[ReMe](https://aclanthology.org/2026.findings-acl.829/)
+
+The distinction matters because the recent 18-pair positive-evidence reminder
+cohort produced 62 correct answers in control and 51 with the instruction,
+while repeated rejected predictions stayed at 25 and other errors increased
+from 129 to 140. A verbal reminder changed answer behavior without improving
+correctness. The previous retrieval and score-bound evidence path therefore
+does not justify assuming that another instruction or richer memory object
+will work.
+
+## Candidate representation arms
+
+Use a complete-block design: each held-out task is answered once in each of
+the following eight arms. Keep the task, probe vector, history source set,
+model identity, generation settings, output schema, and answer budget fixed
+within the block. Randomize arm order using a frozen schedule.
+
+1. **No history:** task and answer contract only.
+2. **Raw experience:** the independently scored successful and failed source
+   episodes, labeled with their evaluator outcomes.
+3. **Sham memory:** non-prescriptive text matched to the full candidate's
+   token budget, with no task-relevant rule. This controls for added context.
+4. **Proposition:** the descriptive claim supported by the source episodes,
+   without advice about what to do.
+5. **Prescription:** the recommended response procedure, without explicit
+   applicability predicates.
+6. **Conditional prescription:** the same procedure with explicit conditions
+   for when it applies and when it does not.
+7. **Conflict policy:** the prespecified conflict/abstention rule and its
+   disposition, without unrelated descriptive detail.
+8. **Full typed candidate:** proposition, prescription, applicability
+   predicates, conflict/abstention policy, score-bound support and opposition,
+   ordinary-task disposition, conflict disposition, and invalidation conditions.
+
+The prompt budget must be equalized with the pinned model tokenizer, not by
+character count alone. Preserve one shared answer schema and a common maximum
+context allocation. Record exact token counts and hashes for every arm before
+execution. If a tokenizer cannot be reproduced on CPU, the cohort is not ready
+for inference.
+
+## Source and target separation
+
+For each task family, first identify independently scored source records and
+freeze their record, score, and outcome-evidence digests. Keep successes and
+failures in the source set; do not let the extractor assign outcome labels.
+Generate the full candidate once from those source cases, then freeze it and
+all ablation projections before opening any target answer key. The induction
+packet builder in [`contrastive_candidate_induction.py`](contrastive_candidate_induction.py)
+projects one upstream-verified history example at a time, binds source cases,
+and checks candidate citations. Its projection verifies shape and digest
+bindings, but upstream record and score verification remains the responsibility
+of the existing receipt readers.
+
+Target task digests and probes must be fresh and absent from all selected
+source records, earlier public artifacts, and model-facing candidate content.
+The eight arms receive no held-out answers or evaluator feedback. Score every
+arm only after all calls in the frozen block finish. No target output becomes
+new source evidence for that same cohort.
+
+Start with three independently specified synthetic task families, each with
+18 held-out task blocks and 12 probes per task. Analyze each family separately;
+do not pool them into a single success claim. This is 432 answer calls plus
+three candidate-induction calls, before any failure-recovery allowance. The
+call count is a planning estimate, not an execution authorization or a claim
+about wall-clock duration. A family that cannot provide genuinely distinct
+applicability conditions and answer keys should not be counted as an
+independent family.
+
+## Outcomes and retention rule
+
+**Primary comparison:** full typed candidate versus raw experience on
+task-level correct-answer count. Report paired task wins, ties, and losses for
+each family.
+
+**Required secondary measures:** wrong answers; repeated rejected predictions;
+coverage; correct abstentions; incorrect abstentions; answer-format failures;
+high-confidence errors; applicability false positives and false negatives;
+and per-arm prompt tokens. Report per-task and per-family results, not only
+pooled probe totals.
+
+Do not retain a representation based on pooled accuracy alone. The full
+candidate must improve task-level outcomes over raw experience and the
+token-matched sham in more than one family, without a material increase in
+confidently wrong answers or inappropriate abstentions. A result that depends
+on one family remains scoped to that family and requires replication. If all
+arms tie or the candidate mainly changes coverage, keep it experimental.
+
+ReMe-style utility tracking is a later stage: only after a candidate form has
+replicated should subsequent independent selections and scored outcomes be
+used to estimate its empirical utility. Candidate retirement or refinement
+must preserve the original record, score, and correction ancestry. No
+candidate in this study receives resident, execution, or authority status.
+
+## Current readiness
+
+The workbench contract and packet builder are experimental and have not been
+connected to resident writeback. The packet reports byte size only; it does
+not prove a model-token budget. No eight-arm plan, target task keys, inference
+receipts, or score outputs have been created. The existing 18-pair reminder
+cohort is relevant negative evidence, not a substitute for this
+representation ablation.

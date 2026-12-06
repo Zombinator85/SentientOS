@@ -18,7 +18,8 @@ from work.negative_guidance_intervention import digest
 SCHEMA_VERSION = "sentientos.typed_developmental_candidate:v1"
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _KINDS = {"proposition", "prescription", "conflict_policy"}
-_DISPOSITIONS = {"answer", "abstain", "surface_conflict", "not_applicable"}
+_DISPOSITIONS = {"answer", "abstain", "not_applicable"}
+_CONFLICT_DISPOSITIONS = {"abstain", "surface_conflict"}
 _TEXT_LIMITS = {
     "proposition": 1200,
     "prescription": 1200,
@@ -88,9 +89,11 @@ def _evidence_refs(value: object, *, field: str,
 
 
 def create_typed_development_candidate(*, kind: str,
+        task_family_id: str,
         proposition: str | None,
         prescription: str | None,
         conflict_policy: str | None,
+        conflict_disposition: str | None,
         applicability_predicates: list[str],
         required_disposition: str | None,
         supporting_evidence: list[Mapping[str, Any]],
@@ -100,10 +103,21 @@ def create_typed_development_candidate(*, kind: str,
     """Create a digest-bound candidate without granting it behavioral authority."""
     if not isinstance(kind, str) or kind not in _KINDS:
         raise ValueError("typed_candidate_kind_invalid")
+    if (not isinstance(task_family_id, str)
+            or re.fullmatch(r"[A-Za-z0-9_.:-]{1,256}", task_family_id) is None):
+        raise ValueError("typed_candidate_task_family_invalid")
+    try:
+        task_family_id.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("typed_candidate_task_family_invalid") from None
     if (required_disposition is not None
             and (not isinstance(required_disposition, str)
                 or required_disposition not in _DISPOSITIONS)):
         raise ValueError("typed_candidate_disposition_invalid")
+    if (conflict_disposition is not None
+            and (not isinstance(conflict_disposition, str)
+                or conflict_disposition not in _CONFLICT_DISPOSITIONS)):
+        raise ValueError("typed_candidate_conflict_disposition_invalid")
     if (not isinstance(induction_method, str)
             or induction_method not in {
                 "contrastive_extraction", "deterministic_fit", "human_authored"}):
@@ -116,12 +130,13 @@ def create_typed_development_candidate(*, kind: str,
             value, field=field, limit=_TEXT_LIMITS[field])
     if fields[kind] is None:
         raise ValueError("typed_candidate_kind_content_missing")
-    if ((fields["prescription"] is None and fields["conflict_policy"] is None)
-            != (required_disposition is None)):
+    if fields["prescription"] is None and fields["conflict_policy"] is None:
+        raise ValueError("typed_candidate_prescriptive_content_missing")
+    if ((fields["prescription"] is None) != (required_disposition is None)):
         raise ValueError("typed_candidate_disposition_content_mismatch")
-    if kind == "conflict_policy" and required_disposition not in {
-            "abstain", "surface_conflict"}:
-        raise ValueError("typed_candidate_conflict_disposition_invalid")
+    if ((fields["conflict_policy"] is None)
+            != (conflict_disposition is None)):
+        raise ValueError("typed_candidate_conflict_disposition_mismatch")
 
     support = _evidence_refs(supporting_evidence,
         field="supporting_evidence",
@@ -137,12 +152,14 @@ def create_typed_development_candidate(*, kind: str,
     body: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "kind": kind,
+        "task_family_id": task_family_id,
         "proposition": fields["proposition"],
         "prescription": fields["prescription"],
         "conflict_policy": fields["conflict_policy"],
+        "conflict_disposition": conflict_disposition,
         "applicability_predicates": _text_list(
             applicability_predicates, field="applicability_predicates",
-            maximum=8, item_limit=500),
+            maximum=8, minimum=1, item_limit=500),
         "required_disposition": required_disposition,
         "supporting_evidence": support,
         "opposing_evidence": opposition,
@@ -161,7 +178,8 @@ def create_typed_development_candidate(*, kind: str,
 def verify_typed_development_candidate(candidate: object) -> None:
     """Verify the serialized contract's exact shape and content digest only."""
     expected_fields = {
-        "schema_version", "kind", "proposition", "prescription",
+        "schema_version", "kind", "task_family_id", "proposition", "prescription",
+        "conflict_disposition",
         "conflict_policy", "applicability_predicates", "required_disposition",
         "supporting_evidence", "opposing_evidence", "invalidation_conditions",
         "induction_method", "semantic_validation_posture", "authority",
@@ -174,6 +192,10 @@ def verify_typed_development_candidate(candidate: object) -> None:
             or (candidate.get("required_disposition") is not None
                 and (not isinstance(candidate.get("required_disposition"), str)
                     or candidate.get("required_disposition") not in _DISPOSITIONS))
+            or (candidate.get("conflict_disposition") is not None
+                and (not isinstance(candidate.get("conflict_disposition"), str)
+                    or candidate.get("conflict_disposition")
+                        not in _CONFLICT_DISPOSITIONS))
             or candidate.get("semantic_validation_posture") != "unverified_candidate"
             or candidate.get("authority") is not False
             or candidate.get("resident_integration") is not False
@@ -183,9 +205,11 @@ def verify_typed_development_candidate(candidate: object) -> None:
     try:
         rebuilt = create_typed_development_candidate(
             kind=candidate["kind"],
+            task_family_id=candidate["task_family_id"],
             proposition=candidate["proposition"],
             prescription=candidate["prescription"],
             conflict_policy=candidate["conflict_policy"],
+            conflict_disposition=candidate["conflict_disposition"],
             applicability_predicates=candidate["applicability_predicates"],
             required_disposition=candidate["required_disposition"],
             supporting_evidence=candidate["supporting_evidence"],
