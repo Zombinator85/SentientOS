@@ -724,12 +724,14 @@ def verify_induced_candidate_against_packet(*, candidate: object,
                 for row in source_rows}) != len(source_rows)
             or source_rows != sorted(source_rows,
                 key=lambda row: (row["record_id"], row["evidence_digest"]))
-            or (packet["schema_version"] != _PACKET_SCHEMA_V7
+            or (packet["schema_version"] not in {
+                    _PACKET_SCHEMA_V7, _PACKET_SCHEMA_V8}
                 and any(row["outcome"] in _UNCLASSIFIED_OUTCOMES
                     for row in source_rows))
             or not any(row["outcome"] in _SUCCESS_OUTCOMES
                 for row in source_rows)
-            or (packet["schema_version"] != _PACKET_SCHEMA_V7
+            or (packet["schema_version"] not in {
+                    _PACKET_SCHEMA_V7, _PACKET_SCHEMA_V8}
                 and not any(row["outcome"] in _FAILURE_OUTCOMES
                     for row in source_rows))
             or digest(source_rows) != packet.get("source_cases_digest")):

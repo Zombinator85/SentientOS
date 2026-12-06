@@ -401,3 +401,24 @@ template, and contains no target answer keys or future target probes. The v4/v5
 packets remain unchanged. No candidate has been generated and no inference was
 performed; this only establishes a provenance-bound extraction request, not
 that extracted guidance improves later answers.
+
+## Condition-matched source-stage contrast packet
+
+The archive also contains a same-task, same-condition source-stage comparison
+with three correct answers and one independently scored wrong answer under
+`history_present` (run `devexp-run-fa05c56cac8e3fdaa52b8006`, task digest
+`sha256:41e9ad810eefe169cf71266b70177c9a0b35524f00daef5b8c7f09786ca65c0d`).
+This supports a genuine success/failure induction request without mixing
+history conditions or treating source-stage evidence as transfer evidence.
+
+The private v8 packet uses a condition-specific record ID for each case and
+records source-stage, transfer-stage, and future-target ranges separately.
+Its source intake was verified against the archived run, task plan, protocol,
+condition scores, inference receipts, and exact case projections. The rendered
+request uses the unchanged prompt template and the pinned b13016 CPU tokenizer:
+2,490 input tokens plus a 1,024-token generation reserve in a 4,096-token
+context, leaving 582 tokens of headroom. The tokenizer archive and executable
+hashes match the frozen audit values. Packet digest:
+`sha256:bebcc65088796c5be2fa69669822c30791cbf5db408226ffa28cf8411db065fa`.
+No candidate has been generated and no inference was performed; whether a
+distilled rule improves later answers remains unmeasured.
