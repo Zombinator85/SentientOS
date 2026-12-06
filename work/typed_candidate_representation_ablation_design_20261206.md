@@ -27,6 +27,24 @@ testing these representations. [AutoGuide](https://proceedings.neurips.cc/paper_
 [ReasoningBank](https://openreview.net/forum?id=jL7fwchScm),
 [ReMe](https://aclanthology.org/2026.findings-acl.829/)
 
+## Existing resident seam
+
+SentientOS already has a resident path for score-bound strategy projection in
+[`sentientos/resident_developmental_cognition.py`](../sentientos/resident_developmental_cognition.py).
+`_candidate_integer_affine_strategy_from_history` derives a provisional
+strategy from selected history packets, while excluding quarantined families,
+unsettled outcome groups, and unsupported model-identity relations. The
+ordinary prompt builder adds its compact projection to the candidate context;
+the transcript verifier recomputes the projection and checks that the exact
+serialized strategy appears in the prompt. Durable source records remain in
+the content-addressed [`DevelopmentalHistoryStore`](../sentientos/resident_developmental_writeback.py).
+
+The typed and contrastive workbench should be compared against this existing
+path as an experimental representation arm. It should not add another history
+store or bypass selection, receipts, exact-prompt verification, or the
+independent evaluator. Resident integration is premature until a frozen,
+token-matched ablation shows that the new representation improves behavior.
+
 The distinction matters because the recent 18-pair positive-evidence reminder
 cohort produced 62 correct answers in control and 51 with the instruction,
 while repeated rejected predictions stayed at 25 and other errors increased
