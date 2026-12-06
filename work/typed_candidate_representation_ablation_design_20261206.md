@@ -559,11 +559,16 @@ invalidation, score posture, and support/opposition citations. These blocks
 remain experimental prompt material with no resident integration or authority.
 
 A CPU smoke invocation rendered and reconstructed all five available arms
-using a synthetic, non-persisted target context. The text lengths ranged from
-194 to 2,298 characters; these are not tokenizer counts and show that the arms
-are not yet budget-matched. A real frozen task context, exact pinned-tokenizer
-counts, equal prompt budgets, and the remaining no-history, sham, and
+using a synthetic, non-persisted target context. Exact counts were then obtained
+with the pinned llama.cpp b13016 Windows x64 CPU tokenizer and the exact
+`sentientos-hermes4:14b-q4km` model blob. Its SHA-256 matched the recorded model
+digest; the tokenizer archive and executable hashes match the prior audit and
+the [official release attestation](https://github.com/ggml-org/llama.cpp/attestations/76862420).
+With model-default BOS and special-token parsing enabled, the context-only
+counts are 91 raw-experience, 40 proposition, 63 prescription, 235 conditional
+prescription, and 726 full-typed tokens. These counts are not complete prompt
+budgets and show that the arms are not budget-matched. The private manifest and
+block digests are in the attached token audit. A frozen target task and template,
+equalized complete prompts, and the remaining no-history, sham, and
 conflict-policy arms are still required before the representation comparison
-can run. The recorded tokenizer executable was not found in the worktree,
-attached candidate directory, or command path; no substitute tokenizer was
-used.
+can run. No Hermes inference or held-out material was used.
