@@ -214,8 +214,7 @@ def classify_candidate_task_scope(*, binding: Mapping[str, Any],
 
     expected_context_fields = {
         "task_family_id", "task_kind", "transformation_class",
-        "mapping_scope", "task_digest", "history_condition_id",
-        "input_range",
+        "mapping_scope", "task_digest", "input_range",
     }
     if set(evaluation_context) != expected_context_fields:
         raise ValueError("candidate_scope_evaluation_context_shape_invalid")
@@ -233,9 +232,6 @@ def classify_candidate_task_scope(*, binding: Mapping[str, Any],
             "mapping_scope"):
         if evaluation_context.get(field) != scope.get(field):
             mismatch_reasons.append(field)
-    if evaluation_context.get("history_condition_id") not in scope.get(
-            "source_conditions", []):
-        mismatch_reasons.append("history_condition_id")
     registered_ranges = scope.get("registered_future_target_input_ranges", [])
     if not any(low <= target_range[0] and target_range[1] <= high
             for low, high in registered_ranges):
@@ -254,6 +250,7 @@ def classify_candidate_task_scope(*, binding: Mapping[str, Any],
         "evaluation_task_digest": task_digest,
         "status": status,
         "mismatch_reasons": mismatch_reasons,
+        "source_conditions_are_provenance_only": True,
         "evaluation_context_authenticated": False,
         "candidate_transfer_performance": "unmeasured",
         "candidate_truth_established": False,
