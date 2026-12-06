@@ -665,3 +665,15 @@ must remain frozen; any replacement previews require a new preregistered
 cohort and fresh disjoint probes. The private failure record is retained with
 the developmental cycle; no private prompt text, task key, or answer material
 is copied into this note.
+
+A read-only comparison of the failed slot's persisted seed with its source cycle
+root found 425 source state files and 403 run state files. All 403 common files
+have identical SHA-256 digests; 22 source-only files were omitted by the
+runtime seed, including prior developmental-experiment artifacts and the
+objective-request archive/pending request. The CPU preview builder copies the
+entire source `resident-cognition` tree, while the runner seeds history plus
+its narrower cognition-recovery boundary. This state-shape difference could
+contribute to the prompt mismatch, but the failure record contains no live
+prompt digests and does not prove causation. A correct live preflight must use
+the runner's actual history-seeding path and must not infer prompt equality from
+the fuller preview copy.
