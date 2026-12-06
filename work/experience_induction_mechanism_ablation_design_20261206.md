@@ -173,6 +173,20 @@ validated memories. Preserve these original outputs for any method comparison;
 do not silently edit them after induction. Candidate-to-evidence fidelity
 should be a separate outcome alongside later answer behavior.
 
+This review is now reproducible through the [source-only claim-alignment
+auditor](audit_experience_induction_candidate_claim_alignment.py). It reopens
+the method packets, candidate digests, and run receipt, then checks explicit
+input/output claims, simple affine formulas, outside-scope language, and
+structured text nested inside scalar fields. Its private audit of the final
+five-candidate run covered 21 claim fields and flagged 9 for review across all
+five methods: five formula conflicts with scored-correct cases, two explicit
+input/output pairs absent from the attached citations, one prescription that
+repeats a scored-wrong response, one outside-scope assertion, and one
+nested-JSON-like scalar. The report is bound by digest
+`sha256:5d3c78f98ef1a37e98210e93168a62ef547ec9f65d0fcc12f096878de10b42e9`.
+This bounded parser is a warning tool, not a semantic judge: any text it cannot
+parse remains explicitly unverified.
+
 A prior checkpoint reported a separately frozen 12-probe target block with no
 overlap against the 35 source probe values and a mapping absent from the source
 tasks. Its public descriptor was answer-free and its key was kept separately.
