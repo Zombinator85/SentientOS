@@ -1,4 +1,4 @@
-"""Verify a v6 experience packet and its private token/source-intake bindings."""
+"""Verify v6/v7 experience packets and private token/source-intake bindings."""
 from __future__ import annotations
 
 import argparse
@@ -9,6 +9,8 @@ from typing import Any
 
 from work.contrastive_candidate_induction import (
     _PACKET_SCHEMA_V6,
+    _PACKET_SCHEMA_V7,
+    _condition_aware_case,
     digest,
     project_verified_history_example,
 )
@@ -196,6 +198,8 @@ def _verify_source_intake(*, archive_root: Path, packet: dict[str, Any],
                 "observed_answer": observed,
                 "evaluator_correct": result.get("correct") is True,
                 "abstained": abstained})
+        if packet.get("schema_version") == _PACKET_SCHEMA_V7:
+            projected = _condition_aware_case(projected)
         if projected != case:
             raise ValueError("experience_source_case_projection_mismatch")
 
@@ -209,7 +213,10 @@ def verify_experience_packet(*, packet_path: Path, context_path: Path,
     intake = _read_json(intake_path)
     prior_packet = _read_json(prior_packet_path)
     token_audit = _read_json(token_audit_path)
-    _verify_packet(packet, _PACKET_SCHEMA_V6)
+    packet_schema = packet.get("schema_version")
+    if packet_schema not in {_PACKET_SCHEMA_V6, _PACKET_SCHEMA_V7}:
+        raise ValueError("experience_packet_schema_invalid")
+    _verify_packet(packet, packet_schema)
     if (context != packet.get("experience_context")
             or intake.get("schema_version") !=
                 "sentientos.contrastive_source_intake:v1"

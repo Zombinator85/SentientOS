@@ -17,8 +17,10 @@ from work.contrastive_candidate_induction import (
     _INSTRUCTIONS_BY_PACKET_SCHEMA,
     _MAX_CASES,
     _PACKET_SCHEMA_V6,
+    _PACKET_SCHEMA_V7,
     _PACKET_SCHEMA_V5,
     _FAILURE_OUTCOMES,
+    _UNCLASSIFIED_OUTCOMES,
     _SUCCESS_OUTCOMES,
     _normalize_case,
     digest,
@@ -58,7 +60,7 @@ def _verify_packet(packet: dict[str, Any], expected_schema: str) -> None:
     }
     if expected_schema == _PACKET_SCHEMA_V5:
         expected_fields.add("applicability_context")
-    elif expected_schema == _PACKET_SCHEMA_V6:
+    elif expected_schema in {_PACKET_SCHEMA_V6, _PACKET_SCHEMA_V7}:
         expected_fields.add("experience_context")
     if set(packet) != expected_fields:
         raise ValueError("packet_fields_invalid")
@@ -79,7 +81,7 @@ def _verify_packet(packet: dict[str, Any], expected_schema: str) -> None:
         verify_registered_task_family_context(context,
             expected_task_family_id=packet["task_family_id"])
         source_packet["applicability_context"] = context
-    elif expected_schema == _PACKET_SCHEMA_V6:
+    elif expected_schema in {_PACKET_SCHEMA_V6, _PACKET_SCHEMA_V7}:
         context = packet["experience_context"]
         verify_registered_task_family_experience_context(context,
             expected_task_family_id=packet["task_family_id"])
@@ -99,11 +101,14 @@ def _verify_packet(packet: dict[str, Any], expected_schema: str) -> None:
     cases = packet.get("source_cases")
     if not isinstance(cases, list) or packet.get("source_cases_digest") != digest(cases):
         raise ValueError("packet_source_cases_digest_mismatch")
-    if expected_schema == _PACKET_SCHEMA_V6:
+    if expected_schema in {_PACKET_SCHEMA_V6, _PACKET_SCHEMA_V7}:
         rows = [_normalize_case(row) for row in cases]
         if (not 2 <= len(rows) <= _MAX_CASES
                 or rows != sorted(rows, key=lambda row: (
                     row["record_id"], row["evidence_digest"]))
+                or (expected_schema != _PACKET_SCHEMA_V7
+                    and any(row["outcome"] in _UNCLASSIFIED_OUTCOMES
+                        for row in rows))
                 or len({(row["record_id"], row["evidence_digest"])
                     for row in rows}) != len(rows)
                 or sum(row["outcome"] in _SUCCESS_OUTCOMES for row in rows)

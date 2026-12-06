@@ -337,6 +337,22 @@ inference receipts, and selected case projections against the canonical WSL
 archive. It reports `source_provenance_verified: true` and confirms the packet,
 prompt, context, intake, and token-audit bindings.
 
+The v6 induction instruction names the history condition on each case but does
+not explicitly constrain how success/failure contrasts may cross conditions.
+That leaves an avoidable abstraction error: a history-withheld abstention
+could be cited against a history-present success as if both were observations
+under one policy condition. The objective exact-answer score also cannot judge
+whether an abstention was appropriate. V7 preserves the v6 packet and its raw
+source-evidence digests, but reclassifies abstentions as neutral and
+unclassified. It adds explicit rules: contrast answered successes and failures
+within the same source task and condition; treat same-probe condition
+differences as exposure effects; and do not infer a knowledge conflict from
+them. The host candidate verifier enforces condition-comparable citations when
+independently scored wrong answers are available, and permits no opposing
+evidence when they are absent. V7 is a separate experimental request, not a
+replacement for the frozen v6 request, and still requires its own prompt-token
+audit and source-intake rebinding before any inference.
+
 ## Archived source-evidence intake
 
 A CPU-only inventory of one archived history set surfaced 21 objective runs
