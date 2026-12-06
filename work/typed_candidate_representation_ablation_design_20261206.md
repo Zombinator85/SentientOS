@@ -642,3 +642,26 @@ tag in the source token audit is no longer installed; the same verified model
 blob is present under `hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M`.
 Future inference receipts must bind the actual resolved blob digest rather than
 assume that the old short tag remains available.
+
+### Frozen positive-evidence cohort execution attempt
+
+On 2026-12-06, the six-pair `positive_evidence_rederive_v1` cohort was
+launched from its frozen source checkpoint (`a46992ad2968eb836efe0b0218305fb9045835e3`).
+The first registered slot (`rootless-cognition-cycle-cdbd15a4b766fcc7ea28`)
+stopped during live prompt reconstruction with
+`vector_check_live_preview_mismatch:invocation_prompt_digests`. The source
+validates the live prompts against the frozen preview before entering the arm
+loop, so neither arm reached inference. The slot is incomplete and must not be
+retried; the other five registered slots remain unrun. This is an execution
+integrity failure, not a model outcome, and yields no evidence about the
+positive-evidence instruction.
+
+The runner's CPU `--check` path still reports both saved requests verified, but
+that check validates model identity and frozen request bindings; it does not
+reconstruct the runtime prompts against the current cycle state. A future
+attempt needs a non-inference live-prompt preflight that exercises the same
+reconstruction path used immediately before inference. The original cohort
+must remain frozen; any replacement previews require a new preregistered
+cohort and fresh disjoint probes. The private failure record is retained with
+the developmental cycle; no private prompt text, task key, or answer material
+is copied into this note.
