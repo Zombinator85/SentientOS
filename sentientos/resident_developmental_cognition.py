@@ -3896,11 +3896,15 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any]
     }
 
 
+TaskFamilyConflictKey = int | tuple[str, int]
+
+
 def _task_family_history_retrieval_utility(experiences: object, *,
         target_model_identity: Mapping[str, Any] | None,
         task_probe_inputs: set[int],
         corroborated_favorable_runs: set[tuple[str, str, str]] | frozenset[tuple[str, str, str]] = frozenset(),
-        conflicting_probe_inputs: set[int] | frozenset[int] = frozenset(),
+        conflicting_probe_inputs: (set[TaskFamilyConflictKey]
+            | frozenset[TaskFamilyConflictKey]) = frozenset(),
         unsettled_outcome_groups: set[tuple[str, str]] | frozenset[tuple[str, str]] = frozenset()
         ) -> tuple[int, int, int]:
     """Rank validated family history by outcome posture, usable examples, and probe overlap."""
@@ -3925,7 +3929,8 @@ def _task_family_history_retrieval_utility(experiences: object, *,
         guidance, prior_incorrect, prior_abstained, _ = _task_family_guidance_examples(examples,
             effect=effect, source_fact_id=experience.get("source_fact_id"))
         guidance = [item for item in guidance
-            if item.get("probe_input") not in conflicting_probe_inputs]
+            if _task_family_conflict_key(experience.get("source_task_digest"),
+                item.get("probe_input")) not in conflicting_probe_inputs]
         if not guidance and not prior_incorrect and not prior_abstained:
             continue
         classification = effect.get("effect_classification")
@@ -4350,10 +4355,27 @@ def _task_family_corroboration_for_selected_packets(
     return selected_summaries
 
 
+def _task_family_conflict_key(source_task_digest: object,
+        probe_input: object) -> TaskFamilyConflictKey | None:
+    """Key conflict evidence by exact task when bound, else keep legacy scope."""
+    if type(probe_input) is not int:
+        return None
+    if (isinstance(source_task_digest, str)
+            and re.fullmatch(r"sha256:[0-9a-f]{64}", source_task_digest) is not None):
+        return source_task_digest, probe_input
+    return probe_input
+
+
 def _task_family_conflicting_probe_inputs(experiences_by_record: Mapping[str, object], *,
-        target_model_identity: Mapping[str, Any] | None) -> set[int]:
-    """Find probes whose evaluator-correct guidance disagrees across records."""
-    answers: dict[int, set[str]] = {}
+        target_model_identity: Mapping[str, Any] | None
+        ) -> set[TaskFamilyConflictKey]:
+    """Find score-correct output disagreements, scoped to task digest and probe.
+
+    Legacy records without a valid task digest retain the conservative unscoped
+    numeric-probe key. Bound records from distinct tasks cannot conflict solely
+    because they share the same numeric input.
+    """
+    answers: dict[tuple[str | None, int], set[str]] = {}
     for experiences in experiences_by_record.values():
         if not isinstance(experiences, (list, tuple)):
             continue
@@ -4371,11 +4393,20 @@ def _task_family_conflicting_probe_inputs(experiences_by_record: Mapping[str, ob
                 continue
             guidance, _, _, _ = _task_family_guidance_examples(examples,
                 effect=effect, source_fact_id=experience.get("source_fact_id"))
+            task_digest = experience.get("source_task_digest")
+            if not (isinstance(task_digest, str)
+                    and re.fullmatch(r"sha256:[0-9a-f]{64}", task_digest) is not None):
+                task_digest = None
             for row in guidance:
                 probe = row.get("probe_input")
                 if type(probe) is int:
-                    answers.setdefault(probe, set()).add(_digest(row.get("observed_answer")))
-    return {probe for probe, values in answers.items() if len(values) > 1}
+                    answers.setdefault((task_digest, probe), set()).add(
+                        _digest(row.get("observed_answer")))
+    conflicts: set[TaskFamilyConflictKey] = set()
+    for (task_digest, probe), values in answers.items():
+        if len(values) > 1:
+            conflicts.add(probe if task_digest is None else (task_digest, probe))
+    return conflicts
 
 
 def _task_family_model_applicability(example: Mapping[str, Any], *,
@@ -17154,7 +17185,9 @@ class ResidentDevelopmentalCognitionOwner:
                     for example in guidance:
                         probe_input = example.get("probe_input")
                         if (type(probe_input) is int
-                                and probe_input not in conflicting_probe_inputs):
+                                and _task_family_conflict_key(
+                                    experience.get("source_task_digest"),
+                                    probe_input) not in conflicting_probe_inputs):
                             correct_inputs.add(probe_input)
                 evaluator_correct_input_coverage[record_id] = len(correct_inputs)
             # Validated outcome posture ranks first, then distinct score-bound

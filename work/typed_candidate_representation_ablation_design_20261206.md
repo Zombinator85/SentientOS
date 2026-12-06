@@ -102,11 +102,13 @@ separate applicability binding supports that comparison.
 
 The runtime helper
 [`_task_family_conflicting_probe_inputs`](../sentientos/resident_developmental_cognition.py)
-currently groups evaluator-correct answer digests by numeric probe input across
-the task family, then removes guidance for any input with multiple answers.
-Its key omits the source task digest and history condition. That can suppress
-correct guidance from distinct tasks whose mappings legitimately differ; the
-helper is a conservative retrieval filter, not a validated conflict judgment.
+now keys evaluator-correct output disagreements by exact source task digest and
+probe before removing guidance. Legacy records without a valid task digest keep
+the conservative unscoped numeric-probe behavior. This prevents distinct,
+digest-bound tasks with different mappings from being conflated. The helper
+still acts only as a retrieval filter: it does not emit a typed conflict
+projection or preserve condition-specific contrasts, so it is not a complete
+conflict judgment.
 
 A developmental conflict projection must preserve the exact source task digest,
 probe, history condition, observed disposition, evaluator outcome, and evidence
