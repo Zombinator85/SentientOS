@@ -5,6 +5,7 @@ inference authority, or resident integration.
 """
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -13,13 +14,14 @@ from work.bind_typed_candidate_scope import (
     verify_candidate_source_scope_binding,
 )
 from work.contrastive_candidate_induction import digest
+from work.contrastive_candidate_induction import _normalize_case
 from work.typed_developmental_candidate import verify_typed_development_candidate
 
 
 SCHEMA_VERSION = "sentientos.typed_candidate_representation_projection:v1"
 _REPRESENTATIONS = {
-    "proposition", "prescription", "conditional_prescription", "full_typed",
-    "conflict_policy",
+    "raw_experience", "proposition", "prescription",
+    "conditional_prescription", "full_typed", "conflict_policy",
 }
 
 
@@ -72,7 +74,31 @@ def render_typed_candidate_representation(*, representation: str,
 
     scope = scope_binding["evidence_scope"]
     blocks: list[str] = []
-    if representation == "proposition":
+    if representation == "raw_experience":
+        available = {(row["record_id"], row["evidence_digest"]): row
+            for row in (_normalize_case(item) for item in packet["source_cases"])}
+        lines = []
+        for ref in (*candidate["supporting_evidence"],
+                *candidate["opposing_evidence"]):
+            row = available[(ref["record_id"], ref["evidence_digest"])]
+            context = json.loads(row["context_summary"])
+            response = json.loads(row["observed_response_summary"])
+            if response.get("abstained") is True:
+                observed = "abstained"
+            elif type(response.get("observed_answer")) is int:
+                observed = "answer=" + str(response["observed_answer"])
+            else:
+                raise ValueError("candidate_projection_raw_response_invalid")
+            lines.append(
+                f"condition={context['source_condition_id']}; "
+                f"input={context['probe_input']}; observed={observed}; "
+                f"independent outcome={row['outcome']}")
+        if not lines:
+            raise ValueError("candidate_projection_raw_cases_missing")
+        blocks.append(
+            "RAW SCORE-LABELED SOURCE EPISODES\n"
+            + "\n".join(lines))
+    elif representation == "proposition":
         if not isinstance(candidate.get("proposition"), str):
             raise ValueError("candidate_projection_proposition_missing")
         blocks.append("DESCRIPTIVE PROPOSITION\n" + candidate["proposition"])
@@ -135,10 +161,9 @@ def render_typed_candidate_representation(*, representation: str,
                 else "No extractor-proposed condition."))
         blocks.append(
             "SOURCE SCORE POSTURE\n"
-            f"{len(candidate['supporting_evidence'])} cited positive cases; "
-            f"{len(candidate['opposing_evidence'])} cited negative cases; "
-            f"source condition(s): {', '.join(scope['source_conditions'])}. "
-            "Source scoring is not reauthenticated by this projection.")
+            f"{len(candidate['supporting_evidence'])} score-correct cases; "
+            f"{len(candidate['opposing_evidence'])} score-rejected cases; "
+            f"source condition(s): {', '.join(scope['source_conditions'])}.")
         for title, field in (
                 ("SUPPORTING SOURCE REFERENCES", "supporting_evidence"),
                 ("OPPOSING SOURCE REFERENCES", "opposing_evidence")):
@@ -150,8 +175,8 @@ def render_typed_candidate_representation(*, representation: str,
         blocks.append("INVALIDATION CONDITIONS\n"
             + candidate["invalidation_conditions"])
         blocks.append(
-            "This is an unverified experimental candidate. Transfer performance "
-            "is unmeasured. It carries no authority and is not resident memory.")
+            "Treat this as a provisional candidate; its transfer performance "
+            "has not been measured.")
 
     text = "\n\n".join(blocks)
     body = {
@@ -168,6 +193,7 @@ def render_typed_candidate_representation(*, representation: str,
         "authority": False,
         "resident_integration": False,
         "inference_performed": False,
+        "source_scoring_reauthenticated": False,
     }
     return {**body, "projection_digest": digest(body)}
 
