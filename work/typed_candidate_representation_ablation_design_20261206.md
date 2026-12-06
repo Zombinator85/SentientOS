@@ -74,6 +74,9 @@ path as an experimental representation arm. It should not add another history
 store or bypass selection, receipts, exact-prompt verification, or the
 independent evaluator. Resident integration is premature until a frozen,
 token-matched ablation shows that the new representation improves behavior.
+This study isolates candidate representation. The separate
+[experience-induction mechanism design](experience_induction_mechanism_ablation_design_20261206.md)
+compares how research-inspired methods create and select candidate memories.
 
 The distinction matters because the recent 18-pair positive-evidence reminder
 cohort produced 62 correct answers in control and 51 with the instruction,

@@ -1,0 +1,145 @@
+# Experience-induction mechanism ablation
+
+**Status:** design draft; not preregistered or executed  
+**Prepared:** 2026-12-06  
+**Scope:** CPU-side protocol; no inference, resident integration, or authority change
+
+## Question
+
+Given the same receipt-bound, independently scored source experiences, which
+experience-learning mechanism produces the strongest later behavior on fresh
+held-out tasks?
+
+This is a method-level comparison. It complements the
+[typed-candidate representation study](typed_candidate_representation_ablation_design_20261206.md),
+which holds one candidate fixed and asks how its representation affects
+answers. The representation study cannot establish whether Reflexion, ExpeL,
+AutoGuide, PlugMem, or ReasoningBank is the better way to induce or organize
+that candidate.
+
+## Evidence and freeze requirements
+
+For every task family, freeze a source packet before generating any candidate.
+It must include source runs and probes, exact response receipts, the objective
+score artifacts, the task-family registration, and the independent score
+outcomes. Reopen and verify the receipts and scores through the archive-backed
+source verifier. Exclude all future target probes, answer keys, and target
+outcomes from candidate induction.
+
+Use a fresh target task block for each method comparison. Do not reuse target
+probes exposed in the representation study or earlier public experiments.
+Freeze the model identity, inference settings, induction-call budget,
+retrieval inputs, answer schema, and arm order before any arm is run.
+
+Each candidate is experimental and non-authoritative. Source success/failure
+labels come from the independent evaluator; no method may substitute model
+self-judgment for those labels. Model-generated explanations and claims remain
+unverified until behavior is independently scored.
+
+## Core arms
+
+The seven runnable arms use the same task and answer contract. Each target task
+is answered once per arm, with identical task details, probe vector, model,
+generation settings, and answer budget.
+
+1. **No history:** task and answer contract only.
+2. **Raw experiences:** the same source episodes and their independent
+   evaluator outcomes, without distilled guidance.
+3. **Reflexion baseline:** a failure-triggered reflection generated from the
+   source response and the evaluator's externally supplied feedback. Retain
+   the reflection as text; do not let the model decide whether its response
+   was successful.
+4. **ExpeL-style insight ledger:** distill paired same-task successes and
+   failures, plus success sets, into a small cumulative insight list. Record
+   each proposed add, edit, agreement, or disagreement operation. Accept no
+   operation as truth merely because it was proposed by the model.
+5. **AutoGuide-style conditional guideline:** derive a concise conditional
+   guideline from contrasting source experiences. The host applies the
+   existing deterministic task-scope gate; free-text applicability claims do
+   not independently authorize reuse.
+6. **PlugMem-style typed knowledge:** represent the same evidence as a
+   proposition and a separate prescription. Preserve their source links, but
+   do not import a graph store or agent framework.
+7. **ReasoningBank-style contrastive strategy memory:** distill actionable
+   strategy memories from successful and failed source episodes, preserving
+   each item's source lineage and retrieving only through the frozen
+   SentientOS selector. Replace the paper's self-judged outcome labels with
+   SentientOS's independent scores.
+
+Add an **explicit conflict** arm only in a separately frozen block where
+independently verified evidence supports incompatible prescriptions under
+overlapping applicability. The current checkpoint audit found no qualifying
+conflict in its inspected source set. Do not manufacture one or claim a
+complete eight-arm run until the conflict certificate and matching prompts
+exist.
+
+## Separating the methods
+
+ExpeL and ReasoningBank both use success/failure experience; their difference
+must be explicit in the protocol. The ExpeL-style arm maintains and revises a
+cross-task insight set using evidence-linked update operations. The
+ReasoningBank-style arm retains strategy items tied to individual successful
+and failed episodes and uses task-conditioned retrieval. AutoGuide emphasizes
+conditional applicability and selects the guideline for the current registered
+context. PlugMem's distinguishing treatment is the proposition/prescription
+split. Reflexion is a reflection-only comparison, not an additional input to
+the other induction arms.
+
+If the implementation cannot hold those distinctions while keeping source
+evidence and target conditions fixed, stop and revise the frozen protocol
+before inference. Do not merge methods into one typed-contrastive treatment
+and then attribute any result to an individual paper.
+
+## Prompt and inference controls
+
+Tokenize each full prompt after rendering the installed model's serving
+template. Match input-token budgets across arms using the pinned tokenizer and
+record final prompt hashes and counts. Every arm gets the same amount of
+generation space. A semantic change to the prompt template invalidates the
+preflight.
+
+Generate each candidate-bearing arm from the same frozen source packet with
+the same inducer model and a bounded induction budget. No-history and raw
+experience are controls, not candidate generators. Freeze all generated
+candidates before exposing any target probes or scoring keys. Record
+induction-call tokens and latency separately; they are costs, not evidence of
+learning.
+
+## Outcomes
+
+Primary outcomes per task and family:
+
+- correct answers;
+- appropriate and inappropriate abstentions;
+- confidently wrong answers;
+- coverage;
+- repeated known-error rate.
+
+Report paired task wins, ties, and losses for every arm against no-history and
+raw-experience controls. Keep task and family results visible; do not rely on
+pooled probe accuracy alone. Selection precision, exact prompt tokens,
+candidate-induction cost, and latency are secondary.
+
+A model's explanation that it understood or applied a candidate is diagnostic
+only. Application is established by independently scored answer behavior.
+Do not promote a candidate or change resident retrieval based on this study
+alone; replicate across fresh task families and use SentientOS's existing
+qualification and correction-lineage path.
+
+## Readiness
+
+The seven core conditions are a proposed method-level study, not the
+representation ablation and not a completed eight-arm experiment. The explicit
+conflict condition is presently ineligible because the inspected checkpoint
+contains no independently certified qualifying conflict. The installed model
+and serving-template identities have been read-only verified for the separate
+representation preflight, but no private method-level prompts have been
+frozen or token-audited. No inference has been run for this design.
+
+## Research basis
+
+- [Reflexion, NeurIPS 2023](https://proceedings.neurips.cc/paper_files/paper/2023/hash/1b44b878bb782e6954cd888628510e90-Abstract-Conference.html)
+- [ExpeL, AAAI 2024](https://ojs.aaai.org/index.php/AAAI/article/view/29936)
+- [AutoGuide, NeurIPS 2024](https://proceedings.neurips.cc/paper_files/paper/2024/hash/d8efbb5dd415974eb095c3f06bff1f48-Abstract-Conference.html)
+- [PlugMem, ICML 2026](https://proceedings.mlr.press/v306/yang26g.html)
+- [ReasoningBank, ICLR 2026](https://openreview.net/forum?id=jL7fwchScm)
