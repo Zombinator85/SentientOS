@@ -150,6 +150,21 @@ truncation and duplicate-reference failure modes that informed the bounded
 schema changes. Candidate validity establishes only structure and source
 binding, not that a lesson is true or improves behavior.
 
+A source-only content review confirms that citation binding alone is too weak
+to establish claim fidelity. The PlugMem prescription repeats the specific
+answer from a cited case whose independent outcome is wrong; its proposition
+describes that observation, but the separate prescription turns it into advice.
+AutoGuide's proposed formula does not match either of the two cited observations.
+ReasoningBank assigns a success lesson to a value from the cited failure row,
+and then infers incompatible linear rules from individual examples. ExpeL makes
+claims about behavior outside the observed input range. The Reflexion field is
+a 500-character nested JSON-like string that is not valid JSON. These findings
+come only from the source packet and generated candidates; they do not use the
+target block. They show that five decoded artifacts are not five semantically
+validated memories. Preserve these original outputs for any method comparison;
+do not silently edit them after induction. Candidate-to-evidence fidelity
+should be a separate outcome alongside later answer behavior.
+
 A prior checkpoint reported a separately frozen 12-probe target block with no
 overlap against the 35 source probe values and a mapping absent from the source
 tasks. Its public descriptor was answer-free and its key was kept separately.
