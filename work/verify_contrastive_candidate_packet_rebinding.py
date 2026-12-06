@@ -15,7 +15,11 @@ from typing import Any
 
 from work.contrastive_candidate_induction import (
     _INSTRUCTIONS_BY_PACKET_SCHEMA,
+    _PACKET_SCHEMA_V5,
     digest,
+)
+from work.registered_task_family_context import (
+    verify_registered_task_family_context,
 )
 
 
@@ -38,6 +42,18 @@ def _semantic_digest(value: dict[str, Any], field: str) -> str:
 def _verify_packet(packet: dict[str, Any], expected_schema: str) -> None:
     if packet.get("schema_version") != expected_schema:
         raise ValueError("packet_schema_mismatch")
+    expected_fields = {
+        "schema_version", "task_family_id", "source_cases",
+        "source_cases_digest", "success_case_count", "failure_case_count",
+        "source_verification_posture", "held_out_material_included",
+        "answer_keys_included", "candidate_authority", "resident_integration",
+        "token_budget_posture", "request_digest", "request_utf8_bytes",
+        "request", "packet_digest",
+    }
+    if expected_schema == _PACKET_SCHEMA_V5:
+        expected_fields.add("applicability_context")
+    if set(packet) != expected_fields:
+        raise ValueError("packet_fields_invalid")
     _semantic_digest(packet, "packet_digest")
     request = packet.get("request")
     if not isinstance(request, dict):
@@ -50,6 +66,11 @@ def _verify_packet(packet: dict[str, Any], expected_schema: str) -> None:
         "token_budget_posture",
     )
     source_packet = {key: packet[key] for key in source_packet_fields}
+    if expected_schema == _PACKET_SCHEMA_V5:
+        context = packet["applicability_context"]
+        verify_registered_task_family_context(context,
+            expected_task_family_id=packet["task_family_id"])
+        source_packet["applicability_context"] = context
     expected_request = {
         "instruction": _INSTRUCTIONS_BY_PACKET_SCHEMA[expected_schema],
         "source_packet": source_packet,

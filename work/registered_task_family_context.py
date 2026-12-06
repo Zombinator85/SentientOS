@@ -1,0 +1,62 @@
+"""Project answer-free context from a registered objective task family."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from sentientos.developmental_model_replacement_experiment import (
+    FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS,
+    FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES,
+)
+from work.negative_guidance_intervention import digest
+
+
+CONTEXT_SCHEMA = "sentientos.registered_objective_task_family_context:v1"
+_CONTEXT_FIELDS = {
+    "schema_version", "task_family_id", "task_kind", "transformation_class",
+    "mapping_scope", "source_input_ranges", "target_input_ranges",
+    "mapping_values_included", "target_probe_values_included",
+    "task_answer_values_included", "context_digest",
+}
+
+
+def build_registered_task_family_context(task_family_id: str) -> dict[str, Any]:
+    """Return registered task semantics without oracle parameters or probe values."""
+    if not isinstance(task_family_id, str):
+        raise ValueError("registered_task_family_context_unavailable")
+    mapping = FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(task_family_id)
+    ranges = FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES.get(task_family_id)
+    if (mapping is None or ranges is None
+            or len(ranges) != 2
+            or any(not isinstance(row, tuple) or len(row) != 2
+                or any(type(value) is not int for value in row)
+                for row in ranges)):
+        raise ValueError("registered_task_family_context_unavailable")
+
+    body = {
+        "schema_version": CONTEXT_SCHEMA,
+        "task_family_id": task_family_id,
+        "task_kind": "integer_input_output_prediction",
+        "transformation_class": "fixed_integer_affine_mapping",
+        "mapping_scope": "one_hidden_mapping_shared_within_registered_family",
+        "source_input_ranges": [list(ranges[0])],
+        "target_input_ranges": [list(ranges[1])],
+        "mapping_values_included": False,
+        "target_probe_values_included": False,
+        "task_answer_values_included": False,
+    }
+    return {**body, "context_digest": digest(body)}
+
+
+def verify_registered_task_family_context(value: object, *,
+        expected_task_family_id: str) -> None:
+    """Recompute context from the trusted registry and require exact equality."""
+    if (not isinstance(value, Mapping) or set(value) != _CONTEXT_FIELDS
+            or value.get("task_family_id") != expected_task_family_id):
+        raise ValueError("registered_task_family_context_invalid")
+    try:
+        expected = build_registered_task_family_context(expected_task_family_id)
+    except (TypeError, ValueError):
+        raise ValueError("registered_task_family_context_invalid") from None
+    if dict(value) != expected:
+        raise ValueError("registered_task_family_context_digest_mismatch")

@@ -160,6 +160,29 @@ the rendered prompt to its token audit. It validates artifact integrity and link
 it does not independently authenticate the historical audit claims, rescore
 the source, or establish candidate truth or applicability.
 
+The frozen v4 induction request contains only opaque family/task identifiers,
+source inputs, responses, and score labels. Its instruction correctly permits
+an empty applicability list, so v4 can assess contrastive abstraction but
+cannot by itself establish context-dependent applicability. Preserve v4 as-is.
+An answer-free v5 variant adds a separately digested context projection from
+the registered task-family contract: integer input/output prediction, a fixed
+hidden integer-affine mapping, and the registered source/target input ranges.
+It includes no mapping coefficients, target probes, or expected answers. The
+source cases and their digest are unchanged. This separates task context from
+episode evidence and gives the extractor an explicit basis for conditional
+applicability; the candidate remains unverified and non-authoritative.
+
+The contextual v5 packet and its dedicated verifier are in
+[`contrastive_candidate_induction.py`](contrastive_candidate_induction.py) and
+[`verify_contextual_contrastive_candidate_packet.py`](verify_contextual_contrastive_candidate_packet.py).
+The host rebuilds the applicability context from the registered family
+registry and verifies that the v5 packet preserves v4's source-case digest.
+The private v5 request is 2,288 tokens under the same pinned CPU tokenizer,
+with 1,808 tokens remaining in the 4,096-token context. Its prompt-template
+prefix and suffix match v4 exactly. No candidate has been generated and no
+model inference was performed; v5 is a separate, prepared induction condition,
+not a replacement of the frozen v4 request.
+
 The typed candidate contract permits an empty applicability-predicate list.
 This is deliberate: task-family membership and an opaque source-task digest do
 not establish semantic applicability. A candidate without evidence-grounded
@@ -209,9 +232,10 @@ candidate in this study receives resident, execution, or authority status.
 ## Current readiness
 
 The workbench contract and packet builder are experimental and have not been
-connected to resident writeback. The v4 source-induction request has an exact
-CPU token count, but its candidate has not been generated. No eight-arm plan,
-target task keys, ablation inference receipts, or ablation score outputs have
-been created; that experiment still requires frozen prompts and per-arm token
-counts. The existing 18-pair reminder cohort is relevant negative evidence,
-not a substitute for this representation ablation.
+connected to resident writeback. The frozen v4 and contextual v5 source-
+induction requests have exact CPU token counts, but neither candidate has
+been generated. No eight-arm plan, target task keys, ablation inference
+receipts, or ablation score outputs have been created; that experiment still
+requires frozen prompts and per-arm token counts. The existing 18-pair
+reminder cohort is relevant negative evidence, not a substitute for this
+representation ablation.
