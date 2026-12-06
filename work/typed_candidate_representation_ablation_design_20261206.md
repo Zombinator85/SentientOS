@@ -239,3 +239,34 @@ receipts, or ablation score outputs have been created; that experiment still
 requires frozen prompts and per-arm token counts. The existing 18-pair
 reminder cohort is relevant negative evidence, not a substitute for this
 representation ablation.
+
+## Archived source-evidence intake
+
+A CPU-only inventory of one archived history set surfaced 21 objective runs
+from `rootless_integer_affine_transfer_wide_range_v7`, with 21 distinct task
+digests and 85 probes total. Recomputing each run and condition-score digest,
+checking task binding, common probe sets, and score counts with the existing
+answer-free partial-transfer score verifier succeeded for all 21 runs. Eighteen
+runs had distinct output digests across the three history conditions. This is
+useful evidence that the archive contains varied task episodes for a later
+contrastive source set; differing outputs alone do not establish which
+behavioral rule is correct or useful.
+
+Do not admit these episodes to an induction packet from the summary records or
+digest checks alone. Before selection, bind each proposed example to its
+source record, original task plan, independent answer key/evaluator, condition
+score, model invocation receipt, and retained source-file digest. Recompute the
+correct/wrong label from the frozen oracle and verify the receipt-to-output
+binding. The current runtime protocol loader rejected the sampled archived
+protocol artifact, so the archive needs a version-aware verifier or a
+documented migration that preserves the original bytes and lineage. Until that
+gate passes, retain the already frozen v4/v5 source set unchanged and treat the
+21-run inventory as a lead, not accepted source evidence.
+
+When admitted, select cases across distinct task digests and include both
+successful and failed outcomes. Keep task-family applicability context
+separate from per-episode evidence, disclose source input ranges, and confirm
+that candidate conditions are grounded in the source episodes. This is the
+direct bridge from contrastive experience abstraction to AutoGuide-style
+applicability without allowing an outcome summary or a task-family label to
+stand in for evidence.
