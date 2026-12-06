@@ -510,10 +510,13 @@ and future-target ranges. It separates whether the registered task contract
 places a target in the same mapping family from whether the candidate has
 demonstrated transfer performance. Its scope classifier returns
 `eligible_for_transfer_evaluation` only for a fresh task matching the family,
-task kind, transformation class, mapping scope, history condition, and
-registered target input range. It re-verifies the candidate and source-scope
-binding against the packet before classifying; the caller-supplied target
-context remains unauthenticated and must be bound by the later experiment.
+task kind, transformation class, mapping scope, and registered target input
+range, with unique target probes disjoint from the cited source probes. Source
+history conditions remain evidence provenance, not target conditions. It
+re-verifies the candidate and source-scope binding against the packet before
+classifying; the caller-supplied target context remains unauthenticated and
+must be bound by the later experiment. Overlap against other history and
+published materials still requires the experiment's separate custody audit.
 The classifier does not score the candidate. This gives deterministic and
 packet-cited extracted candidates structured scope handling without making
 proposed predicates authoritative or connecting them to resident cognition.
@@ -530,6 +533,16 @@ target-task result. The sidecar verifier confirms packet integrity and citation
 consistency only; it does not reopen the original scoring receipts or score
 future behavior. Both bindings remain in the private experimental attachment,
 alongside their candidate and source packet.
+
+Binding v3 adds the exact cited source probe set to the host-derived scope and
+requires unique per-probe target inputs. A matching synthetic context with
+disjoint probes was eligible for evaluation; a second synthetic context with
+one source-probe overlap was rejected as out of scope. The result records only
+the target probe-set digest and overlap count; neither synthetic target set was
+persisted. The v3 binding digest is
+`sha256:5ac8cbf28dc0194923ceae667f4d13c5247d1a80f201459b8105a143747da2a2`.
+This still does not audit overlap against the complete history store or all
+published artifacts, which remains the frozen experiment's responsibility.
 
 ### Candidate representation projection
 

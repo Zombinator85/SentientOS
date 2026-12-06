@@ -24,7 +24,7 @@ from work.typed_developmental_candidate import verify_typed_development_candidat
 from work.verify_contrastive_candidate_packet_rebinding import _verify_packet
 
 
-SCHEMA_VERSION = "sentientos.typed_candidate_source_scope_binding:v2"
+SCHEMA_VERSION = "sentientos.typed_candidate_source_scope_binding:v3"
 
 
 def _checked_ranges(value: object, *, field: str) -> list[list[int]]:
@@ -144,6 +144,7 @@ def build_candidate_source_scope_binding(*, packet: Mapping[str, Any],
         "mapping_scope": context["mapping_scope"],
         "source_task_digests": source_tasks,
         "source_conditions": source_conditions,
+        "cited_probe_input_values": sorted(set(cited_inputs)),
         "cited_probe_input_bounds": [min(cited_inputs), max(cited_inputs)],
         "registered_source_stage_input_ranges": source_ranges,
         "registered_future_target_input_ranges": target_ranges,
@@ -214,7 +215,7 @@ def classify_candidate_task_scope(*, binding: Mapping[str, Any],
 
     expected_context_fields = {
         "task_family_id", "task_kind", "transformation_class",
-        "mapping_scope", "task_digest", "input_range",
+        "mapping_scope", "task_digest", "probe_values",
     }
     if set(evaluation_context) != expected_context_fields:
         raise ValueError("candidate_scope_evaluation_context_shape_invalid")
@@ -224,8 +225,11 @@ def classify_candidate_task_scope(*, binding: Mapping[str, Any],
             or not task_digest.startswith("sha256:")
             or any(char not in "0123456789abcdef" for char in task_digest[7:])):
         raise ValueError("candidate_scope_evaluation_task_digest_invalid")
-    target_range = _checked_ranges([evaluation_context.get("input_range")],
-        field="evaluation_input_range")[0]
+    target_probes = evaluation_context.get("probe_values")
+    if (not isinstance(target_probes, list) or not target_probes
+            or any(type(probe) is not int for probe in target_probes)
+            or len(target_probes) != len(set(target_probes))):
+        raise ValueError("candidate_scope_evaluation_probes_invalid")
     scope = binding["evidence_scope"]
     mismatch_reasons = []
     for field in ("task_family_id", "task_kind", "transformation_class",
@@ -233,9 +237,13 @@ def classify_candidate_task_scope(*, binding: Mapping[str, Any],
         if evaluation_context.get(field) != scope.get(field):
             mismatch_reasons.append(field)
     registered_ranges = scope.get("registered_future_target_input_ranges", [])
-    if not any(low <= target_range[0] and target_range[1] <= high
-            for low, high in registered_ranges):
+    if any(not any(low <= probe <= high for low, high in registered_ranges)
+            for probe in target_probes):
         mismatch_reasons.append("input_range")
+    source_probe_set = set(scope.get("cited_probe_input_values", []))
+    source_probe_overlap = sorted(source_probe_set.intersection(target_probes))
+    if source_probe_overlap:
+        mismatch_reasons.append("source_probe_overlap")
 
     if task_digest in scope.get("source_task_digests", []):
         status = "source_task_replay"
@@ -250,8 +258,12 @@ def classify_candidate_task_scope(*, binding: Mapping[str, Any],
         "evaluation_task_digest": task_digest,
         "status": status,
         "mismatch_reasons": mismatch_reasons,
+        "evaluation_probe_count": len(target_probes),
+        "evaluation_probe_set_digest": digest(sorted(target_probes)),
+        "source_probe_overlap_count": len(source_probe_overlap),
         "source_conditions_are_provenance_only": True,
         "evaluation_context_authenticated": False,
+        "other_history_overlap_reauthenticated": False,
         "candidate_transfer_performance": "unmeasured",
         "candidate_truth_established": False,
         "authority": False,
