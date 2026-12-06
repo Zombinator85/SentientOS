@@ -418,19 +418,26 @@ def verify_experience_packet(*, packet_path: Path, context_path: Path,
         audit_mismatches.append("input_exceeds_context")
     if audit_mismatches:
         raise ValueError("experience_token_audit_binding_invalid:" + ",".join(audit_mismatches))
-    return {"status": "experience_packet_bindings_verified",
+    body = {
+        "schema_version": "sentientos.experience_packet_verification_audit:v1",
+        "status": "experience_packet_bindings_verified",
         "packet_digest": packet["packet_digest"],
         "source_cases_digest": packet["source_cases_digest"],
         "experience_context_digest": context_digest,
         "source_case_count": len(packet["source_cases"]),
         "source_probe_count": intake["source_probe_count"],
         "source_provenance_verified": archive_root is not None,
+        "verification_posture": (
+            "source_archive_receipts_and_scores_reopened"
+            if archive_root is not None else
+            "packet_prompt_bindings_only_source_receipts_not_reopened"),
         "token_count": token_audit["token_count"],
         "generation_reserve_tokens": token_audit[
             "generation_reserve_tokens"],
         "model_context_tokens": token_audit["model_context_tokens"],
         "source_intake_rebinding_digest": intake_rebinding_digest,
         "inference_performed": False}
+    return {**body, "audit_digest": digest(body)}
 
 
 def main() -> int:
