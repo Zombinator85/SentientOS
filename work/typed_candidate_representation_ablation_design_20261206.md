@@ -677,3 +677,24 @@ contribute to the prompt mismatch, but the failure record contains no live
 prompt digests and does not prove causation. A correct live preflight must use
 the runner's actual history-seeding path and must not infer prompt equality from
 the fuller preview copy.
+
+### Follow-up audit of frozen prompt drift
+
+A CPU-only reconstruction with the saved private task plan and original source
+cycle was repeated on 2026-12-06. It failed with
+`vector_check_prompt_preview_reconstruction_mismatch`; the only differing
+report fields were the instruction-ablation digests, prompt digests, request
+digests, and owner protocol/task-plan bindings. Repeating the same
+reconstruction against the same source state produced the same new digests, so
+the drift is stable rather than a one-off rendering fluctuation. The earlier
+persisted verifier report says reconstruction succeeded at its recorded time,
+but does not prove the frozen prompt still reconstructs against current state.
+
+Restoring all source-only cognition state files into the runtime-seeded copy
+did not restore the frozen digests. The 22-file state-shape difference is
+therefore not established as the cause. The current six-pair cohort is
+unusable for inference: one slot is irreversibly incomplete and the remaining
+five still have no present-day live prompt equivalence evidence. Preserve all
+six frozen previews and failure records; do not retry or run the remaining
+slots. Any future positive-evidence measurement needs a newly frozen cohort
+whose task and live prompts are reconstructed from the exact runtime seed path.
