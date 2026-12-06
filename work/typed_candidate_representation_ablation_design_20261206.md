@@ -443,3 +443,20 @@ resident integration. The open engineering question is how to carry its
 condition-qualified, independently scored evidence into the existing retrieval
 and later-cognition path, then measure the effect before any qualified change
 to resident state.
+
+Inspection of the resident path narrows that question. The existing
+[`resident_developmental_cognition.py`](../sentientos/resident_developmental_cognition.py)
+already derives provisional integer-affine strategies from exact-scored
+examples, keeps wrong answers separate as negative context, accumulates
+relations across runs, and withholds strategies when source outcomes are
+unsettled. The existing
+[`strategy_inclusion_intervention.py`](strategy_inclusion_intervention.py)
+can freeze an exact resident-owned prompt pair where strategy inclusion is the
+single changed context field. Its strategy evidence gate requires support
+across multiple runs and distinct inputs. The v8 packet supplies a different
+capability: a typed proposition/prescription proposal with same-task,
+same-condition support and opposition, plus an explicit source/transfer scope.
+Its present four-case, single-run evidence does not qualify for resident
+strategy inclusion. Keep the two paths separate until the v8 candidate has
+been extracted and independently evaluated; then compare results through the
+existing paired intervention instead of adding another resident memory store.
