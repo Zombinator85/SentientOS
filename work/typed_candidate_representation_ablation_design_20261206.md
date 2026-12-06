@@ -152,6 +152,14 @@ under a Windows ACL granting access only to the current user. Tokenization used
 the hash-verified Windows x64 CPU asset from [llama.cpp b13016](https://github.com/ggml-org/llama.cpp/releases/tag/b13016).
 These counts cover only source induction, not the eight ablation arms.
 
+The answer-free rebinding checker in
+[`verify_contrastive_candidate_packet_rebinding.py`](verify_contrastive_candidate_packet_rebinding.py)
+recomputes the v3 and v4 packet digests, verifies their shared source cases,
+checks the v2 audit and rebinding receipt references, and binds the rendered
+prompt to its token audit. It validates artifact integrity and linkage only;
+it does not independently authenticate the historical audit claims, rescore
+the source, or establish candidate truth or applicability.
+
 The typed candidate contract permits an empty applicability-predicate list.
 This is deliberate: task-family membership and an opaque source-task digest do
 not establish semantic applicability. A candidate without evidence-grounded

@@ -1,0 +1,186 @@
+"""Verify answer-free v3-to-v4 contrastive packet artifact bindings.
+
+This validates file integrity and cross-artifact references only. It does not
+independently authenticate the claims in the prior source audit, rescore source
+examples, establish transfer applicability, or validate a model-generated
+candidate.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+from work.contrastive_candidate_induction import (
+    _INSTRUCTIONS_BY_PACKET_SCHEMA,
+    digest,
+)
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError(f"expected_json_object:{path.name}")
+    return value
+
+
+def _semantic_digest(value: dict[str, Any], field: str) -> str:
+    semantic = dict(value)
+    recorded = semantic.pop(field, None)
+    actual = digest(semantic)
+    if recorded != actual:
+        raise ValueError(f"{field}_mismatch")
+    return actual
+
+
+def _verify_packet(packet: dict[str, Any], expected_schema: str) -> None:
+    if packet.get("schema_version") != expected_schema:
+        raise ValueError("packet_schema_mismatch")
+    _semantic_digest(packet, "packet_digest")
+    request = packet.get("request")
+    if not isinstance(request, dict):
+        raise ValueError("packet_request_invalid")
+    source_packet_fields = (
+        "schema_version", "task_family_id", "source_cases",
+        "source_cases_digest", "success_case_count", "failure_case_count",
+        "source_verification_posture", "held_out_material_included",
+        "answer_keys_included", "candidate_authority", "resident_integration",
+        "token_budget_posture",
+    )
+    source_packet = {key: packet[key] for key in source_packet_fields}
+    expected_request = {
+        "instruction": _INSTRUCTIONS_BY_PACKET_SCHEMA[expected_schema],
+        "source_packet": source_packet,
+    }
+    if request != expected_request:
+        raise ValueError("packet_request_binding_mismatch")
+    if packet.get("request_digest") != digest(request):
+        raise ValueError("packet_request_digest_mismatch")
+    encoded = json.dumps(request, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False).encode("utf-8")
+    if packet.get("request_utf8_bytes") != len(encoded):
+        raise ValueError("packet_request_size_mismatch")
+    cases = packet.get("source_cases")
+    if not isinstance(cases, list) or packet.get("source_cases_digest") != digest(cases):
+        raise ValueError("packet_source_cases_digest_mismatch")
+    if (packet.get("held_out_material_included") is not False
+            or packet.get("answer_keys_included") is not False
+            or packet.get("candidate_authority") is not False
+            or packet.get("resident_integration") is not False):
+        raise ValueError("packet_boundary_flag_invalid")
+
+
+def verify_rebinding(*, prior_packet_path: Path, prior_audit_path: Path,
+        packet_path: Path, rebinding_path: Path, prompt_path: Path,
+        token_audit_path: Path) -> dict[str, Any]:
+    prior_packet = _read_json(prior_packet_path)
+    prior_audit = _read_json(prior_audit_path)
+    packet = _read_json(packet_path)
+    rebinding = _read_json(rebinding_path)
+    token_audit = _read_json(token_audit_path)
+
+    _verify_packet(prior_packet,
+        "sentientos.contrastive_candidate_induction_packet:v3")
+    _verify_packet(packet,
+        "sentientos.contrastive_candidate_induction_packet:v4")
+    if prior_packet.get("source_cases") != packet.get("source_cases"):
+        raise ValueError("source_cases_changed")
+    if prior_packet.get("source_cases_digest") != packet.get("source_cases_digest"):
+        raise ValueError("source_cases_digest_changed")
+
+    prior_audit_digest = _semantic_digest(prior_audit, "audit_digest")
+    checks = prior_audit.get("checks")
+    if (prior_audit.get("schema_version") !=
+            "sentientos.contrastive_candidate_source_audit:v2"
+            or not isinstance(checks, dict) or not checks
+            or any(value is not True for value in checks.values())
+            or prior_audit.get("packet_digest") != prior_packet.get("packet_digest")
+            or prior_audit.get("packet_case_count") != len(prior_packet["source_cases"])
+            or prior_audit.get("held_out_material_opened") is not False
+            or prior_audit.get("answer_values_included") is not False
+            or prior_audit.get("model_inference_performed") is not False):
+        raise ValueError("prior_source_audit_binding_invalid")
+
+    rebinding_digest = _semantic_digest(rebinding, "rebinding_digest")
+    expected_bindings = {
+        "schema_version": "sentientos.contrastive_candidate_source_audit_rebinding:v1",
+        "prior_packet_digest": prior_packet["packet_digest"],
+        "prior_source_audit_digest": prior_audit_digest,
+        "new_packet_digest": packet["packet_digest"],
+        "source_cases_digest": packet["source_cases_digest"],
+        "source_case_count": len(packet["source_cases"]),
+        "prior_audit_checks_passed": len(checks),
+        "bindings_verified": {
+            "prior_packet_digest_recomputes": True,
+            "prior_audit_digest_recomputes": True,
+            "prior_audit_binds_prior_packet": True,
+            "source_cases_digest_unchanged": True,
+            "new_packet_uses_v4_instruction": True,
+        },
+        "answer_keys_included": False,
+        "answer_values_included": False,
+        "held_out_material_included": False,
+        "model_inference_performed": False,
+    }
+    if {key: value for key, value in rebinding.items()
+            if key != "rebinding_digest"} != expected_bindings:
+        raise ValueError("rebinding_receipt_fields_mismatch")
+
+    prompt_bytes = prompt_path.read_bytes()
+    prompt_digest = "sha256:" + hashlib.sha256(prompt_bytes).hexdigest()
+    _semantic_digest(token_audit, "audit_digest")
+    if (token_audit.get("schema_version") !=
+            "sentientos.contrastive_candidate_prompt_token_audit:v2"
+            or token_audit.get("packet_digest") != packet.get("packet_digest")
+            or token_audit.get("request_digest") != packet.get("request_digest")
+            or token_audit.get("request_utf8_bytes") != packet.get("request_utf8_bytes")
+            or token_audit.get("prompt_digest") != prompt_digest
+            or token_audit.get("prompt_utf8_bytes") != len(prompt_bytes)
+            or token_audit.get("answer_keys_included") is not False
+            or token_audit.get("held_out_material_included") is not False
+            or token_audit.get("inference_performed") is not False
+            or type(token_audit.get("token_count")) is not int
+            or type(token_audit.get("model_context_tokens")) is not int
+            or token_audit["token_count"] > token_audit["model_context_tokens"]):
+        raise ValueError("token_audit_binding_invalid")
+
+    return {
+        "status": "artifact_bindings_verified",
+        "prior_packet_digest": prior_packet["packet_digest"],
+        "prior_audit_digest": prior_audit_digest,
+        "v4_packet_digest": packet["packet_digest"],
+        "source_cases_digest": packet["source_cases_digest"],
+        "source_case_count": len(packet["source_cases"]),
+        "rebinding_digest": rebinding_digest,
+        "prompt_digest": prompt_digest,
+        "token_count": token_audit["token_count"],
+        "model_context_tokens": token_audit["model_context_tokens"],
+        "claim_authentication": "not_performed",
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prior-packet", type=Path, required=True)
+    parser.add_argument("--prior-audit", type=Path, required=True)
+    parser.add_argument("--packet", type=Path, required=True)
+    parser.add_argument("--rebinding", type=Path, required=True)
+    parser.add_argument("--prompt", type=Path, required=True)
+    parser.add_argument("--token-audit", type=Path, required=True)
+    args = parser.parse_args()
+    result = verify_rebinding(
+        prior_packet_path=args.prior_packet,
+        prior_audit_path=args.prior_audit,
+        packet_path=args.packet,
+        rebinding_path=args.rebinding,
+        prompt_path=args.prompt,
+        token_audit_path=args.token_audit,
+    )
+    print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
