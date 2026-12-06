@@ -698,3 +698,11 @@ five still have no present-day live prompt equivalence evidence. Preserve all
 six frozen previews and failure records; do not retry or run the remaining
 slots. Any future positive-evidence measurement needs a newly frozen cohort
 whose task and live prompts are reconstructed from the exact runtime seed path.
+
+A code-path review also rules out the evaluation clock as the source of this
+pair-preview drift: `preview_objective_historical_examples_pair` invokes both
+arms with `prior_epistemic_state=None`, and `_run_tick` only obtains an
+epistemic evaluation time when a prior epistemic state is present. Thus
+temporal-freshness review cannot account for the changed prompts in this
+preview. This narrows the unresolved cause; it does not identify a replacement
+cause or make any of the frozen slots usable.
