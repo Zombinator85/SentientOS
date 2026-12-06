@@ -593,13 +593,13 @@ No Hermes inference or held-out material was used.
 [`audit_token_matched_representation_prompts.py`](audit_token_matched_representation_prompts.py)
 now renders the pinned Hermes Ollama template for exactly one optional system
 message and one user message, with no tools or prior turns. The private prompt
-directory supplies common_system.txt, the shared user-content prefix and
-suffix, and the seven named treatment blocks (plus an optional qualifying
-conflict block). The renderer accepts only the audited template digest and
-rejects a changed template or any Modelfile SYSTEM directive. It tokenizes
-the resulting full serving prompt with the hash-pinned CPU tokenizer/model,
-verifies that the Modelfile FROM path resolves to the same pinned model blob,
-enforces equal counts and context/generation reserve, and writes only prompt
+directory may supply common_system.txt, alongside the shared user-content
+prefix and suffix and the seven named treatment blocks (plus an optional
+qualifying conflict block). The renderer accepts only the audited template
+digest and rejects a changed template or any Modelfile SYSTEM directive. It
+tokenizes the resulting full serving prompt with the hash-pinned CPU
+tokenizer/model and verifies that the Modelfile FROM path resolves to the same
+pinned model blob. It enforces equal counts and context/generation reserve and writes only prompt
 hashes and counts. This is a fixed-shape renderer for that exact template, not
 a general Go-template interpreter. The tool does not validate prompt meaning
 or inspect treatment text for answer-key leakage; those remain separate freeze

@@ -110,9 +110,10 @@ def _read_prompt_files(prompt_dir: Path) -> dict[str, bytes]:
             raise ValueError("prompt_audit_prompt_not_utf8") from exc
         prompts[arm] = raw
     arms = set(prompts)
-    if not {"common_system", "common_prefix", "common_suffix"}.issubset(arms):
+    if not {"common_prefix", "common_suffix"}.issubset(arms):
         raise ValueError("prompt_audit_shared_frame_missing")
-    arms -= {"common_system", "common_prefix", "common_suffix"}
+    arms -= {"common_prefix", "common_suffix"}
+    arms.discard("common_system")
     if not CORE_ARMS.issubset(arms) or arms - CORE_ARMS - OPTIONAL_ARMS:
         raise ValueError("prompt_audit_arm_set_invalid")
     return prompts
@@ -242,7 +243,7 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
     resolved_tag, template_digest = _ollama_template_identity(
         ollama_path=ollama_path, model_tag=model_tag, model_path=model)
     prompt_parts = _read_prompt_files(prompt_dir)
-    common_system = prompt_parts.pop("common_system")
+    common_system = prompt_parts.pop("common_system", b"")
     common_prefix = prompt_parts["common_prefix"]
     common_suffix = prompt_parts["common_suffix"]
     prompt_parts.pop("common_prefix")
@@ -283,7 +284,7 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
         "prompt_rendering_posture": "exact_pinned_template_rendered",
         "prompt_renderer": PROMPT_RENDERER,
         "prompt_shape": {
-            "system_message": "shared common_system.txt; omitted when empty",
+            "system_message": "common_system.txt; omitted when absent or empty",
             "messages": "exactly one user message",
             "tools": "none",
             "prior_turns": "none",
