@@ -25,6 +25,34 @@ def _valid_digest(value: object) -> bool:
     return isinstance(value, str) and _SHA256.fullmatch(value) is not None
 
 
+def _validate_source_evidence_reference(reference: object, *,
+        model_identity_digest: str, error_code: str) -> dict[str, Any]:
+    fields = (
+        "record_id", "record_digest", "score_digest", "evidence_digest",
+        "source_task_digest", "source_condition_id",
+        "source_model_identity_digest", "inference_receipt_digest", "outcome",
+    )
+    if (not isinstance(reference, Mapping) or set(reference) != set(fields)
+            or not isinstance(reference.get("record_id"), str)
+            or not reference["record_id"] or len(reference["record_id"]) > 256
+            or any(not _valid_digest(reference.get(key)) for key in (
+                "record_digest", "score_digest", "evidence_digest",
+                "source_task_digest", "source_model_identity_digest",
+                "inference_receipt_digest"))
+            or reference.get("source_model_identity_digest")
+                != model_identity_digest
+            or not isinstance(reference.get("source_condition_id"), str)
+            or re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}",
+                reference["source_condition_id"]) is None
+            or reference.get("outcome") != "correct"):
+        raise ValueError(error_code)
+    try:
+        reference["record_id"].encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError(error_code) from None
+    return {field: reference[field] for field in fields}
+
+
 def _validate_certificate(certificate: object) -> dict[str, Any]:
     fields = {
         "schema_version", "task_family_id", "applicability_digest",
@@ -69,26 +97,10 @@ def _validate_certificate(certificate: object) -> dict[str, Any]:
             raise ValueError("explicit_conflict_claim_invalid")
         claim_digests.append(claim["claim_digest"])
         claim_tasks: set[str] = set()
-        for reference in claim["supporting_evidence"]:
-            if (not isinstance(reference, Mapping)
-                    or set(reference) != {"record_id", "record_digest",
-                        "score_digest", "evidence_digest", "source_task_digest",
-                        "source_condition_id", "source_model_identity_digest",
-                        "inference_receipt_digest", "outcome"}
-                    or not isinstance(reference.get("record_id"), str)
-                    or not reference["record_id"]
-                    or len(reference["record_id"]) > 256
-                    or any(not _valid_digest(reference.get(key))
-                        for key in ("record_digest", "score_digest", "evidence_digest",
-                            "source_task_digest", "source_model_identity_digest",
-                            "inference_receipt_digest"))
-                    or reference.get("source_model_identity_digest")
-                        != certificate.get("model_identity_digest")
-                    or not isinstance(reference.get("source_condition_id"), str)
-                    or re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}",
-                        reference["source_condition_id"]) is None
-                    or reference.get("outcome") != "correct"):
-                raise ValueError("explicit_conflict_support_invalid")
+        for raw_reference in claim["supporting_evidence"]:
+            reference = _validate_source_evidence_reference(raw_reference,
+                model_identity_digest=certificate["model_identity_digest"],
+                error_code="explicit_conflict_support_invalid")
             identity = (reference["record_id"], reference["evidence_digest"])
             if identity in evidence_identities:
                 raise ValueError("explicit_conflict_duplicate_evidence")
@@ -208,26 +220,10 @@ def verify_explicit_conflict_projection(projection: object) -> None:
             raise ValueError("explicit_conflict_projected_claim_invalid")
         claim_digests.append(claim["claim_digest"])
         claim_tasks: set[str] = set()
-        for reference in claim["supporting_evidence"]:
-            if (not isinstance(reference, Mapping)
-                    or set(reference) != {"record_id", "record_digest",
-                        "score_digest", "evidence_digest", "source_task_digest",
-                        "source_condition_id", "source_model_identity_digest",
-                        "inference_receipt_digest", "outcome"}
-                    or not isinstance(reference.get("record_id"), str)
-                    or not reference["record_id"]
-                    or len(reference["record_id"]) > 256
-                    or any(not _valid_digest(reference.get(key))
-                        for key in ("record_digest", "score_digest", "evidence_digest",
-                            "source_task_digest", "source_model_identity_digest",
-                            "inference_receipt_digest"))
-                    or reference.get("source_model_identity_digest")
-                        != projection.get("model_identity_digest")
-                    or not isinstance(reference.get("source_condition_id"), str)
-                    or re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}",
-                        reference["source_condition_id"]) is None
-                    or reference.get("outcome") != "correct"):
-                raise ValueError("explicit_conflict_projected_evidence_invalid")
+        for raw_reference in claim["supporting_evidence"]:
+            reference = _validate_source_evidence_reference(raw_reference,
+                model_identity_digest=projection["model_identity_digest"],
+                error_code="explicit_conflict_projected_evidence_invalid")
             identity = (reference["record_id"], reference["evidence_digest"])
             if identity in evidence_identities:
                 raise ValueError("explicit_conflict_projected_evidence_duplicate")
