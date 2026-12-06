@@ -135,6 +135,9 @@ contains no independently certified qualifying conflict. The installed model
 and serving-template identities have been read-only verified for the separate
 representation preflight, but no private method-level prompts have been
 frozen or token-audited. No inference has been run for this design.
+The published affine campaign directory explicitly excludes raw source runs,
+prompts, and private history bundles, so its public summaries cannot serve as
+archive-verified induction inputs by themselves.
 
 The CPU-side [method packet builder and output validator](experience_induction_method_packets.py)
 now constructs Reflexion, ExpeL-style, AutoGuide-style, PlugMem-style, and
@@ -144,6 +147,15 @@ references and request bytes, and returns non-authoritative artifacts. Its
 semantic validation is structural and citation-based; it cannot establish
 that a generated lesson is true or useful. It has not been exercised against
 an experiment packet or connected to resident retrieval.
+
+The CPU-only [induction prompt auditor](audit_token_matched_experience_induction_packets.py)
+checks the five generated method packets before induction inference. It
+requires a private packet directory, identical embedded source packets and
+source-audit bindings, the pinned Hermes template/tokenizer/model, equal input
+token counts, and room for a frozen generation reserve. This audits only the
+five candidate-generation prompts; target-answer prompts still need the
+separate complete-block parity audit after candidates and held-out tasks are
+frozen.
 
 ## Research basis
 
