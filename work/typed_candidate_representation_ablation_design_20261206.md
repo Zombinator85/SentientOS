@@ -743,3 +743,18 @@ is unusable for inference. The runner now includes its configured API base in
 the runtime observation digest so future sessions bind the same runtime
 evidence shape. A new cohort must be frozen after this source revision before
 any Hermes comparison is attempted.
+
+After adding the endpoint to the runtime digest, a fresh six-pair roster was
+frozen from five previously unrun tasks plus one new disjoint task (seed 6505);
+an intermediate seed 6500 was excluded because its probes overlapped another
+task. All six CPU runner checks passed without loading the model. The first
+admitted live slot (seed 634) then stopped before either arm was invoked because
+the runner's live `invocation_prompt_digests` differed from the frozen pair.
+The failure record contains no receipts correlated to that run ID; its 399
+listed receipts are inherited source history. The model was not resident after
+the failure and host GPU utilization was 0%. Preserve this slot and do not run
+the other five. The runtime digest mismatch is fixed and its CPU parity check
+passes, but prompt reconstruction still does not match at the live execution
+boundary. The next experiment work should reproduce that live prompt boundary
+without invoking Hermes, then freeze a new cohort only after exact prompt
+parity is established.
