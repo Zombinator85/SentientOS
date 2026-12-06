@@ -1,6 +1,6 @@
 # Experience-induction mechanism ablation
 
-**Status:** five source-only induction candidates are frozen; private held-out target block remains unevaluated
+**Status:** five source-only induction candidates are frozen; held-out block was reported frozen but is not recoverable from the current local workspace; no behavioral evaluation exists
 **Prepared:** 2026-12-06  
 **Scope:** method comparison and held-out preparation; no resident integration or authority change
 
@@ -150,14 +150,18 @@ truncation and duplicate-reference failure modes that informed the bounded
 schema changes. Candidate validity establishes only structure and source
 binding, not that a lesson is true or improves behavior.
 
-A separate 12-probe target block remains frozen privately. It has zero overlap
-with the 35 source probe values and uses a mapping absent from the source tasks.
-Its public descriptor contains no answer values; the scoring key remains in a
-sibling private directory. The block verifier binds both files to the source
-packet and independently reopens the three archived source tasks. No target
-probe or answer key has entered induction. No target-answer prompts have yet
-been frozen, and no held-out evaluation has been performed. Candidate artifacts
-remain non-authoritative and have not been integrated into resident cognition.
+A prior checkpoint reported a separately frozen 12-probe target block with no
+overlap against the 35 source probe values and a mapping absent from the source
+tasks. Its public descriptor was answer-free and its key was kept separately.
+I cannot currently recover that block or the source archive records: a search of
+the available local user-profile roots found no `heldout-plan.json`,
+`target-request.json`, or `variable-mapping-source-task-score.json`. I have not
+read or used an answer key. The induction prompts remain target-free, and the
+five candidate artifacts remain non-authoritative. Do not reconstruct a target
+from the incomplete six-case induction packet or infer target values from
+source outputs. Resume behavioral evaluation only after the original private
+block and source archive are restored, or after a new block is frozen against
+complete archive-verified source probes.
 
 The CPU-side [method packet builder and output validator](experience_induction_method_packets.py)
 now constructs Reflexion, ExpeL-style, AutoGuide-style, PlugMem-style, and
@@ -203,6 +207,7 @@ resident cognition pending a frozen matched evaluation.
 
 ## Research basis
 
+- [ReMe: Remember Me, Refine Me, Findings of ACL 2026](https://aclanthology.org/2026.findings-acl.829/). ReMe combines success/failure distillation, context-adaptive reuse, and usage-utility-based experience refinement. The paper's utility example counts reuse frequency and successful executions before pruning low-utility experiences. For SentientOS, any utility signal should instead bind to independently scored later behavior and remain scoped to the task family and applicability gate; correct, wrong, and abstained outcomes must remain distinct. Refinement should first create a non-authoritative proposal, not delete or promote canonical memories. This mechanism needs fresh held-out replication before integration.
 - [Reflexion, NeurIPS 2023](https://proceedings.neurips.cc/paper_files/paper/2023/hash/1b44b878bb782e6954cd888628510e90-Abstract-Conference.html)
 - [ExpeL, AAAI 2024](https://ojs.aaai.org/index.php/AAAI/article/view/29936)
 - [AutoGuide, NeurIPS 2024](https://proceedings.neurips.cc/paper_files/paper/2024/hash/d8efbb5dd415974eb095c3f06bff1f48-Abstract-Conference.html)
