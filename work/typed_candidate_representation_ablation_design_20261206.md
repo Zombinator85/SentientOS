@@ -530,3 +530,23 @@ target-task result. The sidecar verifier confirms packet integrity and citation
 consistency only; it does not reopen the original scoring receipts or score
 future behavior. Both bindings remain in the private experimental attachment,
 alongside their candidate and source packet.
+
+### Candidate representation projection
+
+[`render_typed_candidate_representation.py`](render_typed_candidate_representation.py)
+now renders proposition-only, prescription-only, conditional-prescription, and
+full-typed candidate blocks for an eligible target scope. It refuses a known
+out-of-scope or source-task replay context, rebuilds the packet/candidate scope
+binding before rendering, and emits a digest over the exact projection text.
+The conditional block separates the source history condition (evidence
+provenance) from target applicability, and labels extractor-authored
+applicability text as unverified. The full block includes disposition,
+invalidation, score posture, and support/opposition citations. These blocks
+remain experimental prompt material with no resident integration or authority.
+
+A CPU smoke invocation rendered and reconstructed the four available arms
+using a synthetic, non-persisted target context. The text lengths ranged from
+194 to 2,404 characters; these are not tokenizer counts and show that the arms
+are not yet budget-matched. A real frozen task context, exact pinned-tokenizer
+counts, equal prompt budgets, and the remaining no-history/raw/sham/conflict
+arms are still required before the representation comparison can run.
