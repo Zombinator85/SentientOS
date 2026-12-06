@@ -43,6 +43,20 @@ distilled into a conditional prescription, changes behavior under a frozen
 matched comparison. See the [resident experiment record](../docs/development/resident_developmental_cognition.md#rejected-rule-vector-check-instruction-pilot)
 and the [answer-free cohort aggregate](../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_v1_answer_free_cohort_aggregate_20261202.json).
 
+The exact frozen pair prepared from the three-record history checkpoint was
+also completed on one 12-probe task. Receipt-bound rescoring reproduced the
+saved score digest `sha256:4d63ffa175391cc56dcf8fd129e2b7c6529df0b082a282277070f023e0613668`:
+both the check-omitted and check-present arms abstained on all 12 probes, with
+zero correct answers and no outcome transitions. The control arm therefore
+offered no answered response in which the rejected rule could recur; this pair
+shows no response change and does not estimate prevention. Its answer-free
+score is [here](../artifacts/experiments/rootless-history-campaign-v19-independent-replication-retry-20261129/vector_check_score_seed_768250505_recomputed_20261206.json).
+The score was reproduced on the frozen source snapshot at commit
+`9435744f56b6fdbb26fe8bf685c5d38ee59fe5f9`. A later startup attempt at the
+same run ID recorded `vector_check_frozen_run_mismatch` after the completed
+score and receipts already existed; it is not a second inference run and was
+not retried.
+
 ### Implementation and license boundary
 
 Reuse the published mechanisms, not their agent frameworks. AutoGuide's
