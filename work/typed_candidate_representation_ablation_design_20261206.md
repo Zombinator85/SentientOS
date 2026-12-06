@@ -107,17 +107,18 @@ projection. It does not reopen original inference/scoring receipts or
 independently rescore outcomes; the packet labels this boundary explicitly.
 
 A subsequent CPU-only source audit reopened the exact private task plan, the
-original score artifact, and its archived inference receipt. The score digest
-and score-record digest recomputed; task and plan digests matched; every stored
+original score artifact, and its archived inference receipt through
+SentientOS's experiment store. The protocol and objective plan reloaded and
+verified; the score digest and score-record digest recomputed; every stored
 per-probe evaluator label and answer matched the source task oracle; all four
 packet cases matched their score rows; and the invocation receipt validated
 and bound the scored output digest. This is a reproducibility audit using the
 repository's objective oracle, not a second independent scoring
 implementation. The frozen packet remains unchanged and retains its original
 caller-asserted verification posture; this audit does not certify candidate
-truth or transfer applicability. An answer-free sidecar audit receipt is stored
-with the private packet under owner-only file permissions; it contains the
-source and score bindings plus the check outcomes, but no answers, raw model
+truth or transfer applicability. Versioned answer-free audit receipts are
+stored with the private packet under owner-only file permissions; they contain
+source and score bindings plus check outcomes, but no answers, raw model
 output, or held-out material.
 
 A CPU-only descriptive check of that private packet found three successful
