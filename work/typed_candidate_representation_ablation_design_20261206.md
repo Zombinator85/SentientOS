@@ -27,6 +27,20 @@ testing these representations. [AutoGuide](https://proceedings.neurips.cc/paper_
 [ReasoningBank](https://openreview.net/forum?id=jL7fwchScm),
 [ReMe](https://aclanthology.org/2026.findings-acl.829/)
 
+### Implementation and license boundary
+
+Reuse the published mechanisms, not their agent frameworks. AutoGuide's
+official paper describes conditional guidelines, but the proceedings and
+OpenReview paper provide no AutoGuide source repository or license statement;
+the cited VisualWebArena codebase is the baseline implementation, not evidence
+of an AutoGuide code license. SentientOS can implement the conditional
+representation from the paper without copying that code. PlugMem's official
+PMLR page links to the [TIMAN-group implementation](https://github.com/TIMAN-group/PlugMem),
+whose repository declares Apache-2.0. No PlugMem source is needed for this
+ablation; the relevant adaptation is its propositional/prescriptive split.
+Revisit code licensing only if implementation later requires copying upstream
+source.
+
 ## Existing resident seam
 
 SentientOS already has a resident path for score-bound strategy projection in
