@@ -1173,6 +1173,243 @@ def _load_vector_check_execution_context() -> dict[str, Any] | None:
     return load_context(workspace, RUN_ID, PREREGISTRATION_DIGEST)
 
 
+def _verify_vector_check_live_preview_without_inference(*, context: Mapping[str, Any],
+        manifest_path: Path, manifest_digest: str,
+        model_identity_preflight: Mapping[str, Any]) -> dict[str, Any]:
+    """Rebuild the execution owner's live prompt pair in disposable custody."""
+    from work.rootless_history_boundary_campaign import (
+        _cognition_recovery_state_boundary,
+    )
+    from scripts.preflight_resident_strategy_inclusion_pair import (
+        _source_kinds_from_history,
+    )
+
+    prepared = context.get("prepared")
+    if not isinstance(prepared, (tuple, list)) or len(prepared) < 3:
+        raise RootlessExperimentalError("vector_check_prepared_context_invalid")
+    analysis, preview, objective_task = prepared[:3]
+    if (not isinstance(analysis, Mapping) or not isinstance(preview, Mapping)
+            or not isinstance(context.get("prior_history_root"), Path)):
+        raise RootlessExperimentalError("vector_check_prepared_context_invalid")
+    if _model_residency_observed(MODEL_NAME) is not False:
+        raise RootlessExperimentalError(
+            "vector_check_live_preview_requires_model_not_resident")
+
+    expected_runtime_bundle, runtime_bundle_digest = _runtime_observation(
+        manifest_digest)
+    session_binding = {
+        "schema_version": "sentientos.rootless_experimental_cognition_session:v1",
+        "session_id": "rootless-cognition-session-" + uuid.uuid4().hex[:20],
+        "run_id": RUN_ID,
+        "preregistration_digest": "0" * 64,
+        "model_manifest_digest": manifest_digest,
+        "runtime_bundle_digest": runtime_bundle_digest,
+        "active_model_identity_digest": "0" * 64,
+        "purpose": ROOTLESS_EXPERIMENTAL_DEVELOPMENTAL_PURPOSE,
+        "production_authority": False,
+        "eligible_as_production_serving_evidence": False,
+    }
+    evidence: dict[str, Any] | None = None
+    session: RootlessExperimentalOllamaDevelopmentalSession | None = None
+    with tempfile.TemporaryDirectory(prefix="vector-check-live-preview-",
+            dir=EXPERIMENT_ROOT) as temporary_root:
+        diagnostic_root = Path(temporary_root) / RUN_ID
+        diagnostic_root.mkdir(mode=0o700, exist_ok=False)
+        history_root, state_root = _prepare_resident_cognition_roots(
+            diagnostic_root)
+        source_history_root = cast(Path, context["prior_history_root"])
+        source_state_root = source_history_root.parent / "state"
+        expected_admission_boundary = _runtime_admission_ledger_boundary(
+            source_state_root / "runtime_admissions.json")
+        expected_recovery_boundary = _cognition_recovery_state_boundary(
+            source_state_root)
+        evidence = _seed_resident_developmental_history(history_root,
+            state_root, expected_admission_boundary,
+            expected_recovery_boundary)
+        if not _resident_history_seed_rechecked(evidence):
+            raise RootlessExperimentalError(
+                "vector_check_live_preview_history_seed_unverified")
+
+        session = RootlessExperimentalOllamaDevelopmentalSession(
+            model_manifest_path=manifest_path, model_name=MODEL_NAME,
+            root=diagnostic_root, session_binding=session_binding,
+            gpu_layers=GPU_LAYERS,
+            max_new_tokens=(context["source_model_configuration_observation"]
+                ["payload"]["generation"]["max_new_tokens"]))
+        predicted_identity = model_identity_preflight.get(
+            "active_model_identity")
+        predicted_configuration = model_identity_preflight.get(
+            "predicted_model_configuration_observation")
+        actual_configuration = session.active_model_configuration_observation
+        predicted_payload = (predicted_configuration.get("payload")
+            if isinstance(predicted_configuration, Mapping) else None)
+        actual_payload = (actual_configuration.get("payload")
+            if isinstance(actual_configuration, Mapping) else None)
+
+        def flatten(value: Any, prefix: str = "") -> dict[str, Any]:
+            if isinstance(value, Mapping):
+                flattened: dict[str, Any] = {}
+                for key, item in value.items():
+                    child = f"{prefix}.{key}" if prefix else str(key)
+                    flattened.update(flatten(item, child))
+                return flattened
+            if isinstance(value, list):
+                return {prefix: value}
+            return {prefix: value}
+
+        expected_fields = (flatten(predicted_payload)
+            if isinstance(predicted_payload, Mapping) else {})
+        observed_fields = (flatten(actual_payload)
+            if isinstance(actual_payload, Mapping) else {})
+        configuration_differences = sorted(key for key in
+            set(expected_fields) | set(observed_fields)
+            if expected_fields.get(key) != observed_fields.get(key))
+        runtime_matches = session.runtime_bundle == expected_runtime_bundle
+        identity_matches = (
+            isinstance(predicted_identity, Mapping)
+            and session.active_model_identity == dict(predicted_identity)
+            and "sha256:" + digest_payload(
+                dict(session.active_model_identity))
+                == preview.get("source_model_identity_digest"))
+        if not runtime_matches or not identity_matches:
+            session.close()
+            raise RootlessExperimentalError(
+                "vector_check_live_preview_model_identity_mismatch:" +
+                json.dumps({
+                    "runtime_bundle_matches": runtime_matches,
+                    "identity_matches": identity_matches,
+                    "predicted_identity_digest": (
+                        "sha256:" + digest_payload(dict(predicted_identity))
+                        if isinstance(predicted_identity, Mapping) else None),
+                    "observed_identity_digest": "sha256:" + digest_payload(
+                        dict(session.active_model_identity)),
+                    "configuration_difference_paths":
+                        configuration_differences,
+                    "predicted_configuration_field_digests": {
+                        key: "sha256:" + digest_payload(expected_fields.get(key))
+                        for key in configuration_differences},
+                    "observed_configuration_field_digests": {
+                        key: "sha256:" + digest_payload(observed_fields.get(key))
+                        for key in configuration_differences},
+                    "authority": False,
+                }, sort_keys=True, separators=(",", ":")))
+
+        ledger = AdmissionLedger(state_root / "runtime_admissions.json")
+        definitions = {RESIDENT_DEVELOPMENTAL_WRITEBACK:
+            RESIDENT_DEVELOPMENTAL_WRITEBACK_DEFINITION}
+        writeback = ResidentDevelopmentalWritebackController(
+            history_root=history_root,
+            admission_verifier=RuntimeAdmissionVerifier(
+                definitions=definitions, ledger=ledger),
+            current_sequence=ledger.current_sequence)
+        source_max_input_chars = context.get("source_max_input_chars")
+        if type(source_max_input_chars) is not int:
+            source_max_input_chars = preview.get("source_max_input_chars")
+        if type(source_max_input_chars) is not int:
+            session.close()
+            raise RootlessExperimentalError(
+                "vector_check_live_preview_input_limit_invalid")
+        owner = ResidentDevelopmentalCognitionOwner(
+            config=ResidentDevelopmentalCognitionConfig(
+                history_root, state_root,
+                _source_kinds_from_history(history_root), 32, 8, True,
+                max_inference_input_chars=source_max_input_chars,
+                max_inference_timeout_seconds=(
+                    context["source_timeout_seconds"])),
+            writeback=writeback,
+            admission_authority=RuntimeAdmissionAuthority(
+                definitions=definitions, ledger=ledger),
+            invoker=session, current_sequence=ledger.current_sequence)
+
+        intervention = preview.get("affine_vector_check_ablation")
+        intervention_name = (intervention.get("intervention")
+            if isinstance(intervention, Mapping) else None)
+        ablation_target = {
+            "remove_only_rejected_affine_guess_vector_check": "vector_check",
+            "remove_only_positive_evidence_rederivation_check":
+                "vector_check_positive_evidence",
+        }.get(intervention_name)
+        ablation = (intervention.get("selected_record_ids")
+            if isinstance(intervention, Mapping) else None)
+        if (ablation_target is None or not isinstance(ablation, list)
+                or not ablation):
+            session.close()
+            raise RootlessExperimentalError(
+                "vector_check_live_preview_ablation_invalid")
+
+        original_input_limit = owner.max_inference_input_chars
+        owner_prompt_budget = preview.get("owner_prompt_char_budget")
+        if type(owner_prompt_budget) is int:
+            owner.max_inference_input_chars = owner_prompt_budget
+        try:
+            snapshot = WorldStateBoardBuilder(clock=lambda: datetime(
+                2026, 11, 23, tzinfo=timezone.utc)).build((),
+                    manifest_id="resident-historical-examples-cpu-preflight")
+            live = owner.preview_objective_historical_examples_pair(
+                snapshot=snapshot,
+                tick_id=(f"historical-examples-cpu-preflight-"
+                    f"{preview['task_generation_seed']}"),
+                objective_task=objective_task,
+                ablation_target=ablation_target,
+                history_record_allowlist=tuple(ablation))
+        finally:
+            owner.max_inference_input_chars = original_input_limit
+
+        fields = ("task_digest", "task_family_id", "snapshot_digest",
+            "probe_binding_digests", "invocation_prompt_digests",
+            "affine_vector_check_ablation")
+        mismatched_fields = [field for field in fields
+            if live.get(field) != preview.get(field)]
+        expected_prompts = preview.get("invocation_prompt_digests")
+        observed_prompts = live.get("invocation_prompt_digests")
+        prompt_digests = None
+        if (isinstance(expected_prompts, Mapping)
+                and isinstance(observed_prompts, Mapping)
+                and set(expected_prompts) == set(observed_prompts)):
+            prompt_digests = {arm: {"expected": expected_prompts[arm],
+                "observed": observed_prompts[arm]}
+                for arm in sorted(expected_prompts)}
+        if mismatched_fields:
+            session.close()
+            raise RootlessExperimentalError(
+                "vector_check_live_preview_mismatch:" + json.dumps({
+                    "mismatched_fields": mismatched_fields,
+                    "per_arm_prompt_digests": prompt_digests,
+                    "prompt_values_included": False,
+                    "authority": False,
+                }, sort_keys=True, separators=(",", ":")))
+        live_protocols = live.get("owner_protocols")
+        expected_protocols = preview.get("owner_protocol_bindings")
+        if isinstance(live_protocols, Mapping) and isinstance(
+                expected_protocols, Mapping):
+            for arm in ("vector_check_omitted", "vector_check_present"):
+                live_binding = live_protocols.get(arm)
+                expected_binding = expected_protocols.get(arm)
+                if (not isinstance(live_binding, Mapping)
+                        or not isinstance(expected_binding, Mapping)
+                        or any(live_binding.get(key) != expected_binding.get(key)
+                            for key in ("execution_tick_id", "protocol_digest",
+                                "objective_task_plan_digest"))):
+                    session.close()
+                    raise RootlessExperimentalError(
+                        "vector_check_live_preview_protocol_mismatch:" + arm)
+        else:
+            session.close()
+            raise RootlessExperimentalError(
+                "vector_check_live_preview_protocol_bindings_missing")
+        result = {
+            "live_owner_preview_verified": True,
+            "prompt_digests": prompt_digests,
+            "history_seed_verified": True,
+            "model_loaded": False,
+            "model_invoked": False,
+            "inference_performed": False,
+            "authority": False,
+        }
+        session.close()
+        return result
+
+
 def _check_vector_pair_without_inference() -> dict[str, Any]:
     context = _load_vector_check_execution_context()
     if context is None:
@@ -1184,9 +1421,15 @@ def _check_vector_pair_without_inference() -> dict[str, Any]:
         raise RootlessExperimentalError("vector_check_source_provenance_incomplete")
     evidence = _preflight_historical_pair_model_identity(context=context,
         manifest_path=manifest, manifest_digest=sha, manifest_size=size)
+    live_preview = _verify_vector_check_live_preview_without_inference(
+        context=context, manifest_path=manifest, manifest_digest=sha,
+        model_identity_preflight=evidence)
     return {"run_id": RUN_ID, "model_identity": evidence["status"],
         "analysis_plan_digest": context["prepared"][0]["analysis_plan_digest"],
-        "verified_prompt_count": 2, "source_revision": RUN_SOURCE_PROVENANCE["repository_revision"],
+        "frozen_preview_prompt_count": 2,
+        "frozen_preview_reconstructed": True,
+        **live_preview,
+        "source_revision": RUN_SOURCE_PROVENANCE["repository_revision"],
         "worktree_content_status": RUN_SOURCE_PROVENANCE["worktree_content_status"],
         "run_slot_already_allocated": RUN_ROOT.exists(),
         "inference_performed": False}
@@ -4343,9 +4586,22 @@ def _preflight_historical_pair_model_identity(*, context: Mapping[str, Any],
     options = _rootless_ollama_model_options(model_name=MODEL_NAME,
         manifest_digest=manifest_digest, gpu_layers=GPU_LAYERS)
     candidate = ModelCandidate(manifest_path, "ollama", MODEL_NAME, options)
+    max_new_tokens = 512
+    source_configuration = context.get(
+        "source_model_configuration_observation")
+    source_payload = (source_configuration.get("payload")
+        if isinstance(source_configuration, Mapping) else None)
+    source_generation = (source_payload.get("generation")
+        if isinstance(source_payload, Mapping) else None)
+    if isinstance(source_generation, Mapping):
+        configured_tokens = source_generation.get("max_new_tokens")
+        if type(configured_tokens) is not int or not 1 <= configured_tokens <= 4096:
+            raise RootlessExperimentalError(
+                "historical_pair_source_generation_configuration_invalid")
+        max_new_tokens = configured_tokens
     config = ModelConfig([candidate], default_engine="ollama",
         max_context_tokens=8192,
-        generation=GenerationConfig(max_new_tokens=512, temperature=0,
+        generation=GenerationConfig(max_new_tokens=max_new_tokens, temperature=0,
             top_p=1))
     resolved, semantic, content, size, sidecar = candidate_artifact_identity(
         candidate, {})
@@ -7884,7 +8140,13 @@ def run() -> dict[str, Any]:
     session = RootlessExperimentalOllamaDevelopmentalSession(
         model_manifest_path=manifest_path, model_name=MODEL_NAME,
         root=RUN_ROOT, session_binding=binding,
-        kernel_factory=lambda _: kernel, gpu_layers=GPU_LAYERS)
+        kernel_factory=lambda _: kernel, gpu_layers=GPU_LAYERS,
+        max_new_tokens=(
+            pair_execution_context["source_model_configuration_observation"]
+                ["payload"]["generation"]["max_new_tokens"]
+            if pair_execution_context is not None
+                and pair_execution_context.get("mode") == "vector_check"
+            else None))
     if (pair_execution_context is not None
             and pair_execution_context.get("mode") ==
                 "variable_mapping_source_task"

@@ -136,6 +136,7 @@ class RootlessExperimentalOllamaEpistemicSession(
                  kernel_factory: Any | None = None,
                  developmental_cycle: bool = False,
                  gpu_layers: int = 0,
+                 max_new_tokens: int | None = None,
                  ollama_api_base: str = "http://127.0.0.1:11434") -> None:
         self.root = validate_experiment_root(root)
         self.experimental_profile = ("developmental_cognition_cycle"
@@ -148,7 +149,11 @@ class RootlessExperimentalOllamaEpistemicSession(
         # so the actual governed hosted-companion call can fit while keeping
         # the separate epistemic-revision profile at its existing bound.
         max_context_tokens = 8192 if developmental_cycle else MAX_CONTEXT_TOKENS
-        max_new_tokens = 4096 if developmental_cycle else MAX_NEW_TOKENS
+        max_new_tokens = ((4096 if developmental_cycle else MAX_NEW_TOKENS)
+            if max_new_tokens is None else max_new_tokens)
+        if type(max_new_tokens) is not int or not 1 <= max_new_tokens <= 4096:
+            raise RootlessExperimentalError(
+                "ollama_experimental_max_new_tokens_invalid")
         try:
             self.root.relative_to(EXPERIMENT_ROOT.resolve(strict=True))
         except (ValueError, OSError) as exc:
@@ -553,7 +558,9 @@ class RootlessExperimentalOllamaDevelopmentalSession(
     def __init__(self, *, model_manifest_path: Path, model_name: str,
                  root: Path, session_binding: Mapping[str, Any],
                  kernel_factory: Any | None = None,
-                 gpu_layers: int = 99) -> None:
+                 gpu_layers: int = 99,
+                 max_new_tokens: int | None = None) -> None:
         super().__init__(model_manifest_path=model_manifest_path, model_name=model_name,
             root=root, session_binding=session_binding, kernel_factory=kernel_factory,
-            developmental_cycle=True, gpu_layers=gpu_layers)
+            developmental_cycle=True, gpu_layers=gpu_layers,
+            max_new_tokens=max_new_tokens)

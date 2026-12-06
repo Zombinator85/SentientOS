@@ -760,3 +760,86 @@ without invoking Hermes, then freeze a new cohort only after exact prompt
 parity is established. The live mismatch failure now records bounded expected
 and observed digests per arm (never prompt text), so the next CPU-only
 reconstruction can locate the differing arm without spending inference calls.
+
+The runner dispatches this frozen pair immediately after constructing its
+resident cognition owner, before the ordinary cycle's later task and writeback
+stages. Those later stages are therefore not a plausible source of prompt
+drift for this pair. The CPU preflight verifier previously reported only a
+generic reconstruction mismatch, which hid whether the prompt arm digests or
+their owner protocol bindings diverged. It now includes the mismatched field
+names and digest-only expected/observed values in the failure diagnostic,
+including each arm's prompt digest when available. This diagnostic does not
+include prompt text or alter frozen artifacts. No Hermes inference was run;
+the retired cohorts remain unusable.
+
+The CPU reconstruction was run against retired seed 634 after adding this
+diagnostic. Both reconstructed arm prompt digests exactly matched the frozen
+preview. Only the two expected source-file fingerprints differed because the
+current implementation has changed since the preview was saved. This confirms
+that the saved preview is reproducible, but it did not yet verify the live
+execution owner. At that point, `--check-vector-pair` reconstructed the frozen
+preview and predicted model identity without instantiating the execution
+owner; its `verified_prompt_count: 2` covered the reconstructed pair only.
+The following subsection records the later fix and live-owner verification.
+
+### Live owner parity and partial Hermes outcome, 2026-12-06
+
+The no-inference execution-owner check now seeds the same history, admission,
+and recovery boundaries as the runner, instantiates its resident cognition
+owner, and compares both live prompt digests with the frozen pair before a run
+slot is allocated. It also binds `max_new_tokens` to the source cycle's
+configuration. The earlier seed-634 diagnosis found that the session default
+was 4096 while the source run used 512; after binding the source value, both
+live prompt digests matched. All six checks for the fresh roster also matched,
+with no model loaded, no inference, and no run slot allocated.
+
+The replacement roster contains six 12-probe tasks and the same two
+allowlisted history records in both arms. Its prompts are about 24.2k
+characters. The source request limit is 28,672 characters; the frozen owner
+budget is 28,671 so the verifier retains the explicit budget rather than
+falling back to the 24,000-character default when a budget equals the source
+limit. Candidate 6526 was excluded for cross-task probe reuse; six admitted
+tasks were seeds 6520, 6521, 6523, 6524, 6525, and 6532. The CPU cohort
+verifier confirmed fresh, mutually nonoverlapping probes and shared source and
+history bindings.
+
+Seed 6520 stopped with
+`source_provenance_changed_before_inference` before a complete pair score was
+available. The second arm's fresh provenance observation was unavailable;
+the final run record later observed the same complete worktree provenance as
+at run start. The first inference sequence may have reached generation, so
+this slot remains retired and is not scored or retried. The five untouched
+slots completed and were independently scored from their paired receipts.
+Their private previews, run logs, receipts, score files, and the full
+answer-free aggregate remain in rootless experimental custody.
+
+| Outcome across 60 scored probes per arm | Check omitted | Check present |
+| --- | ---: | ---: |
+| Correct | 5 | 5 |
+| Repeated rejected rule | 0 | 0 |
+| Other error | 55 | 44 |
+| Abstained | 0 | 11 |
+
+Correct counts were equal. At probe level, two control errors became correct
+under treatment and two correct control answers became errors; eleven other
+errors became abstentions. Every pair met the minimal control-answerability
+gate, but none had a control repetition of the rejected rule. Therefore this
+cohort does not measure whether the check prevents that specific failure. It
+does show a change in answer behavior, with 11 fewer answers and no net
+correctness gain in the five scored pairs. This small partial cohort does not
+establish learning or a general treatment effect, and it does not justify
+changing the live prompt default. The sixth pair is incomplete and excluded.
+
+The answer-free private summary is digest-bound to preflight cohort
+`sha256:acaa894ffb534d39b42ee0e6b448c84d82850abfa10bb6eb4402cd145e27799f`
+and has digest
+`sha256:4518ed6a9fda7e23f5ce8ff187934e59b7dc8d1e5c25956c5478443dc4873edf`.
+The next cognition experiment should be the already designed, token-matched
+typed-candidate comparison, with particular attention to prescription versus
+conditional prescription. It tests whether evidence-bound knowledge with
+explicit applicability conditions can preserve useful answering while
+avoiding a generic reminder's abstention cost. Keep the no-history and sham
+arms, freeze the same task across arms, and score against an independent key.
+Any later claim that the rejected-rule check prevents that specific error
+still requires a separate cohort where the control actually produces the
+rejected rule.

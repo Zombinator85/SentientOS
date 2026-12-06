@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import stat
 import sys
@@ -1163,7 +1164,35 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
             history_prompt_identity_policy=history_prompt_identity_policy,
             authority_map_observed_at=authority_map_observed_at)
         if rebuilt != saved:
-            raise ValueError("vector_check_prompt_preview_reconstruction_mismatch")
+            mismatched_fields = sorted(key for key in set(saved) | set(rebuilt)
+                if saved.get(key) != rebuilt.get(key))
+            diagnostic: dict[str, Any] = {
+                "schema_version": (
+                    "sentientos.vector_check_preview_reconstruction_diagnostic:v1"),
+                "mismatched_fields": mismatched_fields,
+                "expected_field_digests": {
+                    key: _digest(saved.get(key)) for key in mismatched_fields},
+                "observed_field_digests": {
+                    key: _digest(rebuilt.get(key)) for key in mismatched_fields},
+                "prompt_values_included": False,
+                "authority": False,
+            }
+            expected_prompts = saved.get("invocation_prompt_digests")
+            observed_prompts = rebuilt.get("invocation_prompt_digests")
+            if (isinstance(expected_prompts, Mapping)
+                    and isinstance(observed_prompts, Mapping)
+                    and set(expected_prompts) == set(observed_prompts)
+                    and all(isinstance(value, str)
+                        and re.fullmatch(r"sha256:[0-9a-f]{64}", value)
+                        for value in (*expected_prompts.values(),
+                            *observed_prompts.values()))):
+                diagnostic["per_arm_prompt_digests"] = {
+                    arm: {"expected": expected_prompts[arm],
+                        "observed": observed_prompts[arm]}
+                    for arm in sorted(expected_prompts)}
+            raise ValueError(
+                "vector_check_prompt_preview_reconstruction_mismatch:" +
+                json.dumps(diagnostic, sort_keys=True, separators=(",", ":")))
         return {"schema_version": "sentientos.vector_check_prompt_preview_verification:v1",
             "preflight_report_digest": _digest(saved), "pair_preview_digest": saved["pair_preview_digest"],
             "owner_prompt_pair_reconstructed": True, "held_out_probe_overlap_verified": True,
