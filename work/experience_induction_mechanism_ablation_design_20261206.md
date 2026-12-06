@@ -126,6 +126,14 @@ Do not promote a candidate or change resident retrieval based on this study
 alone; replicate across fresh task families and use SentientOS's existing
 qualification and correction-lineage path.
 
+Report candidate fidelity separately from downstream answer behavior. For each
+candidate, distinguish descriptive claims about scored source cases from
+prescriptive guidance. A descriptive claim is source-faithful only when its
+specific observation matches the cited case and its independent score class.
+Applicability and prescription claims remain hypotheses until a frozen host
+gate and later behavior support them. A structural citation match alone is not
+claim-level verification.
+
 ## Readiness
 
 The seven core conditions remain a proposed method-level study, not the
@@ -223,6 +231,15 @@ resident cognition pending a frozen matched evaluation.
 ## Research basis
 
 - [ReMe: Remember Me, Refine Me, Findings of ACL 2026](https://aclanthology.org/2026.findings-acl.829/). ReMe combines success/failure distillation, context-adaptive reuse, and usage-utility-based experience refinement. The paper's utility example counts reuse frequency and successful executions before pruning low-utility experiences. For SentientOS, any utility signal should instead bind to independently scored later behavior and remain scoped to the task family and applicability gate; correct, wrong, and abstained outcomes must remain distinct. Refinement should first create a non-authoritative proposal, not delete or promote canonical memories. This mechanism needs fresh held-out replication before integration.
+
+For a SentientOS utility study, count an exposure only when the memory's exact
+digest is present in the receipt-bound prompt, the deterministic applicability
+gate passed, and an independent score exists for that trial. Report reuse
+frequency, correct answers, wrong answers, abstentions, coverage, and confidence
+separately within each task-family/applicability scope. Set any minimum sample
+and utility threshold before inference. Do not infer utility from retrieval
+frequency alone, use source-induction outcomes as reuse outcomes, or delete a
+canonical memory from one small study.
 - [Reflexion, NeurIPS 2023](https://proceedings.neurips.cc/paper_files/paper/2023/hash/1b44b878bb782e6954cd888628510e90-Abstract-Conference.html)
 - [ExpeL, AAAI 2024](https://ojs.aaai.org/index.php/AAAI/article/view/29936)
 - [AutoGuide, NeurIPS 2024](https://proceedings.neurips.cc/paper_files/paper/2024/hash/d8efbb5dd415974eb095c3f06bff1f48-Abstract-Conference.html)
