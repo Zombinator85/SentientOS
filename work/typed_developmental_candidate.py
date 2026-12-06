@@ -160,7 +160,7 @@ def create_typed_development_candidate(*, kind: str,
         "conflict_disposition": conflict_disposition,
         "applicability_predicates": _text_list(
             applicability_predicates, field="applicability_predicates",
-            maximum=8, minimum=1, item_limit=500),
+            maximum=8, minimum=0, item_limit=500),
         "required_disposition": required_disposition,
         "supporting_evidence": support,
         "opposing_evidence": opposition,

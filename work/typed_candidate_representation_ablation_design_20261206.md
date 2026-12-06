@@ -88,6 +88,22 @@ durable record/writeback-receipt binding and uses the existing history
 projection. It does not reopen original inference/scoring receipts or
 independently rescore outcomes; the packet labels this boundary explicitly.
 
+A CPU-only descriptive check of that private packet found three successful
+examples with three distinct inputs, which support one unique integer-affine
+fit, and one failed example whose answer is inconsistent with that fit. This
+shows that the frozen source packet contains a contrast for an induction
+proposal. It does not independently verify the underlying score custody, prove
+that the relation is true outside the source task, establish applicability to
+another task, or validate any model-generated candidate. The exact relation,
+examples, and private packet remain outside this design document and the
+repository.
+
+The typed candidate contract permits an empty applicability-predicate list.
+This is deliberate: task-family membership and an opaque source-task digest do
+not establish semantic applicability. A candidate without evidence-grounded
+conditions remains unqualified for use on a new task; the extractor must not
+fill that gap with a guessed condition.
+
 Target task digests and probes must be fresh and absent from all selected
 source records, earlier public artifacts, and model-facing candidate content.
 The eight arms receive no held-out answers or evaluator feedback. Score every
