@@ -223,11 +223,32 @@ confidently wrong answers or inappropriate abstentions. A result that depends
 on one family remains scoped to that family and requires replication. If all
 arms tie or the candidate mainly changes coverage, keep it experimental.
 
-ReMe-style utility tracking is a later stage: only after a candidate form has
-replicated should subsequent independent selections and scored outcomes be
-used to estimate its empirical utility. Candidate retirement or refinement
-must preserve the original record, score, and correction ancestry. No
-candidate in this study receives resident, execution, or authority status.
+ReMe-style maintenance is a later stage. ReMe tracks retrieval count `f` and
+successful-use count `u`, then considers deletion after a minimum exposure when
+`u/f` falls below a threshold. SentientOS already ranks score-bound family
+history by outcome posture, usable examples, overlap, and repeat-run
+corroboration in
+[`_task_family_history_retrieval_utility`](../sentientos/resident_developmental_cognition.py).
+That is retrieval ranking evidence; the function itself disclaims statistical
+independence and a learning claim. It is not an empirical utility estimate for
+an induced typed candidate.
+
+For a typed candidate, count a later task as utility evidence only when the
+candidate was applicable and retrieved. Compare its task-level outcome with
+the matched raw-experience and token-matched-sham arms, and retain wins, ties,
+losses, abstentions, confident errors, false applicability, and missed
+applicability by family. A successful task with the candidate present is not
+by itself a candidate benefit; the matched controls estimate whether it
+changed the outcome. Set a minimum number of independent task blocks and
+families before estimating utility. Under this design, require 18 independent
+task blocks in each of at least two families before claiming replicated
+utility; the planned cohort has three families. Once that threshold is met,
+create a versioned retain, refine, or retire recommendation bound to the
+candidate, cohort, and score receipts. Do not auto-delete or rewrite the candidate;
+retirement and refinement preserve its original record, score, and correction
+ancestry. This adapts ReMe's utility-maintenance question to SentientOS's
+independent evaluation and authority boundaries. No candidate in this study
+receives resident, execution, or authority status. [ReMe primary paper](https://arxiv.org/abs/2512.10696)
 
 ## Current readiness
 
