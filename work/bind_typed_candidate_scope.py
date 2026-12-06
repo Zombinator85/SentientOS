@@ -37,9 +37,9 @@ def _checked_ranges(value: object, *, field: str) -> list[list[int]]:
 
 
 def build_candidate_source_scope_binding(*, packet: Mapping[str, Any],
-        expected_packet_digest: str, candidate_artifact: Mapping[str, Any]
+        expected_packet_digest: str, candidate_record: Mapping[str, Any]
         ) -> dict[str, Any]:
-    """Create a source-scope sidecar from packet-verified candidate citations."""
+    """Bind a candidate or deterministic candidate artifact to source scope."""
     if (not isinstance(packet, Mapping)
             or packet.get("schema_version") != _PACKET_SCHEMA_V8
             or packet.get("packet_digest") != expected_packet_digest):
@@ -47,32 +47,37 @@ def build_candidate_source_scope_binding(*, packet: Mapping[str, Any],
     packet_dict = dict(packet)
     _verify_packet(packet_dict, _PACKET_SCHEMA_V8)
 
-    artifact = dict(candidate_artifact)
+    candidate_source = dict(candidate_record)
     expected_artifact_fields = {
         "schema_version", "candidate", "candidate_digest", "packet_digest",
         "source_scope", "source_stage_only", "model_inference_performed",
         "resident_integration", "authority", "artifact_digest",
     }
-    if (set(artifact) != expected_artifact_fields
-            or artifact.get("schema_version")
-                != "sentientos.deterministic_contrastive_candidate_artifact:v1"
-            or artifact.get("packet_digest") != expected_packet_digest
-            or artifact.get("source_stage_only") is not True
-            or artifact.get("model_inference_performed") is not False
-            or artifact.get("resident_integration") is not False
-            or artifact.get("authority") is not False
-            or not isinstance(artifact.get("candidate"), Mapping)):
-        raise ValueError("candidate_scope_artifact_invalid")
-    artifact_body = {key: artifact[key] for key in (
-        "candidate", "packet_digest", "source_scope", "source_stage_only",
-        "model_inference_performed", "resident_integration", "authority")}
-    recorded_artifact_digest = artifact.get("artifact_digest")
-    if (recorded_artifact_digest != digest(artifact_body)
-            or artifact.get("candidate_digest")
-                != artifact["candidate"].get("candidate_digest")):
-        raise ValueError("candidate_scope_artifact_digest_mismatch")
-
-    candidate = dict(artifact["candidate"])
+    artifact: dict[str, Any] | None = None
+    if candidate_source.get("schema_version") == (
+            "sentientos.deterministic_contrastive_candidate_artifact:v1"):
+        artifact = candidate_source
+        if (set(artifact) != expected_artifact_fields
+                or artifact.get("packet_digest") != expected_packet_digest
+                or artifact.get("source_stage_only") is not True
+                or artifact.get("model_inference_performed") is not False
+                or artifact.get("resident_integration") is not False
+                or artifact.get("authority") is not False
+                or not isinstance(artifact.get("candidate"), Mapping)):
+            raise ValueError("candidate_scope_artifact_invalid")
+        artifact_body = {key: artifact[key] for key in (
+            "candidate", "packet_digest", "source_scope", "source_stage_only",
+            "model_inference_performed", "resident_integration", "authority")}
+        recorded_artifact_digest = artifact.get("artifact_digest")
+        if (recorded_artifact_digest != digest(artifact_body)
+                or artifact.get("candidate_digest")
+                    != artifact["candidate"].get("candidate_digest")):
+            raise ValueError("candidate_scope_artifact_digest_mismatch")
+        candidate = dict(artifact["candidate"])
+    else:
+        if "candidate" in candidate_source:
+            raise ValueError("candidate_scope_artifact_schema_invalid")
+        candidate = candidate_source
     verify_typed_development_candidate(candidate)
     verify_induced_candidate_against_packet(candidate=candidate,
         packet=packet_dict, expected_packet_digest=expected_packet_digest)
@@ -128,9 +133,9 @@ def build_candidate_source_scope_binding(*, packet: Mapping[str, Any],
     source_conditions = sorted({case_context["source_condition_id"]
         for _, case_context in cited_rows})
     if (len(source_tasks) != 1 or len(source_conditions) != 1
-            or artifact.get("source_scope") != {
+            or (artifact is not None and artifact.get("source_scope") != {
                 "source_task_digest": source_tasks[0],
-                "source_condition_id": source_conditions[0]}):
+                "source_condition_id": source_conditions[0]})):
         raise ValueError("candidate_scope_artifact_source_scope_mismatch")
     evidence_scope = {
         "task_family_id": packet_dict["task_family_id"],
@@ -159,12 +164,12 @@ def build_candidate_source_scope_binding(*, packet: Mapping[str, Any],
 
 def verify_candidate_source_scope_binding(*, binding: object,
         packet: Mapping[str, Any], expected_packet_digest: str,
-        candidate_artifact: Mapping[str, Any]) -> None:
+        candidate_record: Mapping[str, Any]) -> None:
     """Rebuild the binding and require exact identity and digest agreement."""
     if not isinstance(binding, Mapping):
         raise ValueError("candidate_scope_binding_invalid")
     expected = build_candidate_source_scope_binding(packet=packet,
         expected_packet_digest=expected_packet_digest,
-        candidate_artifact=candidate_artifact)
+        candidate_record=candidate_record)
     if dict(binding) != expected:
         raise ValueError("candidate_scope_binding_mismatch")

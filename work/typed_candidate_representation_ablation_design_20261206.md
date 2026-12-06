@@ -503,14 +503,16 @@ and demonstrating that subsequent cognition follows the rule.
 The candidate's natural-language applicability predicates remain proposal
 text; shape and digest checks cannot establish their meaning. The CPU-only
 [`bind_typed_candidate_scope.py`](bind_typed_candidate_scope.py) now creates a
-separate binding from the verified v8 packet, the exact support/opposition
+separate binding from the digest-verified v8 packet, the exact support/opposition
 citations, and the registered task-family context. It records the cited source
 task and history condition, cited input bounds, registered source-stage and
 future-target ranges, and marks transfer applicability `unverified`. It
 rejects mismatches between the candidate's own source-scope record and its
 cited cases. This gives a later ablation a structured provenance/applicability
-boundary without making the proposed predicate authoritative or connecting it
-to resident cognition.
+boundary for both deterministic and packet-cited extracted candidates without
+making proposed predicates authoritative or connecting them to resident
+cognition. Only the deterministic baseline binding has been instantiated so
+far.
 
 The private binding for the deterministic baseline was generated and
 recomputed successfully. Its digest is
