@@ -44,6 +44,8 @@ CORE_ARMS = frozenset({
 OPTIONAL_ARMS = frozenset({"conflict_policy"})
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _TOKEN_TOTAL = re.compile(r"Total number of tokens:\s*(\d+)\s*\Z")
+_TEMPLATE_BLOCK = re.compile(
+    r"(?ms)^TEMPLATE \"\"\"(.*?)\"\"\"\s*(?=^PARAMETER\b|\Z)")
 
 
 def _sha256_file(path: Path) -> str:
@@ -149,14 +151,46 @@ def _token_count(*, prompt: bytes, tokenizer: Path, model: Path,
             temporary_path.unlink(missing_ok=True)
 
 
+def _ollama_template_identity(*, ollama_path: Path, model_tag: str,
+        model_path: Path) -> tuple[str, str]:
+    if ollama_path.is_symlink():
+        raise ValueError("prompt_audit_ollama_path_is_symlink")
+    ollama = ollama_path.resolve(strict=True)
+    if not ollama.is_file() or not isinstance(model_tag, str) or not model_tag:
+        raise ValueError("prompt_audit_ollama_identity_invalid")
+    try:
+        result = subprocess.run([str(ollama), "show", "--modelfile", model_tag],
+            check=False, capture_output=True, text=True, encoding="utf-8",
+            errors="strict", timeout=30)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("prompt_audit_ollama_show_timeout") from exc
+    if result.returncode != 0 or len(result.stdout.encode("utf-8")) > 1_048_576:
+        raise ValueError("prompt_audit_ollama_show_failed")
+    from_rows = [line[5:].strip() for line in result.stdout.splitlines()
+        if line.startswith("FROM ")]
+    template_match = _TEMPLATE_BLOCK.search(result.stdout)
+    if len(from_rows) != 1 or template_match is None:
+        raise ValueError("prompt_audit_ollama_modelfile_shape_invalid")
+    try:
+        resolved_model = Path(from_rows[0]).resolve(strict=True)
+    except OSError as exc:
+        raise ValueError("prompt_audit_ollama_model_path_invalid") from exc
+    if resolved_model != model_path:
+        raise ValueError("prompt_audit_ollama_model_blob_mismatch")
+    normalized_template = template_match.group(1).replace("\r\n", "\n").replace(
+        "\r", "\n")
+    template_digest = "sha256:" + hashlib.sha256(
+        normalized_template.encode("utf-8")).hexdigest()
+    return model_tag, template_digest
+
+
 def audit_token_matched_representation_prompts(*, prompt_dir: Path,
-        tokenizer_path: Path, model_path: Path, template_digest: str,
+        tokenizer_path: Path, model_path: Path, ollama_path: Path,
+        model_tag: str,
         task_block_digest: str, model_context_tokens: int,
         generation_reserve_tokens: int) -> dict[str, Any]:
     """Assemble, tokenize, and bind complete prompts without exposing text."""
-    if (not isinstance(template_digest, str)
-            or _SHA256.fullmatch(template_digest) is None
-            or not isinstance(task_block_digest, str)
+    if (not isinstance(task_block_digest, str)
             or _SHA256.fullmatch(task_block_digest) is None
             or type(model_context_tokens) is not int
             or model_context_tokens <= 0
@@ -175,6 +209,8 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
             or model.stat().st_size != 9_001_753_536
             or _sha256_file(model) != MODEL_BLOB_SHA256):
         raise ValueError("prompt_audit_pinned_asset_identity_mismatch")
+    resolved_tag, template_digest = _ollama_template_identity(
+        ollama_path=ollama_path, model_tag=model_tag, model_path=model)
     prompt_parts = _read_prompt_files(prompt_dir)
     common_prefix = prompt_parts["common_prefix"]
     common_suffix = prompt_parts["common_suffix"]
@@ -207,6 +243,7 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
         "status": "complete_prompt_token_parity_verified",
         "task_block_digest": task_block_digest,
         "template_digest": template_digest,
+        "ollama_model_tag": resolved_tag,
         "common_prefix_digest": "sha256:" + hashlib.sha256(
             common_prefix).hexdigest(),
         "common_suffix_digest": "sha256:" + hashlib.sha256(
@@ -271,7 +308,8 @@ def main() -> int:
     parser.add_argument("--prompt-dir", type=Path, required=True)
     parser.add_argument("--tokenizer", type=Path, required=True)
     parser.add_argument("--model", type=Path, required=True)
-    parser.add_argument("--template-digest", required=True)
+    parser.add_argument("--ollama", type=Path, required=True)
+    parser.add_argument("--model-tag", required=True)
     parser.add_argument("--task-block-digest", required=True)
     parser.add_argument("--model-context-tokens", type=int, required=True)
     parser.add_argument("--generation-reserve-tokens", type=int, required=True)
@@ -282,7 +320,8 @@ def main() -> int:
             prompt_dir=args.prompt_dir,
             tokenizer_path=args.tokenizer,
             model_path=args.model,
-            template_digest=args.template_digest,
+            ollama_path=args.ollama,
+            model_tag=args.model_tag,
             task_block_digest=args.task_block_digest,
             model_context_tokens=args.model_context_tokens,
             generation_reserve_tokens=args.generation_reserve_tokens)
