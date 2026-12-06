@@ -15,7 +15,7 @@ from typing import Any
 from work.negative_guidance_intervention import digest
 
 
-SCHEMA_VERSION = "sentientos.typed_developmental_candidate:v1"
+SCHEMA_VERSION = "sentientos.typed_developmental_candidate:v2"
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _KINDS = {"proposition", "prescription", "conflict_policy"}
 _DISPOSITIONS = {"answer", "abstain", "not_applicable"}
@@ -64,14 +64,15 @@ def _evidence_refs(value: object, *, field: str,
     for row in value:
         if (not isinstance(row, Mapping)
                 or set(row) != {"record_id", "record_digest", "score_digest",
-                    "evidence_digest", "outcome"}
+                    "evidence_digest", "source_task_digest", "outcome"}
                 or any(not isinstance(row.get(key), str)
                     for key in ("record_id", "record_digest", "score_digest",
-                        "evidence_digest", "outcome"))
+                    "evidence_digest", "source_task_digest", "outcome"))
                 or not row["record_id"] or len(row["record_id"]) > 256
                 or _SHA256.fullmatch(row["record_digest"]) is None
                 or _SHA256.fullmatch(row["score_digest"]) is None
                 or _SHA256.fullmatch(row["evidence_digest"]) is None
+                or _SHA256.fullmatch(row["source_task_digest"]) is None
                 or row["outcome"] not in allowed_outcomes):
             raise ValueError("typed_candidate_" + field + "_invalid")
         try:
@@ -84,7 +85,7 @@ def _evidence_refs(value: object, *, field: str,
         identities.add(identity)
         normalized.append({key: row[key] for key in (
             "record_id", "record_digest", "score_digest", "evidence_digest",
-            "outcome")})
+            "source_task_digest", "outcome")})
     return normalized
 
 

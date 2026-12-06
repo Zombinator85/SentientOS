@@ -16,7 +16,7 @@ from work.negative_guidance_intervention import digest
 from work.typed_developmental_candidate import verify_typed_development_candidate
 
 
-PACKET_SCHEMA = "sentientos.contrastive_candidate_induction_packet:v1"
+PACKET_SCHEMA = "sentientos.contrastive_candidate_induction_packet:v2"
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _SUCCESS_OUTCOMES = {"correct", "appropriate_abstention"}
 _FAILURE_OUTCOMES = {"wrong", "inappropriate_abstention"}
@@ -58,13 +58,15 @@ _INDUCTION_INSTRUCTION = (
 def _normalize_case(value: object) -> dict[str, str]:
     expected = {
         "record_id", "record_digest", "score_digest", "evidence_digest",
-        "outcome", "context_summary", "observed_response_summary",
+        "source_task_digest", "outcome", "context_summary",
+        "observed_response_summary",
     }
     if (not isinstance(value, Mapping) or set(value) != expected
             or any(not isinstance(value.get(key), str) for key in expected)
             or not value["record_id"] or len(value["record_id"]) > 256
             or any(_SHA256.fullmatch(value[key]) is None for key in (
-                "record_digest", "score_digest", "evidence_digest"))
+                "record_digest", "score_digest", "evidence_digest",
+                "source_task_digest"))
             or value["outcome"] not in _OUTCOMES
             or not value["context_summary"].strip()
             or len(value["context_summary"]) > _MAX_CONTEXT_CHARS
@@ -81,7 +83,8 @@ def _normalize_case(value: object) -> dict[str, str]:
 
 def _case_ref(case: Mapping[str, str]) -> dict[str, str]:
     return {key: case[key] for key in (
-        "record_id", "record_digest", "score_digest", "evidence_digest", "outcome")}
+        "record_id", "record_digest", "score_digest", "evidence_digest",
+        "source_task_digest", "outcome")}
 
 
 def project_verified_history_example(*, task_family_id: str,
@@ -136,6 +139,7 @@ def project_verified_history_example(*, task_family_id: str,
         "record_digest": record_digest,
         "score_digest": source_score_digest,
         "evidence_digest": evidence_digest,
+        "source_task_digest": source_task_digest,
         "outcome": outcome,
         "context_summary": context_summary,
         "observed_response_summary": response_summary,

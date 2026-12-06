@@ -70,6 +70,14 @@ for inference.
 For each task family, first identify independently scored source records and
 freeze their record, score, and outcome-evidence digests. Keep successes and
 failures in the source set; do not let the extractor assign outcome labels.
+The workbench candidate schema binds each cited example to its source task
+digest as well as its record and score digests. A read-only sweep of the current
+64-record checkpoint found four family/model groups with two different
+score-bound affine candidates, each pair drawn from distinct task digests;
+none had conflicting correct answers on a shared probe. That is evidence that
+family membership alone does not establish applicability, not evidence that
+the candidates conflict. Do not combine such candidates as one rule unless a
+separate applicability binding supports that comparison.
 Generate the full candidate once from those source cases, then freeze it and
 all ablation projections before opening any target answer key. The induction
 packet builder in [`contrastive_candidate_induction.py`](contrastive_candidate_induction.py)
