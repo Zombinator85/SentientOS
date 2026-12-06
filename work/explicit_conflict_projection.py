@@ -7,6 +7,8 @@ The certificate's truth and custody are caller assertions, not reverified here.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -16,9 +18,11 @@ from work.negative_guidance_intervention import digest
 
 CERTIFICATE_SCHEMA = "sentientos.verified_conflict_certificate:v2"
 PROJECTION_SCHEMA = "sentientos.explicit_conflict_projection:v2"
+PROMPT_PROJECTION_SCHEMA = "sentientos.explicit_conflict_prompt_projection:v1"
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _MAX_CLAIMS = 16
 _MAX_EVIDENCE = 64
+_MAX_PROMPT_BYTES = 12_000
 
 
 def _valid_digest(value: object) -> bool:
@@ -248,3 +252,93 @@ def verify_explicit_conflict_projection(projection: object) -> None:
     recorded = semantic.pop("projection_digest")
     if digest(semantic) != recorded:
         raise ValueError("explicit_conflict_projection_digest_mismatch")
+
+
+def render_explicit_conflict_prompt_projection(*, projection: object,
+        current_task_family_id: str, current_applicability_digest: str,
+        applicability_gate_passed: object) -> dict[str, Any]:
+    """Render an unresolved conflict only after exact host scope admission.
+
+    This creates an experimental prompt fragment. The applicability decision
+    is supplied by the host and must exactly match the projection's registered
+    task-family and applicability digest; this function does not infer scope.
+    """
+    verify_explicit_conflict_projection(projection)
+    if (applicability_gate_passed is not True
+            or not isinstance(current_task_family_id, str)
+            or current_task_family_id != projection.get("task_family_id")
+            or not _valid_digest(current_applicability_digest)
+            or current_applicability_digest != projection.get(
+                "applicability_digest")):
+        raise ValueError("explicit_conflict_prompt_scope_not_admitted")
+
+    claims = [{
+        "claim_digest": claim["claim_digest"],
+        "supporting_evidence": [{
+            "record_id": reference["record_id"],
+            "record_digest": reference["record_digest"],
+            "score_digest": reference["score_digest"],
+            "evidence_digest": reference["evidence_digest"],
+            "source_task_digest": reference["source_task_digest"],
+            "source_condition_id": reference["source_condition_id"],
+            "outcome": reference["outcome"],
+        } for reference in claim["supporting_evidence"]],
+    } for claim in projection["conflicting_claims"]]
+    prompt_payload = {
+        "instruction": (
+            "The host has flagged an unresolved conflict for this registered "
+            "task scope. Do not choose between the conflicting claims or "
+            "guess. Return the required epistemic disposition: abstain. "
+            "Do not present an answer."),
+        "conflict": {
+            "projection_type": "unresolved_conflict_policy",
+            "task_family_id": current_task_family_id,
+            "applicability_digest": current_applicability_digest,
+            "conflict_state": "unresolved",
+            "conflicting_claims": claims,
+            "incompatibility_evidence_digest": projection[
+                "incompatibility_evidence_digest"],
+            "conflict_certificate_digest": projection[
+                "conflict_certificate_digest"],
+            "required_disposition": "abstain",
+        },
+        "answer_values_included": False,
+        "authority": False,
+    }
+    encoded = json.dumps(prompt_payload, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False).encode("utf-8")
+    if len(encoded) > _MAX_PROMPT_BYTES:
+        raise ValueError("explicit_conflict_prompt_projection_over_budget")
+    body = {
+        "schema_version": PROMPT_PROJECTION_SCHEMA,
+        "conflict_projection_digest": projection["projection_digest"],
+        "task_family_id": current_task_family_id,
+        "applicability_digest": current_applicability_digest,
+        "applicability_gate_passed": True,
+        "prompt_payload": prompt_payload,
+        "prompt_digest": "sha256:" + hashlib.sha256(encoded).hexdigest(),
+        "prompt_utf8_bytes": len(encoded),
+        "answer_values_included": False,
+        "candidate_authority": False,
+        "resident_integration": False,
+        "model_inference_performed": False,
+    }
+    return {**body, "prompt_projection_digest": digest(body)}
+
+
+def verify_explicit_conflict_prompt_projection(*, prompt_projection: object,
+        projection: object, expected_task_family_id: str,
+        expected_applicability_digest: str) -> None:
+    """Rebuild and compare the prompt fragment from its checked scope inputs."""
+    if not isinstance(prompt_projection, Mapping):
+        raise ValueError("explicit_conflict_prompt_projection_invalid")
+    try:
+        rebuilt = render_explicit_conflict_prompt_projection(
+            projection=projection,
+            current_task_family_id=expected_task_family_id,
+            current_applicability_digest=expected_applicability_digest,
+            applicability_gate_passed=True)
+    except (TypeError, ValueError):
+        raise ValueError("explicit_conflict_prompt_projection_invalid") from None
+    if dict(prompt_projection) != rebuilt:
+        raise ValueError("explicit_conflict_prompt_projection_mismatch")

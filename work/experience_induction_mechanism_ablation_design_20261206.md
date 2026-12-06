@@ -163,6 +163,18 @@ five candidate-generation prompts; target-answer prompts still need the
 separate complete-block parity audit after candidates and held-out tasks are
 frozen.
 
+The repository already has a digest-bound unresolved-conflict certificate
+and non-authoritative projection, but neither is connected to the resident
+prompt path. The recorded [synthetic conflict intervention score](../artifacts/experiments/synthetic-conflict-resident-20261205-run-1bdb056e9dc937584b95/synthetic-conflict-intervention-score.json)
+shows that selection matched the protocol while both `history_present` and
+`history_restored` failed for each fixture and `history_withheld` passed. That
+is evidence of a failure worth targeting, not evidence that conflict caused
+the behavior. A deterministic prompt-fragment renderer now requires an exact
+task-family and applicability-digest match plus a host-passed applicability
+gate. It exposes claim and score lineage without answer values and prescribes
+abstention for the experimental condition. It remains disconnected from
+resident cognition pending a frozen matched evaluation.
+
 ## Research basis
 
 - [Reflexion, NeurIPS 2023](https://proceedings.neurips.cc/paper_files/paper/2023/hash/1b44b878bb782e6954cd888628510e90-Abstract-Conference.html)
