@@ -24140,8 +24140,32 @@ class ResidentDevelopmentalCognitionOwner:
                     "probe_binding_digests", "invocation_prompt_digests",
                     "affine_vector_check_ablation"):
                 if live[field] != preview[field]:
+                    diagnostic = {
+                        "schema_version": (
+                            "sentientos.vector_check_live_preview_mismatch:v1"),
+                        "mismatched_field": field,
+                        "expected_value_digest": _digest(preview[field]),
+                        "observed_value_digest": _digest(live[field]),
+                        "prompt_values_included": False,
+                        "authority": False,
+                    }
+                    if field == "invocation_prompt_digests":
+                        expected_prompts = preview[field]
+                        observed_prompts = live[field]
+                        if (isinstance(expected_prompts, Mapping)
+                                and isinstance(observed_prompts, Mapping)
+                                and set(expected_prompts) == set(observed_prompts)
+                                and all(isinstance(value, str)
+                                    and re.fullmatch(r"sha256:[0-9a-f]{64}", value)
+                                        for value in (*expected_prompts.values(),
+                                            *observed_prompts.values()))):
+                            diagnostic["per_arm_prompt_digests"] = {
+                                arm: {"expected": expected_prompts[arm],
+                                    "observed": observed_prompts[arm]}
+                                for arm in sorted(expected_prompts)}
                     raise ResidentDevelopmentalCognitionError(
-                        "vector_check_live_preview_mismatch:" + field)
+                        "vector_check_live_preview_mismatch:" + field,
+                        diagnostic=diagnostic)
             if live["target_model_identity_digest"] != preview["source_model_identity_digest"]:
                 raise ResidentDevelopmentalCognitionError("vector_check_live_model_mismatch")
             for arm in order:

@@ -757,4 +757,6 @@ the other five. The runtime digest mismatch is fixed and its CPU parity check
 passes, but prompt reconstruction still does not match at the live execution
 boundary. The next experiment work should reproduce that live prompt boundary
 without invoking Hermes, then freeze a new cohort only after exact prompt
-parity is established.
+parity is established. The live mismatch failure now records bounded expected
+and observed digests per arm (never prompt text), so the next CPU-only
+reconstruction can locate the differing arm without spending inference calls.
