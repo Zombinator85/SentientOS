@@ -497,3 +497,25 @@ This is a deterministic extraction baseline, not an LLM-generated lesson,
 resident memory, or behavioral result. It gives later evaluation a concrete
 rule proposal while preserving the distinction between fitting source evidence
 and demonstrating that subsequent cognition follows the rule.
+
+### Host-bound source scope
+
+The candidate's natural-language applicability predicates remain proposal
+text; shape and digest checks cannot establish their meaning. The CPU-only
+[`bind_typed_candidate_scope.py`](bind_typed_candidate_scope.py) now creates a
+separate binding from the verified v8 packet, the exact support/opposition
+citations, and the registered task-family context. It records the cited source
+task and history condition, cited input bounds, registered source-stage and
+future-target ranges, and marks transfer applicability `unverified`. It
+rejects mismatches between the candidate's own source-scope record and its
+cited cases. This gives a later ablation a structured provenance/applicability
+boundary without making the proposed predicate authoritative or connecting it
+to resident cognition.
+
+The private binding for the deterministic baseline was generated and
+recomputed successfully. Its digest is
+`sha256:c435bbfc2eccfc4cd1085bee80ac32ea7b2b3b0bff721045a5b046d0210945b9`.
+The sidecar verifier confirms packet integrity and citation consistency only;
+it does not reopen the original scoring receipts, decide semantic applicability,
+or evaluate future behavior. The binding remains in the private experimental
+attachment, alongside its candidate and source packet.

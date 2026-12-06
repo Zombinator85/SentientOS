@@ -1,0 +1,170 @@
+"""Bind a typed candidate to verified source-scope metadata.
+
+This sidecar keeps extractor-authored applicability claims separate from
+machine-checked source scope. It does not authenticate upstream scoring,
+establish transfer applicability, or grant resident authority.
+"""
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from typing import Any
+
+from work.contrastive_candidate_induction import (
+    _PACKET_SCHEMA_V8,
+    _case_ref,
+    _normalize_case,
+    digest,
+    verify_induced_candidate_against_packet,
+)
+from work.registered_task_family_context import (
+    verify_registered_task_family_source_probe_experience_context,
+)
+from work.typed_developmental_candidate import verify_typed_development_candidate
+from work.verify_contrastive_candidate_packet_rebinding import _verify_packet
+
+
+SCHEMA_VERSION = "sentientos.typed_candidate_source_scope_binding:v1"
+
+
+def _checked_ranges(value: object, *, field: str) -> list[list[int]]:
+    if (not isinstance(value, list) or not value
+            or any(not isinstance(pair, list) or len(pair) != 2
+                or type(pair[0]) is not int or type(pair[1]) is not int
+                or pair[0] > pair[1] for pair in value)):
+        raise ValueError("candidate_scope_" + field + "_invalid")
+    return [[pair[0], pair[1]] for pair in value]
+
+
+def build_candidate_source_scope_binding(*, packet: Mapping[str, Any],
+        expected_packet_digest: str, candidate_artifact: Mapping[str, Any]
+        ) -> dict[str, Any]:
+    """Create a source-scope sidecar from packet-verified candidate citations."""
+    if (not isinstance(packet, Mapping)
+            or packet.get("schema_version") != _PACKET_SCHEMA_V8
+            or packet.get("packet_digest") != expected_packet_digest):
+        raise ValueError("candidate_scope_packet_identity_invalid")
+    packet_dict = dict(packet)
+    _verify_packet(packet_dict, _PACKET_SCHEMA_V8)
+
+    artifact = dict(candidate_artifact)
+    expected_artifact_fields = {
+        "schema_version", "candidate", "candidate_digest", "packet_digest",
+        "source_scope", "source_stage_only", "model_inference_performed",
+        "resident_integration", "authority", "artifact_digest",
+    }
+    if (set(artifact) != expected_artifact_fields
+            or artifact.get("schema_version")
+                != "sentientos.deterministic_contrastive_candidate_artifact:v1"
+            or artifact.get("packet_digest") != expected_packet_digest
+            or artifact.get("source_stage_only") is not True
+            or artifact.get("model_inference_performed") is not False
+            or artifact.get("resident_integration") is not False
+            or artifact.get("authority") is not False
+            or not isinstance(artifact.get("candidate"), Mapping)):
+        raise ValueError("candidate_scope_artifact_invalid")
+    artifact_body = {key: artifact[key] for key in (
+        "candidate", "packet_digest", "source_scope", "source_stage_only",
+        "model_inference_performed", "resident_integration", "authority")}
+    recorded_artifact_digest = artifact.get("artifact_digest")
+    if (recorded_artifact_digest != digest(artifact_body)
+            or artifact.get("candidate_digest")
+                != artifact["candidate"].get("candidate_digest")):
+        raise ValueError("candidate_scope_artifact_digest_mismatch")
+
+    candidate = dict(artifact["candidate"])
+    verify_typed_development_candidate(candidate)
+    verify_induced_candidate_against_packet(candidate=candidate,
+        packet=packet_dict, expected_packet_digest=expected_packet_digest)
+
+    context = packet_dict.get("experience_context")
+    verify_registered_task_family_source_probe_experience_context(context,
+        expected_task_family_id=packet_dict["task_family_id"])
+    if not isinstance(context, Mapping):
+        raise ValueError("candidate_scope_context_invalid")
+
+    normalized_cases = [_normalize_case(row)
+        for row in packet_dict["source_cases"]]
+    available = {(row["record_id"], row["evidence_digest"]): row
+        for row in normalized_cases}
+    citation_refs = [*candidate["supporting_evidence"],
+        *candidate["opposing_evidence"]]
+    cited_rows = []
+    for ref in citation_refs:
+        identity = (ref["record_id"], ref["evidence_digest"])
+        row = available.get(identity)
+        if row is None or dict(ref) != _case_ref(row):
+            raise ValueError("candidate_scope_citation_not_in_packet")
+        try:
+            case_context = json.loads(row["context_summary"])
+        except (TypeError, json.JSONDecodeError):
+            raise ValueError("candidate_scope_case_context_invalid") from None
+        if (not isinstance(case_context, Mapping)
+                or case_context.get("task_family_id")
+                    != packet_dict["task_family_id"]
+                or case_context.get("source_task_digest")
+                    != row["source_task_digest"]
+                or case_context.get("source_condition_id") not in
+                    context["history_conditions_included"]
+                or type(case_context.get("probe_input")) is not int):
+            raise ValueError("candidate_scope_case_binding_invalid")
+        cited_rows.append((row, case_context))
+    if not cited_rows:
+        raise ValueError("candidate_scope_citations_missing")
+
+    source_ranges = _checked_ranges(
+        context.get("source_stage_scored_probe_ranges"),
+        field="source_stage_ranges")
+    target_ranges = _checked_ranges(
+        context.get("future_target_input_ranges"), field="future_target_ranges")
+    cited_inputs = [case_context["probe_input"]
+        for _, case_context in cited_rows]
+    for probe in cited_inputs:
+        if not any(low <= probe <= high for low, high in source_ranges):
+            raise ValueError("candidate_scope_citation_outside_source_stage")
+
+    source_tasks = sorted({row["source_task_digest"]
+        for row, _ in cited_rows})
+    source_conditions = sorted({case_context["source_condition_id"]
+        for _, case_context in cited_rows})
+    if (len(source_tasks) != 1 or len(source_conditions) != 1
+            or artifact.get("source_scope") != {
+                "source_task_digest": source_tasks[0],
+                "source_condition_id": source_conditions[0]}):
+        raise ValueError("candidate_scope_artifact_source_scope_mismatch")
+    evidence_scope = {
+        "task_family_id": packet_dict["task_family_id"],
+        "source_task_digests": source_tasks,
+        "source_conditions": source_conditions,
+        "cited_probe_input_bounds": [min(cited_inputs), max(cited_inputs)],
+        "registered_source_stage_input_ranges": source_ranges,
+        "registered_future_target_input_ranges": target_ranges,
+        "transfer_applicability": "unverified",
+    }
+    body: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "candidate_digest": candidate["candidate_digest"],
+        "packet_digest": expected_packet_digest,
+        "experience_context_digest": context["context_digest"],
+        "evidence_scope": evidence_scope,
+        "scope_posture": "host_derived_from_packet_cited_cases",
+        "semantic_applicability_verified": False,
+        "upstream_source_scoring_reauthenticated": False,
+        "inference_performed": False,
+        "resident_integration": False,
+        "authority": False,
+    }
+    return {**body, "binding_digest": digest(body)}
+
+
+def verify_candidate_source_scope_binding(*, binding: object,
+        packet: Mapping[str, Any], expected_packet_digest: str,
+        candidate_artifact: Mapping[str, Any]) -> None:
+    """Rebuild the binding and require exact identity and digest agreement."""
+    if not isinstance(binding, Mapping):
+        raise ValueError("candidate_scope_binding_invalid")
+    expected = build_candidate_source_scope_binding(packet=packet,
+        expected_packet_digest=expected_packet_digest,
+        candidate_artifact=candidate_artifact)
+    if dict(binding) != expected:
+        raise ValueError("candidate_scope_binding_mismatch")
