@@ -136,6 +136,17 @@ projection remains historical, non-authoritative, and non-transferable. Its
 verifier checks projection integrity and posture; upstream receipt validation
 remains with the resident evidence path.
 
+Before a future conflict arm can be built, distinguish two cases. Incompatible
+score-correct outputs attached to the same exact task digest and probe are an
+evidence-integrity anomaly: quarantine that guidance and retain the source
+bindings for review, but do not call it a knowledge conflict. A genuine
+candidate conflict requires independently supported applicability overlap
+across source tasks and incompatible prescriptions within that overlap. If
+overlap is absent or unknown, the records are merely different or
+incomparable. History-condition changes remain a third category: measured
+exposure effects, which do not establish either an evidence anomaly or a
+candidate conflict.
+
 A developmental conflict projection must preserve the exact source task digest,
 probe, history condition, observed disposition, evaluator outcome, and evidence
 receipt references. A correct answer versus a scored wrong answer is positive
