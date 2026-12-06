@@ -18,6 +18,7 @@ from work.contrastive_candidate_induction import (
     _MAX_CASES,
     _PACKET_SCHEMA_V6,
     _PACKET_SCHEMA_V7,
+    _PACKET_SCHEMA_V8,
     _PACKET_SCHEMA_V5,
     _FAILURE_OUTCOMES,
     _UNCLASSIFIED_OUTCOMES,
@@ -27,6 +28,7 @@ from work.contrastive_candidate_induction import (
 )
 from work.registered_task_family_context import (
     verify_registered_task_family_experience_context,
+    verify_registered_task_family_source_probe_experience_context,
     verify_registered_task_family_context,
 )
 
@@ -62,6 +64,8 @@ def _verify_packet(packet: dict[str, Any], expected_schema: str) -> None:
         expected_fields.add("applicability_context")
     elif expected_schema in {_PACKET_SCHEMA_V6, _PACKET_SCHEMA_V7}:
         expected_fields.add("experience_context")
+    elif expected_schema == _PACKET_SCHEMA_V8:
+        expected_fields.add("experience_context")
     if set(packet) != expected_fields:
         raise ValueError("packet_fields_invalid")
     _semantic_digest(packet, "packet_digest")
@@ -86,6 +90,11 @@ def _verify_packet(packet: dict[str, Any], expected_schema: str) -> None:
         verify_registered_task_family_experience_context(context,
             expected_task_family_id=packet["task_family_id"])
         source_packet["experience_context"] = context
+    elif expected_schema == _PACKET_SCHEMA_V8:
+        context = packet["experience_context"]
+        verify_registered_task_family_source_probe_experience_context(context,
+            expected_task_family_id=packet["task_family_id"])
+        source_packet["experience_context"] = context
     expected_request = {
         "instruction": _INSTRUCTIONS_BY_PACKET_SCHEMA[expected_schema],
         "source_packet": source_packet,
@@ -101,12 +110,14 @@ def _verify_packet(packet: dict[str, Any], expected_schema: str) -> None:
     cases = packet.get("source_cases")
     if not isinstance(cases, list) or packet.get("source_cases_digest") != digest(cases):
         raise ValueError("packet_source_cases_digest_mismatch")
-    if expected_schema in {_PACKET_SCHEMA_V6, _PACKET_SCHEMA_V7}:
+    if expected_schema in {_PACKET_SCHEMA_V6, _PACKET_SCHEMA_V7,
+            _PACKET_SCHEMA_V8}:
         rows = [_normalize_case(row) for row in cases]
         if (not 2 <= len(rows) <= _MAX_CASES
                 or rows != sorted(rows, key=lambda row: (
                     row["record_id"], row["evidence_digest"]))
-                or (expected_schema != _PACKET_SCHEMA_V7
+                or (expected_schema not in {_PACKET_SCHEMA_V7,
+                        _PACKET_SCHEMA_V8}
                     and any(row["outcome"] in _UNCLASSIFIED_OUTCOMES
                         for row in rows))
                 or len({(row["record_id"], row["evidence_digest"])
@@ -117,7 +128,10 @@ def _verify_packet(packet: dict[str, Any], expected_schema: str) -> None:
                     != packet.get("failure_case_count")):
             raise ValueError("experience_packet_cases_invalid")
         context = packet["experience_context"]
-        ranges = context["historical_probe_input_ranges"]
+        ranges = (context["source_stage_scored_probe_ranges"]
+            + context["transfer_stage_scored_probe_ranges"]
+            if expected_schema == _PACKET_SCHEMA_V8 else
+            context["historical_probe_input_ranges"])
         allowed_conditions = set(context["history_conditions_included"])
         for row in rows:
             case_context = json.loads(row["context_summary"])

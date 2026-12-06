@@ -350,8 +350,22 @@ differences as exposure effects; and do not infer a knowledge conflict from
 them. The host candidate verifier enforces condition-comparable citations when
 independently scored wrong answers are available, and permits no opposing
 evidence when they are absent. V7 is a separate experimental request, not a
-replacement for the frozen v6 request, and still requires its own prompt-token
-audit and source-intake rebinding before any inference.
+replacement for the frozen v6 request; its own source-intake rebinding and
+prompt-token audit are reported below.
+
+The private four-case v7 derivative is now prepared and checked against the
+canonical archived run. It retains all four raw evidence digests, recodes the
+single abstention as neutral, and binds an explicit v6-to-v7 intake rebinding;
+the source verifier reports `source_provenance_verified: true`. It contains
+three correct answered cases, one unclassified abstention, and zero
+independently scored wrong answers. Thus this packet can support positive-rule
+abstraction but cannot test whether success/failure contrast improves
+induction. The exact local CPU tokenizer reports 2,577 prompt tokens with a
+1,024-token generation reserve in the 4,096-token context, leaving 495 tokens
+of headroom. The tokenizer executable hash and prompt digest are in the
+owner-only token audit. No candidate has been generated and no inference was
+performed. A separate source cohort with within-condition answered errors is
+needed for a genuine contrastive-induction comparison.
 
 ## Archived source-evidence intake
 

@@ -10,6 +10,7 @@ from typing import Any
 from work.contrastive_candidate_induction import (
     _PACKET_SCHEMA_V6,
     _PACKET_SCHEMA_V7,
+    _PACKET_SCHEMA_V8,
     _condition_aware_case,
     digest,
     project_verified_history_example,
@@ -56,6 +57,104 @@ def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _verify_v7_intake_rebinding(*, prior_packet: dict[str, Any],
+        packet: dict[str, Any], prior_intake: dict[str, Any],
+        intake: dict[str, Any], rebinding: dict[str, Any]) -> str:
+    _verify_packet(prior_packet, _PACKET_SCHEMA_V6)
+    if (prior_intake.get("schema_version") !=
+            "sentientos.contrastive_source_intake:v1"
+            or _semantic_digest(prior_intake, "intake_digest") !=
+                prior_intake.get("intake_digest")
+            or intake.get("schema_version") !=
+                "sentientos.contrastive_source_intake:v2"
+            or _semantic_digest(intake, "intake_digest") !=
+                intake.get("intake_digest")):
+        raise ValueError("v7_intake_digest_or_schema_invalid")
+    prior_packet_cases = prior_packet.get("source_cases")
+    packet_cases = packet.get("source_cases")
+    old_evidence = prior_intake.get("source_case_evidence_digests")
+    new_evidence = intake.get("source_case_evidence_digests")
+    if (not isinstance(prior_packet_cases, list)
+            or not isinstance(packet_cases, list)
+            or len(prior_packet_cases) != len(packet_cases)
+            or not isinstance(old_evidence, list)
+            or old_evidence != new_evidence
+            or old_evidence != [row.get("evidence_digest")
+                for row in packet_cases]
+            or intake.get("source_provenance") !=
+                prior_intake.get("source_provenance")
+            or intake.get("source_context_digest") !=
+                prior_intake.get("source_context_digest")
+            or intake.get("source_probe_count") !=
+                prior_intake.get("source_probe_count")
+            or intake.get("source_record_count") !=
+                prior_intake.get("source_record_count")
+            or intake.get("source_task_digest_count") !=
+                prior_intake.get("source_task_digest_count")):
+        raise ValueError("v7_intake_source_lineage_changed")
+
+    for old, new in zip(prior_packet_cases, packet_cases, strict=True):
+        if (not isinstance(old, dict) or not isinstance(new, dict)
+                or any(old.get(key) != new.get(key) for key in (
+                    "record_id", "record_digest", "score_digest",
+                    "evidence_digest", "source_task_digest", "context_summary"))):
+            raise ValueError("v7_intake_source_case_identity_changed")
+
+    prior_rows = {row["evidence_digest"]: row for row in prior_packet_cases}
+    neutralized = 0
+    for row in packet_cases:
+        old = prior_rows.get(row.get("evidence_digest"))
+        if not isinstance(old, dict):
+            raise ValueError("v7_intake_source_case_missing")
+        try:
+            prior_response = json.loads(old["observed_response_summary"])
+            current_response = json.loads(row["observed_response_summary"])
+        except (KeyError, json.JSONDecodeError):
+            raise ValueError("v7_intake_source_case_response_invalid") from None
+        is_abstention = (prior_response.get("abstained") is True
+            or prior_response.get("observed_answer") is None)
+        if is_abstention:
+            neutralized += 1
+            if (row.get("outcome") != "abstention_unclassified"
+                    or current_response.get("independent_evaluator_outcome")
+                        != "abstention_unclassified"):
+                raise ValueError("v7_intake_abstention_not_neutralized")
+        elif row.get("outcome") != old.get("outcome"):
+            raise ValueError("v7_intake_answered_outcome_changed")
+    expected_rebinding = {
+        "schema_version": "sentientos.contrastive_source_intake_rebinding:v1",
+        "prior_packet_digest": prior_packet["packet_digest"],
+        "prior_intake_digest": prior_intake["intake_digest"],
+        "prior_source_cases_digest": prior_packet["source_cases_digest"],
+        "new_packet_digest": packet["packet_digest"],
+        "new_intake_digest": intake["intake_digest"],
+        "new_source_cases_digest": packet["source_cases_digest"],
+        "source_case_count": len(packet_cases),
+        "source_case_evidence_digests_unchanged": True,
+        "reclassified_abstention_count": neutralized,
+        "prior_exact_answer_failure_count": prior_intake["failure_case_count"],
+        "new_objectively_wrong_answer_count": packet["failure_case_count"],
+        "abstention_appropriateness_independently_scored": False,
+        "held_out_material_included": False,
+        "answer_keys_included": False,
+        "model_inference_performed": False,
+    }
+    if ({key: value for key, value in rebinding.items()
+            if key != "rebinding_digest"} != expected_rebinding
+            or _semantic_digest(rebinding, "rebinding_digest") !=
+                rebinding.get("rebinding_digest")):
+        raise ValueError("v7_intake_rebinding_receipt_invalid")
+    if (intake.get("packet_digest") != packet.get("packet_digest")
+            or intake.get("source_cases_digest") !=
+                packet.get("source_cases_digest")
+            or intake.get("success_case_count") !=
+                packet.get("success_case_count")
+            or intake.get("failure_case_count") !=
+                packet.get("failure_case_count")):
+        raise ValueError("v7_intake_new_packet_binding_invalid")
+    return rebinding["rebinding_digest"]
+
+
 def _verify_source_intake(*, archive_root: Path, packet: dict[str, Any],
         intake: dict[str, Any]) -> None:
     provenance_rows = intake.get("source_provenance")
@@ -81,7 +180,9 @@ def _verify_source_intake(*, archive_root: Path, packet: dict[str, Any],
             or run.get("run_digest") != source.get("source_run_digest")
             or task.get("task_digest") != source.get("source_task_digest")
             or task.get("task_family_id") != packet.get("task_family_id")
-            or task.get("requires_task_family_history") is not True):
+            or type(source.get("task_family_history_required")) is not bool
+            or task.get("requires_task_family_history") is not
+                source.get("task_family_history_required")):
         raise ValueError("experience_source_run_binding_invalid")
     _score_summary(run, expected_run_id=run_id, source_run={
         "task_digest": task["task_digest"],
@@ -198,7 +299,8 @@ def _verify_source_intake(*, archive_root: Path, packet: dict[str, Any],
                 "observed_answer": observed,
                 "evaluator_correct": result.get("correct") is True,
                 "abstained": abstained})
-        if packet.get("schema_version") == _PACKET_SCHEMA_V7:
+        if packet.get("schema_version") in {_PACKET_SCHEMA_V7,
+                _PACKET_SCHEMA_V8}:
             projected = _condition_aware_case(projected)
         if projected != case:
             raise ValueError("experience_source_case_projection_mismatch")
@@ -207,6 +309,8 @@ def _verify_source_intake(*, archive_root: Path, packet: dict[str, Any],
 def verify_experience_packet(*, packet_path: Path, context_path: Path,
         intake_path: Path, prior_packet_path: Path, prior_prompt_path: Path,
         prompt_path: Path, token_audit_path: Path,
+        prior_intake_path: Path | None = None,
+        intake_rebinding_path: Path | None = None,
         archive_root: Path | None = None) -> dict[str, Any]:
     packet = _read_json(packet_path)
     context = _read_json(context_path)
@@ -214,12 +318,25 @@ def verify_experience_packet(*, packet_path: Path, context_path: Path,
     prior_packet = _read_json(prior_packet_path)
     token_audit = _read_json(token_audit_path)
     packet_schema = packet.get("schema_version")
-    if packet_schema not in {_PACKET_SCHEMA_V6, _PACKET_SCHEMA_V7}:
+    if packet_schema not in {_PACKET_SCHEMA_V6, _PACKET_SCHEMA_V7,
+            _PACKET_SCHEMA_V8}:
         raise ValueError("experience_packet_schema_invalid")
     _verify_packet(packet, packet_schema)
+    intake_rebinding_digest = None
+    expected_intake_schema = ("sentientos.contrastive_source_intake:v2"
+        if packet_schema == _PACKET_SCHEMA_V7 else
+        "sentientos.contrastive_source_intake:v1")
+    if packet_schema == _PACKET_SCHEMA_V7:
+        if prior_intake_path is None or intake_rebinding_path is None:
+            raise ValueError("v7_intake_rebinding_inputs_required")
+        prior_intake = _read_json(prior_intake_path)
+        intake_rebinding = _read_json(intake_rebinding_path)
+        intake_rebinding_digest = _verify_v7_intake_rebinding(
+            prior_packet=prior_packet, packet=packet,
+            prior_intake=prior_intake, intake=intake,
+            rebinding=intake_rebinding)
     if (context != packet.get("experience_context")
-            or intake.get("schema_version") !=
-                "sentientos.contrastive_source_intake:v1"
+            or intake.get("schema_version") != expected_intake_schema
             or _semantic_digest(intake, "intake_digest") !=
                 intake.get("intake_digest")
             or intake.get("packet_digest") != packet.get("packet_digest")
@@ -312,6 +429,7 @@ def verify_experience_packet(*, packet_path: Path, context_path: Path,
         "generation_reserve_tokens": token_audit[
             "generation_reserve_tokens"],
         "model_context_tokens": token_audit["model_context_tokens"],
+        "source_intake_rebinding_digest": intake_rebinding_digest,
         "inference_performed": False}
 
 
@@ -320,6 +438,8 @@ def main() -> int:
     for name in ("packet", "context", "intake", "prior-packet", "prior-prompt",
             "prompt", "token-audit"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--prior-intake", type=Path)
+    parser.add_argument("--intake-rebinding", type=Path)
     parser.add_argument("--archive-root", type=Path)
     args = parser.parse_args()
     result = verify_experience_packet(packet_path=args.packet,
@@ -327,6 +447,8 @@ def main() -> int:
         prior_packet_path=args.prior_packet,
         prior_prompt_path=args.prior_prompt, prompt_path=args.prompt,
         token_audit_path=args.token_audit,
+        prior_intake_path=args.prior_intake,
+        intake_rebinding_path=args.intake_rebinding,
         archive_root=args.archive_root)
     print(json.dumps(result, sort_keys=True))
     return 0

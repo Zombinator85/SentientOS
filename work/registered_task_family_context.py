@@ -13,6 +13,8 @@ from work.negative_guidance_intervention import digest
 
 CONTEXT_SCHEMA = "sentientos.registered_objective_task_family_context:v1"
 EXPERIENCE_CONTEXT_SCHEMA = "sentientos.registered_task_family_experience_context:v1"
+SOURCE_PROBE_EXPERIENCE_CONTEXT_SCHEMA = (
+    "sentientos.registered_task_family_source_probe_experience_context:v1")
 _CONTEXT_FIELDS = {
     "schema_version", "task_family_id", "task_kind", "transformation_class",
     "mapping_scope", "source_input_ranges", "target_input_ranges",
@@ -26,6 +28,16 @@ _EXPERIENCE_CONTEXT_FIELDS = {
     "historical_evidence_role", "history_conditions_included",
     "mapping_values_included", "observed_response_values_included",
     "answer_keys_included", "future_target_probe_values_included",
+    "future_task_digest_disjointness_required", "context_digest",
+}
+_SOURCE_PROBE_EXPERIENCE_CONTEXT_FIELDS = {
+    "schema_version", "task_family_id", "task_kind", "transformation_class",
+    "mapping_scope", "demonstration_input_ranges",
+    "source_stage_scored_probe_ranges", "transfer_stage_scored_probe_ranges",
+    "future_target_input_ranges", "historical_evidence_role",
+    "history_conditions_included", "mapping_values_included",
+    "observed_response_values_included", "answer_keys_included",
+    "future_target_probe_values_included",
     "future_task_digest_disjointness_required", "context_digest",
 }
 
@@ -111,3 +123,48 @@ def verify_registered_task_family_experience_context(value: object, *,
         raise ValueError("registered_task_family_experience_context_invalid") from None
     if dict(value) != expected:
         raise ValueError("registered_task_family_experience_context_digest_mismatch")
+
+
+def build_registered_task_family_source_probe_experience_context(
+        task_family_id: str) -> dict[str, Any]:
+    """Separate source-range scoring, transfer scoring, and future targets."""
+    base = build_registered_task_family_context(task_family_id)
+    body = {
+        "schema_version": SOURCE_PROBE_EXPERIENCE_CONTEXT_SCHEMA,
+        "task_family_id": task_family_id,
+        "task_kind": base["task_kind"],
+        "transformation_class": base["transformation_class"],
+        "mapping_scope": base["mapping_scope"],
+        "demonstration_input_ranges": base["source_input_ranges"],
+        "source_stage_scored_probe_ranges": base["source_input_ranges"],
+        "transfer_stage_scored_probe_ranges": base["target_input_ranges"],
+        "future_target_input_ranges": base["target_input_ranges"],
+        "historical_evidence_role": (
+            "independently_scored_source_and_transfer_stage_behavior"),
+        "history_conditions_included": [
+            "history_present", "history_withheld", "history_restored"],
+        "mapping_values_included": False,
+        "observed_response_values_included": True,
+        "answer_keys_included": False,
+        "future_target_probe_values_included": False,
+        "future_task_digest_disjointness_required": True,
+    }
+    return {**body, "context_digest": digest(body)}
+
+
+def verify_registered_task_family_source_probe_experience_context(
+        value: object, *, expected_task_family_id: str) -> None:
+    """Recompute source/transfer/target range roles from the family registry."""
+    if (not isinstance(value, Mapping)
+            or set(value) != _SOURCE_PROBE_EXPERIENCE_CONTEXT_FIELDS
+            or value.get("schema_version") !=
+                SOURCE_PROBE_EXPERIENCE_CONTEXT_SCHEMA
+            or value.get("task_family_id") != expected_task_family_id):
+        raise ValueError("registered_source_probe_experience_context_invalid")
+    try:
+        expected = build_registered_task_family_source_probe_experience_context(
+            expected_task_family_id)
+    except (TypeError, ValueError):
+        raise ValueError("registered_source_probe_experience_context_invalid") from None
+    if dict(value) != expected:
+        raise ValueError("registered_source_probe_experience_context_digest_mismatch")
