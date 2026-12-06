@@ -49,10 +49,10 @@ generation settings, and answer budget.
    source response and the evaluator's externally supplied feedback. Retain
    the reflection as text; do not let the model decide whether its response
    was successful.
-4. **ExpeL-style insight ledger:** distill paired same-task successes and
-   failures, plus success sets, into a small cumulative insight list. Record
-   each proposed add, edit, agreement, or disagreement operation. Accept no
-   operation as truth merely because it was proposed by the model.
+4. **ExpeL-style insight extraction:** distill paired same-task successes and
+   failures, plus success sets, into a small cross-task insight list. Bind each
+   insight to its evidence and limitations. This first comparison evaluates
+   abstraction; iterative insight-list maintenance is a later lifecycle study.
 5. **AutoGuide-style conditional guideline:** derive a concise conditional
    guideline from contrasting source experiences. The host applies the
    existing deterministic task-scope gate; free-text applicability claims do
@@ -76,8 +76,8 @@ exist.
 ## Separating the methods
 
 ExpeL and ReasoningBank both use success/failure experience; their difference
-must be explicit in the protocol. The ExpeL-style arm maintains and revises a
-cross-task insight set using evidence-linked update operations. The
+must be explicit in the protocol. The ExpeL-style arm distills cross-task
+insights from same-task fail/success pairs and success sets. The
 ReasoningBank-style arm retains strategy items tied to individual successful
 and failed episodes and uses task-conditioned retrieval. AutoGuide emphasizes
 conditional applicability and selects the guideline for the current registered
@@ -135,6 +135,15 @@ contains no independently certified qualifying conflict. The installed model
 and serving-template identities have been read-only verified for the separate
 representation preflight, but no private method-level prompts have been
 frozen or token-audited. No inference has been run for this design.
+
+The CPU-side [method packet builder and output validator](experience_induction_method_packets.py)
+now constructs Reflexion, ExpeL-style, AutoGuide-style, PlugMem-style, and
+ReasoningBank-style induction requests from the same source packet. It requires
+the archive verifier's receipt-and-score reopening audit, binds source
+references and request bytes, and returns non-authoritative artifacts. Its
+semantic validation is structural and citation-based; it cannot establish
+that a generated lesson is true or useful. It has not been exercised against
+an experiment packet or connected to resident retrieval.
 
 ## Research basis
 
