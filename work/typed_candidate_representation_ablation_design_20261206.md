@@ -594,5 +594,11 @@ A synthetic CPU tokenizer probe showed why final prompts must be recounted:
 the test string tokenized to 11 tokens, with one trailing newline to 12, ten
 newlines still to 12, and one hundred newlines to 15. This is only a raw
 tokenizer check, not a check of whitespace preservation through Ollama's
-serving template. The final prompt preflight must verify that boundary before
-relying on whitespace padding.
+serving template. A read-only inspection of the installed Hermes Modelfile
+showed that its user-message template inserts `.Content` directly before
+`<|im_end|>` without trimming that content. The exact final prompt must still
+be rendered and tokenized before relying on padding. The historical short model
+tag in the source token audit is no longer installed; the same verified model
+blob is present under `hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M`.
+Future inference receipts must bind the actual resolved blob digest rather than
+assume that the old short tag remains available.
