@@ -843,3 +843,25 @@ arms, freeze the same task across arms, and score against an independent key.
 Any later claim that the rejected-rule check prevents that specific error
 still requires a separate cohort where the control actually produces the
 rejected rule.
+
+### V8 contrastive source archive verification
+
+Before using the four-case v8 source packet for candidate comparison, the
+CPU verifier reopened its canonical developmental-cycle archive. It checked
+the source run, objective task plan, protocol, all condition scores, invocation
+receipts, and each of the four packet case projections. The packet and prompt
+bindings and the pinned Hermes token audit also verified: 2,490 input tokens
+plus a 1,024-token generation reserve in the recorded 4,096-token context.
+The answer-free verification receipt is kept in owner-only WSL experimental
+custody at `rootless-experimental/typed-candidate-induction-20261206/` with
+digest `sha256:d6e41acb0843daf971bf78a5e9d3f7180c3791d4e359bc66836bcdf84680ba6f`.
+No model inference or held-out material was used in this audit.
+
+This closes the source-provenance gap for this packet; it does not establish
+that the proposed candidate is true outside its source task or semantically
+applicable to a fresh task. The existing source-scope sidecar remains
+explicitly unverified on applicability. The next evaluation gate is therefore
+to freeze a fresh, independently keyed target task and complete, token-matched
+arm prompts, then verify source/target disjointness and the scoring boundary
+before any target inference. Keep candidate transfer performance unmeasured
+until those arms are run and independently scored.
