@@ -598,10 +598,10 @@ assembles and tokenizes every complete prompt with the hash-pinned CPU
 tokenizer/model, reads the installed Ollama Modelfile without inference, and
 verifies that its `FROM` path resolves to the same pinned model blob. It binds
 the exact template digest, enforces equal counts and context/generation
-reserve, and writes only prompt hashes and counts. The shared framing is
-identical by construction, but this tool does not validate its meaning or
-inspect treatment text for answer-key leakage; those remain separate freeze
-reviews.
+reserve, and writes only prompt hashes and counts. It does not execute Ollama's
+Go template engine; the caller-supplied shared frames must be reviewed against
+the bound Modelfile. The tool does not validate their meaning or inspect
+treatment text for answer-key leakage; those remain separate freeze reviews.
 
 A synthetic CPU tokenizer probe showed why final prompts must be recounted:
 the test string tokenized to 11 tokens, with one trailing newline to 12, ten

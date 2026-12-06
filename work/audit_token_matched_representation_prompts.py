@@ -244,6 +244,9 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
         "task_block_digest": task_block_digest,
         "template_digest": template_digest,
         "ollama_model_tag": resolved_tag,
+        "template_identity_source": "ollama_show_modelfile_bound_to_model_blob",
+        "prompt_rendering_posture":
+            "caller_supplied_shared_frames_host_concatenated_not_go_template_rendered",
         "common_prefix_digest": "sha256:" + hashlib.sha256(
             common_prefix).hexdigest(),
         "common_suffix_digest": "sha256:" + hashlib.sha256(
