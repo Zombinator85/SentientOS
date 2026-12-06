@@ -124,6 +124,18 @@ still acts only as a retrieval filter: it does not emit a typed conflict
 projection or preserve condition-specific contrasts, so it is not a complete
 conflict judgment.
 
+The experimental workbench now has an explicit condition-contrast projection
+in [`work/condition_contrast_projection.py`](condition_contrast_projection.py).
+It consumes only the resident's complete, digest-bound v2 controlled-task
+history effect, keeps each probe bound to the exact task digest and all three
+condition score/inference-receipt references, and represents each condition as
+correct, incorrect, or abstained. A history-present/withheld difference that
+restores under `history_restored` is recorded as a condition effect; it is never
+promoted to unresolved knowledge conflict or a general abstention policy. The
+projection remains historical, non-authoritative, and non-transferable. Its
+verifier checks projection integrity and posture; upstream receipt validation
+remains with the resident evidence path.
+
 A developmental conflict projection must preserve the exact source task digest,
 probe, history condition, observed disposition, evaluator outcome, and evidence
 receipt references. A correct answer versus a scored wrong answer is positive
