@@ -155,8 +155,8 @@ These counts cover only source induction, not the eight ablation arms.
 The answer-free rebinding checker in
 [`verify_contrastive_candidate_packet_rebinding.py`](verify_contrastive_candidate_packet_rebinding.py)
 recomputes the v3 and v4 packet digests, verifies their shared source cases,
-checks the v2 audit and rebinding receipt references, and binds the rendered
-prompt to its token audit. It validates artifact integrity and linkage only;
+checks the v1-to-v2 audit lineage and rebinding receipt references, and binds
+the rendered prompt to its token audit. It validates artifact integrity and linkage only;
 it does not independently authenticate the historical audit claims, rescore
 the source, or establish candidate truth or applicability.
 

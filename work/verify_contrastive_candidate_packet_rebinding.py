@@ -73,10 +73,12 @@ def _verify_packet(packet: dict[str, Any], expected_schema: str) -> None:
 
 
 def verify_rebinding(*, prior_packet_path: Path, prior_audit_path: Path,
+        original_audit_path: Path,
         packet_path: Path, rebinding_path: Path, prompt_path: Path,
         token_audit_path: Path) -> dict[str, Any]:
     prior_packet = _read_json(prior_packet_path)
     prior_audit = _read_json(prior_audit_path)
+    original_audit = _read_json(original_audit_path)
     packet = _read_json(packet_path)
     rebinding = _read_json(rebinding_path)
     token_audit = _read_json(token_audit_path)
@@ -90,6 +92,19 @@ def verify_rebinding(*, prior_packet_path: Path, prior_audit_path: Path,
     if prior_packet.get("source_cases_digest") != packet.get("source_cases_digest"):
         raise ValueError("source_cases_digest_changed")
 
+    original_audit_digest = _semantic_digest(original_audit, "audit_digest")
+    original_checks = original_audit.get("checks")
+    if (original_audit.get("schema_version") !=
+            "sentientos.contrastive_candidate_source_audit:v1"
+            or not isinstance(original_checks, dict) or not original_checks
+            or any(value is not True for value in original_checks.values())
+            or original_audit.get("packet_digest") != prior_packet.get("packet_digest")
+            or original_audit.get("held_out_material_opened") is not False
+            or original_audit.get("answer_values_included") is not False
+            or original_audit.get("raw_model_output_included") is not False
+            or original_audit.get("model_inference_performed") is not False):
+        raise ValueError("original_source_audit_binding_invalid")
+
     prior_audit_digest = _semantic_digest(prior_audit, "audit_digest")
     checks = prior_audit.get("checks")
     if (prior_audit.get("schema_version") !=
@@ -97,6 +112,7 @@ def verify_rebinding(*, prior_packet_path: Path, prior_audit_path: Path,
             or not isinstance(checks, dict) or not checks
             or any(value is not True for value in checks.values())
             or prior_audit.get("packet_digest") != prior_packet.get("packet_digest")
+            or prior_audit.get("prior_audit_digest") != original_audit_digest
             or prior_audit.get("packet_case_count") != len(prior_packet["source_cases"])
             or prior_audit.get("held_out_material_opened") is not False
             or prior_audit.get("answer_values_included") is not False
@@ -150,6 +166,7 @@ def verify_rebinding(*, prior_packet_path: Path, prior_audit_path: Path,
         "status": "artifact_bindings_verified",
         "prior_packet_digest": prior_packet["packet_digest"],
         "prior_audit_digest": prior_audit_digest,
+        "original_audit_digest": original_audit_digest,
         "v4_packet_digest": packet["packet_digest"],
         "source_cases_digest": packet["source_cases_digest"],
         "source_case_count": len(packet["source_cases"]),
@@ -165,6 +182,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prior-packet", type=Path, required=True)
     parser.add_argument("--prior-audit", type=Path, required=True)
+    parser.add_argument("--original-audit", type=Path, required=True)
     parser.add_argument("--packet", type=Path, required=True)
     parser.add_argument("--rebinding", type=Path, required=True)
     parser.add_argument("--prompt", type=Path, required=True)
@@ -173,6 +191,7 @@ def main() -> int:
     result = verify_rebinding(
         prior_packet_path=args.prior_packet,
         prior_audit_path=args.prior_audit,
+        original_audit_path=args.original_audit,
         packet_path=args.packet,
         rebinding_path=args.rebinding,
         prompt_path=args.prompt,
