@@ -857,11 +857,78 @@ custody at `rootless-experimental/typed-candidate-induction-20261206/` with
 digest `sha256:d6e41acb0843daf971bf78a5e9d3f7180c3791d4e359bc66836bcdf84680ba6f`.
 No model inference or held-out material was used in this audit.
 
-This closes the source-provenance gap for this packet; it does not establish
-that the proposed candidate is true outside its source task or semantically
-applicable to a fresh task. The existing source-scope sidecar remains
-explicitly unverified on applicability. The next evaluation gate is therefore
-to freeze a fresh, independently keyed target task and complete, token-matched
-arm prompts, then verify source/target disjointness and the scoring boundary
-before any target inference. Keep candidate transfer performance unmeasured
-until those arms are run and independently scored.
+This closed the source-provenance gap for the packet; by itself it did not
+establish truth or transfer. The four-block target evaluation below now
+provides task-limited support for this candidate, while the stored source-scope
+sidecar remains an unchanged pre-evaluation record. Do not read that frozen
+metadata as a post-evaluation verdict or broaden the candidate's registered
+family and range based on this pilot.
+
+### Four-block representation pilot, 2026-12-06
+
+The first inference attempt reached the first arm of block 1, then exhausted
+its 1,024-token generation budget. Its response was truncated, so that attempt
+was recorded incomplete and not scored. Block 1 was excluded from the follow-up;
+its probe values were not presented again. The remaining four blocks were
+re-audited at 1,160 input tokens plus a 2,048-token generation reserve within
+the same 4,096-token context. A receipt-bound JSON schema constrained the
+answer vector, confidence vector, and inferred relation. The amended run bound
+the earlier incomplete run digest and completed all 28 calls across blocks 2–5
+with no truncation or fallback. Scoring keys remained separate until all
+receipts verified.
+
+The private, receipt-bound score digest is
+`b31c45370e89902cd545c079e124b3585c76dffdd9a13da99f71d76a1a4064a3`;
+the run digest is
+`b1d059e1c33f45bfcf2f1042c2ab95d5c4efe80086215a402cfb2f16c55a72e7`.
+Across 48 probes per arm, no-history answered 12 with zero correct, abstained
+on 24, and had one invalid block. Raw experience answered 12 with zero correct
+and abstained on 36. Sham memory answered 12 with zero correct, abstained on
+24, and had one invalid block. The candidate-bearing arms answered all 48
+probes: proposition scored 45 correct, prescription 47, conditional
+prescription 46, and full typed 46. Each candidate-bearing arm beat raw
+experience on all four paired tasks; against no-history, each won the three
+scorable pairs and the fourth pair was unscorable because no-history returned
+an invalid answer. Prescription tied conditional prescription on three tasks
+and scored one additional correct answer on the fourth. The two invalid
+baseline outputs abstained on every probe but supplied non-null confidence,
+which violates the frozen response contract; they remain invalid rather than
+being credited as abstentions.
+
+This supplies direct positive transfer evidence for the deterministic-fit
+prescription on four tasks in its registered family. It remains a four-task,
+one-family pilot and does not test model-produced experience abstraction,
+cross-family transfer, persistence, or retention. It also does not distinguish
+the four candidate representations reliably: prescription scored one more
+correct answer than conditional prescription, while conditional prescription
+and full typed tied. Do not integrate it into resident retrieval. The next
+cognition step is replication with a separately induced candidate on a fresh
+family, using the compact structured-output contract and source-claim checks.
+The exposed block-1 probes and all 48 scored
+probes are permanently ineligible as future held-out material. The
+answer-bearing score remains owner-only; this note reports aggregate outcomes
+without publishing the target probes or answer vectors.
+
+The CPU-only [source-claim auditor](audit_typed_candidate_representation_source_claims.py)
+verified all three supporting citations and the one opposing citation. It
+recomputed that the deterministic prescription `output = 2 * input + 1`
+matches all three reported correct source observations and not the reported
+wrong observation. This verifies the packet's source contrast and formula fit;
+it does not independently rescore those old observations. Before target
+inference, the scope sidecar recorded
+`semantic_applicability_verified: false`; the pilot now provides separate,
+task-limited transfer evidence without rewriting that historical record. The
+answer-free source-claim audit digest is
+`sha256:9ffe685bb1ef5ed9b8dccaeb77a5a0ea7eac392657aa90d31a284417a1981401`.
+
+The post-pilot CPU capacity audit reopened 546 archived cycles and 490 task
+plans. After reserving the pilot's 60 fresh v7 values, only 8 globally fresh
+values remain in its registered 10–1,000 target range. The separate v8 novel
+range has 990,000 unused target values, but the current v7 candidate is not
+eligible there. Capacity does not widen candidate scope. The archive has only
+two v8-family task digests, and all six condition scores across them are
+incorrect; that is failure evidence, not support for a fitted positive rule.
+A next-family study therefore needs score-bound v8 source knowledge and a
+candidate whose applicability is justified before it can use that large clean
+target range. The answer-free capacity audit digest is
+`sha256:584374ac27eecae03a8b522b9c0875f2dbadd55667e5030d122b32323640a26d`.

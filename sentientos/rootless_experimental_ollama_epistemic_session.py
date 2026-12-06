@@ -136,6 +136,8 @@ class RootlessExperimentalOllamaEpistemicSession(
                  kernel_factory: Any | None = None,
                  developmental_cycle: bool = False,
                  gpu_layers: int = 0,
+                 max_context_tokens: int | None = None,
+                 max_input_chars: int | None = None,
                  max_new_tokens: int | None = None,
                  ollama_api_base: str = "http://127.0.0.1:11434") -> None:
         self.root = validate_experiment_root(root)
@@ -148,12 +150,22 @@ class RootlessExperimentalOllamaEpistemicSession(
         # Hermes advertises a 40k native context; use an 8k bounded window here
         # so the actual governed hosted-companion call can fit while keeping
         # the separate epistemic-revision profile at its existing bound.
-        max_context_tokens = 8192 if developmental_cycle else MAX_CONTEXT_TOKENS
+        context_limit = 8192 if developmental_cycle else MAX_CONTEXT_TOKENS
+        max_context_tokens = (context_limit if max_context_tokens is None
+            else max_context_tokens)
         max_new_tokens = ((4096 if developmental_cycle else MAX_NEW_TOKENS)
             if max_new_tokens is None else max_new_tokens)
-        if type(max_new_tokens) is not int or not 1 <= max_new_tokens <= 4096:
+        if (type(max_context_tokens) is not int
+                or not 1 <= max_context_tokens <= context_limit
+                or (max_input_chars is not None and
+                    (not developmental_cycle
+                    or type(max_input_chars) is not int
+                    or not 1 <= max_input_chars <= 131_072))
+                or type(max_new_tokens) is not int
+                or not 1 <= max_new_tokens <= 4096
+                or max_new_tokens >= max_context_tokens):
             raise RootlessExperimentalError(
-                "ollama_experimental_max_new_tokens_invalid")
+                "ollama_experimental_context_or_generation_budget_invalid")
         try:
             self.root.relative_to(EXPERIMENT_ROOT.resolve(strict=True))
         except (ValueError, OSError) as exc:
@@ -200,7 +212,9 @@ class RootlessExperimentalOllamaEpistemicSession(
         # epistemic-revision profile, so every real epistemic-series run was
         # denied before its first inference.
         self._allowed_purposes = frozenset(required_purposes)
-        self._max_input_chars = (ROOTLESS_DEVELOPMENTAL_MAX_INPUT_CHARS
+        self._max_input_chars = (max_input_chars
+            if max_input_chars is not None else
+            ROOTLESS_DEVELOPMENTAL_MAX_INPUT_CHARS
             if developmental_cycle else MAX_PROMPT_CHARS)
         self._max_output_chars = 8000 if developmental_cycle else MAX_OUTPUT_CHARS
         self._max_new_tokens = 4096 if developmental_cycle else MAX_NEW_TOKENS
