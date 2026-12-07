@@ -381,20 +381,21 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
             common_suffix).hexdigest(),
         "tokenizer": {
             "build": (TOKENIZER_BUILD if tokenizer_url is None
-                else "server_runtime_identity_unattested"),
+                else tokenizer_identity["server_version"]),
             "archive_sha256": "sha256:" + TOKENIZER_ARCHIVE_SHA256,
             "executable_sha256": ("sha256:" + TOKENIZER_EXE_SHA256
-                if tokenizer_url is None else None),
+                if tokenizer_url is None else "sha256:" +
+                    tokenizer_identity["server_executable_sha256"]),
             "reference_cli_executable_sha256": "sha256:" + TOKENIZER_EXE_SHA256,
             "model_blob_sha256": "sha256:" + MODEL_BLOB_SHA256,
-            "endpoint_runtime_identity_attested": False,
-            "endpoint_model_identity_attested": False,
+            "endpoint_runtime_identity_attested": tokenizer_identity is not None,
+            "endpoint_model_identity_attested": tokenizer_identity is not None,
             "options": {
                 "model_default_bos": True,
                 "parse_special_tokens": True,
-                "hardware": ("CPU" if tokenizer_url is None
-                    else "server_runtime_unattested"),
-                "threads": 1 if tokenizer_url is None else None,
+                "hardware": "CPU",
+                "threads": (1 if tokenizer_url is None else
+                    tokenizer_identity["cpu_threads"]),
             },
             "backend": ("llama.cpp_server_tokenize_endpoint"
                 if tokenizer_url is not None else "llama-tokenize_cli"),

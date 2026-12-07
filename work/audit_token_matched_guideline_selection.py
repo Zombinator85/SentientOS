@@ -142,6 +142,13 @@ def audit(*, requests_path: Path, roster_path: Path, reference_path: Path,
         "tokenizer_service_identity": tokenizer_identity,
         "tokenizer_service_identity_digest": (digest(tokenizer_identity)
             if tokenizer_identity is not None else None),
+        "tokenizer_service_runtime_identity_attested": (
+            tokenizer_identity is not None),
+        "tokenizer_service_model_identity_attested": (
+            tokenizer_identity is not None),
+        "tokenizer_service_identity_posture": (
+            "external_process_snapshot_bound_not_self_authenticated"
+            if tokenizer_identity is not None else "pinned_cli_executable"),
         "answer_keys_opened": False,
         "target_outcomes_opened": False,
         "model_inference_performed": False,

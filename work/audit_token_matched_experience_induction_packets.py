@@ -158,6 +158,9 @@ def audit_token_matched_experience_induction_packets(*, packet_dir: Path,
             or generation_reserve_tokens <= 0
             or generation_reserve_tokens >= model_context_tokens):
         raise ValueError("induction_audit_commitment_or_budget_invalid")
+    if (tokenizer_url is None) != (tokenizer_identity is None):
+        raise ValueError(
+            "induction_audit_tokenizer_endpoint_identity_mismatch")
     from work.experience_induction_target_evaluation import (
         _validate_tokenizer_service_identity,
     )
@@ -229,16 +232,17 @@ def audit_token_matched_experience_induction_packets(*, packet_dir: Path,
         "model_tag": resolved_tag, "template_digest": template_digest,
         "renderer": "ollama_hermes_single_user_v1",
         "tokenizer_build": ("llama.cpp b13016 Windows x64 CPU"
-            if tokenizer_url is None else "server_runtime_identity_unattested"),
+            if tokenizer_url is None else tokenizer_identity["server_version"]),
         "tokenizer_executable_sha256": ("sha256:" + TOKENIZER_EXE_SHA256
-            if tokenizer_url is None else None),
+            if tokenizer_url is None else "sha256:" +
+                tokenizer_identity["server_executable_sha256"]),
         "reference_cli_executable_sha256": "sha256:" + TOKENIZER_EXE_SHA256,
         "tokenizer_backend": ("llama.cpp_server_tokenize_endpoint"
             if tokenizer_url is not None else "llama-tokenize_cli"),
         "tokenizer_service_runtime_identity_attested": (
-            False if tokenizer_url is not None else None),
+            tokenizer_identity is not None),
         "tokenizer_service_model_identity_attested": (
-            False if tokenizer_url is not None else None),
+            tokenizer_identity is not None),
         "tokenizer_service_identity": tokenizer_identity,
         "tokenizer_service_identity_digest": (digest(tokenizer_identity)
             if tokenizer_identity is not None else None),
@@ -263,7 +267,8 @@ def main() -> int:
     parser.add_argument("--packet-dir", type=Path, required=True)
     parser.add_argument("--tokenizer", type=Path, required=True)
     parser.add_argument("--tokenizer-url", default=None,
-        help="reuse an already-running local llama.cpp /tokenize endpoint")
+        help=("reuse an already-running local CPU llama.cpp /tokenize endpoint; "
+            "requires --tokenizer-identity"))
     parser.add_argument("--tokenizer-identity", type=Path,
         dest="tokenizer_service_identity",
         help="externally captured CPU process snapshot for --tokenizer-url")
