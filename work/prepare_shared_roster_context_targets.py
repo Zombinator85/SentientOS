@@ -90,6 +90,8 @@ def prepare(*, output_root: Path, roster_path: Path,
             scale = "low" if task_index % 2 else "high"
             task_root = (contexts / f"context-pair-{task_index:02d}" /
                 f"magnitude-pair-{task_index:02d}-{scale}")
+            task_root.parent.mkdir(mode=0o700)
+            os.chmod(task_root.parent, 0o700)
             made = _task(root=task_root, pair=task_index, scale=scale,
                 mapping=mapping, support_inputs=(), probes=probes,
                 recurrence_context_id=target_context_id,
