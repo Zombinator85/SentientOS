@@ -1,14 +1,18 @@
 """Audit exact-token parity for private representation experiment prompts.
 
-This CPU-only preflight reads prompt text files only. It does not construct
+This preflight reads prompt text files only. It does not construct
 tasks, read answer keys, call a model, or claim that the prompt content is
-methodologically valid. It renders a restricted, pinned Hermes Ollama template
+methodologically valid. Tokenization uses the pinned CLI by default; an
+optional caller-owned local server endpoint reuses a loaded tokenizer. An
+externally captured process snapshot can bind its declared runtime identity,
+but is not self-authenticating. It renders a restricted, pinned Hermes Ollama template
 for one system message and one user message, with no tools or prior turns.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -17,6 +21,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import urllib.parse
+import urllib.request
 from collections.abc import Mapping
 from typing import Any
 
@@ -151,7 +157,38 @@ def _render_pinned_hermes_prompt(*, template_digest: str,
 
 
 def _token_count(*, prompt: bytes, tokenizer: Path, model: Path,
-        temp_dir: Path) -> int:
+        temp_dir: Path, tokenizer_url: str | None = None) -> int:
+    if tokenizer_url is not None:
+        parsed = urllib.parse.urlsplit(tokenizer_url)
+        try:
+            address = ipaddress.ip_address(parsed.hostname or "")
+        except ValueError:
+            raise ValueError("prompt_audit_tokenizer_endpoint_invalid") from None
+        if (parsed.scheme != "http"
+                or not address.is_loopback or parsed.path != "/tokenize"
+                or parsed.username or parsed.password or parsed.port is None
+                or parsed.query or parsed.fragment):
+            raise ValueError("prompt_audit_tokenizer_endpoint_invalid")
+        try:
+            content = prompt.decode("utf-8", "strict")
+        except UnicodeError as exc:
+            raise ValueError("prompt_audit_tokenizer_prompt_invalid") from exc
+        request = urllib.request.Request(tokenizer_url,
+            data=json.dumps({"content": content, "add_special": True,
+                "parse_special": True, "with_pieces": False}).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST")
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open(request, timeout=30) as response:
+                payload = json.loads(response.read(2_000_001).decode("utf-8"))
+        except (OSError, TimeoutError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError("prompt_audit_tokenizer_request_failed") from exc
+        tokens = payload.get("tokens") if isinstance(payload, dict) else None
+        if (not isinstance(tokens, list) or len(tokens) > 1_000_000
+                or any(type(token) is not int for token in tokens)):
+            raise ValueError("prompt_audit_tokenizer_response_invalid")
+        return len(tokens)
+
     temporary_path: Path | None = None
     descriptor: int | None = None
     try:
@@ -165,9 +202,24 @@ def _token_count(*, prompt: bytes, tokenizer: Path, model: Path,
             os.fsync(handle.fileno())
         environment = os.environ.copy()
         environment["CUDA_VISIBLE_DEVICES"] = ""
+        model_argument = str(model)
+        prompt_argument = str(temporary_path)
+        if os.name != "nt" and tokenizer.suffix.lower() == ".exe":
+            # Windows llama.cpp executables launched through WSL interop need
+            # Windows/UNC paths for their file arguments; WSL paths such as
+            # /tmp/... are not understood by the Windows process.
+            converted_paths = []
+            for path_argument in (model_argument, prompt_argument):
+                converted = subprocess.run(["wslpath", "-w", path_argument],
+                    check=False, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=10)
+                if converted.returncode != 0:
+                    raise ValueError("prompt_audit_path_conversion_failed")
+                converted_paths.append(converted.stdout.strip())
+            model_argument, prompt_argument = converted_paths
         completed = subprocess.run([
-            str(tokenizer), "-m", str(model), "-t", "1",
-            "-f", str(temporary_path),
+            str(tokenizer), "-m", model_argument, "-t", "1",
+            "-f", prompt_argument,
             "--show-count",
         ], check=False, capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=120, env=environment)
@@ -209,7 +261,19 @@ def _ollama_template_identity(*, ollama_path: Path, model_tag: str,
             or _SYSTEM_DIRECTIVE.search(result.stdout) is not None):
         raise ValueError("prompt_audit_ollama_modelfile_shape_invalid")
     try:
-        resolved_model = Path(from_rows[0]).resolve(strict=True)
+        model_from_modelfile = from_rows[0]
+        if (os.name != "nt"
+                and re.match(r"^[A-Za-z]:[\\/]", model_from_modelfile)):
+            # Ollama's Windows Modelfile reports a drive-qualified path even
+            # when this audit runs under WSL. Resolve it through WSL's own path
+            # mapper so the comparison remains against the exact mounted file.
+            converted = subprocess.run(["wslpath", "-u", model_from_modelfile],
+                check=False, capture_output=True, text=True, encoding="utf-8",
+                errors="strict", timeout=10)
+            if converted.returncode != 0 or not converted.stdout.strip():
+                raise ValueError("prompt_audit_ollama_model_path_invalid")
+            model_from_modelfile = converted.stdout.strip()
+        resolved_model = Path(model_from_modelfile).resolve(strict=True)
     except OSError as exc:
         raise ValueError("prompt_audit_ollama_model_path_invalid") from exc
     if resolved_model != model_path:
@@ -225,7 +289,9 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
         tokenizer_path: Path, model_path: Path, ollama_path: Path,
         model_tag: str,
         task_block_digest: str, model_context_tokens: int,
-        generation_reserve_tokens: int) -> dict[str, Any]:
+        generation_reserve_tokens: int,
+        tokenizer_url: str | None = None,
+        tokenizer_identity: dict[str, Any] | None = None) -> dict[str, Any]:
     """Assemble, tokenize, and bind complete prompts without exposing text."""
     if (not isinstance(task_block_digest, str)
             or _SHA256.fullmatch(task_block_digest) is None
@@ -235,6 +301,11 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
             or generation_reserve_tokens <= 0
             or generation_reserve_tokens >= model_context_tokens):
         raise ValueError("prompt_audit_commitment_or_budget_invalid")
+    from work.experience_induction_target_evaluation import (
+        _validate_tokenizer_service_identity,
+    )
+    tokenizer_identity = _validate_tokenizer_service_identity(
+        tokenizer_url, tokenizer_identity)
     prompt_dir = _verify_private_directory(prompt_dir)
     if tokenizer_path.is_symlink() or model_path.is_symlink():
         raise ValueError("prompt_audit_pinned_asset_path_is_symlink")
@@ -264,7 +335,8 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
             system_content=common_system,
             user_content=user_content)
         token_count = _token_count(prompt=raw, tokenizer=tokenizer,
-            model=model, temp_dir=prompt_dir)
+            model=model, temp_dir=prompt_dir,
+            tokenizer_url=tokenizer_url)
         arm_rows.append({
             "arm": arm,
             "prompt_digest": "sha256:" + hashlib.sha256(raw).hexdigest(),
@@ -305,16 +377,32 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
         "common_suffix_digest": "sha256:" + hashlib.sha256(
             common_suffix).hexdigest(),
         "tokenizer": {
-            "build": TOKENIZER_BUILD,
+            "build": (TOKENIZER_BUILD if tokenizer_url is None
+                else "server_runtime_identity_unattested"),
             "archive_sha256": "sha256:" + TOKENIZER_ARCHIVE_SHA256,
-            "executable_sha256": "sha256:" + TOKENIZER_EXE_SHA256,
+            "executable_sha256": ("sha256:" + TOKENIZER_EXE_SHA256
+                if tokenizer_url is None else None),
+            "reference_cli_executable_sha256": "sha256:" + TOKENIZER_EXE_SHA256,
             "model_blob_sha256": "sha256:" + MODEL_BLOB_SHA256,
+            "endpoint_runtime_identity_attested": False,
+            "endpoint_model_identity_attested": False,
             "options": {
                 "model_default_bos": True,
                 "parse_special_tokens": True,
-                "hardware": "CPU",
-                "threads": 1,
+                "hardware": ("CPU" if tokenizer_url is None
+                    else "server_runtime_unattested"),
+                "threads": 1 if tokenizer_url is None else None,
             },
+            "backend": ("llama.cpp_server_tokenize_endpoint"
+                if tokenizer_url is not None else "llama-tokenize_cli"),
+            "service_identity": tokenizer_identity,
+            "service_identity_digest": (digest(tokenizer_identity)
+                if tokenizer_identity is not None else None),
+            "service_identity_posture": (
+                "external_process_snapshot_bound_not_self_authenticated"
+                if tokenizer_identity is not None else
+                "unattested_external_service" if tokenizer_url is not None else
+                "pinned_cli_executable"),
         },
         "arm_count": len(arm_rows),
         "arm_prompts": arm_rows,
@@ -363,6 +451,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prompt-dir", type=Path, required=True)
     parser.add_argument("--tokenizer", type=Path, required=True)
+    parser.add_argument("--tokenizer-url", default=None,
+        help="reuse an already-running local llama.cpp /tokenize endpoint")
+    parser.add_argument("--tokenizer-identity", type=Path,
+        dest="tokenizer_service_identity",
+        help="externally captured CPU process snapshot for --tokenizer-url")
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--ollama", type=Path, required=True)
     parser.add_argument("--model-tag", required=True)
@@ -371,6 +464,9 @@ def main() -> int:
     parser.add_argument("--generation-reserve-tokens", type=int, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    from work.experience_induction_target_evaluation import (
+        _read as _read_tokenizer_identity,
+    )
     try:
         report = audit_token_matched_representation_prompts(
             prompt_dir=args.prompt_dir,
@@ -380,7 +476,11 @@ def main() -> int:
             model_tag=args.model_tag,
             task_block_digest=args.task_block_digest,
             model_context_tokens=args.model_context_tokens,
-            generation_reserve_tokens=args.generation_reserve_tokens)
+            generation_reserve_tokens=args.generation_reserve_tokens,
+            tokenizer_url=args.tokenizer_url,
+            tokenizer_identity=(_read_tokenizer_identity(
+                args.tokenizer_service_identity)
+                if args.tokenizer_service_identity is not None else None))
         _write_private_report(args.output, report)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))

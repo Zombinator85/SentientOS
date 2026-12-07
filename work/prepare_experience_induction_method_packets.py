@@ -15,6 +15,7 @@ from sentientos.windows_handle_custody import (
     ensure_private_child_directory,
     read_regular_files,
 )
+from sentientos.strict_json import strict_json_loads
 from work.audit_token_matched_representation_prompts import (
     _verify_private_directory,
     _write_private_report,
@@ -46,8 +47,8 @@ def _read_private_json(path: Path) -> dict[str, Any]:
         if len(raw) > 131_072:
             raise ValueError("induction_prepare_input_over_limit")
     try:
-        value = json.loads(raw.decode("utf-8", errors="strict"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+        value = strict_json_loads(raw.decode("utf-8", errors="strict"))
+    except (UnicodeDecodeError, ValueError):
         raise ValueError("induction_prepare_input_json_invalid") from None
     if not isinstance(value, dict):
         raise ValueError("induction_prepare_input_json_invalid")

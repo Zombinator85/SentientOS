@@ -36,7 +36,8 @@ from work.registered_task_family_context import (
 
 
 def _read_json(path: Path) -> dict[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    from sentientos.strict_json import strict_json_loads
+    value = strict_json_loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
         raise ValueError(f"expected_json_object:{path.name}")
     return value

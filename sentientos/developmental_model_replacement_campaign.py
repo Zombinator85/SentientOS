@@ -21,7 +21,8 @@ except ImportError:  # Keep imports usable on Windows; custody fails closed ther
 
 from .developmental_model_replacement_experiment import (
     CONDITION_ORDER, COUNTERBALANCED_CONDITION_ORDERS, FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4,
-    FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6, NON_CLAIMS,
+    FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7,
+    NON_CLAIMS,
     DevelopmentalModelReplacementError,
     DevelopmentalModelReplacementExperiment, _digest,
     ModelReplacementArtifactStore,
@@ -869,7 +870,8 @@ class DevelopmentalModelReplacementCampaign:
             if plan.get("task", {}).get("schema_version") in {
                     "sentientos.affine_prediction_task_suite:v2",
                     FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4,
-                    FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}:
+                    FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6,
+                    FAMILY_TASK_SCHEMA_V7}:
                 def answered_count(score: Mapping[str, Any]) -> int:
                     answered = score.get("answered_count")
                     if type(answered) is int:
@@ -945,7 +947,8 @@ class DevelopmentalModelReplacementCampaign:
                                         "schema_version") in {
                                             FAMILY_TASK_SCHEMA_V4,
                                             FAMILY_TASK_SCHEMA_V5,
-                                            FAMILY_TASK_SCHEMA_V6}:
+                                            FAMILY_TASK_SCHEMA_V6,
+                                            FAMILY_TASK_SCHEMA_V7}:
                                     outcome = "abstained"
                                 elif type(actual) is int:
                                     outcome = ("correct" if actual ==

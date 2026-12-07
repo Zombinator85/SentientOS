@@ -228,7 +228,7 @@ def freeze(*, archive_root: Path, output_root: Path, packet_path: Path,
             probe_input=probes[0], additional_probe_inputs=tuple(probes[1:]),
             task_family_id=family, requires_task_family_history=True,
             family_contract_version=6,
-            history_task_family_ids=(family,), response_contract_version=2)
+            history_task_family_ids=(family,), response_contract_version=3)
         descriptor = task.public_descriptor()
         task_digest = descriptor["task_digest"]
         if task_digest in used_task_digests:
@@ -320,7 +320,7 @@ def freeze(*, archive_root: Path, output_root: Path, packet_path: Path,
         "ollama_template_digest": "sha256:13584952422bdecb6144b2071ce16c7e4fa90b37c89d7b99fec2c206d690c4292",
         "model_context_tokens": 4096,
         "generation_reserve_tokens": 1024,
-        "response_contract_version": 2,
+        "response_contract_version": 3,
         "target_answers_in_candidate_induction": False,
         "held_out_keys_in_model_requests": False,
         "independent_scoring_required": True,

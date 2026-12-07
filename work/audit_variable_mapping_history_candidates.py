@@ -2,8 +2,10 @@
 
 CPU-only, answer-free companion analysis for the 18-pair variable-mapping
 cohort. It consumes the two frozen source-task slots for each mapping before
-the held-out candidate-match admission gate. Private task answers and relation
-values are never written to the report.
+the held-out candidate-match admission gate. Source runs and score rows are
+reloaded through the canonical run owner, and selected history is reloaded
+through the writeback owner with its admission receipt. Private task answers
+and relation values are never written to the report.
 """
 from __future__ import annotations
 
@@ -11,6 +13,7 @@ import argparse
 import json
 import re
 import sys
+from dataclasses import asdict
 from collections import Counter
 from pathlib import Path
 from typing import Any, Mapping
@@ -31,6 +34,15 @@ from sentientos.developmental_model_replacement_experiment import (
     verify_variable_mapping_application_roster,
 )
 from sentientos.governed_local_model_invocation import validate_receipt
+from sentientos.developmental_history_intervention_experiment import (
+    DevelopmentalExperimentStore,
+)
+from sentientos.resident_developmental_writeback import (
+    DevelopmentalHistoryStore,
+)
+from sentientos.rootless_experimental_ollama_epistemic_session import (
+    verify_rootless_historical_invocation_receipt,
+)
 from sentientos.resident_developmental_cognition import (
     _task_family_history_examples,
     _task_family_model_applicability,
@@ -199,10 +211,27 @@ def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
                 or request.get("request_digest") != summary.get("request_digest")):
             raise ValueError("variable_mapping_candidate_receipt_binding_invalid")
 
-    objective_run_path = (run_root / "resident-cognition" / "state"
-        / "developmental_experiments" / "runs"
-        / (score["objective_run_id"] + ".json"))
-    objective_run = _read_json(objective_run_path)
+    def verify_objective_invocation(observation: Mapping[str, Any]
+            ) -> Mapping[str, Any]:
+        return verify_rootless_historical_invocation_receipt(
+            cycle_root=run_root,
+            receipt_id=observation["inference_receipt_id"],
+            receipt_digest=observation["inference_receipt_digest"],
+            expected_request_id=observation["request_id"],
+            expected_request_digest=observation["request_digest"],
+            expected_active_model_identity=observation[
+                "active_model_identity"],
+        )
+
+    objective_store = DevelopmentalExperimentStore(
+        run_root / "resident-cognition" / "state",
+        invocation_verifier=verify_objective_invocation)
+    score_support = objective_store.load_verified_task_family_score_support(
+        run_id=score["objective_run_id"],
+        expected_run_digest=score["objective_run_digest"],
+        task_family_id=VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
+        expected_task_digest=score["task_digest"])
+    objective_run = objective_store.load_run(score["objective_run_id"])
     objective_protocol = objective_run.get("protocol")
     identity = (objective_protocol.get("active_model_identity")
         if isinstance(objective_protocol, Mapping) else None)
@@ -219,6 +248,16 @@ def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
             or score.get("model_identity_digest") !=
                 identity_digest.removeprefix("sha256:")):
         raise ValueError("variable_mapping_candidate_source_identity_invalid")
+    if score_support.get("active_model_identity_digest") != digest(
+            dict(identity)):
+        raise ValueError("variable_mapping_candidate_verified_identity_mismatch")
+    source_condition_scores = {row["condition_id"]: row
+        for row in score_support["condition_scores"]}
+    source_history_score = source_condition_scores.get("history_present")
+    if (not isinstance(source_history_score, Mapping)
+            or source_history_score.get("score_digest") != score.get(
+                "history_present_score_digest")):
+        raise ValueError("variable_mapping_candidate_verified_score_mismatch")
 
     if unusable_owner_score:
         if any(score.get(field) is not None for field in (
@@ -242,14 +281,20 @@ def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
             or not isinstance(record_digest, str)
             or not record_digest.startswith("sha256:")):
         raise ValueError("variable_mapping_candidate_source_record_binding_invalid")
-    record_path = (run_root / "resident-cognition" / "history" / "records"
-        / (record_id + ".json"))
-    if record_path.is_symlink() or not record_path.is_file():
-        raise ValueError("variable_mapping_candidate_source_record_missing")
-    record = _read_json(record_path)
+    history_store = DevelopmentalHistoryStore(
+        run_root / "resident-cognition" / "history")
+    admitted = history_store.load_verified_admitted_records(
+        record_digests={record_id: record_digest})
+    if len(admitted) != 1:
+        raise ValueError("variable_mapping_candidate_admitted_record_missing")
+    admitted_record, admission_receipt = admitted[0]
+    record = asdict(admitted_record)
     if (record.get("record_id") != record_id
             or record.get("record_digest") != record_digest
-            or not isinstance(record.get("candidate"), Mapping)):
+            or not isinstance(record.get("candidate"), Mapping)
+            or admission_receipt.receipt_id != score.get("writeback_receipt_id")
+            or admission_receipt.receipt_digest != score.get(
+                "writeback_receipt_digest")):
         raise ValueError("variable_mapping_candidate_source_record_digest_mismatch")
 
     audit = audit_task_family_history_projection(record["candidate"],
@@ -291,6 +336,27 @@ def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
             or experience.get("source_score_digest") != source_score_digest
             or not isinstance(examples, list)):
         raise ValueError("variable_mapping_candidate_source_evidence_invalid")
+    score_examples = source_history_score.get("examples")
+    required_example_fields = {"probe_input", "observed_answer",
+        "evaluator_correct", "source_score_digest", "source_condition"}
+    if (not isinstance(score_examples, list) or len(examples) != len(score_examples)
+            or any(not isinstance(example, Mapping)
+                or not isinstance(scored, Mapping)
+                or not required_example_fields.issubset(example)
+                or set(example).difference(required_example_fields | {"abstained"})
+                or any(example.get(field) != scored.get(field)
+                    for field in required_example_fields)
+                or ("abstained" in example
+                    and (source_history_score.get("score_schema_version") not in {
+                            "sentientos.objective_task_score:v4",
+                            "sentientos.objective_task_score:v5",
+                            "sentientos.objective_task_score:v6"}
+                        or type(example.get("abstained")) is not bool
+                        or example["abstained"] is not (
+                            scored.get("observed_answer") is None
+                            and scored.get("evaluator_correct") is None)))
+                for example, scored in zip(examples, score_examples, strict=True))):
+        raise ValueError("variable_mapping_candidate_record_score_rows_mismatch")
     positive_pairs: list[tuple[int, int]] = []
     for example in examples:
         if not isinstance(example, Mapping):
@@ -304,7 +370,13 @@ def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
         elif example.get("evaluator_correct") not in {False, None}:
             raise ValueError("variable_mapping_candidate_source_outcome_invalid")
     return {"record_digest": record_digest,
+        "writeback_receipt_id": admission_receipt.receipt_id,
+        "writeback_receipt_digest": admission_receipt.receipt_digest,
         "score_digest": score["score_digest"],
+        "objective_run_digest": score_support["source_run_digest"],
+        "active_model_identity_digest": score_support[
+            "active_model_identity_digest"],
+        "history_present_score_digest": source_history_score["score_digest"],
         "task_digest": score["task_digest"],
         "source_run_index": score["source_run_index"],
         "source_provenance_digest": source_provenance_digest,
@@ -439,6 +511,12 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
             "source_run_count": len(slot_digests[pair_id]),
             "source_score_digests": sorted(row["score_digest"]
                 for row in slot_digests[pair_id]),
+            "source_objective_run_digests": sorted(row[
+                "objective_run_digest"] for row in slot_digests[pair_id]
+                if isinstance(row.get("objective_run_digest"), str)),
+            "source_writeback_receipt_digests": sorted(row[
+                "writeback_receipt_digest"] for row in slot_digests[pair_id]
+                if isinstance(row.get("writeback_receipt_digest"), str)),
             "source_record_digests": sorted(row["record_digest"]
                 for row in slot_digests[pair_id]
                 if isinstance(row.get("record_digest"), str)),
@@ -448,9 +526,7 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
             "private_mapping_retained": False,
         })
     body = {
-        "schema_version": ("sentientos.variable_mapping_history_candidate_audit:v4"
-            if source_runs_per_pair == 3 else
-            "sentientos.variable_mapping_history_candidate_audit:v3"),
+        "schema_version": "sentientos.variable_mapping_history_candidate_audit:v5",
         "cohort_plan_digest": next(iter(cohort_plan_digests)),
         "source_provenance_digest": next(iter(source_provenance_digests)),
         "source_repository_revision": next(iter(source_revisions)),

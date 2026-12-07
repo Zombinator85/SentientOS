@@ -70,7 +70,7 @@ def score(*, cohort_root: Path, run_root: Path) -> dict[str, Any]:
     )
     from work.contrastive_candidate_induction import digest as cohort_digest_fn
     from work.run_typed_candidate_representation_pilot import (
-        _OUTPUT_SCHEMA, _MAX_NEW_TOKENS, _CONTEXT_TOKENS,
+        _output_schema_for_contract, _MAX_NEW_TOKENS, _CONTEXT_TOKENS,
     )
 
     cohort_root = cohort_root.resolve(strict=True)
@@ -79,6 +79,8 @@ def score(*, cohort_root: Path, run_root: Path) -> dict[str, Any]:
     verify_private_experiment_directory(run_root)
     run_root.relative_to(EXPERIMENT_ROOT.resolve(strict=True))
     cohort = _read_json(cohort_root / "preregistration.json")
+    output_schema = _output_schema_for_contract(
+        cohort.get("response_contract_version"))
     run = _read_json(run_root / "run-receipt.json")
     run_body = dict(run)
     run_digest = run_body.pop("run_digest", None)
@@ -106,16 +108,21 @@ def score(*, cohort_root: Path, run_root: Path) -> dict[str, Any]:
             or bound.get("cohort_preregistration_digest") !=
                 run.get("cohort_preregistration_digest")
             or bound.get("block_count") != 4
-            or bound.get("excluded_exposed_block_id") !=
+            or not isinstance(settings, dict)
+            or settings.get("excluded_exposed_block_id") !=
                 "typed-candidate-block-01"
-            or bound.get("supersedes_incomplete_run_digest") !=
+            or settings.get("supersedes_incomplete_run_digest") !=
                 run.get("supersedes_incomplete_run_digest")
             or bound.get("active_model_identity") != run.get("model_identity")
-            or not isinstance(settings, dict)
             or settings.get("model_context_tokens") != _CONTEXT_TOKENS
             or settings.get("max_new_tokens") != _MAX_NEW_TOKENS
+            or (settings.get("response_contract_version") is not None
+                and settings.get("response_contract_version") !=
+                    cohort.get("response_contract_version"))
+            or (cohort.get("response_contract_version") == 3
+                and settings.get("response_contract_version") != 3)
             or settings.get("output_schema_digest") !=
-                semantic_digest(_OUTPUT_SCHEMA)):
+                semantic_digest(output_schema)):
         raise ValueError("typed_candidate_score_bound_preregistration_invalid")
 
     prereg_body = dict(cohort)
@@ -173,7 +180,7 @@ def score(*, cohort_root: Path, run_root: Path) -> dict[str, Any]:
         linkage = request.get("linkage") if isinstance(request, dict) else None
         if (not isinstance(request, dict) or not isinstance(linkage, dict)
                 or semantic_digest(request.get("structured_output_schema"))
-                    != semantic_digest(_OUTPUT_SCHEMA)
+                    != semantic_digest(output_schema)
                 or linkage.get("block_id") != key[0]
                 or linkage.get("representation_arm") != key[1]
                 or linkage.get("target_request_digest") !=
@@ -302,10 +309,6 @@ def score(*, cohort_root: Path, run_root: Path) -> dict[str, Any]:
         "resident_integration": False,
     }
     private_root = run_root / "independent-scoring-v2"
-    private_root.mkdir(mode=0o700)
-    os.chmod(private_root, 0o700)
-    verify_private_experiment_directory(private_root)
-    _write_private(private_root / "score-private-v2.json", private_body)
     summary = {
         "schema_version": "sentientos.typed_candidate_representation_pilot_score_summary:v2",
         "status": private_body["status"],
@@ -320,7 +323,27 @@ def score(*, cohort_root: Path, run_root: Path) -> dict[str, Any]:
         "candidate_authority": False,
         "resident_integration": False,
     }
-    _write_private(private_root / "score-summary-v2.json", summary)
+    if private_root.exists() or private_root.is_symlink():
+        verify_private_experiment_directory(private_root)
+        private_path = private_root / "score-private-v2.json"
+        summary_path = private_root / "score-summary-v2.json"
+        expected_private = (json.dumps(private_body, ensure_ascii=False,
+            sort_keys=True, separators=(",", ":"), allow_nan=False)
+            + "\n").encode("utf-8")
+        expected_summary = (json.dumps(summary, ensure_ascii=False,
+            sort_keys=True, separators=(",", ":"), allow_nan=False)
+            + "\n").encode("utf-8")
+        if (private_path.is_symlink() or summary_path.is_symlink()
+                or not private_path.is_file() or not summary_path.is_file()
+                or private_path.read_bytes() != expected_private
+                or summary_path.read_bytes() != expected_summary):
+            raise ValueError("typed_candidate_score_existing_output_mismatch")
+    else:
+        private_root.mkdir(mode=0o700)
+        os.chmod(private_root, 0o700)
+        verify_private_experiment_directory(private_root)
+        _write_private(private_root / "score-private-v2.json", private_body)
+        _write_private(private_root / "score-summary-v2.json", summary)
     return {"status": summary["status"], "score_digest": summary["score_digest"],
         "run_digest": run_digest, "aggregate": aggregate,
         "paired_task_comparisons": comparisons,

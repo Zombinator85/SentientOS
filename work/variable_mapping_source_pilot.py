@@ -52,8 +52,9 @@ def _verified_v3_cohort(*, cohort_plan_path: Path, roster_path: Path,
     key, _key_file_digest = _read_private_variable_mapping_key(key_path)
     verified = verify_variable_mapping_application_roster(key,
         roster_seed=cohort["roster_seed"], roster=roster)
-    if (cohort.get("schema_version") !=
-            "sentientos.variable_mapping_source_cohort_plan:v6"
+    if (cohort.get("schema_version") not in {
+            "sentientos.variable_mapping_source_cohort_plan:v6",
+            "sentientos.variable_mapping_source_cohort_plan:v7"}
             or roster.get("schema_version") !=
                 "sentientos.variable_mapping_application_roster:v3"
             or cohort.get("source_slot_count") != 54

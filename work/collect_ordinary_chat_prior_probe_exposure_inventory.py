@@ -11,6 +11,8 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -24,6 +26,26 @@ def _canonical_digest(value: Any) -> str:
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"),
         ensure_ascii=True).encode("utf-8")
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
+
+
+def _git_prefix(repository_root: Path) -> list[str]:
+    """Use native Git when WSL cannot parse a Windows worktree gitfile."""
+    gitfile = repository_root / ".git"
+    if os.name != "nt" and gitfile.is_file():
+        try:
+            pointer = gitfile.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            pointer = ""
+        target = pointer.removeprefix("gitdir: ").replace("\\", "/")
+        if re.match(r"^[A-Za-z]:/", target):
+            git_executable = shutil.which("git.exe")
+            if git_executable is None:
+                raise ValueError("windows_worktree_requires_native_git")
+            converted = subprocess.run(["wslpath", "-w", str(repository_root)],
+                check=True, capture_output=True, text=True, encoding="utf-8",
+                errors="strict", timeout=10)
+            return [git_executable, "-C", converted.stdout.strip()]
+    return ["git", "-C", str(repository_root)]
 
 
 def _input_values(value: Any, *, scalar: bool) -> list[int]:
@@ -79,8 +101,9 @@ def _collect_scoped(document: Any) -> tuple[set[int], int, bool]:
 
 def collect_inventory(repository_root: Path) -> dict[str, Any]:
     root = repository_root.resolve(strict=True)
-    completed = subprocess.run(["git", "ls-files", "-z", "--",
-        "artifacts/experiments"], cwd=root, check=True, capture_output=True)
+    git = _git_prefix(root)
+    completed = subprocess.run([*git, "ls-files", "-z", "--",
+        "artifacts/experiments"], check=True, capture_output=True)
     tracked = [root / Path(name.decode("utf-8"))
         for name in completed.stdout.split(b"\0") if name]
     artifact_paths = sorted(path for path in tracked
@@ -121,8 +144,8 @@ def collect_inventory(repository_root: Path) -> dict[str, Any]:
         "task_family_id": TASK_FAMILY_ID,
         "collector_script_sha256": "sha256:" + hashlib.sha256(
             Path(__file__).read_bytes()).hexdigest(),
-        "repository_revision": subprocess.run(["git", "rev-parse", "HEAD"],
-            cwd=root, check=True, capture_output=True, text=True).stdout.strip(),
+        "repository_revision": subprocess.run([*git, "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True).stdout.strip(),
         "artifact_root": "artifacts/experiments",
         "tracked_json_artifact_count": len(artifact_paths),
         "family_literal_artifact_count": literal_file_count,

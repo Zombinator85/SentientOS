@@ -35,6 +35,7 @@ PINNED_MODEL_NAME = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
 PINNED_MODEL_DIGEST = (
     "sha256:ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989")
 PINNED_OLLAMA_VERSION = "0.40.16"
+TASK_STRATA = ("stable", "detected_shift", "anchor_invisible_shift")
 
 
 def _digest(value: object) -> str:
@@ -109,7 +110,8 @@ def _verify_plan(*, plan: dict[str, Any], repository_root: Path) -> str:
     schema_version = plan.get("schema_version")
     if (schema_version not in {
                 "sentientos.task_local_anchor_hermes_cohort:v3",
-                "sentientos.task_local_anchor_hermes_cohort:v4"}
+                "sentientos.task_local_anchor_hermes_cohort:v4",
+                "sentientos.task_local_anchor_hermes_cohort:v5"}
             or not isinstance(claimed, str)
             or not isinstance(revision, str) or _REV.fullmatch(revision) is None
             or _digest(semantic) != claimed
@@ -163,12 +165,15 @@ def _verify_plan(*, plan: dict[str, Any], repository_root: Path) -> str:
             or plan.get("calls_per_arm") != 18):
         raise ValueError("hermes_cohort_roster_shape_invalid")
     seen: set[str] = set()
+    stratum_counts = {stratum: 0 for stratum in TASK_STRATA}
     for row in rows:
         if (not isinstance(row, dict) or not isinstance(row.get("pair_id"), str)
                 or row["pair_id"] in seen or row.get("session_block") not in (0, 1)
+                or row.get("stratum") not in TASK_STRATA
                 or set(row.get("prompt_bindings", {})) != {"control", "treatment"}):
             raise ValueError("hermes_cohort_pair_row_invalid")
         seen.add(row["pair_id"])
+        stratum_counts[row["stratum"]] += 1
         for arm in ("control", "treatment"):
             prompt_row = row["prompt_bindings"][arm]
             prompt = prompt_row.get("prompt")
@@ -181,13 +186,24 @@ def _verify_plan(*, plan: dict[str, Any], repository_root: Path) -> str:
             separators=(",", ":"))
         line = "Current-task verified examples: " + anchors
         response_format = control.rsplit("\n", 1)[-1]
+        arithmetic_procedure = (
+            TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE
+            if schema_version == "sentientos.task_local_anchor_hermes_cohort:v5"
+            else "reproduce every current-task example. If any example does not "
+                "fit, set inferred_relation to null and abstain on every target. "
+                "Otherwise calculate each target as multiplier * input + offset "
+                "and check the arithmetic before returning the answer vector.")
         expected_treatment = (control.replace(
             "\n" + response_format,
-            "\n" + TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE + "\n"
+            "\n" + arithmetic_procedure + "\n"
             + response_format, 1)
-            if schema_version == "sentientos.task_local_anchor_hermes_cohort:v4"
+            if schema_version in {
+                "sentientos.task_local_anchor_hermes_cohort:v4",
+                "sentientos.task_local_anchor_hermes_cohort:v5"}
             else control.replace("Current-task verified examples: []", line, 1))
-        if (schema_version == "sentientos.task_local_anchor_hermes_cohort:v4"
+        if (schema_version in {
+                    "sentientos.task_local_anchor_hermes_cohort:v4",
+                    "sentientos.task_local_anchor_hermes_cohort:v5"}
                 and (control.count(line) != 1
                     or plan.get("comparison") !=
                         "same_verified_anchors_with_or_without_explicit_affine_arithmetic_procedure"
@@ -201,6 +217,8 @@ def _verify_plan(*, plan: dict[str, Any], repository_root: Path) -> str:
         if (len(query_inputs) != 12 or history_inputs & anchor_inputs
                 or history_inputs & query_inputs or anchor_inputs & query_inputs):
             raise ValueError("hermes_cohort_pair_inputs_overlap")
+    if any(count != 6 for count in stratum_counts.values()):
+        raise ValueError("hermes_cohort_stratum_roster_invalid")
     return claimed
 
 

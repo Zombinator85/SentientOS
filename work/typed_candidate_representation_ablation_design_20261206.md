@@ -1,10 +1,10 @@
 # Typed developmental candidate: representation ablation design
 
-**Status:** design draft; not preregistered or executed
+**Status:** one-family four-block representation pilot and a separate modular executable-candidate preflight are scored; the broader multi-family model evaluation remains unexecuted
 
 **Prepared:** 2026-12-06
 
-**Scope:** CPU-side design and source preparation only; no resident behavior change
+**Scope:** representation design and bounded experimental evaluation; no resident behavior change
 
 ## Decision
 
@@ -151,6 +151,13 @@ preregistered token-budget/sham design instead of claiming equal prompt sizes.
 Record exact final prompt token counts and hashes for every arm before
 execution. If a tokenizer cannot be reproduced on CPU, the cohort is not ready
 for inference.
+
+Prompt preparation and the representation-prompt auditor now accept an
+optional caller-owned local `llama.cpp` `/tokenize` endpoint. This reuses one
+loopback-only service across all padding-search and audit requests in a batch. The
+report records the endpoint backend and explicitly leaves its runtime/model
+identity unattested; the pinned CLI remains available when exact executable
+identity is required.
 
 ## Source and target separation
 
@@ -371,13 +378,109 @@ receives resident, execution, or authority status. [ReMe primary paper](https://
 ## Current readiness
 
 The workbench contract and packet builder are experimental and have not been
-connected to resident writeback. The frozen v4 and contextual v5 source-
-induction requests have exact CPU token counts, but neither candidate has
-been generated. No seven-arm plan, target task keys, ablation inference
-receipts, or ablation score outputs have been created; that experiment still
-requires frozen prompts and per-arm token counts. The existing 18-pair
-reminder cohort is relevant negative evidence, not a substitute for this
-representation ablation.
+connected to resident writeback. The separate frozen v4 and contextual v5
+source-induction requests still have not been run. A five-block, seven-arm,
+single-family typed-representation pilot has since been frozen and its prompts
+token-audited. One initial block was exposed in a truncated call and excluded;
+the completed run contains blocks 02–05 (28 calls). A separate later attempt
+ended incomplete after one truncated call and remains unscored and unretried.
+The complete four-block run has now been receipt-verified and scored. It does
+not satisfy the design's multi-family or replication requirements, and no
+candidate has resident integration or authority.
+
+### Four-block typed-representation pilot
+
+The completed run used Hermes 4 14B Q4_K_M, seven token-matched arms, and four
+fresh task blocks from one registered affine family. Each arm received 1,160
+input tokens per task and the frozen answer contract; the model context was
+4,096 tokens. The run contains 28 completed calls and no scoring-key access.
+After verifying the complete receipt roster and each invocation receipt, the
+scorer opened the keys and scored the run. The verified score summary digest
+is `b31c45370e89902cd545c079e124b3585c76dffdd9a13da99f71d76a1a4064a3`;
+the run digest is `b1d059e1c33f45bfcf2f1042c2ab95d5c4efe80086215a402cfb2f16c55a72e7`.
+
+The prescription arm scored 47/48 correct answers, the conditional
+prescription and full typed arms each scored 46/48, and the proposition arm
+scored 45/48. Raw experience and the token-matched sham each scored 0 correct
+among 12 answered probes and abstained on the rest. The no-history arm scored
+0 correct among 12 answered probes, abstained on 24, and had one invalid
+response block. Each scored candidate arm beat raw experience on all four
+task blocks; comparisons against no-history are unscorable for the block with
+its invalid response. These are task-block outcomes, not 48 independent
+replications.
+
+All candidate arms still made at least one wrong answer. Using a post hoc
+90%-confidence cutoff for descriptive calibration, wrong answers at or above
+that threshold numbered 1 in prescription, 2 in conditional prescription, 1
+in full typed, and 2 in proposition. All 12 wrong answers in each baseline
+arm met the same cutoff. The threshold was not fixed in the cohort
+preregistration, so these counts are exploratory; future cohorts should
+preregister a confidence threshold and calibration summaries.
+
+This is a striking one-family pilot signal that prescriptive representations
+can change answer coverage and correctness under this frozen task setup. It
+does not establish that typed structure outperforms a prescription, that the
+candidate is valid in other families, or that the representation should be
+retained. The four task blocks share a family and candidate, the candidate
+arms differ in their text, and a single strong task family can dominate this
+small pilot. Replicate on new blocks and independently specified families,
+audit candidate claims against source evidence, and report task-level paired
+outcomes before considering any integration.
+
+### Bounded executable-candidate prototype
+
+The follow-up research audit shifts the next mechanism from further prose
+prompting toward a small executable candidate that can be checked and run
+outside Hermes. The workbench now has a restricted integer-rule DSL with only
+affine and modular-residue operators in
+[`executable_developmental_candidate.py`](executable_developmental_candidate.py).
+The candidate binds its rule to support and request digests, exact task
+identity, and a digest of the permitted probe set. It records activation and termination
+conditions, proposer identity, uncertainty, counterexample-search posture,
+and separate candidate/execution/resident authority flags. It does not run
+generated Python.
+
+Induction enumerates every compatible hypothesis in the task's declared,
+bounded rule family. Multiple fits remain an explicit ambiguous result with
+the alternatives retained; no candidate is emitted. The separate disagreement
+witness helper compares hypotheses without consulting an oracle. This version
+does not run counterexample search automatically, and its unique-fit status is
+only uniqueness within this small DSL. Applicability returns `UNKNOWN` for a
+new task digest and `PASS` only for the exact bound task and probe set. Support
+consistency is preliminary evidence, not general qualification.
+
+The first fresh modular block was prepared without reading its key. The
+candidate passed exact-task applicability, then its bounded evaluator scored
+12/12 after the scorer verified the task plan, request, candidate digest, and
+preparation receipt before opening the key. Score digest:
+`sha256:0b5dbd0efd77b9a4c37d249f009fe4f85f5176b388273f8d932aaa8a1170a889`;
+candidate digest:
+`sha256:109dad2b450883c2a9fef8025e3f231f5e73815e8dc35811c467d454accfd822`.
+No model inference occurred. The result tests deterministic execution on one
+fresh block; it does not show Hermes learned or applies the procedure, support
+cross-task reuse, validate the candidate outside the bounded family, or
+qualify resident use.
+
+This is a deliberately narrower implementation than a general program
+synthesizer. ReaComp reports that compiled symbolic solvers can run without
+LLM calls at test time, while CodeARC emphasizes distinguishing counterexamples
+for program induction ([ReaComp](https://arxiv.org/abs/2605.05485),
+[CodeARC](https://arxiv.org/abs/2503.23145)). Those papers motivate the
+separation of induction, execution, and evaluation; their benchmark results
+do not validate this prototype. Since this DSL has only two tiny hypothesis
+classes, the current verifier uses exact bounded enumeration and arithmetic;
+Z3 or SyGuS becomes useful when the grammar grows beyond these closed forms.
+
+The next qualification work is frozen in the
+[`executable candidate qualification protocol`](executable_candidate_qualification_protocol_20261206.md).
+It first checks ambiguity preservation, no-fit behavior, oracle-free
+disagreement witnesses, and exact-task applicability using public synthetic
+requests only. A separate fresh, independently scored wrong-rule study is
+still required before making claims about truth, transfer, or persistence.
+The corrected 14-case CPU matrix passed with digest
+`sha256:0376bf92d63dfc0d2323eb61646660d12c47aedf4cf9a6d4b4e627c0783814c3`.
+This qualifies only those request, ambiguity, witness, and scope-gate contracts;
+it is not model or held-out cognition evidence.
 
 The private eight-case v6 packet remains preserved as source evidence; its
 4,083 input tokens in a 4,096-token context leave no practical generation
@@ -467,8 +570,13 @@ with three correct answers and one independently scored wrong answer under
 This supports a genuine success/failure induction request without mixing
 history conditions or treating source-stage evidence as transfer evidence.
 
-The private v8 packet uses a condition-specific record ID for each case and
-records source-stage, transfer-stage, and future-target ranges separately.
+The private **contrast-packet v8** uses a condition-specific record ID for
+each case and records source-stage, transfer-stage, and future-target ranges
+separately. Its task family remains
+`rootless_integer_affine_transfer_wide_range_v7`; “v8” here is the packet
+version, not the separate `rootless_integer_affine_transfer_novel_range_v8`
+task family. Candidate and cohort references below use the packet version
+only when they say “contrast-packet v8.”
 Its source intake was verified against the archived run, task plan, protocol,
 condition scores, inference receipts, and exact case projections. The rendered
 request uses the unchanged prompt template and the pinned b13016 CPU tokenizer:
@@ -476,8 +584,9 @@ request uses the unchanged prompt template and the pinned b13016 CPU tokenizer:
 context, leaving 582 tokens of headroom. The tokenizer archive and executable
 hashes match the frozen audit values. Packet digest:
 `sha256:bebcc65088796c5be2fa69669822c30791cbf5db408226ffa28cf8411db065fa`.
-No candidate has been generated and no inference was performed; whether a
-distilled rule improves later answers remains unmeasured.
+The packet has not been sent to a model, so no model candidate or inference
+result exists. A separate deterministic-fit baseline was built on CPU, but
+neither has been evaluated on later answers.
 
 ## Research integration boundary
 
@@ -494,8 +603,9 @@ evidence and custody receipts.
 The existing [persistent epistemic state](../docs/architecture/persistent_epistemic_state.md)
 already supplies immutable evidence lineage, attributable revisions, later-tick
 projection, and calibrated outcome history. This makes another memory store
-unnecessary. The current v8 candidate remains workbench-only and has no
-resident integration. The open engineering question is how to carry its
+unnecessary. The candidate derived from contrast-packet v8 remains
+workbench-only and has no resident integration. The open engineering question
+is how to carry its
 condition-qualified, independently scored evidence into the existing retrieval
 and later-cognition path, then measure the effect before any qualified change
 to resident state.
@@ -509,19 +619,20 @@ unsettled. The existing
 [`strategy_inclusion_intervention.py`](strategy_inclusion_intervention.py)
 can freeze an exact resident-owned prompt pair where strategy inclusion is the
 single changed context field. Its strategy evidence gate requires support
-across multiple runs and distinct inputs. The v8 packet supplies a different
-capability: a typed proposition/prescription proposal with same-task,
+across multiple runs and distinct inputs. Contrast-packet v8 supplies a
+different capability: a typed proposition/prescription proposal with same-task,
 same-condition support and opposition, plus an explicit source/transfer scope.
 Its present four-case, single-run evidence does not qualify for resident
-strategy inclusion. Keep the two paths separate until the v8 candidate has
-been extracted and independently evaluated; then compare results through the
-existing paired intervention instead of adding another resident memory store.
+strategy inclusion. Keep the two paths separate until the contrast-packet v8
+candidate has been extracted and independently evaluated; then compare results
+through the existing paired intervention instead of adding another resident
+memory store.
 
 ## Deterministic-fit baseline
 
 Before model extraction, a CPU-only baseline builder fits an integer-affine
-relation using only the v8 packet's exact-score-correct source examples. It
-requires at least three distinct source inputs, a same-task/same-condition
+relation using only contrast-packet v8's exact-score-correct source examples.
+It requires at least three distinct source inputs, a same-task/same-condition
 score-rejected answered example, and rejects any score-rejected output that
 agrees with the fitted relation. It generated a typed provisional prescription
 for `output = 2 * input + 1`, with three support citations and one opposing
@@ -543,8 +654,9 @@ and demonstrating that subsequent cognition follows the rule.
 The candidate's natural-language applicability predicates remain proposal
 text; shape and digest checks cannot establish their meaning. The CPU-only
 [`bind_typed_candidate_scope.py`](bind_typed_candidate_scope.py) now creates a
-separate binding from the digest-verified v8 packet, the exact support/opposition
-citations, and the registered task-family context. It records the cited source
+separate binding from the digest-verified contrast-packet v8, the exact
+support/opposition citations, and the registered task-family context. It records
+the cited source
 task and history condition, cited input bounds, and registered source-stage
 and future-target ranges. It separates whether the registered task contract
 places a target in the same mapping family from whether the candidate has
@@ -908,6 +1020,26 @@ The exposed block-1 probes and all 48 scored
 probes are permanently ineligible as future held-out material. The
 answer-bearing score remains owner-only; this note reports aggregate outcomes
 without publishing the target probes or answer vectors.
+
+### Response contract for the replication
+
+The completed pilot used parallel `answers` and `confidence_basis_points`
+arrays. Its deterministic scorer correctly rejects a numeric confidence paired
+with an abstention, but the structured-output schema constrains the arrays
+independently and cannot express that cross-array invariant. Two baseline arms
+returned all-abstention answers with non-null confidence and were consequently
+invalid for one block each. Preserve those completed scores as invalid; do not
+repair or reinterpret their outputs.
+
+The forward response contract now uses a per-probe `responses` array whose
+items are one of two closed shapes: an answered item with an integer answer
+and integer confidence in `0..10000`, or an abstention item with both values
+null. The structured-output schema, task commitment, frozen cohort, invocation
+receipts, and independent scorer bind this version and schema digest. The
+independent scorer retains its pairing check, and the prior parallel-array
+contract remains available for replaying the completed pilot. This removes a
+known format failure mode; it does not alter the candidate mechanism or count
+as evidence that the representations improve cognition.
 
 The CPU-only [source-claim auditor](audit_typed_candidate_representation_source_claims.py)
 verified all three supporting citations and the one opposing citation. It

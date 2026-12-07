@@ -82,9 +82,10 @@ def _rootless_ollama_model_options(*, model_name: str,
 def verify_rootless_historical_invocation_receipt(*, cycle_root: Path,
         receipt_id: str, receipt_digest: str, expected_request_id: str,
         expected_request_digest: str,
-        expected_active_model_identity: Mapping[str, Any]) -> Mapping[str, Any]:
+        expected_active_model_identity: Mapping[str, Any],
+        workspace_root: Path | None = None) -> Mapping[str, Any]:
     """Verify a retained invocation receipt without constructing a model session."""
-    root = validate_experiment_root(cycle_root)
+    root = validate_experiment_root(cycle_root, workspace_root=workspace_root)
     runtime_root = root / "inference-custody"
     _no_symlink_path(runtime_root)
     if (not isinstance(receipt_id, str)
@@ -216,7 +217,7 @@ class RootlessExperimentalOllamaEpistemicSession(
             if max_input_chars is not None else
             ROOTLESS_DEVELOPMENTAL_MAX_INPUT_CHARS
             if developmental_cycle else MAX_PROMPT_CHARS)
-        self._max_output_chars = 8000 if developmental_cycle else MAX_OUTPUT_CHARS
+        self._max_output_chars = 131072 if developmental_cycle else MAX_OUTPUT_CHARS
         self._max_new_tokens = 4096 if developmental_cycle else MAX_NEW_TOKENS
         self._max_timeout_seconds = MAX_CALL_TIMEOUT_SECONDS
         self._max_calls = (ROOTLESS_DEVELOPMENTAL_MAX_CALLS
@@ -407,7 +408,7 @@ class RootlessExperimentalOllamaEpistemicSession(
         self.runtime_bundle_digest = runtime_digest
         self._allowed_purposes = frozenset(allowed)
         self._max_input_chars = ROOTLESS_DEVELOPMENTAL_MAX_INPUT_CHARS
-        self._max_output_chars = 4000
+        self._max_output_chars = 131072
         self._max_new_tokens = 512
         self._max_timeout_seconds = MAX_CALL_TIMEOUT_SECONDS
         self._max_calls = ROOTLESS_DEVELOPMENTAL_MAX_CALLS

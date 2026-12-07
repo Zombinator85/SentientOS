@@ -28,6 +28,7 @@ from .cognition_retrieval import (
     derive_ordinary_chat_integer_affine_hypothesis,
     derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
     derive_ordinary_chat_integer_affine_negative_control,
+    derive_ordinary_chat_integer_affine_negative_control_from_correct_rows,
     ordinary_chat_history_partition, render_ordinary_chat_integer_examples,
 )
 from .local_model_authority import digest_payload
@@ -1870,9 +1871,12 @@ def verify_ordinary_chat_history_projection_triplet(*,
     }
 
 
-def ordinary_chat_developmental_history_prompt_block_digest(prompt: str) -> str:
+def ordinary_chat_developmental_history_prompt_block_digest(prompt: str, *,
+        max_prompt_chars: int = MAX_ORDINARY_CHAT_PROMPT_CHARS) -> str:
     """Digest the exact ordinary-chat history guidance and data block."""
-    if not isinstance(prompt, str) or len(prompt) > MAX_ORDINARY_CHAT_PROMPT_CHARS:
+    if (not isinstance(prompt, str) or type(max_prompt_chars) is not int
+            or max_prompt_chars < MAX_ORDINARY_CHAT_PROMPT_CHARS
+            or len(prompt) > max_prompt_chars):
         raise ValueError("ordinary_chat_history_prompt_invalid")
     guidance_marker = "[DEVELOPMENTAL_HISTORY_GUIDANCE]"
     data_marker = "[DEVELOPMENTAL_HISTORY_DATA]"
@@ -2011,6 +2015,19 @@ def verify_ordinary_chat_history_intervention_prompt_bundle(*,
         raise ValueError("ordinary_chat_history_prompt_bundle_data_invalid") from exc
     if not isinstance(projected_context, Mapping):
         raise ValueError("ordinary_chat_history_prompt_bundle_data_invalid")
+    guidance_prefix = guidance_marker + "\n"
+    guidance_start = start + len(guidance_prefix)
+    data_marker_start = present_prompt.index(data_marker, guidance_start)
+    guidance_block = present_prompt[guidance_start:data_marker_start]
+    if not guidance_block.endswith("\n"):
+        raise ValueError("ordinary_chat_history_prompt_bundle_guidance_invalid")
+    rendered_instruction = guidance_block[:-1]
+    if ("instruction" in projected_context
+            and projected_context.get("instruction") != rendered_instruction):
+        raise ValueError("ordinary_chat_history_prompt_bundle_guidance_mismatch")
+    if "instruction" not in projected_context:
+        projected_context = {**projected_context,
+            "instruction": rendered_instruction}
     projected_history = verify_ordinary_chat_history_projection_triplet(
         history_present=projected_context, history_withheld=None,
         history_restored=projected_context)
@@ -2307,15 +2324,32 @@ def assemble_local_chat_context(*, history: ContextSnapshot, memory_snapshot: Ma
                         derive_hypothesis = (
                             derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows)
                     elif hypothesis_kind == "sham_control":
-                        derive_hypothesis = derive_ordinary_chat_integer_affine_negative_control
+                        expected_hypotheses = (
+                            derive_ordinary_chat_integer_affine_negative_control(
+                                experience.get("task_family_id"),
+                                experience.get("examples")),
+                            derive_ordinary_chat_integer_affine_negative_control_from_correct_rows(
+                                experience.get("task_family_id"),
+                                experience.get("examples")))
+                        if (experience.get("derived_integer_affine_hypothesis")
+                                not in expected_hypotheses
+                                or all(item is None for item in expected_hypotheses)):
+                            raise ValueError(
+                                "ordinary_chat_history_affine_hypothesis_invalid")
+                        continue
                     elif hypothesis_kind == "candidate":
-                        task_derived = derive_ordinary_chat_integer_affine_hypothesis(
-                            experience.get("task_family_id"), experience.get("examples"))
-                        sham = derive_ordinary_chat_integer_affine_negative_control(
-                            experience.get("task_family_id"), experience.get("examples"))
+                        expected_hypotheses = (
+                            derive_ordinary_chat_integer_affine_hypothesis(
+                                experience.get("task_family_id"), experience.get("examples")),
+                            derive_ordinary_chat_integer_affine_negative_control(
+                                experience.get("task_family_id"), experience.get("examples")),
+                            derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows(
+                                experience.get("task_family_id"), experience.get("examples")),
+                            derive_ordinary_chat_integer_affine_negative_control_from_correct_rows(
+                                experience.get("task_family_id"), experience.get("examples")))
                         candidate = experience.get("derived_integer_affine_hypothesis")
-                        if (candidate is None
-                                or candidate != task_derived and candidate != sham):
+                        if (candidate is None or candidate not in expected_hypotheses
+                                or all(item is None for item in expected_hypotheses)):
                             raise ValueError(
                                 "ordinary_chat_history_affine_hypothesis_invalid")
                         continue
@@ -2337,7 +2371,9 @@ def assemble_local_chat_context(*, history: ContextSnapshot, memory_snapshot: Ma
             "[DEVELOPMENTAL_HISTORY_GUIDANCE]",
             semantic_history["instruction"],
             "[DEVELOPMENTAL_HISTORY_DATA]",
-            json.dumps(dict(developmental_history_context), ensure_ascii=False,
+            json.dumps({key: value for key, value in
+                developmental_history_context.items() if key != "instruction"},
+                ensure_ascii=False,
                 sort_keys=True, separators=(",", ":")),
         ]
     if screen_observation is None and isinstance(runtime_context, Mapping):

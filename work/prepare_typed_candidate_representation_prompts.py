@@ -89,19 +89,21 @@ def _private_child(parent: Path, name: str) -> Path:
 
 
 def _count(*, prefix: bytes, block: bytes, padding: bytes, suffix: bytes,
-        tokenizer: Path, model: Path, temp_dir: Path) -> int:
+        tokenizer: Path, model: Path, temp_dir: Path,
+        tokenizer_url: str | None = None) -> int:
     raw = _render_pinned_hermes_prompt(
         template_digest="sha256:" + HERMES_OLLAMA_TEMPLATE_SHA256,
         system_content=b"", user_content=prefix + block + padding + suffix)
     return _token_count(prompt=raw, tokenizer=tokenizer, model=model,
-        temp_dir=temp_dir)
+        temp_dir=temp_dir, tokenizer_url=tokenizer_url)
 
 
 def _exact_padding(*, prefix: bytes, block: bytes, suffix: bytes,
         target_count: int, tokenizer: Path, model: Path,
-        temp_dir: Path) -> bytes:
+        temp_dir: Path, tokenizer_url: str | None = None) -> bytes:
     if _count(prefix=prefix, block=block, padding=b"", suffix=suffix,
-            tokenizer=tokenizer, model=model, temp_dir=temp_dir) == target_count:
+            tokenizer=tokenizer, model=model, temp_dir=temp_dir,
+            tokenizer_url=tokenizer_url) == target_count:
         return b""
     for pattern in _PADDING_PATTERNS:
         low, high = 0, 1
@@ -109,7 +111,7 @@ def _exact_padding(*, prefix: bytes, block: bytes, suffix: bytes,
             padding = (pattern * high).encode("ascii")
             measured = _count(prefix=prefix, block=block, padding=padding,
                 suffix=suffix, tokenizer=tokenizer, model=model,
-                temp_dir=temp_dir)
+                temp_dir=temp_dir, tokenizer_url=tokenizer_url)
             if measured >= target_count:
                 break
             low, high = high, high * 2
@@ -120,7 +122,8 @@ def _exact_padding(*, prefix: bytes, block: bytes, suffix: bytes,
             middle = (left + right) // 2
             measured = _count(prefix=prefix, block=block,
                 padding=(pattern * middle).encode("ascii"), suffix=suffix,
-                tokenizer=tokenizer, model=model, temp_dir=temp_dir)
+                tokenizer=tokenizer, model=model, temp_dir=temp_dir,
+                tokenizer_url=tokenizer_url)
             if measured < target_count:
                 left = middle + 1
             else:
@@ -129,7 +132,7 @@ def _exact_padding(*, prefix: bytes, block: bytes, suffix: bytes,
             padding = (pattern * count).encode("ascii")
             measured = _count(prefix=prefix, block=block, padding=padding,
                 suffix=suffix, tokenizer=tokenizer, model=model,
-                temp_dir=temp_dir)
+                temp_dir=temp_dir, tokenizer_url=tokenizer_url)
             if measured == target_count:
                 return padding
     raise ValueError("typed_prompt_exact_whitespace_token_match_unavailable")
@@ -138,7 +141,14 @@ def _exact_padding(*, prefix: bytes, block: bytes, suffix: bytes,
 def prepare(*, cohort_root: Path, packet_path: Path,
         candidate_path: Path, scope_binding_path: Path,
         tokenizer_path: Path, model_path: Path,
-        prompt_output_root: Path) -> dict[str, Any]:
+        prompt_output_root: Path,
+        tokenizer_url: str | None = None,
+        tokenizer_identity: dict[str, Any] | None = None) -> dict[str, Any]:
+    from work.experience_induction_target_evaluation import (
+        _validate_tokenizer_service_identity,
+    )
+    tokenizer_identity = _validate_tokenizer_service_identity(
+        tokenizer_url, tokenizer_identity)
     cohort_root = cohort_root.resolve(strict=True)
     if cohort_root.is_symlink() or (os.name != "nt"
             and cohort_root.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO)):
@@ -232,7 +242,8 @@ def prepare(*, cohort_root: Path, packet_path: Path,
         block_dir = _private_child(prompt_root, block_id)
         base_counts = {arm: _count(prefix=prefix, block=text, padding=b"",
             suffix=suffix, tokenizer=tokenizer_path, model=model_path,
-            temp_dir=block_dir) for arm, text in treatment.items()}
+            temp_dir=block_dir, tokenizer_url=tokenizer_url)
+            for arm, text in treatment.items()}
         target_count = max(base_counts.values())
         if target_count + prereg["generation_reserve_tokens"] > prereg[
                 "model_context_tokens"]:
@@ -244,7 +255,8 @@ def prepare(*, cohort_root: Path, packet_path: Path,
         for arm, text in treatment.items():
             padding = _exact_padding(prefix=prefix, block=text, suffix=suffix,
                 target_count=target_count, tokenizer=tokenizer_path,
-                model=model_path, temp_dir=block_dir)
+                model=model_path, temp_dir=block_dir,
+                tokenizer_url=tokenizer_url)
             files[arm + ".txt"] = text + padding
         file_digests = {}
         for name, content in files.items():
@@ -272,6 +284,20 @@ def prepare(*, cohort_root: Path, packet_path: Path,
             "arm_file_digests": file_digests,
             "prepadding_token_counts": base_counts,
             "target_prompt_token_count": target_count,
+            "tokenizer_backend": ("llama.cpp_server_tokenize_endpoint"
+                if tokenizer_url is not None else "llama-tokenize_cli"),
+            "tokenizer_service_runtime_identity_attested": (
+                False if tokenizer_url is not None else None),
+            "tokenizer_service_model_identity_attested": (
+                False if tokenizer_url is not None else None),
+            "tokenizer_service_identity": tokenizer_identity,
+            "tokenizer_service_identity_digest": (digest(tokenizer_identity)
+                if tokenizer_identity is not None else None),
+            "tokenizer_service_identity_posture": (
+                "external_process_snapshot_bound_not_self_authenticated"
+                if tokenizer_identity is not None else
+                "unattested_external_service" if tokenizer_url is not None else
+                "pinned_cli_executable"),
             "arm_count": len(_ARMS),
             "equalized": True,
             "answer_key_read": False,
@@ -283,10 +309,25 @@ def prepare(*, cohort_root: Path, packet_path: Path,
         "schema_version": "sentientos.typed_candidate_representation_prompt_preparation:v1",
         "status": "complete_prompts_prepared_token_equalization_pending_independent_audit",
         "preregistration_digest": prereg["preregistration_digest"],
+        "response_contract_version": prereg["response_contract_version"],
         "source_packet_digest": packet["packet_digest"],
         "candidate_digest": candidate["candidate_digest"],
         "source_scope_binding_digest": scope_binding["binding_digest"],
         "template_digest": prereg["ollama_template_digest"],
+        "tokenizer_backend": ("llama.cpp_server_tokenize_endpoint"
+            if tokenizer_url is not None else "llama-tokenize_cli"),
+        "tokenizer_service_runtime_identity_attested": (
+            False if tokenizer_url is not None else None),
+        "tokenizer_service_model_identity_attested": (
+            False if tokenizer_url is not None else None),
+        "tokenizer_service_identity": tokenizer_identity,
+        "tokenizer_service_identity_digest": (digest(tokenizer_identity)
+            if tokenizer_identity is not None else None),
+        "tokenizer_service_identity_posture": (
+            "external_process_snapshot_bound_not_self_authenticated"
+            if tokenizer_identity is not None else
+            "unattested_external_service" if tokenizer_url is not None else
+            "pinned_cli_executable"),
         "block_count": len(block_reports),
         "arm_count": len(_ARMS),
         "prompts_include_answer_keys": False,
@@ -313,14 +354,27 @@ def main() -> int:
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--scope-binding", type=Path, required=True)
     parser.add_argument("--tokenizer", type=Path, required=True)
+    parser.add_argument("--tokenizer-url", default=None,
+        help="reuse an already-running local llama.cpp /tokenize endpoint")
+    parser.add_argument("--tokenizer-identity", type=Path,
+        dest="tokenizer_service_identity",
+        help="externally captured CPU process snapshot for --tokenizer-url")
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--prompt-output-root", type=Path, required=True)
     args = parser.parse_args()
+    from work.experience_induction_target_evaluation import (
+        _read as _read_tokenizer_identity,
+    )
     print(json.dumps(prepare(cohort_root=args.cohort_root,
         packet_path=args.packet, candidate_path=args.candidate,
         scope_binding_path=args.scope_binding,
         tokenizer_path=args.tokenizer, model_path=args.model,
-        prompt_output_root=args.prompt_output_root), sort_keys=True))
+        prompt_output_root=args.prompt_output_root,
+        tokenizer_url=args.tokenizer_url,
+        tokenizer_identity=(
+            _read_tokenizer_identity(args.tokenizer_service_identity)
+            if args.tokenizer_service_identity is not None else None)),
+        sort_keys=True))
     return 0
 
 

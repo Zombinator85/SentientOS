@@ -47,7 +47,8 @@ _CONDITIONS = ("history_present", "history_withheld", "history_restored")
 def _read(path: Path) -> dict[str, Any]:
     if path.is_symlink() or not path.is_file():
         raise ValueError("variable_mapping_experience_input_missing")
-    value = json.loads(path.read_text(encoding="utf-8"))
+    from sentientos.strict_json import strict_json_loads
+    value = strict_json_loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
         raise ValueError("variable_mapping_experience_input_invalid")
     return value
@@ -142,10 +143,21 @@ def _source_row(*, archive_root: Path, cycle_name: str,
                 score.get("writeback_receipt_digest")):
         raise ValueError("variable_mapping_experience_writeback_binding_invalid")
 
+    probe_results = history.get("probe_results", [])
+    if not isinstance(probe_results, list):
+        raise ValueError("variable_mapping_experience_probe_result_invalid")
     cases: list[dict[str, Any]] = []
-    for result in history.get("probe_results", []):
+    for result in probe_results:
         if not isinstance(result, dict):
             raise ValueError("variable_mapping_experience_probe_result_invalid")
+        # The archived score schema uses null correctness for abstentions:
+        # their correctness is not independently classified. Preserve the
+        # answered, Boolean-labeled cases for contrastive induction and leave
+        # abstention accounting in the source score counts.
+        if result.get("observed_answer") is None and result.get("correct") is None:
+            if type(result.get("probe_input")) is not int:
+                raise ValueError("variable_mapping_experience_probe_result_invalid")
+            continue
         cases.append(project_verified_history_example(
             task_family_id=VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
             record_id=run_id + ":history_present",
@@ -157,10 +169,9 @@ def _source_row(*, archive_root: Path, cycle_name: str,
                 "probe_input": result.get("probe_input"),
                 "observed_answer": result.get("observed_answer"),
                 "evaluator_correct": result.get("correct"),
-                "abstained": (result.get("abstained") is True or
-                    result.get("observed_answer") is None),
+                "abstained": result.get("abstained") is True,
             }))
-    if len(cases) != score.get("probe_count"):
+    if len(probe_results) != score.get("probe_count"):
         raise ValueError("variable_mapping_experience_probe_count_mismatch")
 
     protocol_id = protocol.get("protocol_id")
@@ -255,7 +266,8 @@ def prepare(*, archive_root: Path, cycle_names: list[str],
             "source_run_id": run_id,
             "selected_correct_count": min(1, len(by_outcome["correct"])),
             "selected_wrong_count": min(1, len(by_outcome["wrong"])),
-            "omitted_probe_count": len(source_cases) - len(selected),
+            "omitted_probe_count": source["condition_counts"][
+                "history_present"]["probe_count"] - len(selected),
             "selection_order": "ascending_probe_input_within_score_class",
         })
     packet = build_variable_mapping_source_contrastive_candidate_induction_packet(

@@ -1,7 +1,7 @@
 """Run the five frozen experience-induction calls through rootless Ollama governance.
 
 The runner accepts only the five privately prepared method packets, their
-token-parity audit, a local Ollama manifest, and a private Windows workspace.
+token-parity audit, a local Ollama manifest, and a private workspace.
 It makes no target probes, reads no answer keys, and grants no candidate
 authority. Every call is persisted through the rootless governed invoker.
 """
@@ -20,13 +20,14 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-_GENERATION_TOKENS = 4096
+_GENERATION_TOKENS = 2048
 
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPOSITORY_ROOT))
 
+from sentientos.strict_json import strict_json_loads
 
 def _digest_file(path: Path) -> str:
     value = hashlib.sha256()
@@ -66,15 +67,39 @@ def _write_json(path: Path, value: Any) -> None:
 def _read_json(path: Path) -> dict[str, Any]:
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 1_048_576:
         raise ValueError("experience_induction_input_file_invalid")
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = strict_json_loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
         raise ValueError("experience_induction_input_json_invalid")
     return value
 
 
 def _private_child(parent: Path, name: str) -> Path:
-    from sentientos.windows_handle_custody import ensure_private_child_directory
-    return ensure_private_child_directory(parent, name)
+    from sentientos.rootless_experimental_local_model import (
+        verify_private_experiment_directory,
+    )
+    if (not isinstance(name, str) or not name or name in {".", ".."}
+            or Path(name).name != name or "/" in name or "\\" in name):
+        raise ValueError("experience_induction_child_name_invalid")
+    parent = Path(parent)
+    verify_private_experiment_directory(parent)
+    parent = parent.resolve(strict=True)
+    if os.name == "nt":
+        from sentientos.windows_handle_custody import ensure_private_child_directory
+        return ensure_private_child_directory(parent, name)
+
+    child = parent / name
+    if child.is_symlink():
+        raise ValueError("experience_induction_child_symlink_forbidden")
+    try:
+        child.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    verify_private_experiment_directory(child)
+    metadata = child.stat()
+    if (metadata.st_uid != os.geteuid()
+            or metadata.st_mode & 0o077):
+        raise ValueError("experience_induction_child_not_private")
+    return child.resolve(strict=True)
 
 
 def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
@@ -97,6 +122,7 @@ def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
         _METHODS_REQUIRED, _read_method_packets, _verify_packet,
     )
     from work.experience_induction_method_packets import (
+        SCHEMA_VERSION,
         decode_experience_induction_method_output,
         experience_induction_method_output_schema,
     )
@@ -135,6 +161,8 @@ def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
     source_cases_digest: str | None = None
     for method in sorted(packets):
         packet = packets[method]
+        if packet.get("schema_version") != SCHEMA_VERSION:
+            raise ValueError("experience_induction_legacy_packet_not_runnable")
         source, encoded = _verify_packet(packet, method=method)
         if source_digest is None:
             source_digest = packet["source_packet_digest"]
@@ -180,7 +208,8 @@ def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
     request = urllib.request.Request(api_base + "/api/tags",
         method="GET")
     with opener.open(request, timeout=5) as response:
-        tags_payload = json.loads(response.read(1_048_576).decode("utf-8"))
+        tags_payload = strict_json_loads(
+            response.read(1_048_576).decode("utf-8"))
     matching = [row for row in tags_payload.get("models", [])
         if isinstance(row, dict) and row.get("name") == model_tag
         and row.get("digest") == manifest_digest]
@@ -189,7 +218,7 @@ def run(*, packet_dir: Path, token_audit_path: Path, workspace: Path,
     request = urllib.request.Request(api_base + "/api/version",
         method="GET")
     with opener.open(request, timeout=5) as response:
-        version_payload = json.loads(response.read(4096).decode("utf-8"))
+        version_payload = strict_json_loads(response.read(4096).decode("utf-8"))
     runtime_bundle = {
         "backend": "ollama-loopback",
         "api_base": api_base,

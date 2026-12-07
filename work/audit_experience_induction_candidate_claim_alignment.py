@@ -21,8 +21,20 @@ from work.audit_token_matched_representation_prompts import (
     _verify_private_directory,
     _write_private_report,
 )
-from work.contrastive_candidate_induction import _case_ref, _normalize_case
+from work.contrastive_candidate_induction import (
+    _FAILURE_OUTCOMES,
+    _SUCCESS_OUTCOMES,
+    _case_ref,
+    _normalize_case,
+    build_source_probe_condition_aware_contrastive_candidate_induction_packet,
+    build_variable_mapping_source_contrastive_candidate_induction_packet,
+)
+from work.experience_induction_method_packets import (
+    _compact_source_view,
+    _verified_source_packet,
+)
 from work.negative_guidance_intervention import digest
+from sentientos.strict_json import strict_json_loads
 from sentientos.local_runtime_provisioning import semantic_digest
 
 
@@ -46,12 +58,13 @@ _FORMULA_PATTERNS = (
 _OUTSIDE_SCOPE = re.compile(r"\boutside\b.{0,48}\b(?:range|input|training)\b",
     re.IGNORECASE | re.DOTALL)
 _METHODS = frozenset(_METHODS_REQUIRED)
+_SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 
 
 def _read_object(path: Path) -> dict[str, Any]:
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 2_000_000:
         raise ValueError("candidate_claim_audit_input_file_invalid")
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = strict_json_loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
         raise ValueError("candidate_claim_audit_input_object_required")
     return value
@@ -67,8 +80,25 @@ def _claim_rows(method: str, output: Mapping[str, Any]
         ) -> list[tuple[str, str, list[Mapping[str, Any]]]]:
     rows: list[tuple[str, str, list[Mapping[str, Any]]]] = []
     if method == "reflexion":
-        rows.append(("reflection", output["reflection"],
-            _references(output["cited_evidence"])))
+        lesson = output.get("lesson", output.get("reflection"))
+        if not isinstance(lesson, str):
+            raise ValueError("candidate_claim_audit_reflexion_text_invalid")
+        refs = _references(output.get("cited_evidence"))
+        if "observation" in output:
+            observation = output.get("observation")
+            if (not isinstance(observation, Mapping)
+                    or set(observation) != {"case_id", "task_id",
+                        "probe_input", "observed_answer", "outcome"}
+                    or len(refs) != 1
+                    or not isinstance(observation.get("case_id"), str)
+                    or not isinstance(observation.get("task_id"), str)
+                    or type(observation.get("probe_input")) is not int
+                    or (observation.get("observed_answer") is not None
+                        and type(observation.get("observed_answer")) is not int)
+                    or observation.get("outcome") not in {
+                        "wrong", "inappropriate_abstention"}):
+                raise ValueError("candidate_claim_audit_reflexion_observation_invalid")
+        rows.append(("lesson", lesson, refs))
     elif method == "expel_insight":
         for index, insight in enumerate(output["insights"]):
             refs = (_references(insight["supporting_evidence"])
@@ -121,13 +151,13 @@ def _formulas(text: str) -> list[tuple[Fraction, Fraction]]:
 
 
 def _case_observation(case: Mapping[str, Any]) -> dict[str, Any]:
-    context = json.loads(case["context_summary"])
-    observed = json.loads(case["observed_response_summary"])
+    context = strict_json_loads(case["context_summary"])
+    observed = strict_json_loads(case["observed_response_summary"])
     probe_input = context.get("probe_input")
     answer = observed.get("observed_answer")
     if (type(probe_input) is not int
             or (answer is not None and type(answer) is not int)
-            or case.get("outcome") not in {"correct", "wrong", "abstain"}):
+            or case.get("outcome") not in _SUCCESS_OUTCOMES | _FAILURE_OUTCOMES):
         raise ValueError("candidate_claim_audit_source_observation_invalid")
     return {"probe_input": probe_input, "observed_answer": answer,
         "outcome": case["outcome"],
@@ -155,6 +185,89 @@ def _verify_candidate(candidate: Mapping[str, Any], *, method: str,
     return candidate["method_output"]
 
 
+def _verify_packet_for_claim_audit(packet: Mapping[str, Any], *, method: str
+        ) -> tuple[dict[str, Any], str]:
+    """Verify current packets and reconstruct digest-bound legacy v1 packets.
+
+    The retrospective auditor accepts the historical instruction as part of
+    its packet digest. It does not require that wording to equal the current
+    method prompt, but it rebuilds the original score-bound source packet from
+    its cited cases and compares every retained field and digest.
+    """
+    schema = packet.get("schema_version")
+    if schema != "sentientos.experience_induction_method_packet:v1":
+        source, _encoded = _verify_packet(dict(packet), method=method)
+        return source, str(schema)
+
+    required = {
+        "schema_version", "method", "source_packet_digest",
+        "source_cases_digest", "source_verification_audit_digest",
+        "request", "request_digest", "request_utf8_bytes",
+        "target_probes_included", "answer_keys_included",
+        "candidate_authority", "resident_integration",
+        "model_inference_performed", "method_packet_digest",
+    }
+    body = dict(packet)
+    recorded_packet_digest = body.pop("method_packet_digest", None)
+    request = packet.get("request")
+    if (set(packet) != required or packet.get("method") != method
+            or any(packet.get(field) is not False for field in (
+                "target_probes_included", "answer_keys_included",
+                "candidate_authority", "resident_integration",
+                "model_inference_performed"))
+            or not isinstance(recorded_packet_digest, str)
+            or _SHA256.fullmatch(recorded_packet_digest) is None
+            or digest(body) != recorded_packet_digest
+            or not isinstance(request, Mapping)
+            or set(request) != {"instruction", "source_packet",
+                "source_verification_audit_digest", "target_probes_included",
+                "answer_keys_included"}
+            or not isinstance(request.get("instruction"), str)
+            or request.get("target_probes_included") is not False
+            or request.get("answer_keys_included") is not False
+            or request.get("source_verification_audit_digest") !=
+                packet.get("source_verification_audit_digest")
+            or not isinstance(packet.get("source_verification_audit_digest"), str)
+            or _SHA256.fullmatch(packet[
+                "source_verification_audit_digest"]) is None
+            or packet.get("request_digest") != digest(dict(request))
+            or type(packet.get("request_utf8_bytes")) is not int):
+        raise ValueError("candidate_claim_audit_legacy_packet_invalid")
+
+    encoded = json.dumps(dict(request), ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False).encode("utf-8")
+    if (packet["request_utf8_bytes"] != len(encoded)
+            or len(encoded) > 24_000):
+        raise ValueError("candidate_claim_audit_legacy_request_binding_invalid")
+
+    source = request.get("source_packet")
+    if (not isinstance(source, Mapping)
+            or source.get("schema_version") not in {
+                "sentientos.contrastive_candidate_induction_packet:v9",
+                "sentientos.contrastive_candidate_induction_packet:v8"}
+            or not isinstance(source.get("task_family_id"), str)
+            or not isinstance(source.get("source_cases"), list)):
+        raise ValueError("candidate_claim_audit_legacy_source_packet_invalid")
+    builder = (build_variable_mapping_source_contrastive_candidate_induction_packet
+        if source["schema_version"] ==
+            "sentientos.contrastive_candidate_induction_packet:v9" else
+        build_source_probe_condition_aware_contrastive_candidate_induction_packet)
+    try:
+        rebuilt = builder(task_family_id=source["task_family_id"],
+            verified_score_bound_cases=source["source_cases"])
+    except (TypeError, ValueError):
+        raise ValueError("candidate_claim_audit_legacy_source_cases_invalid") from None
+    retained_source = {key: value for key, value in rebuilt.items()
+        if key not in {"packet_digest", "request", "request_digest",
+            "request_utf8_bytes"}}
+    if (dict(source) != retained_source
+            or rebuilt.get("packet_digest") != packet.get("source_packet_digest")
+            or rebuilt.get("source_cases_digest") !=
+                packet.get("source_cases_digest")):
+        raise ValueError("candidate_claim_audit_legacy_source_digest_mismatch")
+    return rebuilt, str(schema)
+
+
 def audit(*, packet_dir: Path, candidate_dir: Path) -> dict[str, Any]:
     packets = _read_method_packets(packet_dir)
     candidate_dir = _verify_private_directory(candidate_dir)
@@ -177,11 +290,18 @@ def audit(*, packet_dir: Path, candidate_dir: Path) -> dict[str, Any]:
     source_cases_by_ref: dict[tuple[str, str], tuple[
         dict[str, Any], dict[str, str]]] = {}
     candidate_rows: list[dict[str, Any]] = []
+    packet_schema_versions: dict[str, str] = {}
+    source_bindings: set[tuple[str, str, str]] = set()
     methods_seen: set[str] = set()
     for method in sorted(_METHODS):
         methods_seen.add(method)
         packet = packets[method]
-        source_packet, _encoded = _verify_packet(packet, method=method)
+        source_packet, packet_schema = _verify_packet_for_claim_audit(
+            packet, method=method)
+        packet_schema_versions[method] = packet_schema
+        source_bindings.add((packet["source_packet_digest"],
+            packet["source_cases_digest"],
+            packet["source_verification_audit_digest"]))
         for case in source_packet["source_cases"]:
             normalized = _normalize_case(case)
             reference = _case_ref(normalized)
@@ -191,6 +311,38 @@ def audit(*, packet_dir: Path, candidate_dir: Path) -> dict[str, Any]:
         candidate_path = candidate_dir / (method + "-candidate.json")
         candidate = _read_object(candidate_path)
         output = _verify_candidate(candidate, method=method, packet=packet)
+        structured_observation_verified: bool | None = None
+        if method == "reflexion" and "observation" in output:
+            observation = output["observation"]
+            rebuilt_source = _verified_source_packet(
+                packet.get("verified_source_packet"),
+                expected_packet_digest=packet.get("source_packet_digest"))
+            compact_source = _compact_source_view(rebuilt_source)
+            compact_cases = compact_source["source_cases"]
+            matching_cases = [row for row in compact_cases
+                if row.get("case_id") == observation.get("case_id")]
+            if len(matching_cases) != 1:
+                raise ValueError("candidate_claim_audit_reflexion_observation_unbound")
+            case = matching_cases[0]
+            expected_observation = {
+                "case_id": case["case_id"],
+                "task_id": case["task_id"],
+                "probe_input": case["context"].get("probe_input"),
+                "observed_answer": case["observed_response"].get(
+                    "observed_answer"),
+                "outcome": case["outcome"],
+            }
+            case_index = compact_cases.index(case)
+            normalized_source_cases = [_normalize_case(row)
+                for row in rebuilt_source["source_cases"]]
+            if (observation != expected_observation
+                    or case["outcome"] not in {
+                        "wrong", "inappropriate_abstention"}
+                    or case_index >= len(normalized_source_cases)
+                    or output.get("cited_evidence") != [_case_ref(
+                        normalized_source_cases[case_index])]):
+                raise ValueError("candidate_claim_audit_reflexion_observation_mismatch")
+            structured_observation_verified = True
         call = call_by_method[method]
         if (call.get("candidate_decode_status")
                 != "decoded_non_authoritative_candidate"
@@ -210,8 +362,8 @@ def audit(*, packet_dir: Path, candidate_dir: Path) -> dict[str, Any]:
             findings: list[str] = []
             if text.lstrip().startswith(("{", "[")):
                 try:
-                    json.loads(text)
-                except json.JSONDecodeError:
+                    strict_json_loads(text)
+                except ValueError:
                     findings.append("nested_json_like_scalar_text")
                 else:
                     findings.append("nested_structured_scalar_text")
@@ -259,8 +411,17 @@ def audit(*, packet_dir: Path, candidate_dir: Path) -> dict[str, Any]:
                 "formula_checks": formula_rows,
                 "outside_scope_phrase_detected": outside_scope,
                 "findings": sorted(set(findings)),
+                "structured_observation_verified": (
+                    structured_observation_verified if method == "reflexion"
+                    else None),
                 "unparsed_free_text_remains_unverified": True,
             })
+    if (len(source_bindings) != 1
+            or next(iter(source_bindings)) != (
+                run_receipt.get("source_packet_digest"),
+                run_receipt.get("source_cases_digest"),
+                run_receipt.get("source_verification_audit_digest"))):
+        raise ValueError("candidate_claim_audit_run_source_binding_mismatch")
     body = {
         "schema_version": "sentientos.experience_induction_claim_alignment_audit:v1",
         "status": "source_only_heuristic_claim_alignment_complete",
@@ -269,6 +430,7 @@ def audit(*, packet_dir: Path, candidate_dir: Path) -> dict[str, Any]:
         "source_cases_digest": next(iter(packets.values()))[
             "source_cases_digest"],
         "method_count": len(methods_seen),
+        "method_packet_schema_versions": packet_schema_versions,
         "candidate_claim_count": len(candidate_rows),
         "flagged_claim_count": sum(bool(row["findings"])
             for row in candidate_rows),

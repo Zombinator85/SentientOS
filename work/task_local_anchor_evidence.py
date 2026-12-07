@@ -31,7 +31,10 @@ TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE = (
     "reproduce every current-task example. If any example does not fit, set "
     "inferred_relation to null and abstain on every target. Otherwise "
     "calculate each target as multiplier * input + offset and check the "
-    "arithmetic before returning the answer vector.")
+    "arithmetic before returning the answer vector. For each target input "
+    "outside the closed interval from the smallest to largest current-task "
+    "example input, answer null rather than extrapolating. This span check "
+    "does not rule out an unobserved change inside the interval.")
 MIN_TASK_LOCAL_ANCHORS = 3
 MAX_TASK_LOCAL_ANCHORS = 16
 MAX_TASK_VALUE_ABS = 1_000_000

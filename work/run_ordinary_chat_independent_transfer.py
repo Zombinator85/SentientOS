@@ -36,11 +36,12 @@ from sentientos.rootless_experimental_local_model import (
 )
 from work.bind_ordinary_chat_independent_transfer_preflight import bind_preflight
 from work.build_ordinary_chat_independent_transfer_plan import (
-    _canonical_digest, validate_prior_exposure_inventory,
+    _canonical_digest, current_repository_revision,
+    validate_prior_exposure_inventory,
 )
 from work.capture_ordinary_chat_independent_transfer_preflight import (
-    CAPTURE_SOURCE_FILES, _generation_settings, _question, build_trial_owner,
-    capture_preflight,
+    CAPTURE_SOURCE_FILES, _LoopbackLlamaTokenizer, _generation_settings,
+    _question, build_trial_owner, capture_preflight,
 )
 from work.run_sibling_chat_recall import (
     BASE, VerifiedChat, get_api, model_server, read,
@@ -210,6 +211,101 @@ def _source_hashes(repository_root: Path) -> dict[str, str]:
         for name in CAPTURE_SOURCE_FILES}
 
 
+def _validate_tokenization_receipt(plan: Mapping[str, Any],
+        preflight: Mapping[str, Any], captures: Sequence[Mapping[str, Any]]) -> str:
+    """Verify token counts against the exact prompt and tokenizer identity pins."""
+    receipt = preflight.get("tokenization_receipt")
+    if not isinstance(receipt, Mapping):
+        raise ValueError("frozen preflight requires exact token counts")
+    body = dict(receipt)
+    recorded_digest = body.pop("receipt_digest", None)
+    service = receipt.get("service_identity")
+    required_receipt_keys = {
+        "schema", "backend", "endpoint", "service_identity",
+        "template_digest", "model_blob_sha256", "prompt_renderer",
+        "chat_history_format", "service_identity_attestation",
+        "model_identity_attestation", "counts", "receipt_digest",
+    }
+    required_service_keys = {
+        "schema", "pid", "server_executable_sha256", "server_version",
+        "model_blob_sha256", "model_manifest_sha256", "template_digest",
+        "host", "port", "gpu_layers", "cpu_threads", "command_line_sha256",
+    }
+    if (set(receipt) != required_receipt_keys
+            or receipt.get("schema")
+                != "sentientos.ordinary_chat_prompt_tokenization_receipt:v1"
+            or receipt.get("backend")
+                != _LoopbackLlamaTokenizer.backend
+            or not isinstance(service, Mapping)
+            or set(service) != required_service_keys
+            or service.get("schema")
+                != "sentientos.cpu_llama_tokenizer_process_snapshot:v1"
+            or service.get("server_executable_sha256")
+                != _LoopbackLlamaTokenizer.server_executable_sha256
+            or service.get("model_blob_sha256")
+                != _LoopbackLlamaTokenizer.model_blob_sha256
+            or service.get("template_digest")
+                != _LoopbackLlamaTokenizer.template_digest
+            or service.get("model_manifest_sha256")
+                != preflight.get("source_model_content_sha256", "").removeprefix("sha256:")
+            or service.get("host") != "127.0.0.1"
+            or type(service.get("port")) is not int
+            or not 1 <= service["port"] <= 65535
+            or receipt.get("endpoint")
+                != f"http://127.0.0.1:{service['port']}/tokenize"
+            or type(service.get("gpu_layers")) is not int
+            or service["gpu_layers"] != 0
+            or type(service.get("cpu_threads")) is not int
+            or service["cpu_threads"] != 1
+            or service.get("server_version")
+                != "1.1.1-dev (build 13016, commit fac2b1567)"
+            or type(service.get("pid")) is not int or service["pid"] <= 0
+            or not isinstance(service.get("command_line_sha256"), str)
+            or re.fullmatch(r"[0-9a-f]{64}", service["command_line_sha256"]) is None
+            or receipt.get("template_digest")
+                != _LoopbackLlamaTokenizer.template_digest
+            or receipt.get("model_blob_sha256")
+                != _LoopbackLlamaTokenizer.model_blob_sha256
+            or receipt.get("prompt_renderer")
+                != "ollama_hermes_single_system_user_v1"
+            or receipt.get("chat_history_format") != "serialized"
+            or receipt.get("service_identity_attestation")
+                != "external_pre_post_capture_process_snapshot_not_self_authenticated"
+            or receipt.get("model_identity_attestation")
+                != "pinned_manifest_model_blob_and_template_matches_external_snapshot"
+            or not isinstance(receipt.get("counts"), list)
+            or len(receipt["counts"]) != len(captures)
+            or not isinstance(recorded_digest, str)
+            or recorded_digest != _canonical_digest(body)):
+        raise ValueError("tokenization receipt or tokenizer identity is invalid")
+    expected_count_keys = {
+        "task_id", "session", "arm", "prompt_sha256", "prompt_utf8_bytes",
+        "rendered_prompt_sha256", "rendered_prompt_utf8_bytes", "token_count",
+    }
+    context = preflight.get("capture_binding", {}).get("context_window_tokens")
+    generation = captures[0].get("generation_config") if captures else None
+    reserve = generation.get("max_new_tokens") if isinstance(generation, Mapping) else None
+    if type(context) is not int or type(reserve) is not int or reserve <= 0:
+        raise ValueError("tokenization context reserve is unavailable")
+    for row, capture in zip(receipt["counts"], captures, strict=True):
+        if (not isinstance(row, Mapping) or set(row) != expected_count_keys
+                or any(row.get(key) != capture.get(key) for key in (
+                    "task_id", "session", "arm", "prompt_sha256",
+                    "prompt_utf8_bytes"))
+                or row.get("token_count")
+                    != capture.get("prompt_token_count")
+                or type(row.get("rendered_prompt_utf8_bytes")) is not int
+                or row["rendered_prompt_utf8_bytes"] <= 0
+                or not isinstance(row.get("rendered_prompt_sha256"), str)
+                or re.fullmatch(r"[0-9a-f]{64}",
+                    row["rendered_prompt_sha256"]) is None
+                or type(row.get("token_count")) is not int
+                or row["token_count"] <= 0
+                or row["token_count"] + reserve > context):
+            raise ValueError("tokenization count does not bind a fitting prompt")
+    return recorded_digest
+
+
 def validate_frozen_artifacts(plan: Mapping[str, Any], preflight: Mapping[str, Any],
         plan_bytes: bytes, preflight_bytes: bytes, *,
         expected_plan_sha256: str, expected_preflight_sha256: str,
@@ -221,6 +317,11 @@ def validate_frozen_artifacts(plan: Mapping[str, Any], preflight: Mapping[str, A
             or _sha256(preflight_bytes) != expected_preflight_sha256):
         raise ValueError("reviewed plan or owner-preflight file hash does not match")
     validate_prior_exposure_inventory(dict(plan), require_supplied=True)
+    exposure_manifest = plan.get("prior_exposure_source_manifest")
+    if (not isinstance(exposure_manifest, Mapping)
+            or exposure_manifest.get("repository_revision")
+                != current_repository_revision(repository_root)):
+        raise ValueError("published exposure inventory is stale for this checkout")
     if (preflight.get("schema")
             != "sentientos.ordinary_chat_independent_transfer_owner_preflight:v2"
             or preflight.get("status") != "owner_prompts_captured_no_inference"
@@ -243,6 +344,8 @@ def validate_frozen_artifacts(plan: Mapping[str, Any], preflight: Mapping[str, A
     binding = bind_preflight(plan, captures)
     if binding != preflight.get("capture_binding"):
         raise ValueError("saved capture binding differs from current preflight validation")
+    tokenization_receipt_digest = _validate_tokenization_receipt(
+        plan, preflight, captures)
     return {
         "plan_file_sha256": expected_plan_sha256,
         "preflight_file_sha256": expected_preflight_sha256,
@@ -250,6 +353,7 @@ def validate_frozen_artifacts(plan: Mapping[str, Any], preflight: Mapping[str, A
         "owner_preflight_digest": _canonical_digest(dict(preflight)),
         "capture_count": len(captures),
         "capture_source_sha256": expected_sources,
+        "tokenization_receipt_digest": tokenization_receipt_digest,
     }
 
 
@@ -293,17 +397,26 @@ def run_frozen_cohort(plan_path: Path, preflight_path: Path,
     fresh = capture_preflight(plan, cycle_paths, capture_root,
         model_identity=identity, generation_config=generation_values,
         context_window_tokens=context_window, prompt_char_limit=prompt_char_limit)
-    if (fresh.get("captures") != preflight.get("captures")
+    reviewed_prompt_hashes = [(row.get("task_id"), row.get("session"),
+        row.get("arm"), row.get("prompt_sha256")) for row in preflight["captures"]]
+    fresh_prompt_hashes = [(row.get("task_id"), row.get("session"),
+        row.get("arm"), row.get("prompt_sha256")) for row in fresh["captures"]]
+    if (fresh_prompt_hashes != reviewed_prompt_hashes
             or fresh.get("capture_binding") != preflight.get("capture_binding")
             or fresh.get("capture_source_sha256") != preflight.get("capture_source_sha256")
             or fresh.get("source_claim_bundle_digest")
                 != preflight.get("source_claim_bundle_digest")):
         raise ValueError("fresh resident-owner preflight differs from the reviewed capture")
+    if (not isinstance(plan.get("prior_exposure_source_manifest"), Mapping)
+            or plan["prior_exposure_source_manifest"].get("repository_revision")
+                != current_repository_revision(repository_root)):
+        raise ValueError("published exposure inventory changed before inference")
     _save_private_artifact(run_root / "pre-inference-revalidation.json", {
         "schema": "sentientos.ordinary_chat_independent_transfer_revalidation:v1",
         "status": "matched_reviewed_preflight_no_inference",
         "fresh_capture_binding_digest": _canonical_digest(fresh["capture_binding"]),
         "fresh_source_claim_bundle_digest": fresh["source_claim_bundle_digest"],
+        "tokenization_receipt_digest": frozen["tokenization_receipt_digest"],
         "inference_performed": False,
     })
 

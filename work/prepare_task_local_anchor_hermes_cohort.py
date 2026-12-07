@@ -29,8 +29,8 @@ from work.task_local_anchor_evidence import (
 )
 
 
-PLAN_SCHEMA = "sentientos.task_local_anchor_hermes_cohort:v4"
-KEY_SCHEMA = "sentientos.task_local_anchor_hermes_scoring_key:v4"
+PLAN_SCHEMA = "sentientos.task_local_anchor_hermes_cohort:v5"
+KEY_SCHEMA = "sentientos.task_local_anchor_hermes_scoring_key:v5"
 MODEL_NAME = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
 MODEL_MANIFEST_DIGEST = (
     "ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989")

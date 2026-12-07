@@ -1,0 +1,115 @@
+# History rule transfer: support and information audit
+
+**Status:** source-level audit. At the time of the original review, no private
+cohort, source record, scoring key, model output, or WSL history had been opened.
+
+## Finding
+
+The current candidate-conditioned transfer design cannot establish that
+retained history adds answer information beyond the current target support.
+The target builder creates four correct support pairs for each task. Under the
+declared integer-affine hypothesis class, two distinct correct pairs identify
+the mapping exactly, and the other pairs check consistency. A competent
+current-task-only host can therefore derive the answer rule without history.
+
+The model prompt does not contain these support pairs. It contains the task
+digest, task family, probes, and output contract; the treatment adds a
+history-derived rule and its digest scope. The prompt comparison can measure
+whether the rule improves Hermes as an answer interface. It does not by
+itself measure whether retained experience improves the complete SentientOS
+system over a current-support-only policy.
+
+The prompt preparer now has an optional support-matched profile. With
+`--include-current-support`, both conditions receive the same owner-verified
+support rows and task data; only the selected history rule differs. The
+prompt-freeze verifier checks exact support equality. This compares rule
+scaffolding against the same evidence for Hermes, but remains an interface
+study because the support already determines the rule.
+
+## Information flow
+
+| Stage | Observed inputs and code path | Registry or target-oracle access | Assessment |
+|---|---|---|---|
+| Historical evidence | `HistorySupportEvidenceOwner` reloads admitted records, source runs, score support, and invocation receipts. `_induce_bounded_rule` fits evaluator-correct historical rows within the bounded DSL. | The history induction code consults the fixed-family registry to admit a family, but fits parameters from historical examples. | Candidate derivation is evidence-based; not an independent family-discovery result. |
+| Source candidate check during applicability | `certify_history_rule_applicability` verifies the source candidate and checks its parameters against `FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS` for the source family. | The registered `rootless_integer_affine_transfer_wide_range_v7` mapping is `(2, 1)`. | The static source-family prior is an additional check and must be disclosed. It is not a lookup of the generic target family's parameters. |
+| Target support ownership | `verify_cohort` reads each private support oracle to check that public support labels were issued correctly. It returns receipt status and digests, not the target mapping. | Reads target support-oracle parameters; does not open the held-out scoring key. | This validates support provenance. It is distinct from target selection using a registered target mapping. |
+| Target applicability | `_compatible_rules(AFFINE_FAMILY, support)` induces the target rule from public support rows. The target family is `integer_affine_prediction`, not a fixed-mapping registry family. | No target mapping registry lookup in this selection step. | Applicability is support-driven, but current support itself identifies the rule. |
+| Target construction | The builder makes three positive mappings equal to the induced source rule, six mappings from a fixed negative roster, and four support examples per task. | The builder intentionally uses the source candidate to create positive targets. | Candidate-conditional synthetic transfer, not a blind or prospective sample of natural matches. |
+| Hermes prompt | `prepare_history_rule_transfer_prompts_v7.py` includes task digest, family, probes, and output contract. The selected arm adds the candidate rule and matching task digests. | Target support rows and scoring keys are omitted. | A rule-interface comparison with unequal complete-system evidence; name it accordingly. |
+| Final scoring | Private scoring keys are separate from prompts and opened by the scoring stage. | No scoring key was read and no scoring was performed. A later support-only diagnostic used public requests only. | No model-behavior result follows from this audit or diagnostic. |
+
+## Supported claim and next decision
+
+The current four-pair support design allows a no-history bounded affine
+solver to infer each target rule from current evidence. Thus the planned
+Hermes comparison can answer whether explicit retrieved prose helps Hermes
+when Hermes is not shown that support, but cannot establish memory's
+incremental value to the complete system under equal current evidence.
+
+For a system-level memory study, compare history-enabled against a support-only
+CPU policy on the same target requests and probes. Record support identifiability
+as unique, ambiguous, conflicting, or outside the declared DSL, then compare
+task-level answers and cost. If support already identifies every mapping,
+reframe the task as an interface or support-efficiency study. To test
+historical contribution itself, use a prospective context contract in which
+history is legitimately needed, specify how context identifies a recurring
+regime, and include changed, ambiguous, and no-match cases. A sparse anchor
+that cannot rule out an unseen mapping is not enough to infer that the true
+rule must be in the remembered bank.
+
+`run_history_rule_support_only_cpu_baseline.py` now freezes exact bounded
+affine answers from the public current-task requests alone. It does not read
+the cohort manifest, historical candidates, mapping registries, support
+oracles, or target scoring keys; its answer receipt is written with private
+permissions. It treats the request's `evaluator_correct` labels as claims and
+does not independently validate them. It was run as a support-sufficiency
+diagnostic on the legacy `history-rule-transfer-cohort-20261207-v4` cohort:
+all 9 tasks had four distinct support inputs, all 9 induced a unique bounded
+affine candidate, and the CPU policy produced answers for all 108 probes.
+This receipt is not a scored outcome, and the cohort lacks the newer precommit
+binding needed for prospective transfer claims. The private receipt has
+baseline digest
+`sha256:c48f1eedcb2b6ad638e49ae207524ee4d1fd7ff1d000d924d528641e56585443`
+and file SHA-256
+`4cdb055625fafd95bca322aefedbbb8bd5fa3e9542e62dd1f64fb1a4ab0ae39b`.
+Its request gate now requires exactly 12 distinct integer probes per task and
+rejects any overlap between support inputs and probes, including cases where
+support is too sparse for rule induction. It also checks the public request
+schema and digest before classifying conflicting or underdetermined support,
+so those branches cannot bypass answer-key and private-field rejection.
+
+This deterministic CPU policy is a support-sufficiency and competence
+baseline, not a matched Hermes control: it uses exact bounded induction and
+execution, and does not incur model-token or inference cost. Compare it with
+the historical executor only as a whole-system policy if both arms use the
+same execution interface and resource accounting. For a Hermes treatment
+effect, give the model arms equal current evidence and settings; report the
+CPU policy separately as a capability ceiling and information check.
+
+### Workspace follow-up
+
+WSL command execution is now available. The v4 cohort's manifest has no
+precommit binding, so it remains a legacy cohort and does not satisfy the
+newer freeze contract. The support-only baseline was therefore run inside WSL
+as a narrowly labeled diagnostic, not as a prospective transfer result. It
+read the nine public target requests and wrote its answer receipt with mode
+`0600` under the private cognition workspace. It read no cohort manifest,
+historical candidate, mapping registry, support oracle, or scoring key. No
+model inference, scoring, resident integration, or GPU work occurred. A future
+prospective cohort still needs an eligible precommit and independent owner
+verification before its baseline can support a transfer comparison.
+
+## Source locations
+
+- `work/prepare_history_rule_transfer_cohort.py`: target map roster and support
+  generation.
+- `work/verified_history_support_evidence.py`: historical evidence reload and
+  bounded rule induction.
+- `work/verified_guideline_applicability.py`: source registry check and
+  support-derived target applicability.
+- `work/executable_developmental_candidate.py`: bounded affine fitting from
+  public request support.
+- `work/prepare_history_rule_transfer_prompts_v7.py`: model-visible prompt
+  contents and candidate payload.
+- `sentientos/objective_task_family_registry.py`: registered fixed-family
+  mappings, including the v7 source family.

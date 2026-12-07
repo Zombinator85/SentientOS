@@ -1550,6 +1550,7 @@ def _load_variable_mapping_source_task_execution_context(
 
     from scripts.prepare_variable_mapping_source_task import (
         SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA,
+        SOURCE_COHORT_PLAN_CONTEXT_BOUND_SCHEMA,
         SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA,
         SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
         active_model_configuration_digest,
@@ -1574,7 +1575,8 @@ def _load_variable_mapping_source_task_execution_context(
     if cohort_plan.get("schema_version") not in {
             SOURCE_COHORT_PLAN_SOURCE_BOUND_SCHEMA,
             SOURCE_COHORT_PLAN_PRIOR_BOUND_SCHEMA,
-            SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA}:
+            SOURCE_COHORT_PLAN_BATCHED_SUPPORT_SCHEMA,
+            SOURCE_COHORT_PLAN_CONTEXT_BOUND_SCHEMA}:
         raise RootlessExperimentalError(
             "variable_mapping_source_cohort_source_unbound")
     try:
@@ -4710,6 +4712,15 @@ def _source_provenance_git_environment(root: Path) -> dict[str, str]:
     if git_directory.is_dir():
         environment["GIT_DIR"] = str(git_directory)
         environment["GIT_WORK_TREE"] = str(root)
+        # WSL Git does not inherit the Windows user's core.autocrlf setting.
+        # Match the Windows checkout view so CRLF normalization does not turn
+        # an ordinary source diff into a huge false worktree change.
+        raw_count = environment.get("GIT_CONFIG_COUNT", "0")
+        if raw_count.isascii() and raw_count.isdecimal():
+            config_index = int(raw_count)
+            environment[f"GIT_CONFIG_KEY_{config_index}"] = "core.autocrlf"
+            environment[f"GIT_CONFIG_VALUE_{config_index}"] = "true"
+            environment["GIT_CONFIG_COUNT"] = str(config_index + 1)
     return environment
 
 
@@ -8146,6 +8157,9 @@ def run() -> dict[str, Any]:
                 ["payload"]["generation"]["max_new_tokens"]
             if pair_execution_context is not None
                 and pair_execution_context.get("mode") == "vector_check"
+            else 512
+            if pair_execution_context is not None
+                and pair_execution_context.get("mode") == "strategy_inclusion"
             else None))
     if (pair_execution_context is not None
             and pair_execution_context.get("mode") ==

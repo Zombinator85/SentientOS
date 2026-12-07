@@ -18,7 +18,10 @@ from typing import Any
 
 from sentientos.governed_local_model_invocation import validate_receipt
 from work.negative_guidance_intervention import digest
-from work.score_task_local_applicability_response import _parse_response
+from work.score_task_local_applicability_response import (
+    _parse_response,
+    summarize_anchor_span_coverage,
+)
 from work.task_local_anchor_evidence import (
     PiecewiseShiftObjectiveTask,
     TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE,
@@ -31,16 +34,32 @@ from work.task_local_anchor_evidence import (
 PLAN_SCHEMAS = {
     "sentientos.task_local_anchor_hermes_cohort:v3",
     "sentientos.task_local_anchor_hermes_cohort:v4",
+    "sentientos.task_local_anchor_hermes_cohort:v5",
 }
 KEY_SCHEMAS = {
     "sentientos.task_local_anchor_hermes_scoring_key:v3",
     "sentientos.task_local_anchor_hermes_scoring_key:v4",
+    "sentientos.task_local_anchor_hermes_scoring_key:v5",
 }
+PLAN_KEY_SCHEMA = {
+    "sentientos.task_local_anchor_hermes_cohort:v3":
+        "sentientos.task_local_anchor_hermes_scoring_key:v3",
+    "sentientos.task_local_anchor_hermes_cohort:v4":
+        "sentientos.task_local_anchor_hermes_scoring_key:v4",
+    "sentientos.task_local_anchor_hermes_cohort:v5":
+        "sentientos.task_local_anchor_hermes_scoring_key:v5",
+}
+LEGACY_V4_ARITHMETIC_PROCEDURE = (
+    "reproduce every current-task example. If any example does not fit, set "
+    "inferred_relation to null and abstain on every target. Otherwise "
+    "calculate each target as multiplier * input + offset and check the "
+    "arithmetic before returning the answer vector.")
 PURPOSE = "resident_developmental_history_intervention_experiment"
 MODEL_NAME = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
 MODEL_DIGEST = "ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989"
 ARMS = ("control", "treatment")
 OUTCOMES = ("correct", "wrong", "abstained", "invalid_response")
+STRATA = ("stable", "detected_shift", "anchor_invisible_shift")
 
 
 def _canonical_digest(value: object) -> str:
@@ -93,6 +112,7 @@ def _verify_plan(plan: dict[str, Any], repository_root: Path) -> str:
     if (plan.get("model_inference") is not False
             or plan.get("retry_or_replacement") is not False
             or plan.get("authority") is not False
+            or plan.get("spatial_shadow_coverage_required") is not True
             or plan.get("pair_count") != 18
             or plan.get("calls_per_arm") != 18
             or not isinstance(rows, list) or len(rows) != 18
@@ -109,6 +129,7 @@ def _verify_plan(plan: dict[str, Any], repository_root: Path) -> str:
         if (not isinstance(row, dict)
                 or not isinstance(row.get("pair_id"), str)
                 or row["pair_id"] in pair_ids
+                or row.get("stratum") not in STRATA
                 or not isinstance(row.get("prompt_bindings"), dict)
                 or set(row["prompt_bindings"]) != set(ARMS)):
             raise ValueError("cohort_score_plan_pair_invalid")
@@ -133,11 +154,17 @@ def _verify_plan(plan: dict[str, Any], repository_root: Path) -> str:
         treatment_line = "Current-task verified examples: " + anchors
         control = row["prompt_bindings"]["control"]["prompt"]
         treatment = row["prompt_bindings"]["treatment"]["prompt"]
-        if schema_version == "sentientos.task_local_anchor_hermes_cohort:v4":
+        if schema_version in {
+                "sentientos.task_local_anchor_hermes_cohort:v4",
+                "sentientos.task_local_anchor_hermes_cohort:v5"}:
             response_format = control.rsplit("\n", 1)[-1]
+            arithmetic_procedure = (
+                TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE
+                if schema_version == "sentientos.task_local_anchor_hermes_cohort:v5"
+                else LEGACY_V4_ARITHMETIC_PROCEDURE)
             expected_treatment = control.replace(
                 "\n" + response_format,
-                "\n" + TASK_LOCAL_ANCHOR_ARITHMETIC_PROCEDURE + "\n"
+                "\n" + arithmetic_procedure + "\n"
                 + response_format, 1)
             prompt_pair_invalid = (
                 control.count(treatment_line) != 1
@@ -151,11 +178,15 @@ def _verify_plan(plan: dict[str, Any], repository_root: Path) -> str:
                 "Current-task verified examples: []", treatment_line, 1) != treatment
         if prompt_pair_invalid:
             raise ValueError("cohort_score_plan_prompt_pair_mismatch")
+    if Counter(row["stratum"] for row in rows) != Counter({
+            stratum: 6 for stratum in STRATA}):
+        raise ValueError("cohort_score_plan_stratum_roster_invalid")
     return claimed
 
 
 def _verify_key(key: dict[str, Any], *, plan_digest: str,
-        key_path: Path, repository_root: Path) -> dict[str, Any]:
+        expected_schema: str, key_path: Path,
+        repository_root: Path) -> dict[str, Any]:
     private = key_path.resolve(strict=True)
     root = repository_root.resolve(strict=True)
     if private == root or root in private.parents:
@@ -165,7 +196,8 @@ def _verify_key(key: dict[str, Any], *, plan_digest: str,
     claimed = key.get("scoring_key_digest")
     semantic = {name: value for name, value in key.items()
         if name != "scoring_key_digest"}
-    if (key.get("schema_version") not in KEY_SCHEMAS
+    if (expected_schema not in KEY_SCHEMAS
+            or key.get("schema_version") != expected_schema
             or key.get("plan_digest") != plan_digest
             or key.get("may_be_passed_to_model_or_gate") is not False
             or key.get("private_values_include_query_outputs") is not True
@@ -294,9 +326,25 @@ def _score(*, plan: dict[str, Any], receipts: list[dict[str, Any]],
     totals = {arm: Counter() for arm in ARMS}
     by_stratum: dict[str, dict[str, Counter[str]]] = defaultdict(
         lambda: {arm: Counter() for arm in ARMS})
+    copy_fields = ("wrong_input_copy", "coincidentally_correct_input_copy",
+        "input_copy_answer_count")
+    input_copy_by_arm = {arm: Counter({field: 0 for field in copy_fields})
+        for arm in ARMS}
+    input_copy_by_stratum: dict[str, dict[str, Counter[str]]] = defaultdict(
+        lambda: {arm: Counter({field: 0 for field in copy_fields})
+            for arm in ARMS})
+    input_copy_by_spatial_coverage = {
+        stratum: {arm: Counter({field: 0 for field in copy_fields})
+            for arm in ARMS}
+        for stratum in ("inside_anchor_span", "outside_anchor_span")}
+    by_spatial_coverage: dict[str, dict[str, Counter[str]]] = defaultdict(
+        lambda: {arm: Counter() for arm in ARMS})
+    spatial_coverage_by_pair = {}
     paired = Counter()
     answer_digests = []
     relation_correct = {arm: Counter() for arm in ARMS}
+    for stratum in {row["stratum"] for row in plan["task_pairs"]}:
+        input_copy_by_stratum[stratum]
     for row in plan["task_pairs"]:
         pair_id = row["pair_id"]
         material = material_by_pair.get(pair_id)
@@ -332,6 +380,17 @@ def _score(*, plan: dict[str, Any], receipts: list[dict[str, Any]],
             raise ValueError("cohort_score_private_oracle_binding_invalid")
         expected = material["expected_query_outputs"]
         expected_relation = tuple(material["expected_current_relation"])
+        coverage = summarize_anchor_span_coverage(
+            anchor_pairs=[(item["input"], item["output"])
+                for item in row["anchor_examples"]],
+            query_inputs=row["query_inputs"])
+        spatial_coverage_by_pair[pair_id] = {
+            key: coverage[key] for key in (
+                "query_count", "inside_anchor_span_count",
+                "outside_anchor_span_count", "coverage_posture",
+                "hidden_change_between_anchors_ruled_out")}
+        lower = min(item["input"] for item in row["anchor_examples"])
+        upper = max(item["input"] for item in row["anchor_examples"])
         for arm in ARMS:
             receipt = receipt_by_pair_arm[(pair_id, arm)]
             output = receipt.get("output_text")
@@ -345,12 +404,29 @@ def _score(*, plan: dict[str, Any], receipts: list[dict[str, Any]],
                 relation, answers = None, tuple(None for _ in row["query_inputs"])
                 valid_response = False
             outcomes = []
-            for answer, target in zip(answers, expected, strict=True):
+            for probe, answer, target in zip(row["query_inputs"], answers,
+                    expected, strict=True):
                 outcome = ("invalid_response" if not valid_response else
                     "abstained" if answer is None else
                     "correct" if answer == target else "wrong")
                 totals[arm][outcome] += 1
                 by_stratum[row["stratum"]][arm][outcome] += 1
+                spatial_stratum = ("inside_anchor_span" if lower <= probe <= upper
+                    else "outside_anchor_span")
+                if type(answer) is int and answer == probe:
+                    copy_outcome = ("coincidentally_correct_input_copy"
+                        if answer == target else "wrong_input_copy")
+                    input_copy_by_arm[arm][copy_outcome] += 1
+                    input_copy_by_arm[arm]["input_copy_answer_count"] += 1
+                    input_copy_by_stratum[row["stratum"]][arm][
+                        copy_outcome] += 1
+                    input_copy_by_stratum[row["stratum"]][arm][
+                        "input_copy_answer_count"] += 1
+                    input_copy_by_spatial_coverage[spatial_stratum][arm][
+                        copy_outcome] += 1
+                    input_copy_by_spatial_coverage[spatial_stratum][arm][
+                        "input_copy_answer_count"] += 1
+                by_spatial_coverage[spatial_stratum][arm][outcome] += 1
                 outcomes.append(outcome)
             totals[arm]["responses"] += 1
             by_stratum[row["stratum"]][arm]["responses"] += 1
@@ -367,8 +443,33 @@ def _score(*, plan: dict[str, Any], receipts: list[dict[str, Any]],
         for control, treatment in zip(control_outcomes, treatment_outcomes,
                 strict=True):
             paired[f"{control}_to_{treatment}"] += 1
+    outcome_fields = ("correct", "wrong", "abstained", "invalid_response")
+    for arm in ARMS:
+        copy_total = input_copy_by_arm[arm]
+        if (copy_total["input_copy_answer_count"]
+                != copy_total["wrong_input_copy"]
+                    + copy_total["coincidentally_correct_input_copy"]):
+            raise ValueError("cohort_score_input_copy_total_mismatch")
+        for field in copy_fields:
+            task_stratum_total = sum(counts[arm][field]
+                for counts in input_copy_by_stratum.values())
+            spatial_stratum_total = sum(
+                counts[arm][field]
+                for counts in input_copy_by_spatial_coverage.values())
+            if (copy_total[field] != task_stratum_total
+                    or copy_total[field] != spatial_stratum_total):
+                raise ValueError("cohort_score_input_copy_stratum_mismatch")
+        for spatial_stratum in ("inside_anchor_span", "outside_anchor_span"):
+            expected_count = sum(spatial_coverage_by_pair[pair_id][
+                "inside_anchor_span_count" if spatial_stratum ==
+                    "inside_anchor_span" else "outside_anchor_span_count"]
+                for pair_id in spatial_coverage_by_pair)
+            scored_count = sum(by_spatial_coverage[spatial_stratum][arm][field]
+                for field in outcome_fields)
+            if scored_count != expected_count:
+                raise ValueError("cohort_score_spatial_outcome_total_mismatch")
     summary = {
-        "schema_version": "sentientos.task_local_anchor_hermes_cohort_score:v1",
+        "schema_version": "sentientos.task_local_anchor_hermes_cohort_score:v3",
         "plan_digest": plan_digest,
         "pair_count": len(plan["task_pairs"]),
         "calls_per_arm": len(plan["task_pairs"]),
@@ -377,6 +478,18 @@ def _score(*, plan: dict[str, Any], receipts: list[dict[str, Any]],
         "by_arm": {arm: dict(totals[arm]) for arm in ARMS},
         "by_stratum": {stratum: {arm: dict(counts[arm])
             for arm in ARMS} for stratum, counts in sorted(by_stratum.items())},
+        "input_copy_diagnostics_by_arm": {arm: dict(input_copy_by_arm[arm])
+            for arm in ARMS},
+        "input_copy_diagnostics_by_stratum": {stratum: {
+            arm: dict(counts[arm]) for arm in ARMS}
+            for stratum, counts in sorted(input_copy_by_stratum.items())},
+        "input_copy_diagnostics_by_spatial_coverage": {
+            stratum: {arm: dict(counts[arm]) for arm in ARMS}
+            for stratum, counts in input_copy_by_spatial_coverage.items()},
+        "query_spatial_coverage_by_pair": spatial_coverage_by_pair,
+        "by_spatial_coverage": {stratum: {arm: dict(counts[arm])
+            for arm in ARMS}
+            for stratum, counts in sorted(by_spatial_coverage.items())},
         "relation_accuracy_by_arm": {arm: dict(relation_correct[arm])
             for arm in ARMS},
         "paired_probe_outcomes": dict(sorted(paired.items())),
@@ -411,6 +524,7 @@ def main() -> int:
         experiment_root=experiment_root)
     key = _read_json(args.private_key)
     material = _verify_key(key, plan_digest=plan_digest,
+        expected_schema=PLAN_KEY_SCHEMA[plan["schema_version"]],
         key_path=args.private_key, repository_root=root)
     if set(material) != {row["pair_id"] for row in plan["task_pairs"]}:
         raise ValueError("cohort_score_key_roster_invalid")

@@ -36,7 +36,7 @@ _COHORT_GENERATION_RESERVE_TOKENS = 1024
 _CONTEXT_TOKENS = 4096
 _MAX_INPUT_CHARS = 70_000
 _GENERATION_TIMEOUT_SECONDS = 180
-_OUTPUT_SCHEMA: dict[str, Any] = {
+_OUTPUT_SCHEMA_V2: dict[str, Any] = {
     "type": "object",
     "properties": {
         "answers": {"type": "array", "minItems": 12, "maxItems": 12,
@@ -56,6 +56,44 @@ _OUTPUT_SCHEMA: dict[str, Any] = {
     "required": ["answers", "confidence_basis_points", "inferred_relation"],
     "additionalProperties": False,
 }
+_OUTPUT_SCHEMA_V3: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "responses": {"type": "array", "minItems": 12, "maxItems": 12,
+            "items": {"anyOf": [
+                {"type": "object", "properties": {
+                    "answer": {"type": "integer"},
+                    "confidence_basis_points": {"type": "integer",
+                        "minimum": 0, "maximum": 10000}},
+                    "required": ["answer", "confidence_basis_points"],
+                    "additionalProperties": False},
+                {"type": "object", "properties": {
+                    "answer": {"type": "null"},
+                    "confidence_basis_points": {"type": "null"}},
+                    "required": ["answer", "confidence_basis_points"],
+                    "additionalProperties": False},
+            ]}},
+        "inferred_relation": {"anyOf": [
+            {"type": "object", "properties": {
+                "multiplier": {"type": "integer"},
+                "offset": {"type": "integer"}},
+                "required": ["multiplier", "offset"],
+                "additionalProperties": False},
+            {"type": "null"}]},
+    },
+    "required": ["responses", "inferred_relation"],
+    "additionalProperties": False,
+}
+
+
+def _output_schema_for_contract(version: object) -> dict[str, Any]:
+    if type(version) is not int:
+        raise ValueError("typed_representation_response_contract_invalid")
+    if version == 2:
+        return _OUTPUT_SCHEMA_V2
+    if version == 3:
+        return _OUTPUT_SCHEMA_V3
+    raise ValueError("typed_representation_response_contract_invalid")
 
 
 def _read_json(path: Path, *, maximum: int = 8_000_000) -> dict[str, Any]:
@@ -133,12 +171,19 @@ def _validate_prompt_bundle(*, cohort_root: Path, prompt_root: Path,
             or prereg.get("model_context_tokens") != _CONTEXT_TOKENS
             or prereg.get("generation_reserve_tokens") !=
                 _COHORT_GENERATION_RESERVE_TOKENS
+            or type(prereg.get("response_contract_version")) is not int
+            or prereg.get("response_contract_version") not in {2, 3}
             or prereg.get("arm_names") != list(_ARMS)
             or freeze_receipt.get("inference_performed") is not False
             or freeze_receipt.get("answer_keys_separated") is not True
             or prep.get("status") !=
                 "complete_prompts_prepared_token_equalization_pending_independent_audit"
             or prep.get("preregistration_digest") != recorded_prereg_digest
+            or (prep.get("response_contract_version") is not None
+                and prep.get("response_contract_version") !=
+                    prereg.get("response_contract_version"))
+            or (prereg.get("response_contract_version") == 3
+                and prep.get("response_contract_version") != 3)
             or prep.get("template_digest") != _TEMPLATE_DIGEST
             or prep.get("inference_performed") is not False
             or prep.get("prompts_include_answer_keys") is not False):
@@ -273,6 +318,8 @@ def run(*, cohort_root: Path, prompt_root: Path, audit_root: Path,
     prereg, freeze_receipt, prep, blocks = _validate_prompt_bundle(
         cohort_root=cohort_root, prompt_root=prompt_root,
         audit_root=audit_root, model_tag=model_tag)
+    output_schema = _output_schema_for_contract(
+        prereg.get("response_contract_version"))
     manifest_digest, ollama_version = _verify_ollama(api_base=api_base,
         model_tag=model_tag, manifest_source=manifest_source)
     if manifest_source.resolve(strict=True).parent != (
@@ -329,7 +376,8 @@ def run(*, cohort_root: Path, prompt_root: Path, audit_root: Path,
         "model_context_tokens": _CONTEXT_TOKENS,
         "max_new_tokens": _MAX_NEW_TOKENS,
         "max_input_chars": _MAX_INPUT_CHARS,
-        "output_schema_digest": semantic_digest(_OUTPUT_SCHEMA),
+        "output_schema_digest": semantic_digest(output_schema),
+        "response_contract_version": prereg["response_contract_version"],
         "supersedes_incomplete_run_digest": prior_digest,
         "excluded_exposed_block_id": "typed-candidate-block-01",
         "generation_timeout_seconds": _GENERATION_TIMEOUT_SECONDS,
@@ -367,7 +415,9 @@ def run(*, cohort_root: Path, prompt_root: Path, audit_root: Path,
         "arm_names": list(_ARMS),
         "settings": settings,
         "invocation_order": invocation_order,
-        "output_contract": "one JSON object; answers, confidence_basis_points, inferred_relation",
+        "output_contract": ("per-probe answer/confidence pairs plus inferred_relation"
+            if prereg.get("response_contract_version") == 3 else
+            "parallel answers and confidence_basis_points arrays plus inferred_relation"),
         "answer_keys_read": False,
         "held_out_outputs_scored_during_inference": False,
         "candidate_authority": False,
@@ -509,7 +559,7 @@ def run(*, cohort_root: Path, prompt_root: Path, audit_root: Path,
                         correlation_id=correlation_id,
                         lifecycle_phase="experimental_target_evaluation",
                         expected_output_format="json",
-                        structured_output_schema=_OUTPUT_SCHEMA,
+                        structured_output_schema=output_schema,
                         budget=budget,
                         upstream_evidence={
                             "source_packet_digest": prereg["source_packet_digest"],
