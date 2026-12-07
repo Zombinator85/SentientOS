@@ -3235,6 +3235,8 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
         requires_task_family_history=held_out.requires_task_family_history,
         commitment_nonce=held_out.commitment_nonce,
         family_contract_version=held_out.family_contract_version,
+        recurrence_context_id=held_out.recurrence_context_id,
+        recurrence_context_status=held_out.recurrence_context_status,
         history_task_family_ids=held_out.history_task_family_ids,
         history_prompt_identity_policy=held_out.history_prompt_identity_policy,
         response_contract_version=held_out.response_contract_version)
@@ -3248,6 +3250,9 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
         "probe_inputs", "probe_count", "task_family_id", "family_posture",
         "requires_task_family_history",
     }
+    if held_out.family_contract_version == 7:
+        expected_public_target_fields.update({
+            "recurrence_context_id", "recurrence_context_status"})
     expected_task_digest_posture = "salted_private_oracle_commitment:v1"
     if held_out.response_contract_version in {2, 3}:
         expected_public_target_fields.add("response_schema_version")
