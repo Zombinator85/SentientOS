@@ -152,9 +152,10 @@ def _read_private_plan(path: Path) -> dict[str, Any]:
     value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
         parse_constant=lambda _: (_ for _ in ()).throw(
             ValueError("variable_mapping_source_plan_invalid_constant")))
-    if (not isinstance(value, dict)
-            or json.dumps(value, sort_keys=True, indent=2).encode("utf-8")
-                + b"\n" != raw):
+    pretty = json.dumps(value, sort_keys=True, indent=2).encode("utf-8") + b"\n"
+    compact = (json.dumps(value, sort_keys=True, separators=(",", ":"))
+        .encode("utf-8") + b"\n")
+    if (not isinstance(value, dict) or raw not in {pretty, compact}):
         raise ValueError("variable_mapping_source_plan_noncanonical")
     return value
 
