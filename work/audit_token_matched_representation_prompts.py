@@ -293,6 +293,9 @@ def audit_token_matched_representation_prompts(*, prompt_dir: Path,
         tokenizer_url: str | None = None,
         tokenizer_identity: dict[str, Any] | None = None) -> dict[str, Any]:
     """Assemble, tokenize, and bind complete prompts without exposing text."""
+    if (tokenizer_url is None) != (tokenizer_identity is None):
+        raise ValueError(
+            "prompt_audit_tokenizer_endpoint_identity_mismatch")
     if (not isinstance(task_block_digest, str)
             or _SHA256.fullmatch(task_block_digest) is None
             or type(model_context_tokens) is not int
@@ -452,7 +455,8 @@ def main() -> int:
     parser.add_argument("--prompt-dir", type=Path, required=True)
     parser.add_argument("--tokenizer", type=Path, required=True)
     parser.add_argument("--tokenizer-url", default=None,
-        help="reuse an already-running local llama.cpp /tokenize endpoint")
+        help=("reuse an already-running local CPU llama.cpp /tokenize endpoint; "
+            "requires --tokenizer-identity"))
     parser.add_argument("--tokenizer-identity", type=Path,
         dest="tokenizer_service_identity",
         help="externally captured CPU process snapshot for --tokenizer-url")

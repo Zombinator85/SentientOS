@@ -59,6 +59,10 @@ def audit(*, requests_path: Path, roster_path: Path, reference_path: Path,
         _validate_tokenizer_service_identity,
     )
 
+    if (tokenizer_url is None) != (tokenizer_identity is None):
+        raise ValueError(
+            "guideline_prompt_audit_tokenizer_endpoint_identity_mismatch")
+
     supplied_paths = (requests_path, roster_path, reference_path)
     if any(path.is_symlink() for path in supplied_paths):
         raise ValueError("guideline_prompt_audit_input_symlink_invalid")
@@ -154,7 +158,8 @@ def main() -> int:
     parser.add_argument("--applicability-reference", type=Path, required=True)
     parser.add_argument("--tokenizer", type=Path, required=True)
     parser.add_argument("--tokenizer-url", default=None,
-        help="reuse an already-running local llama.cpp /tokenize endpoint")
+        help=("reuse an already-running local CPU llama.cpp /tokenize endpoint; "
+            "requires --tokenizer-identity"))
     parser.add_argument("--tokenizer-identity", type=Path)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--ollama", type=Path, required=True)
