@@ -93,7 +93,8 @@ coordinator now rechecks the ledger prefix and revalidates the cohort, schedule,
 model manifest, history boundary, pinned checkout, and next-batch plans before
 allocating any slot. This is still source review, not behavioral verification.
 Its `--preflight-only` mode is also implemented: it reports the next batch and
-timeout ceilings after validating the same private inputs, without creating a
+timeout ceilings plus cohort, schedule, source-revision, history-boundary, and
+model digests after validating the same private inputs, without creating a
 ledger, log directory, or lock and without invoking a model. Actual execution
 repeats the checks under the lock, so this read-only preflight cannot reserve a
 window or replace the execution-time validation. The mode has not been run.

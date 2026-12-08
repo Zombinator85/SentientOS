@@ -428,7 +428,14 @@ def execute_next_batch(*, cohort_plan_path: Path, roster_path: Path,
             "inference_timeout_seconds"] + 120)
         return {
             "schema_version": "sentientos.variable_mapping_source_window_preflight:v1",
+            "cohort_plan_digest": cohort["cohort_plan_digest"],
+            "roster_digest": cohort["roster_digest"],
             "schedule_digest": schedule["schedule_digest"],
+            "source_repository_revision": cohort["source_repository_revision"],
+            "source_history_boundary_digest":
+                cohort["source_history_boundary_digest"],
+            "model_configuration_digest": digest(config),
+            "model_manifest_digest": "sha256:" + manifest_digest,
             "next_batch_index": batch_index,
             "source_slot_count": batch["source_slot_count"],
             "planned_model_invocations":
