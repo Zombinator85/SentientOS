@@ -103,6 +103,21 @@ existing all-at-once runner only when a continuous window is available, or
 leave the cohort unrun. This is an operational execution variant, not
 authorization to alter the scientific protocol.
 
+The draft recovery behavior is intentionally coarse:
+
+| Observed state | Coordinator behavior |
+|---|---|
+| No ledger and no started slot | Preflight can be repeated; a new run begins at batch 1. |
+| All slots in a batch completed and the lock was released | Preflight identifies the next batch; execution may continue in order. |
+| Every slot completed but the final schedule event is absent | Preflight reports `finalize_only`; a non-inference invocation can append the final event. |
+| A slot has an unmatched start, a terminal failure, or a completed prefix inside a batch | Refuses continuation. Do not retry or skip slots; preserve the cohort as incomplete. |
+| A hard stop left the window lock present | Refuses continuation. The prototype does not infer stale-lock safety or remove it automatically. |
+
+Thus a partial batch is not recoverable even when its completed slots have
+clean finish events. A window must leave enough time for the full next batch
+and its unbounded validation overhead; the timeout sum alone is not a wall-clock
+guarantee.
+
 The pinned rootless runner's `variable_mapping_source_task` branch returns
 after `_run_variable_mapping_source_task`; that function requires exactly
 three cognition observations and three inference resource receipts. The
