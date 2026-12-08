@@ -56,6 +56,28 @@ The v3 runner fingerprint is `sha256:c3e044b062bb59f00c995584ca3f3bec0d0b350c26c
 
 The CPU-only replication summarizer is [summarize_history_rule_multisource_replication.py](summarize_history_rule_multisource_replication.py). Its current version independently recomputes the target-manifest and source-candidate digests, checks each applicability-certificate digest against its frozen task and source candidate, and reports the gate's confusion matrix, precision, and recall against the builder's controlled positive/negative role labels. These are controlled synthetic task-slot metrics, not estimates of natural applicability prevalence. The summary's behavioral unit remains the independently verified source-task candidate (`n = 3`). The positive measure is the per-candidate change in correct answers across 36 probes; the negative measure is exact candidate-rule false application across 72 distinguishable probes, with a separate rate among answered probes. Pooled probe totals are descriptive only. The summary consumes receipt-bound score and false-application artifacts and does not reopen scoring keys or raw model outputs.
 
+### Pre-inference applicability roster cross-check
+
+Before any model call, I independently reopened only each cohort's public
+manifest, applicability summary, and nine applicability certificates. The
+manifest, summary, and certificate digests and their source-candidate/task
+bindings all recomputed. Against the builder-declared controlled labels, each
+source candidate selected all three positive tasks and withheld all six
+mismatch tasks:
+
+| Source case | TP | FP | TN | FN | Precision | Recall | Certificate-digest-set digest |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 01 | 3 | 0 | 6 | 0 | 1.00 | 1.00 | `sha256:9c46a2ac4125e4f6ed87f1fdf2270370016e0bf1fb4c15de215b6c4fdc5ead6c` |
+| 02 | 3 | 0 | 6 | 0 | 1.00 | 1.00 | `sha256:0ee37bec2d0e06f800c2b090527f149cfc98cbd1d78448cf6825d41f52ada520` |
+| 03 | 3 | 0 | 6 | 0 | 1.00 | 1.00 | `sha256:08dfe380f80776075cae6fc8c3502fee51bfb2d09d36e3754dd0b3359f2d6ab5` |
+
+This is a successful check of the frozen owner-certified gate on its
+candidate-conditioned synthetic roster. The roles are deliberately generated
+from the candidate and mismatch roster; these 27 task slots are not
+independent candidate discoveries or an estimate of real-world selector
+precision. No answer keys, target outputs, model processes, or inference were
+accessed. Hermes behavior on these packages remains unmeasured.
+
 ## Provenance
 
 - Private cohort manifest: `sha256:57e21b6e05d78ad75d930dd0d8021fbfb8b98cdff4f814b7e82a219337a4bd14`
