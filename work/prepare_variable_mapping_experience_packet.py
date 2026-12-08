@@ -22,6 +22,9 @@ if str(REPO_ROOT) not in sys.path:
 from sentientos.developmental_model_replacement_experiment import (  # noqa: E402
     VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
 )
+from sentientos.resident_developmental_cognition import (  # noqa: E402
+    audit_task_family_history_projection,
+)
 from sentientos.resident_developmental_writeback import (  # noqa: E402
     DevelopmentalHistoryStore,
     DevelopmentalRecord,
@@ -128,6 +131,26 @@ def _source_row(*, archive_root: Path, cycle_name: str,
     if (record.get("record_id") != record_id
             or record.get("record_digest") != record_digest):
         raise ValueError("variable_mapping_experience_history_record_digest_mismatch")
+    history_audit = audit_task_family_history_projection(
+        developmental_record.candidate,
+        task_family_id=VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
+        target_model_identity=None, source_run_id=run_id)
+    source_projection = history_audit.get("source_run_score_projection")
+    expected_projection = {
+        "source_run_id": run_id,
+        "projectable_experience_count": 1,
+        "example_count": score.get("probe_count"),
+        "correct_example_count": score.get("correct_example_count"),
+        "incorrect_example_count": score.get("incorrect_example_count"),
+        "abstained_example_count": score.get("abstained_example_count"),
+        "outcome_unknown_count": 0,
+        "source_score_digests": [score.get("history_present_score_digest")],
+    }
+    if (not isinstance(source_projection, dict)
+            or any(source_projection.get(key) != value
+                for key, value in expected_projection.items())):
+        raise ValueError(
+            "variable_mapping_experience_history_score_projection_mismatch")
     receipt_id = score.get("writeback_receipt_id")
     receipt_path = cycle / "resident-cognition" / "history" / "receipts" \
         / (str(receipt_id) + ".json")

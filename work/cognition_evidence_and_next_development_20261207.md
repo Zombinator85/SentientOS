@@ -303,3 +303,21 @@ not the nonce or answer key, and the support-owner audit projection omits both
 the nonce and target mapping. The support oracle is read on the owner-verifier
 path. These are code-path observations only; they do not substitute for a
 private-artifact audit after a cohort is generated.
+
+### Source-run retention cross-check (2026-12-07)
+
+The frozen variable-mapping source runner has an explicit retention bridge:
+after an eligible source run, it writes the developmental record through the
+resident owner, verifies that a task-family fact was retained, audits the
+record's projected source-run score, and binds the record and writeback receipt
+IDs and digests into a private score. The experience-packet builder already
+verified that the record and receipt were individually valid and score-bound,
+but it did not independently check that the record's selected-fact projection
+actually contained the same run and score it was about to package.
+
+The packet builder now reruns the read-only `audit_task_family_history_projection`
+on the verified record and requires an exact single-experience match for source
+run ID, probe/correct/incorrect/abstained counts, zero unknown outcomes, and
+history-present score digest. It does not infer or touch the model, the GPU,
+the target key, or source execution. This is a CPU code-path hardening only;
+the planned 162 source invocations remain unrun while GPU inference is paused.
