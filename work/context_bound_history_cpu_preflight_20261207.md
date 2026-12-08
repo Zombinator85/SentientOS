@@ -212,6 +212,13 @@ the target owner audit. This protocol erratum is bound by
 new implementation fingerprint and supersedes the v1 freeze by file digest.
 Neither version has scored a target outcome or opened a target key.
 
+A third provenance review found that the score receipt marked
+`target_heldout_outputs_read: false` even though the scorer reads the committed
+answer vectors after opening the target keys. V3 records those reads as true
+and binds them to completion of full-roster replay validation. The correction
+is frozen in `context_bound_history_cpu_score_freeze_20261207_v3.json`, which
+supersedes v2 by file digest. No version has been run against target outcomes.
+
 The scorer passed an AST parse, CLI-help inspection, and `git diff --check`.
 It has not been run on the private pair receipt and opens no key during those
 checks. Consequently it is a prepared, pre-outcome scoring protocol; neither

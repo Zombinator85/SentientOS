@@ -292,7 +292,8 @@ def score(*, target_cohort: Path, source_cohorts: list[Path],
             for condition, data in sorted(dispositions.items())},
         "task_results": task_results,
         "target_keys_opened_after_full_replay_validation": True,
-        "target_heldout_outputs_read": False,
+        "target_heldout_outputs_read": True,
+        "target_heldout_outputs_read_after_full_replay_validation": True,
         "model_inference_performed": False,
         "candidate_authority": False,
         "execution_authority": False,
@@ -312,6 +313,7 @@ def score(*, target_cohort: Path, source_cohorts: list[Path],
     return {"status": result["status"], "task_count": result["task_count"],
         "score_digest": result["score_digest"],
         "target_keys_opened_after_full_replay_validation": True,
+        "target_heldout_outputs_read_after_full_replay_validation": True,
         "model_inference_performed": False}
 
 

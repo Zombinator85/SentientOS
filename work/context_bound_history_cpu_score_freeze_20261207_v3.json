@@ -1,0 +1,36 @@
+{
+  "schema_version": "sentientos.context_bound_history_cpu_score_freeze:v3",
+  "status": "pre_outcome_score_protocol_frozen",
+  "implementation": "work/score_context_bound_history_cpu_pair_roster.py",
+  "implementation_sha256": "9aa0da11db0484bb4fb8bc273822cafb907bdd7a88670e831e5e9435a44aff4e",
+  "input_result_schema": "sentientos.context_bound_history_cpu_roster_pairs:v2",
+  "supersedes": {
+    "freeze_file": "work/context_bound_history_cpu_score_freeze_20261207_v2.json",
+    "freeze_file_sha256": "b2451b0a4c154a0579da1c5af855f840f1b55cbadc6a83146aaea86bd901b20e"
+  },
+  "protocol_erratum": "The v2 scorer correctly marked target-key opening after full replay but incorrectly reported that held-out outputs were not read. Scoring uses expected_probe_outputs from those keys after roster replay. V3 reports target_heldout_outputs_read and target_heldout_outputs_read_after_full_replay_validation as true. No scoring run occurred under v1 or v2.",
+  "source_context_binding": "Every context-bound candidate requires the source cohort plan, roster, key, owner receipt, and replayed source-plan verification; scorer binds the source context receipt digest into the frozen result.",
+  "target_key_access": "Only after canonical digest, target owner bindings, source candidate and context-receipt fingerprints, current-only baseline, complete task roster, and every deterministic answer/applicability pair have been replay-verified.",
+  "score_receipt_access_posture": {
+    "target_keys_opened_after_full_replay_validation": true,
+    "target_heldout_outputs_read_after_full_replay_validation": true
+  },
+  "reported_policy_outcomes": [
+    "current_only_correct_incorrect_abstained",
+    "history_enabled_correct_incorrect_abstained"
+  ],
+  "aggregation": [
+    "by_task",
+    "by_context_condition"
+  ],
+  "applicability_expectation_for_this_frozen_design": {
+    "recurring": true,
+    "changed": false,
+    "unseen": false
+  },
+  "target_parameter_disclosure": false,
+  "model_inference_performed": false,
+  "candidate_authority": false,
+  "execution_authority": false,
+  "resident_integration": false
+}
