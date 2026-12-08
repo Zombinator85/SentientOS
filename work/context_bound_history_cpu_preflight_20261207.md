@@ -184,6 +184,29 @@ It has not been run on the private pair receipt and opens no key during those
 checks. Consequently it is a prepared, pre-outcome scoring protocol; neither
 source acquisition nor target scoring or inference has occurred.
 
+### Target-information access audit
+
+A static trace of the exact roster, applicability, and scorer path found:
+
+| Stage | Information used | Finding |
+|---|---|---|
+| Source candidate induction | Owner-verified historical packets and source task family | It constructs a candidate from source evidence. No target cohort or target task is passed to induction. |
+| Source candidate contract check | `FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS` indexed by the candidate's source family | This checks the historical rule against its registered source-task mapping. The target task uses the generic `integer_affine_prediction` family; its parameter is not looked up through that registry. |
+| Target applicability | Public target request, including probes, recurrence context ID/status, and the empty support list; source context plan/roster/key; target owner-audit receipt | With no support rows, selection is based on a stable matching context and a shared owner-verified roster. `_compatible_rules` sees only target support rows and therefore induces no target rule here. |
+| Target owner audit | Target support oracle, task plan, request, and context roster | The audit privately reads the support oracle's multiplier/offset to validate support labels and certify the recurring/changed/unseen context labels. It does not read the target answer-scoring key or held-out outputs. It returns verified context metadata and receipts, not the target rule. |
+| Deterministic execution | Selected historical rule and public target probe inputs | Applies a selected candidate to probes; no target key is needed. |
+| Final scorer | Frozen pair, owner receipts, and target answer-scoring key | Opens the answer key only after full roster replay, then reports outcomes without emitting target parameters. |
+
+This is a trusted-context-tag experiment: the selector receives an opaque
+context identity and a stable/changed status whose correctness is owner-checked
+against private target context data. It does not demonstrate that SentientOS
+infers a changed mapping from target observations without those tags. The
+current-only baseline's zero support rows are appropriate for these
+support-free tasks; they establish that current-task examples alone cannot
+recover the mapping, rather than testing a system that has informative local
+examples. Any later claim must name the trusted context metadata and keep its
+contribution distinct from the retained rule itself.
+
 ### Resident history-to-prompt trace
 
 A read-only source trace of `sentientos/resident_developmental_cognition.py`
