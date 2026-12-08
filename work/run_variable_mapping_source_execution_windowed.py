@@ -279,7 +279,8 @@ def execute_next_batch(*, cohort_plan_path: Path, roster_path: Path,
         model_manifest: Path, model_name: str, backend_seed: int,
         gpu_layers: int, workspace: Path, python_executable: Path,
         source_repo: Path, ledger_path: Path, logs_directory: Path,
-        git_wrapper_directory: Path) -> dict[str, Any]:
+        git_wrapper_directory: Path,
+        preflight_only: bool = False) -> dict[str, Any]:
     paths = (cohort_plan_path, roster_path, key_path, schedule_path,
         history_root, model_manifest, workspace, source_repo, ledger_path,
         logs_directory, git_wrapper_directory)
@@ -344,13 +345,9 @@ def execute_next_batch(*, cohort_plan_path: Path, roster_path: Path,
                 raise ValueError("variable_mapping_execution_logs_path_invalid")
             if any(logs_directory.iterdir()):
                 raise ValueError("variable_mapping_execution_orphan_logs_present")
+            _require_private_directory(logs_directory)
         completed_before = 0
         batch_index = batches[0]["batch_index"]
-        if not logs_directory.exists():
-            logs_directory.mkdir(mode=0o700)
-        if os.name != "nt":
-            logs_directory.chmod(0o700)
-        _require_private_directory(logs_directory)
     else:
         if not logs_directory.exists() or logs_directory.is_symlink():
             raise ValueError("variable_mapping_execution_logs_directory_invalid")
@@ -366,6 +363,14 @@ def execute_next_batch(*, cohort_plan_path: Path, roster_path: Path,
                         and prior_log.stat().st_mode & 0o077)):
                 raise ValueError("variable_mapping_execution_completed_log_invalid")
         if completed_before == len(slots):
+            if preflight_only:
+                if lock_path.exists() or lock_path.is_symlink():
+                    raise ValueError("variable_mapping_execution_window_already_active")
+                return {"schedule_digest": schedule["schedule_digest"],
+                    "batch_index": None, "slots_completed_this_window": 0,
+                    "slots_completed_total": len(slots), "slots_remaining": 0,
+                    "status": "finalize_only", "model_calls": 0,
+                    "authority": False}
             _acquire_window_lock(lock_path, schedule["schedule_digest"])
             try:
                 # Another invocation may have finalized the schedule while this
@@ -410,6 +415,35 @@ def execute_next_batch(*, cohort_plan_path: Path, roster_path: Path,
         log_path = logs_directory / (slot["run_id"] + ".log")
         if log_path.exists() or log_path.is_symlink():
             raise ValueError("variable_mapping_execution_unallocated_log_exists")
+
+    if preflight_only:
+        if lock_path.exists() or lock_path.is_symlink():
+            raise ValueError("variable_mapping_execution_window_already_active")
+        if (source_history_boundary_digest(history_root)
+                != cohort.get("source_history_boundary_digest")):
+            raise ValueError("variable_mapping_execution_history_boundary_mismatch")
+        batch = next(batch for batch in batches
+            if batch["batch_index"] == batch_index)
+        slot_timeout = (3 * cohort["execution_limits"][
+            "inference_timeout_seconds"] + 120)
+        return {
+            "schema_version": "sentientos.variable_mapping_source_window_preflight:v1",
+            "schedule_digest": schedule["schedule_digest"],
+            "next_batch_index": batch_index,
+            "source_slot_count": batch["source_slot_count"],
+            "planned_model_invocations":
+                batch["planned_model_invocation_count"],
+            "slot_timeout_ceiling_seconds": slot_timeout,
+            "batch_timeout_ceiling_seconds":
+                batch["source_slot_count"] * slot_timeout,
+            "validation_overhead_bounded": False,
+            "slots_completed_before": completed_before,
+            "slots_remaining_after_batch": len(slots) - completed_before
+                - batch["source_slot_count"],
+            "model_calls": 0,
+            "inference_performed": False,
+            "authority": False,
+        }
 
     _acquire_window_lock(lock_path, schedule["schedule_digest"])
     try:
@@ -458,6 +492,16 @@ def execute_next_batch(*, cohort_plan_path: Path, roster_path: Path,
             log_path = logs_directory / (slot["run_id"] + ".log")
             if log_path.exists() or log_path.is_symlink():
                 raise ValueError("variable_mapping_execution_unallocated_log_exists")
+        if not ledger_path.exists():
+            if logs_directory.exists() and any(logs_directory.iterdir()):
+                raise ValueError("variable_mapping_execution_orphan_logs_present")
+            if not logs_directory.exists():
+                logs_directory.mkdir(mode=0o700)
+                if os.name != "nt":
+                    logs_directory.chmod(0o700)
+        if not logs_directory.is_dir() or logs_directory.is_symlink():
+            raise ValueError("variable_mapping_execution_logs_directory_invalid")
+        _require_private_directory(logs_directory)
         if not ledger_path.exists():
             _append_event(ledger_path, {
                 "event": "schedule_started",
@@ -598,6 +642,8 @@ def main() -> int:
     parser.add_argument("--git-wrapper-directory", type=Path, required=True)
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--logs-directory", type=Path, required=True)
+    parser.add_argument("--preflight-only", action="store_true",
+        help="validate the next window without creating output or invoking a model")
     args = parser.parse_args()
     if not 0 <= args.backend_seed <= 2**31 - 1:
         parser.error("--backend-seed must be between 0 and 2147483647")
@@ -611,7 +657,8 @@ def main() -> int:
             workspace=args.workspace, python_executable=args.python,
             source_repo=args.source_repo, ledger_path=args.ledger,
             logs_directory=args.logs_directory,
-            git_wrapper_directory=args.git_wrapper_directory)
+            git_wrapper_directory=args.git_wrapper_directory,
+            preflight_only=args.preflight_only)
     except (OSError, KeyError, TypeError, ValueError, RuntimeError) as exc:
         parser.exit(2, f"blocked: {exc}\n")
     print(json.dumps(result, sort_keys=True))

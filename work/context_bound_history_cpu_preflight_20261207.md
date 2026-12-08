@@ -92,6 +92,11 @@ and closed a stale-prefix race: after acquiring its exclusive lock, the
 coordinator now rechecks the ledger prefix and revalidates the cohort, schedule,
 model manifest, history boundary, pinned checkout, and next-batch plans before
 allocating any slot. This is still source review, not behavioral verification.
+Its `--preflight-only` mode is also implemented: it reports the next batch and
+timeout ceilings after validating the same private inputs, without creating a
+ledger, log directory, or lock and without invoking a model. Actual execution
+repeats the checks under the lock, so this read-only preflight cannot reserve a
+window or replace the execution-time validation. The mode has not been run.
 Until focused verification and a versioned freeze are complete, use the
 existing all-at-once runner only when a continuous window is available, or
 leave the cohort unrun. This is an operational execution variant, not
