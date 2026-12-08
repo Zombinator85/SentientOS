@@ -404,17 +404,28 @@ support-free stable-context selection only when source plans and target owner
 both reverify against the same roster digest; changed and unseen contexts
 remain ineligible.
 
-This closes the source/target provenance interface at source level, but the
-resident-history claim remains unmeasured. No target cohort has been prepared
-or audited through the new path, no source task has passed the resident
-score/writeback route, and no round trip has been run. Source cohort
-preparation still requires a clean committed source revision, which this
-worktree cannot provide without sweeping in unrelated preexisting changes.
-Do not infer behavior from static checks alone, and do not relax the generic
-support threshold. The next meaningful milestone is a provenance-valid
-source cohort after the source tree can meet its existing clean-revision gate,
-followed by owner verification of its resulting history record and a target
-cohort built before candidate inspection.
+At the time this design note was written, no target cohort had been prepared
+or audited through the new path, no source task had passed the resident
+score/writeback route, and the available worktree could not meet the clean
+source-revision gate without sweeping in unrelated changes. That status has
+since been partly superseded by the CPU-only preparation and revalidation
+recorded in the [context-bound history preflight](context_bound_history_cpu_preflight_20261207.md).
+
+The v2 target cohort is now prepared and its support-owner/context roster
+audited. The v7 source plan is frozen at digest
+`sha256:134a0ba7b5c9c7e8e0bd8dd4c1c7798df7437342953ffc0285d7a675e4f2133d`,
+and the exact clean source checkout at revision
+`322493793beab47899746699b22b1197467a4d66` and its 162-call schedule were
+reverified. The source-to-target handoff, CPU roster builder, and replay-first
+scorer are prepared; a source-owner schema mismatch in the roster builder was
+corrected before candidate outputs exist. The schedule still records
+`inference_performed: false`, no source candidate bank or resident round trip
+exists, and no behavioral result has been produced. Thus the experiment is
+better prepared, but the resident-history claim remains unmeasured. Do not
+infer behavior from static checks alone or relax the generic support
+threshold. The next meaningful milestone remains executing the frozen source
+cohort when GPU access is available, then verifying its history writeback and
+replaying the pre-frozen target cohort before scoring.
 
 I also checked the earlier recorded private v3 source plan on the separate
 published cognition checkpoint. That plan was explicitly unexecuted and
