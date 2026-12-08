@@ -130,3 +130,15 @@ most 18 candidates, within the target selector's 32-candidate bound.
 The bridge has only passed AST parsing and CLI-help inspection. It has not
 been run against source outputs because inference remains unperformed; its
 runtime handoff is therefore prepared, not yet verified end to end.
+
+### Live freeze and target-roster recheck
+
+After the bridge freeze was committed, its bindings were checked against the
+live private source plan and target owner audit. The v7 source plan matched
+the frozen plan digest, roster digest, pinned source revision, and 18-pair /
+54-slot counts. Its state still records `inference_performed: false`. The
+target v2 owner audit returned
+`all_support_owner_receipts_verified`; its context-roster digest exactly
+matched the source roster digest. That audit opened no target scoring keys or
+held-out outputs and performed no inference. This verifies the cohort
+cross-binding only; no source candidate or behavioral outcome exists yet.
