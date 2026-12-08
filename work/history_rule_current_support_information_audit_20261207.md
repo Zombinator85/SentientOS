@@ -116,6 +116,32 @@ same execution interface and resource accounting. For a Hermes treatment
 effect, give the model arms equal current evidence and settings; report the
 CPU policy separately as a capability ceiling and information check.
 
+### CPU baselines on the frozen multisource cohorts
+
+The support-only baseline was also run on the three frozen multisource target
+cohorts. It read only their public high-scale target requests and wrote
+owner-only receipts; it did not read cohort manifests, source candidates,
+registries, support-owner keys, or target scoring keys. Each of the 27 tasks
+had four support rows, produced a unique bounded affine fit, and yielded 12
+exact CPU answers. These are 324 probe positions across 27 tasks, not 324
+independent learning trials. The work verifies support sufficiency, not a
+memory treatment effect or answer accuracy against held-out truth.
+
+| Cohort | Tasks with unique support fit | Probes | Private baseline digest |
+|---|---:|---:|---|
+| Multisource 01 | 9/9 | 108 | `sha256:735671a5965ba0cb08e181da07fb263bf0c939294645297a5061152ed1934bae` |
+| Multisource 02 | 9/9 | 108 | `sha256:5e7cb21086968266a074ea13e68c74ddaed4b1661cb66a38028f460947ab1058` |
+| Multisource 03 | 9/9 | 108 | `sha256:6850b6f8b8e7b389b74159f2a3761bcec7c3c9c410a1daefed38e6e99841de03` |
+
+Each receipt was independently re-digested, checked for mode `0600`, and
+cross-bound to the exact nine public request files and task digests. The
+baseline intentionally trusts their `evaluator_correct` support labels;
+independent support-owner receipt verification remains a separate check. Since
+the current evidence uniquely identifies every task's bounded rule, a
+history-versus-no-history comparison on these cohorts can measure rule
+presentation or selector behavior, but cannot establish incremental answer
+information from memory under equal complete-system evidence.
+
 ### Workspace follow-up
 
 WSL command execution is now available. The v4 cohort's manifest has no
