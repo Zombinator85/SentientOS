@@ -15,14 +15,21 @@ Hermes can use the rule.
 | Frozen target owner audit | All support-owner receipts verified; context-roster binding verified. The audit reports no scoring-key access, held-out-output access, or inference. |
 | Target roster | 54 tasks: 18 recurring, 18 changed, 18 unseen. The baseline's target-manifest digest matches the frozen manifest. |
 | Current-only baseline | Digest valid; 54 tasks and 648 probes; all answers abstain. The artifact records zero support rows and no history-candidate, target-output, or scoring-key reads. |
-| Available retained candidate | Owner re-verification succeeds, but its recurrence-context binding is absent. |
+| Live history inventory | 64 records yielded 21 owner-verified candidate facts: 7 unique-rule candidates and 14 insufficient-support candidates. All 7 supported candidates induce the same rule; all 21 facts lack recurrence-context bindings. |
 | CPU pair replay | All 54 frozen tasks and 648 probes were checked with the one-candidate bank. No task selected a rule; both policies abstained on every probe. Candidate-level applicability was `withheld_changed_recurrence_context` on all 18 changed tasks and `withheld_recurrence_context_mismatch` on the 18 recurring and 18 unseen tasks. |
 | Private replay receipt | Digest revalidated; file mode is `0600`; task and probe counts match the frozen roster. It records no scoring-key, held-out-output, or model access. |
 
+The inventory receipt is
+`history-affine-candidate-diversity-cognition-20261207-v1.json`, digest
+`sha256:fbd3a937bf91c4baf38dcad7a4953a5c7dc0988486c00e3d8c153cf65b8d51da`.
+Its digest and `0600` permissions were rechecked. It retains neither source
+answers nor model inference results.
+
 The precommitted new source cohort contains 54 slots and plans 162 model
 invocations. Its precommit says new source inference has not been performed.
-The resulting context-bound source candidate needed by this target cohort is
-therefore not yet available in the retained candidate tested here.
+The retained archive has neither context-bound candidates nor distinct
+supported rules, so it cannot supply the candidate bank required by this
+target cohort.
 
 ## Code change
 
