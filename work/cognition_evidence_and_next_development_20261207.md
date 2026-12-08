@@ -23,6 +23,7 @@ This campaign tested whether rule knowledge governs model answers, whether extra
 | Compare certified target-local candidate execution against Hermes | One fresh cohort: six positive tasks (72 probes), twelve negative contexts (144 probes), six affine mappings | After independent target support matched source candidates, target-local bounded candidates scored 72/72 and withheld all 144 negative probes. Hermes scored 0/72 without rule text and 1/72 with it. This is one narrow deterministic transfer qualification, not model learning or resident adoption. |
 | Qualify certificate failure behavior and provenance limits | Eleven synthetic bounded-rule cases plus one known-limit demonstration | Mismatch, ambiguity, conflicts, and out-of-range rules withheld; invalid/insufficient evidence and certificate mutations rejected. A deliberately false evaluator-correct assertion still selected a rule and yielded 0/2 answers, showing the certificate trusts its support labels. |
 | Transfer one history-derived rule with an explicit task-digest scope | One candidate; three matching and six mismatching synthetic tasks; 108 fresh probes | The full-bank arm gained 12 correct answers on one positive task, but applied the out-of-scope rule to 24/72 negative probes and made 12 other wrong answers. Two of six mismatch tasks followed the candidate exactly; three abstained. One candidate only; not a generalization or resident-integration result. |
+| Revalidate the context-bound CPU selector after fixing its information boundary | 54 support-free tasks, 648 probes, one legacy candidate | Candidate withheld everywhere. Both policies abstained on all 648 probes. Changed/unseen dispositions were correct on 36/36 tasks; recurring recall was 0/18 because the stored candidate has no recurrence-context binding. No false admission or answer-quality gain. |
 
 Full receipt-bound reports and private aggregate audits are linked below. The answer keys and raw vectors remain in the private WSL experiment store.
 
@@ -201,12 +202,47 @@ authority.
 - [Certificate-gated affine candidate application](certified_affine_candidate_transfer_20261207.md)
 - [Verified applicability edge-case qualification](verified_guideline_applicability_qualification_20261207.md)
 - [Verified support provenance bridge](verified_support_provenance_bridge_20261207.md)
+- [Context-bound history information-flow audit](context_bound_history_information_flow_audit_20261207.md)
+- [Context-bound history score freeze v7](context_bound_history_cpu_score_freeze_20261207_v7.json)
 - [History-rule response comparison](history_rule_response_comparison_20261207.md)
 - [Prospective history-rule behavior protocol](prospective_history_rule_behavior_protocol_20261208.md)
 - [Retained-history rule transfer and error-feedback results](../artifacts/experiments/history-rule-transfer-20261207-selector-gated/RESULTS.md)
 - [Bounded applicability certificate implementation](verified_guideline_applicability.py)
 
-No resident behavior was changed. No candidate was granted execution or adoption authority. No commit or push was made.
+No resident behavior was changed. No candidate was granted execution or adoption authority. At the time of that experiment checkpoint, no commit or push had been made.
+
+### Context-bound selector result and next step
+
+The revised public-only owner path has now completed its 54-task CPU replay
+and its frozen post-replay score. The selection receipt records no target
+scoring-key access; the scorer opened held-out keys only after reproducing the
+complete pair roster and checking private context conditions. All 648 outputs
+were abstentions for both current-only and history-enabled policies. The
+legacy source candidate was correctly withheld in all changed and unseen
+contexts, but was also withheld in every recurring context because no retained
+candidate carries a recurrence-context binding. Keep that gate strict; this
+is missing qualified evidence, not evidence to broaden applicability.
+
+The supplied follow-up audit's executable-candidate architecture is already
+represented in the bounded workbench DSL: affine and modular mechanisms,
+activation scope, termination conditions, support provenance, ambiguity
+handling, and separate authority flags exist. That workbench is not resident
+integration and exact-task candidates do not transfer by family label alone.
+The highest-value next step is a context-bound source acquisition through the
+precommitted 54-slot source cohort, then owner revalidation and a fresh
+prospective target test. Those 162 model invocations remain unrun while GPU
+inference is paused; do not claim system-level learning or relax the selector
+until that evidence exists.
+
+The external solver results support trying this architecture, not skipping its
+qualification. ReaComp reports 84.7% on PBEBench-Hard under the benchmark's
+example-consistency criterion. Its author response also acknowledges that
+91 induction tasks overlap the Hard evaluation set; after re-running selected
+programs on 100 unseen inputs per task, exact held-out task accuracy is 51.2%.
+Treat it as a design precedent for amortized execution and held-out testing,
+not a performance target for SentientOS ([paper](https://arxiv.org/abs/2605.05485),
+[code](https://github.com/cmu-llab/ReaComp),
+[author response](https://openreview.net/forum?id=L6KjqbN9Mj&noteId=YU4x21YxG2)).
 
 ## 2026-12-08 CPU follow-up
 

@@ -1,0 +1,54 @@
+{
+  "schema_version": "sentientos.context_bound_history_cpu_score_freeze:v7",
+  "status": "pre_outcome_score_protocol_frozen",
+  "implementation": "work/score_context_bound_history_cpu_pair_roster.py",
+  "implementation_sha256": "09148e950e003cab6c98ed8817a8682f6eed12c04e34fdbd352dfc4c64def9ee",
+  "selection_implementation_sha256": {
+    "work/audit_affine_support_owner_receipts.py": "7c9a0cda1a2049977225d3fa8b3f95786a098fe056de67f60f00d0747bdcdb85",
+    "work/verified_guideline_applicability.py": "622d5efc5e6c7282c4abc7d5cac6913c21536f9dab7a57c49a931176052c6be7",
+    "work/run_context_bound_history_cpu_pair_roster.py": "67df04e462e5258782f020a5744c966e7b84e32514778692d5d660d37b514a95"
+  },
+  "input_result_schema": "sentientos.context_bound_history_cpu_roster_pairs:v2",
+  "supersedes": {
+    "freeze_file": "work/context_bound_history_cpu_score_freeze_20261207_v6.json",
+    "freeze_file_sha256": "986ef925fe36110caf8b267bfa9e6319c632d6a4b0ccd252ec3859951041dd95"
+  },
+  "protocol_erratum": "V6 froze the intended selection-scoped owner path, but its implementation hashes predate the final audit-flag rename. V7 binds the current files. Selection verifies support-free public requests and support-owner receipts, authenticates public context ID/status against the shared source context roster, and does not read target support-oracle keys, target scoring keys, held-out outputs, or private target-rule/context-condition matches. The shared source roster key is read and its full roster parsed; that roster contains historical source multiplier/offset values, which selection mode does not compare with target rules or context-condition labels. After the entire frozen applicability and answer roster is replay-verified, scoring performs the private rule-to-condition audit, then opens held-out scoring keys. No revised pair replay or score has run under v1-v7.",
+  "selection_information_boundary": {
+    "support_free_target_required": true,
+    "target_support_oracle_read_before_selection": false,
+    "target_support_oracle_key_read_before_selection": false,
+    "support_owner_receipt_read_before_selection": true,
+    "target_scoring_key_read_before_selection": false,
+    "target_heldout_outputs_read_before_selection": false,
+    "private_target_rule_compared_with_context_condition_before_selection": false,
+    "permitted_target_context_inputs": [
+      "public_recurrence_context_id",
+      "public_recurrence_context_status",
+      "support_free_public_request",
+      "support_owner_receipt",
+      "shared_source_context_roster_and_key; includes historical source mappings"
+    ]
+  },
+  "post_decision_validation_order": [
+    "replay_every_frozen_applicability_and_answer_pair_without_target_support_oracle",
+    "check_private_target_rules_against_context_conditions",
+    "open_heldout_scoring_keys_and_read_expected_outputs"
+  ],
+  "answer_key_validation": {
+    "committed_parameter_check": true,
+    "independent_output_difference_recovery": true,
+    "all_probe_outputs_rechecked": true,
+    "validation_occurs_after_full_roster_replay": true
+  },
+  "aggregation": ["by_task", "by_context_condition"],
+  "reported_policy_outcomes": [
+    "current_only_correct_incorrect_abstained",
+    "history_enabled_correct_incorrect_abstained"
+  ],
+  "target_parameters_emitted_in_score_receipt": false,
+  "model_inference_performed": false,
+  "candidate_authority": false,
+  "execution_authority": false,
+  "resident_integration": false
+}

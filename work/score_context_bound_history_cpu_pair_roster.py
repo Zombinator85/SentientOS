@@ -43,6 +43,26 @@ def _private_path(path: Path, *, directory: bool = True) -> Path:
     return resolved
 
 
+def _answer_key_matches_independent_affine_check(
+        probes: list[int], expected: list[int],
+        multiplier: int, offset: int) -> bool:
+    """Recover the affine mapping from keyed outputs and compare parameters."""
+    if (len(probes) < 2 or len(expected) != len(probes)
+            or any(type(value) is not int for value in (*probes, *expected))):
+        return False
+    input_delta = probes[1] - probes[0]
+    if input_delta == 0:
+        return False
+    output_delta = expected[1] - expected[0]
+    recovered_multiplier, remainder = divmod(output_delta, input_delta)
+    if remainder != 0:
+        return False
+    recovered_offset = expected[0] - recovered_multiplier * probes[0]
+    return ((recovered_multiplier, recovered_offset) == (multiplier, offset)
+        and all(y == recovered_multiplier * x + recovered_offset
+            for x, y in zip(probes, expected, strict=True)))
+
+
 def _answer_key(task_root: Path, task_digest: str,
         request: dict[str, Any]) -> tuple[list[int], str]:
     descriptor = request.get("task_descriptor")
@@ -66,7 +86,8 @@ def _answer_key(task_root: Path, task_digest: str,
             or type(key.get("multiplier")) is not int
             or type(key.get("offset")) is not int
             or not isinstance(key.get("commitment_nonce"), str)
-            or expected != [key["multiplier"] * x + key["offset"] for x in probes]):
+            or not _answer_key_matches_independent_affine_check(
+                probes, expected, key["multiplier"], key["offset"])):
         raise ValueError("context_bound_score_answer_key_binding_invalid")
     from sentientos.developmental_model_replacement_experiment import (
         ObjectivePredictionTask,
@@ -114,7 +135,8 @@ def score(*, target_cohort: Path, source_cohorts: list[Path],
     )
     from work.verified_history_support_evidence import HistorySupportEvidenceOwner
 
-    audit = verify_cohort(target)
+    audit = verify_cohort(target,
+        verify_private_context_conditions=False)
     frozen = _read(frozen_path)
     frozen_body = {key: value for key, value in frozen.items()
         if key != "result_digest"}
@@ -124,6 +146,11 @@ def score(*, target_cohort: Path, source_cohorts: list[Path],
             or frozen.get("target_manifest_digest") != audit.get("cohort_manifest_digest")
             or frozen.get("target_roster_digest") != audit.get("context_roster_digest")
             or frozen.get("target_owner_audit_digest") != audit.get("audit_digest")
+            or audit.get(
+                "private_context_rule_conditions_checked") is not False
+            or audit.get("support_oracle_read") is not False
+            or audit.get("support_oracle_key_read") is not False
+            or audit.get("support_owner_receipt_read") is not True
             or frozen.get("target_scoring_keys_opened") is not False
             or frozen.get("target_heldout_outputs_read") is not False
             or frozen.get("model_inference_performed") is not False
@@ -235,6 +262,22 @@ def score(*, target_cohort: Path, source_cohorts: list[Path],
         verified[task_digest] = {"row": task_row, "root": task_root,
             "request": request, "pair": pair, "condition": condition}
 
+    # Private rule-to-condition checks run only after every decision is frozen.
+    private_context_audit = verify_cohort(target,
+        verify_private_context_conditions=True)
+    private_conditions = {row.get("task_digest"): row.get("context_condition")
+        for row in private_context_audit.get("verified_tasks", [])
+        if isinstance(row, dict)}
+    if (private_context_audit.get(
+            "private_context_rule_conditions_checked") is not True
+            or private_context_audit.get("cohort_manifest_digest")
+                != audit.get("cohort_manifest_digest")
+            or private_context_audit.get("context_roster_digest")
+                != audit.get("context_roster_digest")
+            or private_conditions != conditions):
+        raise ValueError(
+            "context_bound_score_private_context_audit_mismatch")
+
     # The entire frozen roster is now verified. Open scoring keys only below.
     counts: dict[str, dict[str, dict[str, int]]] = defaultdict(lambda: {
         "current_only": {"correct": 0, "incorrect": 0, "abstained": 0},
@@ -284,6 +327,8 @@ def score(*, target_cohort: Path, source_cohorts: list[Path],
         "target_manifest_digest": audit["cohort_manifest_digest"],
         "target_roster_digest": audit["context_roster_digest"],
         "target_owner_audit_digest": audit["audit_digest"],
+        "target_private_context_audit_digest": (
+            private_context_audit["audit_digest"]),
         "current_only_baseline_digest": baseline_digest,
         "source_candidate_digests": source_digests,
         "task_count": len(task_results),

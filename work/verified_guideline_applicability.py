@@ -345,7 +345,8 @@ def certify_history_rule_applicability(*, target_request: Mapping[str, Any],
     if (not cohort.is_dir()
             or cohort.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO)):
         raise ValueError("history_applicability_target_cohort_invalid")
-    target_audit = verify_cohort(cohort)
+    target_audit = verify_cohort(cohort,
+        verify_private_context_conditions=False)
     audit_body = {key: value for key, value in target_audit.items()
         if key != "audit_digest"}
     if (target_audit.get("schema_version")
@@ -355,7 +356,12 @@ def certify_history_rule_applicability(*, target_request: Mapping[str, Any],
             or target_audit.get("audit_digest") != _digest(audit_body)
             or target_audit.get("probe_scoring_keys_opened") is not False
             or target_audit.get("heldout_probe_outputs_read") is not False
+            or target_audit.get("support_oracle_read") is not False
+            or target_audit.get("support_oracle_key_read") is not False
+            or target_audit.get("support_owner_receipt_read") is not True
             or target_audit.get("model_inference_performed") is not False
+            or target_audit.get(
+                "private_context_rule_conditions_checked") is not False
             or target_audit.get("candidate_authority") is not False
             or target_audit.get("resident_integration") is not False):
         raise ValueError("history_applicability_target_owner_audit_invalid")
@@ -453,10 +459,9 @@ def certify_history_rule_applicability(*, target_request: Mapping[str, Any],
     target_owner_context_status = verified[0].get(
         "recurrence_context_status")
     target_context_binding_receipt = verified[0].get(
-        "context_rule_binding_receipt_digest")
+        "context_roster_binding_receipt_digest")
     target_context_owner_verified = (
-        verified[0].get("recurrence_context_binding_verified") is True
-        and verified[0].get("context_rule_binding_verified") is True
+        verified[0].get("context_roster_binding_verified") is True
         and isinstance(target_context_binding_receipt, str)
         and re.fullmatch(r"sha256:[0-9a-f]{64}",
             target_context_binding_receipt) is not None

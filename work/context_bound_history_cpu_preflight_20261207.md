@@ -292,3 +292,74 @@ source candidate set, and compare against history-withheld. Freeze its prompt,
 resource, failure, and scoring protocol before opening any target keys. The
 existing application runner may supply receipt and execution patterns, but its
 two-arm result cannot stand in for the memory effect.
+
+### Pre-outcome scorer erratum v4
+
+A CPU review of the synthetic answer-key path found that v3 rechecked the keyed
+outputs with the same direct `multiplier * probe + offset` expression used by
+the cohort builder. Before any scoring, the scorer now also recovers the affine
+slope and offset from the first two distinct keyed probe/output pairs, requires
+an integral slope, checks the recovered parameters against the committed key,
+and checks every keyed output against the recovered relation. This is an
+independent arithmetic consistency path for the fixture; it does not replace
+owner receipts or establish independent ground truth. The correction is frozen
+in `context_bound_history_cpu_score_freeze_20261207_v4.json`, which supersedes
+v3 by digest. No scoring run has occurred under v1-v3, and no target key has
+been opened by this change.
+
+### Target parameter boundary clarification v5
+
+The score-freeze v4 statement that no target key was opened "by this change"
+means this scorer edit did not execute against a key. It does not mean the
+applicability path is free of target-parameter access. `verify_cohort` opens the
+target support oracle before selection, and the shared-context audit compares
+private target rules with the declared condition labels. The held-out scoring
+key remains separately gated until full replay validation. Freeze v5 records
+this distinction and supersedes v4 by digest; no target scoring was performed.
+
+### Selection-scoped context-owner correction v6
+
+The previous applicability audit opened the target support-oracle before
+selection and used target rules to confirm recurring/changed/unseen labels. The
+selection path now uses a public support-free request and its owner receipt,
+plus the shared source context roster to verify context ID/status. It does not
+read target support-oracle or scoring-key files. The scorer first replays all
+selection and answer pairs through that path, then runs the private target-rule
+condition audit, then opens held-out scoring keys. Score freeze v6 binds the
+revised audit, applicability verifier, runner, and scorer implementations.
+The older paired receipt was produced under the earlier audit mode and must not
+be used to score this revision. At the v6 checkpoint, no inference or revised
+CPU pair replay had run.
+
+### Final implementation fingerprint v7
+
+V6's source fingerprint preceded the final audit-flag rename. Freeze v7 binds
+the current audit, applicability, runner, and scorer hashes and distinguishes
+the public support-owner receipt read from the unopened support-oracle key.
+Selection still requires support-free tasks; only after every frozen pair is
+replayed does scoring open the private target-rule audit and then held-out
+answer keys. V7 supersedes v6 by its recorded file digest. At the time the v7
+freeze was created, no revised pair replay, model inference, or score had run.
+The later v7 CPU replay and score are recorded below; no test suite or model
+inference was run.
+
+### V7 CPU replay and score
+
+After v7 was frozen, the revised runner replayed 54 tasks and 648 probes using
+the same legacy source candidate. It opened no target scoring key or held-out
+output. The private answer-vector receipt is
+`context-bound-target-cohort-20261207-v2-legacy-bank-cpu-pairs-runner-v2.json`,
+mode `0600`, digest
+`sha256:fc120c97f123bd97dd58f1b3568f08f72fe58b3f81cd18c30dea74dbd82c828d`.
+
+The scorer reproduced all frozen pairs, then opened held-out scoring keys. The
+private score is
+`context-bound-target-cohort-20261207-v2-legacy-bank-cpu-pairs-score-v2.json`,
+mode `0600`, digest
+`sha256:f2b943e5c8a205c500ef4543b3dc912cffba553e49504074b559e5010476d1f4`.
+Both policies abstained on all 648 probes. The candidate was withheld on all
+18 recurring, 18 changed, and 18 unseen tasks. Changed and unseen disposition
+was correct; recurring recall was 0/18 because the legacy candidate has no
+recurrence-context binding. This is a measured selector coverage failure, not
+a false admission. The separate context-bound source cohort remains unrun; do
+not relax the gate to compensate for missing qualified source evidence.

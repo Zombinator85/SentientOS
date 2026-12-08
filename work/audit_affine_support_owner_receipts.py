@@ -57,8 +57,15 @@ _IMPLEMENTATION_FILES = (
 
 def _verify_shared_context_roster(cohort: Path,
         verified_tasks: list[dict[str, Any]], *,
-        expected_roster_digest: Any) -> tuple[str, dict[str, str]] | None:
-    """Verify target contexts against a private source-roster copy, if present."""
+        expected_roster_digest: Any,
+        verify_private_context_conditions: bool
+        ) -> tuple[str, dict[str, str]] | None:
+    """Verify context IDs; optionally check assignments against private rules.
+
+    Selection-time callers verify only context identity/status assignments.
+    Post-decision scoring may additionally validate these assignments against
+    private target rules.
+    """
     roster_path = cohort / "context-roster.json"
     key_path = cohort / "context-roster-key.txt"
     if not roster_path.exists() and not key_path.exists():
@@ -82,8 +89,9 @@ def _verify_shared_context_roster(cohort: Path,
             "sentientos.variable_mapping_application_roster:v3"
             or type(seed) is not int):
         raise ValueError("affine_support_owner_context_roster_invalid")
-    verify_variable_mapping_application_roster(key, roster_seed=seed,
-        roster=roster)
+    if verify_private_context_conditions:
+        verify_variable_mapping_application_roster(key, roster_seed=seed,
+            roster=roster)
     roster_digest = roster.get("roster_digest")
     pairs = roster.get("pairs")
     if (not isinstance(roster_digest, str)
@@ -103,24 +111,32 @@ def _verify_shared_context_roster(cohort: Path,
         pair = by_pair.get(pair_id)
         context_id = task.get("recurrence_context_id")
         status = task.get("recurrence_context_status")
-        rule = task.get("_private_context_rule")
+        rule = (task.get("_private_context_rule")
+            if verify_private_context_conditions else None)
         if (not isinstance(pair_id, str) or not isinstance(pair, Mapping)
-                or not isinstance(rule, tuple) or len(rule) != 2
-                or any(type(value) is not int for value in rule)):
+                or (verify_private_context_conditions
+                    and (not isinstance(rule, tuple) or len(rule) != 2
+                        or any(type(value) is not int for value in rule)))):
             raise ValueError("affine_support_owner_context_task_binding_invalid")
         stable_id = _source_recurrence_context_id(key=key,
             roster_seed=seed, pair_id=pair_id)
         if condition == "recurring":
-            valid = (status == "stable" and context_id == stable_id
-                and rule == (pair.get("multiplier"), pair.get("offset")))
+            valid = status == "stable" and context_id == stable_id
+            if verify_private_context_conditions:
+                valid = valid and rule == (
+                    pair.get("multiplier"), pair.get("offset"))
         elif condition == "changed":
-            valid = (status == "changed" and context_id == stable_id
-                and rule != (pair.get("multiplier"), pair.get("offset")))
+            valid = status == "changed" and context_id == stable_id
+            if verify_private_context_conditions:
+                valid = valid and rule != (
+                    pair.get("multiplier"), pair.get("offset"))
         elif condition == "unseen":
             unseen_id = _source_unseen_recurrence_context_id(key=key,
                 roster_seed=seed, pair_id=pair_id)
-            valid = (status == "stable" and context_id == unseen_id
-                and rule != (pair.get("multiplier"), pair.get("offset")))
+            valid = status == "stable" and context_id == unseen_id
+            if verify_private_context_conditions:
+                valid = valid and rule != (
+                    pair.get("multiplier"), pair.get("offset"))
         else:
             valid = False
         if not valid:
@@ -220,7 +236,8 @@ def _task_request_descriptor(oracle: Mapping[str, Any],
 
 
 def _verify_task(cohort: Path, task_row: Mapping[str, Any], *,
-        registered_builder_digest: str) -> dict[str, Any]:
+        registered_builder_digest: str,
+        public_context_only: bool = False) -> dict[str, Any]:
     role, pair, scale = (task_row.get("role"), task_row.get("pair_index"),
         task_row.get("scale"))
     context_condition = task_row.get("context_condition")
@@ -237,6 +254,102 @@ def _verify_task(cohort: Path, task_row: Mapping[str, Any], *,
     plan, _plan_sha = _read(task_root / "heldout-plan.json")
     request, request_sha = _read(
         task_root / "target-request" / "target-request.json")
+    if public_context_only:
+        if (role not in {"positive_target", "negative_target"}
+                or context_condition not in {"recurring", "changed", "unseen"}
+                or not isinstance(task_row.get("roster_pair_id"), str)):
+            raise ValueError("affine_support_owner_public_context_role_invalid")
+        receipt, receipt_sha = _read(
+            task_root / "support-key" / "support-owner-receipt.json")
+        descriptor = request.get("task_descriptor")
+        support = request.get("target_support_examples")
+        plan_body = dict(plan)
+        plan_digest = plan_body.pop("plan_digest", None)
+        receipt_body = dict(receipt)
+        receipt_digest = receipt_body.pop("receipt_digest", None)
+        receipt_fields = {"schema_version", "status", "task_digest",
+            "support_digest", "support_key_file_sha256",
+            "public_request_file_sha256", "task_builder_sha256",
+            "heldout_probe_outputs_included", "candidate_authority",
+            "resident_integration", "receipt_digest"}
+        if (not isinstance(descriptor, Mapping)
+                or set(descriptor) != _REQUEST_DESCRIPTOR_FIELDS
+                or not isinstance(support, list) or support
+                or set(receipt) != receipt_fields
+                or plan_digest != digest(plan_body)
+                or plan.get("schema_version")
+                    != "sentientos.affine_verified_guideline_plan:v1"
+                or plan.get("task_digest") != task_row.get("task_digest")
+                or plan.get("task_family_id") != "integer_affine_prediction"
+                or descriptor.get("task_digest") != task_row.get("task_digest")
+                or descriptor.get("task_family_id") != "integer_affine_prediction"
+                or descriptor.get("requires_task_family_history") is not False
+                or not isinstance(descriptor.get("probe_inputs"), list)
+                or len(descriptor["probe_inputs"]) < 2
+                or any(type(value) is not int
+                    for value in descriptor["probe_inputs"])
+                or len(set(descriptor["probe_inputs"]))
+                    != len(descriptor["probe_inputs"])
+                or descriptor.get("probe_count")
+                    != len(descriptor["probe_inputs"])
+                or not isinstance(descriptor.get("recurrence_context_id"), str)
+                or re.fullmatch(r"ctx_[0-9a-f]{64}",
+                    descriptor["recurrence_context_id"]) is None
+                or descriptor.get("recurrence_context_status")
+                    not in {"stable", "changed"}
+                or request.get("schema_version")
+                    != "sentientos.affine_verified_guideline_request:v1"
+                or request.get("target_probes_included") is not True
+                or request.get("answer_keys_included") is not False
+                or request.get("candidate_authority") is not False
+                or request.get("model_inference_performed") is not False
+                or request.get("resident_integration") is not False
+                or plan.get("target_public_request_file_sha256") != request_sha
+                or plan.get("target_support_example_count") != 0
+                or plan.get("target_support_example_digest") != digest([])
+                or task_row.get("support_digest") != digest([])
+                or plan.get("support_owner_receipt_file_sha256") != receipt_sha
+                or plan.get("support_owner_receipt_digest") != receipt_digest
+                or task_row.get("support_owner_receipt_digest") != receipt_digest
+                or receipt_digest != digest(receipt_body)
+                or receipt.get("schema_version") != _RECEIPT_SCHEMA
+                or receipt.get("status")
+                    != "support_free_context_task_issued_by_registered_affine_task_builder"
+                or receipt.get("task_digest") != task_row.get("task_digest")
+                or not isinstance(receipt.get("support_key_file_sha256"), str)
+                or re.fullmatch(r"[0-9a-f]{64}",
+                    receipt["support_key_file_sha256"]) is None
+                or plan.get("support_key_file_sha256")
+                    != receipt.get("support_key_file_sha256")
+                or receipt.get("public_request_file_sha256") != request_sha
+                or receipt.get("task_builder_sha256")
+                    != registered_builder_digest
+                or plan.get("task_builder_sha256")
+                    != registered_builder_digest
+                or plan.get("inference_performed") is not False
+                or plan.get("heldout_evaluation_performed") is not False
+                or receipt.get("heldout_probe_outputs_included") is not False
+                or receipt.get("candidate_authority") is not False
+                or receipt.get("resident_integration") is not False):
+            raise ValueError(
+                "affine_support_owner_public_context_receipt_invalid")
+        return {
+            "task_digest": task_row["task_digest"], "role": role,
+            "support_digest": digest([]),
+            "support_owner_receipt_digest": receipt_digest,
+            "support_owner_receipt_reverified": True,
+            "support_count": 0,
+            "probe_count": len(descriptor["probe_inputs"]),
+            "support_labels_verified": True,
+            "heldout_probe_outputs_read": False,
+            "recurrence_context_id": descriptor["recurrence_context_id"],
+            "recurrence_context_status": descriptor[
+                "recurrence_context_status"],
+            "context_condition": context_condition,
+            "roster_pair_id": task_row.get("roster_pair_id"),
+            "_probe_inputs": list(descriptor["probe_inputs"]),
+            "_support_inputs": [],
+        }
     oracle, oracle_sha = _read(
         task_root / "support-key" / "support-oracle.json")
     receipt, receipt_sha = _read(
@@ -366,8 +479,17 @@ def _verify_task(cohort: Path, task_row: Mapping[str, Any], *,
     return verified
 
 
-def verify_cohort(cohort: Path) -> dict[str, Any]:
-    """Verify all frozen cohort support labels against support-only oracles."""
+def verify_cohort(cohort: Path, *,
+        verify_private_context_conditions: bool = True) -> dict[str, Any]:
+    """Verify frozen support labels and public context bindings.
+
+    ``verify_private_context_conditions=False`` is for selection-time use:
+    it authenticates context ID/status assignments without checking whether a
+    target's private rule matches its declared recurring/changed/unseen label.
+    Final scoring should keep the default and perform that private check.
+    """
+    if type(verify_private_context_conditions) is not bool:
+        raise ValueError("affine_support_owner_context_validation_mode_invalid")
     cohort = cohort.resolve(strict=True)
     manifest, _manifest_sha = _read(cohort / "cohort-manifest.json")
     manifest_body = dict(manifest)
@@ -420,14 +542,17 @@ def verify_cohort(cohort: Path) -> dict[str, Any]:
         raise ValueError("affine_support_owner_context_roster_mismatch")
     builder_digest = manifest["task_builder_sha256"]
     verified_tasks = [_verify_task(cohort, row,
-        registered_builder_digest=builder_digest) for row in tasks
+        registered_builder_digest=builder_digest,
+        public_context_only=not verify_private_context_conditions)
+        for row in tasks
         if isinstance(row, Mapping)]
     if len(verified_tasks) != len(tasks) or len({row["task_digest"]
             for row in verified_tasks}) != len(verified_tasks):
         raise ValueError("affine_support_owner_task_roster_invalid")
     shared_context_roster = _verify_shared_context_roster(
         cohort, verified_tasks,
-        expected_roster_digest=manifest.get("roster_digest"))
+        expected_roster_digest=manifest.get("roster_digest"),
+        verify_private_context_conditions=verify_private_context_conditions)
     context_roster_digest = (shared_context_roster[0]
         if shared_context_roster is not None else None)
     context_bindings = (shared_context_roster[1]
@@ -438,28 +563,32 @@ def verify_cohort(cohort: Path) -> dict[str, Any]:
             row["context_roster_binding_verified"] = True
             row["context_roster_digest"] = context_roster_digest
             row["context_roster_binding_receipt_digest"] = binding
-    stable_context_rules: dict[str, tuple[int, int]] = {}
-    changed_context_rules: dict[str, tuple[int, int]] = {}
-    for row in verified_tasks:
-        context_id = row.get("recurrence_context_id")
-        if context_id is None:
-            continue
-        rule = row.get("_private_context_rule")
-        if (not isinstance(rule, tuple) or len(rule) != 2
-                or any(type(value) is not int for value in rule)):
-            raise ValueError("affine_support_owner_context_rule_invalid")
-        if row.get("recurrence_context_status") == "stable":
-            prior = stable_context_rules.setdefault(context_id, rule)
-            if prior != rule:
-                raise ValueError("affine_support_owner_stable_context_rule_conflict")
-        else:
-            prior = changed_context_rules.setdefault(context_id, rule)
-            if prior != rule:
-                raise ValueError("affine_support_owner_changed_context_rule_conflict")
-    if any(context_id in stable_context_rules
-            and rule == stable_context_rules[context_id]
-            for context_id, rule in changed_context_rules.items()):
-        raise ValueError("affine_support_owner_changed_context_rule_not_changed")
+    if verify_private_context_conditions:
+        stable_context_rules: dict[str, tuple[int, int]] = {}
+        changed_context_rules: dict[str, tuple[int, int]] = {}
+        for row in verified_tasks:
+            context_id = row.get("recurrence_context_id")
+            if context_id is None:
+                continue
+            rule = row.get("_private_context_rule")
+            if (not isinstance(rule, tuple) or len(rule) != 2
+                    or any(type(value) is not int for value in rule)):
+                raise ValueError("affine_support_owner_context_rule_invalid")
+            if row.get("recurrence_context_status") == "stable":
+                prior = stable_context_rules.setdefault(context_id, rule)
+                if prior != rule:
+                    raise ValueError(
+                        "affine_support_owner_stable_context_rule_conflict")
+            else:
+                prior = changed_context_rules.setdefault(context_id, rule)
+                if prior != rule:
+                    raise ValueError(
+                        "affine_support_owner_changed_context_rule_conflict")
+        if any(context_id in stable_context_rules
+                and rule == stable_context_rules[context_id]
+                for context_id, rule in changed_context_rules.items()):
+            raise ValueError(
+                "affine_support_owner_changed_context_rule_not_changed")
     for row in verified_tasks:
         condition = row.get("context_condition")
         if condition is None:
@@ -550,10 +679,14 @@ def verify_cohort(cohort: Path) -> dict[str, Any]:
         "verified_context_probe_overlap_count": context_probe_overlap_count,
         "context_roster_binding_verified": shared_context_roster is not None,
         "context_roster_digest": context_roster_digest,
+        "private_context_rule_conditions_checked": (
+            verify_private_context_conditions),
         "verified_task_digests": sorted(task_digests),
         "verified_tasks": sorted(verified_tasks,
             key=lambda row: row["task_digest"]),
-        "support_oracle_read": True,
+        "support_oracle_read": verify_private_context_conditions,
+        "support_oracle_key_read": verify_private_context_conditions,
+        "support_owner_receipt_read": True,
         "probe_scoring_keys_opened": False,
         "heldout_probe_outputs_read": False,
         "model_inference_performed": False,

@@ -156,13 +156,19 @@ def run(*, target_cohort: Path, source_cohorts: list[Path],
         source_key_path=source_key_path) for path in source_cohorts]
     owner = HistorySupportEvidenceOwner(history_root=history_root,
         cycle_index=cycle_index)
-    audit = verify_cohort(target)
+    audit = verify_cohort(target,
+        verify_private_context_conditions=False)
     manifest = _read_object(target / "cohort-manifest.json")
     tasks = manifest.get("tasks")
     if (not isinstance(tasks, list) or not tasks
             or audit.get("status") != "all_support_owner_receipts_verified"
             or audit.get("probe_scoring_keys_opened") is not False
             or audit.get("heldout_probe_outputs_read") is not False
+            or audit.get("support_oracle_read") is not False
+            or audit.get("support_oracle_key_read") is not False
+            or audit.get("support_owner_receipt_read") is not True
+            or audit.get(
+                "private_context_rule_conditions_checked") is not False
             or audit.get("context_roster_binding_verified") is not True
             or audit.get("candidate_authority") is not False
             or audit.get("resident_integration") is not False):

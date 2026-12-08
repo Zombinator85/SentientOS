@@ -1,0 +1,42 @@
+{
+  "schema_version": "sentientos.context_bound_history_cpu_score_freeze:v4",
+  "status": "pre_outcome_score_protocol_frozen",
+  "implementation": "work/score_context_bound_history_cpu_pair_roster.py",
+  "implementation_sha256": "3a028d98515eb457ca302c0a84cb701a20e44319aab3abd94fb96c9d3c773241",
+  "input_result_schema": "sentientos.context_bound_history_cpu_roster_pairs:v2",
+  "supersedes": {
+    "freeze_file": "work/context_bound_history_cpu_score_freeze_20261207_v3.json",
+    "freeze_file_sha256": "2aaa4f48a9fa923fd54b4a0992edba2af4ac71954a0abba9d55b9c831f9f90f2"
+  },
+  "protocol_erratum": "V3 checked answer-key outputs by applying the committed multiplier and offset directly. V4 also recovers the affine mapping from differences between the first two distinct keyed probe outputs, requires an integral slope, and checks that the recovered parameters equal the committed parameters and fit every keyed output. This is an independent arithmetic consistency path for the synthetic fixture. No score was run under v1, v2, or v3.",
+  "source_context_binding": "Every context-bound candidate requires the source cohort plan, roster, key, owner receipt, and replayed source-plan verification; scorer binds the source context receipt digest into the frozen result.",
+  "target_key_access": "Only after canonical digest, target owner bindings, source candidate and context-receipt fingerprints, current-only baseline, complete task roster, and every deterministic answer/applicability pair have been replay-verified.",
+  "answer_key_validation": {
+    "committed_parameter_check": true,
+    "independent_output_difference_recovery": true,
+    "all_probe_outputs_rechecked": true,
+    "validation_occurs_after_full_roster_replay": true
+  },
+  "score_receipt_access_posture": {
+    "target_keys_opened_after_full_replay_validation": true,
+    "target_heldout_outputs_read_after_full_replay_validation": true
+  },
+  "reported_policy_outcomes": [
+    "current_only_correct_incorrect_abstained",
+    "history_enabled_correct_incorrect_abstained"
+  ],
+  "aggregation": [
+    "by_task",
+    "by_context_condition"
+  ],
+  "applicability_expectation_for_this_frozen_design": {
+    "recurring": true,
+    "changed": false,
+    "unseen": false
+  },
+  "target_parameter_disclosure": false,
+  "model_inference_performed": false,
+  "candidate_authority": false,
+  "execution_authority": false,
+  "resident_integration": false
+}
