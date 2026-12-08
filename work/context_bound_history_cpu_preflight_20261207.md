@@ -75,21 +75,22 @@ Each batch contains 18 source slots. A slot's outer deadline is three
 runtime or a guarantee that a batch finishes within five hours: schedule and
 per-slot validation overhead is additional and not separately bounded here.
 
-The current runner cannot use this option. Before any inference, a separately
-versioned coordinator and partial-ledger verifier would need to be implemented
-and frozen. They must keep the original schedule digest and order, launch the
-same pinned one-slot command with the same model manifest, seed, GPU-layer
-setting, history snapshot, and private roots, and append into one ledger that
-the existing full-schedule auditor can validate when all slots finish. A
-window may end only after an entire batch has completed. The next invocation
-must verify every earlier slot as completed and accept only the next batch.
-An unmatched `slot_started`, terminal failure, or uncertain slot outcome must
-fail closed; never retry that slot or continue past a failed slot. The
-coordinator must not read target keys or change candidate selection. Until
-that code and its partial-checkpoint audit are frozen, use the existing
-all-at-once runner only when a continuous window is available, or leave the
-cohort unrun. This is an operational execution variant, not authorization to
-alter the scientific protocol.
+The current runner cannot use this option. A separate coordinator prototype
+now exists at `work/run_variable_mapping_source_execution_windowed.py`. It
+keeps the pinned source checkout untouched, revalidates the schedule and clean
+source revision, launches the pinned one-slot command, and accepts resume only
+from a completed whole-batch ledger prefix. The prefix parser rejects failed,
+out-of-order, or uncertain slots; it never retries. The final ledger uses the
+existing full-schedule schema so the existing auditor can verify it after all
+slots finish.
+
+This prototype has not been run or frozen for inference. It still needs a
+focused review and verification of the partial-prefix cases, failure paths,
+and final-ledger compatibility before a versioned execution freeze binds its
+implementation and the existing schedule digest. Until that is done, use the
+existing all-at-once runner only when a continuous window is available, or
+leave the cohort unrun. This is an operational execution variant, not
+authorization to alter the scientific protocol.
 
 The pinned rootless runner's `variable_mapping_source_task` branch returns
 after `_run_variable_mapping_source_task`; that function requires exactly
