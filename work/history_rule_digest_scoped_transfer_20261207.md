@@ -71,12 +71,16 @@ mismatch tasks:
 | 02 | 3 | 0 | 6 | 0 | 1.00 | 1.00 | `sha256:0ee37bec2d0e06f800c2b090527f149cfc98cbd1d78448cf6825d41f52ada520` |
 | 03 | 3 | 0 | 6 | 0 | 1.00 | 1.00 | `sha256:08dfe380f80776075cae6fc8c3502fee51bfb2d09d36e3754dd0b3359f2d6ab5` |
 
-This is a successful check of the frozen owner-certified gate on its
-candidate-conditioned synthetic roster. The roles are deliberately generated
-from the candidate and mismatch roster; these 27 task slots are not
-independent candidate discoveries or an estimate of real-world selector
-precision. No answer keys, target outputs, model processes, or inference were
-accessed. Hermes behavior on these packages remains unmeasured.
+The certificate's support-derived target rule digest also agreed with every
+builder role: all positive roles matched the source rule, and all mismatch
+roles differed. The updated scorer makes this a required label-consistency
+check before it reports gate metrics. This is a successful check of the frozen
+owner-certified gate on its candidate-conditioned synthetic roster. The roles
+are deliberately generated from the candidate and mismatch roster; these 27
+task slots are not independent candidate discoveries or an estimate of
+real-world selector precision. No answer keys, target outputs, model
+processes, or inference were accessed. Hermes behavior on these packages
+remains unmeasured.
 
 ## Provenance
 

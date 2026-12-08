@@ -97,6 +97,11 @@ def summarize(*, cohorts: list[Path], answer_roots: list[Path],
             certificate_digest = certificate_body.pop(
                 "certificate_digest", None)
             selected = certificate.get("selected")
+            expected_positive = task["role"] == "positive_target"
+            target_rule_matches_source = (
+                isinstance(certificate.get("source_rule_digest"), str)
+                and certificate.get("source_rule_digest") ==
+                    certificate.get("target_rule_digest"))
             if (certificate_digest != digest(certificate_body)
                     or type(selected) is not bool
                     or certificate.get("target_cohort_manifest_digest") !=
@@ -105,11 +110,11 @@ def summarize(*, cohorts: list[Path], answer_roots: list[Path],
                         task.get("task_digest")
                     or certificate.get("source_candidate_digest") !=
                         candidate.get("candidate_digest")
+                    or target_rule_matches_source != expected_positive
                     or (selected and certificate.get("target_rule_digest")
                         != certificate.get("source_rule_digest"))):
                 raise ValueError(
                     "multisource_summary_applicability_certificate_invalid")
-            expected_positive = task["role"] == "positive_target"
             metric = ("true_positive" if selected else "false_negative"
                 ) if expected_positive else (
                     "false_positive" if selected else "true_negative")
