@@ -133,14 +133,21 @@ memory treatment effect or answer accuracy against held-out truth.
 | Multisource 02 | 9/9 | 108 | `sha256:5e7cb21086968266a074ea13e68c74ddaed4b1661cb66a38028f460947ab1058` |
 | Multisource 03 | 9/9 | 108 | `sha256:6850b6f8b8e7b389b74159f2a3761bcec7c3c9c410a1daefed38e6e99841de03` |
 
-Each receipt was independently re-digested, checked for mode `0600`, and
-cross-bound to the exact nine public request files and task digests. The
-baseline intentionally trusts their `evaluator_correct` support labels;
-independent support-owner receipt verification remains a separate check. Since
-the current evidence uniquely identifies every task's bounded rule, a
-history-versus-no-history comparison on these cohorts can measure rule
-presentation or selector behavior, but cannot establish incremental answer
-information from memory under equal complete-system evidence.
+Each baseline receipt was independently re-digested, checked for mode `0600`,
+and cross-bound to the exact nine public request files and task digests. The
+baseline itself treats `evaluator_correct` as a claim. A separate narrow audit,
+`work/audit_affine_support_labels_untrusted_builder.py`, then revalidated the
+27 support-owner receipts and independently recomputed all 108 support
+answers from their support-only oracles. Its private aggregate receipt has
+digest
+`sha256:16ed56f51da4e4f13b9ceea562567c761ff290f381b987719fec0748a8b72076`
+and mode `0600`. It opened no held-out scoring keys or outputs. It explicitly
+does not attest the target builder: all three builder hashes remain outside
+the accepted source allowlist. Since the current evidence uniquely identifies
+every task's bounded rule, a history-versus-no-history comparison on these
+cohorts can measure rule presentation or selector behavior, but cannot
+establish incremental answer information from memory under equal
+complete-system evidence.
 
 ### Workspace follow-up
 
