@@ -31,6 +31,22 @@ The retained archive has neither context-bound candidates nor distinct
 supported rules, so it cannot supply the candidate bank required by this
 target cohort.
 
+## Frozen source-acquisition schedule recheck
+
+The private source cohort plan was reconstructed from its matching roster and
+commitment key using `prepare_variable_mapping_source_task.py --verify-cohort`.
+It verified 18 pairs and 54 slots without inference. The existing execution
+schedule was then revalidated in `--verify-existing` mode against that plan,
+roster, and key. Its digest is
+`sha256:30a6c8546f6ae349b2b805b829c809b839f61b2cffd1ef83398192ac1399d5dc`.
+
+The schedule has three fixed batches of 54 model calls each: 18 source slots
+with the three frozen history conditions per batch. Its per-call timeout is
+180 seconds, so the timeout-only upper bound is 2 hours 42 minutes per batch
+and 8 hours 6 minutes total. That is a worst-case bound, not measured runtime.
+The schedule is nonadaptive: do not omit slots to fit an estimated window.
+The CPU recheck did not invoke the model or touch the GPU.
+
 ## Code change
 
 `audit_affine_support_owner_receipts.py` now recognizes the frozen cohort's
