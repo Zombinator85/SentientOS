@@ -32,6 +32,8 @@ _SUPPORT_KEY_SCHEMA = "sentientos.affine_support_owner_key:v1"
 # Historical builder digest remains valid for already-frozen cohorts. New
 # cohorts bind receipts to the current builder source digest.
 _LEGACY_HISTORY_TRANSFER_BUILDER_DIGESTS = frozenset({
+    # Frozen context-bound target cohort built at source revision 3224937.
+    "e7ba49fa99bd85dae59af4f1250a66802f1d2a2343a68f773d8123ef961a33df",
     "69f643ac56530bf3c050ec56555332efe3abf422cd718f5b1c11935d3fd33bbd",
     "2ed55148958c4e59f8aeaf9ac2fb2c57a2612a8c03f101132a0a101b550bb428",
 })

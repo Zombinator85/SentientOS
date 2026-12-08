@@ -414,7 +414,8 @@ def certify_history_rule_applicability(*, target_request: Mapping[str, Any],
             or verified[0].get("support_labels_verified") is not True):
         raise ValueError("history_applicability_target_support_unverified")
 
-    target_induction = _compatible_rules(AFFINE_FAMILY, support)
+    target_induction = (_compatible_rules(AFFINE_FAMILY, support)
+        if support else [])
     distinct_positive_inputs = {row.get("probe_input") for row in support
         if isinstance(row, Mapping) and row.get("evaluator_correct") is True}
     source_examples = source_packet.get("examples")
@@ -591,6 +592,248 @@ def verify_history_rule_applicability_certificate(certificate: Mapping[str, Any]
         "execution_authority": False,
         "resident_integration": False,
     }
+
+
+def execute_history_rule_applicability_cpu_pair(*,
+        certificate: Mapping[str, Any], target_request: Mapping[str, Any],
+        target_cohort: Path, history_owner: Any,
+        source_packet: Mapping[str, Any],
+        source_rule_candidate: Mapping[str, Any],
+        source_task_family_id: str, source_fact_id: str | None = None,
+        source_cohort_plan_path: Path | None = None,
+        source_roster_path: Path | None = None,
+        source_key_path: Path | None = None) -> dict[str, Any]:
+    """Freeze current-only and certified-history outputs with the bounded DSL.
+
+    This CPU research adapter closes the gap between independently stored
+    source and target cohorts. It consumes no target key or held-out output,
+    and creates no resident or execution authority.
+    """
+    from work.executable_developmental_candidate import (
+        AFFINE_FAMILY, _compatible_rules, evaluate,
+    )
+
+    inputs = {
+        "target_request": target_request,
+        "target_cohort": target_cohort,
+        "history_owner": history_owner,
+        "source_packet": source_packet,
+        "source_rule_candidate": source_rule_candidate,
+        "source_task_family_id": source_task_family_id,
+        "source_fact_id": source_fact_id,
+        "source_cohort_plan_path": source_cohort_plan_path,
+        "source_roster_path": source_roster_path,
+        "source_key_path": source_key_path,
+    }
+    checked = verify_history_rule_applicability_certificate(
+        certificate, **inputs)
+    descriptor = target_request.get("task_descriptor")
+    probes = (descriptor.get("probe_inputs")
+        if isinstance(descriptor, Mapping) else None)
+    if (not isinstance(probes, list) or not probes
+            or any(type(probe) is not int for probe in probes)
+            or certificate.get("target_request_digest") != _digest({
+                key: value for key, value in target_request.items()
+                if key != "request_digest"})
+            or certificate.get("target_task_digest")
+                != descriptor.get("task_digest")):
+        raise ValueError("history_applicability_cpu_target_binding_invalid")
+    support = target_request.get("target_support_examples")
+    if not isinstance(support, list):
+        raise ValueError("history_applicability_cpu_target_support_invalid")
+    support_by_input: dict[int, int] = {}
+    support_conflict = False
+    for row in support:
+        if (not isinstance(row, Mapping)
+                or type(row.get("probe_input")) is not int
+                or type(row.get("observed_answer")) is not int):
+            raise ValueError("history_applicability_cpu_target_support_invalid")
+        x, y = row["probe_input"], row["observed_answer"]
+        if x in support_by_input and support_by_input[x] != y:
+            support_conflict = True
+        else:
+            support_by_input[x] = y
+    support_rows = [{"probe_input": x, "observed_answer": y}
+        for x, y in support_by_input.items()]
+    current_rules = ([] if support_conflict or len(support_by_input) < 2
+        else _compatible_rules(AFFINE_FAMILY, support_rows))
+    current_rule = current_rules[0] if len(current_rules) == 1 else None
+    current_support_status = (
+        "conflicting_current_support" if support_conflict else
+        "insufficient_distinct_current_support" if len(support_by_input) < 2 else
+        "unique_bounded_affine_rule_from_current_support"
+            if current_rule is not None else
+        "no_bounded_affine_rule_fits_current_support"
+            if not current_rules else "ambiguous_current_support")
+    current_only = ([evaluate(current_rule, probe) for probe in probes]
+        if current_rule is not None else [None] * len(probes))
+    if checked["selected"]:
+        rule = source_rule_candidate.get("source_rule")
+        if (not isinstance(rule, Mapping)
+                or certificate.get("source_rule_digest") != _rule_digest(rule)
+                or certificate.get("target_rule_digest") != _rule_digest(rule)):
+            raise ValueError("history_applicability_cpu_selected_rule_invalid")
+        history_enabled = [evaluate(rule, probe) for probe in probes]
+        policy = "owner_certified_history_exact_execution"
+    else:
+        history_enabled = list(current_only)
+        policy = ("owner_certified_history_withheld_current_support_used"
+            if current_rule is not None else
+            "owner_certified_history_withheld_current_support_abstained")
+    body = {
+        "schema_version": "sentientos.history_rule_cpu_answer_pair:v1",
+        "status": "history_rule_cpu_answer_pair_frozen",
+        "target_task_digest": descriptor["task_digest"],
+        "target_request_digest": certificate["target_request_digest"],
+        "applicability_certificate_digest": checked["certificate_digest"],
+        "source_candidate_digest": certificate["source_candidate_digest"],
+        "policy": policy,
+        "applicability_status": certificate.get("status"),
+        "applicability_selected": checked["selected"],
+        "target_context_owner_verified": certificate.get(
+            "target_context_owner_verified"),
+        "probe_count": len(probes),
+        "current_support_distinct_input_count": len(support_by_input),
+        "current_support_conflict": support_conflict,
+        "current_support_status": current_support_status,
+        "current_support_rule_digest": (_rule_digest(current_rule)
+            if current_rule is not None else None),
+        "current_only_answers": current_only,
+        "history_enabled_answers": history_enabled,
+        "current_only_answer_digest": _digest(current_only),
+        "history_enabled_answer_digest": _digest(history_enabled),
+        "applicability_reverified": True,
+        "target_scoring_key_opened": False,
+        "target_heldout_outputs_read": False,
+        "model_inference_performed": False,
+        "candidate_authority": False,
+        "execution_authority": False,
+        "resident_integration": False,
+    }
+    return {**body, "pair_digest": _digest(body)}
+
+
+def execute_history_rule_bank_applicability_cpu_pair(*,
+        certificate: Mapping[str, Any] | None, target_request: Mapping[str, Any],
+        target_cohort: Path, history_owner: Any,
+        source_bindings: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Freeze same-information outputs using the owner-verified rule bank."""
+    from work.executable_developmental_candidate import (
+        AFFINE_FAMILY, _compatible_rules, evaluate,
+    )
+
+    expected, checked = _certify_history_rule_bank_applicability(
+        target_request=target_request, target_cohort=target_cohort,
+        history_owner=history_owner, source_bindings=source_bindings)
+    if (certificate is not None
+            and (not isinstance(certificate, Mapping)
+                or dict(certificate) != expected)):
+        raise ValueError("history_rule_bank_certificate_binding_invalid")
+    descriptor = target_request.get("task_descriptor")
+    probes = (descriptor.get("probe_inputs")
+        if isinstance(descriptor, Mapping) else None)
+    request_digest = _digest({key: value for key, value in target_request.items()
+        if key != "request_digest"})
+    if (not isinstance(probes, list) or not probes
+            or any(type(probe) is not int for probe in probes)
+            or expected.get("target_task_digest")
+                != descriptor.get("task_digest")
+            or any(child.get("target_request_digest") != request_digest
+                for _binding, child in checked)):
+        raise ValueError("history_rule_bank_cpu_target_binding_invalid")
+    support = target_request.get("target_support_examples")
+    if not isinstance(support, list):
+        raise ValueError("history_rule_bank_cpu_target_support_invalid")
+    support_by_input: dict[int, int] = {}
+    support_conflict = False
+    for row in support:
+        if (not isinstance(row, Mapping)
+                or type(row.get("probe_input")) is not int
+                or type(row.get("observed_answer")) is not int):
+            raise ValueError("history_rule_bank_cpu_target_support_invalid")
+        x, y = row["probe_input"], row["observed_answer"]
+        if x in support_by_input and support_by_input[x] != y:
+            support_conflict = True
+        else:
+            support_by_input[x] = y
+    support_rows = [{"probe_input": x, "observed_answer": y}
+        for x, y in support_by_input.items()]
+    current_rules = ([] if support_conflict or len(support_by_input) < 2
+        else _compatible_rules(AFFINE_FAMILY, support_rows))
+    current_rule = current_rules[0] if len(current_rules) == 1 else None
+    current_only = ([evaluate(current_rule, probe) for probe in probes]
+        if current_rule is not None else [None] * len(probes))
+    if expected["selected"]:
+        selected = [(binding, child) for binding, child in checked
+            if child.get("source_candidate_digest")
+                == expected["selected_candidate_digest"]]
+        if len(selected) != 1:
+            raise ValueError("history_rule_bank_cpu_selected_candidate_invalid")
+        binding, child = selected[0]
+        candidate = binding.get("source_rule_candidate")
+        rule = candidate.get("source_rule") if isinstance(candidate, Mapping) else None
+        if (not isinstance(rule, Mapping)
+                or child.get("selected") is not True
+                or _rule_digest(rule) != expected.get("selected_rule_digest")
+                or _rule_digest(rule) != child.get("source_rule_digest")):
+            raise ValueError("history_rule_bank_cpu_selected_rule_invalid")
+        history_enabled = [evaluate(rule, probe) for probe in probes]
+        policy = "owner_certified_history_bank_exact_execution"
+    else:
+        history_enabled = list(current_only)
+        policy = ("history_bank_ambiguous_current_support_used"
+            if expected.get("status") == "withheld_ambiguous_history_rule_bank"
+            and current_rule is not None else
+            "history_bank_ambiguous_current_support_abstained"
+            if expected.get("status") == "withheld_ambiguous_history_rule_bank"
+            else "history_bank_withheld_current_support_used"
+            if current_rule is not None else
+            "history_bank_withheld_current_support_abstained")
+    support_status = (
+        "conflicting_current_support" if support_conflict else
+        "insufficient_distinct_current_support" if len(support_by_input) < 2 else
+        "unique_bounded_affine_rule_from_current_support"
+            if current_rule is not None else
+        "no_bounded_affine_rule_fits_current_support"
+            if not current_rules else "ambiguous_current_support")
+    body = {
+        "schema_version": "sentientos.history_rule_bank_cpu_answer_pair:v1",
+        "status": "history_rule_bank_cpu_answer_pair_frozen",
+        "target_task_digest": descriptor["task_digest"],
+        "target_request_digest": request_digest,
+        "applicability_certificate_digest": expected["certificate_digest"],
+        "selected_candidate_digest": expected["selected_candidate_digest"],
+        "selected_rule_digest": expected["selected_rule_digest"],
+        "applicability_status": expected["status"],
+        "applicability_selected": expected["selected"],
+        "source_candidate_count": expected["source_candidate_count"],
+        "candidate_applicability_outcomes": [{
+            "source_candidate_digest": child.get(
+                "source_candidate_digest"),
+            "source_rule_digest": child.get("source_rule_digest"),
+            "status": child.get("status"),
+            "selected": child.get("selected"),
+            "target_context_owner_verified": child.get(
+                "target_context_owner_verified"),
+        } for _binding, child in checked],
+        "policy": policy,
+        "probe_count": len(probes),
+        "current_support_distinct_input_count": len(support_by_input),
+        "current_support_conflict": support_conflict,
+        "current_support_status": support_status,
+        "current_only_answers": current_only,
+        "history_enabled_answers": history_enabled,
+        "current_only_answer_digest": _digest(current_only),
+        "history_enabled_answer_digest": _digest(history_enabled),
+        "applicability_reverified": True,
+        "target_scoring_key_opened": False,
+        "target_heldout_outputs_read": False,
+        "model_inference_performed": False,
+        "candidate_authority": False,
+        "execution_authority": False,
+        "resident_integration": False,
+    }
+    return {**body, "pair_digest": _digest(body)}
 
 
 def project_history_rule_to_guideline(*, certificate: Mapping[str, Any],

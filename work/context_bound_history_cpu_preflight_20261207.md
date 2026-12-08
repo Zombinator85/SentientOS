@@ -1,0 +1,65 @@
+# Context-Bound History CPU Preflight — 2026-12-07
+
+## Result
+
+The frozen target cohort has a valid current-information baseline, but the
+available retained candidate is not eligible for this cohort's support-free,
+context-bound tasks. The CPU applicability path correctly withholds it. This
+is an applicability result, not evidence that history improves answers or that
+Hermes can use the rule.
+
+## Evidence
+
+| Check | Result |
+|---|---|
+| Frozen target owner audit | All support-owner receipts verified; context-roster binding verified. The audit reports no scoring-key access, held-out-output access, or inference. |
+| Target roster | 54 tasks: 18 recurring, 18 changed, 18 unseen. The baseline's target-manifest digest matches the frozen manifest. |
+| Current-only baseline | Digest valid; 54 tasks and 648 probes; all answers abstain. The artifact records zero support rows and no history-candidate, target-output, or scoring-key reads. |
+| Available retained candidate | Owner re-verification succeeds, but its recurrence-context binding is absent. |
+| CPU pair replay | All 54 frozen tasks and 648 probes were checked with the one-candidate bank. No task selected a rule; both policies abstained on every probe. Candidate-level applicability was `withheld_changed_recurrence_context` on all 18 changed tasks and `withheld_recurrence_context_mismatch` on the 18 recurring and 18 unseen tasks. |
+| Private replay receipt | Digest revalidated; file mode is `0600`; task and probe counts match the frozen roster. It records no scoring-key, held-out-output, or model access. |
+
+The precommitted new source cohort contains 54 slots and plans 162 model
+invocations. Its precommit says new source inference has not been performed.
+The resulting context-bound source candidate needed by this target cohort is
+therefore not yet available in the retained candidate tested here.
+
+## Code change
+
+`audit_affine_support_owner_receipts.py` now recognizes the frozen cohort's
+legacy builder fingerprint. Its hash was matched to
+`prepare_affine_verified_guideline_cohort.py` in pinned source revision
+`322493793beab47899746699b22b1197467a4d66`; the development-branch owner audit
+then verified all target support receipts and the context roster.
+
+`verified_guideline_applicability.py` now handles an empty support list before
+attempting affine induction, allowing the shared-context applicability path to
+reach its owner-binding checks. It also provides
+`execute_history_rule_applicability_cpu_pair` and
+`execute_history_rule_bank_applicability_cpu_pair` re-verify their respective
+certificates, give both policies the same bounded current-support solver, and
+execute a historical rule only after selection. The bank report retains each
+candidate's applicability status and rule digest for stage-level analysis.
+Both adapters read no target key or held-out output and grant no authority.
+
+`run_context_bound_history_cpu_pair_roster.py` provides a roster-level entry
+point. It accepts one or more source cohorts, optional source context-owner
+plans, the target cohort, history-owner paths, and the support-only baseline.
+It checks the baseline against the target owner roster, writes answer vectors
+only under the private experiment root with mode `0600`, and emits a compact
+stage summary to stdout. Its CLI help and AST parse were checked, then the
+runner itself completed a full-roster replay. Its per-task vectors and
+applicability outcomes match the direct replay; the runner also records an
+explicit selection boolean.
+
+The private full-roster receipt is
+`context-bound-target-cohort-20261207-v2-legacy-bank-cpu-pairs.json`, with
+digest `sha256:e66a471efc23b371a9c8828cf5cceb247f3c40c05d08734e641deebc0794c4fc`.
+The end-to-end runner receipt is
+`context-bound-target-cohort-20261207-v2-legacy-bank-cpu-pairs-runner-v1.json`,
+with digest `sha256:20794a3647ba3f3558f717ed950a58100bd6798c6d84f15a783c8ce4ef9a03b0`.
+
+Static parsing and `git diff --check` passed. This work added no inference and
+did not alter the frozen cohorts. The next useful cognition result requires a
+qualified context-bound source candidate; the GPU remains paused under the
+current session instruction.
