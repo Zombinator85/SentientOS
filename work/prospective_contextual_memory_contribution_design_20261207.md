@@ -371,12 +371,17 @@ and v5 task plans remain the default. The resident runner accepts the new
 cohort schema and continues through its existing score, writeback, and history
 owner path.
 
-This is a source change, not yet an exercised source run. AST parsing and
-whitespace checks passed, but the full private-plan round trip has not been
-performed. Cohort preparation also requires a clean committed source tree; the
-current worktree has extensive preexisting edits, so I have not created a plan
-that could not satisfy its source-revision binding. The archive audit still
-finds no v7 affine history records.
+At the time this passage was written, the private-plan round trip had not yet
+been performed, and the dirty worktree prevented creating a plan with a valid
+source-revision binding. The later [context-bound history CPU
+preflight](context_bound_history_cpu_preflight_20261207.md) supersedes those
+preparation statements: it reconstructed the frozen v7 plan from its roster
+and commitment key (18 pairs and 54 slots), revalidated the fixed schedule
+(`sha256:30a6c8546f6ae349b2b805b829c809b839f61b2cffd1ef83398192ac1399d5dc`),
+and confirmed a clean dedicated checkout at pinned revision
+`322493793beab47899746699b22b1197467a4d66`. It did not run inference. The
+scheduled 162-call source cohort remains unrun, and the retained archive still
+has no recurrence-bound v7 affine candidates.
 
 Before source inference, freeze a separate prospective target-generation rule
 that does not inspect the acquired candidate, and retain changed and unseen
