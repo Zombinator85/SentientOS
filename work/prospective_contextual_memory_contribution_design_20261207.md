@@ -170,10 +170,14 @@ must be covered by the salted task commitment. A source audit found that the
 main model-replacement artifact store and durable-learning reconstruction
 already accept v7. The synthetic model-replacement rehearsal's task
 reconstruction had been dropping the family schema, response contract, and
-recurrence-context binding; its parser now preserves those fields and its
-preparer can construct an opt-in v7 fixture. This rehearsal is synthetic-only
-and does not provide scored model evidence. Recheck this path when the rehearsal
-schema changes.
+recurrence-context binding; its parser now preserves those fields, rejects
+unknown declared task schemas, and its preparer can construct an opt-in v7
+fixture. The historical-examples journal had a separate v6-only private task
+loader; it now round-trips v7 recurrence fields and response contract v3 in a
+new private plan schema while retaining older plan formats. These are static
+implementation findings; no runtime replay was performed. The changes are
+plumbing, not scored model evidence. Recheck them when either plan schema
+changes.
 
 Require several independently acquired candidates with genuinely distinct
 rules for any cross-rule claim. The current seven affine source-task
