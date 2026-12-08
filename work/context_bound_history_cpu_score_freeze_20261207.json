@@ -1,0 +1,26 @@
+{
+  "schema_version": "sentientos.context_bound_history_cpu_score_freeze:v1",
+  "status": "pre_outcome_score_protocol_frozen",
+  "implementation": "work/score_context_bound_history_cpu_pair_roster.py",
+  "implementation_sha256": "0606F28B87CB1BB2F788C85B5BA0D4F6D039561DD3724FA4DF33580895B99570",
+  "input_result_schema": "sentientos.context_bound_history_cpu_roster_pairs:v1",
+  "target_key_access": "Only after canonical digest, target owner bindings, source bank fingerprints, current-only baseline, complete task roster, and every deterministic answer/applicability pair have been replay-verified.",
+  "reported_policy_outcomes": [
+    "current_only_correct_incorrect_abstained",
+    "history_enabled_correct_incorrect_abstained"
+  ],
+  "aggregation": [
+    "by_task",
+    "by_context_condition"
+  ],
+  "applicability_expectation_for_this_frozen_design": {
+    "recurring": true,
+    "changed": false,
+    "unseen": false
+  },
+  "target_parameter_disclosure": false,
+  "model_inference_performed": false,
+  "candidate_authority": false,
+  "execution_authority": false,
+  "resident_integration": false
+}

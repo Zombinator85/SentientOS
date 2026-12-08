@@ -142,3 +142,23 @@ target v2 owner audit returned
 matched the source roster digest. That audit opened no target scoring keys or
 held-out outputs and performed no inference. This verifies the cohort
 cross-binding only; no source candidate or behavioral outcome exists yet.
+
+### Frozen score handoff
+
+The context-bound roster-pair receipt has no compatible scorer in the prior
+tree. `score_context_bound_history_cpu_pair_roster.py` now implements one and
+is bound by `context_bound_history_cpu_score_freeze_20261207.json` (implementation
+SHA-256 `0606f28b87cb1bb2f788c85b5ba0d4f6d039561dd3724fa4df33580895b99570`).
+Before any target key access, it checks the frozen receipt digest and owner
+bindings, source-candidate bank digests, the support-only baseline digest and
+roster, then recomputes every task's current-only and history-enabled vectors
+and applicability result from the private inputs. A mismatch aborts scoring.
+After that whole-roster check, it validates each target key against the task,
+probe list, and held-out plan, and reports correct, incorrect, and abstained
+answers by policy, context condition, and task. Applicability dispositions are
+reported separately against the frozen recurring/changed/unseen roster.
+
+The scorer passed an AST parse, CLI-help inspection, and `git diff --check`.
+It has not been run on the private pair receipt and opens no key during those
+checks. Consequently it is a prepared, pre-outcome scoring protocol; neither
+source acquisition nor target scoring or inference has occurred.
