@@ -50,6 +50,20 @@ those subprocess deadlines sum to 9 hours 54 minutes, with schedule-level
 validation overhead in addition. These are timeout ceilings, not measured
 runtime.
 
+Although the schedule labels those calls as three batches, the pinned runner
+flattens all batch slots and executes them serially in one invocation. Its CLI
+has no batch selector, and it refuses to start when the ledger already exists;
+the runner stops at the first failed slot and does not resume. Therefore the
+three labels are not safe restart boundaries. An interruption or failed slot
+can leave an incomplete ledger that this runner cannot continue, and rerunning
+from slot one is not an authorized recovery path. The 9-hour-54-minute ceiling
+is longer than one five-hour usage window, but the schedule alone does not
+establish whether a local child process would survive a ChatGPT usage pause.
+Do not infer that behavior either way. If inference is later authorized, first
+choose an execution arrangement that can truthfully preserve and recover the
+frozen per-slot receipts, or reserve a continuous window for this all-at-once
+runner; do not change the frozen cohort or silently split/retry it.
+
 The pinned rootless runner's `variable_mapping_source_task` branch returns
 after `_run_variable_mapping_source_task`; that function requires exactly
 three cognition observations and three inference resource receipts. The
