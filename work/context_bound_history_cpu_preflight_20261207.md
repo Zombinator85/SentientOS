@@ -42,10 +42,21 @@ roster, and key. Its digest is
 
 The schedule has three fixed batches of 54 model calls each: 18 source slots
 with the three frozen history conditions per batch. Its per-call timeout is
-180 seconds, so the timeout-only upper bound is 2 hours 42 minutes per batch
-and 8 hours 6 minutes total. That is a worst-case bound, not measured runtime.
-The schedule is nonadaptive: do not omit slots to fit an estimated window.
-The CPU recheck did not invoke the model or touch the GPU.
+180 seconds, so the sum of model-call timeouts is 2 hours 42 minutes per batch
+and 8 hours 6 minutes total. That is not the complete subprocess wall-clock
+ceiling: the pinned schedule runner gives each source slot an outer timeout of
+three 180-second calls plus 120 seconds of overhead. Across 54 serial slots,
+those subprocess deadlines sum to 9 hours 54 minutes, with schedule-level
+validation overhead in addition. These are timeout ceilings, not measured
+runtime.
+
+The pinned rootless runner's `variable_mapping_source_task` branch returns
+after `_run_variable_mapping_source_task`; that function requires exactly
+three cognition observations and three inference resource receipts. The
+generic cycle's later acquisition and transfer stages are bypassed for these
+scheduled slots, confirming the 162-call schedule does not omit a second
+transfer set. The schedule is nonadaptive: do not omit slots to fit an
+estimated window. This CPU audit did not invoke the model or touch the GPU.
 
 ### Exact execution checkout reconciliation
 
