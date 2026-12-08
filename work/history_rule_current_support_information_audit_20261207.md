@@ -38,6 +38,33 @@ study because the support already determines the rule.
 | Hermes prompt | `prepare_history_rule_transfer_prompts_v7.py` includes task digest, family, probes, and output contract. The selected arm adds the candidate rule and matching task digests. | Target support rows and scoring keys are omitted. | A rule-interface comparison with unequal complete-system evidence; name it accordingly. |
 | Final scoring | Private scoring keys are separate from prompts and opened by the scoring stage. | No scoring key was read and no scoring was performed. A later support-only diagnostic used public requests only. | No model-behavior result follows from this audit or diagnostic. |
 
+### Cross-check against the 2026-12-07 cognition review
+
+The review's two requested CPU checks align with this audit: the existing
+support-only solver already establishes that the legacy nine-task cohort is
+fully identifiable from current evidence, and the source path can be traced
+without treating target support validation as target answer selection.
+
+For the current history-bank adapter, source owners and source candidates are
+reverified per binding. `certify_history_rule_applicability` checks a fixed
+registry mapping only for the **source** family; its target induction calls
+`_compatible_rules(AFFINE_FAMILY, target_support)` directly. The target family
+is the generic affine family, and its task digest is used to bind the public
+request to the cohort row, not to retrieve a mapping. `verify_cohort` does
+read private support-owner artifacts to validate the public support labels;
+that validation is separate from the subsequent support-only rule induction.
+Thus the source path shows no target mapping-registry lookup in applicability,
+while the complete custody pipeline is not accurately described as reading
+only public data.
+
+The attempted multi-store routing audit rederived its source candidates, then
+stopped when target support verification rejected the frozen cohort's builder
+fingerprint. The fingerprint is not in the verifier's explicit legacy set.
+No compatibility exception was added without independently locating the
+preserved builder source. The bank-routing result therefore remains
+unverified; this failure does not invalidate the already recorded legacy
+support-only baseline or establish a model result.
+
 ## Supported claim and next decision
 
 The current four-pair support design allows a no-history bounded affine

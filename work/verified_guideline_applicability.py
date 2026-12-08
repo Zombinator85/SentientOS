@@ -715,7 +715,7 @@ def execute_history_rule_applicability_cpu_pair(*,
 
 def execute_history_rule_bank_applicability_cpu_pair(*,
         certificate: Mapping[str, Any] | None, target_request: Mapping[str, Any],
-        target_cohort: Path, history_owner: Any,
+        target_cohort: Path, history_owner: Any | None = None,
         source_bindings: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Freeze same-information outputs using the owner-verified rule bank."""
     from work.executable_developmental_candidate import (
@@ -956,7 +956,7 @@ HISTORY_RULE_BANK_CERTIFICATE_SCHEMA = (
 
 
 def _certify_history_rule_bank_applicability(*, target_request: Mapping[str, Any],
-        target_cohort: Path, history_owner: Any,
+        target_cohort: Path, history_owner: Any | None,
         source_bindings: Sequence[Mapping[str, Any]]) -> tuple[
             dict[str, Any], list[tuple[Mapping[str, Any], dict[str, Any]]]]:
     """Reverify a bounded history candidate bank and bind its unique match."""
@@ -971,7 +971,7 @@ def _certify_history_rule_bank_applicability(*, target_request: Mapping[str, Any
                     "source_packet", "source_rule_candidate",
                     "source_task_family_id", "source_fact_id",
                     "source_cohort_plan_path", "source_roster_path",
-                    "source_key_path"})
+                    "source_key_path", "history_owner"})
                 or not {"source_packet", "source_rule_candidate",
                     "source_task_family_id"}.issubset(binding)):
             raise ValueError("history_rule_bank_binding_invalid")
@@ -990,7 +990,7 @@ def _certify_history_rule_bank_applicability(*, target_request: Mapping[str, Any
         inputs = {
             "target_request": target_request,
             "target_cohort": target_cohort,
-            "history_owner": history_owner,
+            "history_owner": binding.get("history_owner", history_owner),
             "source_packet": binding.get("source_packet"),
             "source_rule_candidate": binding.get("source_rule_candidate"),
             "source_task_family_id": binding.get("source_task_family_id"),
@@ -999,6 +999,8 @@ def _certify_history_rule_bank_applicability(*, target_request: Mapping[str, Any
             "source_roster_path": binding.get("source_roster_path"),
             "source_key_path": binding.get("source_key_path"),
         }
+        if inputs["history_owner"] is None:
+            raise ValueError("history_rule_bank_source_owner_missing")
         certificate = certify_history_rule_applicability(**inputs)
         checked.append((binding, certificate))
 
@@ -1055,13 +1057,16 @@ def _certify_history_rule_bank_applicability(*, target_request: Mapping[str, Any
 
 
 def certify_history_rule_bank_applicability(*, target_request: Mapping[str, Any],
-        target_cohort: Path, history_owner: Any,
+        target_cohort: Path, history_owner: Any | None = None,
         source_bindings: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Select only a unique owner-reverified source rule from a small bank.
 
     Each binding contains its own source packet, rule candidate, and family.
-    The existing single-candidate verifier remains the authority for each
-    entry; this wrapper only resolves ambiguity across the complete bank.
+    It may also carry its own ``history_owner`` when sources live in distinct
+    private stores; otherwise the shared owner is used. The existing
+    single-candidate verifier remains the authority for each entry; this
+    wrapper only resolves ambiguity across the complete bank. Owner objects
+    are runtime dependencies and are not authenticated by this wrapper.
     """
     certificate, _checked = _certify_history_rule_bank_applicability(
         target_request=target_request, target_cohort=target_cohort,
@@ -1092,7 +1097,7 @@ def verify_history_rule_bank_applicability_certificate(
 
 def project_history_rule_bank_to_guideline(*, certificate: Mapping[str, Any],
         target_request: Mapping[str, Any], target_cohort: Path,
-        history_owner: Any,
+        history_owner: Any | None = None,
         source_bindings: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Project a unique bank match through the existing single-rule adapter."""
     expected, checked = _certify_history_rule_bank_applicability(
@@ -1112,7 +1117,7 @@ def project_history_rule_bank_to_guideline(*, certificate: Mapping[str, Any],
             certificate=child,
             target_request=target_request,
             target_cohort=target_cohort,
-            history_owner=history_owner,
+            history_owner=binding.get("history_owner", history_owner),
             source_packet=binding["source_packet"],
             source_rule_candidate=binding["source_rule_candidate"],
             source_task_family_id=binding["source_task_family_id"],
