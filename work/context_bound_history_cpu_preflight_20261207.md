@@ -102,3 +102,31 @@ Static parsing and `git diff --check` passed. This work added no inference and
 did not alter the frozen cohorts. The next useful cognition result requires a
 qualified context-bound source candidate; the GPU remains paused under the
 current session instruction.
+
+### Post-inference source-to-target handoff
+
+The frozen target replay expects one owner-evidence bundle per candidate, but
+the source execution schedule emits run directories and scores rather than
+those bundles. `work/prepare_context_bound_history_source_bindings.py` now
+provides that CPU-only handoff. It reaudits all 54 source slots, reissues
+history evidence through `HistorySupportEvidenceOwner`, and verifies each
+eligible candidate against its v7 source plan, roster, and key before writing
+private `owner-evidence` directories. It accepts no target cohort or target
+scoring material. The rule is fixed in
+`work/context_bound_history_source_binding_freeze_20261207.json`, digest
+`sha256:cdb3420b76ccffd92d8b88a77b49a5e9f462be368e56042a2401f52696fea83b`;
+it binds source plan digest
+`sha256:134a0ba7b5c9c7e8e0bd8dd4c1c7798df7437342953ffc0285d7a675e4f2133d`
+and implementation SHA-256
+`defd404f9b59abe90040575e96b2886e327370c86e1dcada82e93f8924bcb49e`.
+
+To avoid selecting whichever repetition happened to yield the best result,
+candidate induction is fixed to `source_run_index == 1`, with no fallback.
+The independent source audit still accounts for all three repetitions per
+pair; a first-run candidate that is unavailable, insufficient, unstable, or
+does not match its private source plan is withheld. The resulting bank is at
+most 18 candidates, within the target selector's 32-candidate bound.
+
+The bridge has only passed AST parsing and CLI-help inspection. It has not
+been run against source outputs because inference remains unperformed; its
+runtime handoff is therefore prepared, not yet verified end to end.
