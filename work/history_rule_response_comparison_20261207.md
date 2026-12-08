@@ -39,7 +39,17 @@ Both arms abstained on all twelve probes in the positive context. This gives no 
 
 This is not independent transfer evidence. The matching target mapping was chosen after the source rule was inspected. In addition, the model-visible task text already states how to derive the affine rule and includes enough correct examples to calculate it. The guideline's condition names an exact task digest, but the current task digest is absent from the model-visible prompt, so Hermes cannot directly check that condition.
 
-Do not rerun this cohort. A useful successor should be frozen before looking at the source candidate, make the committed task identity visible so the applicability condition can be checked, and avoid giving the target prompt the rule being evaluated. Keep no-guideline, selected-guideline, and all-guidelines arms token-matched. Verify all receipts before opening any answer key.
+Do not rerun this cohort. The prospective successor is now the frozen
+context-bound history cohort documented in
+`context_bound_history_cpu_preflight_20261207.md` and
+`context_bound_history_information_flow_audit_20261207.md`. It has 54
+support-free targets split evenly across recurring, changed, and unseen
+contexts. Its v7 task descriptor exposes the owner-bound context identity and
+status to the task prompt without exposing target rule parameters; current-only
+and history-enabled policies receive the same target fields and executor. The
+162-call source-acquisition schedule is frozen in three batches but remains
+unrun while inference is paused. This successor addresses the post-hoc target
+and rule-revealing-support limitations above, but has no behavioral result yet.
 
 ## Provenance
 
