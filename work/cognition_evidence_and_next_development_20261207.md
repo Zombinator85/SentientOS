@@ -321,3 +321,35 @@ run ID, probe/correct/incorrect/abstained counts, zero unknown outcomes, and
 history-present score digest. It does not infer or touch the model, the GPU,
 the target key, or source execution. This is a CPU code-path hardening only;
 the planned 162 source invocations remain unrun while GPU inference is paused.
+
+### Historical-transfer information-flow cross-check (2026-12-07)
+
+I re-traced the exact owner-backed transfer path highlighted in the supplied
+review. `induce_verified_history_rule` reopens historical records and score
+support through `HistorySupportEvidenceOwner`, then fits the bounded rule from
+positive scored examples. `certify_history_rule_applicability` consults
+`FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS` only to admit/check the *source*
+fixed-family candidate. Its target family is the generic
+`integer_affine_prediction`; target-rule selection calls the bounded affine
+fitter on support rows already checked against the target support-owner
+receipt. No target mapping registry lookup enters that selection branch.
+The target cohort builder intentionally uses the known source candidate to
+construct its positive matches, however, so this is candidate-conditioned
+feasibility evidence rather than a prospective estimate of natural match rate.
+
+Keep the two CPU baselines scoped to their own cohorts. The legacy nine-task
+transfer diagnostic had four target support pairs per task; its support-only
+solver uniquely fit all nine tasks and produced answers for all 108 probes.
+That demonstrates that current support alone already determines those targets,
+so it is an interface/capability comparison, not incremental information
+from memory. The separate 54-task recurrence-context target has zero support
+rows; its no-history baseline abstains on all 648 probes. Those results do not
+contradict each other: they have different frozen target contracts. Neither
+baseline is a Hermes result. The candidate-conditioned 9-task roster, the
+legacy support-rich diagnostic, and the 54-task support-free context roster
+must not be pooled or represented as one prospective study.
+
+Source inspection and receipt crosswalk only; no private target key, new
+outcome, or model call was opened for this check. The remaining causal question
+requires the separately frozen prospective target/source protocol and, for
+behavior, a future authorized Hermes window.
