@@ -44,7 +44,12 @@ def _private_path(path: Path, *, directory: bool = True) -> Path:
 
 
 def _answer_key(task_root: Path, task_digest: str,
-        probes: list[int]) -> tuple[list[int], str]:
+        request: dict[str, Any]) -> tuple[list[int], str]:
+    descriptor = request.get("task_descriptor")
+    probes = descriptor.get("probe_inputs") if isinstance(descriptor, dict) else None
+    if (not isinstance(probes, list) or not probes
+            or any(type(value) is not int for value in probes)):
+        raise ValueError("context_bound_score_probe_roster_invalid")
     key_path = task_root / "scoring-key" / "answer-key.json"
     key = _read(key_path)
     key_sha = hashlib.sha256(key_path.read_bytes()).hexdigest()
@@ -63,6 +68,20 @@ def _answer_key(task_root: Path, task_digest: str,
             or not isinstance(key.get("commitment_nonce"), str)
             or expected != [key["multiplier"] * x + key["offset"] for x in probes]):
         raise ValueError("context_bound_score_answer_key_binding_invalid")
+    from sentientos.developmental_model_replacement_experiment import (
+        ObjectivePredictionTask,
+    )
+    task = ObjectivePredictionTask(
+        multiplier=key["multiplier"], offset=key["offset"],
+        probe_input=probes[0], additional_probe_inputs=tuple(probes[1:]),
+        task_family_id="integer_affine_prediction",
+        requires_task_family_history=False, family_contract_version=7,
+        response_contract_version=1,
+        commitment_nonce=key["commitment_nonce"],
+        recurrence_context_id=descriptor.get("recurrence_context_id"),
+        recurrence_context_status=descriptor.get("recurrence_context_status"))
+    if task.public_descriptor()["task_digest"] != task_digest:
+        raise ValueError("context_bound_score_answer_key_task_digest_mismatch")
     return expected, key_sha
 
 
@@ -148,7 +167,10 @@ def score(*, target_cohort: Path, source_cohorts: list[Path],
         raise ValueError("context_bound_score_baseline_invalid")
     baseline_by_task = {row.get("task_digest"): row for row in baseline.get("tasks", [])
         if isinstance(row, dict)}
-    if set(baseline_by_task) != set(task_by_digest):
+    baseline_tasks = baseline.get("tasks")
+    if (not isinstance(baseline_tasks, list)
+            or len(baseline_by_task) != len(baseline_tasks)
+            or set(baseline_by_task) != set(task_by_digest)):
         raise ValueError("context_bound_score_baseline_roster_invalid")
 
     source_bindings = [_source_binding(path,
@@ -161,6 +183,9 @@ def score(*, target_cohort: Path, source_cohorts: list[Path],
             or frozen.get("source_candidate_count") != len(source_bindings)
             or frozen.get("source_candidate_digests") != source_digests):
         raise ValueError("context_bound_score_source_bank_invalid")
+    if frozen.get("probe_count") != sum(
+            row["pair"].get("probe_count", 0) for row in frozen_rows):
+        raise ValueError("context_bound_score_probe_count_mismatch")
     expected_source_hashes = {
         "work/audit_affine_support_owner_receipts.py": hashlib.sha256(
             (repository / "work/audit_affine_support_owner_receipts.py").read_bytes()).hexdigest(),
@@ -207,11 +232,9 @@ def score(*, target_cohort: Path, source_cohorts: list[Path],
     task_results = []
     for task_digest in sorted(verified):
         item = verified[task_digest]
+        expected, key_sha = _answer_key(item["root"], task_digest,
+            item["request"])
         probes = item["request"]["task_descriptor"]["probe_inputs"]
-        if (not isinstance(probes, list) or not probes
-                or any(type(value) is not int for value in probes)):
-            raise ValueError("context_bound_score_probe_roster_invalid")
-        expected, key_sha = _answer_key(item["root"], task_digest, probes)
         vectors = {"current_only": item["pair"]["current_only_answers"],
             "history_enabled": item["pair"]["history_enabled_answers"]}
         task_counts = {policy: {"correct": 0, "incorrect": 0, "abstained": 0}

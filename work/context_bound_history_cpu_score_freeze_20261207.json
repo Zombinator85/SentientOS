@@ -2,7 +2,7 @@
   "schema_version": "sentientos.context_bound_history_cpu_score_freeze:v1",
   "status": "pre_outcome_score_protocol_frozen",
   "implementation": "work/score_context_bound_history_cpu_pair_roster.py",
-  "implementation_sha256": "0606F28B87CB1BB2F788C85B5BA0D4F6D039561DD3724FA4DF33580895B99570",
+  "implementation_sha256": "F3534BADC5AA2B55D8C3194813146D82CFA13AF7ECF86FAFAFB7790AFEE89D57",
   "input_result_schema": "sentientos.context_bound_history_cpu_roster_pairs:v1",
   "target_key_access": "Only after canonical digest, target owner bindings, source bank fingerprints, current-only baseline, complete task roster, and every deterministic answer/applicability pair have been replay-verified.",
   "reported_policy_outcomes": [
