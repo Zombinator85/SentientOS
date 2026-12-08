@@ -25,6 +25,19 @@ CANDIDATE_SOURCE_RUN_INDEX = 1
 FREEZE_PATH = (REPOSITORY / "work"
     / "context_bound_history_source_binding_freeze_20261207.json")
 MAX_JSON_BYTES = 8_000_000
+BINDING_DEPENDENCY_PATHS = (
+    "scripts/prepare_variable_mapping_source_task.py",
+    "work/audit_variable_mapping_history_candidates.py",
+    "work/verified_history_support_evidence.py",
+    "sentientos/resident_developmental_cognition.py",
+    "sentientos/developmental_history_intervention_experiment.py",
+    "sentientos/resident_developmental_writeback.py",
+    "sentientos/governed_local_model_invocation.py",
+    "sentientos/rootless_experimental_ollama_epistemic_session.py",
+    "work/score_history_derived_relation_candidate.py",
+    "work/rootless_history_boundary_campaign.py",
+    "work/negative_guidance_intervention.py",
+)
 
 sys.path.insert(0, str(REPOSITORY))
 
@@ -97,6 +110,18 @@ def _implementation_sha256() -> str:
     return hashlib.sha256(normalized).hexdigest()
 
 
+def _dependency_sha256() -> dict[str, str]:
+    result = {}
+    for relative in BINDING_DEPENDENCY_PATHS:
+        path = REPOSITORY / relative
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("context_source_dependency_missing_or_symlink")
+        normalized = path.read_text(encoding="utf-8").replace(
+            "\r\n", "\n").encode("utf-8")
+        result[relative] = hashlib.sha256(normalized).hexdigest()
+    return result
+
+
 def _read_freeze() -> dict[str, Any]:
     if FREEZE_PATH.is_symlink() or not FREEZE_PATH.is_file():
         raise ValueError("context_source_freeze_missing_or_invalid")
@@ -113,6 +138,8 @@ def _read_freeze() -> dict[str, Any]:
             or freeze.get("freeze_digest") != digest(body)
             or freeze.get("binding_implementation_sha256")
                 != _implementation_sha256()
+            or freeze.get("binding_dependency_sha256")
+                != _dependency_sha256()
             or freeze.get("candidate_source_run_index")
                 != CANDIDATE_SOURCE_RUN_INDEX
             or freeze.get("candidate_selection_rule")

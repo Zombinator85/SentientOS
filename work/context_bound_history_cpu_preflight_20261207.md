@@ -114,11 +114,16 @@ eligible candidate against its v7 source plan, roster, and key before writing
 private `owner-evidence` directories. It accepts no target cohort or target
 scoring material. The rule is fixed in
 `work/context_bound_history_source_binding_freeze_20261207.json`, digest
-`sha256:cdb3420b76ccffd92d8b88a77b49a5e9f462be368e56042a2401f52696fea83b`;
+`sha256:53ee9a2b4b005aa9ebcaaf861826db3abd784ed2f44a32d688aef0fa14af8ccd`;
 it binds source plan digest
 `sha256:134a0ba7b5c9c7e8e0bd8dd4c1c7798df7437342953ffc0285d7a675e4f2133d`
 and implementation SHA-256
-`defd404f9b59abe90040575e96b2886e327370c86e1dcada82e93f8924bcb49e`.
+`0593131fb2a1d1a95071599d7d1ec68d93138d22ce21c59ce54a83c95262f3ce`.
+The freeze also binds normalized SHA-256 fingerprints for its candidate
+auditor, history evidence owner, source-plan loader, resident history
+projection and writeback owners, inference receipt verifiers, and scoring
+helpers. The bridge now rejects a dependency change unless its freeze is
+explicitly updated before the source outcomes are inspected.
 
 To avoid selecting whichever repetition happened to yield the best result,
 candidate induction is fixed to `source_run_index == 1`, with no fallback.
