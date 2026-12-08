@@ -329,6 +329,23 @@ authorization or claims about wall-clock duration. A family that cannot
 provide genuinely distinct applicability conditions and answer keys should
 not be counted as an independent family.
 
+Keep this seven-arm mechanism ablation separate from a later utility
+confirmation. If the next decision is only whether the full typed candidate
+helps beyond raw experience and a token-matched sham, those are the three
+necessary arms; proposition and partial-typed arms answer a different question.
+Across three families, 18 blocks each would use 162 answer calls plus three
+candidate-induction calls, but the power note below shows that this is only a
+floor. Under the same illustrative no-ties sign-test assumptions, 37 blocks per
+family (111 total) uses 333 answer calls and gives about 80.7% power for a
+single contrast at a 70% task-win probability and one-sided `alpha = 0.05`.
+If both candidate-control contrasts are co-primary, a conservative
+`alpha = 0.025` per contrast requires 49 blocks per family (147 total): 441
+answer calls plus three induction calls, with about 81.0% power per contrast.
+That still does not guarantee the joint two-family replication claim, and
+ties lower the effective sample size. Freeze the contrast hierarchy and the
+number of families before inference; do not switch arms or stopping rules after
+seeing outcomes.
+
 ## Outcomes and retention rule
 
 **Primary comparison:** full typed candidate versus raw experience on
