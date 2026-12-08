@@ -9,7 +9,7 @@ import stat
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 
 def _read_object(path: Path, *, maximum: int = 4_000_000) -> dict[str, Any]:
@@ -74,14 +74,49 @@ def _source_binding(source_cohort: Path, *,
             or owner_bindings.get("candidate_digest")
                 != candidate.get("candidate_digest")):
         raise ValueError("context_bound_cpu_source_candidate_binding_invalid")
+    context_id = candidate.get("recurrence_context_id")
+    context_status = candidate.get("recurrence_context_status")
+    context_paths = (source_cohort_plan_path, source_roster_path,
+        source_key_path)
+    context_binding = None
+    if context_id is not None:
+        if not all(path is not None for path in context_paths):
+            raise ValueError(
+                "context_bound_cpu_context_candidate_requires_source_owner_plans")
+        context_binding = _read_object(
+            evidence_root / "source-context-binding.json")
+        context_body = {key: value for key, value in context_binding.items()
+            if key != "receipt_digest"}
+        if (context_binding.get("receipt_digest") != _digest(context_body)
+                or context_binding.get("schema_version")
+                    != "sentientos.history_context_source_plan_binding:v1"
+                or context_binding.get("status")
+                    != "history_rule_and_context_reverified_against_v7_source_plans"
+                or context_binding.get("source_candidate_digest")
+                    != candidate.get("candidate_digest")
+                or context_binding.get("recurrence_context_id") != context_id
+                or context_binding.get("recurrence_context_status")
+                    != context_status
+                or context_binding.get("source_task_rule_matches_private_plans")
+                    is not True
+                or context_binding.get("target_keys_read") is not False
+                or context_binding.get("candidate_authority") is not False
+                or context_binding.get("execution_authority") is not False
+                or context_binding.get("resident_integration") is not False
+                or owner_bindings.get(
+                    "source_key_read_for_source_owner_verification") is not True
+                or owner_bindings.get("target_scoring_keys_read") is not False
+                or owner_bindings.get("candidate_authority") is not False
+                or owner_bindings.get("execution_authority") is not False
+                or owner_bindings.get("resident_integration") is not False):
+            raise ValueError("context_bound_cpu_source_context_receipt_invalid")
     binding: dict[str, Any] = {
         "source_packet": packet,
         "source_rule_candidate": candidate,
         "source_task_family_id": family,
         "source_fact_id": source_fact_id,
+        "source_context_binding": context_binding,
     }
-    context_paths = (source_cohort_plan_path, source_roster_path,
-        source_key_path)
     if any(path is not None for path in context_paths):
         if not all(path is not None for path in context_paths):
             raise ValueError("context_bound_cpu_source_context_paths_incomplete")
@@ -211,7 +246,7 @@ def run(*, target_cohort: Path, source_cohorts: list[Path],
     if len(pairs) != len(tasks):
         raise ValueError("context_bound_cpu_pair_roster_incomplete")
     body = {
-        "schema_version": "sentientos.context_bound_history_cpu_roster_pairs:v1",
+        "schema_version": "sentientos.context_bound_history_cpu_roster_pairs:v2",
         "status": "context_bound_history_cpu_pairs_frozen",
         "target_manifest_digest": audit["cohort_manifest_digest"],
         "target_roster_digest": audit["context_roster_digest"],
@@ -220,6 +255,11 @@ def run(*, target_cohort: Path, source_cohorts: list[Path],
         "source_candidate_count": len(source_bindings),
         "source_candidate_digests": [
             binding["source_rule_candidate"]["candidate_digest"]
+            for binding in source_bindings],
+        "source_context_binding_digests": [
+            (binding["source_context_binding"].get("receipt_digest")
+                if isinstance(binding.get("source_context_binding"), Mapping)
+                else None)
             for binding in source_bindings],
         "task_count": len(pairs),
         "probe_count": sum(pair["pair"]["probe_count"] for pair in pairs),

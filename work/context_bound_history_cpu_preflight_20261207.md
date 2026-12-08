@@ -166,9 +166,13 @@ tree. `score_context_bound_history_cpu_pair_roster.py` now implements one and
 is bound by `context_bound_history_cpu_score_freeze_20261207.json` (implementation
 SHA-256 `f3534badc5aa2b55d8c3194813146d82cfa13af7ecf86fafb7790afee89d57`).
 Before any target key access, it checks the frozen receipt digest and owner
-bindings, source-candidate bank digests, the support-only baseline digest and
-roster, then recomputes every task's current-only and history-enabled vectors
-and applicability result from the private inputs. A mismatch aborts scoring.
+bindings, source-candidate and source-context receipt digests, the support-only
+baseline digest and roster, then recomputes every task's current-only and
+history-enabled vectors and applicability result from the private inputs. A
+mismatch aborts scoring. A context-bound source candidate requires all three
+source owner-plan inputs; its source cohort plan, roster, and key are rechecked
+through the source-plan verifier, and the replayed context receipt must match
+the digest frozen into the roster-pair result (schema v2).
 After that whole-roster check, it validates each target key against the task,
 probe list, held-out plan, and reconstructed task digest, then reports correct,
 incorrect, and abstained answers by policy, context condition, and task.

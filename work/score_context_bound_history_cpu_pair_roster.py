@@ -119,7 +119,7 @@ def score(*, target_cohort: Path, source_cohorts: list[Path],
     frozen_body = {key: value for key, value in frozen.items()
         if key != "result_digest"}
     if (frozen.get("result_digest") != _digest(frozen_body)
-            or frozen.get("schema_version") != "sentientos.context_bound_history_cpu_roster_pairs:v1"
+            or frozen.get("schema_version") != "sentientos.context_bound_history_cpu_roster_pairs:v2"
             or frozen.get("status") != "context_bound_history_cpu_pairs_frozen"
             or frozen.get("target_manifest_digest") != audit.get("cohort_manifest_digest")
             or frozen.get("target_roster_digest") != audit.get("context_roster_digest")
@@ -179,9 +179,16 @@ def score(*, target_cohort: Path, source_cohorts: list[Path],
         source_key_path=source_key_path) for path in source_cohorts]
     source_digests = [binding["source_rule_candidate"]["candidate_digest"]
         for binding in source_bindings]
+    source_context_binding_digests = [
+        (binding["source_context_binding"].get("receipt_digest")
+            if isinstance(binding.get("source_context_binding"), dict)
+            else None)
+        for binding in source_bindings]
     if (not source_bindings or len(source_bindings) > 32
             or frozen.get("source_candidate_count") != len(source_bindings)
-            or frozen.get("source_candidate_digests") != source_digests):
+            or frozen.get("source_candidate_digests") != source_digests
+            or frozen.get("source_context_binding_digests")
+                != source_context_binding_digests):
         raise ValueError("context_bound_score_source_bank_invalid")
     if frozen.get("probe_count") != sum(
             row["pair"].get("probe_count", 0) for row in frozen_rows):

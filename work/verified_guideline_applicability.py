@@ -971,7 +971,8 @@ def _certify_history_rule_bank_applicability(*, target_request: Mapping[str, Any
                     "source_packet", "source_rule_candidate",
                     "source_task_family_id", "source_fact_id",
                     "source_cohort_plan_path", "source_roster_path",
-                    "source_key_path", "history_owner"})
+                    "source_key_path", "source_context_binding",
+                    "history_owner"})
                 or not {"source_packet", "source_rule_candidate",
                     "source_task_family_id"}.issubset(binding)):
             raise ValueError("history_rule_bank_binding_invalid")
@@ -1002,6 +1003,15 @@ def _certify_history_rule_bank_applicability(*, target_request: Mapping[str, Any
         if inputs["history_owner"] is None:
             raise ValueError("history_rule_bank_source_owner_missing")
         certificate = certify_history_rule_applicability(**inputs)
+        recorded_context = binding.get("source_context_binding")
+        certified_context_digest = certificate.get(
+            "source_context_binding_receipt_digest")
+        if ((isinstance(recorded_context, Mapping)
+                and recorded_context.get("receipt_digest")
+                    != certified_context_digest)
+                or (recorded_context is None
+                    and certified_context_digest is not None)):
+            raise ValueError("history_rule_bank_source_context_receipt_mismatch")
         checked.append((binding, certificate))
 
     matches = [certificate for _binding, certificate in checked
