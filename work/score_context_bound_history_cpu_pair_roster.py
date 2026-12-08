@@ -142,7 +142,11 @@ def score(*, target_cohort: Path, source_cohorts: list[Path],
         if isinstance(row, dict)}
     frozen_by_digest = {}
     for row in frozen_rows:
-        if not isinstance(row, dict) or not isinstance(row.get("pair"), dict):
+        if (not isinstance(row, dict)
+                or set(row) != {"context_condition", "pair"}
+                or row.get("context_condition") not in {
+                    "recurring", "changed", "unseen"}
+                or not isinstance(row.get("pair"), dict)):
             raise ValueError("context_bound_score_pair_invalid")
         digest = row["pair"].get("target_task_digest")
         if not isinstance(digest, str) or digest in frozen_by_digest:
@@ -221,8 +225,10 @@ def score(*, target_cohort: Path, source_cohorts: list[Path],
             target_request=request, target_cohort=target, history_owner=owner,
             source_bindings=source_bindings, certificate=None)
         condition = conditions.get(task_digest)
+        frozen_row = frozen_by_digest[task_digest]
         if (pair.get("target_task_digest") != task_digest
-                or pair != frozen_by_digest[task_digest]
+                or frozen_row.get("context_condition") != condition
+                or pair != frozen_row["pair"]
                 or pair.get("current_only_answers") != baseline_by_task[task_digest].get("answers")
                 or condition not in {"recurring", "changed", "unseen"}):
             raise ValueError("context_bound_score_pair_reverification_failed")

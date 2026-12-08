@@ -178,9 +178,9 @@ cross-binding only; no source candidate or behavioral outcome exists yet.
 ### Frozen score handoff
 
 The context-bound roster-pair receipt has no compatible scorer in the prior
-tree. `score_context_bound_history_cpu_pair_roster.py` now implements one and
-is bound by `context_bound_history_cpu_score_freeze_20261207.json` (implementation
-SHA-256 `f3534badc5aa2b55d8c3194813146d82cfa13af7ecf86fafb7790afee89d57`).
+tree. `score_context_bound_history_cpu_pair_roster.py` implements one. Its
+original pre-outcome scorer freeze is preserved in
+`context_bound_history_cpu_score_freeze_20261207.json`.
 Before any target key access, it checks the frozen receipt digest and owner
 bindings, source-candidate and source-context receipt digests, the support-only
 baseline digest and roster, then recomputes every task's current-only and
@@ -202,6 +202,15 @@ and records it as false. The loader now checks execution posture on the
 context receipt and checks only fields actually present in the owner-bindings
 schema. This correction has static validation only; the source-to-target
 handoff has not been run on acquired candidates.
+
+A second pre-outcome review found that the scorer compared the replayed pair
+object with its containing row, which also carries `context_condition` and
+would therefore reject every valid row before key access. The scorer now
+compares the pair payload and independently checks its context label against
+the target owner audit. This protocol erratum is bound by
+`context_bound_history_cpu_score_freeze_20261207_v2.json`, which records the
+new implementation fingerprint and supersedes the v1 freeze by file digest.
+Neither version has scored a target outcome or opened a target key.
 
 The scorer passed an AST parse, CLI-help inspection, and `git diff --check`.
 It has not been run on the private pair receipt and opens no key during those
