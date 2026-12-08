@@ -166,10 +166,14 @@ The current code path has several concrete propagation points:
 | Applicability certificate | `certify_history_rule_applicability` currently matches generic affine rules using current support. | Add a separate context mode that compares independently owner-issued bindings and change/conflict status; do not weaken the existing support-based path. |
 
 The v7 identity must be randomly assigned independently of rule parameters and
-must be covered by the salted task commitment. Schema versions and parsers in
-the model-replacement campaign and durable-learning task reconstruction also
-need explicit v7 handling; a new task schema is not usable if only the main
-request parser recognizes it.
+must be covered by the salted task commitment. A source audit found that the
+main model-replacement artifact store and durable-learning reconstruction
+already accept v7. The synthetic model-replacement rehearsal's task
+reconstruction had been dropping the family schema, response contract, and
+recurrence-context binding; its parser now preserves those fields and its
+preparer can construct an opt-in v7 fixture. This rehearsal is synthetic-only
+and does not provide scored model evidence. Recheck this path when the rehearsal
+schema changes.
 
 Require several independently acquired candidates with genuinely distinct
 rules for any cross-rule claim. The current seven affine source-task
