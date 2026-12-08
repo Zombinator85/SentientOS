@@ -375,6 +375,17 @@ ancestry. This adapts ReMe's utility-maintenance question to SentientOS's
 independent evaluation and authority boundaries. No candidate in this study
 receives resident, execution, or authority status. [ReMe primary paper](https://arxiv.org/abs/2512.10696)
 
+The 18-block requirement is a replication floor, not a power guarantee. As an
+illustration, a one-sided exact sign test over 18 non-tied task blocks reaches
+`p <= 0.05` only with at least 13 wins. If the candidate truly wins 65% of
+independent blocks, that rule has about 35.5% power; at 70% wins, about 53.4%.
+These figures do not account for ties or the two candidate-control
+comparisons, both of which reduce power. Before freezing inference, state the
+primary contrast, minimum practically useful task-level improvement, tie
+handling, multiplicity adjustment, and desired power. Keep the task block as
+the analysis unit; the twelve probes inside a block are not twelve independent
+replications.
+
 ## Current readiness
 
 The workbench contract and packet builder are experimental and have not been
