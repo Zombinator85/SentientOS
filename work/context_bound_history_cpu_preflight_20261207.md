@@ -168,3 +168,29 @@ The scorer passed an AST parse, CLI-help inspection, and `git diff --check`.
 It has not been run on the private pair receipt and opens no key during those
 checks. Consequently it is a prepared, pre-outcome scoring protocol; neither
 source acquisition nor target scoring or inference has occurred.
+
+### Resident history-to-prompt trace
+
+A read-only source trace of `sentientos/resident_developmental_cognition.py`
+(working-file SHA-256
+`941d86ff7fcba8cbcaf55b3f3f25bc88677e6c4672e52420dc34f24c108dcf51`)
+found an existing path for retained failures to govern a later request:
+
+1. `_prior_projection` scopes task-family examples to the current recurrence
+   context. Only stable, commitment-bound examples qualify for a stable target;
+   a changed-context marker revokes older examples from that context.
+2. `_task_family_history_prompt_projection` validates score-bound incorrect
+   examples, re-derives any rejected affine guess, and binds the serialized
+   history packet and instruction to the governed prompt digest.
+3. When the projection contains prior incorrect examples, request construction
+   adds `TASK_FAMILY_PRIOR_INCORRECT_EXAMPLE_INSTRUCTION`; the request validator
+   checks the prompt digest and recomputes the associated guidance receipt.
+
+This establishes that the resident request builder can deliver the retained
+failure and its qualified guidance. It does not establish model attention,
+behavioral effect, or correct target answers. The frozen context-bound CPU
+pair runner is a separate deterministic selector/executor path and explicitly
+records `resident_integration: false`; its score must not be presented as a
+Hermes result. Once qualified source candidates exist, a resident-model
+comparison remains a separate follow-up claim requiring equal current-task
+information, a frozen prompt protocol, and task-level scoring.
