@@ -31,6 +31,17 @@ In this cohort, explicitly reminding Hermes about a prior copy error did not pre
 
 This is one synthetic task family, one history-derived candidate, and three applicable tasks. It establishes neither natural-task performance nor a general feedback effect. Keep the prompt intervention experimental; no resident behavior or candidate authority changed.
 
+## Resident-prompt boundary
+
+A source trace confirms that the tested relation-specific check is not part of
+the default resident prompt. `_cognize` passes that check only for the explicit
+`vector_check` and `vector_check_positive_evidence` ablation targets; ordinary
+prompts pass no relation-specific check. Ordinary task-family prompts may still
+receive the broader instruction that prior incorrect examples are historical
+errors, not evidence to imitate or generalize. This study did not isolate that
+generic instruction, so its result supports keeping the relation-specific
+check experimental, not removing the generic provenance guidance.
+
 ## Provenance
 
 - Cohort manifest: `sha256:ad5aa1205a8c920c3c39fec2085e732b355ff643834149b020b66051a7b2fa7c`
