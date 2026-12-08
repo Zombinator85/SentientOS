@@ -25,6 +25,7 @@ from scripts.prepare_variable_mapping_source_task import (
     _require_private_directory,
     load_verified_source_cohort_plan,
     load_verified_source_task_plan,
+    source_history_boundary_digest,
 )
 from sentientos.local_model_authority import stream_sha256
 from work.audit_variable_mapping_source_execution import (
@@ -412,6 +413,51 @@ def execute_next_batch(*, cohort_plan_path: Path, roster_path: Path,
 
     _acquire_window_lock(lock_path, schedule["schedule_digest"])
     try:
+        # Revalidate every execution-defining input after acquiring the lock.
+        # The files are private, but this closes the preflight-to-launch gap
+        # and catches a changed history snapshot between operator windows.
+        locked_cohort = load_verified_source_cohort_plan(
+            cohort_plan_path=cohort_plan_path, target_plan_path=None,
+            roster_path=roster_path, key_path=key_path)
+        locked_schedule = _read_schedule(schedule_path)
+        locked_manifest_digest, locked_manifest_size = stream_sha256(
+            model_manifest)
+        if (locked_cohort.get("cohort_plan_digest")
+                != cohort.get("cohort_plan_digest")
+                or locked_schedule != schedule
+                or locked_schedule != build_schedule(
+                    cohort_plan_path=cohort_plan_path,
+                    roster_path=roster_path, key_path=key_path)
+                or "sha256:" + locked_manifest_digest
+                    != config.get("model_manifest_digest")
+                or locked_manifest_size != config.get("model_manifest_size")
+                or source_history_boundary_digest(history_root)
+                    != cohort.get("source_history_boundary_digest")):
+            raise ValueError("variable_mapping_execution_inputs_changed_under_lock")
+        _verify_pinned_checkout(source_repo=source_repo,
+            git_wrapper_directory=git_wrapper_directory,
+            expected_revision=cohort["source_repository_revision"])
+
+        # Another invocation may have completed this prefix after our initial
+        # preflight but before we acquired the lock. Re-read under the lock so
+        # a stale caller can never allocate the same run IDs twice.
+        current_completed = (_validate_completed_prefix(
+            ledger_path=ledger_path, schedule=schedule, cohort=cohort,
+            model_manifest_digest="sha256:" + manifest_digest,
+            history_root=history_root) if ledger_path.exists() else 0)
+        if current_completed != completed_before:
+            raise ValueError("variable_mapping_execution_prefix_changed")
+
+        for _batch, _slot_index, slot in current_batch:
+            plan_path = (cohort_plan_path.parent / slot["plan_path"]).resolve(strict=True)
+            plan, _task = load_verified_source_task_plan(
+                plan_path=plan_path, roster_path=roster_path, key_path=key_path)
+            if (plan.get("plan_digest") != slot.get("plan_digest")
+                    or plan.get("run_id") != slot.get("run_id")):
+                raise ValueError("variable_mapping_execution_slot_plan_changed_under_lock")
+            log_path = logs_directory / (slot["run_id"] + ".log")
+            if log_path.exists() or log_path.is_symlink():
+                raise ValueError("variable_mapping_execution_unallocated_log_exists")
         if not ledger_path.exists():
             _append_event(ledger_path, {
                 "event": "schedule_started",

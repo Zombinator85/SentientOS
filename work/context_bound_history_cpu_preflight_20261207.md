@@ -85,9 +85,14 @@ existing full-schedule schema so the existing auditor can verify it after all
 slots finish.
 
 This prototype has not been run or frozen for inference. It still needs a
-focused review and verification of the partial-prefix cases, failure paths,
-and final-ledger compatibility before a versioned execution freeze binds its
-implementation and the existing schedule digest. Until that is done, use the
+focused verification of the partial-prefix cases, failure paths, and
+final-ledger compatibility before a versioned execution freeze binds its
+implementation and the existing schedule digest. Manual source review found
+and closed a stale-prefix race: after acquiring its exclusive lock, the
+coordinator now rechecks the ledger prefix and revalidates the cohort, schedule,
+model manifest, history boundary, pinned checkout, and next-batch plans before
+allocating any slot. This is still source review, not behavioral verification.
+Until focused verification and a versioned freeze are complete, use the
 existing all-at-once runner only when a continuous window is available, or
 leave the cohort unrun. This is an operational execution variant, not
 authorization to alter the scientific protocol.
