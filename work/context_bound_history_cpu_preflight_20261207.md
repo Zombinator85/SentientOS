@@ -205,3 +205,23 @@ records `resident_integration: false`; its score must not be presented as a
 Hermes result. Once qualified source candidates exist, a resident-model
 comparison remains a separate follow-up claim requiring equal current-task
 information, a frozen prompt protocol, and task-level scoring.
+
+### Existing resident application runner reuse check
+
+The existing `scripts/run_variable_mapping_application_pair.py` is not a
+drop-in model evaluator for this cohort. It requires an
+`variable_mapping_application_cohort_analysis_plan:v2`, a
+`resident_correct_subset_application_prompt_preview`, and a preselected
+correct-subset relation; the rootless cycle then calls
+`run_frozen_correct_subset_application_pair` for two prompt arms. That studies
+application of a precomputed relation. It does not retrieve and select among
+the context-bound owner candidate bank or test recurring versus changed versus
+unseen applicability. Reusing it unchanged would conflate the intended claim.
+
+A resident-model follow-up should extend the existing resident owner path to
+the frozen context roster, keep current task information and generic checking
+instructions equal across arms, bind history-present records to the qualified
+source candidate set, and compare against history-withheld. Freeze its prompt,
+resource, failure, and scoring protocol before opening any target keys. The
+existing application runner may supply receipt and execution patterns, but its
+two-arm result cannot stand in for the memory effect.
