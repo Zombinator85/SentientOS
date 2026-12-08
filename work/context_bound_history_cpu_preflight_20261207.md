@@ -47,6 +47,22 @@ and 8 hours 6 minutes total. That is a worst-case bound, not measured runtime.
 The schedule is nonadaptive: do not omit slots to fit an estimated window.
 The CPU recheck did not invoke the model or touch the GPU.
 
+### Exact execution checkout reconciliation
+
+The cohort plan pins source revision
+`322493793beab47899746699b22b1197467a4d66` and records
+`inference_performed: false`. This revision exists locally and is an ancestor
+of the cognition development head at audit time,
+`d1435790ade331b86904ba2f1f853cabdbe6e632`.
+The development head is not an execution substitute: the pinned runner checks
+that the clean current source revision exactly equals the plan's pinned
+revision. An existing dedicated checkout, branch
+`cognition/context-bound-source-bridge-20261207`, is clean at the exact pinned
+revision and is attached to this chat. The frozen source cohort can therefore
+be resumed from its original source state without rebinding the plan or
+creating another worktree. This verifies execution provenance only; no model
+calls, scoring, or target outcomes have been produced.
+
 ## Code change
 
 `audit_affine_support_owner_receipts.py` now recognizes the frozen cohort's
