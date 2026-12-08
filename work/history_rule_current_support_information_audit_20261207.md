@@ -59,9 +59,12 @@ only public data.
 
 The attempted multi-store routing audit rederived its source candidates, then
 stopped when target support verification rejected the frozen cohort's builder
-fingerprint. The fingerprint is not in the verifier's explicit legacy set.
-No compatibility exception was added without independently locating the
-preserved builder source. The bank-routing result therefore remains
+fingerprint. The fingerprint is not in the verifier's explicit legacy set. A
+preserved builder file was located in the WSL source-checkouts directory, but
+its SHA-256 is `42e87f8f38d669aee70779dce10b8ab145e52a780d81faac9ccffbf72cb646be`,
+which does not match the cohort manifest's `10345a20dc2ebcfc3420f2bf808a61921212a6f64270117d41db332442836242`.
+The fetched Git refs also contain no matching builder source blob. No
+compatibility exception was added. The bank-routing result therefore remains
 unverified; this failure does not invalidate the already recorded legacy
 support-only baseline or establish a model result.
 
