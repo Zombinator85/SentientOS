@@ -64,6 +64,33 @@ choose an execution arrangement that can truthfully preserve and recover the
 frozen per-slot receipts, or reserve a continuous window for this all-at-once
 runner; do not change the frozen cohort or silently split/retry it.
 
+#### Five-hour window option (not yet executable)
+
+The frozen schedule's batch boundaries offer a possible way to fit execution
+into separate operator windows without changing task order or model conditions.
+Each batch contains 18 source slots. A slot's outer deadline is three
+180-second calls plus 120 seconds, or 11 minutes; therefore one batch has a
+3-hour-18-minute sum of slot deadlines. Three such batches account for the
+9-hour-54-minute total above. This is a timeout calculation, not a measured
+runtime or a guarantee that a batch finishes within five hours: schedule and
+per-slot validation overhead is additional and not separately bounded here.
+
+The current runner cannot use this option. Before any inference, a separately
+versioned coordinator and partial-ledger verifier would need to be implemented
+and frozen. They must keep the original schedule digest and order, launch the
+same pinned one-slot command with the same model manifest, seed, GPU-layer
+setting, history snapshot, and private roots, and append into one ledger that
+the existing full-schedule auditor can validate when all slots finish. A
+window may end only after an entire batch has completed. The next invocation
+must verify every earlier slot as completed and accept only the next batch.
+An unmatched `slot_started`, terminal failure, or uncertain slot outcome must
+fail closed; never retry that slot or continue past a failed slot. The
+coordinator must not read target keys or change candidate selection. Until
+that code and its partial-checkpoint audit are frozen, use the existing
+all-at-once runner only when a continuous window is available, or leave the
+cohort unrun. This is an operational execution variant, not authorization to
+alter the scientific protocol.
+
 The pinned rootless runner's `variable_mapping_source_task` branch returns
 after `_run_variable_mapping_source_task`; that function requires exactly
 three cognition observations and three inference resource receipts. The
