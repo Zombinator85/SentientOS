@@ -53,6 +53,76 @@ def summarize(*, cohorts: list[Path], answer_roots: list[Path],
         manifest = read(cohort / "cohort-manifest.json")
         candidate = read(cohort / "owner-evidence/source-rule-candidate.json")
         bindings = read(cohort / "owner-evidence/source-owner-bindings.json")
+        manifest_body = dict(manifest)
+        manifest_digest = manifest_body.pop("manifest_digest", None)
+        candidate_body = dict(candidate)
+        candidate_digest_recorded = candidate_body.pop("candidate_digest", None)
+        if (manifest_digest != digest(manifest_body)
+                or candidate_digest_recorded != digest(candidate_body)):
+            raise ValueError("multisource_summary_cohort_identity_invalid")
+        applicability_summary = read(cohort / "applicability-summary.json")
+        applicability_summary_body = dict(applicability_summary)
+        applicability_summary_digest = applicability_summary_body.pop(
+            "summary_digest", None)
+        if (applicability_summary_digest != digest(applicability_summary_body)
+                or applicability_summary.get("schema_version") !=
+                    "sentientos.history_target_applicability_summary:v1"
+                or applicability_summary.get("status") !=
+                    "three_history_matches_and_six_mismatches_owner_verified"
+                or applicability_summary.get("cohort_manifest_digest") !=
+                    manifest.get("manifest_digest")
+                or applicability_summary.get("source_candidate_digest") !=
+                    candidate.get("candidate_digest")
+                or applicability_summary.get("task_count") != 9
+                or applicability_summary.get("selected_count") != 3
+                or applicability_summary.get("withheld_count") != 6):
+            raise ValueError("multisource_summary_applicability_summary_invalid")
+        tasks = manifest.get("tasks")
+        if not isinstance(tasks, list) or len(tasks) != 9:
+            raise ValueError("multisource_summary_target_roster_invalid")
+        confusion = {"true_positive": 0, "false_positive": 0,
+            "true_negative": 0, "false_negative": 0}
+        seen_pairs: set[int] = set()
+        for task in tasks:
+            if (not isinstance(task, dict)
+                    or type(task.get("pair_index")) is not int
+                    or task["pair_index"] in seen_pairs
+                    or task.get("role") not in {
+                        "positive_target", "negative_target"}):
+                raise ValueError("multisource_summary_target_roster_invalid")
+            seen_pairs.add(task["pair_index"])
+            certificate = read(cohort / "applicability" /
+                f"{task['pair_index']:02d}-applicability.json")
+            certificate_body = dict(certificate)
+            certificate_digest = certificate_body.pop(
+                "certificate_digest", None)
+            selected = certificate.get("selected")
+            if (certificate_digest != digest(certificate_body)
+                    or type(selected) is not bool
+                    or certificate.get("target_cohort_manifest_digest") !=
+                        manifest.get("manifest_digest")
+                    or certificate.get("target_task_digest") !=
+                        task.get("task_digest")
+                    or certificate.get("source_candidate_digest") !=
+                        candidate.get("candidate_digest")
+                    or (selected and certificate.get("target_rule_digest")
+                        != certificate.get("source_rule_digest"))):
+                raise ValueError(
+                    "multisource_summary_applicability_certificate_invalid")
+            expected_positive = task["role"] == "positive_target"
+            metric = ("true_positive" if selected else "false_negative"
+                ) if expected_positive else (
+                    "false_positive" if selected else "true_negative")
+            confusion[metric] += 1
+        if (len(seen_pairs) != 9
+                or sum(task.get("role") == "positive_target" for task in tasks) != 3
+                or sum(task.get("role") == "negative_target" for task in tasks) != 6
+                or sum(confusion.values()) != 9
+                or applicability_summary.get("selected_count")
+                    != confusion["true_positive"] + confusion["false_positive"]
+                or applicability_summary.get("withheld_count")
+                    != confusion["true_negative"] + confusion["false_negative"]):
+            raise ValueError("multisource_summary_applicability_roster_invalid")
         run = read(runroot / "run-receipt.json")
         rbody = dict(run)
         run_digest = rbody.pop("run_digest", None)
@@ -168,6 +238,20 @@ def summarize(*, cohorts: list[Path], answer_roots: list[Path],
             "candidate_digest": candidate_digest,
             "source_record_binding_digest": binding_digest,
             "cohort_manifest_digest": manifest["manifest_digest"],
+            "controlled_roster_gate_confusion": confusion,
+            "controlled_roster_gate_precision": (
+                confusion["true_positive"] /
+                    (confusion["true_positive"] + confusion["false_positive"])
+                if confusion["true_positive"] + confusion["false_positive"]
+                else None),
+            "controlled_roster_gate_recall": (
+                confusion["true_positive"] /
+                    (confusion["true_positive"] + confusion["false_negative"])
+                if confusion["true_positive"] + confusion["false_negative"]
+                else None),
+            "controlled_roster_gate_status": (
+                "owner_certificate_selection_compared_with_builder_role_labels"),
+            "applicability_summary_digest": applicability_summary_digest,
             "answer_protocol_digest": protocol_digest,
             "answer_run_digest": run_digest,
             "answer_score_digest": score_digest,
@@ -192,7 +276,7 @@ def summarize(*, cohorts: list[Path], answer_roots: list[Path],
     if len(rule_digests) != 1:
         raise ValueError("multisource_summary_rule_diversity_unexpected")
     body = {
-        "schema_version": "sentientos.history_rule_multisource_replication_summary:v1",
+        "schema_version": "sentientos.history_rule_multisource_replication_summary:v2",
         "status": "three_independent_source_task_cases_scored_after_receipt_verification",
         "estimand_unit": "independently_owner_verified_source_task_candidate",
         "candidate_unit_count": 3,
@@ -205,6 +289,25 @@ def summarize(*, cohorts: list[Path], answer_roots: list[Path],
         "negative_distinguishable_probes_total": total_negative_distinguishable,
         "negative_false_application_rate_descriptive": (
             total_negative_false / total_negative_distinguishable),
+        "controlled_roster_gate_unit": (
+            "candidate_task_slots_from_three_positive_six_negative_"
+            "candidate_conditioned_synthetic_tasks_per_source_candidate"),
+        "controlled_roster_gate_confusion_total": {
+            key: sum(row["controlled_roster_gate_confusion"][key]
+                for row in cases)
+            for key in ("true_positive", "false_positive",
+                "true_negative", "false_negative")},
+        "controlled_roster_gate_precision_total": (
+            sum(row["controlled_roster_gate_confusion"]["true_positive"]
+                for row in cases)
+            / max(1, sum(row["controlled_roster_gate_confusion"][key]
+                for row in cases for key in ("true_positive", "false_positive")))),
+        "controlled_roster_gate_recall_total": (
+            sum(row["controlled_roster_gate_confusion"]["true_positive"]
+                for row in cases)
+            / max(1, sum(row["controlled_roster_gate_confusion"][key]
+                for row in cases for key in ("true_positive", "false_negative")))),
+        "controlled_roster_gate_totals_are_independent_samples": False,
         "source_candidate_cases": cases,
         "answer_keys_read_by_summary": False,
         "raw_model_outputs_read_by_summary": False,
