@@ -74,6 +74,22 @@ be resumed from its original source state without rebinding the plan or
 creating another worktree. This verifies execution provenance only; no model
 calls, scoring, or target outcomes have been produced.
 
+### Live execution-readiness recheck
+
+In a later CPU-only session, the dedicated checkout was rechecked at exact
+revision `322493793beab47899746699b22b1197467a4d66`; its worktree was clean.
+The pinned `prepare_variable_mapping_source_task.py --verify-cohort` replayed
+the private plan against the roster and key and returned the same plan digest,
+roster digest, 18-pair count, and 54-slot count, with
+`inference_performed: false`. The pinned schedule verifier returned
+`verified` for the existing private schedule, digest
+`sha256:30a6c8546f6ae349b2b805b829c809b839f61b2cffd1ef83398192ac1399d5dc`;
+its 162 invocations remain split into three 54-call batches and its file mode
+is `0600`. A process-list check found no active source schedule or source-slot
+runner. No model, scoring key, or target outcome was accessed. This confirms
+the frozen source cohort is still ready to resume from its pinned checkout;
+it does not establish candidate yield or behavior.
+
 ## Code change
 
 `audit_affine_support_owner_receipts.py` now recognizes the frozen cohort's
