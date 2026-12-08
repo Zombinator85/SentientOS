@@ -107,7 +107,6 @@ def _source_binding(source_cohort: Path, *,
                     "source_key_read_for_source_owner_verification") is not True
                 or owner_bindings.get("target_scoring_keys_read") is not False
                 or owner_bindings.get("candidate_authority") is not False
-                or owner_bindings.get("execution_authority") is not False
                 or owner_bindings.get("resident_integration") is not False):
             raise ValueError("context_bound_cpu_source_context_receipt_invalid")
     binding: dict[str, Any] = {

@@ -195,6 +195,14 @@ incorrect, and abstained answers by policy, context condition, and task.
 Applicability dispositions are reported separately against the frozen
 recurring/changed/unseen roster.
 
+A schema cross-check caught and removed one invalid requirement before any
+candidate bank was available: `source-owner-bindings:v1` does not define an
+`execution_authority` field, while the companion source-context receipt does
+and records it as false. The loader now checks execution posture on the
+context receipt and checks only fields actually present in the owner-bindings
+schema. This correction has static validation only; the source-to-target
+handoff has not been run on acquired candidates.
+
 The scorer passed an AST parse, CLI-help inspection, and `git diff --check`.
 It has not been run on the private pair receipt and opens no key during those
 checks. Consequently it is a prepared, pre-outcome scoring protocol; neither
