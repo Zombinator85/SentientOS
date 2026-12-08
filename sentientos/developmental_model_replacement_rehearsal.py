@@ -331,7 +331,13 @@ def _task(scenario: Mapping[str, Any]) -> ObjectivePredictionTask | None:
             FAMILY_TASK_SCHEMA_V6: 6,
             FAMILY_TASK_SCHEMA_V7: 7,
         }
-        family_contract_version = schema_versions.get(raw.get("schema_version"), 4)
+        schema_version = raw.get("schema_version")
+        if schema_version is None:
+            family_contract_version = 4
+        else:
+            family_contract_version = schema_versions.get(schema_version)
+            if family_contract_version is None:
+                raise ValueError("rehearsal_objective_task_schema_unsupported")
         context = scenario.get("context")
         current_projection = (context.get("current_projection_payload")
             if isinstance(context, Mapping) else None)
