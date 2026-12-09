@@ -4878,47 +4878,58 @@ def _runtime_observation(model_digest: str) -> tuple[dict[str, Any], str]:
 
 
 def _gpu_snapshot() -> dict[str, Any] | None:
+    candidates: list[tuple[str, str]] = []
     executable = shutil.which("nvidia-smi")
-    telemetry_source = "nvidia-smi"
-    if executable is None and Path("/usr/lib/wsl/lib/nvidia-smi").is_file():
-        executable = "/usr/lib/wsl/lib/nvidia-smi"
-    if executable is None:
-        # WSL may expose the host utility only through Windows interop. Keep
-        # these measurements explicitly host-wide; they are a gate, not
-        # attribution to the SentientOS process.
-        executable = shutil.which("nvidia-smi.exe")
-        if executable is not None:
-            telemetry_source = "nvidia-smi-windows-host"
-    if executable is None:
-        return None
-    try:
-        result = subprocess.run([executable,
-            "--query-gpu=name,memory.total,memory.used,memory.free,utilization.gpu,temperature.gpu",
-            "--format=csv,noheader,nounits"], capture_output=True, text=True,
-            timeout=5, check=True)
-        rows = [line.strip().split(",") for line in result.stdout.splitlines()
-            if line.strip()]
-        if len(rows) != 1 or len(rows[0]) != 6:
-            return None
-        name, total, used, free, utilization, temperature = (
-            item.strip() for item in rows[0])
-        total_mib, used_mib, free_mib = int(total), int(used), int(free)
-        utilization_percent = int(utilization)
-        temperature_celsius = float(temperature)
-        if (not name or min(total_mib, used_mib, free_mib) < 0
-                or total_mib <= 0 or used_mib > total_mib or free_mib > total_mib
-                or not 0 <= utilization_percent <= 100
-                or not 0 <= temperature_celsius <= 120
-                or abs(total_mib - used_mib - free_mib) > 512):
-            return None
-        return {"name": name[:128], "memory_total_mib": total_mib,
-            "memory_used_mib": used_mib, "memory_free_mib": free_mib,
-            "gpu_utilization_percent": utilization_percent,
-            "temperature_celsius": temperature_celsius,
-            "sampled_at": _now(), "source": telemetry_source,
-            "scope": "host_wide_invocation_boundary_sample_not_process_attributed"}
-    except Exception:
-        return None
+    if executable is not None:
+        candidates.append((executable, "nvidia-smi"))
+    elif Path("/usr/lib/wsl/lib/nvidia-smi").is_file():
+        candidates.append(("/usr/lib/wsl/lib/nvidia-smi", "nvidia-smi"))
+
+    # WSL may expose the host utility through Windows interop. Try it even
+    # when the Linux utility exists: the Linux NVML bridge can be present but
+    # unusable, and shutil.which() cannot detect that runtime failure.
+    windows_executable = shutil.which("nvidia-smi.exe")
+    if windows_executable is not None:
+        candidates.append((windows_executable, "nvidia-smi-windows-host"))
+
+    seen_executables: set[str] = set()
+    for executable, telemetry_source in candidates:
+        normalized_executable = os.path.normcase(os.path.realpath(executable))
+        if normalized_executable in seen_executables:
+            continue
+        seen_executables.add(normalized_executable)
+        try:
+            result = subprocess.run([executable,
+                "--query-gpu=name,memory.total,memory.used,memory.free,utilization.gpu,temperature.gpu",
+                "--format=csv,noheader,nounits"], capture_output=True,
+                text=True, timeout=5, check=True)
+            rows = [line.strip().split(",")
+                for line in result.stdout.splitlines() if line.strip()]
+            if len(rows) != 1 or len(rows[0]) != 6:
+                continue
+            name, total, used, free, utilization, temperature = (
+                item.strip() for item in rows[0])
+            total_mib, used_mib, free_mib = int(total), int(used), int(free)
+            utilization_percent = int(utilization)
+            temperature_celsius = float(temperature)
+            if (not name or min(total_mib, used_mib, free_mib) < 0
+                    or total_mib <= 0 or used_mib > total_mib
+                    or free_mib > total_mib
+                    or not 0 <= utilization_percent <= 100
+                    or not 0 <= temperature_celsius <= 120
+                    or abs(total_mib - used_mib - free_mib) > 512):
+                continue
+            return {"name": name[:128], "memory_total_mib": total_mib,
+                "memory_used_mib": used_mib, "memory_free_mib": free_mib,
+                "gpu_utilization_percent": utilization_percent,
+                "temperature_celsius": temperature_celsius,
+                "sampled_at": _now(), "source": telemetry_source,
+                "scope": "host_wide_invocation_boundary_sample_not_process_attributed"}
+        except Exception:
+            # A candidate is useful only when it returns a complete, valid
+            # snapshot. Keep trying later sources, then fail closed below.
+            continue
+    return None
 
 
 _GPU_RUNTIME_RESERVE_BYTES = 2 * 1024**3
