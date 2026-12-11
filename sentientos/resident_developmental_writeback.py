@@ -6,7 +6,6 @@ World-State truth, policy, authority, goals, or canonical explicit user memory.
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
 import stat
@@ -43,6 +42,7 @@ from .private_file_custody import (
     PrivateFileCustodyError, list_bounded_json_names_at, open_private_directory,
     read_private_file_at, publish_immutable_bytes,
 )
+from .strict_json import strict_json_loads
 from .platform_fcntl import fcntl, require_flock
 from .runtime_admission import AdmissionError, AdmissionEvidence, RuntimeAdmissionVerifier
 from .world_state_board import WorldStateSnapshot, digest, to_dict, validate_snapshot
@@ -138,29 +138,21 @@ class DevelopmentalWritebackError(ValueError):
         self.diagnostic = dict(diagnostic) if diagnostic is not None else None
 
 
-def _strict_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    value: dict[str, Any] = {}
-    for key, item in pairs:
-        if key in value:
-            raise DevelopmentalWritebackError("stored_payload_duplicate_json_key")
-        value[key] = item
-    return value
-
-
-def _strict_json_constant(value: str) -> None:
-    raise DevelopmentalWritebackError("stored_payload_nonfinite_json_constant")
-
-
-def _strict_json_float(value: str) -> float:
-    number = float(value)
-    if not math.isfinite(number):
-        raise DevelopmentalWritebackError("stored_payload_nonfinite_json_number")
-    return number
-
-
 def _strict_json_loads(value: str) -> Any:
-    return json.loads(value, object_pairs_hook=_strict_json_object,
-        parse_constant=_strict_json_constant, parse_float=_strict_json_float)
+    try:
+        return strict_json_loads(value)
+    except ValueError as exc:
+        message = str(exc)
+        if message == "duplicate_json_object_key":
+            raise DevelopmentalWritebackError(
+                "stored_payload_duplicate_json_key") from exc
+        if message.startswith("nonstandard_json_constant:"):
+            raise DevelopmentalWritebackError(
+                "stored_payload_nonfinite_json_constant") from exc
+        if message == "nonfinite_json_number":
+            raise DevelopmentalWritebackError(
+                "stored_payload_nonfinite_json_number") from exc
+        raise
 
 
 class DevelopmentalInferenceDeferred(DevelopmentalWritebackError):
