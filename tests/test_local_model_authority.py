@@ -7,6 +7,15 @@ import pytest
 
 pytestmark = pytest.mark.no_legacy_skip
 
+
+def _write_ollama_manifest(path: Path, layer_digest: str) -> str:
+    path.write_text(json.dumps({"schemaVersion": 2, "layers": [{
+        "mediaType": "application/vnd.ollama.image.model",
+        "digest": "sha256:" + layer_digest * 64, "size": 1024}]}),
+        encoding="utf-8")
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
 from sentientos.config import GenerationConfig, ModelCandidate, ModelConfig
 from sentientos.local_model import ActiveModelIdentity
 from sentientos.local_model_authority import (build_local_model_authority_map,
@@ -53,9 +62,7 @@ def test_authority_map_rejects_digest_mismatch_and_oversized_candidate_count(tmp
 def test_developmental_companion_authority_is_local_chat_and_cognition_only(
         tmp_path: Path) -> None:
     model = tmp_path / "ollama-model.gguf"
-    model.write_bytes(b"verified local development model")
-    import hashlib
-    digest = hashlib.sha256(model.read_bytes()).hexdigest()
+    digest = _write_ollama_manifest(model, "a")
     config = ModelConfig(candidates=[ModelCandidate(path=model, engine="ollama",
         name="local", options={"manifest_sha256": digest})])
     authority = build_developmental_companion_authority_map(
@@ -86,9 +93,7 @@ def test_developmental_companion_authority_is_local_chat_and_cognition_only(
 def test_rootless_developmental_companion_authority_is_explicit_and_bounded(
         tmp_path: Path) -> None:
     model = tmp_path / "ollama-model.gguf"
-    model.write_bytes(b"verified local development model")
-    import hashlib
-    digest = hashlib.sha256(model.read_bytes()).hexdigest()
+    digest = _write_ollama_manifest(model, "b")
     config = ModelConfig(candidates=[ModelCandidate(path=model, engine="ollama",
         name="local", options={"manifest_sha256": digest})])
     normal = build_developmental_companion_authority_map(

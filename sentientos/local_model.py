@@ -5,6 +5,7 @@ import os
 import hashlib
 import json
 import ipaddress
+import stat
 import http.client
 import threading
 import time
@@ -94,7 +95,110 @@ def candidate_configuration_digest(candidate: ModelCandidate,
         candidate_configuration_payload(candidate, config, engine))
 
 
-def candidate_artifact_identity(candidate: ModelCandidate, metadata: Dict[str, Any]) -> tuple[str | None, str, str | None, int | None, str | None]:
+def _ollama_manifest_identity(path: Path) -> tuple[str, int, str, int]:
+    """Read one stable Ollama manifest and return manifest and model-layer identity."""
+    flags = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0))
+    descriptor = os.open(path, flags)
+    with os.fdopen(descriptor, "rb") as handle:
+        before = os.fstat(handle.fileno())
+        if not stat.S_ISREG(before.st_mode) or before.st_size > 1_000_000:
+            raise ValueError("ollama_manifest_file_invalid")
+        raw = handle.read(1_000_001)
+        after = os.fstat(handle.fileno())
+    before_identity = (before.st_dev, before.st_ino, before.st_size,
+        before.st_mtime_ns, before.st_ctime_ns)
+    after_identity = (after.st_dev, after.st_ino, after.st_size,
+        after.st_mtime_ns, after.st_ctime_ns)
+    if (len(raw) != before.st_size or len(raw) > 1_000_000
+            or before_identity != after_identity):
+        raise ValueError("ollama_manifest_changed_during_read")
+
+    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("ollama_manifest_duplicate_key")
+            result[key] = value
+        return result
+
+    try:
+        manifest = json.loads(raw.decode("utf-8", "strict"),
+            object_pairs_hook=unique_object)
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("ollama_manifest_invalid") from exc
+    if not isinstance(manifest, dict) or manifest.get("schemaVersion") != 2:
+        raise ValueError("ollama_manifest_invalid")
+    layers = manifest.get("layers")
+    if not isinstance(layers, list):
+        raise ValueError("ollama_manifest_layers_invalid")
+    executable_types = {
+        "application/vnd.ollama.image.model",
+        "application/vnd.ollama.image.projector",
+        "application/vnd.ollama.image.adapter",
+        "application/vnd.ollama.image.draft",
+    }
+    executable_layers = [layer for layer in layers
+        if isinstance(layer, dict)
+        and layer.get("mediaType") in executable_types]
+    if not executable_layers:
+        raise ValueError("ollama_manifest_model_layer_invalid")
+    normalized_layers: list[dict[str, Any]] = []
+    total_size = 0
+    for layer in executable_layers:
+        digest = layer.get("digest")
+        size = layer.get("size")
+        if (not isinstance(digest, str) or not digest.startswith("sha256:")
+                or len(digest) != 71
+                or any(char not in "0123456789abcdef" for char in digest[7:])
+                or type(size) is not int or size <= 0):
+            raise ValueError("ollama_manifest_model_layer_invalid")
+        normalized_layers.append({"mediaType": layer["mediaType"],
+            "digest": digest, "size": size})
+        total_size += size
+    if (len(normalized_layers) == 1
+            and normalized_layers[0]["mediaType"]
+                == "application/vnd.ollama.image.model"):
+        model_content_digest = normalized_layers[0]["digest"][7:]
+    else:
+        model_content_digest = _canonical_digest({
+            "schema": "sentientos.ollama_model_content_layers:v1",
+            "layers": normalized_layers,
+        })
+    return (hashlib.sha256(raw).hexdigest(), len(raw),
+        model_content_digest, total_size)
+
+
+def candidate_artifact_identity(candidate: ModelCandidate,
+        metadata: Dict[str, Any], engine: str | None = None
+        ) -> tuple[str | None, str, str | None, int | None, str | None]:
+    if candidate.path is None:
+        return None, "pathless_model", None, None, None
+    resolved = candidate.path.resolve(strict=False)
+    content_digest: str | None = None
+    size: int | None = None
+    artifact_digest: str | None = None
+    if candidate.path.is_file():
+        if (engine or candidate.engine).lower() == "ollama":
+            (artifact_digest, _manifest_size, content_digest,
+                size) = _ollama_manifest_identity(candidate.path)
+        else:
+            artifact_digest, size = _stream_sha256(candidate.path)
+            content_digest = artifact_digest
+    elif candidate.path.is_dir():
+        size = 0
+        content_digest = _canonical_digest({"directory_model": metadata, "name": candidate.display_name()})
+        artifact_digest = content_digest
+    meta_path = LocalModel._candidate_meta_path(candidate.path)
+    sidecar_digest = hashlib.sha256(meta_path.read_bytes()).hexdigest() if meta_path.is_file() else None
+    semantic = f"sha256:{artifact_digest}" if artifact_digest else f"unverified:{candidate.display_name()}"
+    return str(resolved), semantic, content_digest, size, sidecar_digest
+
+
+def legacy_candidate_artifact_identity(candidate: ModelCandidate,
+        metadata: Dict[str, Any]
+        ) -> tuple[str | None, str, str | None, int | None, str | None]:
+    """Reproduce the pre-v2 Ollama identity for already frozen evidence only."""
     if candidate.path is None:
         return None, "pathless_model", None, None, None
     resolved = candidate.path.resolve(strict=False)
@@ -104,10 +208,13 @@ def candidate_artifact_identity(candidate: ModelCandidate, metadata: Dict[str, A
         content_digest, size = _stream_sha256(candidate.path)
     elif candidate.path.is_dir():
         size = 0
-        content_digest = _canonical_digest({"directory_model": metadata, "name": candidate.display_name()})
+        content_digest = _canonical_digest({"directory_model": metadata,
+            "name": candidate.display_name()})
     meta_path = LocalModel._candidate_meta_path(candidate.path)
-    sidecar_digest = hashlib.sha256(meta_path.read_bytes()).hexdigest() if meta_path.is_file() else None
-    semantic = f"sha256:{content_digest}" if content_digest else f"unverified:{candidate.display_name()}"
+    sidecar_digest = (hashlib.sha256(meta_path.read_bytes()).hexdigest()
+        if meta_path.is_file() else None)
+    semantic = (f"sha256:{content_digest}" if content_digest else
+        f"unverified:{candidate.display_name()}")
     return str(resolved), semantic, content_digest, size, sidecar_digest
 
 
@@ -276,7 +383,8 @@ class _OllamaBackend(_ModelBackend):
     engine = "ollama"
 
     def __init__(self, candidate: ModelCandidate, metadata: Dict[str, Any],
-                 max_context_tokens: int) -> None:
+                 max_context_tokens: int,
+                 generation: GenerationConfig | None = None) -> None:
         super().__init__(candidate, metadata)
         options = dict(candidate.options)
         allowed = {"api_base", "model", "manifest_sha256", "num_gpu", "num_thread",
@@ -287,12 +395,20 @@ class _OllamaBackend(_ModelBackend):
         if seed is not None and (type(seed) is not int or not 0 <= seed <= 2**31 - 1):
             raise ModelLoadError("ollama_seed_out_of_range")
         self._seed = seed
+        selected_generation = generation or GenerationConfig(
+            temperature=0.6, top_p=0.9)
+        self._generation = GenerationConfig(**selected_generation.as_kwargs())
         if candidate.path is None or not candidate.path.is_file():
             raise ModelLoadError("ollama_local_manifest_required")
-        manifest_digest, _ = _stream_sha256(candidate.path)
+        try:
+            (manifest_digest, _manifest_size, _model_content_digest,
+                _model_content_size) = _ollama_manifest_identity(candidate.path)
+        except ValueError as exc:
+            raise ModelLoadError("ollama_manifest_model_identity_invalid") from exc
         expected = str(options.get("manifest_sha256", "")).lower()
         if len(expected) != 64 or manifest_digest != expected:
             raise ModelLoadError("ollama_manifest_digest_mismatch")
+        self._manifest_digest = manifest_digest
         base = str(options.get("api_base", "http://127.0.0.1:11434"))
         parsed = urllib.parse.urlsplit(base)
         try:
@@ -371,6 +487,10 @@ class _OllamaBackend(_ModelBackend):
         keep_alive = generation.get("keep_alive", self._keep_alive)
         if keep_alive not in {"0", "5s", "5m", "15m", "-1"}:
             raise ModelLoadError("ollama_keep_alive_invalid")
+        # Refuse a known wrong resident tag target before sending any prompt.
+        # If the model is not resident yet, constructor-time /api/tags pinning
+        # is followed by the mandatory post-request loaded-digest check below.
+        self._assert_loaded_manifest_digest()
         structured_output_schema = generation.pop("structured_output_schema", None)
         if structured_output_schema is not None and not isinstance(structured_output_schema, Mapping):
             raise ModelLoadError("ollama_structured_output_schema_invalid")
@@ -378,10 +498,16 @@ class _OllamaBackend(_ModelBackend):
             "num_ctx": self._context,
             "num_predict": max(1, min(int(generation.get("max_new_tokens", 256)), 512)),
             "num_gpu": self._num_gpu,
-            "temperature": max(0.0, min(float(generation.get("temperature", 0.6)), 1.2)),
-            "top_p": max(0.1, min(float(generation.get("top_p", 0.9)), 1.0)),
-            "repeat_penalty": max(0.8, min(float(generation.get("repetition_penalty") or 1.1), 1.5)),
+            "temperature": max(0.0, min(float(generation.get(
+                "temperature", self._generation.temperature)), 1.2)),
+            "top_p": max(0.1, min(float(generation.get(
+                "top_p", self._generation.top_p)), 1.0)),
+            "repeat_penalty": max(0.8, min(float(generation.get(
+                "repetition_penalty", self._generation.repetition_penalty) or 1.1), 1.5)),
         }
+        top_k = generation.get("top_k", self._generation.top_k)
+        if top_k is not None:
+            options["top_k"] = int(top_k)
         if self._num_thread is not None:
             options["num_thread"] = self._num_thread
         if self._seed is not None:
@@ -453,8 +579,6 @@ class _OllamaBackend(_ModelBackend):
                         content_size += len(content)
                         if content_size > 1024 * 1024:
                             raise ModelLoadError("ollama_response_oversized")
-                        if on_content_chunk is not None:
-                            on_content_chunk(content)
                 if chunk.get("done") is True:
                     payload = chunk
                     break
@@ -470,14 +594,25 @@ class _OllamaBackend(_ModelBackend):
         answer = "".join(content_parts)
         if payload is None or not answer.strip():
             raise ModelLoadError("ollama_local_generation_invalid")
+        # The tag can be retargeted after constructor-time /api/tags validation.
+        # Check the loaded runnable manifest on both sides of each request so a
+        # response served under a different tag target is never returned to the
+        # governed caller or persisted in its invocation receipt.
+        loaded_manifest_digest = self._assert_loaded_manifest_digest(required=True)
+        if on_content_chunk is not None:
+            # Do not expose streamed chunks until the completed response has
+            # passed the loaded-model identity check above.
+            on_content_chunk(answer)
         def bounded_metric(name: str, maximum: int) -> int | None:
             value = payload.get(name)
             return value if type(value) is int and 0 <= value <= maximum else None
         raw_finish_reason = payload.get("done_reason")
         finish_reason = raw_finish_reason if raw_finish_reason in {"stop", "length"} else "unknown"
         completion = {
-            "schema_version": "sentientos.ollama_completion_observation:v2",
+            "schema_version": "sentientos.ollama_completion_observation:v4",
             "backend": "ollama", "finish_reason": finish_reason,
+            "loaded_model_manifest_digest": loaded_manifest_digest,
+            "backend_request_options": dict(options),
             "completion_tokens": bounded_metric("eval_count", 131072),
             "prompt_tokens": bounded_metric("prompt_eval_count", 131072),
             "token_limit_reached": (True if finish_reason == "length" else
@@ -508,8 +643,8 @@ class _OllamaBackend(_ModelBackend):
             except OSError:
                 return False
 
-    def is_resident(self) -> bool:
-        """Observe whether this exact pinned model is currently loaded by Ollama."""
+    def _assert_loaded_manifest_digest(self, *, required: bool = False) -> str | None:
+        """Verify the loaded runnable manifest for this tag, if it is resident."""
         request = urllib.request.Request(self._base + "/api/ps", method="GET")
         try:
             with self._opener.open(request, timeout=min(self._timeout, 5.0)) as response:
@@ -521,11 +656,34 @@ class _OllamaBackend(_ModelBackend):
             raise
         except Exception as exc:
             raise ModelLoadError("ollama_process_list_unavailable") from exc
+        if not isinstance(payload, dict):
+            raise ModelLoadError("ollama_process_list_invalid")
         models = payload.get("models")
         if not isinstance(models, list):
             raise ModelLoadError("ollama_process_list_invalid")
-        return any(isinstance(entry, dict) and entry.get("name") == self._model
-            for entry in models)
+        matches = [entry for entry in models
+            if isinstance(entry, dict) and entry.get("name") == self._model]
+        if not matches:
+            if required:
+                raise ModelLoadError("ollama_loaded_model_digest_unavailable")
+            return None
+        if len(matches) != 1:
+            raise ModelLoadError("ollama_process_list_ambiguous")
+        digest = matches[0].get("digest")
+        if not isinstance(digest, str):
+            raise ModelLoadError("ollama_loaded_model_digest_unavailable")
+        normalized_digest = digest.removeprefix("sha256:").lower()
+        if (len(normalized_digest) != 64
+                or any(character not in "0123456789abcdef"
+                    for character in normalized_digest)):
+            raise ModelLoadError("ollama_loaded_model_digest_invalid")
+        if normalized_digest != self._manifest_digest:
+            raise ModelLoadError("ollama_loaded_model_digest_mismatch")
+        return normalized_digest
+
+    def is_resident(self) -> bool:
+        """Observe whether this exact pinned model is currently loaded by Ollama."""
+        return self._assert_loaded_manifest_digest() is not None
 
     def preload_residency(self, *, keep_alive: str) -> dict[str, Any]:
         """Load this pinned model without generating a token or accepting a prompt."""
@@ -970,7 +1128,8 @@ class LocalModel:
     def _identity_for(cls, candidate: ModelCandidate, config: ModelConfig, backend: _ModelBackend,
                       metadata: Dict[str, Any], candidate_index: int) -> ActiveModelIdentity:
         engine = backend.engine.lower()
-        resolved, semantic, content, size, sidecar = candidate_artifact_identity(candidate, metadata)
+        resolved, semantic, content, size, sidecar = candidate_artifact_identity(
+            candidate, metadata, engine)
         return ActiveModelIdentity(
             engine=engine, resolved_artifact_path=resolved, semantic_artifact_identity=semantic,
             model_content_sha256=content, artifact_size_bytes=size, sidecar_metadata_digest=sidecar,
@@ -984,7 +1143,8 @@ class LocalModel:
     @classmethod
     def _fallback_identity(cls, backend: _ModelBackend, config: ModelConfig, *, posture: str) -> ActiveModelIdentity:
         candidate = backend._candidate
-        resolved, semantic, content, size, sidecar = candidate_artifact_identity(candidate, backend.metadata)
+        resolved, semantic, content, size, sidecar = candidate_artifact_identity(
+            candidate, backend.metadata, backend.engine)
         return ActiveModelIdentity(
             engine=backend.engine, resolved_artifact_path=resolved, semantic_artifact_identity=semantic,
             model_content_sha256=content, artifact_size_bytes=size, sidecar_metadata_digest=sidecar,
@@ -1074,7 +1234,8 @@ class LocalModel:
         elif engine == "transformers":
             backend = _TransformersBackend(candidate, metadata, config.generation, config.max_context_tokens)
         elif engine == "ollama":
-            backend = _OllamaBackend(candidate, metadata, config.max_context_tokens)
+            backend = _OllamaBackend(candidate, metadata, config.max_context_tokens,
+                config.generation)
         else:
             raise ModelLoadError(f"Unknown backend engine '{engine}'")
         metadata.setdefault("engine", engine)

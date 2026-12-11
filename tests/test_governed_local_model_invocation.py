@@ -203,7 +203,9 @@ def test_model_profile_change_during_admission_fails_closed_before_generation(
     from sentientos.control_plane_kernel import AuthorityClass
 
     manifest = tmp_path / "ollama-manifest.json"
-    manifest.write_text('{"model":"qwen3:8b"}\n', encoding="utf-8")
+    manifest.write_text(json.dumps({"schemaVersion": 2, "layers": [{
+        "mediaType": "application/vnd.ollama.image.model",
+        "digest": "sha256:" + "d" * 64, "size": 1024}]}), encoding="utf-8")
     digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
     candidate = ModelCandidate(path=manifest, engine="ollama", name="Qwen profile",
         options={"api_base": "http://127.0.0.1:11434", "model": "qwen3:8b",
@@ -314,7 +316,9 @@ def test_gaming_ollama_keep_alive_is_governed_and_forwarded(
     import hashlib
 
     manifest = tmp_path / "ollama-manifest.json"
-    manifest.write_text('{"model":"qwen3:8b"}\n', encoding="utf-8")
+    manifest.write_text(json.dumps({"schemaVersion": 2, "layers": [{
+        "mediaType": "application/vnd.ollama.image.model",
+        "digest": "sha256:" + "e" * 64, "size": 1024}]}), encoding="utf-8")
     digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
     candidate = ModelCandidate(path=manifest, engine="ollama", name="Qwen3 development",
         options={"api_base": "http://127.0.0.1:11434", "model": "qwen3:8b",

@@ -39,8 +39,22 @@ class _Opener:
         if request.full_url.endswith("/api/tags"):
             return _Response({"models": [{"name": "qwen3:8b", "digest": self.digest}]})
         if request.full_url.endswith("/api/ps"):
-            return _Response({"models": [{"name": "qwen3:8b"}]})
+            return _Response({"models": [{"name": "qwen3:8b",
+                "digest": self.digest}]})
         return _Response({"done": True, "response": "A real local answer."})
+
+
+class _DigestDriftOpener(_Opener):
+    def __init__(self, digest: str) -> None:
+        super().__init__(digest)
+        self.process_checks = 0
+
+    def open(self, request, timeout: float):
+        if request.full_url.endswith("/api/ps"):
+            self.process_checks += 1
+            if self.process_checks >= 2:
+                self.digest = "0" * 64
+        return super().open(request, timeout)
 
 
 class _HTTPResponse:
@@ -84,7 +98,9 @@ class _HTTPConnection:
 
 def _candidate(tmp_path: Path, *, endpoint: str = "http://127.0.0.1:11434"):
     manifest = tmp_path / "qwen3-manifest"
-    manifest.write_text('{"model":"qwen3:8b"}\n', encoding="utf-8")
+    manifest.write_text(json.dumps({"schemaVersion": 2, "layers": [{
+        "mediaType": "application/vnd.ollama.image.model",
+        "digest": "sha256:" + "c" * 64, "size": 1024}]}), encoding="utf-8")
     digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
     candidate = ModelCandidate(path=manifest, engine="ollama", name="Qwen3 development",
         options={"api_base": endpoint, "model": "qwen3:8b",
@@ -147,18 +163,20 @@ def test_ollama_backend_is_loopback_pinned_and_development_only(
     text, completion = backend.generate_with_metadata("Say hello", (),
         {"max_new_tokens": 96, "on_content_chunk": streamed_parts.append})
     assert text == "A real local answer."
-    assert streamed_parts == ["A real ", "local answer."]
+    assert streamed_parts == ["A real local answer."]
     assert completion["total_duration_ns"] == 123
     assert completion["load_duration_ns"] == 23
     assert completion["completion_tokens"] == 7
-    assert completion["schema_version"] == "sentientos.ollama_completion_observation:v2"
+    assert completion["schema_version"] == "sentientos.ollama_completion_observation:v4"
+    assert completion["loaded_model_manifest_digest"] == digest
     assert type(completion["first_token_duration_ns"]) is int
     assert completion["first_token_duration_ns"] == 75_000
     assert validate_backend_completion_observation(completion)
     invalid_completion = {**completion, "first_token_duration_ns": -1}
     assert not validate_backend_completion_observation(invalid_completion)
     legacy_completion = {key: value for key, value in completion.items()
-        if key != "first_token_duration_ns"}
+        if key not in {"first_token_duration_ns", "backend_request_options",
+            "loaded_model_manifest_digest"}}
     legacy_completion["schema_version"] = "sentientos.ollama_completion_observation:v1"
     assert validate_backend_completion_observation(legacy_completion)
     assert backend.is_resident() is True
@@ -193,6 +211,22 @@ def test_ollama_backend_is_loopback_pinned_and_development_only(
     with pytest.raises(ModelLoadError, match="ollama_keep_alive_invalid"):
         backend.generate("Say hello", (), {"keep_alive": "unbounded"})
     assert len(opener.requests) == request_count
+
+
+def test_ollama_discards_answer_if_loaded_manifest_changes_after_generation(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    manifest, digest, candidate, config = _candidate(tmp_path)
+    opener = _DigestDriftOpener(digest)
+    monkeypatch.setattr("sentientos.local_model.urllib.request.build_opener",
+        lambda *_args: opener)
+    monkeypatch.setattr("sentientos.local_model.http.client.HTTPConnection", _HTTPConnection)
+    backend, _metadata = LocalModel._initialise_backend(candidate, config)
+    streamed: list[str] = []
+
+    with pytest.raises(ModelLoadError, match="ollama_loaded_model_digest_mismatch"):
+        backend.generate("Say hello", (), {"on_content_chunk": streamed.append})
+    assert opener.process_checks == 2
+    assert streamed == []
 
 
 def test_ollama_server_error_is_reduced_to_safe_diagnostic_code(

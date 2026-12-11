@@ -271,7 +271,7 @@ def build_local_model_authority_map(config: ModelConfig | None = None, *, allowe
                 if (parsed_endpoint.scheme != "http" or not endpoint_ip.is_loopback
                         or parsed_endpoint.username or parsed_endpoint.password
                         or parsed_endpoint.path not in {"", "/"} or parsed_endpoint.query
-                        or parsed_endpoint.fragment or parsed_endpoint.port not in {None, 11434}):
+                        or parsed_endpoint.fragment or parsed_endpoint.port not in {None, 11434, 11435}):
                     raise ValueError
             except (ValueError, TypeError):
                 reasons.append("development_endpoint_not_loopback")
@@ -285,20 +285,24 @@ def build_local_model_authority_map(config: ModelConfig | None = None, *, allowe
             if not candidate.path.exists(): reasons.append("artifact_missing")
             elif ok:
                 try:
-                    resolved_path, semantic_artifact, content_digest, artifact_size, computed_sidecar = candidate_artifact_identity(candidate, metadata)
+                    resolved_path, semantic_artifact, content_digest, artifact_size, computed_sidecar = candidate_artifact_identity(
+                        candidate, metadata, engine_l)
                     if computed_sidecar is not None:
                         sidecar_digest = computed_sidecar
                     expected = candidate.options.get("sha256") or metadata.get("sha256")
                     if expected and str(expected).lower() != content_digest: reasons.append("content_digest_mismatch")
                 except OSError:
                     reasons.append("artifact_unreadable")
+                except ValueError:
+                    reasons.append("artifact_identity_invalid")
             if resolved_path is None and resolved is not None:
                 resolved_path = str(resolved)
-            semantic_artifact = f"sha256:{content_digest}" if content_digest else f"unverified:{candidate.display_name()}"
         if engine_l in DEVELOPMENT_ENGINES:
             expected_manifest = str(candidate.options.get("manifest_sha256", "")).lower()
-            if (len(expected_manifest) != 64 or content_digest is None
-                    or expected_manifest != content_digest):
+            observed_manifest = (semantic_artifact.removeprefix("sha256:")
+                if semantic_artifact.startswith("sha256:") else None)
+            if (len(expected_manifest) != 64 or observed_manifest is None
+                    or expected_manifest != observed_manifest):
                 reasons.append("development_manifest_digest_unverified")
         custom = bool(candidate.options.get("allow_model_code_execution") or metadata.get("allow_model_code_execution"))
         cfg_digest = candidate_configuration_digest(candidate, config, engine_l)

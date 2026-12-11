@@ -533,7 +533,9 @@ def test_rootless_epistemic_authority_is_purpose_isolated(tmp_path):
 
 def test_rootless_developmental_authority_is_exactly_scoped_to_cognition_cycle(tmp_path):
     manifest = tmp_path / "ollama-manifest"
-    manifest.write_text('{"schemaVersion":2,"layers":[]}', encoding="utf-8")
+    manifest.write_text(json.dumps({"schemaVersion": 2, "layers": [{
+        "mediaType": "application/vnd.ollama.image.model",
+        "digest": "sha256:" + "a" * 64, "size": 1024}]}), encoding="utf-8")
     digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
     config = ModelConfig([ModelCandidate(manifest, "ollama", "hermes-test", {
         "api_base": "http://127.0.0.1:11434", "model": "hermes-test",
@@ -908,7 +910,9 @@ def test_rootless_epistemic_session_binds_preregistration_and_caps_four_calls(
 
 def test_rootless_epistemic_authority_accepts_only_bound_ollama_candidate(tmp_path):
     manifest = tmp_path / "ollama-manifest"
-    manifest.write_text('{"schemaVersion":2,"layers":[]}', encoding="utf-8")
+    manifest.write_text(json.dumps({"schemaVersion": 2, "layers": [{
+        "mediaType": "application/vnd.ollama.image.model",
+        "digest": "sha256:" + "b" * 64, "size": 2048}]}), encoding="utf-8")
     digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
     config = ModelConfig([ModelCandidate(manifest, "ollama", "hermes-test", {
         "api_base": "http://127.0.0.1:11434", "model": "hermes-test",
