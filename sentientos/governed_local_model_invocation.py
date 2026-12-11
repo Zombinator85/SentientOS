@@ -185,6 +185,64 @@ def validate_backend_completion_observation(value: object) -> bool:
         if (first_token is not None and (type(first_token) is not int
                 or not 0 <= first_token <= 3_600_000_000_000)):
             return False
+    elif schema == "sentientos.ollama_completion_observation:v3":
+        if set(value) != keys | {"first_token_duration_ns",
+                "backend_request_options"}:
+            return False
+        first_token = value.get("first_token_duration_ns")
+        if (first_token is not None and (type(first_token) is not int
+                or not 0 <= first_token <= 3_600_000_000_000)):
+            return False
+        options = value.get("backend_request_options")
+        required_options = {"num_ctx", "num_predict", "num_gpu",
+            "temperature", "top_p", "repeat_penalty"}
+        allowed_options = required_options | {"num_thread", "seed", "top_k"}
+
+        def valid_numeric_option(item: object, lower: float,
+                upper: float) -> bool:
+            if isinstance(item, bool) or not isinstance(item, (int, float)):
+                return False
+            try:
+                normalized = float(item)
+            except (OverflowError, TypeError, ValueError):
+                return False
+            return math.isfinite(normalized) and lower <= normalized <= upper
+
+        if (not isinstance(options, Mapping)
+                or not required_options.issubset(options)
+                or set(options) - allowed_options
+                or any(type(options.get(key)) is not int
+                    or not lower <= options[key] <= upper
+                    for key, lower, upper in (
+                        ("num_ctx", 1, 8192),
+                        ("num_predict", 1, 4096),
+                        ("num_gpu", 0, 128)))
+                or any(not valid_numeric_option(options.get(key), lower, upper)
+                    for key, lower, upper in (
+                        ("temperature", 0.0, 1.2),
+                        ("top_p", 0.1, 1.0),
+                        ("repeat_penalty", 0.8, 1.5)))
+                or ("num_thread" in options and (type(options["num_thread"])
+                    is not int or not 1 <= options["num_thread"] <= 16))
+                or ("seed" in options and (type(options["seed"]) is not int
+                    or not 0 <= options["seed"] <= 2**31 - 1))
+                or ("top_k" in options and (type(options["top_k"]) is not int
+                    or not 0 <= options["top_k"] <= 4096))):
+            return False
+    elif schema == "sentientos.ollama_completion_observation:v4":
+        expected = keys | {"first_token_duration_ns",
+            "backend_request_options", "loaded_model_manifest_digest"}
+        if set(value) != expected:
+            return False
+        digest = value.get("loaded_model_manifest_digest")
+        if (not isinstance(digest, str) or len(digest) != 64
+                or any(character not in "0123456789abcdef" for character in digest)):
+            return False
+        legacy = dict(value)
+        legacy["schema_version"] = "sentientos.ollama_completion_observation:v3"
+        legacy.pop("loaded_model_manifest_digest")
+        if not validate_backend_completion_observation(legacy):
+            return False
     else:
         return False
     if (value.get("backend") != "ollama"
