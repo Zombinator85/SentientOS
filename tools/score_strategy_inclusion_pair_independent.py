@@ -22,7 +22,7 @@ from sentientos.private_file_custody import (
     open_private_directory, publish_immutable_bytes, read_private_file_at,
 )
 
-SCHEMA = "sentientos.strategy_inclusion_intervention_independent_score:v1"
+SCHEMA = "sentientos.strategy_inclusion_intervention_independent_score:v2"
 ARMS = ("strategy_included", "strategy_omitted")
 PROTOCOL_SCHEMA_V6 = "sentientos.strategy_inclusion_intervention_protocol:v6"
 TASK_PLAN_SCHEMAS = {
@@ -209,14 +209,11 @@ def _read_receipt_output(receipt: Mapping[str, Any], *, arm: str,
     return answers, confidence, bindings
 
 
-def _task_answer_key(task_plan: Mapping[str, Any], protocol: Mapping[str, Any]
-        ) -> dict[str, int]:
+def _task_probe_inputs(task_plan: Mapping[str, Any],
+        protocol: Mapping[str, Any]) -> dict[str, int]:
     task = task_plan.get("task_specification")
     if not isinstance(task, Mapping):
         raise IndependentScoreError("private_task_invalid")
-    multiplier, offset = task.get("multiplier"), task.get("offset")
-    if type(multiplier) is not int or type(offset) is not int:
-        raise IndependentScoreError("private_task_relation_invalid")
     probes = task.get("probe_inputs")
     if probes is None and type(task.get("probe_input")) is int:
         probes = [task["probe_input"]]
@@ -232,8 +229,36 @@ def _task_answer_key(task_plan: Mapping[str, Any], protocol: Mapping[str, Any]
     }) for index, probe in enumerate(probes)]
     if expected_bindings != protocol.get("probe_binding_digests"):
         raise IndependentScoreError("private_task_probe_commitment_mismatch")
-    return {binding: multiplier * probe + offset for binding, probe in zip(
-        protocol["probe_binding_digests"], probes)}
+    return dict(zip(protocol["probe_binding_digests"], probes))
+
+
+def _task_answer_key(task_plan: Mapping[str, Any], protocol: Mapping[str, Any]
+        ) -> dict[str, int]:
+    task = task_plan.get("task_specification")
+    if not isinstance(task, Mapping):
+        raise IndependentScoreError("private_task_invalid")
+    multiplier, offset = task.get("multiplier"), task.get("offset")
+    if type(multiplier) is not int or type(offset) is not int:
+        raise IndependentScoreError("private_task_relation_invalid")
+    probe_inputs = _task_probe_inputs(task_plan, protocol)
+    return {binding: multiplier * probe_input + offset
+        for binding, probe_input in probe_inputs.items()}
+
+
+def _outcome_row(*, probe: str, answer: int | None,
+        answer_key: Mapping[str, int], probe_inputs: Mapping[str, int]
+        ) -> dict[str, Any]:
+    """Return an answer-free outcome and exact wrong-input-copy diagnostic."""
+    if probe not in answer_key or probe not in probe_inputs:
+        raise IndependentScoreError("scored_probe_binding_missing")
+    correct = answer is not None and answer == answer_key[probe]
+    return {
+        "probe_binding_digest": probe,
+        "outcome": ("abstained" if answer is None else
+            "correct" if correct else "incorrect"),
+        "wrong_input_copy": (answer is not None
+            and answer == probe_inputs[probe] and not correct),
+    }
 
 
 def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
@@ -377,6 +402,7 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
     if set(task_specification) != task_fields:
         raise IndependentScoreError("private_task_specification_shape_invalid")
     answer_key = _task_answer_key(task_plan, protocol)
+    probe_inputs = _task_probe_inputs(task_plan, protocol)
     if _digest(answer_key) != protocol.get("answer_key_digest"):
         raise IndependentScoreError("private_answer_key_commitment_mismatch")
     if owner_score is not None and not isinstance(owner_score, Mapping):
@@ -384,7 +410,8 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
     if not isinstance(receipts_by_arm, Mapping) or set(receipts_by_arm) != set(ARMS):
         raise IndependentScoreError("receipt_arm_inventory_invalid")
 
-    outcomes: dict[str, list[dict[str, str]]] = {}
+    outcomes: dict[str, list[dict[str, Any]]] = {}
+    copy_diagnostics: dict[str, list[dict[str, Any]]] = {}
     receipt_bindings: dict[str, dict[str, str]] = {}
     brier_sums: dict[str, int] = {}
     confidence_counts: dict[str, int] = {}
@@ -393,13 +420,19 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
     for arm in ARMS:
         answers, confidence, binding = _read_receipt_output(
             receipts_by_arm[arm], arm=arm, protocol=protocol, probes=probes)
-        rows: list[dict[str, str]] = []
+        rows: list[dict[str, Any]] = []
+        copy_rows: list[dict[str, Any]] = []
         brier = 0
         for index, (probe, answer) in enumerate(zip(probes, answers)):
-            category = ("abstained" if answer is None else
-                "correct" if answer == answer_key[probe] else "incorrect")
-            row: dict[str, str | int] = {
+            classified = _outcome_row(probe=probe, answer=answer,
+                answer_key=answer_key, probe_inputs=probe_inputs)
+            category = classified["outcome"]
+            row: dict[str, Any] = {
                 "probe_binding_digest": probe, "outcome": category}
+            copy_rows.append({
+                "probe_binding_digest": probe,
+                "wrong_input_copy": classified["wrong_input_copy"],
+            })
             if confidence is not None and confidence[index] is not None:
                 target = 10000 if category == "correct" else 0
                 contribution = (confidence[index] - target) ** 2
@@ -407,6 +440,7 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
                 row["brier_squared_error_basis_points_squared"] = contribution
             rows.append(row)
         outcomes[arm] = rows
+        copy_diagnostics[arm] = copy_rows
         receipt_bindings[arm] = binding
         correct_counts[arm] = sum(row["outcome"] == "correct" for row in rows)
         answered_counts[arm] = sum(row["outcome"] != "abstained" for row in rows)
@@ -416,6 +450,15 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
     paired = [{"probe_binding_digest": probe,
         "strategy_included": outcomes["strategy_included"][index]["outcome"],
         "strategy_omitted": outcomes["strategy_omitted"][index]["outcome"]}
+        for index, probe in enumerate(probes)]
+    wrong_input_copy_counts = {arm: sum(
+        row["wrong_input_copy"] is True for row in copy_diagnostics[arm])
+        for arm in ARMS}
+    paired_copy_diagnostics = [{"probe_binding_digest": probe,
+        "strategy_included": copy_diagnostics[
+            "strategy_included"][index]["wrong_input_copy"],
+        "strategy_omitted": copy_diagnostics[
+            "strategy_omitted"][index]["wrong_input_copy"]}
         for index, probe in enumerate(probes)]
     base_score: dict[str, Any] = {
         "schema_version": "sentientos.strategy_inclusion_intervention_score:v2",
@@ -464,6 +507,9 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
             "abstained": len(probes) - answered_counts[arm],
             "probe_outcomes": outcomes[arm]} for arm in ARMS},
         "paired_probe_outcomes": paired,
+        "wrong_input_copy_answer_counts_by_arm": wrong_input_copy_counts,
+        "wrong_input_copy_probe_diagnostics_by_arm": copy_diagnostics,
+        "paired_wrong_input_copy_diagnostics": paired_copy_diagnostics,
         "confidence_brier_squared_error_sums": brier_sums,
         "confidence_scored_counts": confidence_counts,
         "receipt_bindings": receipt_bindings,
