@@ -16673,8 +16673,7 @@ class ResidentDevelopmentalCognitionOwner:
             "historical_only": True,
             "authority": False,
         }
-        if any(not isinstance(base[field], str)
-                or re.fullmatch(r"sha256:[0-9a-f]{64}", base[field]) is None
+        if any(_sha256_digest_text(base[field]) is None
                 for field in ("inference_receipt_digest", "request_digest",
                     "output_digest", "active_model_identity_digest")):
             raise ResidentDevelopmentalCognitionError(
