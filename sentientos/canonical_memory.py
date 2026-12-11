@@ -18,6 +18,7 @@ from .temporal_query_cues import (HISTORICAL_TIME_CUE_SOURCE,
 from .windows_handle_custody import (
     WindowsHandleCustodyError, read_explicit_file, read_regular_files,
 )
+from .strict_json import strict_json_loads
 CANDIDATE_TYPE = "explicit_conversation_user_retention"
 MAX_RETENTION_RECORD_BYTES = 256 * 1024
 MAX_MEMORY_SCAN_ENTRIES = 4096
@@ -406,30 +407,21 @@ def digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
 
 
-def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    value: dict[str, Any] = {}
-    for key, item in pairs:
-        if key in value:
-            raise ValueError("canonical_memory_duplicate_json_key")
-        value[key] = item
-    return value
-
-
-def _reject_json_constant(value: str) -> None:
-    raise ValueError("canonical_memory_nonfinite_json_constant:" + value)
-
-
-def _strict_json_float(value: str) -> float:
-    number = float(value)
-    if not math.isfinite(number):
-        raise ValueError("canonical_memory_nonfinite_json_number")
-    return number
-
-
 def _strict_json_loads(value: str) -> Any:
     """Parse persisted memory without duplicate keys or non-finite numbers."""
-    return json.loads(value, object_pairs_hook=_reject_duplicate_json_keys,
-        parse_constant=_reject_json_constant, parse_float=_strict_json_float)
+    try:
+        return strict_json_loads(value)
+    except ValueError as exc:
+        message = str(exc)
+        if message == "duplicate_json_object_key":
+            raise ValueError("canonical_memory_duplicate_json_key") from exc
+        if message.startswith("nonstandard_json_constant:"):
+            constant = message.split(":", 1)[1]
+            raise ValueError(
+                "canonical_memory_nonfinite_json_constant:" + constant) from exc
+        if message == "nonfinite_json_number":
+            raise ValueError("canonical_memory_nonfinite_json_number") from exc
+        raise
 
 ROOT_PATH_BINDING_SCOPE = "configured_absolute_path_only"
 ROOT_FILESYSTEM_BINDING_SCOPE = "posix_device_inode_observation_not_external_issuer:v1"
