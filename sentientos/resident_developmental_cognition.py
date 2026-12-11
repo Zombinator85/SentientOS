@@ -1934,6 +1934,15 @@ def _digest(value: Any) -> str:
     return "sha256:" + str(digest_payload(value))
 
 
+def _sha256_digest_text(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    raw = value.removeprefix("sha256:")
+    if re.fullmatch(r"[0-9a-f]{64}", raw) is None:
+        return None
+    return "sha256:" + raw
+
+
 def _self_model_projection_payload(value: Mapping[str, Any]) -> dict[str, Any]:
     """Serialize the schema's fields without adding newer defaults to old data."""
     payload = dict(value)
@@ -12603,7 +12612,7 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                 or len(pairs) > MAX_HISTORY):
             raise ResidentDevelopmentalCognitionError(
                 "developmental_history_capacity_omission_invalid")
-        seen_rejected: set[str] = set()
+        seen_rejected_v3: set[str] = set()
         for pair in pairs:
             if (not isinstance(pair, Mapping)
                     or set(pair) != {"rejected_rule_record_id",
@@ -12617,10 +12626,10 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                     or rejected == correct
                     or rejected not in omitted_ids
                     or correct not in available_ids
-                    or rejected in seen_rejected):
+                    or rejected in seen_rejected_v3):
                 raise ResidentDevelopmentalCognitionError(
                     "developmental_history_capacity_omission_binding_mismatch")
-            seen_rejected.add(rejected)
+            seen_rejected_v3.add(rejected)
     if selection.get("schema_version") == (
             "sentientos.developmental_history_selection:v4"):
         pairs = selection.get("capacity_omitted_rejected_rule_pairs")
@@ -12633,7 +12642,7 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                 or len(pairs) > MAX_HISTORY):
             raise ResidentDevelopmentalCognitionError(
                 "developmental_history_capacity_omission_invalid")
-        seen_rejected: set[str] = set()
+        seen_rejected_v4: set[str] = set()
         for pair in pairs:
             if (not isinstance(pair, Mapping)
                     or set(pair) != {"rejected_rule_record_id",
@@ -12659,10 +12668,10 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                     or correct_digest != next((row["record_digest"]
                         for row in available if row["record_id"] == correct),
                         correct_digest)
-                    or rejected in seen_rejected):
+                    or rejected in seen_rejected_v4):
                 raise ResidentDevelopmentalCognitionError(
                     "developmental_history_capacity_omission_binding_mismatch")
-            seen_rejected.add(rejected)
+            seen_rejected_v4.add(rejected)
     reason = selection.get("omission_reason")
     if selection.get("treatment") == "withheld":
         valid_omission = (not selected and omitted == available
@@ -16621,6 +16630,203 @@ class ResidentDevelopmentalCognitionOwner:
                 "cognition_invocation_receipt_not_verified")
         return dict(receipt)
 
+    def verified_history_prompt_exposure(self, observation_id: str,
+            observation_digest: str) -> Mapping[str, Any]:
+        """Project answer-free history exposure from one verified invocation."""
+        observation = self.verified_cognition_observation(
+            observation_id, observation_digest)
+        receipt = self._verify_observation_invocation(observation)
+        request = receipt.get("request") if isinstance(receipt, Mapping) else None
+        if (not isinstance(receipt, Mapping)
+                or receipt.get("receipt_id")
+                    != observation.get("inference_receipt_id")
+                or receipt.get("receipt_digest")
+                    != observation.get("inference_receipt_digest")
+                or not isinstance(request, Mapping)
+                or request.get("request_digest")
+                    != observation.get("request_digest")):
+            raise ResidentDevelopmentalCognitionError(
+                "cognition_invocation_receipt_not_verified")
+        upstream = request.get("upstream_evidence")
+        projection = (upstream.get("task_family_history_prompt_projection")
+            if isinstance(upstream, Mapping) else None)
+        base = {
+            "observation_id": observation_id,
+            "observation_digest": observation_digest,
+            "inference_receipt_id": receipt.get("receipt_id"),
+            "inference_receipt_digest": _sha256_digest_text(
+                receipt.get("receipt_digest")),
+            "request_id": request.get("request_id"),
+            "request_digest": _sha256_digest_text(
+                request.get("request_digest")),
+            "request_prompt_digest": request.get("prompt_digest"),
+            "output_digest": _sha256_digest_text(
+                observation.get("output_digest")),
+            "active_model_identity_digest": "sha256:" + digest_payload({
+                "identity": observation.get("active_model_identity", {})}),
+            "objective_task_digest": (upstream.get("objective_task_digest")
+                if isinstance(upstream, Mapping) else None),
+            "objective_task_plan_digest": (upstream.get(
+                "objective_task_plan_digest") if isinstance(upstream, Mapping)
+                else None),
+            "exposure_claim": "request_content_only_no_attention_or_causal_claim",
+            "historical_only": True,
+            "authority": False,
+        }
+        if any(_sha256_digest_text(base[field]) is None
+                for field in ("inference_receipt_digest", "request_digest",
+                    "output_digest", "active_model_identity_digest")):
+            raise ResidentDevelopmentalCognitionError(
+                "history_prompt_exposure_identity_invalid")
+        if projection is None:
+            body = {"schema_version":
+                "sentientos.verified_history_prompt_exposure:v1", **base,
+                "posture": "no_task_family_prompt_projection"}
+            return {**body, "exposure_digest": _digest(body)}
+        if not isinstance(projection, Mapping):
+            raise ResidentDevelopmentalCognitionError(
+                "history_prompt_exposure_projection_invalid")
+        semantic = {key: value for key, value in projection.items()
+            if key != "projection_digest"}
+        prompt_digest = request.get("prompt_digest")
+        projection_digest = projection.get("projection_digest")
+        records = projection.get("records")
+        guesses = projection.get("rejected_affine_guesses", [])
+        strategies = projection.get("candidate_integer_affine_strategies", [])
+        accumulated = projection.get(
+            "accumulated_candidate_integer_affine_strategy")
+        selection = (upstream.get("developmental_history_selection")
+            if isinstance(upstream, Mapping) else None)
+        selected_records = (selection.get("selected_records")
+            if isinstance(selection, Mapping) else None)
+        if (not isinstance(selected_records, list)
+                or any(not isinstance(row, Mapping)
+                    or not isinstance(row.get("record_id"), str)
+                    or re.fullmatch(r"devrec-[0-9a-f]{24}",
+                        row.get("record_id", "")) is None
+                    or not isinstance(row.get("record_digest"), str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                        row.get("record_digest", "")) is None
+                    for row in selected_records)):
+            raise ResidentDevelopmentalCognitionError(
+                "history_prompt_exposure_selection_invalid")
+        selected_by_id = {row["record_id"]: row["record_digest"]
+            for row in selected_records}
+        if (not isinstance(prompt_digest, str)
+                or re.fullmatch(r"[0-9a-f]{64}", prompt_digest) is None
+                or projection.get("governed_request_prompt_digest") != prompt_digest
+                or projection.get("prompt_binding_posture") !=
+                    "exact_governed_request_prompt_digest"
+                or not isinstance(projection_digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", projection_digest) is None
+                or projection_digest != _digest(semantic)
+                or not isinstance(projection.get("task_family_id"), str)
+                or not projection.get("task_family_id")
+                or not isinstance(records, list)
+                or len(selected_by_id) != len(selected_records)
+                or type(projection.get("selected_record_count")) is not int
+                or projection.get("selected_record_count") != len(selected_records)
+                or type(projection.get("task_relevant_record_count")) is not int
+                or projection.get("task_relevant_record_count") != len(records)
+                or any(not isinstance(row, Mapping)
+                    or not isinstance(row.get("record_id"), str)
+                    for row in records)
+                or len({row["record_id"] for row in records}) != len(records)
+                or any(not isinstance(row, Mapping)
+                    or selected_by_id.get(row.get("record_id"))
+                        != row.get("record_digest") for row in records)
+                or not isinstance(guesses, list)
+                or not isinstance(strategies, list)):
+            raise ResidentDevelopmentalCognitionError(
+                "history_prompt_exposure_projection_invalid")
+        projected_by_id = {row["record_id"]: row["record_digest"]
+            for row in records}
+        for references, digest_field in ((guesses, "guess_digest"),
+                (strategies, "strategy_digest")):
+            seen_references: set[tuple[str, str]] = set()
+            for reference in references:
+                if (not isinstance(reference, Mapping)
+                        or not isinstance(reference.get("record_id"), str)
+                        or projected_by_id.get(reference.get("record_id"))
+                            != reference.get("record_digest")
+                        or not isinstance(reference.get(digest_field), str)
+                        or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                            reference.get(digest_field, "")) is None):
+                    raise ResidentDevelopmentalCognitionError(
+                        "history_prompt_exposure_reference_invalid")
+                identity = (reference["record_id"], reference[digest_field])
+                if identity in seen_references:
+                    raise ResidentDevelopmentalCognitionError(
+                        "history_prompt_exposure_reference_invalid")
+                seen_references.add(identity)
+        record_summaries: list[dict[str, Any]] = []
+        for row in records:
+            if (not isinstance(row, Mapping)
+                    or not isinstance(row.get("record_id"), str)
+                    or re.fullmatch(r"devrec-[0-9a-f]{24}",
+                        row.get("record_id", "")) is None
+                    or not isinstance(row.get("record_digest"), str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                        row.get("record_digest", "")) is None):
+                raise ResidentDevelopmentalCognitionError(
+                    "history_prompt_exposure_record_invalid")
+            record_id, record_digest = row["record_id"], row["record_digest"]
+            source_scores = row.get("score_bound_source_score_digests", [])
+            rejected = [item.get("guess_digest") for item in guesses
+                if isinstance(item, Mapping)
+                and item.get("record_id") == record_id
+                and item.get("record_digest") == record_digest]
+            candidates = [item.get("strategy_digest") for item in strategies
+                if isinstance(item, Mapping)
+                and item.get("record_id") == record_id
+                and item.get("record_digest") == record_digest]
+            if (not isinstance(source_scores, list)
+                    or any(not isinstance(value, str)
+                        or re.fullmatch(r"sha256:[0-9a-f]{64}", value) is None
+                        for value in source_scores)
+                    or any(not isinstance(value, str)
+                        or re.fullmatch(r"sha256:[0-9a-f]{64}", value) is None
+                        for value in rejected + candidates)):
+                raise ResidentDevelopmentalCognitionError(
+                    "history_prompt_exposure_reference_invalid")
+            record_summaries.append({"record_id": record_id,
+                "record_digest": record_digest,
+                "source_score_digests": list(source_scores),
+                "rejected_guess_digests": rejected,
+                "candidate_strategy_digests": candidates})
+        accumulated_digest = (accumulated.get("strategy_digest")
+            if isinstance(accumulated, Mapping) else None)
+        if (accumulated_digest is not None
+                and (not isinstance(accumulated_digest, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                        accumulated_digest) is None)):
+            raise ResidentDevelopmentalCognitionError(
+                "history_prompt_exposure_reference_invalid")
+        task_digest = projection.get("task_probe_input_digest")
+        task_count = projection.get("task_probe_input_count")
+        task_binding_complete = (
+            isinstance(base["objective_task_digest"], str)
+            and re.fullmatch(r"sha256:[0-9a-f]{64}",
+                base["objective_task_digest"]) is not None
+            and isinstance(base["objective_task_plan_digest"], str)
+            and re.fullmatch(r"sha256:[0-9a-f]{64}",
+                base["objective_task_plan_digest"]) is not None
+            and type(task_count) is int and task_count >= 0
+            and isinstance(task_digest, str)
+            and re.fullmatch(r"sha256:[0-9a-f]{64}", task_digest) is not None)
+        body = {"schema_version":
+                "sentientos.verified_history_prompt_exposure:v1",
+            **base, "posture": "exact_governed_request_prompt_digest",
+            "task_binding_posture": ("exact_task_plan_and_probe_set"
+                if task_binding_complete else "task_binding_incomplete"),
+            "projection_digest": projection_digest,
+            "task_family_id": projection.get("task_family_id"),
+            "task_probe_input_count": task_count,
+            "task_probe_input_digest": task_digest,
+            "records": record_summaries,
+            "accumulated_candidate_strategy_digest": accumulated_digest}
+        return {**body, "exposure_digest": _digest(body)}
+
     def verified_epistemic_revision_probe_capture(
             self, observation_id: str) -> VerifiedEpistemicRevisionProbeCapture:
         """Reopen one raw probe capture and bind it to its verified observation and receipt.
@@ -18171,11 +18377,14 @@ class ResidentDevelopmentalCognitionOwner:
             "record_id": record_id, "record_digest": record_digest}])[0]
 
     def verify_history_conditioned_writebacks(self,
-            record_refs: Sequence[Mapping[str, Any]]) -> list[dict[str, Any] | None]:
-        """Batch revalidate writebacks against owner-recovered observations."""
+            record_refs: Sequence[Mapping[str, Any]], *,
+            include_prompt_exposure: bool = False
+            ) -> list[dict[str, Any] | None]:
+        """Revalidate writebacks, optionally projecting answer-free prompt lineage."""
         if (not isinstance(record_refs, Sequence)
                 or isinstance(record_refs, (str, bytes))
                 or len(record_refs) > 4096
+                or type(include_prompt_exposure) is not bool
                 or any(not isinstance(ref, Mapping)
                     or set(ref) != {"record_id", "record_digest"}
                     or not isinstance(ref.get("record_id"), str)
@@ -18220,8 +18429,10 @@ class ResidentDevelopmentalCognitionOwner:
                             (list, tuple))):
                     raise ResidentDevelopmentalCognitionError(
                         "history_conditioned_writeback_provenance_unavailable")
-                result.append({"schema_version":
-                        "sentientos.history_conditioned_writeback_verification:v1",
+                verified_row = {"schema_version": (
+                        "sentientos.history_conditioned_writeback_verification:v2"
+                        if include_prompt_exposure else
+                        "sentientos.history_conditioned_writeback_verification:v1"),
                     "record_id": record.record_id,
                     "record_digest": record.record_digest,
                     "record_created_at": record.created_at,
@@ -18240,7 +18451,210 @@ class ResidentDevelopmentalCognitionOwner:
                         for row in selection["selected_records"]],
                     "writeback_receipt_verified": True,
                     "source_observation_verified": True,
-                    "historical_only": True, "authority": False})
+                    "historical_only": True, "authority": False}
+                if include_prompt_exposure:
+                    source_request = provenance.get("source_request")
+                    upstream = (source_request.get("upstream_evidence")
+                        if isinstance(source_request, Mapping) else None)
+                    projection = (upstream.get(
+                        "task_family_history_prompt_projection")
+                        if isinstance(upstream, Mapping) else None)
+                    if projection is None:
+                        verified_row["task_family_prompt_exposure"] = {
+                            "schema_version":
+                                "sentientos.history_prompt_exposure_lineage:v1",
+                            "posture": "no_task_family_prompt_projection",
+                            "historical_only": True, "current_truth": False,
+                            "authority": False,
+                        }
+                    else:
+                        if not isinstance(projection, Mapping):
+                            raise ResidentDevelopmentalCognitionError(
+                                "history_conditioned_prompt_exposure_invalid")
+                        projection_semantic = {key: value for key, value
+                            in projection.items() if key != "projection_digest"}
+                        projection_digest = projection.get("projection_digest")
+                        request_prompt_digest = source_request.get("prompt_digest")
+                        selected_by_id = {row.get("record_id"):
+                            row.get("record_digest")
+                            for row in selection["selected_records"]
+                            if isinstance(row, Mapping)}
+                        projection_records = projection.get("records")
+                        rejected_guesses = projection.get("rejected_affine_guesses", [])
+                        candidate_strategies = projection.get(
+                            "candidate_integer_affine_strategies", [])
+                        if (not isinstance(projection_digest, str)
+                                or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                                    projection_digest) is None
+                                or projection_digest != _digest(projection_semantic)
+                                or projection.get("governed_request_prompt_digest")
+                                    != request_prompt_digest
+                                or not isinstance(request_prompt_digest, str)
+                                or re.fullmatch(r"[0-9a-f]{64}",
+                                    request_prompt_digest) is None
+                                or projection.get("prompt_binding_posture")
+                                    != "exact_governed_request_prompt_digest"
+                                or not isinstance(projection.get(
+                                    "task_family_id"), str)
+                                or not projection.get("task_family_id")
+                                or not isinstance(projection_records, list)
+                                or not isinstance(rejected_guesses, list)
+                                or not isinstance(candidate_strategies, list)
+                                or type(projection.get("selected_record_count"))
+                                    is not int
+                                or projection.get("selected_record_count")
+                                    != len(selection["selected_records"])
+                                or type(projection.get(
+                                    "task_relevant_record_count")) is not int
+                                or projection.get("task_relevant_record_count")
+                                    != len(projection_records)
+                                or any(not isinstance(row, Mapping)
+                                    or not isinstance(row.get("record_id"), str)
+                                    or not isinstance(row.get("record_digest"), str)
+                                    or row.get("record_id") not in selected_by_id
+                                    or selected_by_id[row.get("record_id")]
+                                        != row.get("record_digest")
+                                    for row in projection_records)):
+                            raise ResidentDevelopmentalCognitionError(
+                                "history_conditioned_prompt_exposure_invalid")
+                        record_summaries: list[dict[str, Any]] = []
+                        for projected_record in projection_records:
+                            if (not isinstance(projected_record, Mapping)
+                                    or not isinstance(projected_record.get(
+                                        "record_id"), str)
+                                    or not isinstance(projected_record.get(
+                                        "record_digest"), str)
+                                    or re.fullmatch(r"devrec-[0-9a-f]{24}",
+                                        projected_record.get("record_id", ""))
+                                            is None
+                                    or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                                        projected_record.get("record_digest", ""))
+                                            is None
+                                    or selected_by_id.get(projected_record[
+                                        "record_id"]) != projected_record[
+                                            "record_digest"]):
+                                raise ResidentDevelopmentalCognitionError(
+                                    "history_conditioned_prompt_exposure_record_invalid")
+                            record_id = projected_record["record_id"]
+                            record_digest = projected_record["record_digest"]
+                            rejected_refs = [item for item in rejected_guesses
+                                if isinstance(item, Mapping)
+                                and item.get("record_id") == record_id
+                                and item.get("record_digest") == record_digest]
+                            strategy_refs = [item for item in candidate_strategies
+                                if isinstance(item, Mapping)
+                                and item.get("record_id") == record_id
+                                and item.get("record_digest") == record_digest]
+                            source_score_digests = projected_record.get(
+                                "score_bound_source_score_digests", [])
+                            if (not isinstance(source_score_digests, list)
+                                    or any(not isinstance(value, str)
+                                        or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                                            value) is None
+                                        for value in source_score_digests)
+                                    or any(not isinstance(item.get("guess_digest"), str)
+                                        or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                                            item["guess_digest"]) is None
+                                        for item in rejected_refs)
+                                    or any(not isinstance(item.get("strategy_digest"), str)
+                                        or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                                            item["strategy_digest"]) is None
+                                        for item in strategy_refs)):
+                                raise ResidentDevelopmentalCognitionError(
+                                    "history_conditioned_prompt_exposure_reference_invalid")
+                            record_summaries.append({
+                                "record_id": record_id,
+                                "record_digest": record_digest,
+                                "source_score_digests": source_score_digests,
+                                "rejected_guess_digests": [item.get(
+                                    "guess_digest") for item in rejected_refs
+                                    if isinstance(item.get("guess_digest"), str)],
+                                "candidate_strategy_digests": [item.get(
+                                    "strategy_digest") for item in strategy_refs
+                                    if isinstance(item.get("strategy_digest"), str)],
+                            })
+                        accumulated = projection.get(
+                            "accumulated_candidate_integer_affine_strategy")
+                        accumulated_digest = (accumulated.get("strategy_digest")
+                            if isinstance(accumulated, Mapping) else None)
+                        if (accumulated_digest is not None
+                                and (not isinstance(accumulated_digest, str)
+                                    or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                                        accumulated_digest) is None)):
+                            raise ResidentDevelopmentalCognitionError(
+                                "history_conditioned_prompt_exposure_reference_invalid")
+                        objective_task_digest = upstream.get(
+                            "objective_task_digest")
+                        objective_task_plan_digest = upstream.get(
+                            "objective_task_plan_digest")
+                        task_probe_input_count = projection.get(
+                            "task_probe_input_count")
+                        task_probe_input_digest = projection.get(
+                            "task_probe_input_digest")
+                        active_model_identity = source_observation.get(
+                            "active_model_identity")
+                        target_model_identity_digest = (
+                            _digest(dict(active_model_identity))
+                            if isinstance(active_model_identity, Mapping) else None)
+                        task_binding_valid = (
+                            isinstance(objective_task_digest, str)
+                            and re.fullmatch(r"sha256:[0-9a-f]{64}",
+                                objective_task_digest) is not None
+                            and isinstance(objective_task_plan_digest, str)
+                            and re.fullmatch(r"sha256:[0-9a-f]{64}",
+                                objective_task_plan_digest) is not None
+                            and type(task_probe_input_count) is int
+                            and task_probe_input_count > 0
+                            and isinstance(task_probe_input_digest, str)
+                            and re.fullmatch(r"sha256:[0-9a-f]{64}",
+                                task_probe_input_digest) is not None
+                            and isinstance(target_model_identity_digest, str))
+                        verified_row["task_family_prompt_exposure"] = {
+                            "schema_version":
+                                "sentientos.history_prompt_exposure_lineage:v1",
+                            "posture": (
+                                "request_bound_projection_with_exact_target_task_binding"
+                                if task_binding_valid else
+                                "request_bound_projection_target_task_binding_incomplete"),
+                            "semantic_projection_independently_rederived": False,
+                            "projection_schema_version": projection.get(
+                                "schema_version"),
+                            "projection_digest": projection_digest,
+                            "governed_request_prompt_digest": request_prompt_digest,
+                            "target_task_family_id": projection.get(
+                                "task_family_id"),
+                            "target_task_digest": (objective_task_digest
+                                if task_binding_valid else None),
+                            "target_task_plan_digest": (
+                                objective_task_plan_digest
+                                if task_binding_valid else None),
+                            "target_probe_input_count": (
+                                task_probe_input_count
+                                if task_binding_valid else None),
+                            "target_probe_input_digest": (
+                                task_probe_input_digest
+                                if task_binding_valid else None),
+                            "target_model_identity_digest": (
+                                target_model_identity_digest
+                                if task_binding_valid else None),
+                            "selected_record_count": projection.get(
+                                "selected_record_count"),
+                            "task_relevant_record_count": projection.get(
+                                "task_relevant_record_count"),
+                            "records": record_summaries,
+                            "rejected_guess_count": projection.get(
+                                "rejected_affine_guess_count"),
+                            "candidate_strategy_count": projection.get(
+                                "candidate_integer_affine_strategy_count"),
+                            "accumulated_candidate_strategy_digest":
+                                accumulated_digest,
+                            "accumulated_candidate_prompt_binding_posture":
+                                projection.get(
+                                    "accumulated_candidate_prompt_binding_posture"),
+                            "historical_only": True, "current_truth": False,
+                            "authority": False,
+                        }
+                result.append(verified_row)
             return result
 
     def ordinary_chat_developmental_history_context(self, *, question: str,
@@ -21313,19 +21727,19 @@ class ResidentDevelopmentalCognitionOwner:
                     for attempt in budget_attempts[:32]:
                         if not isinstance(attempt, Mapping):
                             continue
-                        safe_attempt: dict[str, Any] = {}
+                        safe_budget_attempt: dict[str, Any] = {}
                         for key in ("prompt_chars", "max_input_chars",
                                 "largest_candidate_chars", "history_record_count"):
                             value = attempt.get(key)
                             if type(value) is int and 0 <= value <= 1_000_000_000:
-                                safe_attempt[key] = value
+                                safe_budget_attempt[key] = value
                         mode = attempt.get("history_packet_mode")
                         if isinstance(mode, str) and mode in {
                                 "compact_refs_only", "source_and_full",
                                 "full", "compact"}:
-                            safe_attempt["history_packet_mode"] = mode
-                        if safe_attempt:
-                            safe_budget_attempts.append(safe_attempt)
+                            safe_budget_attempt["history_packet_mode"] = mode
+                        if safe_budget_attempt:
+                            safe_budget_attempts.append(safe_budget_attempt)
                 raise ResidentDevelopmentalCognitionError(
                     "experiment_history_binding_drift", diagnostic={
                         "schema_version": (
@@ -22828,6 +23242,9 @@ class ResidentDevelopmentalCognitionOwner:
             raise ResidentDevelopmentalCognitionError(
                 "composition_tick_relation_diagnostic_projection_invalid")
         for diagnostic in diagnostics:
+            if not isinstance(diagnostic, Mapping):
+                raise ResidentDevelopmentalCognitionError(
+                    "composition_tick_relation_diagnostic_receipt_mismatch")
             if (diagnostic.get("request_digest") != request.get("request_digest")
                     or diagnostic.get("request_digest") != observation.get(
                         "request_digest")
@@ -23214,6 +23631,7 @@ class ResidentDevelopmentalCognitionOwner:
                 if isinstance(upstream, Mapping) else None)
             if (not isinstance(protocol, Mapping)
                     or not isinstance(request, Mapping)
+                    or not isinstance(upstream, Mapping)
                     or not isinstance(projection, Mapping)
                     or not isinstance(prompt_text, str)
                     or type(prompt_chars) is not int
