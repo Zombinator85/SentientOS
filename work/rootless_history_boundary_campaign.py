@@ -612,7 +612,7 @@ def derive_model_identity_digests(*, manifest_path: Path, model_name: str,
         gpu_layers: int, backend_seeds: list[int]) -> list[str]:
     """Precompute seed-specific Ollama identities without loading a model."""
     from sentientos.local_model import (ActiveModelIdentity, GenerationConfig,
-        ModelCandidate, ModelConfig, candidate_artifact_identity,
+        ModelCandidate, ModelConfig, legacy_candidate_artifact_identity,
         candidate_configuration_digest)
     from sentientos.rootless_experimental_ollama_epistemic_session import (
         _rootless_ollama_model_options)
@@ -648,7 +648,7 @@ def derive_model_identity_digests(*, manifest_path: Path, model_name: str,
             generation=GenerationConfig(max_new_tokens=512, temperature=0,
                 top_p=1))
         resolved, semantic, content_digest, size, sidecar_digest = (
-            candidate_artifact_identity(candidate, {}))
+            legacy_candidate_artifact_identity(candidate, {}))
         identity = ActiveModelIdentity(engine="ollama",
             resolved_artifact_path=resolved,
             semantic_artifact_identity=semantic,
