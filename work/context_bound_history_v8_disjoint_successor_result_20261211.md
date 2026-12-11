@@ -1,0 +1,57 @@
+# Disjoint successor history comparison result — 2026-12-11
+
+## Result
+
+The score-bound successor cohort completed and scored successfully. It tested
+64 recurring tasks with 12 globally disjoint, previously unseen probes per
+task (768 probes per arm). The 64 task pairs used the owner-verified history
+lesson in the history-enabled arm and withheld it in the current-only arm.
+Three context controls were prepared but not inferred.
+
+| Measure | Current only | History enabled |
+| --- | ---: | ---: |
+| Correct | 0 / 768 | 565 / 768 |
+| Wrong | 0 / 768 | 142 / 768 |
+| Abstained | 768 / 768 | 61 / 768 |
+| Answered | 0 / 768 | 707 / 768 |
+| Wrong input copies | 0 | 85 |
+
+At the preregistered task unit, history won on 50 tasks, lost on none, and tied
+on 14. The one-sided exact sign test was `p = 8.881784197001252e-16` (50
+non-tied tasks; alpha 0.025). Among history-enabled answers, 565 of 707 were
+correct (79.9%). This is a large conditional effect for this one verified
+lesson and owner context. The history prompt caused Hermes to answer where
+current-only abstained, and it also produced 142 wrong answers, including 85
+copies of probe inputs. That failure mode remains active.
+
+## Evidence custody
+
+- Exact executed source tree: [commit `1315d3c1bdb7ee7a6812364c552fccc0701f9e55`](https://github.com/Zombinator85/SentientOS/commit/1315d3c1bdb7ee7a6812364c552fccc0701f9e55). Its 50 pinned source files were checked against the frozen precommit before publication.
+- Successor precommit digest: `sha256:7224585c5bf9aad9dc881c3bcbf74b3352de9723f2e7613f5b55463be5b39074`
+- V8-compatible execution plan digest: `sha256:1f535f15a270b5396531e25998c62c667775f9e0b72ea87b0dfc2469dd99f056`
+- Prompt-pair manifest digest: `sha256:20f7f7e3334ead9e566a20bd0ff72cf695dcfe340d1e0957ea7a996a4ae28cf2`
+- Runner preflight digest: `sha256:494938bbe40ccaa2e316e9f8ba8f6a74c3aab3c4a8107271288b59a4c569d456`
+- Score receipt digest: `sha256:46d4c9955ef290579db41a408908b9e9699774d919252fa45b216e51ded00edf`
+- Score receipt file SHA-256: `596059eb079a86eab8aad738c29a80ef7b035fa414b6a6019d817d9407786aab`
+- Prior V8 score file SHA-256 bound before successor target generation: `94bcc3e753f619e5d3d9f29fb5459b1e4784a71b838f4487e1b0ca15203111c2`
+
+All 128 calls completed in four 32-call sessions with no retries. The scorer
+validated the complete receipt roster before reading the 64 recurring task
+keys. A separate arithmetic audit recomputed the score receipt digest,
+aggregate invariants, task outcome counts, and exact sign-test probability.
+All 804 target probes were verified distinct across all 67 generated tasks;
+the answer-free audit read no scoring keys or target outputs.
+
+## Interpretation and limits
+
+This supports that retained, owner-verified history can govern Hermes's
+subsequent answers on fresh inputs in the matching context. It does not show
+that Hermes learned or retained the lesson after the history was removed. It
+does not establish generalization to another memory, task family, context, or
+model, and the three mismatch controls were not inferred. No resident
+integration or production authority was granted. This result alone does not
+complete the SentientOS cognition goal.
+
+The score receipt and private target material remain in the local
+`rootless-experimental/context-bound-executable-strategy-transfer-20261211-v5`
+custody tree. The published result contains aggregate synthetic metrics only.
