@@ -12,6 +12,9 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence, cast
 
 from .local_model_authority import digest_payload
+from .developmental_model_replacement_experiment import (
+    SAFE_OBJECTIVE_TASK_COMMITMENT_POSTURES,
+)
 from .semantic_history_retrieval_evaluation import (
     retrieval_adjudication_procedure)
 from .canonical_memory import sentientos_memory_dir
@@ -593,7 +596,16 @@ class DevelopmentalExperimentStore:
             raise DevelopmentalHistoryInterventionError(
                 "experiment_artifact_windows_collection_invalid")
         try:
-            verify_explicit_directory(self.root.parent, require_private_acl=True)
+            try:
+                verify_explicit_directory(self.root.parent,
+                    require_private_acl=True)
+            except WindowsHandleCustodyError as exc:
+                if (str(exc) != "explicit_file_missing"
+                        or not self.root.parent.name):
+                    raise
+                parent = self.root.parent.parent
+                verify_explicit_directory(parent, require_private_acl=True)
+                ensure_private_child_directory(parent, self.root.parent.name)
             ensure_private_child_directory(self.root.parent, self.root.name)
             ensure_private_child_directory(self.root, collection.name)
             return observe_private_directory_identity(collection)
@@ -849,14 +861,23 @@ class DevelopmentalExperimentStore:
             "sentientos.affine_prediction_task_family_suite:v3",
             "sentientos.affine_prediction_task_family_suite:v4",
             "sentientos.affine_prediction_task_family_suite:v5",
-            "sentientos.affine_prediction_task_family_suite:v6"}
+            "sentientos.affine_prediction_task_family_suite:v6",
+            "sentientos.affine_prediction_task_family_suite:v7",
+            "sentientos.affine_prediction_task_family_suite:v8",
+                "sentientos.affine_prediction_task_family_suite:v9"}
         selective_family_suite = (specification.get("schema_version")
             in {"sentientos.affine_prediction_task_family_suite:v4",
                 "sentientos.affine_prediction_task_family_suite:v5",
-                "sentientos.affine_prediction_task_family_suite:v6"})
+                "sentientos.affine_prediction_task_family_suite:v6",
+                "sentientos.affine_prediction_task_family_suite:v7",
+                "sentientos.affine_prediction_task_family_suite:v8",
+                "sentientos.affine_prediction_task_family_suite:v9"})
         calibrated_family_suite = (specification.get("schema_version")
             in {"sentientos.affine_prediction_task_family_suite:v5",
-                "sentientos.affine_prediction_task_family_suite:v6"})
+                "sentientos.affine_prediction_task_family_suite:v6",
+                "sentientos.affine_prediction_task_family_suite:v7",
+                "sentientos.affine_prediction_task_family_suite:v8",
+                "sentientos.affine_prediction_task_family_suite:v9"})
         if (calibrated_family_suite
                 and protocol.schema_version !=
                     CALIBRATED_OBJECTIVE_SCHEDULED_HISTORY_SCHEMA
@@ -926,16 +947,31 @@ class DevelopmentalExperimentStore:
             isinstance(task, Mapping) and task.get("schema_version") ==
                 "sentientos.affine_prediction_task_family_suite:v5") or (
             isinstance(task, Mapping) and task.get("schema_version") ==
-                "sentientos.affine_prediction_task_family_suite:v6")
+                "sentientos.affine_prediction_task_family_suite:v6") or (
+            isinstance(task, Mapping) and task.get("schema_version") ==
+                "sentientos.affine_prediction_task_family_suite:v7") or (
+            isinstance(task, Mapping) and task.get("schema_version") ==
+                "sentientos.affine_prediction_task_family_suite:v8") or (
+            isinstance(task, Mapping) and task.get("schema_version") ==
+                "sentientos.affine_prediction_task_family_suite:v9")
         selective_family_suite = isinstance(task, Mapping) and task.get("schema_version") == (
             "sentientos.affine_prediction_task_family_suite:v4") or (
             isinstance(task, Mapping) and task.get("schema_version") ==
                 "sentientos.affine_prediction_task_family_suite:v5") or (
             isinstance(task, Mapping) and task.get("schema_version") ==
-                "sentientos.affine_prediction_task_family_suite:v6")
+                "sentientos.affine_prediction_task_family_suite:v6") or (
+            isinstance(task, Mapping) and task.get("schema_version") ==
+                "sentientos.affine_prediction_task_family_suite:v7") or (
+            isinstance(task, Mapping) and task.get("schema_version") ==
+                "sentientos.affine_prediction_task_family_suite:v8") or (
+            isinstance(task, Mapping) and task.get("schema_version") ==
+                "sentientos.affine_prediction_task_family_suite:v9")
         calibrated_family_suite = isinstance(task, Mapping) and task.get(
             "schema_version") in {"sentientos.affine_prediction_task_family_suite:v5",
-                "sentientos.affine_prediction_task_family_suite:v6"}
+                "sentientos.affine_prediction_task_family_suite:v6",
+                "sentientos.affine_prediction_task_family_suite:v7",
+                "sentientos.affine_prediction_task_family_suite:v8",
+                "sentientos.affine_prediction_task_family_suite:v9"}
         if (calibrated_family_suite and protocol.schema_version !=
                 CALIBRATED_OBJECTIVE_SCHEDULED_HISTORY_SCHEMA
                 and protocol.schema_version not in {OBJECTIVE_STRATEGY_ARM_SCHEMA,
@@ -964,11 +1000,23 @@ class DevelopmentalExperimentStore:
                 "sentientos.affine_prediction_task_family_suite:v3",
                 "sentientos.affine_prediction_task_family_suite:v4",
                 "sentientos.affine_prediction_task_family_suite:v5",
-                "sentientos.affine_prediction_task_family_suite:v6"}:
+                "sentientos.affine_prediction_task_family_suite:v6",
+                "sentientos.affine_prediction_task_family_suite:v7",
+                "sentientos.affine_prediction_task_family_suite:v8",
+                "sentientos.affine_prediction_task_family_suite:v9"}:
             expected_task_fields.update({"task_family_id", "requires_task_family_history"})
         if isinstance(task, Mapping) and task.get("schema_version") == (
                 "sentientos.affine_prediction_task_family_suite:v6"):
             expected_task_fields.add("history_task_family_ids")
+        if isinstance(task, Mapping) and task.get("schema_version") == (
+                "sentientos.affine_prediction_task_family_suite:v9"):
+            expected_task_fields.add("history_task_family_ids")
+        if isinstance(task, Mapping) and task.get("schema_version") in {
+                "sentientos.affine_prediction_task_family_suite:v7",
+                "sentientos.affine_prediction_task_family_suite:v8",
+                "sentientos.affine_prediction_task_family_suite:v9"}:
+            expected_task_fields.update({"recurrence_context_id",
+                "recurrence_context_status"})
         if not isinstance(task, Mapping) or set(task) != expected_task_fields:
             raise DevelopmentalHistoryInterventionError("objective_task_plan_invalid")
         from .developmental_model_replacement_experiment import (
@@ -990,9 +1038,18 @@ class DevelopmentalExperimentStore:
                             "sentientos.affine_prediction_task_family_suite:v4"
                         else 6 if task.get("schema_version") ==
                             "sentientos.affine_prediction_task_family_suite:v6"
+                        else 7 if task.get("schema_version") ==
+                            "sentientos.affine_prediction_task_family_suite:v7"
+                        else 8 if task.get("schema_version") ==
+                            "sentientos.affine_prediction_task_family_suite:v8"
+                        else 9 if task.get("schema_version") ==
+                            "sentientos.affine_prediction_task_family_suite:v9"
                         else 5),
                     history_task_family_ids=tuple(task.get(
                         "history_task_family_ids", ())),
+                    recurrence_context_id=task.get("recurrence_context_id"),
+                    recurrence_context_status=task.get(
+                        "recurrence_context_status"),
                     history_prompt_identity_policy=(
                         value.get("task_descriptor", {}).get(
                             "history_prompt_identity_policy")
@@ -3019,6 +3076,154 @@ class DevelopmentalExperimentStore:
             raise DevelopmentalHistoryInterventionError("objective_scores_unplanned")
         return value
 
+    def load_verified_task_family_score_support(self, *, run_id: str,
+            expected_run_digest: str, task_family_id: str,
+            expected_task_digest: str) -> dict[str, Any]:
+        """Return score-bound probe outcomes from a fully reverified run.
+
+        This is an evidence projection, not a rule induction or truth claim.
+        ``load_run`` revalidates the canonical run, task plan, condition score
+        checkpoints, evaluator outputs, and any required invocation receipts
+        before this method projects rows. Callers must still revalidate this
+        binding when consuming a frozen candidate or certificate.
+        """
+        if (not isinstance(task_family_id, str) or not task_family_id
+                or not _valid_sha256_digest(expected_run_digest)
+                or not _valid_sha256_digest(expected_task_digest)):
+            raise DevelopmentalHistoryInterventionError(
+                "verified_score_support_expected_identity_invalid")
+        run = self.load_run(run_id)
+        if run.get("run_digest") != expected_run_digest:
+            raise DevelopmentalHistoryInterventionError(
+                "verified_score_support_run_digest_mismatch")
+        protocol = run.get("protocol")
+        descriptor = (protocol.get("objective_task_descriptor")
+            if isinstance(protocol, Mapping) else None)
+        active_model_identity = (protocol.get("active_model_identity")
+            if isinstance(protocol, Mapping) else None)
+        if (not isinstance(descriptor, Mapping)
+                or descriptor.get("task_family_id") != task_family_id
+                or descriptor.get("task_digest") != expected_task_digest):
+            raise DevelopmentalHistoryInterventionError(
+                "verified_score_support_task_binding_mismatch")
+        probe_inputs = descriptor.get("probe_inputs")
+        wrappers = run.get("objective_scores")
+        if (not isinstance(probe_inputs, list) or not probe_inputs
+                or any(type(value) is not int for value in probe_inputs)
+                or len(set(probe_inputs)) != len(probe_inputs)
+                or not isinstance(wrappers, list)
+                or len(wrappers) != len(CONDITION_ORDER)):
+            raise DevelopmentalHistoryInterventionError(
+                "verified_score_support_run_projection_invalid")
+        by_condition = {row.get("condition_id"): row for row in wrappers
+            if isinstance(row, Mapping)}
+        if set(by_condition) != set(CONDITION_ORDER):
+            raise DevelopmentalHistoryInterventionError(
+                "verified_score_support_condition_roster_invalid")
+        scores: list[dict[str, Any]] = []
+        for condition_id in CONDITION_ORDER:
+            wrapper = by_condition[condition_id]
+            score = wrapper.get("score")
+            if (not isinstance(score, Mapping)
+                    or score.get("schema_version") not in {
+                        "sentientos.objective_task_score:v3",
+                        "sentientos.objective_task_score:v4",
+                        "sentientos.objective_task_score:v5",
+                        "sentientos.objective_task_score:v6"}
+                    or score.get("task_digest") != expected_task_digest
+                    or score.get("evaluator") not in {
+                        "deterministic_exact_integer_suite_oracle_v2",
+                        "deterministic_integer_modular_residue_suite_oracle_v1"}
+                    or not _valid_sha256_digest(score.get("score_digest"))):
+                raise DevelopmentalHistoryInterventionError(
+                    "verified_score_support_score_identity_invalid")
+            results = score.get("probe_results")
+            examples: list[dict[str, Any]] = []
+            if score.get("status") == "invalid_answer":
+                # Invalid model output is a verified negative score, but it
+                # contains no per-probe evidence to project. Keep the arm in
+                # the condition summary with an empty example list; callers
+                # can still bind the other scoreable arms without treating
+                # malformed output as a missing run or as learned evidence.
+                if (results != [] or score.get("correct_count") != 0
+                        or score.get("answer") is not None
+                        or score.get("correct") is not False):
+                    raise DevelopmentalHistoryInterventionError(
+                        "verified_score_support_invalid_answer_score_invalid")
+            else:
+                if not isinstance(results, list) or len(results) != len(probe_inputs):
+                    raise DevelopmentalHistoryInterventionError(
+                        "verified_score_support_probe_results_invalid")
+                for probe_input, result in zip(probe_inputs, results, strict=True):
+                    if (not isinstance(result, Mapping)
+                            or type(result.get("probe_input")) is not int
+                            or result.get("probe_input") != probe_input
+                            or type(result.get("correct")) not in {bool, type(None)}
+                            or (result.get("observed_answer") is not None
+                                and type(result.get("observed_answer")) is not int)
+                            or ((result.get("correct") is None)
+                                != (result.get("observed_answer") is None))):
+                        raise DevelopmentalHistoryInterventionError(
+                            "verified_score_support_probe_row_invalid")
+                    examples.append({
+                        "probe_input": probe_input,
+                        "observed_answer": result.get("observed_answer"),
+                        "evaluator_correct": result.get("correct"),
+                        "source_score_digest": score["score_digest"],
+                        "source_condition": condition_id,
+                    })
+            scores.append({
+                "condition_id": condition_id,
+                "score_digest": score["score_digest"],
+                "score_schema_version": score["schema_version"],
+                "evaluator": score["evaluator"],
+                "inference_receipt_id": wrapper.get("inference_receipt_id"),
+                "inference_receipt_digest": wrapper.get(
+                    "inference_receipt_digest"),
+                "examples": examples,
+            })
+        projection = {
+            "schema_version": "sentientos.verified_task_family_score_support:v1",
+            "status": "canonical_run_and_objective_scores_reverified",
+            "source_run_id": run_id,
+            "source_run_digest": expected_run_digest,
+            "task_family_id": task_family_id,
+            "task_digest": expected_task_digest,
+            "active_model_identity_digest": (
+                _digest(dict(active_model_identity))
+                if isinstance(active_model_identity, Mapping)
+                    and active_model_identity else None),
+            "active_model_identity_projection": {
+                key: active_model_identity[key]
+                for key in ("configuration_digest", "model_content_sha256",
+                    "semantic_artifact_identity", "engine")
+                if isinstance(active_model_identity, Mapping)
+                    and key in active_model_identity},
+            "probe_inputs": list(probe_inputs),
+            "probe_set_digest": _digest(sorted(probe_inputs)),
+            "condition_scores": scores,
+            "historical_only": True,
+            "current_truth": False,
+            "candidate_authority": False,
+            "execution_authority": False,
+            "resident_integration": False,
+        }
+        recurrence_context_id = descriptor.get("recurrence_context_id")
+        recurrence_context_status = descriptor.get("recurrence_context_status")
+        if recurrence_context_id is not None:
+            if (not isinstance(recurrence_context_id, str)
+                    or re.fullmatch(r"ctx_[0-9a-f]{64}",
+                        recurrence_context_id) is None
+                    or recurrence_context_status not in {"stable", "changed"}):
+                raise DevelopmentalHistoryInterventionError(
+                    "verified_score_support_recurrence_context_invalid")
+            projection["recurrence_context_id"] = recurrence_context_id
+            projection["recurrence_context_status"] = recurrence_context_status
+        elif recurrence_context_status is not None:
+            raise DevelopmentalHistoryInterventionError(
+                "verified_score_support_recurrence_context_invalid")
+        return {**projection, "projection_digest": _digest(projection)}
+
     def objective_task_family_evidence_binding(self, *, run_id: str,
             expected_run_digest: str, proposition_id: str,
             expected_cohort_id: str | None = None,
@@ -3249,10 +3454,9 @@ class DevelopmentalExperimentStore:
             if (isinstance(protocol.objective_task_descriptor, Mapping)
                     and protocol.objective_task_descriptor.get("task_digest")
                     and protocol.objective_task_descriptor.get("task_digest_posture")
-                        != "salted_private_oracle_commitment:v1"):
-                # Historical v3 identities remain readable by the custody
-                # owner, but their plain oracle hashes must not re-enter a
-                # current cognition context through World-State.
+                        not in SAFE_OBJECTIVE_TASK_COMMITMENT_POSTURES):
+                # Legacy plain oracle hashes remain verifiable by the custody
+                # owner but must not re-enter cognition through World-State.
                 continue
             conditions = run.get("conditions")
             if (not isinstance(conditions, list) or len(conditions) != len(CONDITION_ORDER)
@@ -3547,7 +3751,10 @@ def summarize_objective_cohort(store: DevelopmentalExperimentStore,
         recovered_plan = store.verify_objective_task_plan(recovered_protocol)
         calibrated_task_contracts.append(recovered_plan.get("task", {}).get(
             "schema_version") in {"sentientos.affine_prediction_task_family_suite:v5",
-                "sentientos.affine_prediction_task_family_suite:v6"})
+                "sentientos.affine_prediction_task_family_suite:v6",
+                "sentientos.affine_prediction_task_family_suite:v7",
+                "sentientos.affine_prediction_task_family_suite:v8",
+                "sentientos.affine_prediction_task_family_suite:v9"})
         schedule_claim = store.verify_objective_history_schedule(
             recovered_protocol, required=True)
         if not isinstance(schedule_claim, Mapping):
@@ -4853,7 +5060,10 @@ def summarize_objective_task(plan: Mapping[str, Any], scores: Sequence[Mapping[s
             "sentientos.affine_prediction_task_family_suite:v3",
             "sentientos.affine_prediction_task_family_suite:v4",
             "sentientos.affine_prediction_task_family_suite:v5",
-            "sentientos.affine_prediction_task_family_suite:v6"}:
+            "sentientos.affine_prediction_task_family_suite:v6",
+            "sentientos.affine_prediction_task_family_suite:v7",
+            "sentientos.affine_prediction_task_family_suite:v8",
+                "sentientos.affine_prediction_task_family_suite:v9"}:
         counts = [row["score"].get("correct_count")
             if isinstance(row.get("score"), Mapping) else None for row in scores]
         count_complete = len(counts) == 3 and all(type(value) is int for value in counts)
@@ -4883,7 +5093,13 @@ def summarize_objective_task(plan: Mapping[str, Any], scores: Sequence[Mapping[s
                 plan.get("task", {}).get("schema_version") ==
                     "sentientos.affine_prediction_task_family_suite:v5") or (
             plan.get("task", {}).get("schema_version") ==
-                "sentientos.affine_prediction_task_family_suite:v6"):
+                "sentientos.affine_prediction_task_family_suite:v6") or (
+            plan.get("task", {}).get("schema_version") ==
+                "sentientos.affine_prediction_task_family_suite:v7") or (
+            plan.get("task", {}).get("schema_version") ==
+                "sentientos.affine_prediction_task_family_suite:v8") or (
+            plan.get("task", {}).get("schema_version") ==
+                "sentientos.affine_prediction_task_family_suite:v9"):
             answered = [row["score"].get("answered_count")
                 if isinstance(row.get("score"), Mapping) else None for row in scores]
             abstained = [row["score"].get("abstained_count")
@@ -4911,7 +5127,13 @@ def summarize_objective_task(plan: Mapping[str, Any], scores: Sequence[Mapping[s
         if plan.get("task", {}).get("schema_version") == (
                 "sentientos.affine_prediction_task_family_suite:v5") or (
                 plan.get("task", {}).get("schema_version") ==
-                    "sentientos.affine_prediction_task_family_suite:v6"):
+                    "sentientos.affine_prediction_task_family_suite:v6") or (
+            plan.get("task", {}).get("schema_version") ==
+                "sentientos.affine_prediction_task_family_suite:v7") or (
+            plan.get("task", {}).get("schema_version") ==
+                "sentientos.affine_prediction_task_family_suite:v8") or (
+            plan.get("task", {}).get("schema_version") ==
+                "sentientos.affine_prediction_task_family_suite:v9"):
             brier_sums = [row["score"].get(
                 "brier_squared_error_sum_basis_points_squared")
                 if isinstance(row.get("score"), Mapping) else None
@@ -4993,7 +5215,10 @@ def summarize_objective_task(plan: Mapping[str, Any], scores: Sequence[Mapping[s
                 "sentientos.affine_prediction_task_family_suite:v3",
                 "sentientos.affine_prediction_task_family_suite:v4",
                 "sentientos.affine_prediction_task_family_suite:v5",
-                "sentientos.affine_prediction_task_family_suite:v6"}):
+                "sentientos.affine_prediction_task_family_suite:v6",
+                "sentientos.affine_prediction_task_family_suite:v7",
+                "sentientos.affine_prediction_task_family_suite:v8",
+                "sentientos.affine_prediction_task_family_suite:v9"}):
         evaluation["probe_level_outcomes"] = _objective_probe_level_outcomes(
             plan, scores,
             include_answerability_transitions=include_answerability_transitions)
