@@ -12612,7 +12612,7 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                 or len(pairs) > MAX_HISTORY):
             raise ResidentDevelopmentalCognitionError(
                 "developmental_history_capacity_omission_invalid")
-        seen_rejected_v4: set[str] = set()
+        seen_rejected_v3: set[str] = set()
         for pair in pairs:
             if (not isinstance(pair, Mapping)
                     or set(pair) != {"rejected_rule_record_id",
@@ -12626,10 +12626,10 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                     or rejected == correct
                     or rejected not in omitted_ids
                     or correct not in available_ids
-                    or rejected in seen_rejected_v4):
+                    or rejected in seen_rejected_v3):
                 raise ResidentDevelopmentalCognitionError(
                     "developmental_history_capacity_omission_binding_mismatch")
-            seen_rejected_v4.add(rejected)
+            seen_rejected_v3.add(rejected)
     if selection.get("schema_version") == (
             "sentientos.developmental_history_selection:v4"):
         pairs = selection.get("capacity_omitted_rejected_rule_pairs")
