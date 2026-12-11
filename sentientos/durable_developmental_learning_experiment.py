@@ -1118,7 +1118,8 @@ DURABLE_LEARNING_SCORING_RUBRIC_V6 = {
             "sentientos.affine_prediction_task_family_suite:v3",
             "sentientos.affine_prediction_task_family_suite:v4",
             "sentientos.affine_prediction_task_family_suite:v5",
-            "sentientos.affine_prediction_task_family_suite:v6"],
+            "sentientos.affine_prediction_task_family_suite:v6",
+            "sentientos.affine_prediction_task_family_suite:v7"],
         "integer_modular_residue_classification": [
             "sentientos.modular_residue_prediction_task_suite:v1"]},
     "output_encodings": {
@@ -2124,7 +2125,8 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
             elif schema in {"sentientos.affine_prediction_task_family_suite:v3",
                     "sentientos.affine_prediction_task_family_suite:v4",
                     "sentientos.affine_prediction_task_family_suite:v5",
-                    "sentientos.affine_prediction_task_family_suite:v6"}:
+                    "sentientos.affine_prediction_task_family_suite:v6",
+                    "sentientos.affine_prediction_task_family_suite:v7"}:
                 values = spec["probe_inputs"]
                 task = ObjectivePredictionTask(spec["multiplier"], spec["offset"],
                     values[0], tuple(values[1:]), spec["task_family_id"],
@@ -2132,9 +2134,13 @@ def verify_durable_learning_protocol(protocol: Mapping[str, Any]) -> dict[str, A
                     commitment_nonce=row["commitment_nonce"],
                     family_contract_version=(3 if schema.endswith(":v3") else
                         4 if schema.endswith(":v4") else
-                        6 if schema.endswith(":v6") else 5),
+                        6 if schema.endswith(":v6") else
+                        7 if schema.endswith(":v7") else 5),
                     history_task_family_ids=tuple(spec.get(
-                        "history_task_family_ids", ())))
+                        "history_task_family_ids", ())),
+                    recurrence_context_id=spec.get("recurrence_context_id"),
+                    recurrence_context_status=spec.get(
+                        "recurrence_context_status"))
             else:
                 raise ValueError("durable_learning_protocol_task_schema_invalid")
             if (task.specification() != dict(spec)
@@ -7790,7 +7796,8 @@ def _task_row(protocol: Mapping[str, Any], task_digest: str,
 def _fixture_plan(protocol: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
     from .developmental_model_replacement_experiment import (
         FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
-        FAMILY_TASK_SCHEMA_V6, MODULAR_RESIDUE_TASK_SCHEMA_V1,
+        FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7,
+        MODULAR_RESIDUE_TASK_SCHEMA_V1,
         ModularResiduePredictionTask, ObjectivePredictionTask, _digest,
     )
     spec = row["task"]
@@ -7810,7 +7817,8 @@ def _fixture_plan(protocol: Mapping[str, Any], row: Mapping[str, Any]) -> dict[s
             values[0], tuple(values[1:]),
             commitment_nonce=row["commitment_nonce"])
     elif schema in {FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4,
-            FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}:
+            FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6,
+            FAMILY_TASK_SCHEMA_V7}:
         values = spec["probe_inputs"]
         task = ObjectivePredictionTask(spec["multiplier"], spec["offset"],
             values[0], tuple(values[1:]), spec["task_family_id"],
@@ -7818,9 +7826,12 @@ def _fixture_plan(protocol: Mapping[str, Any], row: Mapping[str, Any]) -> dict[s
             commitment_nonce=row["commitment_nonce"],
             family_contract_version=(3 if schema == FAMILY_TASK_SCHEMA_V3 else
                 4 if schema == FAMILY_TASK_SCHEMA_V4 else
-                6 if schema == FAMILY_TASK_SCHEMA_V6 else 5),
+                6 if schema == FAMILY_TASK_SCHEMA_V6 else
+                7 if schema == FAMILY_TASK_SCHEMA_V7 else 5),
             history_task_family_ids=tuple(spec.get(
-                "history_task_family_ids", ())))
+                "history_task_family_ids", ())),
+            recurrence_context_id=spec.get("recurrence_context_id"),
+            recurrence_context_status=spec.get("recurrence_context_status"))
     else:
         raise ValueError("durable_learning_outcome_task_schema_invalid")
     if task.specification() != dict(spec) or task.public_descriptor() != dict(
@@ -7828,10 +7839,12 @@ def _fixture_plan(protocol: Mapping[str, Any], row: Mapping[str, Any]) -> dict[s
         raise ValueError("durable_learning_outcome_task_binding_invalid")
     suite = schema in {"sentientos.affine_prediction_task_suite:v2",
         FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
-        FAMILY_TASK_SCHEMA_V6, MODULAR_RESIDUE_TASK_SCHEMA_V1}
+        FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7,
+        MODULAR_RESIDUE_TASK_SCHEMA_V1}
     selective = schema in {FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
-        FAMILY_TASK_SCHEMA_V6}
-    calibrated = schema in {FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
+        FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7}
+    calibrated = schema in {FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6,
+        FAMILY_TASK_SCHEMA_V7}
     public = {"schema_version": "sentientos.objective_task_plan:v2",
         "protocol_id": protocol["protocol_id"],
         "protocol_digest": protocol["protocol_digest"],
@@ -13157,7 +13170,8 @@ def _paired_correctness_summary(observed: Mapping[
             "task_schema_version": task_schema_version,
             "brier_metric_expected": task_schema_version in {
                 "sentientos.affine_prediction_task_family_suite:v5",
-                "sentientos.affine_prediction_task_family_suite:v6"},
+                "sentientos.affine_prediction_task_family_suite:v6",
+                "sentientos.affine_prediction_task_family_suite:v7"},
             "available_status": available["score"].get("status"),
             "withheld_status": withheld["score"].get("status"),
             "available_correct": available_correct,
@@ -14041,7 +14055,8 @@ def verify_durable_learning_outcome_set(protocol: Mapping[str, Any],
                     else probe_task_rows)[task_digest]
                 if task_row["task"].get("schema_version") not in {
                         "sentientos.affine_prediction_task_family_suite:v5",
-                        "sentientos.affine_prediction_task_family_suite:v6"}:
+                        "sentientos.affine_prediction_task_family_suite:v6",
+                        "sentientos.affine_prediction_task_family_suite:v7"}:
                     continue
                 expected_task_count += 1
                 score = observed[(phase, condition, task_digest)]["score"]

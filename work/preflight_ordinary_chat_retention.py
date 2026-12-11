@@ -22,7 +22,8 @@ from sentientos.codex_task_authority_admission import (
     RESIDENT_DEVELOPMENTAL_WRITEBACK, RESIDENT_DEVELOPMENTAL_WRITEBACK_DEFINITION,
 )
 from sentientos.conversation_session import (
-    ConversationSessionStore, assemble_local_chat_context,
+    MAX_ORDINARY_CHAT_PROMPT_CHARS, ConversationSessionStore,
+    assemble_local_chat_context,
     ordinary_chat_developmental_history_prompt_block_digest,
     verify_ordinary_chat_history_projection_triplet,
 )
@@ -181,10 +182,13 @@ class _AllowlistedHistoryCaptureBridge(ResidentDevelopmentalCompanionBridge):
 
 def _service_request(owner, root, identity, question=QUESTION, *, bind_invocation=False,
                      capture_adapter=None, capture_history_instruction=False,
+                     capture_prompt_extra_chars: int = 0,
                      history_record_allowlist: tuple[str, ...] | None = None,
                      history_record_digest_allowlist: Mapping[str, str] | None = None):
     if ((history_record_allowlist is None)
             != (history_record_digest_allowlist is None)
+            or type(capture_prompt_extra_chars) is not int
+            or capture_prompt_extra_chars < 0
             or history_record_allowlist is not None
                 and (not isinstance(history_record_allowlist, tuple)
                     or not history_record_allowlist
@@ -250,9 +254,15 @@ def _service_request(owner, root, identity, question=QUESTION, *, bind_invocatio
         guidance_start = start + len("[DEVELOPMENTAL_HISTORY_GUIDANCE]\n")
         history_instruction = prompt[guidance_start:prompt.index(
             "\n[DEVELOPMENTAL_HISTORY_DATA]", guidance_start)]
+        if ("instruction" in context
+                and context.get("instruction") != history_instruction):
+            raise ValueError("service history instruction differs from its projection")
+        context["instruction"] = history_instruction
         verify_ordinary_chat_history_projection_triplet(history_present=context, history_withheld=None,
             history_restored=context)
-        if (ordinary_chat_developmental_history_prompt_block_digest(prompt)
+        if (ordinary_chat_developmental_history_prompt_block_digest(prompt,
+                max_prompt_chars=(MAX_ORDINARY_CHAT_PROMPT_CHARS
+                    + capture_prompt_extra_chars))
                 != linkage["ordinary_developmental_history_prompt_block_digest"]
                 or context["selection_digest"] != linkage["ordinary_developmental_history_selection_digest"]
                 or context["selection"]["history_state_digest"] != linkage["ordinary_developmental_history_state_digest"]):

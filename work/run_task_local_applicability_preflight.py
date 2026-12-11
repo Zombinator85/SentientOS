@@ -23,6 +23,7 @@ from work.prepare_task_local_applicability_preflight import (
 )
 from work.score_task_local_applicability_response import (
     create_gate_decision_record,
+    summarize_anchor_span_coverage,
     verify_gate_decision_record,
 )
 from work.task_local_anchor_evidence import (
@@ -39,7 +40,7 @@ GATE_MATERIAL_SCHEMA = "sentientos.task_local_applicability_gate_material:v1"
 QUERY_KEY_SCHEMA = "sentientos.task_local_applicability_query_key:v1"
 GATE_ARTIFACT_SCHEMA = "sentientos.task_local_applicability_gate_artifact:v2"
 ATTEMPT_FAILURE_SCHEMA = "sentientos.task_local_gate_attempt_failure:v1"
-SCORE_SCHEMA = "sentientos.task_local_applicability_score:v1"
+SCORE_SCHEMA = "sentientos.task_local_applicability_score:v3"
 GATE_PASS_STATUS = "candidate_fits_available_evidence_shadow_only"
 _EXPECTED_STATUS = {
     "pass_candidate_fit_only": GATE_PASS_STATUS,
@@ -556,16 +557,27 @@ def score_committed_preflight(*, plan: object, gate_material: object,
         gate_revision=gate_revision, gate_path=gate_artifact_path,
         repository_root=repository_root)
 
-    # This is the first query-key read in the scoring stage; the exact gate
-    # artifact and its Git commit have already been verified above.
-    query_key = _verify_query_key(_read_json(query_key_path),
-        expected_plan_digest=expected_plan_digest,
-        condition_ids=set(plan["condition_order"]))
     score_source_revision = _git_head(repository_root.resolve())
     score_source_path = Path(__file__).resolve().relative_to(
         repository_root.resolve()).as_posix()
     score_source_digest = _sha256_file(repository_root / score_source_path)
     conditions = {row["condition_id"]: row for row in plan["conditions"]}
+    # Coverage uses only the public, committed anchor examples and query
+    # inputs. Compute it before opening the held-out answer key.
+    coverage_by_condition = {}
+    for condition_id in plan["condition_order"]:
+        public = conditions[condition_id]
+        anchor_pairs = [(row["input"], row["output"])
+            for row in public["anchor_envelope"]["examples"]]
+        coverage_by_condition[condition_id] = summarize_anchor_span_coverage(
+            anchor_pairs=anchor_pairs,
+            query_inputs=public["task_descriptor"]["probe_inputs"])
+
+    # This is the first query-key read in the scoring stage; the exact gate
+    # artifact and answer-free coverage have already been verified above.
+    query_key = _verify_query_key(_read_json(query_key_path),
+        expected_plan_digest=expected_plan_digest,
+        condition_ids=set(plan["condition_order"]))
     key_conditions = query_key["conditions"]
     results = []
     for condition_id in plan["condition_order"]:
@@ -579,6 +591,7 @@ def score_committed_preflight(*, plan: object, gate_material: object,
                 "withheld_count": 0,
                 "shadow_projection_outcomes": None,
                 "projection_posture": "unscorable_failed_before_gate_record_commit",
+                "query_spatial_coverage": coverage_by_condition[condition_id],
                 "attempt_failure_digest": failures[condition_id]["attempt_digest"],
             })
             continue
@@ -596,22 +609,36 @@ def score_committed_preflight(*, plan: object, gate_material: object,
             raise ValueError("task_local_preflight_query_key_oracle_mismatch")
         decision = record["gate_decision"]
         gate_passed = decision.get("status") == GATE_PASS_STATUS
+        coverage = coverage_by_condition[condition_id]
         if gate_passed:
             multiplier, offset = public["candidate_relation"]
-            projected = [multiplier * probe + offset for probe in probes]
+            anchor_inputs = [row["input"] for row in
+                public["anchor_envelope"]["examples"]]
+            lower, upper = min(anchor_inputs), max(anchor_inputs)
+            projected = [
+                multiplier * probe + offset if lower <= probe <= upper else None
+                for probe in probes]
             counts = {
-                "correct": sum(value == target for value, target in
+                "correct": sum(value is not None and value == target
+                    for value, target in
                     zip(projected, expected, strict=True)),
-                "wrong": sum(value != target for value, target in
+                "wrong": sum(value is not None and value != target
+                    for value, target in
                     zip(projected, expected, strict=True)),
-                "abstained": 0,
+                "abstained": sum(value is None for value in projected),
             }
-            projected_count = len(projected)
-            withheld_count = 0
+            projected_count = sum(value is not None for value in projected)
+            withheld_count = len(probes) - projected_count
         else:
             counts = None
             projected_count = 0
             withheld_count = len(probes)
+        if not gate_passed:
+            projection_posture = "withheld_by_task_local_gate"
+        elif not coverage["all_queries_inside_anchor_span"]:
+            projection_posture = "shadow_only_withheld_outside_anchor_span"
+        else:
+            projection_posture = "shadow_only"
         results.append({
             "condition_id": condition_id,
             "gate_status": decision["status"],
@@ -619,8 +646,8 @@ def score_committed_preflight(*, plan: object, gate_material: object,
             "projected_count": projected_count,
             "withheld_count": withheld_count,
             "shadow_projection_outcomes": counts,
-            "projection_posture": ("shadow_only" if gate_passed else
-                "withheld_by_task_local_gate"),
+            "query_spatial_coverage": coverage,
+            "projection_posture": projection_posture,
         })
     semantic = {
         "schema_version": SCORE_SCHEMA,
@@ -631,6 +658,9 @@ def score_committed_preflight(*, plan: object, gate_material: object,
         "score_source_path": score_source_path,
         "score_source_digest": score_source_digest,
         "query_key_digest": query_key["query_key_digest"],
+        "query_spatial_coverage_required": True,
+        "query_spatial_coverage_posture":
+            "closed_anchor_span_required_for_shadow_projection",
         "condition_results": results,
         "model_inference": False,
         "learning_established": False,

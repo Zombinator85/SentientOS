@@ -9,7 +9,11 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
-from .governed_local_model_invocation import LocalModelInvocationReceipt, validate_receipt
+from .governed_local_model_invocation import (
+    LocalModelInvocationReceipt,
+    RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA,
+    validate_receipt,
+)
 from .local_model_authority import digest_payload
 from .epistemic_qualification_execution_binding import build_execution_binding
 from .persistent_epistemic_state import (
@@ -456,19 +460,53 @@ def _sample(*, reader: ObservationReader, observation_id: str,
             else None)
     else:
         lesson = answer.get("lesson_candidate")
+        split_prescription_absent = (
+            isinstance(lesson, Mapping)
+            and receipt.request.get("structured_output_schema")
+                == RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA
+            and lesson.get("prescriptive_candidate") is None)
+        lesson_text_fields = (("statement", 1200),) if isinstance(lesson, Mapping) \
+            and "statement" in lesson else (("descriptive_observation", 1200),)
+        if (isinstance(lesson, Mapping) and "prescriptive_candidate" in lesson
+                and not split_prescription_absent):
+            lesson_text_fields += (("prescriptive_candidate", 600),)
+        lesson_text_fields += (("scope", 400), ("applicability", 500),
+            ("uncertainty_rationale", 500))
         lesson_shape_valid = lesson is None or (
             isinstance(lesson, Mapping)
-            and set(lesson) == {"statement", "scope", "applicability", "uncertainty",
-                "uncertainty_rationale", "evidence_dependencies", "possible_contradiction_ids"}
-            and all(isinstance(lesson.get(field), str) and bool(lesson.get(field))
-                and len(lesson[field]) <= maximum for field, maximum in (
-                    ("statement", 1200), ("scope", 400), ("applicability", 500),
-                    ("uncertainty_rationale", 500)))
+            and frozenset(lesson) in {
+                frozenset({"statement", "scope", "applicability", "uncertainty",
+                    "uncertainty_rationale", "evidence_dependencies",
+                    "possible_contradiction_ids"}),
+                frozenset({"descriptive_observation", "prescriptive_candidate",
+                    "scope", "applicability", "uncertainty",
+                    "uncertainty_rationale",
+                    "descriptive_evidence_dependencies",
+                    "prescriptive_evidence_dependencies",
+                    "possible_contradiction_ids"})}
+            and all(isinstance(lesson.get(field), str)
+                and bool(lesson.get(field)) and len(lesson[field]) <= maximum
+                for field, maximum in lesson_text_fields)
+            and (not isinstance(lesson, Mapping)
+                or not ("descriptive_observation" in lesson
+                    and receipt.request.get("structured_output_schema")
+                        == RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA)
+                or lesson.get("prescriptive_candidate") is None
+                or (isinstance(lesson.get("prescriptive_candidate"), str)
+                    and bool(lesson["prescriptive_candidate"])
+                    and len(lesson["prescriptive_candidate"]) <= 600))
             and lesson.get("uncertainty") in {"low", "medium", "high", "unknown"}
-            and isinstance(lesson.get("evidence_dependencies"), list)
-            and 1 <= len(lesson["evidence_dependencies"]) <= 8
-            and all(isinstance(item, str) and item for item in lesson["evidence_dependencies"])
-            and len(set(lesson["evidence_dependencies"])) == len(lesson["evidence_dependencies"])
+            and all(isinstance(lesson.get(field), list)
+                and (len(lesson[field]) == 0
+                    if split_prescription_absent
+                        and field == "prescriptive_evidence_dependencies"
+                    else 1 <= len(lesson[field]) <= 8)
+                and all(isinstance(item, str) and item for item in lesson[field])
+                and len(set(lesson[field])) == len(lesson[field])
+                for field in (("evidence_dependencies",)
+                    if "statement" in lesson else (
+                        "descriptive_evidence_dependencies",
+                        "prescriptive_evidence_dependencies")))
             and isinstance(lesson.get("possible_contradiction_ids"), list)
             and len(lesson["possible_contradiction_ids"]) <= 8
             and all(isinstance(item, str) and item for item in lesson["possible_contradiction_ids"])
@@ -476,6 +514,8 @@ def _sample(*, reader: ObservationReader, observation_id: str,
         )
         citations = ([] if lesson is None or not isinstance(lesson, Mapping) else
             list(lesson.get("evidence_dependencies", ()))
+            + list(lesson.get("descriptive_evidence_dependencies", ()))
+            + list(lesson.get("prescriptive_evidence_dependencies", ()))
             + list(lesson.get("possible_contradiction_ids", ())))
         conclusion = answer.get("conclusion")
         shape_valid = (set(answer) == {"conclusion", "lesson_candidate"}

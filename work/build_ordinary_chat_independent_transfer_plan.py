@@ -8,8 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
 import re
+import shutil
+import subprocess
+from pathlib import Path
 from typing import Any
 
 from sentientos.cognition_retrieval import (
@@ -37,12 +41,90 @@ OUTPUT_CONSTRAINT = (
     "[RESPONSE_FORMAT_CONSTRAINT]\n"
     "JSON only: {\"answers\":[9 integers/null]}, in order.")
 _HEX_DIGEST = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
+_COMPLETE_EXPOSURE_MANIFEST_SCHEMA = (
+    "sentientos.ordinary_chat_prior_probe_exposure_complete_manifest:v1")
+_REQUIRED_COMPLETE_EXPOSURE_SOURCES = (
+    "committed_repository_artifacts",
+    "private_v8_source_and_target_plans",
+    "private_affine_transfer_plan_variants",
+    "private_jsonl_ledgers",
+)
+
+
+def current_repository_revision(repository_root: Path) -> str:
+    """Return a validated HEAD hash for exposure-inventory freshness checks."""
+    repository_root = repository_root.resolve(strict=True)
+    git = ["git", "-C", str(repository_root)]
+    # This worktree's .git file points into a Windows path. WSL Git cannot
+    # resolve that gitfile; use native Git with a converted checkout path.
+    gitfile = repository_root / ".git"
+    if os.name != "nt" and gitfile.is_file():
+        try:
+            pointer = gitfile.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            pointer = ""
+        target = pointer.removeprefix("gitdir: ").replace("\\", "/")
+        if re.match(r"^[A-Za-z]:/", target):
+            git_executable = shutil.which("git.exe")
+            if git_executable is None:
+                raise ValueError("windows_worktree_requires_native_git")
+            try:
+                converted = subprocess.run(["wslpath", "-w",
+                    str(repository_root)], check=True, capture_output=True,
+                    text=True, timeout=10)
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise ValueError("windows_worktree_path_conversion_failed") from exc
+            git = [git_executable, "-C", converted.stdout.strip()]
+    try:
+        result = subprocess.run([*git, "rev-parse", "HEAD"], check=True,
+            capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("transfer_repository_revision_unavailable") from exc
+    revision = result.stdout.strip()
+    if (len(revision) != 40
+            or any(character not in "0123456789abcdef" for character in revision)):
+        raise ValueError("transfer_repository_revision_invalid")
+    return revision
 
 
 def _canonical_digest(value: Any) -> str:
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"),
         ensure_ascii=True).encode("utf-8")
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
+
+
+def _valid_complete_exposure_manifest(manifest: Any,
+        values: list[int]) -> bool:
+    required = {
+        "schema", "task_family_id", "coverage_status", "covered_source_classes",
+        "repository_revision", "published_source_manifest_digest",
+        "private_inventory_digest", "jsonl_inventory_digest",
+        "unscoped_probe_artifact_count", "unique_prior_probe_input_count",
+        "unique_prior_probe_inputs_digest", "answer_keys_included",
+        "inference_performed",
+    }
+    return (isinstance(manifest, dict)
+        and set(manifest) == required
+        and manifest.get("schema") == _COMPLETE_EXPOSURE_MANIFEST_SCHEMA
+        and manifest.get("task_family_id") == TASK_FAMILY_ID
+        and manifest.get("coverage_status") == "complete_all_registered_sources"
+        and manifest.get("covered_source_classes")
+            == list(_REQUIRED_COMPLETE_EXPOSURE_SOURCES)
+        and isinstance(manifest.get("repository_revision"), str)
+        and re.fullmatch(r"[0-9a-f]{40}",
+            manifest["repository_revision"]) is not None
+        and all(isinstance(manifest.get(field), str)
+            and _HEX_DIGEST.fullmatch(manifest[field]) is not None
+            for field in ("published_source_manifest_digest",
+                "private_inventory_digest", "jsonl_inventory_digest"))
+        and type(manifest.get("unscoped_probe_artifact_count")) is int
+        and manifest["unscoped_probe_artifact_count"] == 0
+        and type(manifest.get("unique_prior_probe_input_count")) is int
+        and manifest["unique_prior_probe_input_count"] == len(values)
+        and manifest.get("unique_prior_probe_inputs_digest")
+            == _canonical_digest(values)
+        and manifest.get("answer_keys_included") is False
+        and manifest.get("inference_performed") is False)
 
 
 def validate_prior_exposure_inventory(plan: dict[str, Any], *,
@@ -76,7 +158,7 @@ def validate_prior_exposure_inventory(plan: dict[str, Any], *,
             for row in manifest_artifacts)
         and [row["artifact"] for row in manifest_artifacts]
             == sorted({row["artifact"] for row in manifest_artifacts}))
-    valid_manifest = (isinstance(manifest, dict)
+    valid_published_manifest = (isinstance(manifest, dict)
         and manifest.get("schema") ==
             "sentientos.ordinary_chat_prior_probe_exposure_source_manifest:v1"
         and manifest.get("task_family_id") == TASK_FAMILY_ID
@@ -102,6 +184,12 @@ def validate_prior_exposure_inventory(plan: dict[str, Any], *,
         and isinstance(manifest_digest, str)
         and _HEX_DIGEST.fullmatch(manifest_digest) is not None
         and manifest_digest == _canonical_digest(manifest))
+    valid_complete_manifest = (
+        _valid_complete_exposure_manifest(manifest, values)
+        and isinstance(manifest_digest, str)
+        and _HEX_DIGEST.fullmatch(manifest_digest) is not None
+        and manifest_digest == _canonical_digest(manifest))
+    valid_manifest = valid_published_manifest or valid_complete_manifest
     expected_status = ("not_supplied" if status == "not_supplied" else
         "caller_supplied_without_source_manifest" if not valid_manifest else
         "caller_supplied_with_source_manifest_not_independently_authenticated")
@@ -114,6 +202,9 @@ def validate_prior_exposure_inventory(plan: dict[str, Any], *,
     if require_supplied and status != (
             "caller_supplied_with_source_manifest_not_independently_authenticated"):
         raise ValueError("reviewable prior exposure inventory is required before inference")
+    if require_supplied and not valid_complete_manifest:
+        raise ValueError(
+            "complete_public_private_probe_exposure_inventory_required")
     exposed = set(values)
     for task in plan.get("tasks", []):
         for session_probes in task.get("probe_inputs", {}).values():

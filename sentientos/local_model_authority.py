@@ -271,7 +271,7 @@ def build_local_model_authority_map(config: ModelConfig | None = None, *, allowe
                 if (parsed_endpoint.scheme != "http" or not endpoint_ip.is_loopback
                         or parsed_endpoint.username or parsed_endpoint.password
                         or parsed_endpoint.path not in {"", "/"} or parsed_endpoint.query
-                        or parsed_endpoint.fragment or parsed_endpoint.port not in {None, 11434}):
+                        or parsed_endpoint.fragment or parsed_endpoint.port not in {None, 11434, 11435}):
                     raise ValueError
             except (ValueError, TypeError):
                 reasons.append("development_endpoint_not_loopback")

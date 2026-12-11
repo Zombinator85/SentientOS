@@ -25,12 +25,17 @@ from .governed_local_model_invocation import (
     LocalModelInvocationBudget,
     LocalModelInvocationReceipt,
     RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA,
+    RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V1,
+    RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_V1,
 )
 from .local_model_authority import digest_payload
 from .canonical_memory import sentientos_memory_dir
 from .developmental_model_replacement_conditions import (
     CONDITION_ORDER as MODEL_REPLACEMENT_CONDITION_ORDER,
     COUNTERBALANCED_CONDITION_ORDERS as MODEL_REPLACEMENT_EXECUTION_ORDERS)
+from .developmental_model_replacement_experiment import (
+    SAFE_OBJECTIVE_TASK_COMMITMENT_POSTURES,
+)
 from .developmental_model_replacement_evidence import (
     compact_verified_campaign_condition_order_summary,
     verified_campaign_condition_order_summary)
@@ -55,6 +60,15 @@ PRINCIPAL = "deterministic_resident_developmental_writeback_controller"
 EFFECTS = tuple(sorted(RESIDENT_DEVELOPMENTAL_WRITEBACK_DEFINITION.required_effects))
 PURPOSE = "resident_developmental_interpretation"
 COGNITION_LESSON_PROVENANCE_KIND = "history_conditioned_cognition_conclusion:v1"
+_LEGACY_COGNITION_LESSON_FIELDS = frozenset({
+    "statement", "scope", "applicability", "uncertainty",
+    "uncertainty_rationale", "evidence_dependencies",
+    "possible_contradiction_ids"})
+_SPLIT_COGNITION_LESSON_FIELDS = frozenset({
+    "descriptive_observation", "prescriptive_candidate", "scope",
+    "applicability", "uncertainty", "uncertainty_rationale",
+    "descriptive_evidence_dependencies",
+    "prescriptive_evidence_dependencies", "possible_contradiction_ids"})
 OWNER_COGNITION_FEEDBACK_PROVENANCE_KIND = (
     "owner_verified_companion_qualification_feedback:v1")
 OWNER_COGNITION_FEEDBACK_FAILURE_CODE = (
@@ -584,7 +598,7 @@ def _is_bounded_objective_task_family_trial(fact: Mapping[str, Any]) -> bool:
             and payload.get("learning_established") is False
             and payload.get("task_family_posture") == "operator_declared_protocol_bound"
             and payload.get("objective_task_commitment_posture")
-                == "salted_private_oracle_commitment:v1"
+                in SAFE_OBJECTIVE_TASK_COMMITMENT_POSTURES
             and isinstance(projection, Mapping)
             and projection.get("schema_version")
                 in {"sentientos.developmental_history_interpretation_projection:v1",
@@ -595,7 +609,7 @@ def _is_bounded_objective_task_family_trial(fact: Mapping[str, Any]) -> bool:
             and isinstance(descriptor.get("task_family_id"), str)
             and descriptor.get("task_family_id") == payload.get("objective_task_family")
             and descriptor.get("task_digest_posture")
-                == "salted_private_oracle_commitment:v1"
+                in SAFE_OBJECTIVE_TASK_COMMITMENT_POSTURES
             and isinstance(descriptor.get("task_digest"), str)
             and len(descriptor["task_digest"]) == 71
             and descriptor["task_digest"].startswith("sha256:")
@@ -1431,7 +1445,7 @@ def _model_replacement_interpretation_projection(
     if objective is not None:
         objective_commitment_safe = (original.get(
             "objective_task_commitment_posture")
-            == "salted_private_oracle_commitment:v1")
+            in SAFE_OBJECTIVE_TASK_COMMITMENT_POSTURES)
         valid_deltas = {-1, 0, 1}
         suite_assessment = (isinstance(objective, Mapping)
             and objective.get("assessment") == "preregistered_probe_suite_scored")
@@ -1627,7 +1641,7 @@ def _model_replacement_interpretation_projection(
                 "model_behavior_posture": objective["model_behavior_posture"],
             }
             summary["objective_task_commitment_posture"] = (
-                "salted_private_oracle_commitment:v1")
+                original["objective_task_commitment_posture"])
             if suite_assessment:
                 objective_evaluation.update({key: objective[key] for key in suite_fields})
             if selective_present:
@@ -1686,8 +1700,8 @@ def _model_replacement_interpretation_projection(
                 and len(contract_digests) == 5
                 and all(valid_contract_digest(value) for value in contract_digests)
                 and isinstance(score_summary, Mapping)
-                and original.get("objective_task_commitment_posture") ==
-                    "salted_private_oracle_commitment:v1"
+                and original.get("objective_task_commitment_posture")
+                    in SAFE_OBJECTIVE_TASK_COMMITMENT_POSTURES
                 and semantic.get("task_plan_digest") == score_summary.get("plan_digest")
                 and [compact_sha256(value) for value in contract_digests]
                     == score_summary.get("condition_score_digests")
@@ -1695,7 +1709,7 @@ def _model_replacement_interpretation_projection(
         if valid_contract:
             summary["objective_score_contract"] = dict(score_contract)
             summary["objective_task_commitment_posture"] = (
-                "salted_private_oracle_commitment:v1")
+                original["objective_task_commitment_posture"])
         else:
             omitted = True
             summary["objective_score_contract_posture"] = "invalid_or_inconsistent"
@@ -2395,7 +2409,7 @@ def _developmental_history_interpretation_projection(
         descriptor = original.get("objective_task_descriptor")
         if (not isinstance(descriptor, Mapping)
                 or descriptor.get("task_digest_posture")
-                    != "salted_private_oracle_commitment:v1"):
+                    not in SAFE_OBJECTIVE_TASK_COMMITMENT_POSTURES):
             raise DevelopmentalWritebackError(
                 "developmental_history_legacy_oracle_commitment_not_admissible")
     condition_fields: tuple[str, ...] = (
@@ -2750,14 +2764,15 @@ def _developmental_history_interpretation_projection(
             "independent_backend_observation": False,
         })
     if (original.get("objective_task_commitment_posture")
-            == "salted_private_oracle_commitment:v1"):
+            in SAFE_OBJECTIVE_TASK_COMMITMENT_POSTURES):
         summary["objective_task_commitment_posture"] = (
-            "salted_private_oracle_commitment:v1")
+            original["objective_task_commitment_posture"])
     family_id = original.get("objective_task_family")
     if family_id is not None:
         descriptor = original.get("objective_task_descriptor")
         summary["objective_task_commitment_posture"] = (
-            "salted_private_oracle_commitment:v1")
+            descriptor.get("task_digest_posture")
+            if isinstance(descriptor, Mapping) else None)
         score_rows = original.get("objective_scores")
         history_score = (next((row for row in score_rows if isinstance(row, Mapping)
             and row.get("condition_id") == "history_present"), None)
@@ -3365,6 +3380,55 @@ class DevelopmentalHistoryStore:
             recovered.append(receipt)
         return tuple(recovered)
 
+    def load_verified_admitted_records(self, *,
+            record_digests: Mapping[str, str]
+            ) -> tuple[tuple[DevelopmentalRecord, WritebackReceipt], ...]:
+        """Reload bounded records with their exact durable writeback receipts.
+
+        This read-only owner operation binds each content-addressed record to
+        its candidate and admission metadata. It does not repair missing
+        receipts or grant retention, execution, or cognition authority.
+        """
+        if (not isinstance(record_digests, Mapping)
+                or not 1 <= len(record_digests) <= MAX_RETRIEVAL_RECORDS
+                or any(not _valid_store_identity(record_id, "devrec")
+                    or not isinstance(record_digest, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                        record_digest) is None
+                    for record_id, record_digest in record_digests.items())):
+            raise DevelopmentalWritebackError(
+                "verified_admitted_record_roster_invalid")
+        receipts_by_record: dict[str, list[WritebackReceipt]] = {}
+        for receipt in self.receipts():
+            if receipt.record_id in record_digests:
+                receipts_by_record.setdefault(receipt.record_id, []).append(receipt)
+        verified: list[tuple[DevelopmentalRecord, WritebackReceipt]] = []
+        for record_id, expected_digest in record_digests.items():
+            record = self.get(record_id)
+            candidate = record.candidate
+            receipts = receipts_by_record.get(record_id, [])
+            if (record.record_digest != expected_digest
+                    or not isinstance(candidate, Mapping)
+                    or len(receipts) != 1):
+                raise DevelopmentalWritebackError(
+                    "verified_admitted_record_binding_invalid")
+            receipt = receipts[0]
+            expected_bindings = {
+                "record_digest": record.record_digest,
+                "candidate_id": candidate.get("candidate_id"),
+                "candidate_digest": candidate.get("candidate_digest"),
+                "admission_id": record.admission_id,
+                "admission_binding_digest": record.admission_binding_digest,
+                "principal": record.principal,
+                "operation_id": record.operation_id,
+            }
+            if any(getattr(receipt, field) != value
+                    for field, value in expected_bindings.items()):
+                raise DevelopmentalWritebackError(
+                    "verified_admitted_record_receipt_mismatch")
+            verified.append((record, receipt))
+        return tuple(verified)
+
     @staticmethod
     def _verify_record(record: DevelopmentalRecord) -> None:
         rid, digest = _identity("devrec", record.semantic_payload())
@@ -3487,20 +3551,38 @@ class ResidentDevelopmentalWritebackController:
                 or not isinstance(output.get("lesson_candidate"), Mapping)):
             raise DevelopmentalWritebackError("cognition_lesson_output_invalid")
         lesson = dict(output["lesson_candidate"])
-        expected_lesson_fields = {"statement", "scope", "applicability", "uncertainty",
-            "uncertainty_rationale", "evidence_dependencies", "possible_contradiction_ids"}
-        if set(lesson) != expected_lesson_fields:
+        output_schema = (receipt.request.get("structured_output_schema")
+            if isinstance(receipt.request, Mapping) else None)
+        expected_lesson_fields = (
+            _SPLIT_COGNITION_LESSON_FIELDS
+            if output_schema in (RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA,
+                    RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V1) else
+            _LEGACY_COGNITION_LESSON_FIELDS
+            if output_schema == RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_V1
+            else frozenset())
+        if (not expected_lesson_fields
+                or frozenset(lesson) != expected_lesson_fields):
             raise DevelopmentalWritebackError("cognition_lesson_output_invalid")
-        dependencies = lesson.get("evidence_dependencies")
+        dependency_fields = (("evidence_dependencies",)
+            if output_schema == RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_V1 else (
+                "descriptive_evidence_dependencies",
+                "prescriptive_evidence_dependencies"))
+        dependencies = [lesson.get(field) for field in dependency_fields]
         contradictions = lesson.get("possible_contradiction_ids")
         consumed_ids = (set(str(value) for value in observation.get("retrieved_record_ids", ()))
             | set(str(value) for value in observation.get("current_fact_ids", ()))
             | set(str(value) for value in observation.get("self_model_claim_ids", ()))
             | set(str(value) for value in observation.get("epistemic_consumed_packet_ids", ())))
-        if (not isinstance(dependencies, list) or not dependencies or len(dependencies) > 8
-                or any(not isinstance(value, str) or not value for value in dependencies)
-                or len(set(dependencies)) != len(dependencies)
-                or not set(dependencies).issubset(consumed_ids)
+        prescription_absent = (output_schema == RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA
+            and lesson.get("prescriptive_candidate") is None)
+        if (any(not isinstance(rows, list)
+                    or not (len(rows) == 0 if prescription_absent
+                        and field == "prescriptive_evidence_dependencies"
+                        else 1 <= len(rows) <= 8)
+                    or any(not isinstance(value, str) or not value for value in rows)
+                    or len(set(rows)) != len(rows)
+                    or not set(rows).issubset(consumed_ids)
+                    for field, rows in zip(dependency_fields, dependencies))
                 or not isinstance(contradictions, list) or len(contradictions) > 8
                 or any(not isinstance(value, str) or not value for value in contradictions)
                 or len(set(contradictions)) != len(contradictions)
@@ -3510,7 +3592,10 @@ class ResidentDevelopmentalWritebackController:
         upstream = request.get("upstream_evidence") if isinstance(request, Mapping) else None
         if (not isinstance(request, Mapping)
                 or request.get("expected_output_format") != "json"
-                or request.get("structured_output_schema") != RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA):
+                or request.get("structured_output_schema") not in (
+                    RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA,
+                    RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V1,
+                    RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_V1)):
             raise DevelopmentalWritebackError("cognition_request_output_contract_mismatch")
         exact_bindings = {
             "snapshot_id": observation.get("current_snapshot_id"),
@@ -3593,8 +3678,10 @@ class ResidentDevelopmentalWritebackController:
             "current_truth": False, "authority": False, "policy": False,
             "canonical_explicit_user_retention": False,
         }
+        interpretation = lesson.get("descriptive_observation",
+            lesson.get("statement"))
         raw = DevelopmentalCandidate(
-            str(lesson["statement"]), str(lesson["uncertainty"]),
+            str(interpretation), str(lesson["uncertainty"]),
             "untrusted_history_conditioned_cognition_candidate",
             selection.snapshot_id, selection.snapshot_digest, selection.selection_id,
             selection.selection_digest, tuple(str(fact["fact_id"]) for fact in selection.facts),
@@ -4320,7 +4407,10 @@ def _verify_history_conditioned_candidate(candidate: DevelopmentalCandidate) -> 
                 frozenset(expected_source_request_keys | {"authority_map_policy_digest"})}
             or source_request.get("purpose") != "resident_developmental_retrieval_cognition"
             or source_request.get("expected_output_format") != "json"
-            or source_request.get("structured_output_schema") != RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA
+            or source_request.get("structured_output_schema") not in (
+                RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA,
+                RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V1,
+                RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_V1)
             or source_request.get("request_id") != candidate.request_id
             or source_request.get("request_digest") != candidate.request_digest
             or source_request.get("model_id") != candidate.model_id
@@ -4338,13 +4428,17 @@ def _verify_history_conditioned_candidate(candidate: DevelopmentalCandidate) -> 
     request_semantic = {key: value for key, value in source_request.items()
         if key not in {"request_id", "request_digest", "raw_prompt_stored", "ephemeral_prompt_handling"}}
     request_budget = source_request.get("budget")
+    source_schema = source_request.get("structured_output_schema")
+    max_output_bytes = (131072
+        if source_schema in (RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA,
+                RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V1) else 4000)
     if (not isinstance(request_budget, Mapping)
             or set(request_budget) != {"max_input_chars", "max_output_chars", "max_new_tokens",
                                       "timeout_seconds", "max_calls_per_correlation"}
             or not isinstance(request_budget.get("max_input_chars"), int)
             or request_budget["max_input_chars"] > 48_000
             or not isinstance(request_budget.get("max_output_chars"), int)
-            or request_budget["max_output_chars"] > 4000
+            or request_budget["max_output_chars"] > max_output_bytes
             or not isinstance(request_budget.get("max_new_tokens"), int)
             or request_budget["max_new_tokens"] > 512
             or not isinstance(request_budget.get("timeout_seconds"), (int, float))
@@ -4406,7 +4500,8 @@ def _verify_history_conditioned_candidate(candidate: DevelopmentalCandidate) -> 
             or provenance.get("policy") is not False
             or provenance.get("canonical_explicit_user_retention") is not False):
         raise DevelopmentalWritebackError("cognition_candidate_posture_invalid")
-    if (not isinstance(source_text, str) or len(source_text.encode("utf-8")) > 4000
+    if (not isinstance(source_text, str)
+            or len(source_text.encode("utf-8")) > max_output_bytes
             or digest_payload({"output": source_text}) != candidate.output_digest
             or provenance.get("source_output_digest") != candidate.output_digest
             or not isinstance(provenance.get("observation_id"), str)
@@ -4418,7 +4513,21 @@ def _verify_history_conditioned_candidate(candidate: DevelopmentalCandidate) -> 
         raise DevelopmentalWritebackError("cognition_candidate_source_output_invalid") from exc
     lesson = provenance.get("lesson_candidate")
     context = provenance.get("consumed_context")
-    dependencies = lesson.get("evidence_dependencies") if isinstance(lesson, Mapping) else None
+    source_schema = (source_request.get("structured_output_schema")
+        if isinstance(source_request, Mapping) else None)
+    expected_lesson_fields = (
+        _SPLIT_COGNITION_LESSON_FIELDS
+            if source_schema in (RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA,
+                    RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V1) else
+        _LEGACY_COGNITION_LESSON_FIELDS
+        if source_schema == RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_V1
+        else frozenset())
+    dependency_fields = ( ("evidence_dependencies",)
+        if source_schema == RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_V1 else (
+            "descriptive_evidence_dependencies",
+            "prescriptive_evidence_dependencies"))
+    dependencies = ([lesson.get(field) for field in dependency_fields]
+        if isinstance(lesson, Mapping) else None)
     contradictions = lesson.get("possible_contradiction_ids") if isinstance(lesson, Mapping) else None
     consumed_ids: set[str] = set()
     if isinstance(context, Mapping):
@@ -4431,14 +4540,28 @@ def _verify_history_conditioned_candidate(candidate: DevelopmentalCandidate) -> 
             or output.get("conclusion") != provenance.get("conclusion")
             or output.get("lesson_candidate") != lesson
             or not isinstance(lesson, Mapping)
-            or set(lesson) != {"statement", "scope", "applicability", "uncertainty",
-                "uncertainty_rationale", "evidence_dependencies", "possible_contradiction_ids"}
-            or candidate.interpretation != lesson.get("statement")
+            or not expected_lesson_fields
+            or frozenset(lesson) != expected_lesson_fields
+            or candidate.interpretation != lesson.get(
+                "descriptive_observation", lesson.get("statement"))
+            or (source_schema in (RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA,
+                    RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V1)
+                and not (isinstance(lesson.get("prescriptive_candidate"), str)
+                    and bool(lesson.get("prescriptive_candidate"))
+                    or source_schema == RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA
+                        and lesson.get("prescriptive_candidate") is None))
             or candidate.uncertainty != lesson.get("uncertainty")
-            or not isinstance(dependencies, list) or not dependencies
-            or len(dependencies) > 8 or any(not isinstance(value, str) for value in dependencies)
-            or len(set(dependencies)) != len(dependencies)
-            or not set(dependencies).issubset(consumed_ids)
+            or not isinstance(dependencies, list)
+            or any(not isinstance(rows, list)
+                or not (len(rows) == 0
+                    if source_schema == RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA
+                        and lesson.get("prescriptive_candidate") is None
+                        and field == "prescriptive_evidence_dependencies"
+                    else 1 <= len(rows) <= 8)
+                or any(not isinstance(value, str) for value in rows)
+                or len(set(rows)) != len(rows)
+                or not set(rows).issubset(consumed_ids)
+                for field, rows in zip(dependency_fields, dependencies))
             or not isinstance(contradictions, list) or len(contradictions) > 8
             or any(not isinstance(value, str) for value in contradictions)
             or len(set(contradictions)) != len(contradictions)

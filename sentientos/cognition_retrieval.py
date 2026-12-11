@@ -6,6 +6,10 @@ import unicodedata
 from fractions import Fraction
 from typing import Any, Callable, Iterable, Mapping
 
+from .objective_task_family_registry import (
+    is_registered_fixed_affine_transfer_family,
+)
+
 
 COMPACT_CHAT_SELECTION = "sentientos.ordinary_chat_developmental_history_selection:v4"
 COGNITION_SEMANTIC_QUERY_VIEW_CHARS = 800
@@ -55,8 +59,7 @@ def ordinary_chat_history_partition(selection: Mapping[str, Any]) -> tuple[list,
 def render_ordinary_chat_integer_examples(task_family_id: str,
         examples: Any) -> str | None:
     """Render validated scored integer rows without replacing their structured source."""
-    if (not isinstance(task_family_id, str)
-            or not task_family_id.startswith("rootless_integer_affine_transfer_")
+    if (not is_registered_fixed_affine_transfer_family(task_family_id)
             or not isinstance(examples, (list, tuple)) or not examples):
         return None
     rendered = []
@@ -87,8 +90,7 @@ def derive_ordinary_chat_integer_affine_hypothesis(task_family_id: str,
     This derives only a candidate within a declared hypothesis class. It does
     not establish correctness outside the observed support examples.
     """
-    if (not isinstance(task_family_id, str)
-            or not task_family_id.startswith("rootless_integer_affine_transfer_")
+    if (not is_registered_fixed_affine_transfer_family(task_family_id)
             or not isinstance(examples, (list, tuple)) or len(examples) < 3):
         return None
     support = []
@@ -179,6 +181,39 @@ def derive_ordinary_chat_integer_affine_negative_control(task_family_id: str,
         "support_input_range": list(hypothesis["support_input_range"])}
     if any(control["multiplier"] * row["probe_input"] + control["offset"]
             == row["observed_answer"] for row in examples):
+        return None
+    return control
+
+
+def derive_ordinary_chat_integer_affine_negative_control_from_correct_rows(
+        task_family_id: str, examples: Any) -> dict[str, Any] | None:
+    """Build a false control from a fit to scored-correct rows only.
+
+    Incorrect answers and abstentions stay in the evidence packet but do not
+    define the candidate mapping. The shifted control is rejected if it
+    reproduces any observed answer, including an independently scored-wrong
+    response.
+    """
+    if not isinstance(examples, (list, tuple)):
+        return None
+    hypothesis = derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows(
+        task_family_id, examples)
+    if hypothesis is None:
+        return None
+    offset = hypothesis["offset"]
+    control_offset = next((value for value in (offset + 1, offset - 1)
+        if len(str(value)) == len(str(offset))), None)
+    if control_offset is None:
+        return None
+    control = {"multiplier": hypothesis["multiplier"],
+        "offset": control_offset,
+        "support_input_range": list(hypothesis["support_input_range"])}
+    if any(isinstance(row, Mapping)
+            and type(row.get("probe_input")) is int
+            and type(row.get("observed_answer")) is int
+            and control["multiplier"] * row["probe_input"]
+                + control["offset"] == row["observed_answer"]
+            for row in examples):
         return None
     return control
 

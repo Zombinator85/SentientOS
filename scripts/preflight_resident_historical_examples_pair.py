@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import stat
 import sys
@@ -331,6 +332,89 @@ def _history_probe_overlap_audit(*, history_root: Path,
     return audit
 
 
+def _copy_runner_seeded_resident_cognition(source_root: Path,
+        copied_root: Path) -> dict[str, str]:
+    """Reproduce the history/admission/recovery boundary copied by the runner."""
+    from work.rootless_history_boundary_campaign import (
+        _cognition_recovery_state_boundary, _history_boundary,
+        _runtime_admission_boundary)
+
+    if source_root.is_symlink() or not source_root.is_dir():
+        raise ValueError("runtime_seed_source_root_invalid")
+    source_root = source_root.resolve(strict=True)
+    source_history = source_root / "history"
+    source_state = source_root / "state"
+    destination_history = copied_root / "history"
+    destination_state = copied_root / "state"
+    source_history_boundary = _history_boundary(source_history)
+    source_admission_boundary = _runtime_admission_boundary(
+        source_history, source_history_boundary)
+    source_recovery_boundary = _cognition_recovery_state_boundary(source_state)
+
+    copied_root.mkdir(mode=0o700, parents=True, exist_ok=False)
+    _copy_without_symlinks(source_history, destination_history)
+    destination_state.mkdir(mode=0o700, exist_ok=False)
+
+    if source_admission_boundary is not None:
+        destination_admission_path = destination_state / "runtime_admissions.json"
+        try:
+            admissions, revocations = AdmissionLedger(
+                source_state / "runtime_admissions.json").load()
+            destination_ledger = AdmissionLedger(destination_admission_path)
+            destination_ledger.save(admissions, revocations)
+            if destination_ledger.load() != (admissions, revocations):
+                raise ValueError("runtime_seed_admission_copy_mismatch")
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise ValueError("runtime_seed_admission_copy_failed") from exc
+
+    cycle_root = source_root.parent
+    for row in (source_recovery_boundary or {}).get("files", ()):
+        relative = Path(row["path"])
+        if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+            raise ValueError("runtime_seed_recovery_path_invalid")
+        source = (cycle_root / relative if relative.parts[0] ==
+            "inference-custody" else source_state / relative)
+        destination = (copied_root.parent / relative if relative.parts[0] ==
+            "inference-custody" else destination_state / relative)
+        if source.is_symlink() or not source.is_file():
+            raise ValueError("runtime_seed_recovery_source_invalid")
+        raw = source.read_bytes()
+        if (len(raw) != row["size_bytes"]
+                or hashlib.sha256(raw).hexdigest() != row["sha256"]):
+            raise ValueError("runtime_seed_recovery_source_changed")
+        destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with destination.open("xb") as stream:
+            stream.write(raw)
+        try:
+            destination.chmod(0o600)
+        except OSError:
+            pass
+
+    copied_history_boundary = _history_boundary(destination_history)
+    copied_admission_boundary = _runtime_admission_boundary(
+        destination_history, copied_history_boundary)
+    copied_recovery_boundary = _cognition_recovery_state_boundary(
+        destination_state)
+    final_history_boundary = _history_boundary(source_history)
+    final_admission_boundary = _runtime_admission_boundary(
+        source_history, final_history_boundary)
+    final_recovery_boundary = _cognition_recovery_state_boundary(source_state)
+    if (copied_history_boundary != source_history_boundary
+            or copied_admission_boundary != source_admission_boundary
+            or copied_recovery_boundary != source_recovery_boundary
+            or final_history_boundary != source_history_boundary
+            or final_admission_boundary != source_admission_boundary
+            or final_recovery_boundary != source_recovery_boundary):
+        raise ValueError("runtime_seed_boundary_copy_mismatch")
+    return {
+        "history_boundary_digest": source_history_boundary["boundary_digest"],
+        "admission_boundary_digest": (source_admission_boundary["sha256"]
+            if source_admission_boundary is not None else "none"),
+        "recovery_boundary_digest": (source_recovery_boundary[
+            "boundary_digest"] if source_recovery_boundary is not None else "none"),
+    }
+
+
 def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         plan_path: Path | None = None, cycle_index: int = 0,
         task_family_id: str = ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY,
@@ -352,6 +436,7 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         transfer_response_contract_version: int = 1,
         ablation_target: str = "raw_examples",
         prompt_preview_only: bool = False,
+        runtime_seeded_preview: bool = False,
         history_prompt_identity_policy: str | None = None,
         authority_map_observed_at: str | None = None) -> dict[str, Any]:
     variable_mapping_task = (
@@ -409,6 +494,12 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             "correct_subset_rule", "correct_subset_application_instruction"}
             or prompt_preview_only != (ablation_target != "raw_examples")):
         raise ValueError("historical_examples_preflight_ablation_mode_invalid")
+    if (type(runtime_seeded_preview) is not bool
+            or runtime_seeded_preview and (
+                not prompt_preview_only
+                or ablation_target not in {"vector_check",
+                    "vector_check_positive_evidence"})):
+        raise ValueError("historical_examples_runtime_seed_preview_invalid")
     if arm_order_seed is None:
         arm_order_seed = secrets.token_hex(32)
     arm_order = _randomized_arm_order(arm_order_seed)
@@ -474,7 +565,12 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
     source_root = cycle_root / "resident-cognition"
     with tempfile.TemporaryDirectory(prefix="sentientos-historical-examples-") as temp:
         copied_root = Path(temp) / "resident-cognition"
-        _copy_without_symlinks(source_root, copied_root)
+        runtime_seed_boundaries = None
+        if runtime_seeded_preview:
+            runtime_seed_boundaries = _copy_runner_seeded_resident_cognition(
+                source_root, copied_root)
+        else:
+            _copy_without_symlinks(source_root, copied_root)
         history_root = copied_root / "history"
         state_root = copied_root / "state"
         config = ResidentDevelopmentalCognitionConfig(
@@ -727,6 +823,9 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                 "preview_request_digests": preview["preview_request_digests"],
                 "invocation_prompt_digests": preview["invocation_prompt_digests"],
                 "affine_vector_check_ablation": dict(ablation),
+                **({"preview_state_seed_posture": "runner_history_seed_v1",
+                    "runtime_seed_boundary_digests": runtime_seed_boundaries}
+                    if runtime_seeded_preview else {}),
                 "runtime_condition_created": False, "model_loaded": False, "model_invoked": False,
                 "inference_performed": False, "learning_established": False, "authority": False,
             }
@@ -1060,10 +1159,40 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
             ablation_target=("vector_check_positive_evidence"
                 if saved_intervention == "remove_only_positive_evidence_rederivation_check"
                 else "vector_check"), prompt_preview_only=True,
+            runtime_seeded_preview=(saved.get("preview_state_seed_posture")
+                == "runner_history_seed_v1"),
             history_prompt_identity_policy=history_prompt_identity_policy,
             authority_map_observed_at=authority_map_observed_at)
         if rebuilt != saved:
-            raise ValueError("vector_check_prompt_preview_reconstruction_mismatch")
+            mismatched_fields = sorted(key for key in set(saved) | set(rebuilt)
+                if saved.get(key) != rebuilt.get(key))
+            diagnostic: dict[str, Any] = {
+                "schema_version": (
+                    "sentientos.vector_check_preview_reconstruction_diagnostic:v1"),
+                "mismatched_fields": mismatched_fields,
+                "expected_field_digests": {
+                    key: _digest(saved.get(key)) for key in mismatched_fields},
+                "observed_field_digests": {
+                    key: _digest(rebuilt.get(key)) for key in mismatched_fields},
+                "prompt_values_included": False,
+                "authority": False,
+            }
+            expected_prompts = saved.get("invocation_prompt_digests")
+            observed_prompts = rebuilt.get("invocation_prompt_digests")
+            if (isinstance(expected_prompts, Mapping)
+                    and isinstance(observed_prompts, Mapping)
+                    and set(expected_prompts) == set(observed_prompts)
+                    and all(isinstance(value, str)
+                        and re.fullmatch(r"sha256:[0-9a-f]{64}", value)
+                        for value in (*expected_prompts.values(),
+                            *observed_prompts.values()))):
+                diagnostic["per_arm_prompt_digests"] = {
+                    arm: {"expected": expected_prompts[arm],
+                        "observed": observed_prompts[arm]}
+                    for arm in sorted(expected_prompts)}
+            raise ValueError(
+                "vector_check_prompt_preview_reconstruction_mismatch:" +
+                json.dumps(diagnostic, sort_keys=True, separators=(",", ":")))
         return {"schema_version": "sentientos.vector_check_prompt_preview_verification:v1",
             "preflight_report_digest": _digest(saved), "pair_preview_digest": saved["pair_preview_digest"],
             "owner_prompt_pair_reconstructed": True, "held_out_probe_overlap_verified": True,
@@ -1536,6 +1665,8 @@ def main() -> int:
             "correct_subset_rule", "correct_subset_application_instruction"),
         default="raw_examples")
     parser.add_argument("--prompt-preview-only", action="store_true")
+    parser.add_argument("--runtime-seeded-preview", action="store_true",
+        help="preview vector-check prompts from the runner's history/admission/recovery seed")
     parser.add_argument("--shared-task-commitment-key-file", type=Path,
         help="private 64-hex key reused by matched target preflights")
     parser.add_argument("--arm-order-seed",
@@ -1665,6 +1796,7 @@ def main() -> int:
         history_record_allowlist_file=args.history_record_allowlist_file,
         owner_prompt_char_budget=args.owner_prompt_char_budget,
         prompt_preview_only=args.prompt_preview_only,
+        runtime_seeded_preview=args.runtime_seeded_preview,
         history_prompt_identity_policy=args.history_prompt_identity_policy,
         authority_map_observed_at=args.authority_map_observed_at,
         arm_order_seed=args.arm_order_seed,
@@ -1681,6 +1813,7 @@ def main() -> int:
         "task_digest", "task_commitment_key_file_sha256",
         "task_commitment_nonce_pair_digest", "task_factory_source_sha256",
         "preflight_source_sha256", "pair_preview_digest",
+        "preview_state_seed_posture",
         "model_loaded", "model_invoked",
         "inference_performed", "runtime_condition_created",
         "learning_established", "authority") if args.prompt_preview_only else (

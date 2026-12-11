@@ -32,6 +32,7 @@ def file_sha256(path: Path) -> str:
 
 def verify_cohort(*, previews: list[Path], plans: list[Path],
         source: Path, journal: Path, task_commitment_key: Path,
+        history_record_allowlists: list[Path] | None = None,
         exclusions: list[Path] | None = None,
         exclusion_logs: list[Path] | None = None,
         probe_reuse_candidates: list[tuple[Path, Path]] | None = None) -> dict:
@@ -41,6 +42,9 @@ def verify_cohort(*, previews: list[Path], plans: list[Path],
     exclusions = exclusions or []
     exclusion_logs = exclusion_logs or []
     probe_reuse_candidates = probe_reuse_candidates or []
+    if history_record_allowlists is not None and len(history_record_allowlists) != len(previews):
+        raise ValueError("vector_check_preflight_history_allowlist_roster_invalid")
+    allowlists = history_record_allowlists or [None] * len(previews)
     if len(exclusions) != len(exclusion_logs):
         raise ValueError("vector_check_preflight_exclusion_log_roster_invalid")
     shared: dict | None = None
@@ -50,8 +54,10 @@ def verify_cohort(*, previews: list[Path], plans: list[Path],
     probe_values: set[int] = set()
     probe_bindings: set[str] = set()
     selected_probe_values: dict[int, set[int]] = {}
-    for preview_path, plan_path in zip(previews, plans, strict=True):
+    for preview_path, plan_path, allowlist_path in zip(
+            previews, plans, allowlists, strict=True):
         prepared = prepare(preview_path, source, journal,
+            history_record_allowlist_path=allowlist_path,
             task_commitment_key_file=task_commitment_key)
         expected_plan, preview, task, _, _ = prepared
         saved_plan = json.loads(plan_path.read_text(encoding="utf-8"))
@@ -268,6 +274,8 @@ def main() -> None:
     parser.add_argument("--source-cycle", type=Path, required=True)
     parser.add_argument("--journal-root", type=Path, required=True)
     parser.add_argument("--shared-task-commitment-key-file", type=Path, required=True)
+    parser.add_argument("--history-record-allowlist", type=Path, nargs="+",
+        help="task-bound history allowlists, one per --preview in the same order")
     parser.add_argument("--excluded-before-inference", type=Path, nargs="*", default=[])
     parser.add_argument("--exclusion-log", type=Path, nargs="*", default=[])
     parser.add_argument("--cohort-probe-reuse-candidate", type=Path,
@@ -280,6 +288,7 @@ def main() -> None:
         args.shared_task_commitment_key_file.parent,
         *(path.parent for path in args.preview),
         *(path.parent for path in args.analysis_plan),
+        *(path.parent for path in (args.history_record_allowlist or [])),
         *(path.parent for path in args.excluded_before_inference),
         *(path.parent for path in args.exclusion_log),
         *(path.parent for row in args.cohort_probe_reuse_candidate
@@ -288,6 +297,7 @@ def main() -> None:
     report = verify_cohort(previews=args.preview, plans=args.analysis_plan,
         source=args.source_cycle, journal=args.journal_root,
         task_commitment_key=args.shared_task_commitment_key_file,
+        history_record_allowlists=args.history_record_allowlist,
         exclusions=args.excluded_before_inference,
         exclusion_logs=args.exclusion_log,
         probe_reuse_candidates=[tuple(row)

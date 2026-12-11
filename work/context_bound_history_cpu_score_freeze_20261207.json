@@ -1,0 +1,27 @@
+{
+  "schema_version": "sentientos.context_bound_history_cpu_score_freeze:v1",
+  "status": "pre_outcome_score_protocol_frozen",
+  "implementation": "work/score_context_bound_history_cpu_pair_roster.py",
+  "implementation_sha256": "335a67ec298ee0f61b3699e2964e07053d18f737111ccd680b4352385388f73c",
+  "input_result_schema": "sentientos.context_bound_history_cpu_roster_pairs:v2",
+  "source_context_binding": "Every context-bound candidate requires the source cohort plan, roster, key, owner receipt, and replayed source-plan verification; scorer binds the source context receipt digest into the frozen result.",
+  "target_key_access": "Only after canonical digest, target owner bindings, source candidate and context-receipt fingerprints, current-only baseline, complete task roster, and every deterministic answer/applicability pair have been replay-verified.",
+  "reported_policy_outcomes": [
+    "current_only_correct_incorrect_abstained",
+    "history_enabled_correct_incorrect_abstained"
+  ],
+  "aggregation": [
+    "by_task",
+    "by_context_condition"
+  ],
+  "applicability_expectation_for_this_frozen_design": {
+    "recurring": true,
+    "changed": false,
+    "unseen": false
+  },
+  "target_parameter_disclosure": false,
+  "model_inference_performed": false,
+  "candidate_authority": false,
+  "execution_authority": false,
+  "resident_integration": false
+}

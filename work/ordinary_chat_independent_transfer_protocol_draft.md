@@ -1,8 +1,12 @@
 # Ordinary chat independent transfer and persistence study
 
-**Status:** design draft only. No Hermes inference has been run for this design.
-The model, task instances, plan digest, and exact prompt captures have not been
-bound yet, so this is not a frozen or executable preregistration.
+**Status:** Current CPU-only resident-owner capture is complete for three task
+instances and 24 prompts. The v16 prompts fit the live character cap, but exact
+token counts are not bound because the prompt digests changed since v13. The
+plan remains `cpu_design_only_not_frozen`; target runtime identity is
+caller-supplied rather than runtime-authenticated, and independent review is
+outstanding. No Hermes inference has been run; this remains a draft, not an
+executable preregistration.
 
 ## Question
 
@@ -40,7 +44,13 @@ It does not test model weight change or establish learning.
   v7 acquisition range contains only eight values, source inputs may repeat
   across independent cycles; preserve cycle-level independence and report the
   repeated input count. Publish only commitments to answer keys before scoring.
-- For each task instance, run four treatments in randomized, balanced order:
+- Derive candidate and sham rules only for exact fixed-mapping family IDs in
+  the shared task-family registry. The reused historical v5 family remains
+  quarantined; matching a family-name prefix is not sufficient applicability.
+- Use a randomized complete-block design: each task instance receives all four
+  treatments once per session, and the 12 calls in each session are shuffled
+  from the committed seed. Treatment coverage is balanced within task; ordinal
+  position is randomized but not exactly counterbalanced.
   1. **Raw history:** retrieve the score-bound support examples without a
      derived rule.
   2. **Derived rule:** retrieve the same examples and enable the existing
@@ -83,8 +93,10 @@ It does not test model weight change or establish learning.
 - Verify the candidate and sham rule strings have equal character length and
   the same formatting. Record all prompt digests and the selected-history
   evidence signature before inference.
-- Randomize arm order within each session block from a committed seed; keep the
-  immediate block before the later-session block. Keep output text,
+- Shuffle the 12 calls within each session block from a committed seed; keep the
+  immediate block before the later-session block. Preserve trial indices so
+  any order or time trend remains visible; the three task instances do not
+  provide an exact treatment-position counterbalance. Keep output text,
   receipts, and answer keys bound to their trial IDs; the scorer must reject
   missing, duplicated, reordered, or mismatched calls.
 - Freeze the model-bound plan and answer-key commitments before any model call.
@@ -185,8 +197,10 @@ evaluation provenance.
 2. **Done on CPU:** `work/score_ordinary_chat_independent_transfer.py`
    separates correct, wrong, abstained, invalid-output, and missing outcomes;
    validates the plan/scoring-key binding and planned order; and reports task,
-   session, treatment, and tier summaries. Paired contrasts are withheld when
-   either arm is missing or has invalid output. Synthetic fixture checks passed.
+   session, treatment, and tier summaries. Its v2 report contains aggregates
+   only; it does not return per-probe inputs or model answers. Paired contrasts
+   are withheld when either arm is missing or has invalid output. Synthetic
+   fixture checks passed against the earlier scorer contract.
 3. **Synthetic capture validator only:** `work/bind_ordinary_chat_independent_transfer_preflight.py`
    checks model and generation identity, matched prompt skeletons, equality to
    the plan's expected support digest across history arms, empty-control
@@ -225,3 +239,325 @@ evaluation provenance.
    mutating source-cycle evidence. The runner has not started Hermes. The plan
    remains unfrozen, and the model identity attestation and independent review
    of the captured prompts remain prerequisites for any inference.
+
+### 2026-12-06 source and exposure inventory update
+
+The CPU source collector reopened three distinct completed v7 cycles and
+verified their resident writebacks, invocation receipts, source scores, and
+three correct scored rows per cycle. The three sources share one model-content
+digest while retaining distinct full model-identity digests. The owner-only
+claim bundle is stored outside the repository as
+`ordinary-chat-independent-transfer-support-claims-20261206.json`; its
+aggregate claims digest is
+`sha256:9e4e86aa3c33b9d243870b0e63c19075325632c9690496cdf24c578964422fba`.
+At claim-collection time, no target plan had been generated and no inference
+had been performed.
+
+The published-artifact probe scanner now handles this Windows worktree from
+WSL by invoking native Windows Git for its tracked-file manifest; it does not
+change global Git configuration. It inventoried 2,174 tracked JSON artifacts,
+including 55 artifacts containing the registered v8 family literal, and
+found 17 unique v8 probe inputs with no unscoped family literals. Its
+owner-only private report is
+`ordinary-chat-prior-probe-inventory-20261206.json`, bound by source-manifest
+digest
+`sha256:220227d6239865084e80ae47d6cad8e01f5b8e124650dea4e2c67aaa66eddece`.
+This inventory explicitly excludes private resident history and therefore
+does not establish held-out probe novelty. Do not use it alone to freeze a
+target plan; reconcile the private history and prior private target blocks
+first.
+
+The private scan was expanded after a repository-wide marker search found
+5,944 JSON artifacts carrying the v8 family literal across developmental
+history. The collector now hashes each artifact and extracts only
+family-scoped `probe_input` fields; it records no observed answers or task
+coefficients. It also binds the two completed v8 source task plans to the
+existing receipt/score audit, reloads both CPU-preflight task plans through the
+journal verifier, and includes all ten earlier affine transfer plans in the
+related input ranges. The owner-only inventory reports 103 unique private
+inputs, six v8 source probes, 24 CPU-preflight probes, and 90 probes from the
+related plans, with zero unscoped family-marker artifacts containing probe
+fields. Inventory digest:
+`sha256:2104945cfe0eaade782fa309f345d49fe320f0c08e08f28c7923bddf1c83ce7e`.
+
+At the time of the first private scan, the committed-artifact inventory was
+still separate and root-wide JSONL enumeration exceeded the WSL service
+window. The initial targeted scan covered 2,747 JSONL files. A follow-up
+collector, `work/collect_ordinary_chat_complete_exposure_bundle.py`, now
+enumerates and hashes every JSONL file in the registered private
+archive root, rejects any v8 marker pending a scoped parser, and combines the
+result with the published and private inventories. It covered 3,629 files
+(87,994,735 bytes), found zero v8 markers, and produced path-and-content
+manifest digest
+`sha256:7e71b94bdce7b867fcb70827ebe3b5a2524ece6cedf5a92f6358986b9a29eeb2`.
+
+The plan validator distinguishes the committed-artifact inventory from a
+complete public/private exposure manifest. Both prompt capture and inference
+require the complete manifest, a zero count for unscoped probe artifacts, and
+held-out disjointness. The owner-only combined bundle reports 103 unique prior
+inputs with digest
+`sha256:f781f5e5087452df14f416ba85e72fe4b6c3f5a8e23746280176639905bdcc4e`.
+Its complete manifest digest is
+`sha256:84f81cafe423b8aebe643b3e2a6cd63eb9c38eb4a5a4e889740995380b3b74e4`.
+
+Using that bundle and the three independently scored source claims,
+`work/create_ordinary_chat_independent_transfer_plan.py` created a fresh
+private draft for three task instances and 24 planned
+calls of nine probes each. The plan remains
+`cpu_design_only_not_frozen`; its scoring key is owner-only. It passed the
+builder's prior-exposure disjointness validation. No prompts were captured and
+no inference was performed. The plan and key remain in the private
+`cognition-preflight-private` directory; no answer material was added to this
+protocol or the repository.
+
+The plan creator now compares the exposure manifest's recorded repository
+revision with the current checkout's Git `HEAD` before generating a plan. The
+inference runner repeats that check while validating reviewed artifacts and
+again immediately before starting the model server. If a commit advances after
+the public-artifact inventory was collected, plan creation or execution fails
+closed until that inventory and the complete exposure bundle are refreshed.
+This guards committed-artifact freshness; the private-history and archive
+inventories remain separate inputs to the complete bundle.
+
+The scorer now requires completed execution calls to form a prefix of the
+frozen trial schedule. If an inference call fails, exactly one failure record
+must identify the next scheduled trial, and every completed row's trial index
+must match its scheduled position. This prevents scoring later calls after a
+skipped or failed slot as though the run had followed the frozen procedure.
+
+The scorer's returned report is now aggregate-only (schema v2). Per-probe inputs
+and answers remain available only in the owner-only run artifacts and are not
+copied into the report, reducing the chance that a score summary exposes held-
+out material when shared for review.
+Because the scorer is source-fingerprinted, this change invalidates the saved
+v11 preflight binding. The CPU owner-prompt recapture and preflight refresh
+have now completed; no model inference was performed.
+
+### Archived run provenance check
+
+An older private `ordinary-chat-independent-transfer-v10` archive contains a
+completed 24-call run dated 2026-12-02 with `gpu_layers: 24`. Its plan uses
+schema v3 and has a different plan digest from this December 6 draft (schema
+v2). It is a non-equivalent earlier run and is not evidence for the current
+comparison. The current scorer rejects that older plan schema; no score was
+written. The exact source fingerprint captured with the older run did not
+match any retained scorer checkout found in the searched WSL and Windows
+source trees, so its scoring provenance remains unresolved. The current draft
+remains unexecuted, and the GPU remains paused for this work.
+
+Because the scorer is included in the experiment's source fingerprint, the
+owner capture was refreshed again. All 24 prompt hashes matched v10 exactly;
+the already measured tokenizer receipt was reused only after those exact
+prompt bindings and all 24 counts were revalidated. The current owner-only v11
+preflight is `ordinary-chat-independent-transfer-preflight-20261206-v11-token-rebound.json`,
+SHA-256 `ab6233f5704ab0bd34e5127828caa5509426ac312cc3c0f2e1ba901bcbde2bd4`.
+The same 920–2,450 token range fits the 512-token reserve within the 8,192-
+token context. No inference or answer-key access occurred.
+
+### Complete CPU owner-prompt capture
+
+The installed Windows Ollama registry contains the pinned Hermes manifest; its
+SHA-256 matches the runner's pinned model-manifest digest
+`ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989`. This
+establishes the local artifact's identity, not that it was loaded for the
+captured prompts. The preflight model identity and generation settings remain
+explicitly caller-supplied and must be authenticated against the actual
+runtime before inference.
+
+The complete 24-condition resident-owner capture now passes the independent
+plan binder. Each of the three task instances has immediate and later-session
+captures for raw history, derived rule, sham rule, and empty history. All
+nonempty-history arms retrieve the task-bound score record; their evidence
+digests match the source binding, and the later-session record and evidence
+match the immediate session. The independently refit candidate and sham
+hypotheses match the plan for all three tasks. The fit uses only scored-correct
+rows; the complete historical packet, including its scored-wrong row, remains
+visible to the resident.
+
+The CPU capture followed two useful failure findings. First, fitting the
+complete record returned no candidate when one row was scored wrong. Second,
+the chat boundary validator rejected the correct-subset candidate under the
+blinded `candidate` label. The resident now derives both treatment hypotheses
+from the scored-correct subset, keeps all rows in the evidence packet, and the
+prompt validator independently recomputes the permitted all-row and
+correct-subset candidate/sham forms before accepting a blinded hypothesis.
+The prompt question now names the affine task in a compact form so retrieval
+selects the bound record without exceeding the ordinary-chat budget.
+
+The private captured preflight has 24 records, semantic capture-binding digest
+`sha256:2c8e392ff19168a5d845c32e4c45681d9ed5ef8198f763075f113c428597d1ff`,
+and file SHA-256
+`6ab621179245601e565d5686794f07d21339c6431427baba2aa26e00feb142dd`. Its
+largest captured prompt is 9,294 characters against the declared 32,768
+character ceiling. The capture-source fingerprint set matches the current
+source files. No inference, answer-key access, or scoring occurred. The plan
+remains a CPU design artifact: the final prompt token counts have not been
+measured, and the model identity remains caller-supplied rather than
+runtime-authenticated. Do not run the pair until those two checks and the
+frozen-plan review are complete.
+
+### CPU tokenizer reuse path
+
+The installed Ollama 0.12.9 client exposes no documented tokenizer-only
+command, and its ordinary prompt-count metrics are returned after prompt
+evaluation. Avoid using that path for this audit because it can schedule the
+resident Hermes model. The pinned llama.cpp b13016 CPU bundle is already
+available locally, and the token-matched prompt auditors support both its
+`llama-tokenize` CLI and a loopback `/tokenize` endpoint. The CLI starts a
+process for every count; one CPU-only llama.cpp server can instead serve all
+24 counts while keeping its model mapping resident, without using CUDA.
+The local server reports build `13016`, commit `fac2b1567`, and executable
+SHA-256
+`e2f930d1f7a7d8207c4f8ee4185fb4b6cc3f76614d8e3a6e101d02378447c6db`; its
+help exposes `--n-gpu-layers 0`, `--threads 1`, and loopback host/port options.
+This checked the installed binary and its controls only; no server was started.
+
+The existing endpoint adapter deliberately records the service's executable
+and loaded-model identity as unattested. The ordinary-chat preflight stores
+prompt digests and character counts, not prompt text, so it cannot yet be fed
+directly to that endpoint. The next CPU-only accounting step is to tap the
+already-rendered prompt at capture time: `_StrictJsonCapture.generate` receives
+the final prompt, appends the planned output constraint, and stops at the
+inference boundary. The counter maps it through `_ollama_chat_messages` and
+the pinned Hermes template, tokenizes those rendered bytes in memory, and
+persists no prompt text. The separate token receipt binds each
+task/session/arm and resident prompt digest to the rendered prompt digest and
+count; the existing semantic capture binder intentionally leaves token
+metadata separate. The llama.cpp server's `POST /tokenize` supports the exact
+`add_special` and `parse_special` settings used by the counter.
+
+### CPU token counts captured
+
+The private v8 preflight re-rendered all 24 trial prompts and matched every
+resident prompt SHA-256 and the full semantic capture binding from v5. Counts
+were 920–2,450 input tokens; every prompt plus the 512-token generation
+reserve fits the 8,192-token context. The receipt digest is
+`sha256:06ba122bb61e310be7f857105da2243dadb3dcfa4b30ca55c9d55e8ec279e7ca`.
+The private preflight is stored at
+`ordinary-chat-independent-transfer-preflight-20261206-v8-tokenized.json`,
+with SHA-256
+`3d3192d7864a12fad9eec80843cb84da0a6f48fbe7cf83ac56dd0350a5b3fa89` and mode
+`0600`. The runner's `validate_frozen_artifacts` accepted it after recomputing
+the token receipt digest, checking all 24 prompt/rendered-input bindings and
+context reserves, and matching the pinned CPU server snapshot, model blob,
+manifest, and template.
+
+The tokenizer process used the pinned llama.cpp CPU build with one CPU thread
+and zero GPU layers; its PID and command-line hash were observed while the
+same server session served the count requests. It has since been stopped and
+port 9931 is no longer listening. No Hermes inference, answer-key access, or
+scoring occurred. Token budgeting is now measured for this draft, but the
+plan remains unfrozen: the intended inference runtime identity remains
+caller-supplied, and independent review is still required before execution.
+
+The later exposure-freshness guard changed the plan builder and inference
+runner, both of which are included in the preflight's source fingerprint set.
+Therefore the saved v8 capture no longer validates against current source and
+must be refreshed before execution. The old token counts remain historical
+evidence only until a new owner capture reproduces the exact prompt digests and
+rebinds those counts.
+
+The v10 refresh regenerated all 24 owner captures against the changed source
+set and measured their complete rendered prompts with the pinned llama.cpp CPU
+tokenizer service. The frozen-artifact validator accepted that preflight and
+every prompt fit with the 512-token generation reserve inside the 8,192-token
+context; measured inputs ranged from 920 to 2,450 tokens. The owner-only v10
+preflight is stored as
+`ordinary-chat-independent-transfer-preflight-20261206-v10-tokenized.json`,
+SHA-256 `a205992caacea851f6a1978b361d49ce919d7dd73de12b91d6338bebe37d60c1`;
+its tokenization receipt digest is
+`sha256:bebe80b4e46da9ccfb3c960901c284d662590eeee14b1160b93f5b30960aae33`.
+The CPU tokenizer used one thread and zero GPU layers and has been stopped.
+No Hermes inference, answer-key access, or scoring occurred. Runtime identity
+is still caller-supplied, and independent review remains outstanding, so the
+plan is not frozen for execution.
+
+After the scorer was changed to return aggregate-only reports, the current
+source fingerprint invalidated v11. A fresh owner capture reproduced all 24
+prompt hashes and byte counts exactly, allowing the prior tokenization receipt
+to be rebound without reopening the tokenizer. The frozen-artifact validator
+accepted the v13 preflight with the same 920–2,450 token range and 512-token
+reserve. The owner-only artifact
+`ordinary-chat-independent-transfer-preflight-20261206-v13-token-rebound.json`
+has SHA-256
+`73fa8291f627a5ce24c7df6661c0ec7c2e3b5f8a6becebebd76dfcdad2f7bf7e` and mode
+`0600`; its tokenization receipt digest remains
+`sha256:bebe80b4e46da9ccfb3c960901c284d662590eeee14b1160b93f5b30960aae33`.
+No Hermes inference or GPU work was performed. Runtime identity is still
+caller-supplied, independent review remains outstanding, and the plan remains
+unfrozen.
+
+The first v12 refresh attempt supplied a 9,216-character limit where the
+existing capture contract bound 32,768; the binder rejected it and no
+preflight was written. Its private scratch is retained as a rejected attempt
+and must not be used as a valid capture. The v13 refresh used the bound limit
+and passed the frozen-artifact validator.
+
+### Capture artifact custody hardening (2026-12-07)
+
+Static review found that the capture CLI wrote its result with `Path.write_text`,
+which could leave captured probe values under permissive default file modes or
+overwrite an existing preflight. The CLI now requires POSIX execution, a
+private scratch root outside the repository, and a private output directory
+outside the repository. It writes only a new file using owner-only mode,
+no-follow/exclusive creation, and durable file and directory flushes. The
+plan, model identity, generation settings, tokenizer snapshot, and tokenizer
+response now use strict JSON decoding that rejects duplicate keys and
+non-finite values. The private-write helper is included in the capture source
+fingerprint. No capture, tokenization, model inference, or answer-key access
+was performed for this change; existing preflight digests are therefore
+historical and must be refreshed before use.
+
+### Current-service prompt-budget failure (2026-12-07)
+
+The next CPU-only refresh attempt reached the first resident-owner capture but
+could not expose its selected source record. The live chat service enforces
+`MAX_ORDINARY_CHAT_PROMPT_CHARS = 9,216`; its owner initially returned one
+4,254-character history context at a 4,814-character history budget, but the
+assembled prompt exceeded the cap. The service retried at 3,905 characters,
+where the owner returned no context. A separate read-only owner call at a
+4,600-character budget returned that same record, confirming the source record
+is present and the failure is the serialized prompt budget. No preflight file
+was written, and no tokenizer, model, inference, or scoring was used. The
+failed scratch remains private and must not be treated as a valid capture.
+
+The retry initially overwrote the exposure posture with
+`provider_returned_no_context`, obscuring that history had first been rejected
+for size. `chat_service.py` now preserves `prompt_budget_rejected` when a
+smaller retry returns no context. The resident owner already validates its
+complete context before rendering; `conversation_session.py` now omits the
+duplicate `instruction` field from the JSON data block because the exact same
+text remains in the adjacent guidance block. Capture-side verifiers restore
+that guidance text before revalidating the full owner projection. All scored
+rows, outcome labels, record and source digests, scope, and uncertainty remain
+in the prompt. This saves the measured 1,791-character duplicated instruction
+without raising the global 9,216-character cap. The change needs a fresh
+CPU-only owner capture; the completed v15 and v16 captures below record those
+refreshes.
+
+The v15 owner capture completed after this change. Its owner-only private file
+is `ordinary-chat-independent-transfer-preflight-20261207-v15-compact-guidance.json`,
+SHA-256 `7b2453d45f0185c938cd2a39b1c181ad3f2825b0f4599a7db7ecf4d44b606787`,
+mode `0600`. All 24 planned captures passed the current owner and projection
+checks: six each for raw history, derived rule, sham rule, and empty history.
+Each history-present prompt selected the one bound score record; empty-history
+prompts selected none. Prompt lengths ranged from 4,006 to 8,510 characters,
+within the 9,216-character live cap. The artifact records
+`inference_performed: false`; no tokenizer, Hermes, CUDA, answer-key access, or
+scoring was used. The old v13 tokenization receipt is not reusable because the
+prompt digests changed. Exact token counts, runtime identity authentication,
+and independent prompt review remain pending; the plan is still unfrozen.
+
+The capture-source manifest was then expanded to include the registered task
+family policy imported transitively by retrieval. That changed the capture
+fingerprint and required a fresh owner capture. The v16 owner-only private file
+is `ordinary-chat-independent-transfer-preflight-20261207-v16-compact-guidance.json`,
+SHA-256 `53f311ac2a848df82159f048b8525d512ef12bccc868d29daab2a0c3f5584221`,
+mode `0600`. It records all 25 source fingerprints and all 24 planned captures:
+six each for raw history, derived rule, sham rule, and empty history. Each of
+the 18 history-present prompts selected the one bound score record; the six
+empty-history prompts selected none. Prompt lengths ranged from 4,006 to 8,510
+characters, within the 9,216-character live service cap. The artifact records
+`inference_performed: false`; no tokenizer, Hermes, CUDA, answer-key access, or
+scoring was used. Exact token counts, runtime identity authentication, and
+independent prompt review remain pending; the plan is still unfrozen.

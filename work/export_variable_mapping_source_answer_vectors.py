@@ -49,6 +49,10 @@ SOURCE_COHORT_SHAPES = {
         "source_slots": 54, "source_runs_per_pair": 3,
         "probes_per_source_task": 14, "artifact_schema":
             "sentientos.variable_mapping_source_answer_vectors:v2"},
+    "sentientos.variable_mapping_source_cohort_plan:v7": {
+        "source_slots": 54, "source_runs_per_pair": 3,
+        "probes_per_source_task": 14, "artifact_schema":
+            "sentientos.variable_mapping_source_answer_vectors:v2"},
 }
 MAX_RECEIPT_BYTES = 16 * 1024 * 1024
 MAX_OUTPUT_BYTES = 1024

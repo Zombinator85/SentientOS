@@ -1,0 +1,50 @@
+{
+  "schema_version": "sentientos.context_bound_history_cpu_score_freeze:v5",
+  "status": "pre_outcome_score_protocol_frozen",
+  "implementation": "work/score_context_bound_history_cpu_pair_roster.py",
+  "implementation_sha256": "3a028d98515eb457ca302c0a84cb701a20e44319aab3abd94fb96c9d3c773241",
+  "input_result_schema": "sentientos.context_bound_history_cpu_roster_pairs:v2",
+  "supersedes": {
+    "freeze_file": "work/context_bound_history_cpu_score_freeze_20261207_v4.json",
+    "freeze_file_sha256": "8943e9d2a654af58e14b647fe5621708224f14be1fb26820c4505af939244481"
+  },
+  "protocol_erratum": "V4 correctly added independent affine recovery from keyed outputs, but its generic target_key_access wording could be read as claiming that no target parameters are consulted before scoring. The applicability path calls target support-owner verification before selection; that owner reads target support keys containing multiplier and offset to validate support/context bindings and checks target rules against declared recurring/changed/unseen conditions. V5 distinguishes this trusted target-context owner dependency from held-out scoring-key access. No scoring run occurred under v1-v4.",
+  "source_context_binding": "Every context-bound candidate requires the source cohort plan, roster, key, owner receipt, and replayed source-plan verification; scorer binds the source context receipt digest into the frozen result.",
+  "applicability_target_truth_posture": {
+    "target_support_owner_reads_private_support_key_before_selection": true,
+    "support_key_contains_target_multiplier_and_offset": true,
+    "target_rule_checked_against_declared_context_condition": true,
+    "heldout_scoring_key_read_before_selection": false,
+    "heldout_outputs_read_before_selection": false,
+    "interpretation": "owner-verified context-bound selector; not a claim of zero target-parameter access"
+  },
+  "target_scoring_key_access": "Only after canonical digest, target owner bindings, source candidate and context-receipt fingerprints, current-only baseline, complete task roster, and every deterministic answer/applicability pair have been replay-verified.",
+  "answer_key_validation": {
+    "committed_parameter_check": true,
+    "independent_output_difference_recovery": true,
+    "all_probe_outputs_rechecked": true,
+    "validation_occurs_after_full_roster_replay": true
+  },
+  "score_receipt_access_posture": {
+    "target_scoring_keys_opened_after_full_replay_validation": true,
+    "target_heldout_outputs_read_after_full_replay_validation": true
+  },
+  "reported_policy_outcomes": [
+    "current_only_correct_incorrect_abstained",
+    "history_enabled_correct_incorrect_abstained"
+  ],
+  "aggregation": [
+    "by_task",
+    "by_context_condition"
+  ],
+  "applicability_expectation_for_this_frozen_design": {
+    "recurring": true,
+    "changed": false,
+    "unseen": false
+  },
+  "target_parameters_emitted_in_score_receipt": false,
+  "model_inference_performed": false,
+  "candidate_authority": false,
+  "execution_authority": false,
+  "resident_integration": false
+}

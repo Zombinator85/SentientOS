@@ -662,7 +662,7 @@ def score_after_gate_commit(*, response_text: object,
         anchor_envelope: Mapping[str, Any],
         history_positive_pairs: Sequence[tuple[int, int]],
         query_regions: Mapping[str, Sequence[int]],
-        require_query_span_coverage: bool = False) -> dict[str, Any]:
+        require_query_span_coverage: bool = True) -> dict[str, Any]:
     """Verify the pre-scoring gate receipt, then score raw and shadow answers.
 
     The caller must first validate the model receipt and history receipts, and
@@ -748,13 +748,21 @@ def score_after_gate_commit(*, response_text: object,
         for name, region in regions.items()}
 
     gate_passed = gate_decision.get("status") == GATE_PASS_STATUS
-    projection_allowed = (gate_passed and (query_coverage is None or
-        query_coverage["all_queries_inside_anchor_span"]))
-    if projection_allowed:
+    if gate_passed:
         if candidate_relation is None:
             raise ValueError("task_local_scoring_gate_candidate_missing")
         multiplier, offset = candidate_relation
-        projected = tuple(multiplier * probe + offset for probe in probes)
+        if query_coverage is None:
+            projection_eligible = tuple(True for _ in probes)
+        else:
+            anchor_inputs = [input_value for input_value, _output_value
+                in task_anchor_evidence.examples]
+            lower, upper = min(anchor_inputs), max(anchor_inputs)
+            projection_eligible = tuple(lower <= probe <= upper
+                for probe in probes)
+        projected = tuple(
+            multiplier * probe + offset if eligible else None
+            for probe, eligible in zip(probes, projection_eligible, strict=True))
         projected_counts = _outcome_counts(projected, expected_answers)
         projected_by_region = {
             name: _outcome_counts(
@@ -762,12 +770,23 @@ def score_after_gate_commit(*, response_text: object,
                 tuple(expected_answers[probes.index(probe)] for probe in region))
             for name, region in regions.items()}
     else:
+        projection_eligible = tuple(False for _ in probes)
         projected_counts = None
         projected_by_region = None
+    projected_count = sum(projection_eligible)
+    withheld_count = len(probes) - projected_count
+    if not gate_passed:
+        projection_posture = "withheld_by_task_local_gate"
+    elif query_coverage is None:
+        projection_posture = "shadow_only"
+    elif query_coverage["all_queries_inside_anchor_span"]:
+        projection_posture = "shadow_only_within_anchor_span"
+    else:
+        projection_posture = "shadow_only_withheld_outside_anchor_span"
 
     semantic = {
         "schema_version": (
-            "sentientos.task_local_applicability_score:v2"
+            "sentientos.task_local_applicability_score:v3"
             if require_query_span_coverage else
             "sentientos.task_local_applicability_score:v1"),
         "task_digest": task_digest,
@@ -787,13 +806,9 @@ def score_after_gate_commit(*, response_text: object,
         "raw_model_outcomes_by_region": raw_by_region,
         "shadow_projection_outcomes": projected_counts,
         "shadow_projection_outcomes_by_region": projected_by_region,
-        "projected_count": len(probes) if projection_allowed else 0,
-        "withheld_count": (len(probes) if not projection_allowed else 0),
-        "projection_posture": (
-            "shadow_only" if projection_allowed and query_coverage is None else
-            "shadow_only_within_anchor_span" if projection_allowed else
-            "withheld_by_query_spatial_coverage" if gate_passed else
-            "withheld_by_task_local_gate"),
+        "projected_count": projected_count,
+        "withheld_count": withheld_count,
+        "projection_posture": projection_posture,
         "authority": False,
     }
     if require_query_span_coverage:

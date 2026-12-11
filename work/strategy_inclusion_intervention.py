@@ -36,6 +36,17 @@ class StrategyInclusionInterventionError(ValueError):
     """Invalid pair binding or score evidence."""
 
 
+def _unique_output_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject duplicate keys at every level of a model's JSON output."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise StrategyInclusionInterventionError(
+                "strategy_intervention_output_duplicate_key")
+        result[key] = value
+    return result
+
+
 def _canonical(value: Any) -> bytes:
     try:
         return json.dumps(value, sort_keys=True, separators=(",", ":"),
@@ -739,7 +750,7 @@ def _normalize_output_values(value: Any, probes: Sequence[str], *,
 
 
 def _objective_output_contract(schema: Any, probe_count: int
-        ) -> tuple[bool, bool]:
+        ) -> tuple[bool, bool, bool]:
     """Read the receipt-bound ordered answer schema, including abstention rules."""
     if (not isinstance(schema, Mapping) or schema.get("type") != "object"
             or schema.get("additionalProperties") is not False
@@ -750,7 +761,8 @@ def _objective_output_contract(schema: Any, probe_count: int
     properties = schema["properties"]
     required = schema["required"]
     if ("answers" not in required or set(properties) not in ({"answers"},
-            {"answers", "confidence_basis_points"})
+            {"answers", "confidence_basis_points"},
+            {"answers", "confidence_basis_points", "inferred_relation"})
             or set(required) != set(properties)
             or len(required) != len(set(required))):
         raise StrategyInclusionInterventionError(
@@ -798,7 +810,47 @@ def _objective_output_contract(schema: Any, probe_count: int
                 or integer_confidence_schemas[0].get("maximum") != 10000):
             raise StrategyInclusionInterventionError(
                 "strategy_intervention_receipt_confidence_schema_invalid")
-    return allow_abstention, include_confidence
+    include_relation = "inferred_relation" in properties
+    if include_relation:
+        relation = properties["inferred_relation"]
+        relation_branches = (relation.get("anyOf", ())
+            if isinstance(relation, Mapping) else ())
+        object_branches = [item for item in relation_branches
+            if isinstance(item, Mapping) and item.get("type") == "object"]
+        relation_types = {item.get("type") for item in relation_branches
+            if isinstance(item, Mapping)}
+        if (not isinstance(relation, Mapping)
+                or relation_types != {"object", "null"}
+                or len(relation_branches) != 2
+                or len(object_branches) != 1
+                or set(object_branches[0]) != {"type", "properties",
+                    "required", "additionalProperties"}
+                or not isinstance(object_branches[0].get("properties"), Mapping)
+                or set(object_branches[0]["properties"]) != {
+                    "multiplier", "offset"}
+                or object_branches[0].get("required") != [
+                    "multiplier", "offset"]
+                or object_branches[0].get("additionalProperties") is not False
+                or any(not isinstance(object_branches[0]["properties"].get(key),
+                    Mapping) or object_branches[0]["properties"][key].get(
+                        "type") != "integer"
+                    for key in ("multiplier", "offset"))):
+            raise StrategyInclusionInterventionError(
+                "strategy_intervention_receipt_relation_schema_invalid")
+    return allow_abstention, include_confidence, include_relation
+
+
+def _validate_inferred_relation_output(value: Any, *, arm: str) -> None:
+    if value is None:
+        return
+    if (not isinstance(value, Mapping)
+            or set(value) != {"multiplier", "offset"}
+            or type(value.get("multiplier")) is not int
+            or type(value.get("offset")) is not int
+            or abs(value["multiplier"]) > 1_000_000
+            or abs(value["offset"]) > 1_000_000):
+        raise StrategyInclusionInterventionError(
+            "strategy_intervention_output_relation_invalid:" + arm)
 
 
 def score_verified_strategy_inclusion_pair(*, protocol: Mapping[str, Any],
@@ -910,17 +962,21 @@ def score_verified_strategy_inclusion_pair(*, protocol: Mapping[str, Any],
             raise StrategyInclusionInterventionError(
                 "strategy_intervention_receipt_binding_mismatch:" + arm)
         try:
-            decoded = json.loads(receipt["output_text"])
+            decoded = json.loads(receipt["output_text"],
+                object_pairs_hook=_unique_output_object)
         except (json.JSONDecodeError, TypeError) as exc:
             raise StrategyInclusionInterventionError(
                 "strategy_intervention_output_format_invalid:" + arm) from exc
         if not isinstance(decoded, Mapping):
             raise StrategyInclusionInterventionError(
                 "strategy_intervention_output_answers_invalid:" + arm)
-        allow_abstention, include_confidence = _objective_output_contract(
-            request.get("structured_output_schema"), len(probes))
+        allow_abstention, include_confidence, include_relation = (
+            _objective_output_contract(request.get(
+                "structured_output_schema"), len(probes)))
         expected_fields = ({"answers", "confidence_basis_points"}
             if include_confidence else {"answers"})
+        if include_relation:
+            expected_fields.add("inferred_relation")
         if set(decoded) != expected_fields:
             raise StrategyInclusionInterventionError(
                 "strategy_intervention_output_schema_mismatch:" + arm)
@@ -939,6 +995,9 @@ def score_verified_strategy_inclusion_pair(*, protocol: Mapping[str, Any],
                     "strategy_intervention_output_confidence_invalid:" + arm)
             confidence[arm] = {probe: value for probe, value
                 in confidence_values.items() if value is not None}
+        if include_relation:
+            _validate_inferred_relation_output(decoded["inferred_relation"],
+                arm=arm)
         receipt_bindings[arm] = {
             "receipt_id": receipt.get("receipt_id"),
             "receipt_digest": receipt.get("receipt_digest"),
@@ -1017,17 +1076,21 @@ def verify_strategy_inclusion_arm_receipt(*, protocol: Mapping[str, Any],
         raise StrategyInclusionInterventionError(
             "strategy_intervention_receipt_binding_mismatch:" + arm)
     try:
-        decoded = json.loads(receipt["output_text"])
+        decoded = json.loads(receipt["output_text"],
+            object_pairs_hook=_unique_output_object)
     except (json.JSONDecodeError, TypeError) as exc:
         raise StrategyInclusionInterventionError(
             "strategy_intervention_output_format_invalid:" + arm) from exc
     if not isinstance(decoded, Mapping):
         raise StrategyInclusionInterventionError(
             "strategy_intervention_output_answers_invalid:" + arm)
-    allow_abstention, include_confidence = _objective_output_contract(
-        request.get("structured_output_schema"), len(probes))
+    allow_abstention, include_confidence, include_relation = (
+        _objective_output_contract(request.get(
+            "structured_output_schema"), len(probes)))
     expected_fields = ({"answers", "confidence_basis_points"}
         if include_confidence else {"answers"})
+    if include_relation:
+        expected_fields.add("inferred_relation")
     if set(decoded) != expected_fields:
         raise StrategyInclusionInterventionError(
             "strategy_intervention_output_schema_mismatch:" + arm)
@@ -1043,6 +1106,9 @@ def verify_strategy_inclusion_arm_receipt(*, protocol: Mapping[str, Any],
                     (confidence[probe] is None) for probe in probes)):
             raise StrategyInclusionInterventionError(
                 "strategy_intervention_output_confidence_invalid:" + arm)
+    if include_relation:
+        _validate_inferred_relation_output(decoded["inferred_relation"],
+            arm=arm)
     return {
         "receipt_id": receipt.get("receipt_id"),
         "receipt_digest": receipt.get("receipt_digest"),

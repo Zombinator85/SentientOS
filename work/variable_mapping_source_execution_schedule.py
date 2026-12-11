@@ -38,11 +38,12 @@ def build(*, cohort_plan_path: Path, roster_path: Path,
     cohort = load_verified_source_cohort_plan(
         cohort_plan_path=cohort_plan_path, target_plan_path=None,
         roster_path=roster_path, key_path=key_path)
-    if (cohort.get("schema_version") !=
-            "sentientos.variable_mapping_source_cohort_plan:v6"
+    if (cohort.get("schema_version") not in {
+            "sentientos.variable_mapping_source_cohort_plan:v6",
+            "sentientos.variable_mapping_source_cohort_plan:v7"}
             or cohort.get("pair_count") != PAIR_COUNT
             or cohort.get("source_slot_count") != PAIR_COUNT * SOURCE_RUN_COUNT):
-        raise ValueError("source_execution_schedule_requires_complete_v6_cohort")
+        raise ValueError("source_execution_schedule_requires_complete_v3_roster_cohort")
     raw_slots = cohort.get("source_slots")
     if not isinstance(raw_slots, list) or len(raw_slots) != PAIR_COUNT * SOURCE_RUN_COUNT:
         raise ValueError("source_execution_schedule_slot_count_invalid")

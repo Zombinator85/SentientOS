@@ -11,9 +11,13 @@ from typing import Any, Mapping, cast
 from .config import GenerationConfig, ModelCandidate, ModelConfig
 from .control_plane_kernel import ControlPlaneKernel
 from .developmental_model_replacement_campaign import DevelopmentalModelReplacementCampaign
-from .developmental_model_replacement_experiment import (CognitiveModelIdentity,
-    DevelopmentalModelReplacementExperiment, FrozenCausalContext, ModelDevelopmentProvenance,
-    ModelReplacementArtifactStore, ObjectivePredictionTask, _digest)
+from .developmental_model_replacement_experiment import (
+    FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
+    FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7, CognitiveModelIdentity,
+    DevelopmentalModelReplacementExperiment, FrozenCausalContext,
+    ModelDevelopmentProvenance, ModelReplacementArtifactStore,
+    ObjectivePredictionTask, _digest, _response_contract_version_from_descriptor,
+)
 from .developmental_model_replacement_experimental_serving import (
     APPROVAL_SCHEMA, ExperimentalModelServingController,
     ExperimentalModelServingError, approval_bindings)
@@ -204,7 +208,13 @@ def _paths(root: Path) -> tuple[Path, Path]: return root / "rehearsal", root / "
 
 def prepare(root: Path, *, fault: str | None = None,
             objective_scored: bool = False,
-            objective_task_family_id: str | None = None) -> Mapping[str, Any]:
+            objective_task_family_id: str | None = None,
+            recurrence_context_id: str | None = None,
+            recurrence_context_status: str | None = None) -> Mapping[str, Any]:
+    if ((recurrence_context_id is None) != (recurrence_context_status is None)
+            or (recurrence_context_id is not None
+                and (not objective_scored or objective_task_family_id is None))):
+        raise ValueError("rehearsal_objective_recurrence_context_invalid")
     root = Path(root).resolve()
     if root.exists() and any(root.iterdir()): raise ValueError("rehearsal_root_not_empty")
     bundle, state_base = _paths(root); bundle.mkdir(parents=True)
@@ -224,7 +234,10 @@ def prepare(root: Path, *, fault: str | None = None,
     deploy_local_model_catalog(handle, request, authority, catalog, [_publication(m) for m in catalog["models"]],
         now=lambda: "2026-09-24T12:00:00Z")
     proof = construct_authoritative_catalog_consumer_proof(handle).proof
-    task = (ObjectivePredictionTask(3, 2, 7, (8, 9), objective_task_family_id)
+    task = (ObjectivePredictionTask(3, 2, 7, (8, 9), objective_task_family_id,
+        family_contract_version=(7 if recurrence_context_id is not None else 4),
+        recurrence_context_id=recurrence_context_id,
+        recurrence_context_status=recurrence_context_status)
         if objective_scored else None)
     objective_bytes = (len(json.dumps({"answers": [3 * probe + 2 for probe in (7, 8, 9)]},
         sort_keys=True, separators=(",", ":")).encode("utf-8")) if task is not None else 8)
@@ -311,13 +324,39 @@ def _task(scenario: Mapping[str, Any]) -> ObjectivePredictionTask | None:
     probes = raw.get("probe_inputs")
     nonce = scenario.get("objective_task_commitment_nonce")
     if isinstance(probes, list):
-        if isinstance(nonce, str):
-            return ObjectivePredictionTask(raw["multiplier"], raw["offset"], probes[0],
-                tuple(probes[1:]), raw.get("task_family_id"),
-                raw.get("requires_task_family_history", False), commitment_nonce=nonce)
-        return ObjectivePredictionTask(raw["multiplier"], raw["offset"], probes[0],
-            tuple(probes[1:]), raw.get("task_family_id"),
-            raw.get("requires_task_family_history", False))
+        schema_versions = {
+            FAMILY_TASK_SCHEMA_V3: 3,
+            FAMILY_TASK_SCHEMA_V4: 4,
+            FAMILY_TASK_SCHEMA_V5: 5,
+            FAMILY_TASK_SCHEMA_V6: 6,
+            FAMILY_TASK_SCHEMA_V7: 7,
+        }
+        schema_version = raw.get("schema_version")
+        if schema_version is None:
+            family_contract_version = 4
+        else:
+            family_contract_version = schema_versions.get(schema_version)
+            if family_contract_version is None:
+                raise ValueError("rehearsal_objective_task_schema_unsupported")
+        context = scenario.get("context")
+        current_projection = (context.get("current_projection_payload")
+            if isinstance(context, Mapping) else None)
+        descriptor = (current_projection.get("objective_task")
+            if isinstance(current_projection, Mapping) else None)
+        response_contract_version = _response_contract_version_from_descriptor(
+            descriptor if isinstance(descriptor, Mapping) else None)
+        return ObjectivePredictionTask(raw["multiplier"], raw["offset"],
+            probes[0], tuple(probes[1:]), raw.get("task_family_id"),
+            raw.get("requires_task_family_history", False),
+            **({"commitment_nonce": nonce} if isinstance(nonce, str) else {}),
+            family_contract_version=family_contract_version,
+            history_task_family_ids=tuple(raw.get("history_task_family_ids", ())),
+            history_prompt_identity_policy=(descriptor.get(
+                "history_prompt_identity_policy")
+                if isinstance(descriptor, Mapping) else None),
+            response_contract_version=response_contract_version,
+            recurrence_context_id=raw.get("recurrence_context_id"),
+            recurrence_context_status=raw.get("recurrence_context_status"))
     if isinstance(nonce, str):
         return ObjectivePredictionTask(raw["multiplier"], raw["offset"], raw["probe_input"],
             commitment_nonce=nonce)

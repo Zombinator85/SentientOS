@@ -302,7 +302,7 @@ class _OllamaBackend(_ModelBackend):
             raise ModelLoadError("ollama_loopback_address_required") from exc
         if (parsed.scheme != "http" or not address.is_loopback or parsed.username
                 or parsed.password or parsed.path not in {"", "/"} or parsed.query
-                or parsed.fragment or port not in {None, 11434}):
+                or parsed.fragment or port not in {None, 11434, 11435}):
             raise ModelLoadError("ollama_loopback_address_required")
         model = options.get("model")
         if not isinstance(model, str) or not model or len(model) > 128:
@@ -376,7 +376,7 @@ class _OllamaBackend(_ModelBackend):
             raise ModelLoadError("ollama_structured_output_schema_invalid")
         options = {
             "num_ctx": self._context,
-            "num_predict": max(1, min(int(generation.get("max_new_tokens", 256)), 512)),
+            "num_predict": max(1, min(int(generation.get("max_new_tokens", 256)), 4096)),
             "num_gpu": self._num_gpu,
             "temperature": max(0.0, min(float(generation.get("temperature", 0.6)), 1.2)),
             "top_p": max(0.1, min(float(generation.get("top_p", 0.9)), 1.0)),

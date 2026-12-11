@@ -4942,9 +4942,18 @@ class PersistentConversationService:
                     candidate_history = request_history(max_history_chars)
                     for _ in range(4):
                         if not isinstance(candidate_history, Mapping):
-                            developmental_history_context_posture = (
-                                "provider_returned_no_context" if candidate_history is None
-                                else "context_validation_failed")
+                            if candidate_history is None:
+                                # A provider returning None after an oversized
+                                # context was already rejected means the
+                                # evidence did not fit the prompt budget; it
+                                # does not mean the owner found no history.
+                                if (developmental_history_context_posture
+                                        != "prompt_budget_rejected"):
+                                    developmental_history_context_posture = (
+                                        "provider_returned_no_context")
+                            else:
+                                developmental_history_context_posture = (
+                                    "context_validation_failed")
                             break
                         try:
                             candidate_prompt = assemble_local_chat_context(

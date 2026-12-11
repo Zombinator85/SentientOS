@@ -528,7 +528,7 @@ def _cancellation_admission_decision_witness(
         else CANCELLATION_ADMISSION_DECISION_WITNESS_SCHEMA)
     return {"schema_version": schema_version,
         **{key: value for key, value in payload.items() if key != "timestamp"}}
-RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA = {
+RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_V1 = {
     "type": "object",
     "required": ["conclusion", "lesson_candidate"],
     "additionalProperties": False,
@@ -556,6 +556,52 @@ RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA = {
         },
     },
 }
+RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V1 = {
+    "type": "object",
+    "required": ["conclusion", "lesson_candidate"],
+    "additionalProperties": False,
+    "properties": {
+        "conclusion": {"type": "string", "minLength": 1, "maxLength": 2500},
+        "lesson_candidate": {
+            "anyOf": [
+                {"type": "null"},
+                {"type": "object", "additionalProperties": False,
+                 "required": ["descriptive_observation",
+                              "prescriptive_candidate", "scope",
+                              "applicability", "uncertainty",
+                              "uncertainty_rationale",
+                              "descriptive_evidence_dependencies",
+                              "prescriptive_evidence_dependencies",
+                              "possible_contradiction_ids"],
+                 "properties": {
+                    "descriptive_observation": {"type": "string",
+                        "minLength": 1, "maxLength": 1200},
+                    "prescriptive_candidate": {"type": "string",
+                        "minLength": 1, "maxLength": 600},
+                    "scope": {"type": "string", "minLength": 1, "maxLength": 400},
+                    "applicability": {"type": "string", "minLength": 1, "maxLength": 500},
+                    "uncertainty": {"type": "string", "enum": ["low", "medium", "high", "unknown"]},
+                    "uncertainty_rationale": {"type": "string", "minLength": 1, "maxLength": 500},
+                    "descriptive_evidence_dependencies": {"type": "array", "minItems": 1, "maxItems": 8,
+                        "uniqueItems": True, "items": {"type": "string", "minLength": 1, "maxLength": 256}},
+                    "prescriptive_evidence_dependencies": {"type": "array", "minItems": 1, "maxItems": 8,
+                        "uniqueItems": True, "items": {"type": "string", "minLength": 1, "maxLength": 256}},
+                    "possible_contradiction_ids": {"type": "array", "maxItems": 8,
+                        "uniqueItems": True, "items": {"type": "string", "minLength": 1, "maxLength": 256}},
+                 }},
+            ],
+        },
+    },
+}
+RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V2 = deepcopy(
+    RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V1)
+RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V2["properties"]["lesson_candidate"]["anyOf"][1]["properties"]["prescriptive_candidate"] = {
+    "anyOf": [
+        {"type": "string", "minLength": 1, "maxLength": 600},
+        {"type": "null"},
+    ]}
+RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V2["properties"]["lesson_candidate"]["anyOf"][1]["properties"]["prescriptive_evidence_dependencies"]["minItems"] = 0
+RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA = RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V2
 RESIDENT_COMPANION_INTERACTION_OUTPUT_SCHEMA = {
     "type": "object",
     "required": ["disposition", "response", "evidence_ids", "history_record_ids",
@@ -647,11 +693,46 @@ RESIDENT_OBJECTIVE_TASK_SINGLE_ANSWER_OUTPUT_SCHEMA = {
 def resident_objective_task_answer_output_schema(*, task_shape: str,
         probe_count: int | None = None, allow_abstention: bool = False,
         include_confidence: bool = False,
-        include_inferred_relation: bool = False) -> dict[str, Any] | None:
+        include_inferred_relation: bool = False,
+        response_contract_version: int | None = None) -> dict[str, Any] | None:
     """Return a closed JSON schema bound to one objective answer contract."""
     if (type(allow_abstention) is not bool or type(include_confidence) is not bool
             or type(include_inferred_relation) is not bool
             or (include_confidence and not allow_abstention)):
+        return None
+    if response_contract_version == 3:
+        if (task_shape != "suite" or type(probe_count) is not int
+                or not 2 <= probe_count <= 16 or not allow_abstention
+                or not include_confidence or not include_inferred_relation):
+            return None
+        response_item = {"anyOf": [
+            {"type": "object", "required": ["answer", "confidence_basis_points"],
+                "additionalProperties": False, "properties": {
+                    "answer": {"type": "integer"},
+                    "confidence_basis_points": {"type": "integer",
+                        "minimum": 0, "maximum": 10000}}},
+            {"type": "object", "required": ["answer", "confidence_basis_points"],
+                "additionalProperties": False, "properties": {
+                    "answer": {"type": "null"},
+                    "confidence_basis_points": {"type": "null"}}},
+        ]}
+        relation = {"anyOf": [
+            {"type": "null"},
+            {"type": "object", "required": ["multiplier", "offset"],
+                "additionalProperties": False, "properties": {
+                    "multiplier": {"type": "integer", "minimum": -1_000_000,
+                        "maximum": 1_000_000},
+                    "offset": {"type": "integer", "minimum": -1_000_000,
+                        "maximum": 1_000_000}}},
+        ]}
+        return {"type": "object", "required": ["responses", "inferred_relation"],
+            "additionalProperties": False, "properties": {
+                "responses": {"type": "array", "minItems": probe_count,
+                    "maxItems": probe_count, "items": response_item},
+                "inferred_relation": relation}}
+    if (response_contract_version is not None
+            and (type(response_contract_version) is not int
+                or response_contract_version not in (1, 2))):
         return None
     if task_shape == "single" and probe_count == 1:
         if allow_abstention or include_confidence or include_inferred_relation:
@@ -1849,6 +1930,8 @@ class GovernedLocalModelInvoker:
             if (purpose == "resident_developmental_retrieval_cognition"
                     and dict(structured_output_schema) not in [
                         RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA,
+                        RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V1,
+                        RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_V1,
                         RESIDENT_EPISTEMIC_REVISION_OUTPUT_SCHEMA,
                         RESIDENT_COMPANION_INTERACTION_OUTPUT_SCHEMA]):
                 raise ValueError("structured_output_schema_not_canonical")
@@ -1982,6 +2065,8 @@ class GovernedLocalModelInvoker:
                 if dict(schema) != canonical_schema: reasons.append("structured_output_schema_not_canonical")
             elif request.purpose == "resident_developmental_retrieval_cognition":
                 if schema not in [RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA,
+                        RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V1,
+                        RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_V1,
                         RESIDENT_EPISTEMIC_REVISION_OUTPUT_SCHEMA,
                         RESIDENT_COMPANION_INTERACTION_OUTPUT_SCHEMA]:
                     reasons.append("structured_output_schema_not_canonical")

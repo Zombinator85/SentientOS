@@ -1,0 +1,32 @@
+{
+  "schema_version": "sentientos.context_bound_history_cpu_score_freeze:v2",
+  "status": "pre_outcome_score_protocol_frozen",
+  "implementation": "work/score_context_bound_history_cpu_pair_roster.py",
+  "implementation_sha256": "c5e2192b54b7cf8c49c1cb399fd3654bbcbc44b427cbb2a5be7f83bc96cdee3a",
+  "input_result_schema": "sentientos.context_bound_history_cpu_roster_pairs:v2",
+  "supersedes": {
+    "freeze_file": "work/context_bound_history_cpu_score_freeze_20261207.json",
+    "freeze_file_sha256": "2301eed1b73bc4b857e469005b1d5f74cf8b9c9b2b82e128a01e8867011b5756"
+  },
+  "protocol_erratum": "The v1 scorer compared each replayed pair object with its containing context_condition/pair row, so it would reject the valid frozen roster before target-key access. V2 compares the pair payload with the row's pair field and independently binds the context condition to the audited target roster. V1 was not run against target keys or outcomes.",
+  "source_context_binding": "Every context-bound candidate requires the source cohort plan, roster, key, owner receipt, and replayed source-plan verification; scorer binds the source context receipt digest into the frozen result.",
+  "target_key_access": "Only after canonical digest, target owner bindings, source candidate and context-receipt fingerprints, current-only baseline, complete task roster, and every deterministic answer/applicability pair have been replay-verified.",
+  "reported_policy_outcomes": [
+    "current_only_correct_incorrect_abstained",
+    "history_enabled_correct_incorrect_abstained"
+  ],
+  "aggregation": [
+    "by_task",
+    "by_context_condition"
+  ],
+  "applicability_expectation_for_this_frozen_design": {
+    "recurring": true,
+    "changed": false,
+    "unseen": false
+  },
+  "target_parameter_disclosure": false,
+  "model_inference_performed": false,
+  "candidate_authority": false,
+  "execution_authority": false,
+  "resident_integration": false
+}

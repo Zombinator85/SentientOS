@@ -131,8 +131,27 @@ def score_run(plan: Mapping[str, Any], scoring_key: Mapping[str, Any],
         by_key[key] = trial
         actual_order.append(key)
     expected_subsequence = [key for key in expected_order if key in by_key]
-    if actual_order != expected_subsequence:
-        raise ValueError("run trial order differs from the frozen schedule")
+    expected_prefix = expected_order[:len(actual_order)]
+    if actual_order != expected_subsequence or actual_order != expected_prefix:
+        raise ValueError("run trials are not an ordered prefix of the frozen schedule")
+    if run.get("schema") == _EXECUTION_RUN_SCHEMA:
+        for index, trial in enumerate(raw_trials):
+            if type(trial.get("trial_index")) is not int or trial["trial_index"] != index:
+                raise ValueError("execution trial index differs from the frozen schedule")
+        failures = run.get("failures")
+        if not isinstance(failures, list) or len(failures) > 1:
+            raise ValueError("execution failure roster is invalid")
+        if failures:
+            failed_index = len(raw_trials)
+            failure = failures[0]
+            if (failed_index >= len(expected_order)
+                    or not isinstance(failure, Mapping)
+                    or type(failure.get("trial_index")) is not int
+                    or failure.get("trial_index") != failed_index
+                    or _trial_key(failure) != expected_order[failed_index]):
+                raise ValueError("execution failure does not match the next scheduled trial")
+        elif len(raw_trials) != len(expected_order):
+            raise ValueError("incomplete execution run lacks its next-trial failure record")
 
     per_trial: dict[tuple[str, str, str], dict[str, Any]] = {}
     per_probe: dict[tuple[str, str, str], dict[str, list[dict[str, Any]]]] = {}
@@ -184,7 +203,6 @@ def score_run(plan: Mapping[str, Any], scoring_key: Mapping[str, Any],
                         / (counts["correct"] + counts["wrong"])
                         if counts["correct"] + counts["wrong"] else None),
                     **counts,
-                    "probe_outcomes": probe_outcomes,
                 }
 
     task_session_contrasts = []
@@ -237,7 +255,7 @@ def score_run(plan: Mapping[str, Any], scoring_key: Mapping[str, Any],
                         "arm": arm, "tier": tier, "denominator": len(rows), **counts})
 
     return {
-        "schema": "sentientos.ordinary_chat_independent_transfer_score:v1",
+        "schema": "sentientos.ordinary_chat_independent_transfer_score:v2",
         "run_input_schema": run["schema"],
         "plan_digest": _canonical_digest(plan),
         "scoring_key_digest": _canonical_digest(scoring_key),

@@ -372,7 +372,15 @@ def _plan_bound_identity(plan_path: Path, cycle_index: int, *,
 def build_preflight(*, cycle_root: Path, seed: int,
         task_family_id: str, plan_path: Path | None = None,
         cycle_index: int = 0,
-        journal_root: Path | None = None) -> dict[str, Any]:
+        journal_root: Path | None = None,
+        transfer_probe_count: int = 3,
+        transfer_response_contract_version: int = 1,
+        history_task_family_ids: tuple[str, ...] | None = None,
+        max_retrieved_records: int = 8
+        ) -> dict[str, Any]:
+    if (type(max_retrieved_records) is not int
+            or not 1 <= max_retrieved_records <= 16):
+        raise ValueError("strategy_preflight_history_limit_invalid")
     cycle_root = cycle_root.resolve(strict=True)
     receipt_path, receipt = _read_receipt(cycle_root)
     request = receipt["request"]
@@ -401,7 +409,8 @@ def build_preflight(*, cycle_root: Path, seed: int,
         config = ResidentDevelopmentalCognitionConfig(
             history_root=history_root, state_root=state_root,
             allowed_source_kinds=_source_kinds_from_history(history_root),
-            max_selected_facts=32, max_retrieved_records=8,
+            max_selected_facts=32,
+            max_retrieved_records=max_retrieved_records,
             comparison_enabled=True, enabled=True,
             max_inference_timeout_seconds=timeout_seconds,
             max_inference_input_chars=max_input_chars)
@@ -426,7 +435,11 @@ def build_preflight(*, cycle_root: Path, seed: int,
             invoker=invoker, current_sequence=ledger.current_sequence,
             invocation_receipt_verifier=_LocalReceiptVerifier(cycle_root))
         task_pair = rootless_integer_affine_transfer_task_pair(seed,
-            task_family_id=task_family_id)
+            task_family_id=task_family_id,
+            transfer_probe_count=transfer_probe_count,
+            transfer_response_contract_version=(
+                transfer_response_contract_version),
+            history_task_family_ids=history_task_family_ids)
         task = task_pair[1]
         snapshot = WorldStateBoardBuilder(clock=lambda: datetime(
             2026, 11, 23, tzinfo=timezone.utc)).build((),
@@ -634,6 +647,18 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=2026112709)
     parser.add_argument("--task-family-id", default=(
         ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY))
+    parser.add_argument("--transfer-probe-count", type=int, default=3,
+        help="number of probes in the transfer task (default: 3)")
+    parser.add_argument("--transfer-response-contract-version", type=int,
+        choices=(1, 2), default=1,
+        help="transfer output contract version (default: 1)")
+    parser.add_argument("--history-task-family-id", action="append",
+        dest="history_task_family_ids",
+        help=("eligible history family; repeat to add families. A "+
+            "history-gated task must include its own family."))
+    parser.add_argument("--max-retrieved-records", type=int,
+        choices=range(1, 17), default=8,
+        help="resident retrieval limit (default: 8, maximum: 16)")
     parser.add_argument("--plan", type=Path,
         help="verified campaign plan; reconstruct this cycle's model identity without loading it")
     parser.add_argument("--cycle-index", type=int, default=0)
@@ -643,7 +668,13 @@ def main() -> int:
     args = parser.parse_args()
     result = build_preflight(cycle_root=args.cycle_root, seed=args.seed,
         task_family_id=args.task_family_id, plan_path=args.plan,
-        cycle_index=args.cycle_index, journal_root=args.journal_root)
+        cycle_index=args.cycle_index, journal_root=args.journal_root,
+        transfer_probe_count=args.transfer_probe_count,
+        transfer_response_contract_version=(
+            args.transfer_response_contract_version),
+        history_task_family_ids=(tuple(args.history_task_family_ids)
+            if args.history_task_family_ids else None),
+        max_retrieved_records=args.max_retrieved_records)
     if args.output.exists():
         raise ValueError("preflight_output_already_exists")
     args.output.parent.mkdir(parents=True, exist_ok=True)

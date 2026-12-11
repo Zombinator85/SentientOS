@@ -55,12 +55,27 @@ def load_context(workspace: Path, run_id: str, external_digest: str) -> dict:
     valid, reasons = validate_receipt(receipt)
     if not valid or receipt["receipt_digest"] != preview["source_receipt_digest"]:
         raise ValueError("vector_check_source_receipt_invalid:" + ",".join(reasons))
+    terminal = _read_json(source / "cycle-result.json")
+    source_configuration = terminal.get("model_configuration_observation")
+    source_configuration_payload = (source_configuration.get("payload")
+        if isinstance(source_configuration, dict) else None)
+    source_generation = (source_configuration_payload.get("generation")
+        if isinstance(source_configuration_payload, dict) else None)
+    if (not isinstance(source_configuration, dict)
+            or source_configuration.get("configuration_digest")
+                != receipt["request"]["active_model_identity"].get(
+                    "configuration_digest")
+            or not isinstance(source_generation, dict)
+            or type(source_generation.get("max_new_tokens")) is not int
+            or not 1 <= source_generation["max_new_tokens"] <= 4096):
+        raise ValueError("vector check source model configuration invalid")
     return {"mode": "vector_check", "prepared": prepared, "objective_task": task,
         "prior_history_root": source / "resident-cognition/history",
         "plan": {"target_model_identity_digest": preview["source_model_identity_digest"],
             "execution_plan_digest": analysis["analysis_plan_digest"], "source_receipt_id": receipt["receipt_id"],
             "source_receipt_digest": receipt["receipt_digest"]},
         "source_model_identity": receipt["request"]["active_model_identity"],
+        "source_model_configuration_observation": source_configuration,
         "source_timeout_seconds": receipt["generation_config"]["timeout_seconds"],
         "source_max_input_chars": receipt["generation_config"]["max_input_chars"]}
 
