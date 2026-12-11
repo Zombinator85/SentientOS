@@ -654,12 +654,21 @@ RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V1 = {
 }
 RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V2 = deepcopy(
     RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V1)
-RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V2["properties"]["lesson_candidate"]["anyOf"][1]["properties"]["prescriptive_candidate"] = {
+_lesson_schema_properties = cast(dict[str, Any],
+    RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V2["properties"])
+_lesson_candidate_schema = cast(dict[str, Any],
+    _lesson_schema_properties["lesson_candidate"])
+_lesson_candidate_any_of = cast(list[dict[str, Any]],
+    _lesson_candidate_schema["anyOf"])
+_lesson_candidate_properties = cast(dict[str, Any],
+    _lesson_candidate_any_of[1]["properties"])
+_lesson_candidate_properties["prescriptive_candidate"] = {
     "anyOf": [
         {"type": "string", "minLength": 1, "maxLength": 600},
         {"type": "null"},
     ]}
-RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V2["properties"]["lesson_candidate"]["anyOf"][1]["properties"]["prescriptive_evidence_dependencies"]["minItems"] = 0
+cast(dict[str, Any], _lesson_candidate_properties[
+    "prescriptive_evidence_dependencies"])["minItems"] = 0
 RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA = RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA_SPLIT_V2
 RESIDENT_COMPANION_INTERACTION_OUTPUT_SCHEMA = {
     "type": "object",
@@ -881,7 +890,8 @@ def companion_intervention_citation_schema(context: Mapping[str, Any]) -> dict[s
                 or any(not isinstance(item, str) or not item for item in ids)
                 or len(set(ids)) != len(ids)):
             raise ValueError("companion_intervention_citation_ids_invalid")
-        array = schema["properties"][field]
+        schema_properties = cast(dict[str, Any], schema["properties"])
+        array = schema_properties[field]
         array["maxItems"] = min(array["maxItems"], len(ids))
         if ids:
             array["items"]["enum"] = sorted(ids)

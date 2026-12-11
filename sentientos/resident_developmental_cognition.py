@@ -198,7 +198,7 @@ def _parse_cognition_lesson_output(text: str, consumed_ids: set[str], *,
         else None)
     if expected_fields is None or frozenset(lesson) != frozenset(expected_fields):
         raise ValueError("cognition_lesson_schema_shape_mismatch")
-    text_fields = (("statement", 1200),) if "statement" in lesson else (
+    text_fields: tuple[tuple[str, int], ...] = (("statement", 1200),) if "statement" in lesson else (
         ("descriptive_observation", 1200),)
     if ("prescriptive_candidate" in lesson
             and (output_schema != RESIDENT_COGNITION_LESSON_OUTPUT_SCHEMA
@@ -3475,7 +3475,8 @@ def _candidate_integer_affine_strategy(experience: Mapping[str, Any],
     if any(output != multiplier * input_value + offset
             for input_value, output in ordered):
         return None
-    fixed_mapping = FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(task_family_id)
+    fixed_mapping = (FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(task_family_id)
+        if isinstance(task_family_id, str) else None)
     if fixed_mapping is not None and (multiplier, offset) != fixed_mapping:
         return None
     evidence = [{"probe_input": input_value, "observed_answer": output}
@@ -13157,7 +13158,7 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                 or len(pairs) > MAX_HISTORY):
             raise ResidentDevelopmentalCognitionError(
                 "developmental_history_capacity_omission_invalid")
-        seen_rejected: set[str] = set()
+        seen_capacity_rejected: set[str] = set()
         for pair in pairs:
             if (not isinstance(pair, Mapping)
                     or set(pair) != {"rejected_rule_record_id",
@@ -13171,10 +13172,10 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                     or rejected == correct
                     or rejected not in omitted_ids
                     or correct not in available_ids
-                    or rejected in seen_rejected):
+                    or rejected in seen_capacity_rejected):
                 raise ResidentDevelopmentalCognitionError(
                     "developmental_history_capacity_omission_binding_mismatch")
-            seen_rejected.add(rejected)
+            seen_capacity_rejected.add(rejected)
     if selection.get("schema_version") == (
             "sentientos.developmental_history_selection:v4"):
         pairs = selection.get("capacity_omitted_rejected_rule_pairs")
@@ -16299,7 +16300,8 @@ class ResidentDevelopmentalCognitionOwner:
                     and answered_count + abstained_count == probe_count
                     and 0 <= count <= answered_count <= probe_count)
                 wrong_count = (answered_count - count
-                    if outcomes_complete else None)
+                    if outcomes_complete and type(answered_count) is int
+                        and type(count) is int else None)
                 registered_family = is_registered_fixed_affine_transfer_family(
                     family.get("task_family_id"))
                 applicability_scope_digest = (_digest({
@@ -16351,9 +16353,12 @@ class ResidentDevelopmentalCognitionOwner:
                     "abstained_count": abstained_count if outcomes_complete else None,
                     "probe_count": probe_count,
                     "coverage": (answered_count / probe_count
-                        if outcomes_complete else None),
+                        if outcomes_complete and type(answered_count) is int
+                            and probe_count > 0 else None),
                     "selective_accuracy": (count / answered_count
-                        if outcomes_complete and answered_count > 0 else None),
+                        if outcomes_complete and type(count) is int
+                            and type(answered_count) is int
+                            and answered_count > 0 else None),
                     "outcome_breakdown_posture": (
                         "correct_wrong_abstained_separately_verified"
                         if outcomes_complete else
@@ -18140,10 +18145,13 @@ class ResidentDevelopmentalCognitionOwner:
             # actual retrieval scan bounded to the allowlisted record IDs.
             completed_rows = state.get("completed_ticks", ())
             if isinstance(completed_rows, list):
-                record_tick_index = {row.get("record_id"): index
-                    for index, row in enumerate(completed_rows)
-                    if isinstance(row, Mapping)
-                    and isinstance(row.get("record_id"), str)}
+                record_tick_index = {}
+                for index, row in enumerate(completed_rows):
+                    if not isinstance(row, Mapping):
+                        continue
+                    record_id = row.get("record_id")
+                    if isinstance(record_id, str):
+                        record_tick_index[record_id] = index
                 for event_index in range(len(completed_rows) - 1, -1, -1):
                     row = completed_rows[event_index]
                     if (not isinstance(row, Mapping)
@@ -18157,8 +18165,11 @@ class ResidentDevelopmentalCognitionOwner:
                     request_id = row.get("objective_request_id")
                     request_digest = row.get("objective_request_digest")
                     measurement_id = row.get("measurement_id")
-                    if not all(isinstance(value, str) and value for value in
-                            (request_id, request_digest, measurement_id)):
+                    if (not isinstance(request_id, str) or not request_id
+                            or not isinstance(request_digest, str)
+                            or not request_digest
+                            or not isinstance(measurement_id, str)
+                            or not measurement_id):
                         unverified_context_change_marker_observed = True
                         break
                     try:
@@ -19834,6 +19845,10 @@ class ResidentDevelopmentalCognitionOwner:
         for label, context in (("links_only", control),
                 ("projected_evidence", treatment)):
             packets = context.get("developmental_history")
+            if (not isinstance(packets, list)
+                    or any(not isinstance(packet, Mapping) for packet in packets)):
+                raise ResidentDevelopmentalCognitionError(
+                    "lesson_evidence_pair_packets_invalid")
             expected_instruction = _resident_chat_history_instruction(
                 packets, include_affine_rule_guidance=instruction_settings[0],
                 blind_affine_rule_provenance=instruction_settings[1])
@@ -19856,15 +19871,21 @@ class ResidentDevelopmentalCognitionOwner:
             if isinstance(evidence_by_role, Mapping):
                 for rows in evidence_by_role.values():
                     if isinstance(rows, list):
-                        projected_fact_ids.update(row.get("fact_id")
-                            for row in rows if isinstance(row, Mapping)
-                            and isinstance(row.get("fact_id"), str))
+                        for row in rows:
+                            if not isinstance(row, Mapping):
+                                continue
+                            fact_id = row.get("fact_id")
+                            if isinstance(fact_id, str):
+                                projected_fact_ids.add(fact_id)
             contradiction_rows = projection.get(
                 "possible_contradiction_evidence_records")
             if isinstance(contradiction_rows, list):
-                projected_fact_ids.update(row.get("fact_id")
-                    for row in contradiction_rows if isinstance(row, Mapping)
-                    and isinstance(row.get("fact_id"), str))
+                for row in contradiction_rows:
+                    if not isinstance(row, Mapping):
+                        continue
+                    fact_id = row.get("fact_id")
+                    if isinstance(fact_id, str):
+                        projected_fact_ids.add(fact_id)
         if not projected_fact_ids:
             raise ResidentDevelopmentalCognitionError(
                 "lesson_evidence_pair_no_supported_projected_content")
@@ -23001,19 +23022,19 @@ class ResidentDevelopmentalCognitionOwner:
                     for attempt in budget_attempts[:32]:
                         if not isinstance(attempt, Mapping):
                             continue
-                        safe_attempt: dict[str, Any] = {}
+                        safe_budget_attempt: dict[str, Any] = {}
                         for key in ("prompt_chars", "max_input_chars",
                                 "largest_candidate_chars", "history_record_count"):
                             value = attempt.get(key)
                             if type(value) is int and 0 <= value <= 1_000_000_000:
-                                safe_attempt[key] = value
+                                safe_budget_attempt[key] = value
                         mode = attempt.get("history_packet_mode")
                         if isinstance(mode, str) and mode in {
                                 "compact_refs_only", "source_and_full",
                                 "full", "compact"}:
-                            safe_attempt["history_packet_mode"] = mode
-                        if safe_attempt:
-                            safe_budget_attempts.append(safe_attempt)
+                            safe_budget_attempt["history_packet_mode"] = mode
+                        if safe_budget_attempt:
+                            safe_budget_attempts.append(safe_budget_attempt)
                 raise ResidentDevelopmentalCognitionError(
                     "experiment_history_binding_drift", diagnostic={
                         "schema_version": (
@@ -24217,7 +24238,9 @@ class ResidentDevelopmentalCognitionOwner:
                         "raw_response_digest": raw_response_digest,
                         "raw_model_disposition": raw_disposition,
                         "raw_history_citation_count": (
-                            len(raw_history_ids) if citations_well_formed else None),
+                            len(raw_history_ids) if citations_well_formed
+                                and isinstance(raw_history_ids, (list, tuple))
+                                else None),
                         "raw_history_citations_condition_compatible": (
                             set(raw_history_ids).issubset(set(retrieved_ids))
                             if citations_well_formed
@@ -24513,13 +24536,19 @@ class ResidentDevelopmentalCognitionOwner:
             raise ResidentDevelopmentalCognitionError(
                 "composition_tick_relation_diagnostic_observation_mismatch")
         receipt = self._verify_observation_invocation(observation)
-        request = receipt.get("request") if isinstance(receipt, Mapping) else None
-        upstream = (request.get("upstream_evidence")
-            if isinstance(request, Mapping) else None)
-        projection = (upstream.get("task_family_history_prompt_projection")
-            if isinstance(upstream, Mapping) else None)
-        if (not isinstance(request, Mapping)
-                or not isinstance(projection, Mapping)):
+        if not isinstance(receipt, Mapping):
+            raise ResidentDevelopmentalCognitionError(
+                "composition_tick_relation_diagnostic_projection_missing")
+        request = receipt.get("request")
+        if not isinstance(request, Mapping):
+            raise ResidentDevelopmentalCognitionError(
+                "composition_tick_relation_diagnostic_projection_missing")
+        upstream = request.get("upstream_evidence")
+        if not isinstance(upstream, Mapping):
+            raise ResidentDevelopmentalCognitionError(
+                "composition_tick_relation_diagnostic_projection_missing")
+        projection = upstream.get("task_family_history_prompt_projection")
+        if not isinstance(projection, Mapping):
             raise ResidentDevelopmentalCognitionError(
                 "composition_tick_relation_diagnostic_projection_missing")
         projection_semantic = {key: value for key, value in projection.items()
@@ -24533,7 +24562,8 @@ class ResidentDevelopmentalCognitionOwner:
             raise ResidentDevelopmentalCognitionError(
                 "composition_tick_relation_diagnostic_projection_invalid")
         for diagnostic in diagnostics:
-            if (diagnostic.get("request_digest") != request.get("request_digest")
+            if (not isinstance(diagnostic, Mapping)
+                    or diagnostic.get("request_digest") != request.get("request_digest")
                     or diagnostic.get("request_digest") != observation.get(
                         "request_digest")
                     or diagnostic.get("output_digest") != receipt.get(
@@ -24917,8 +24947,10 @@ class ResidentDevelopmentalCognitionOwner:
                 if isinstance(request, Mapping) else None)
             projection = (upstream.get("task_family_history_prompt_projection")
                 if isinstance(upstream, Mapping) else None)
+            row_prompt_digest = row.get("prompt_digest")
             if (not isinstance(protocol, Mapping)
                     or not isinstance(request, Mapping)
+                    or not isinstance(upstream, Mapping)
                     or not isinstance(projection, Mapping)
                     or not isinstance(prompt_text, str)
                     or type(prompt_chars) is not int
@@ -24932,9 +24964,9 @@ class ResidentDevelopmentalCognitionOwner:
                     or projection.get("treatment")
                         != ("withheld" if condition_id == "history_withheld"
                             else "present")
-                    or not isinstance(row.get("prompt_digest"), str)
+                    or not isinstance(row_prompt_digest, str)
                     or row.get("request_digest") != request.get("request_digest")
-                    or row.get("prompt_digest", "").removeprefix("sha256:")
+                    or row_prompt_digest.removeprefix("sha256:")
                         != request.get("prompt_digest")):
                 raise ResidentDevelopmentalCognitionError(
                     "objective_history_conditions_preview_binding_invalid:" +
@@ -25410,17 +25442,21 @@ class ResidentDevelopmentalCognitionOwner:
                 "objective_strategy_record_omission_context_invalid") from exc
         protocols = {arm: preview.get("protocol")
             for arm, preview in previews.items()}
-        included_protocol, omitted_protocol = (
-            protocols["included"], protocols["omitted"])
         if (any(not isinstance(context, dict) for context in contexts.values())
                 or any(not isinstance(protocol, Mapping)
                     for protocol in protocols.values())):
             raise ResidentDevelopmentalCognitionError(
                 "objective_strategy_record_omission_protocol_invalid")
+        included_protocol = cast(Mapping[str, Any], protocols["included"])
+        omitted_protocol = cast(Mapping[str, Any], protocols["omitted"])
+        checked_protocols: dict[str, Mapping[str, Any]] = {
+            "included": included_protocol,
+            "omitted": omitted_protocol,
+        }
         expected_rosters = {
             "included": included_history_record_allowlist,
             "omitted": omitted_history_record_allowlist}
-        for arm, protocol in protocols.items():
+        for arm, protocol in checked_protocols.items():
             record_ids = protocol.get("record_ids")
             record_digests = protocol.get("record_digests")
             if (protocol.get("objective_task_digest") !=

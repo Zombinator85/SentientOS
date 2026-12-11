@@ -626,6 +626,10 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             and all(isinstance(row, tuple) and len(row) == 2
                 and all(type(value) is int for value in row)
                 for row in support_rows[0]))
+        if (not isinstance(support_rows, tuple) or len(support_rows) != 1
+                or not isinstance(support_rows[0], tuple)):
+            raise ValueError(
+                "historical_examples_candidate_bound_support_invalid")
         probe_values = ((objective_task.probe_input,
             *objective_task.additional_probe_inputs)
             if isinstance(objective_task, ObjectivePredictionTask) else ())
@@ -712,6 +716,9 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             raise ValueError("historical_examples_record_allowlist_source_mismatch")
     if candidate_bound_raw_example_task:
         binding = dict(candidate_source_binding or {})
+        if not isinstance(objective_task, ObjectivePredictionTask):
+            raise ValueError(
+                "historical_examples_candidate_bound_raw_task_invalid")
         if (history_allowlist is None
                 or history_allowlist.get("schema_version") !=
                     "sentientos.historical_examples_record_allowlist:v2"
@@ -1663,6 +1670,10 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
         source_record_id = candidate_source_binding.get("source_record_id")
         source_record_digest = candidate_source_binding.get(
             "source_record_digest")
+        if (not isinstance(source_record_id, str)
+                or not isinstance(source_record_digest, str)):
+            raise ValueError(
+                "historical_examples_candidate_source_binding_invalid")
         admitted = DevelopmentalHistoryStore(
             cycle_root / "resident-cognition" / "history").load_verified_admitted_records(
                 record_digests={source_record_id: source_record_digest})
