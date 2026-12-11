@@ -2954,6 +2954,9 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
     transfer_inputs = tuple(sorted(transfer_generator.sample(
         transfer_population, transfer_probe_count)))
     multiplier, offset = FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS[family]
+    acquisition_nonce_kwargs: dict[str, Any] = {}
+    if commitment_nonces is not None:
+        acquisition_nonce_kwargs["commitment_nonce"] = commitment_nonces[0]
     acquisition = ObjectivePredictionTask(multiplier=multiplier, offset=offset,
         probe_input=acquisition_inputs[0],
         additional_probe_inputs=acquisition_inputs[1:], task_family_id=family,
@@ -2967,8 +2970,10 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
             if context_bound else 1),
         recurrence_context_id=recurrence_context_id,
         recurrence_context_status=recurrence_context_status,
-        commitment_nonce=(commitment_nonces[0]
-            if commitment_nonces is not None else None))
+        **acquisition_nonce_kwargs)
+    transfer_nonce_kwargs: dict[str, Any] = {}
+    if commitment_nonces is not None:
+        transfer_nonce_kwargs["commitment_nonce"] = commitment_nonces[1]
     transfer = ObjectivePredictionTask(multiplier=multiplier, offset=offset,
         probe_input=transfer_inputs[0],
         additional_probe_inputs=transfer_inputs[1:], task_family_id=family,
@@ -2980,8 +2985,7 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
         history_task_family_ids=tuple(registered_history_families),
         recurrence_context_id=recurrence_context_id,
         recurrence_context_status=recurrence_context_status,
-        commitment_nonce=(commitment_nonces[1]
-            if commitment_nonces is not None else None))
+        **transfer_nonce_kwargs)
     return acquisition, transfer
 
 
@@ -3313,6 +3317,9 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
 
     def task(inputs: tuple[int, ...], *, requires_history: bool,
             nonce_index: int) -> ObjectivePredictionTask:
+        nonce_kwargs: dict[str, Any] = {}
+        if commitment_nonces is not None:
+            nonce_kwargs["commitment_nonce"] = commitment_nonces[nonce_index]
         return ObjectivePredictionTask(multiplier=multiplier, offset=offset,
             probe_input=inputs[0], additional_probe_inputs=inputs[1:],
             task_family_id=VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
@@ -3321,8 +3328,7 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
             recurrence_context_id=recurrence_context_id,
             recurrence_context_status=recurrence_context_status,
             response_contract_version=response_contract_version,
-            commitment_nonce=(commitment_nonces[nonce_index]
-                if commitment_nonces is not None else None))
+            **nonce_kwargs)
 
     source_tasks = tuple(task(inputs, requires_history=False,
         nonce_index=index) for index, inputs in enumerate(support_inputs_by_run))

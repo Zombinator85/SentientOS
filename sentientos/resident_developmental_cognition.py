@@ -18842,19 +18842,19 @@ class ResidentDevelopmentalCognitionOwner:
                             # their current-query scores come from the exact
                             # bounded batch above. This keeps same-tick selection
                             # independent of other queries made during that tick.
-                            index = None
+                            semantic_history_index: SemanticHistoryIndex | None = None
                             cached_vectors = {}
                             try:
                                 with self._semantic_history_index_lock:
-                                    index = self._semantic_history_indexes.get(
+                                    semantic_history_index = self._semantic_history_indexes.get(
                                         semantic_identity_digest)
-                                    if index is None:
-                                        index = SemanticHistoryIndex(
+                                    if semantic_history_index is None:
+                                        semantic_history_index = SemanticHistoryIndex(
                                             state_root=Path(state_root),
                                             embedder_identity_digest=semantic_identity_digest)
                                         self._semantic_history_indexes[
-                                            semantic_identity_digest] = index
-                                indexed_snapshot = index.load(
+                                            semantic_identity_digest] = semantic_history_index
+                                indexed_snapshot = semantic_history_index.load(
                                     expected_records=expected_records,
                                     current_tick_digest=current_tick_digest,
                                     expected_vector_dimension=len(query_vector))
@@ -18881,20 +18881,20 @@ class ResidentDevelopmentalCognitionOwner:
                                 # Index custody is optional; the exact current
                                 # bounded semantic batch remains usable.
                                 semantic_index_status = "unavailable"
-                                index = None
+                                semantic_history_index = None
                             for record_id, vector in cached_vectors.items():
                                 if len(vector) == len(query_vector):
                                     semantic_scores[record_id] = sum(a * b for a, b
                                         in zip(query_vector, vector))
-                            if index is not None:
+                            if semantic_history_index is not None:
                                 try:
-                                    with index.publication_batch():
+                                    with semantic_history_index.publication_batch():
                                         for record_id, vector in zip(candidate_ids,
                                                 embedded.vectors[1:]):
                                             if record_id not in expected_records:
                                                 continue
                                             try:
-                                                index.publish(record_id=record_id,
+                                                semantic_history_index.publish(record_id=record_id,
                                                     record_digest=expected_records[
                                                         record_id][0],
                                                     text_digest=expected_records[
@@ -25614,7 +25614,7 @@ class ResidentDevelopmentalCognitionOwner:
                 "protocol_digest": protocol.get("protocol_digest"),
                 "prompt_digest": previews[arm].get("prompt_digest"),
                 "request_digest": previews[arm].get("request_digest")}
-                for arm, protocol in protocols.items()},
+                for arm, protocol in checked_protocols.items()},
             "exact_cycle_prompt_reconstructed": True,
             "prompt_pair_owner_composition_verified": True,
             "inference_performed": False,
@@ -26112,7 +26112,7 @@ class ResidentDevelopmentalCognitionOwner:
                     "probe_binding_digests", "invocation_prompt_digests",
                     "affine_vector_check_ablation"):
                 if live[field] != preview[field]:
-                    diagnostic = {
+                    prompt_mismatch_diagnostic: dict[str, Any] = {
                         "schema_version": (
                             "sentientos.vector_check_live_preview_mismatch:v1"),
                         "mismatched_field": field,
@@ -26131,13 +26131,13 @@ class ResidentDevelopmentalCognitionOwner:
                                     and re.fullmatch(r"sha256:[0-9a-f]{64}", value)
                                         for value in (*expected_prompts.values(),
                                             *observed_prompts.values()))):
-                            diagnostic["per_arm_prompt_digests"] = {
+                            prompt_mismatch_diagnostic["per_arm_prompt_digests"] = {
                                 arm: {"expected": expected_prompts[arm],
                                     "observed": observed_prompts[arm]}
                                 for arm in sorted(expected_prompts)}
                     raise ResidentDevelopmentalCognitionError(
                         "vector_check_live_preview_mismatch:" + field,
-                        diagnostic=diagnostic)
+                        diagnostic=prompt_mismatch_diagnostic)
             if live["target_model_identity_digest"] != preview["source_model_identity_digest"]:
                 raise ResidentDevelopmentalCognitionError("vector_check_live_model_mismatch")
             for arm in order:
@@ -26181,9 +26181,10 @@ class ResidentDevelopmentalCognitionOwner:
                     raise ResidentDevelopmentalCognitionError(
                         "vector_check_arm_incomplete")
                 observations[arm] = result.cognition_observation_ids[0]
-                diagnostic = result.objective_source_example_relation_fit
-                if isinstance(diagnostic, Mapping):
-                    source_example_relation_fit_by_arm[arm] = dict(diagnostic)
+                relation_fit_diagnostic = result.objective_source_example_relation_fit
+                if isinstance(relation_fit_diagnostic, Mapping):
+                    source_example_relation_fit_by_arm[arm] = dict(
+                        relation_fit_diagnostic)
                 consistency = (
                     result.objective_source_example_answer_relation_consistency)
                 if isinstance(consistency, Mapping):
@@ -26268,6 +26269,11 @@ class ResidentDevelopmentalCognitionOwner:
                         self.max_inference_input_chars
                         if type(self.max_inference_input_chars) is int else None),
                 })
+        if (not isinstance(order, list)
+                or any(not isinstance(arm, str) for arm in order)):
+            raise ResidentDevelopmentalCognitionError(
+                "correct_subset_application_registration_invalid")
+        order = cast(list[str], order)
         original_budget = self.max_inference_input_chars
         original_instruction_flag = self.include_correct_subset_application_instruction
         self.max_inference_input_chars = owner_prompt_budget
@@ -26368,6 +26374,11 @@ class ResidentDevelopmentalCognitionOwner:
                     is not True):
             raise ResidentDevelopmentalCognitionError(
                 "correct_subset_rule_execution_registration_invalid")
+        if (not isinstance(arms, list)
+                or any(not isinstance(arm, str) for arm in arms)):
+            raise ResidentDevelopmentalCognitionError(
+                "correct_subset_rule_execution_registration_invalid")
+        arms = cast(list[str], arms)
         original_prompt_budget = self.max_inference_input_chars
         self.max_inference_input_chars = budget
         try:
@@ -26561,6 +26572,9 @@ class ResidentDevelopmentalCognitionOwner:
                     candidate_arm, frozen_tick in protocol_value.get(
                         "owner_execution_tick_ids", {}).items()
                     if frozen_tick == tick_id), None)
+                if not isinstance(strategy_record_omission_arm, str):
+                    raise ResidentDevelopmentalCognitionError(
+                        "objective_record_omission_arm_binding_invalid")
                 if (strategy_record_omission_arm not in RECORD_OMISSION_ARMS
                         or accumulated_strategy_inclusion != "included"
                         or history_record_allowlist != tuple(protocol_value[
