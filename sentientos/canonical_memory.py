@@ -1223,12 +1223,12 @@ class CanonicalMemoryStore:
                 inherited_terms = record_terms_by_id[target_id]
                 members = set()
                 pending = list(direct_ids)
-                visited: set[str] = set()
+                visited_descendants: set[str] = set()
                 while pending:
                     correction_id = pending.pop()
-                    if correction_id in visited:
+                    if correction_id in visited_descendants:
                         continue
-                    visited.add(correction_id)
+                    visited_descendants.add(correction_id)
                     if correction_id in superseded:
                         pending.extend(next_id for next_id, _ in superseded[correction_id])
                     elif correction_id in eligible_ids:
