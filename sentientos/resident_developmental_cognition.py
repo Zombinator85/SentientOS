@@ -12612,7 +12612,7 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                 or len(pairs) > MAX_HISTORY):
             raise ResidentDevelopmentalCognitionError(
                 "developmental_history_capacity_omission_invalid")
-        seen_rejected: set[str] = set()
+        seen_rejected_v4: set[str] = set()
         for pair in pairs:
             if (not isinstance(pair, Mapping)
                     or set(pair) != {"rejected_rule_record_id",
@@ -12626,10 +12626,10 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                     or rejected == correct
                     or rejected not in omitted_ids
                     or correct not in available_ids
-                    or rejected in seen_rejected):
+                    or rejected in seen_rejected_v4):
                 raise ResidentDevelopmentalCognitionError(
                     "developmental_history_capacity_omission_binding_mismatch")
-            seen_rejected.add(rejected)
+            seen_rejected_v4.add(rejected)
     if selection.get("schema_version") == (
             "sentientos.developmental_history_selection:v4"):
         pairs = selection.get("capacity_omitted_rejected_rule_pairs")
@@ -12642,7 +12642,7 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                 or len(pairs) > MAX_HISTORY):
             raise ResidentDevelopmentalCognitionError(
                 "developmental_history_capacity_omission_invalid")
-        seen_rejected: set[str] = set()
+        seen_rejected_v4: set[str] = set()
         for pair in pairs:
             if (not isinstance(pair, Mapping)
                     or set(pair) != {"rejected_rule_record_id",
@@ -12668,10 +12668,10 @@ def _validate_developmental_history_selection(value: Mapping[str, Any]) -> None:
                     or correct_digest != next((row["record_digest"]
                         for row in available if row["record_id"] == correct),
                         correct_digest)
-                    or rejected in seen_rejected):
+                    or rejected in seen_rejected_v4):
                 raise ResidentDevelopmentalCognitionError(
                     "developmental_history_capacity_omission_binding_mismatch")
-            seen_rejected.add(rejected)
+            seen_rejected_v4.add(rejected)
     reason = selection.get("omission_reason")
     if selection.get("treatment") == "withheld":
         valid_omission = (not selected and omitted == available
@@ -21727,19 +21727,19 @@ class ResidentDevelopmentalCognitionOwner:
                     for attempt in budget_attempts[:32]:
                         if not isinstance(attempt, Mapping):
                             continue
-                        safe_attempt: dict[str, Any] = {}
+                        safe_budget_attempt: dict[str, Any] = {}
                         for key in ("prompt_chars", "max_input_chars",
                                 "largest_candidate_chars", "history_record_count"):
                             value = attempt.get(key)
                             if type(value) is int and 0 <= value <= 1_000_000_000:
-                                safe_attempt[key] = value
+                                safe_budget_attempt[key] = value
                         mode = attempt.get("history_packet_mode")
                         if isinstance(mode, str) and mode in {
                                 "compact_refs_only", "source_and_full",
                                 "full", "compact"}:
-                            safe_attempt["history_packet_mode"] = mode
-                        if safe_attempt:
-                            safe_budget_attempts.append(safe_attempt)
+                            safe_budget_attempt["history_packet_mode"] = mode
+                        if safe_budget_attempt:
+                            safe_budget_attempts.append(safe_budget_attempt)
                 raise ResidentDevelopmentalCognitionError(
                     "experiment_history_binding_drift", diagnostic={
                         "schema_version": (
@@ -23242,6 +23242,9 @@ class ResidentDevelopmentalCognitionOwner:
             raise ResidentDevelopmentalCognitionError(
                 "composition_tick_relation_diagnostic_projection_invalid")
         for diagnostic in diagnostics:
+            if not isinstance(diagnostic, Mapping):
+                raise ResidentDevelopmentalCognitionError(
+                    "composition_tick_relation_diagnostic_receipt_mismatch")
             if (diagnostic.get("request_digest") != request.get("request_digest")
                     or diagnostic.get("request_digest") != observation.get(
                         "request_digest")
@@ -23628,6 +23631,7 @@ class ResidentDevelopmentalCognitionOwner:
                 if isinstance(upstream, Mapping) else None)
             if (not isinstance(protocol, Mapping)
                     or not isinstance(request, Mapping)
+                    or not isinstance(upstream, Mapping)
                     or not isinstance(projection, Mapping)
                     or not isinstance(prompt_text, str)
                     or type(prompt_chars) is not int
