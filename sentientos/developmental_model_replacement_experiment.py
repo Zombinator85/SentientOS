@@ -31,6 +31,14 @@ from .longitudinal_self_model import (
     LEGACY_PROJECTION_SCHEMA, OLDER_PROJECTION_SCHEMA,
     PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA,
 )
+from .objective_task_family_registry import (
+    FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS,
+    FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES,
+    ROOTLESS_INTEGER_AFFINE_NOVEL_TRANSFER_TASK_FAMILY,
+    ROOTLESS_INTEGER_AFFINE_SOURCE_NEAR_TRANSFER_TASK_FAMILY,
+    ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY,
+    ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY,
+)
 from .developmental_model_replacement_conditions import (
     CONDITION_ORDER, COUNTERBALANCED_CONDITION_ORDERS)
 from .windows_handle_custody import (
@@ -116,28 +124,7 @@ def _response_contract_version_from_descriptor(
         return 2
     raise DevelopmentalModelReplacementError(
         "objective_task_response_contract_invalid")
-ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY = (
-    "rootless_integer_affine_transfer_low_range_v6")
-ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY = (
-    "rootless_integer_affine_transfer_wide_range_v7")
-ROOTLESS_INTEGER_AFFINE_NOVEL_TRANSFER_TASK_FAMILY = (
-    "rootless_integer_affine_transfer_novel_range_v8")
-ROOTLESS_INTEGER_AFFINE_SOURCE_NEAR_TRANSFER_TASK_FAMILY = (
-    "rootless_integer_affine_transfer_source_near_v9")
 VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY = "integer_affine_prediction"
-FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS = MappingProxyType({
-    ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY: (2, 1),
-    ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY: (2, 1),
-    ROOTLESS_INTEGER_AFFINE_NOVEL_TRANSFER_TASK_FAMILY: (2, 1),
-    ROOTLESS_INTEGER_AFFINE_SOURCE_NEAR_TRANSFER_TASK_FAMILY: (2, 1),
-})
-FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES = MappingProxyType({
-    ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY: ((2, 5), (6, 9)),
-    ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY: ((2, 9), (10, 1000)),
-    ROOTLESS_INTEGER_AFFINE_NOVEL_TRANSFER_TASK_FAMILY: (
-        (1001, 10000), (10001, 1000000)),
-    ROOTLESS_INTEGER_AFFINE_SOURCE_NEAR_TRANSFER_TASK_FAMILY: ((10, 1000),),
-})
 
 
 def _prior_cognition_bindings(payload: Mapping[str, Any]) -> dict[str, Any]:
