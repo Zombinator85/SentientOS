@@ -12,7 +12,7 @@ The held-out plan bound 12 target probes to task digest `sha256:89eb42a2f274196b
 
 After receipt verification, the saved v4 score was replayed with the v5 scorer from source commit `af6d0bc0625d27968f5e1eaf7188b3dfc9aca571`. The replay revalidated the complete invocation receipt set before opening the scoring key. Correct, answered, and abstained counts matched the saved score. The replay adds input-copy diagnostics, so its score digest differs from the saved v4 digest. It wrote no answer vectors and did not modify the frozen run. A private, digest-bound replay audit records the result.
 
-The exact original scorer source fingerprint (`sha256:7946963ff1cedef91aea7bb61dc7e42ea078323ab0346ee3441e816e9a79c7eb`) is not present in the preserved worktrees. The replay therefore supports aggregate count verification, but does not reproduce the original v4 score digest byte-for-byte.
+The original summary records a ten-file implementation digest (`sha256:7946963ff1cedef91aea7bb61dc7e42ea078323ab0346ee3441e816e9a79c7eb`) covering the scorer and aggregation code. That complete digest is not reproducible from the preserved worktrees; the summary-writer file is absent from construction commit `1315d3c`, and no available worktree matched all ten files. The replay therefore supports aggregate-count verification but does not reproduce the original v4 score digest byte-for-byte.
 
 ## Results
 
