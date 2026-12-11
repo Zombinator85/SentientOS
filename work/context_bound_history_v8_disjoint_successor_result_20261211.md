@@ -26,7 +26,7 @@ copies of probe inputs. That failure mode remains active.
 
 ## Evidence custody
 
-- Exact executed source tree: [commit `1315d3c1bdb7ee7a6812364c552fccc0701f9e55`](https://github.com/Zombinator85/SentientOS/commit/1315d3c1bdb7ee7a6812364c552fccc0701f9e55). Its 50 pinned source files were checked against the frozen precommit before publication.
+- **Source identity correction (2026-12-11):** the frozen successor precommit binds 50 implementation files by SHA-256. The earlier report incorrectly identified commit `1315d3c1bdb7ee7a6812364c552fccc0701f9e55` as the exact executed source tree; 29 of those 50 hashes differ from that commit. The matching files are preserved in a local working-tree snapshot at HEAD `42b99b6c8320216f50e4ac6ebe536bf06b6fea5e`, whose checkout was dirty. The result has file-fingerprint provenance, not clean commit-level source attribution. Commit `1315d3c` alone cannot reproduce the execution.
 - Successor precommit digest: `sha256:7224585c5bf9aad9dc881c3bcbf74b3352de9723f2e7613f5b55463be5b39074`
 - V8-compatible execution plan digest: `sha256:1f535f15a270b5396531e25998c62c667775f9e0b72ea87b0dfc2469dd99f056`
 - Prompt-pair manifest digest: `sha256:20f7f7e3334ead9e566a20bd0ff72cf695dcfe340d1e0957ea7a996a4ae28cf2`
@@ -39,6 +39,11 @@ All 128 calls completed in four 32-call sessions with no retries. The scorer
 validated the complete receipt roster before reading the 64 recurring task
 keys. A separate arithmetic audit recomputed the score receipt digest,
 aggregate invariants, task outcome counts, and exact sign-test probability.
+The scorer was rerun from a source-hash-matching snapshot over the same four
+execution receipts and completed target keys; it reproduced the score receipt
+digest and complete file SHA-256. This was a deterministic replay with the same
+scorer implementation, not an independent scoring implementation; no model
+calls were made during the replay.
 All 804 target probes were verified distinct across all 67 generated tasks;
 the answer-free audit read no scoring keys or target outputs.
 
