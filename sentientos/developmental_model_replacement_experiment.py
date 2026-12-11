@@ -31,6 +31,8 @@ from .longitudinal_self_model import (
     LEGACY_PROJECTION_SCHEMA, OLDER_PROJECTION_SCHEMA,
     PREVIOUS_PROJECTION_SCHEMA, PROJECTION_SCHEMA,
 )
+from .developmental_model_replacement_conditions import (
+    CONDITION_ORDER, COUNTERBALANCED_CONDITION_ORDERS)
 from .objective_task_family_registry import (
     FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS,
     FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES,
@@ -39,8 +41,6 @@ from .objective_task_family_registry import (
     ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY,
     ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY,
 )
-from .developmental_model_replacement_conditions import (
-    CONDITION_ORDER, COUNTERBALANCED_CONDITION_ORDERS)
 from .windows_handle_custody import (
     WindowsHandleCustodyError,
     ensure_private_child_directory,
@@ -77,12 +77,24 @@ FAMILY_TASK_SCHEMA_V3 = "sentientos.affine_prediction_task_family_suite:v3"
 FAMILY_TASK_SCHEMA_V4 = "sentientos.affine_prediction_task_family_suite:v4"
 FAMILY_TASK_SCHEMA_V5 = "sentientos.affine_prediction_task_family_suite:v5"
 FAMILY_TASK_SCHEMA_V6 = "sentientos.affine_prediction_task_family_suite:v6"
+FAMILY_TASK_SCHEMA_V7 = "sentientos.affine_prediction_task_family_suite:v7"
+FAMILY_TASK_SCHEMA_V8 = "sentientos.affine_prediction_task_family_suite:v8"
+FAMILY_TASK_SCHEMA_V9 = "sentientos.affine_prediction_task_family_suite:v9"
 MODULAR_RESIDUE_TASK_SCHEMA_V1 = (
     "sentientos.modular_residue_prediction_task_suite:v1")
 MODULAR_RESIDUE_TASK_FAMILY = "integer_modular_residue_classification"
 TASK_RESPONSE_CONTRACT_V1 = "sentientos.integer_prediction_response:v1"
 TASK_RESPONSE_CONTRACT_EVIDENCE_V2 = (
     "sentientos.integer_prediction_response_with_inferred_relation:v2")
+TASK_RESPONSE_CONTRACT_EVIDENCE_V3 = (
+    "sentientos.integer_prediction_response_per_probe_confidence:v3")
+# These public descriptors bind the low-entropy task to a private nonce. Legacy
+# descriptors without one of these explicit postures remain cognition-ineligible.
+SAFE_OBJECTIVE_TASK_COMMITMENT_POSTURES = frozenset({
+    "salted_private_oracle_commitment:v1",
+    "salted_private_oracle_commitment:v2",
+    "salted_private_oracle_commitment:v3",
+})
 OBJECTIVE_TASK_CONTRACT_BY_SCHEMA = MappingProxyType({
     "sentientos.affine_prediction_task:v1": (
         "affine_integer_prediction", "single_integer"),
@@ -92,16 +104,23 @@ OBJECTIVE_TASK_CONTRACT_BY_SCHEMA = MappingProxyType({
     FAMILY_TASK_SCHEMA_V4: ("affine_integer_prediction", "integer_suite"),
     FAMILY_TASK_SCHEMA_V5: ("affine_integer_prediction", "integer_suite"),
     FAMILY_TASK_SCHEMA_V6: ("affine_integer_prediction", "integer_suite"),
+    FAMILY_TASK_SCHEMA_V7: ("affine_integer_prediction", "integer_suite"),
+    FAMILY_TASK_SCHEMA_V8: ("affine_integer_prediction", "integer_suite"),
+    FAMILY_TASK_SCHEMA_V9: ("affine_integer_prediction", "integer_suite"),
     MODULAR_RESIDUE_TASK_SCHEMA_V1: (
         "integer_modular_residue_classification", "integer_suite"),
 })
 OBJECTIVE_INTEGER_SUITE_SCHEMAS = frozenset({
     "sentientos.affine_prediction_task_suite:v2",
     FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
-    FAMILY_TASK_SCHEMA_V6, MODULAR_RESIDUE_TASK_SCHEMA_V1})
+    FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7, FAMILY_TASK_SCHEMA_V8,
+    FAMILY_TASK_SCHEMA_V9,
+    MODULAR_RESIDUE_TASK_SCHEMA_V1})
 OBJECTIVE_PROBE_RESULT_TASK_SCHEMAS = frozenset({
     FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
-    FAMILY_TASK_SCHEMA_V6, MODULAR_RESIDUE_TASK_SCHEMA_V1})
+    FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7, FAMILY_TASK_SCHEMA_V8,
+    FAMILY_TASK_SCHEMA_V9,
+    MODULAR_RESIDUE_TASK_SCHEMA_V1})
 
 
 def _is_objective_integer_suite(schema: object) -> bool:
@@ -122,11 +141,11 @@ def _response_contract_version_from_descriptor(
         return 1
     if schema == TASK_RESPONSE_CONTRACT_EVIDENCE_V2:
         return 2
+    if schema == TASK_RESPONSE_CONTRACT_EVIDENCE_V3:
+        return 3
     raise DevelopmentalModelReplacementError(
         "objective_task_response_contract_invalid")
 VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY = "integer_affine_prediction"
-
-
 def _prior_cognition_bindings(payload: Mapping[str, Any]) -> dict[str, Any]:
     """Validate and expose exact prior cognitive projections frozen in context."""
     self_model = payload.get("prior_self_model")
@@ -1720,7 +1739,8 @@ class ModelReplacementArtifactStore:
                     specification["task_family_id"], nonce)
             elif specification.get("schema_version") in {"sentientos.affine_prediction_task_suite:v2",
                     FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4,
-                    FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}:
+                    FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6,
+                    FAMILY_TASK_SCHEMA_V7, FAMILY_TASK_SCHEMA_V8, FAMILY_TASK_SCHEMA_V9}:
                 probes = specification["probe_inputs"]
                 if not isinstance(probes, list) or not probes:
                     raise ValueError("objective_probe_suite_invalid")
@@ -1732,10 +1752,18 @@ class ModelReplacementArtifactStore:
                         == FAMILY_TASK_SCHEMA_V3 else 4 if specification.get(
                             "schema_version") == FAMILY_TASK_SCHEMA_V4 else
                         6 if specification.get("schema_version") ==
-                            FAMILY_TASK_SCHEMA_V6 else 5),
+                            FAMILY_TASK_SCHEMA_V6 else 7 if specification.get(
+                            "schema_version") == FAMILY_TASK_SCHEMA_V7 else
+                        8 if specification.get("schema_version") ==
+                            FAMILY_TASK_SCHEMA_V8 else 9 if specification.get("schema_version") ==
+                            FAMILY_TASK_SCHEMA_V9 else 5),
                     response_contract_version=response_contract_version,
                     history_task_family_ids=tuple(specification.get(
-                        "history_task_family_ids", ())))
+                        "history_task_family_ids", ())),
+                    recurrence_context_id=specification.get(
+                        "recurrence_context_id"),
+                    recurrence_context_status=specification.get(
+                        "recurrence_context_status"))
             else:
                 task = (ObjectivePredictionTask(specification["multiplier"], specification["offset"],
                     specification["probe_input"], commitment_nonce=nonce) if isinstance(nonce, str)
@@ -1773,7 +1801,8 @@ class ModelReplacementArtifactStore:
                     specification["task_family_id"], nonce)
             elif specification.get("schema_version") in {"sentientos.affine_prediction_task_suite:v2",
                     FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4,
-                    FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}:
+                    FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6,
+                    FAMILY_TASK_SCHEMA_V7, FAMILY_TASK_SCHEMA_V8, FAMILY_TASK_SCHEMA_V9}:
                 probes = specification["probe_inputs"]
                 task = ObjectivePredictionTask(specification["multiplier"], specification["offset"],
                     probes[0], tuple(probes[1:]), specification.get("task_family_id"),
@@ -1783,10 +1812,18 @@ class ModelReplacementArtifactStore:
                         == FAMILY_TASK_SCHEMA_V3 else 4 if specification.get(
                         "schema_version") == FAMILY_TASK_SCHEMA_V4 else
                         6 if specification.get("schema_version") ==
-                            FAMILY_TASK_SCHEMA_V6 else 5),
+                            FAMILY_TASK_SCHEMA_V6 else 7 if specification.get(
+                            "schema_version") == FAMILY_TASK_SCHEMA_V7 else
+                        8 if specification.get("schema_version") ==
+                            FAMILY_TASK_SCHEMA_V8 else 9 if specification.get("schema_version") ==
+                            FAMILY_TASK_SCHEMA_V9 else 5),
                     response_contract_version=response_contract_version,
                     history_task_family_ids=tuple(specification.get(
-                        "history_task_family_ids", ())))
+                        "history_task_family_ids", ())),
+                    recurrence_context_id=specification.get(
+                        "recurrence_context_id"),
+                    recurrence_context_status=specification.get(
+                        "recurrence_context_status"))
             else:
                 task = ObjectivePredictionTask(specification["multiplier"], specification["offset"],
                     specification["probe_input"], commitment_nonce=nonce)
@@ -2342,6 +2379,8 @@ class ObjectivePredictionTask:
     history_task_family_ids: tuple[str, ...] = ()
     history_prompt_identity_policy: str | None = field(default=None, repr=False)
     response_contract_version: int = field(default=1, repr=False)
+    recurrence_context_id: str | None = None
+    recurrence_context_status: str | None = None
 
     def specification(self) -> dict[str, Any]:
         if any(type(value) is not int or abs(value) > 1_000_000
@@ -2363,9 +2402,17 @@ class ObjectivePredictionTask:
                 "objective_task_family_mapping_contract_mismatch")
         fixed_probe_range = (FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES.get(
             self.task_family_id) if isinstance(self.task_family_id, str) else None)
-        role_probe_range = (fixed_probe_range[
-            1 if self.requires_task_family_history is True else 0]
-            if fixed_probe_range is not None else None)
+        if fixed_probe_range is None:
+            role_probe_range = None
+        elif len(fixed_probe_range) == 1:
+            # Source-near v9 has one registered band for both task roles.
+            role_probe_range = fixed_probe_range[0]
+        elif len(fixed_probe_range) == 2:
+            role_probe_range = fixed_probe_range[
+                1 if self.requires_task_family_history is True else 0]
+        else:
+            raise DevelopmentalModelReplacementError(
+                "objective_task_family_probe_ranges_invalid")
         if (fixed_probe_range is not None
                 and isinstance(self.additional_probe_inputs, tuple)
                 and all(type(value) is int
@@ -2386,13 +2433,41 @@ class ObjectivePredictionTask:
                 self.requires_task_family_history and self.task_family_id is None):
             raise DevelopmentalModelReplacementError("objective_task_family_requirement_invalid")
         if (type(self.family_contract_version) is not int
-                or self.family_contract_version not in {3, 4, 5, 6}):
+                or self.family_contract_version not in {3, 4, 5, 6, 7, 8, 9}):
             raise DevelopmentalModelReplacementError("objective_task_family_contract_invalid")
+        if (self.family_contract_version in {7, 8, 9}
+                and (self.task_family_id is None or not self.additional_probe_inputs
+                    or not isinstance(self.recurrence_context_id, str)
+                    or re.fullmatch(r"ctx_[0-9a-f]{64}",
+                        self.recurrence_context_id) is None
+                    or self.recurrence_context_status not in (
+                        {"stable", "changed"} if self.family_contract_version == 7
+                        else {"stable"} if self.family_contract_version == 9
+                        else {"stable", "changed", "unseen"}))):
+            raise DevelopmentalModelReplacementError(
+                "objective_task_recurrence_context_invalid")
+        if (self.family_contract_version not in {7, 8, 9}
+                and (self.recurrence_context_id is not None
+                    or self.recurrence_context_status is not None)):
+            raise DevelopmentalModelReplacementError(
+                "objective_task_recurrence_context_invalid")
         if (type(self.response_contract_version) is not int
-                or self.response_contract_version not in {1, 2}
-                or (self.response_contract_version == 2 and
+                or self.response_contract_version not in {1, 2, 3}
+                or (self.response_contract_version in {2, 3} and
                     (self.task_family_id is None
-                        or self.family_contract_version not in {5, 6}))):
+                        or self.family_contract_version not in {5, 6, 7, 8, 9}))):
+            raise DevelopmentalModelReplacementError(
+                "objective_task_response_contract_invalid")
+        if (self.family_contract_version in {8, 9}
+                and self.response_contract_version not in {2, 3}):
+            raise DevelopmentalModelReplacementError(
+                "objective_task_response_contract_invalid")
+        if (self.family_contract_version == 9
+                and self.response_contract_version != 3):
+            raise DevelopmentalModelReplacementError(
+                "objective_task_response_contract_invalid")
+        if (self.response_contract_version == 3
+                and not self.additional_probe_inputs):
             raise DevelopmentalModelReplacementError(
                 "objective_task_response_contract_invalid")
         if (type(self.history_task_family_ids) is not tuple
@@ -2407,7 +2482,15 @@ class ObjectivePredictionTask:
                     or self.task_family_id not in self.history_task_family_ids
                     or any(FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS[item] !=
                         fixed_mapping for item in self.history_task_family_ids)))
-                or (self.family_contract_version != 6
+                or (self.family_contract_version == 9 and (
+                    not self.requires_task_family_history
+                    or len(self.history_task_family_ids) < 2
+                    or self.task_family_id not in self.history_task_family_ids
+                    or any(FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS[item] !=
+                        fixed_mapping for item in self.history_task_family_ids)))
+                or (self.family_contract_version == 8
+                    and self.history_task_family_ids)
+                or (self.family_contract_version not in {6, 9}
                     and self.history_task_family_ids)):
             raise DevelopmentalModelReplacementError(
                 "objective_task_history_family_relation_invalid")
@@ -2430,7 +2513,8 @@ class ObjectivePredictionTask:
         if self.task_family_id is not None:
             family_schema = {3: FAMILY_TASK_SCHEMA_V3,
                 4: FAMILY_TASK_SCHEMA_V4, 5: FAMILY_TASK_SCHEMA_V5,
-                6: FAMILY_TASK_SCHEMA_V6}[
+                6: FAMILY_TASK_SCHEMA_V6, 7: FAMILY_TASK_SCHEMA_V7,
+                8: FAMILY_TASK_SCHEMA_V8, 9: FAMILY_TASK_SCHEMA_V9}[
                     self.family_contract_version]
             specification = {"schema_version": family_schema,
                 "multiplier": self.multiplier, "offset": self.offset,
@@ -2441,6 +2525,19 @@ class ObjectivePredictionTask:
             if self.family_contract_version == 6:
                 specification["history_task_family_ids"] = list(
                     self.history_task_family_ids)
+            elif self.family_contract_version == 9:
+                specification["history_task_family_ids"] = list(
+                    self.history_task_family_ids)
+            if self.family_contract_version == 7:
+                specification["recurrence_context_id"] = (
+                    self.recurrence_context_id)
+                specification["recurrence_context_status"] = (
+                    self.recurrence_context_status)
+            if self.family_contract_version in {8, 9}:
+                specification["recurrence_context_id"] = (
+                    self.recurrence_context_id)
+                specification["recurrence_context_status"] = (
+                    self.recurrence_context_status)
             return specification
         return {"schema_version": "sentientos.affine_prediction_task_suite:v2",
             "multiplier": self.multiplier, "offset": self.offset,
@@ -2456,10 +2553,16 @@ class ObjectivePredictionTask:
                 "schema_version": "sentientos.objective_task_commitment:v1",
                 "task": self.specification(), "nonce": self.commitment_nonce})
             response_schema = TASK_RESPONSE_CONTRACT_V1
-        else:
+        elif self.response_contract_version == 2:
             response_schema = TASK_RESPONSE_CONTRACT_EVIDENCE_V2
             task_digest = _digest({
                 "schema_version": "sentientos.objective_task_commitment:v2",
+                "task": self.specification(), "nonce": self.commitment_nonce,
+                "response_schema_version": response_schema})
+        else:
+            response_schema = TASK_RESPONSE_CONTRACT_EVIDENCE_V3
+            task_digest = _digest({
+                "schema_version": "sentientos.objective_task_commitment:v3",
                 "task": self.specification(), "nonce": self.commitment_nonce,
                 "response_schema_version": response_schema})
         if self.additional_probe_inputs:
@@ -2470,7 +2573,13 @@ class ObjectivePredictionTask:
                 family_rule = (
                     "This family shares one fixed integer affine mapping: "
                     "output = m * input + b. ")
-                if self.requires_task_family_history:
+                if self.family_contract_version in {8, 9}:
+                    question = (
+                        "Use only the information in this request and authorized "
+                        "history for the current task context. Predict outputs for "
+                        f"inputs {inputs}. If the available information does not "
+                        "determine an output, abstain for that input.")
+                elif self.requires_task_family_history:
                     if self.family_contract_version == 6:
                         registered = ", ".join(self.history_task_family_ids)
                         question = (
@@ -2533,12 +2642,12 @@ class ObjectivePredictionTask:
                         "training_evidence_provenance":
                             "deterministic_fixture_oracle_not_physical_measurement",
                     }
-            if self.task_family_id is not None and self.family_contract_version in {5, 6}:
+            if self.task_family_id is not None and self.family_contract_version in {5, 6, 7, 8, 9}:
                 question += (" For each non-abstained answer, also report your "
                     "probability that the answer is correct as an integer from "
                     "0 to 10000 basis points. Use null confidence for an abstained "
                     "answer. Confidence is a probability estimate, not a guarantee.")
-            if self.response_contract_version == 2:
+            if self.response_contract_version in {2, 3}:
                 question += (
                     " Also report the inferred integer affine relation as "
                     "inferred_relation with integer multiplier and offset. "
@@ -2547,14 +2656,20 @@ class ObjectivePredictionTask:
                     "Check every answer equals m*x+b and correct mismatches. "
                     "If no relation is supported, abstain on all probes.")
             answer_format = (
-                'Exactly one JSON object: {"answers": [<integer-or-null>, ...], '
-                '"confidence_basis_points": [<integer-0-through-10000-or-null>, ...], '
+                'Exactly one JSON object: {"responses": [{"answer": <integer>, '
+                '"confidence_basis_points": <integer-0-through-10000>} or '
+                '{"answer": null, "confidence_basis_points": null}, ...], '
                 '"inferred_relation": {"multiplier": <integer>, "offset": <integer>} or null}'
+                if self.response_contract_version == 3 and self.task_family_id is not None
+                    and self.family_contract_version in {5, 6, 7, 8, 9}
+                else 'Exactly one JSON object: {"answers": [<integer-or-null>, ...], '
+                    '"confidence_basis_points": [<integer-0-through-10000-or-null>, ...], '
+                    '"inferred_relation": {"multiplier": <integer>, "offset": <integer>} or null}'
                 if self.response_contract_version == 2 and self.task_family_id is not None
-                    and self.family_contract_version in {5, 6}
+                    and self.family_contract_version in {5, 6, 7, 8, 9}
                 else 'Exactly one JSON object: {"answers": [<integer-or-null>, ...], '
                     '"confidence_basis_points": [<integer-0-through-10000-or-null>, ...]}'
-                if self.task_family_id is not None and self.family_contract_version in {5, 6}
+                if self.task_family_id is not None and self.family_contract_version in {5, 6, 7, 8, 9}
                 else 'Exactly one JSON object: {"answers": [<integer-or-null>, ...], '
                     '"inferred_relation": {"multiplier": <integer>, "offset": <integer>} or null}'
                 if self.response_contract_version == 2 and self.task_family_id is not None
@@ -2563,6 +2678,8 @@ class ObjectivePredictionTask:
                 else 'Exactly one JSON object: {"answers": [<integer>, ...]}')
             descriptor = {"task_digest": task_digest,
                 "task_digest_posture": (
+                    "salted_private_oracle_commitment:v3"
+                    if self.response_contract_version == 3 else
                     "salted_private_oracle_commitment:v2"
                     if self.response_contract_version == 2 else
                     "salted_private_oracle_commitment:v1"),
@@ -2574,13 +2691,22 @@ class ObjectivePredictionTask:
                     "requires_task_family_history": self.requires_task_family_history,
                     **({"history_task_family_ids": list(
                         self.history_task_family_ids)}
-                        if self.family_contract_version == 6 else {}),
+                        if self.family_contract_version in {6, 9} else {}),
+                    **({"recurrence_context_id": self.recurrence_context_id}
+                        if self.family_contract_version in {7, 8, 9} else {}),
+                    **({"recurrence_context_status": self.recurrence_context_status}
+                        if self.family_contract_version in {7, 8, 9} else {}),
                     **({"history_prompt_identity_policy":
                         self.history_prompt_identity_policy}
                         if self.history_prompt_identity_policy is not None else {})}
                     if self.task_family_id is not None else {}),
                 **synthetic_training}
-            if self.response_contract_version == 2:
+            if self.family_contract_version in {7, 8, 9}:
+                descriptor["question"] = (
+                    f"This task belongs to recurring context {self.recurrence_context_id} "
+                    f"with status {self.recurrence_context_status}. "
+                    + descriptor["question"])
+            if self.response_contract_version in {2, 3}:
                 descriptor["response_schema_version"] = response_schema
             return descriptor
         return {"task_digest": task_digest,
@@ -2712,7 +2838,9 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
         transfer_probe_count: int = 3,
         commitment_nonces: tuple[str, str] | None = None,
         transfer_probe_seed: int | None = None,
-        transfer_response_contract_version: int = 1
+        transfer_response_contract_version: int = 1,
+        recurrence_context_id: str | None = None,
+        recurrence_context_status: str | None = None
         ) -> tuple[ObjectivePredictionTask, ObjectivePredictionTask]:
     """Build one fixed-mapping acquisition/transfer pair for a registered family.
 
@@ -2721,7 +2849,14 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
     family uses an acquisition range above v7 (1001–10000) and a separate
     transfer range (10001–1000000), keeping its novelty-focused probes
     distinct from prior v6/v7 inputs while still requiring a history audit.
-    Acquisition and transfer sample sizes are independently plan-bound.
+    The source-near v9 family uses its one registered 10–1000 band for both
+    roles and samples transfer probes from values left after source sampling,
+    keeping the paired tasks input-disjoint. Acquisition and transfer sample
+    sizes are independently plan-bound.
+    Supplying ``recurrence_context_id`` and ``recurrence_context_status`` opts
+    into paired v7/v8 contracts. This binds the declared context to both task
+    specifications; it does not verify that the context came from an
+    evaluator-private roster or authorize cohort acquisition.
     Matched target preflights may provide a private acquisition/transfer nonce
     pair so independently constructed plans commit to the same task. Leave it
     unset for ordinary plans, which continue to receive fresh nonces.
@@ -2741,9 +2876,19 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
         raise DevelopmentalModelReplacementError(
             "objective_transfer_probe_count_invalid")
     if (type(transfer_response_contract_version) is not int
-            or transfer_response_contract_version not in {1, 2}):
+            or transfer_response_contract_version not in {1, 2, 3}):
         raise DevelopmentalModelReplacementError(
             "objective_task_response_contract_invalid")
+    context_bound = recurrence_context_id is not None
+    if (context_bound != (recurrence_context_status is not None)
+            or context_bound and (
+                not isinstance(recurrence_context_id, str)
+                or re.fullmatch(r"ctx_[0-9a-f]{64}",
+                    recurrence_context_id) is None
+                or recurrence_context_status not in {"stable", "changed"}
+                or transfer_response_contract_version not in {2, 3})):
+        raise DevelopmentalModelReplacementError(
+            "objective_task_recurrence_context_invalid")
     if (commitment_nonces is not None and (
             type(commitment_nonces) is not tuple or len(commitment_nonces) != 2
             or any(not isinstance(nonce, str) or len(nonce) != 64
@@ -2765,15 +2910,31 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
     acquisition_generator = random.Random(seed)
     transfer_generator = random.Random(
         seed if transfer_probe_seed is None else transfer_probe_seed)
-    acquisition_range, transfer_range = (
-        FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES[family])
+    registered_ranges = FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES[family]
+    if len(registered_ranges) == 1:
+        acquisition_range = transfer_range = registered_ranges[0]
+    elif len(registered_ranges) == 2:
+        acquisition_range, transfer_range = registered_ranges
+    else:
+        raise DevelopmentalModelReplacementError(
+            "objective_task_family_generation_ranges_invalid")
     if acquisition_probe_count > acquisition_range[1] - acquisition_range[0] + 1:
         raise DevelopmentalModelReplacementError(
             "objective_acquisition_probe_count_invalid")
+    same_probe_range = acquisition_range == transfer_range
+    transfer_population_size = (transfer_range[1] - transfer_range[0] + 1
+        - (acquisition_probe_count if same_probe_range else 0))
+    if (transfer_probe_count > transfer_population_size
+            or same_probe_range and acquisition_probe_count
+                + transfer_probe_count
+                > transfer_range[1] - transfer_range[0] + 1):
+        raise DevelopmentalModelReplacementError(
+            "objective_transfer_probe_count_invalid")
     registered_history_families = (history_task_family_ids
         if history_task_family_ids is not None else
         (family,)
-        if family == ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY else
+        if family in {ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY,
+                ROOTLESS_INTEGER_AFFINE_SOURCE_NEAR_TRANSFER_TASK_FAMILY} else
         (ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY, family)
         if family == ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY else
         (ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY,
@@ -2783,12 +2944,19 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
     acquisition_inputs = tuple(sorted(acquisition_generator.sample(
         range(acquisition_range[0], acquisition_range[1] + 1),
         acquisition_probe_count)))
+    if same_probe_range:
+        acquisition_set = set(acquisition_inputs)
+        transfer_population = [value for value in
+            range(transfer_range[0], transfer_range[1] + 1)
+            if value not in acquisition_set]
+    else:
+        transfer_population = list(range(transfer_range[0], transfer_range[1] + 1))
     transfer_inputs = tuple(sorted(transfer_generator.sample(
-        range(transfer_range[0], transfer_range[1] + 1),
-        transfer_probe_count)))
+        transfer_population, transfer_probe_count)))
     multiplier, offset = FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS[family]
-    nonce_kwargs = ({} if commitment_nonces is None else {
-        "commitment_nonce": commitment_nonces[0]})
+    acquisition_nonce_kwargs: dict[str, Any] = {}
+    if commitment_nonces is not None:
+        acquisition_nonce_kwargs["commitment_nonce"] = commitment_nonces[0]
     acquisition = ObjectivePredictionTask(multiplier=multiplier, offset=offset,
         probe_input=acquisition_inputs[0],
         additional_probe_inputs=acquisition_inputs[1:], task_family_id=family,
@@ -2796,17 +2964,28 @@ def rootless_integer_affine_transfer_task_pair(seed: int, *,
         # the same confidence-bearing output contract during acquisition.
         # Otherwise the model-generation profiles differ only because one
         # episode asks for confidence, making the progression incomparable.
-        family_contract_version=5 if registered_history_families else 4,
-        **nonce_kwargs)
+        family_contract_version=(7 if context_bound else
+            5 if registered_history_families else 4),
+        response_contract_version=(transfer_response_contract_version
+            if context_bound else 1),
+        recurrence_context_id=recurrence_context_id,
+        recurrence_context_status=recurrence_context_status,
+        **acquisition_nonce_kwargs)
+    transfer_nonce_kwargs: dict[str, Any] = {}
+    if commitment_nonces is not None:
+        transfer_nonce_kwargs["commitment_nonce"] = commitment_nonces[1]
     transfer = ObjectivePredictionTask(multiplier=multiplier, offset=offset,
         probe_input=transfer_inputs[0],
         additional_probe_inputs=transfer_inputs[1:], task_family_id=family,
         requires_task_family_history=True,
-        family_contract_version=6 if registered_history_families else 4,
+        family_contract_version=(9 if context_bound and history_task_family_ids is not None else
+            8 if context_bound else
+            6 if registered_history_families else 4),
         response_contract_version=transfer_response_contract_version,
         history_task_family_ids=tuple(registered_history_families),
-        **({} if commitment_nonces is None else {
-            "commitment_nonce": commitment_nonces[1]}))
+        recurrence_context_id=recurrence_context_id,
+        recurrence_context_status=recurrence_context_status,
+        **transfer_nonce_kwargs)
     return acquisition, transfer
 
 
@@ -3060,7 +3239,10 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
         probe_inputs: tuple[int, ...],
         commitment_nonces: tuple[str, ...] | None = None,
         response_contract_version: int = 1,
-        protocol_version: int = 2
+        protocol_version: int = 2,
+        family_contract_version: int = 5,
+        recurrence_context_id: str | None = None,
+        recurrence_context_status: str | None = None
         ) -> tuple[ObjectivePredictionTask, ...]:
     """Build protocol-v2 or v3 source tasks and one held-out task.
 
@@ -3071,6 +3253,16 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
     held-out probes. Mapping and answer-key values remain in private plans.
     """
     if (type(protocol_version) is not int or protocol_version not in {2, 3}
+            or type(family_contract_version) is not int
+            or family_contract_version not in {5, 7}
+            or (family_contract_version == 7
+                and (not isinstance(recurrence_context_id, str)
+                    or re.fullmatch(r"ctx_[0-9a-f]{64}",
+                        recurrence_context_id, flags=re.ASCII) is None
+                    or recurrence_context_status not in {"stable", "changed"}))
+            or (family_contract_version != 7
+                and (recurrence_context_id is not None
+                    or recurrence_context_status is not None))
             or type(multiplier) is not int or multiplier not in {-3, -2, -1, 1, 2, 3}
             or type(offset) is not int or not -15 <= offset <= 15):
         raise DevelopmentalModelReplacementError(
@@ -3110,7 +3302,7 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
         raise DevelopmentalModelReplacementError(
             "variable_mapping_expected_output_out_of_bounds")
     if (type(response_contract_version) is not int
-            or response_contract_version not in {1, 2}):
+            or response_contract_version not in {1, 2, 3}):
         raise DevelopmentalModelReplacementError(
             "variable_mapping_response_contract_invalid")
     if (commitment_nonces is not None and (
@@ -3125,13 +3317,16 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
 
     def task(inputs: tuple[int, ...], *, requires_history: bool,
             nonce_index: int) -> ObjectivePredictionTask:
-        nonce_kwargs = ({} if commitment_nonces is None else {
-            "commitment_nonce": commitment_nonces[nonce_index]})
+        nonce_kwargs: dict[str, Any] = {}
+        if commitment_nonces is not None:
+            nonce_kwargs["commitment_nonce"] = commitment_nonces[nonce_index]
         return ObjectivePredictionTask(multiplier=multiplier, offset=offset,
             probe_input=inputs[0], additional_probe_inputs=inputs[1:],
             task_family_id=VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
             requires_task_family_history=requires_history,
-            family_contract_version=5,
+            family_contract_version=family_contract_version,
+            recurrence_context_id=recurrence_context_id,
+            recurrence_context_status=recurrence_context_status,
             response_contract_version=response_contract_version,
             **nonce_kwargs)
 
@@ -3150,6 +3345,8 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
         requires_task_family_history=held_out.requires_task_family_history,
         commitment_nonce=held_out.commitment_nonce,
         family_contract_version=held_out.family_contract_version,
+        recurrence_context_id=held_out.recurrence_context_id,
+        recurrence_context_status=held_out.recurrence_context_status,
         history_task_family_ids=held_out.history_task_family_ids,
         history_prompt_identity_policy=held_out.history_prompt_identity_policy,
         response_contract_version=held_out.response_contract_version)
@@ -3163,15 +3360,27 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
         "probe_inputs", "probe_count", "task_family_id", "family_posture",
         "requires_task_family_history",
     }
+    if held_out.family_contract_version == 7:
+        expected_public_target_fields.update({
+            "recurrence_context_id", "recurrence_context_status"})
     expected_task_digest_posture = "salted_private_oracle_commitment:v1"
-    if held_out.response_contract_version == 2:
+    if held_out.response_contract_version in {2, 3}:
         expected_public_target_fields.add("response_schema_version")
-        expected_task_digest_posture = "salted_private_oracle_commitment:v2"
+        expected_task_digest_posture = (
+            "salted_private_oracle_commitment:v3"
+            if held_out.response_contract_version == 3 else
+            "salted_private_oracle_commitment:v2")
         expected_task_digest = _digest({
-            "schema_version": "sentientos.objective_task_commitment:v2",
+            "schema_version": (
+                "sentientos.objective_task_commitment:v3"
+                if held_out.response_contract_version == 3 else
+                "sentientos.objective_task_commitment:v2"),
             "task": held_out.specification(),
             "nonce": held_out.commitment_nonce,
-            "response_schema_version": TASK_RESPONSE_CONTRACT_EVIDENCE_V2,
+            "response_schema_version": (
+                TASK_RESPONSE_CONTRACT_EVIDENCE_V3
+                if held_out.response_contract_version == 3 else
+                TASK_RESPONSE_CONTRACT_EVIDENCE_V2),
         })
     else:
         expected_task_digest = _digest({
@@ -3219,9 +3428,11 @@ def _objective_plan(task: ObjectivePredictionTask | ModularResiduePredictionTask
     schema = task.specification().get("schema_version")
     suite = _is_objective_integer_suite(schema)
     selective_family_suite = task.specification().get("schema_version") in {
-        FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
+        FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6,
+        FAMILY_TASK_SCHEMA_V7, FAMILY_TASK_SCHEMA_V8, FAMILY_TASK_SCHEMA_V9}
     calibrated_family_suite = task.specification().get("schema_version") in {
-        FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
+        FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7,
+        FAMILY_TASK_SCHEMA_V8, FAMILY_TASK_SCHEMA_V9}
     semantic = {"schema_version": "sentientos.objective_task_plan:v2",
         "protocol_id": protocol.protocol_id, "protocol_digest": protocol.protocol_digest,
         "causal_context_digest": protocol.causal_context_digest,
@@ -3327,16 +3538,18 @@ def _objective_score(plan: Mapping[str, Any], output: object, output_digest: obj
     task = plan["task"]
     is_suite = _is_objective_integer_suite(task.get("schema_version"))
     selective_family_suite = task.get("schema_version") in {
-        FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
+        FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6,
+        FAMILY_TASK_SCHEMA_V7, FAMILY_TASK_SCHEMA_V8, FAMILY_TASK_SCHEMA_V9}
     calibrated_family_suite = task.get("schema_version") in {
-        FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
+        FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7,
+        FAMILY_TASK_SCHEMA_V8, FAMILY_TASK_SCHEMA_V9}
     response_contract_version = (
         response_contract_version_override
         if response_contract_version_override is not None else
         _response_contract_version_from_descriptor(
             plan.get("task_descriptor")))
     if (type(response_contract_version) is not int
-            or response_contract_version not in {1, 2}):
+            or response_contract_version not in {1, 2, 3}):
         raise DevelopmentalModelReplacementError(
             "objective_task_response_contract_invalid")
     if is_suite:
@@ -3383,11 +3596,13 @@ def _objective_score(plan: Mapping[str, Any], output: object, output_digest: obj
             expected_key = "answers" if is_suite else "answer"
             expected_output_fields = ({expected_key, "confidence_basis_points"}
                 if calibrated_family_suite else {expected_key})
-            if response_contract_version == 2:
+            if response_contract_version == 3:
+                expected_output_fields = {"responses", "inferred_relation"}
+            elif response_contract_version == 2:
                 expected_output_fields.add("inferred_relation")
             if not isinstance(parsed, dict) or set(parsed) != expected_output_fields:
                 raise ValueError("answer_shape_invalid")
-            if response_contract_version == 2:
+            if response_contract_version in {2, 3}:
                 relation = parsed["inferred_relation"]
                 if (relation is not None and (not isinstance(relation, dict)
                         or set(relation) != {"multiplier", "offset"}
@@ -3396,7 +3611,34 @@ def _objective_score(plan: Mapping[str, Any], output: object, output_digest: obj
                         or abs(relation["multiplier"]) > 1_000_000
                         or abs(relation["offset"]) > 1_000_000)):
                     raise ValueError("inferred_relation_shape_invalid")
-            answer = parsed[expected_key]
+            if response_contract_version == 3:
+                responses = parsed.get("responses")
+                if not isinstance(responses, list) or len(responses) != len(expected):
+                    raise ValueError("response_items_shape_invalid")
+                normalized_answers: list[int | None] = []
+                normalized_confidence: list[int | None] = []
+                for response in responses:
+                    if (not isinstance(response, dict)
+                            or set(response) != {"answer", "confidence_basis_points"}):
+                        raise ValueError("response_item_shape_invalid")
+                    item_answer = response["answer"]
+                    item_confidence = response["confidence_basis_points"]
+                    if item_answer is None and item_confidence is None:
+                        normalized_answers.append(None)
+                        normalized_confidence.append(None)
+                    elif (type(item_answer) is int
+                            and type(item_confidence) is int
+                            and 0 <= item_confidence <= 10_000):
+                        normalized_answers.append(item_answer)
+                        normalized_confidence.append(item_confidence)
+                    else:
+                        raise ValueError("response_answer_confidence_pair_invalid")
+                answer = normalized_answers
+                confidence = normalized_confidence
+            else:
+                answer = parsed[expected_key]
+                confidence = (parsed["confidence_basis_points"]
+                    if calibrated_family_suite else None)
             if is_suite:
                 if (not isinstance(answer, list) or len(answer) != len(expected)
                         or any(type(item) is not int and not (
@@ -3404,8 +3646,6 @@ def _objective_score(plan: Mapping[str, Any], output: object, output_digest: obj
                     raise ValueError("answer_shape_invalid")
             elif type(answer) is not int:
                 raise ValueError("answer_shape_invalid")
-            confidence = (parsed["confidence_basis_points"]
-                if calibrated_family_suite else None)
             if calibrated_family_suite:
                 if (not isinstance(confidence, list)
                         or len(confidence) != len(expected)
@@ -3564,9 +3804,11 @@ def _verify_objective_score(plan: Mapping[str, Any], score: object,
     family_schema = plan.get("task", {}).get("schema_version")
     family_suite = _has_objective_probe_results(family_schema)
     selective_family_suite = family_schema in {FAMILY_TASK_SCHEMA_V4,
-        FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
+        FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7,
+        FAMILY_TASK_SCHEMA_V8, FAMILY_TASK_SCHEMA_V9}
     calibrated_family_suite = family_schema in {
-        FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
+        FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7,
+        FAMILY_TASK_SCHEMA_V8, FAMILY_TASK_SCHEMA_V9}
     if family_suite:
         expected_fields.add("probe_results")
     if selective_family_suite:
@@ -3602,10 +3844,25 @@ def _verify_objective_score(plan: Mapping[str, Any], score: object,
         if output_truncated or value.get("output_digest") != expected_output_digest:
             raise DevelopmentalModelReplacementError("objective_score_output_digest_mismatch")
         answer_key = "answers" if is_suite else "answer"
-        canonical = {answer_key: value.get("answer")}
-        if calibrated_family_suite:
-            canonical["confidence_basis_points"] = value.get(
-                "confidence_basis_points")
+        response_contract_version = _response_contract_version_from_descriptor(
+            plan.get("task_descriptor"))
+        if response_contract_version == 3:
+            answers = value.get("answer")
+            confidences = value.get("confidence_basis_points")
+            if (not isinstance(answers, list) or not isinstance(confidences, list)
+                    or len(answers) != len(confidences)):
+                raise DevelopmentalModelReplacementError(
+                    "objective_score_answer_invalid")
+            canonical = {"responses": [{
+                "answer": answer,
+                "confidence_basis_points": confidence,
+            } for answer, confidence in zip(answers, confidences, strict=True)],
+                "inferred_relation": None}
+        else:
+            canonical = {answer_key: value.get("answer")}
+            if calibrated_family_suite:
+                canonical["confidence_basis_points"] = value.get(
+                    "confidence_basis_points")
         canonical_output = json.dumps(canonical,
             sort_keys=True, separators=(",", ":"))
         try:
@@ -3617,8 +3874,7 @@ def _verify_objective_score(plan: Mapping[str, Any], score: object,
             scorer = (_objective_score_v4_legacy
                 if value.get("schema_version") == "sentientos.objective_task_score:v4"
                 else _objective_score)
-            if _response_contract_version_from_descriptor(
-                    plan.get("task_descriptor")) == 2:
+            if response_contract_version == 2:
                 expected = _objective_score(plan, canonical_output,
                     canonical_digest, response_contract_version_override=1)
             else:
@@ -3681,12 +3937,15 @@ def _objective_evaluation_legacy(plan: Mapping[str, Any],
     scores = [item["objective_task_score"] for item in observations]
     correctness = [score.get("correct") for score in scores]
     complete = len(scores) == 5 and all(type(value) is bool for value in correctness)
-    family_suite = _has_objective_probe_results(
-        plan["task"].get("schema_version"))
+    task_schema = plan["task"].get("schema_version")
+    family_suite = _has_objective_probe_results(task_schema)
+    probe_suite = _is_objective_integer_suite(task_schema)
     selective_task = plan["task"].get("schema_version") in {
-        FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
+        FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6,
+        FAMILY_TASK_SCHEMA_V7, FAMILY_TASK_SCHEMA_V8, FAMILY_TASK_SCHEMA_V9}
     calibrated_task = plan["task"].get("schema_version") in {
-        FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6}
+        FAMILY_TASK_SCHEMA_V5, FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7,
+        FAMILY_TASK_SCHEMA_V8, FAMILY_TASK_SCHEMA_V9}
     probe_count = len(plan["task"].get("probe_inputs", ())) if family_suite else 0
     selective_scoreable = (selective_task and len(scores) == 5 and probe_count > 0
         and all(score.get("schema_version") in {
@@ -3710,12 +3969,12 @@ def _objective_evaluation_legacy(plan: Mapping[str, Any],
         "assessment": ("unscoreable_truncated_output" if any(
             score.get("status") == "output_truncated" for score in scores) else
             "preregistered_probe_suite_scored"
-            if family_suite and (complete or selective_scoreable)
+            if probe_suite and (complete or selective_scoreable)
             else "single_preregistered_task_scored" if complete
             else "unscoreable_missing_output"),
         "scope": "task_correctness_not_general_learning_or_weight_change",
         "model_behavior_posture": "endpoint_execution_receipts_not_independent_model_attestation"}
-    if family_suite:
+    if probe_suite:
         counts = [score.get("correct_count") for score in scores]
         count_complete = len(counts) == 5 and all(type(value) is int for value in counts)
         evaluation.update({
@@ -3827,7 +4086,8 @@ def _objective_evaluation(plan: Mapping[str, Any],
                 continue
             if actual is None and task.get("schema_version") in {
                     FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
-                    FAMILY_TASK_SCHEMA_V6}:
+                    FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7,
+                    FAMILY_TASK_SCHEMA_V8, FAMILY_TASK_SCHEMA_V9}:
                 outcomes[condition] = "abstained"
             elif type(actual) is int:
                 outcomes[condition] = ("correct" if actual == expected_answers[index]
@@ -3859,7 +4119,8 @@ def _objective_evaluation(plan: Mapping[str, Any],
         matching["model_a_restoration"] == len(probes)
         if comparable["model_a_restoration"] == len(probes) else None)
     if task.get("schema_version") in {FAMILY_TASK_SCHEMA_V5,
-            FAMILY_TASK_SCHEMA_V6}:
+            FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7,
+            FAMILY_TASK_SCHEMA_V8, FAMILY_TASK_SCHEMA_V9}:
         paired_brier_specs = {
             "model_a_history_effect": (0, 1),
             "model_b_history_effect": (2, 3),
@@ -3956,7 +4217,11 @@ class DevelopmentalModelReplacementExperiment:
                     == FAMILY_TASK_SCHEMA_V3 else 4 if specification.get(
                         "schema_version") == FAMILY_TASK_SCHEMA_V4 else
                         6 if specification.get("schema_version") ==
-                            FAMILY_TASK_SCHEMA_V6 else 5)
+                        FAMILY_TASK_SCHEMA_V6 else 7 if specification.get(
+                        "schema_version") == FAMILY_TASK_SCHEMA_V7 else
+                        8 if specification.get("schema_version") ==
+                        FAMILY_TASK_SCHEMA_V8 else 9 if specification.get("schema_version") ==
+                            FAMILY_TASK_SCHEMA_V9 else 5)
                 response_contract_version = (
                     _response_contract_version_from_descriptor(
                         recovered_plan.get("task_descriptor")))
@@ -3970,7 +4235,11 @@ class DevelopmentalModelReplacementExperiment:
                     family_contract_version=family_contract_version,
                     response_contract_version=response_contract_version,
                     history_task_family_ids=tuple(specification.get(
-                        "history_task_family_ids", ())))
+                        "history_task_family_ids", ())),
+                    recurrence_context_id=specification.get(
+                        "recurrence_context_id"),
+                    recurrence_context_status=specification.get(
+                        "recurrence_context_status"))
             else:
                 objective_task = (ObjectivePredictionTask(specification["multiplier"],
                     specification["offset"], specification["probe_input"],

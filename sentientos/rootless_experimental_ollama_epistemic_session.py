@@ -21,6 +21,7 @@ from .governed_local_model_invocation import (
 )
 from .local_model import (
     ActiveModelIdentity, LocalModel,
+    _ollama_manifest_identity,
     candidate_configuration_digest_from_payload,
     candidate_configuration_payload,
 )
@@ -61,12 +62,13 @@ ROOTLESS_DEVELOPMENTAL_MAX_INPUT_CHARS = 48_000
 
 
 def _rootless_ollama_model_options(*, model_name: str,
-        manifest_digest: str, gpu_layers: int = 0) -> dict[str, Any]:
+        manifest_digest: str, gpu_layers: int = 0,
+        api_base: str = "http://127.0.0.1:11434") -> dict[str, Any]:
     """Bound experimental Ollama placement; acceleration is always explicit."""
     if type(gpu_layers) is not int or not 0 <= gpu_layers <= 128:
         raise RootlessExperimentalError("ollama_gpu_layer_limit_invalid")
     return {
-        "api_base": "http://127.0.0.1:11434",
+        "api_base": api_base,
         "model": model_name,
         "manifest_sha256": manifest_digest,
         "num_gpu": gpu_layers,
@@ -81,9 +83,10 @@ def _rootless_ollama_model_options(*, model_name: str,
 def verify_rootless_historical_invocation_receipt(*, cycle_root: Path,
         receipt_id: str, receipt_digest: str, expected_request_id: str,
         expected_request_digest: str,
-        expected_active_model_identity: Mapping[str, Any]) -> Mapping[str, Any]:
+        expected_active_model_identity: Mapping[str, Any],
+        workspace_root: Path | None = None) -> Mapping[str, Any]:
     """Verify a retained invocation receipt without constructing a model session."""
-    root = validate_experiment_root(cycle_root)
+    root = validate_experiment_root(cycle_root, workspace_root=workspace_root)
     runtime_root = root / "inference-custody"
     _no_symlink_path(runtime_root)
     if (not isinstance(receipt_id, str)
@@ -134,7 +137,11 @@ class RootlessExperimentalOllamaEpistemicSession(
                  root: Path, session_binding: Mapping[str, Any],
                  kernel_factory: Any | None = None,
                  developmental_cycle: bool = False,
-                 gpu_layers: int = 0) -> None:
+                 gpu_layers: int = 0,
+                 max_context_tokens: int | None = None,
+                 max_input_chars: int | None = None,
+                 max_new_tokens: int | None = None,
+                 ollama_api_base: str = "http://127.0.0.1:11434") -> None:
         self.root = validate_experiment_root(root)
         self.experimental_profile = ("developmental_cognition_cycle"
             if developmental_cycle else "epistemic_revision")
@@ -145,8 +152,22 @@ class RootlessExperimentalOllamaEpistemicSession(
         # Hermes advertises a 40k native context; use an 8k bounded window here
         # so the actual governed hosted-companion call can fit while keeping
         # the separate epistemic-revision profile at its existing bound.
-        max_context_tokens = 8192 if developmental_cycle else MAX_CONTEXT_TOKENS
-        max_new_tokens = 512 if developmental_cycle else MAX_NEW_TOKENS
+        context_limit = 8192 if developmental_cycle else MAX_CONTEXT_TOKENS
+        max_context_tokens = (context_limit if max_context_tokens is None
+            else max_context_tokens)
+        max_new_tokens = ((4096 if developmental_cycle else MAX_NEW_TOKENS)
+            if max_new_tokens is None else max_new_tokens)
+        if (type(max_context_tokens) is not int
+                or not 1 <= max_context_tokens <= context_limit
+                or (max_input_chars is not None and
+                    (not developmental_cycle
+                    or type(max_input_chars) is not int
+                    or not 1 <= max_input_chars <= 131_072))
+                or type(max_new_tokens) is not int
+                or not 1 <= max_new_tokens <= 4096
+                or max_new_tokens >= max_context_tokens):
+            raise RootlessExperimentalError(
+                "ollama_experimental_context_or_generation_budget_invalid")
         try:
             self.root.relative_to(EXPERIMENT_ROOT.resolve(strict=True))
         except (ValueError, OSError) as exc:
@@ -161,12 +182,14 @@ class RootlessExperimentalOllamaEpistemicSession(
             raise RootlessExperimentalError("epistemic_session_binding_invalid")
         self.session_binding = dict(session_binding)
         path = _safe_child(EXPERIMENT_ROOT, Path(model_manifest_path)).resolve(strict=True)
-        manifest_digest, manifest_size = stream_sha256(path)
+        (manifest_digest, manifest_size, model_content_digest,
+            model_content_size) = _ollama_manifest_identity(path)
         if (not isinstance(model_name, str) or not model_name
                 or len(model_name) > 128):
             raise RootlessExperimentalError("ollama_experimental_model_binding_invalid")
         options = _rootless_ollama_model_options(model_name=model_name,
-            manifest_digest=manifest_digest, gpu_layers=gpu_layers)
+            manifest_digest=manifest_digest, gpu_layers=gpu_layers,
+            api_base=ollama_api_base)
         self.config = ModelConfig(
             [ModelCandidate(path, "ollama", model_name, options)],
             default_engine="ollama", max_context_tokens=max_context_tokens,
@@ -192,10 +215,12 @@ class RootlessExperimentalOllamaEpistemicSession(
         # epistemic-revision profile, so every real epistemic-series run was
         # denied before its first inference.
         self._allowed_purposes = frozenset(required_purposes)
-        self._max_input_chars = (ROOTLESS_DEVELOPMENTAL_MAX_INPUT_CHARS
+        self._max_input_chars = (max_input_chars
+            if max_input_chars is not None else
+            ROOTLESS_DEVELOPMENTAL_MAX_INPUT_CHARS
             if developmental_cycle else MAX_PROMPT_CHARS)
-        self._max_output_chars = 4000 if developmental_cycle else MAX_OUTPUT_CHARS
-        self._max_new_tokens = 512 if developmental_cycle else MAX_NEW_TOKENS
+        self._max_output_chars = 131072 if developmental_cycle else MAX_OUTPUT_CHARS
+        self._max_new_tokens = 4096 if developmental_cycle else MAX_NEW_TOKENS
         self._max_timeout_seconds = MAX_CALL_TIMEOUT_SECONDS
         self._max_calls = (ROOTLESS_DEVELOPMENTAL_MAX_CALLS
             if developmental_cycle else 4)
@@ -208,8 +233,10 @@ class RootlessExperimentalOllamaEpistemicSession(
         identity = self.worker.active_identity
         if (identity.engine != "ollama" or identity.posture != "development_only"
                 or identity.fallback or identity.candidate_index != 0
-                or identity.model_content_sha256 != manifest_digest
-                or identity.artifact_size_bytes != manifest_size
+                or identity.semantic_artifact_identity
+                    != f"sha256:{manifest_digest}"
+                or identity.model_content_sha256 != model_content_digest
+                or identity.artifact_size_bytes != model_content_size
                 or identity.configuration_digest != configuration_digest
                 or not any(self.authority_map.record_for_active_identity(identity, item)
                     is not None for item in required_purposes)):
@@ -220,8 +247,9 @@ class RootlessExperimentalOllamaEpistemicSession(
             "artifact_size_bytes": manifest_size, "artifact_path": str(path),
             "model_id": model_name,
             "schema_version": "sentientos.ollama_local_manifest_observation:v1"}
+        api_base = str(options["api_base"])
         request = urllib.request.Request(
-            "http://127.0.0.1:11434/api/version", method="GET")
+            api_base + "/api/version", method="GET")
         try:
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             with opener.open(request, timeout=5) as response:
@@ -231,6 +259,7 @@ class RootlessExperimentalOllamaEpistemicSession(
                 "ollama_runtime_observation_failed") from exc
         self.runtime_bundle = {
             "backend": "ollama-loopback",
+            "api_base": api_base,
             "version": str(payload.get("version", "unknown")),
             "model_manifest_digest": manifest_digest,
             "runtime_attestation": "local_observation_only"}
@@ -336,7 +365,8 @@ class RootlessExperimentalOllamaEpistemicSession(
                 or session_binding.get("production_authority") is not False
                 or session_binding.get("eligible_as_production_serving_evidence") is not False
                 or session_binding.get("model_manifest_digest")
-                    != identity_payload.get("model_content_sha256")
+                    != (identity_payload.get("semantic_artifact_identity", "")
+                        .removeprefix("sha256:"))
                 or session_binding.get("runtime_bundle_digest") != runtime_digest
                 or session_binding.get("active_model_identity_digest")
                     != semantic_digest({"identity": dict(identity_payload)})
@@ -383,7 +413,7 @@ class RootlessExperimentalOllamaEpistemicSession(
         self.runtime_bundle_digest = runtime_digest
         self._allowed_purposes = frozenset(allowed)
         self._max_input_chars = ROOTLESS_DEVELOPMENTAL_MAX_INPUT_CHARS
-        self._max_output_chars = 4000
+        self._max_output_chars = 131072
         self._max_new_tokens = 512
         self._max_timeout_seconds = MAX_CALL_TIMEOUT_SECONDS
         self._max_calls = ROOTLESS_DEVELOPMENTAL_MAX_CALLS
@@ -548,7 +578,9 @@ class RootlessExperimentalOllamaDevelopmentalSession(
     def __init__(self, *, model_manifest_path: Path, model_name: str,
                  root: Path, session_binding: Mapping[str, Any],
                  kernel_factory: Any | None = None,
-                 gpu_layers: int = 99) -> None:
+                 gpu_layers: int = 99,
+                 max_new_tokens: int | None = None) -> None:
         super().__init__(model_manifest_path=model_manifest_path, model_name=model_name,
             root=root, session_binding=session_binding, kernel_factory=kernel_factory,
-            developmental_cycle=True, gpu_layers=gpu_layers)
+            developmental_cycle=True, gpu_layers=gpu_layers,
+            max_new_tokens=max_new_tokens)

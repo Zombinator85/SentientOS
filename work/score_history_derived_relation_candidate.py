@@ -7,8 +7,12 @@ answer, prompt, or raw history row in its output.
 from __future__ import annotations
 
 import argparse
+import os
+import re
 import sys
+import stat
 from collections import Counter
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -21,12 +25,17 @@ from sentientos.developmental_model_replacement_experiment import (
 )
 from sentientos.developmental_history_intervention_experiment import DevelopmentalExperimentStore
 from sentientos.governed_local_model_invocation import validate_receipt
+from sentientos.rootless_experimental_ollama_epistemic_session import (
+    verify_rootless_historical_invocation_receipt,
+)
 from sentientos.resident_developmental_cognition import (
     _task_family_guidance_examples,
     _task_family_history_examples,
     _task_family_model_applicability,
 )
-from sentientos.resident_developmental_writeback import _identity
+from sentientos.resident_developmental_writeback import (
+    DevelopmentalHistoryStore,
+)
 from work.historical_examples_intervention import HistoricalExamplesPairJournal
 from work.negative_guidance_intervention import digest
 from work.rootless_history_boundary_campaign import _persist_or_verify, _require_output_outside
@@ -35,6 +44,121 @@ from scripts.verify_negative_guidance_pair_shadow_score import _answer_key, _str
 
 
 OUTCOMES = ("correct", "wrong", "abstained")
+
+
+def _private_cycle_index(path: Path) -> Path:
+    if path.is_symlink():
+        raise ValueError("history_candidate_cycle_index_symlink")
+    resolved = path.resolve(strict=True)
+    if (not resolved.is_dir() or os.name != "posix"
+            or resolved.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO)):
+        raise ValueError("history_candidate_cycle_index_not_private")
+    return resolved
+
+
+def _verify_experience_score_lineage(*, cycle_index: Path,
+        experience: Mapping[str, Any], task_family_id: str
+        ) -> dict[str, str]:
+    run_id = experience.get("source_run_id")
+    run_digest = experience.get("source_run_digest")
+    task_digest = experience.get("source_task_digest")
+    if (not isinstance(run_id, str)
+            or re.fullmatch(r"devexp-run-[0-9a-f]{24}", run_id) is None
+            or not isinstance(run_digest, str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}", run_digest) is None
+            or not isinstance(task_digest, str)):
+        raise ValueError("history_candidate_source_score_identity_missing")
+    run_files = list(cycle_index.glob(
+        "*/resident-cognition/state/developmental_experiments/runs/"
+        + run_id + ".json"))
+    if len(run_files) != 1:
+        raise ValueError("history_candidate_source_run_not_unique")
+    run_file = run_files[0]
+    run_cycle = run_file.parents[4]
+    if (run_file.is_symlink() or run_cycle.is_symlink()
+            or cycle_index not in run_cycle.resolve().parents):
+        raise ValueError("history_candidate_source_run_path_invalid")
+
+    def verify_invocation(observation: Mapping[str, Any]) -> Mapping[str, Any]:
+        return verify_rootless_historical_invocation_receipt(
+            cycle_root=run_cycle,
+            receipt_id=observation["inference_receipt_id"],
+            receipt_digest=observation["inference_receipt_digest"],
+            expected_request_id=observation["request_id"],
+            expected_request_digest=observation["request_digest"],
+            expected_active_model_identity=observation[
+                "active_model_identity"],
+        )
+
+    store = DevelopmentalExperimentStore(
+        run_cycle / "resident-cognition" / "state",
+        invocation_verifier=verify_invocation)
+    projection = store.load_verified_task_family_score_support(
+        run_id=run_id, expected_run_digest=run_digest,
+        task_family_id=task_family_id, expected_task_digest=task_digest)
+    scores = {row["condition_id"]: row
+        for row in projection["condition_scores"]}
+    score = scores.get("history_present")
+    if (not isinstance(score, Mapping)
+            or score.get("score_digest") != experience.get(
+                "source_score_digest")
+            or projection.get("active_model_identity_digest") != experience.get(
+                "source_active_model_identity_digest")):
+        raise ValueError("history_candidate_source_score_binding_mismatch")
+    canonical_rows = score.get("examples")
+    recorded_rows = experience.get("examples")
+    required = {"probe_input", "observed_answer", "evaluator_correct"}
+    if (not isinstance(canonical_rows, list)
+            or not isinstance(recorded_rows, list)
+            or not recorded_rows):
+        raise ValueError("history_candidate_source_score_rows_invalid")
+    canonical_by_input: dict[int, Mapping[str, Any]] = {}
+    for canonical in canonical_rows:
+        if (not isinstance(canonical, Mapping)
+                or type(canonical.get("probe_input")) is not int
+                or canonical["probe_input"] in canonical_by_input):
+            raise ValueError("history_candidate_source_score_rows_invalid")
+        canonical_by_input[canonical["probe_input"]] = canonical
+    recorded_inputs: set[int] = set()
+    for index, recorded in enumerate(recorded_rows):
+        invalid: list[str] = []
+        if not isinstance(recorded, Mapping):
+            invalid.append("row_shape")
+        else:
+            if not required.issubset(recorded):
+                invalid.append("required_fields")
+            if set(recorded).difference(required | {"abstained"}):
+                invalid.append("unexpected_fields")
+            if type(recorded.get("probe_input")) is not int:
+                invalid.append("probe_input_type")
+            elif recorded["probe_input"] in recorded_inputs:
+                invalid.append("duplicate_probe_input")
+        if invalid:
+            raise ValueError("history_candidate_recorded_score_row_invalid:"
+                + str(index) + ":" + ",".join(invalid))
+        canonical = canonical_by_input.get(recorded["probe_input"])
+        if (not isinstance(canonical, Mapping)
+                or any(recorded.get(field) != canonical.get(field)
+                    for field in ("probe_input", "observed_answer",
+                        "evaluator_correct"))
+                or ("abstained" in recorded
+                    and (score.get("score_schema_version") not in {
+                            "sentientos.objective_task_score:v4",
+                            "sentientos.objective_task_score:v5",
+                            "sentientos.objective_task_score:v6"}
+                        or type(recorded["abstained"]) is not bool
+                        or recorded["abstained"] is not (
+                            canonical.get("observed_answer") is None
+                            and canonical.get("evaluator_correct") is None)))):
+            raise ValueError("history_candidate_recorded_score_row_mismatch:" + str(index))
+        recorded_inputs.add(recorded["probe_input"])
+    return {"source_run_id": run_id,
+        "source_run_digest": run_digest,
+        "source_task_digest": task_digest,
+        "source_score_digest": score["score_digest"],
+        "source_score_schema_version": str(score["score_schema_version"]),
+        "source_model_identity_digest": str(
+            projection["active_model_identity_digest"])}
 
 
 def classify_positive_support(positive_pairs: list[tuple[int, int]]) -> tuple[
@@ -69,7 +193,8 @@ def classify_positive_support(positive_pairs: list[tuple[int, int]]) -> tuple[
         len(distinct_inputs))
 
 
-def _history_candidate(*, source: Path, preview: Mapping[str, Any],
+def _history_candidate(*, source: Path, cycle_index: Path,
+        preview: Mapping[str, Any],
         identity: Mapping[str, Any], projection_records: list[Mapping[str, Any]]) -> tuple[
             tuple[int, int] | None, str, int, int, list[dict[str, Any]]]:
     ablation = preview.get("affine_vector_check_ablation")
@@ -78,12 +203,20 @@ def _history_candidate(*, source: Path, preview: Mapping[str, Any],
     if (not isinstance(record_ids, list) or not record_ids
             or not isinstance(record_digests, list)
             or len(record_ids) != len(record_digests)
+            or any(not isinstance(record_id, str) for record_id in record_ids)
+            or len(set(record_ids)) != len(record_ids)
             or len(projection_records) != len(record_ids)):
         raise ValueError("history_candidate_selection_invalid")
 
     positive_pairs: list[tuple[int, int]] = []
     selected: list[dict[str, Any]] = []
-    record_root = source / "resident-cognition" / "history" / "records"
+    history_store = DevelopmentalHistoryStore(
+        source / "resident-cognition" / "history")
+    admitted_records = history_store.load_verified_admitted_records(
+        record_digests=dict(zip(record_ids, record_digests, strict=True)))
+    admitted_by_id = {record.record_id: (record, receipt)
+        for record, receipt in admitted_records}
+    cycle_index = _private_cycle_index(cycle_index)
     task_family_id = preview.get("task_family_id")
     for record_id, record_digest, projected in zip(
             record_ids, record_digests, projection_records, strict=True):
@@ -92,15 +225,12 @@ def _history_candidate(*, source: Path, preview: Mapping[str, Any],
                 or projected.get("record_id") != record_id
                 or projected.get("record_digest") != record_digest):
             raise ValueError("history_candidate_record_binding_invalid")
-        record = _read_json(record_root / (record_id + ".json"))
-        record_semantic = {key: value for key, value in record.items()
-            if key not in {"record_id", "record_digest"}}
-        actual_record_id, actual_record_digest = _identity(
-            "devrec", record_semantic)
-        if (record.get("record_id") != record_id
-                or record.get("record_digest") != record_digest
-                or actual_record_id != record_id
-                or actual_record_digest != record_digest):
+        admitted = admitted_by_id.get(record_id)
+        if not admitted:
+            raise ValueError("history_candidate_source_record_digest_mismatch")
+        stored_record, admission_receipt = admitted
+        record = asdict(stored_record)
+        if record.get("record_digest") != record_digest:
             raise ValueError("history_candidate_source_record_digest_mismatch")
         candidate_record = record.get("candidate")
         if not isinstance(candidate_record, Mapping):
@@ -108,9 +238,13 @@ def _history_candidate(*, source: Path, preview: Mapping[str, Any],
         experiences = _task_family_history_examples(candidate_record,
             task_family_id=task_family_id)
         rows: list[Mapping[str, Any]] = []
+        source_score_bindings: list[dict[str, str]] = []
         for experience in experiences:
             if not isinstance(experience, Mapping):
                 raise ValueError("history_candidate_projected_experience_invalid")
+            source_score_bindings.append(_verify_experience_score_lineage(
+                cycle_index=cycle_index, experience=experience,
+                task_family_id=task_family_id))
             applicability = _task_family_model_applicability(experience,
                 target_model_identity=identity)
             if applicability.get("model_identity_relation") not in {
@@ -137,6 +271,10 @@ def _history_candidate(*, source: Path, preview: Mapping[str, Any],
             raise ValueError("history_candidate_source_examples_mismatch")
         selected.append({"record_id": record_id,
             "record_digest": record_digest,
+            "writeback_receipt_id": admission_receipt.receipt_id,
+            "writeback_receipt_digest": admission_receipt.receipt_digest,
+            "source_score_binding_digest": digest(sorted(
+                source_score_bindings, key=lambda row: row["source_run_id"])),
             "example_count": len(rows), "examples_digest": digest(rows)})
         for row in rows:
             outcome = row.get("evaluator_correct")
@@ -163,10 +301,12 @@ def _verify_digest_object(value: Mapping[str, Any], digest_field: str,
         raise ValueError(code)
 
 
-def _load_frozen_inputs(*, preview_path: Path, source: Path, journal: Path,
+def _load_frozen_inputs(*, preview_path: Path, source: Path,
         run: Path, frozen_plan_path: Path, pair_score_path: Path
-        ) -> tuple[dict[str, Any], dict[str, Any], Any, dict[str, Any],
-            dict[str, list[int | None]], dict[str, list[Mapping[str, Any]]]]:
+        ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any],
+            dict[str, tuple[Mapping[str, Any], Mapping[str, Any],
+                list[Mapping[str, Any]], Mapping[str, Any]]],
+            dict[str, list[Mapping[str, Any]]]]:
     preview = _read_json(preview_path)
     plan = _read_json(frozen_plan_path)
     pair_score = _read_json(pair_score_path)
@@ -175,6 +315,15 @@ def _load_frozen_inputs(*, preview_path: Path, source: Path, journal: Path,
             or preview.get("inference_performed") is not False
             or preview.get("learning_established") is not False):
         raise ValueError("history_candidate_preview_identity_invalid")
+    overlap_audit = preview.get("held_out_probe_overlap_audit")
+    probe_count = preview.get("transfer_probe_count")
+    probe_input_digest = (overlap_audit.get("task_probe_input_digest")
+        if isinstance(overlap_audit, Mapping) else None)
+    if (type(probe_count) is not int or probe_count <= 0
+            or not isinstance(probe_input_digest, str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}", probe_input_digest) is None
+            or overlap_audit.get("task_probe_count") != probe_count):
+        raise ValueError("history_candidate_preview_probe_binding_invalid")
     _verify_digest_object(plan, "analysis_plan_digest",
         "history_candidate_analysis_plan_digest_mismatch")
     _verify_digest_object(pair_score, "score_digest",
@@ -211,16 +360,8 @@ def _load_frozen_inputs(*, preview_path: Path, source: Path, journal: Path,
                 registration.get("preregistration_digest")):
         raise ValueError("history_candidate_run_preregistration_mismatch")
 
-    task = HistoricalExamplesPairJournal(
-        store=DevelopmentalExperimentStore(journal)).load_private_task_plan(
-            task_digest=preview["task_digest"],
-            task_plan_digest=preview["private_task_plan_digest"])
-    _, answer_key = _answer_key(task, preview)
-    probes = task.specification().get("probe_inputs")
-    if not isinstance(probes, list) or len(probes) != len(answer_key):
-        raise ValueError("history_candidate_private_task_invalid")
-
-    answers_by_arm: dict[str, list[int | None]] = {}
+    receipts_by_arm: dict[str, tuple[Mapping[str, Any], Mapping[str, Any],
+        list[Mapping[str, Any]], Mapping[str, Any]]] = {}
     projections: dict[str, list[Mapping[str, Any]]] = {}
     prompt_to_arm = {value.removeprefix("sha256:"): arm
         for arm, value in preview["invocation_prompt_digests"].items()}
@@ -235,7 +376,7 @@ def _load_frozen_inputs(*, preview_path: Path, source: Path, journal: Path,
         valid, reasons = validate_receipt(receipt)
         if not valid:
             raise ValueError("history_candidate_receipt_invalid:" + ",".join(reasons))
-        if arm in answers_by_arm or receipt.get("receipt_id") != path.stem:
+        if arm in receipts_by_arm or receipt.get("receipt_id") != path.stem:
             raise ValueError("history_candidate_duplicate_arm_receipt")
         request = receipt.get("request")
         upstream = request.get("upstream_evidence") if isinstance(request, Mapping) else None
@@ -260,9 +401,10 @@ def _load_frozen_inputs(*, preview_path: Path, source: Path, journal: Path,
                     binding.get("objective_task_plan_digest")
                 or upstream.get("snapshot_digest") != preview.get("snapshot_digest")
                 or projection.get("task_family_id") != preview.get("task_family_id")
-                or projection.get("task_probe_input_count") != len(probes)
-                or projection.get("task_probe_input_digest") != digest(
-                    {"probe_inputs": probes})
+                or projection.get("task_probe_input_count") != probe_count
+                or not isinstance(projection.get("task_probe_input_digest"), str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                    projection["task_probe_input_digest"]) is None
                 or projection.get("condition_id") != "history_present"
                 or projection.get("treatment") != "present"
                 or request.get("prompt_digest") !=
@@ -297,62 +439,91 @@ def _load_frozen_inputs(*, preview_path: Path, source: Path, journal: Path,
                     "resident_developmental_history_intervention_experiment"
                 or receipt.get("effects", {}).get("local_model_inference") is not True):
             raise ValueError("history_candidate_receipt_binding_mismatch")
+        receipts_by_arm[arm] = (receipt, request, records, binding)
+        projections[arm] = records
+    if set(receipts_by_arm) != set(prompt_to_arm.values()):
+        raise ValueError("history_candidate_pair_incomplete")
+    return preview, plan, pair_score, receipts_by_arm, projections
+
+
+def score(preview_path: Path, source: Path, cycle_index: Path,
+        journal: Path, run: Path,
+        frozen_plan_path: Path, pair_score_path: Path) -> dict[str, Any]:
+    preview, plan, pair_score, receipts_by_arm, projections = _load_frozen_inputs(
+        preview_path=preview_path, source=source, run=run,
+        frozen_plan_path=frozen_plan_path, pair_score_path=pair_score_path)
+    identity = _read_json(source / "cycle-result.json")["active_model_identity"]
+    if projections["vector_check_present"] != projections["vector_check_omitted"]:
+        raise ValueError("history_candidate_pair_history_projection_mismatch")
+    candidate, status, positive_count, distinct_count, selected = _history_candidate(
+        source=source, cycle_index=cycle_index, preview=preview, identity=identity,
+        projection_records=projections["vector_check_present"])
+
+    # Open the target key only after the complete answer receipt roster and all
+    # selected source records, writeback receipts, source runs, score rows, and
+    # invocation receipts have been reverified.
+    # Defer loading the private task plan and deriving its answer key until all
+    # model receipts and all selected source-history lineages have verified.
+    task = HistoricalExamplesPairJournal(
+        store=DevelopmentalExperimentStore(journal)).load_private_task_plan(
+            task_digest=preview["task_digest"],
+            task_plan_digest=preview["private_task_plan_digest"])
+    descriptor = task.public_descriptor()
+    probes = descriptor.get("probe_inputs")
+    if (not isinstance(probes, list)
+            or len(probes) != preview.get("transfer_probe_count")):
+        raise ValueError("history_candidate_private_task_invalid")
+    expected_preview_probe_digest = digest(list(probes))
+    expected_projection_probe_digest = digest({"probe_inputs": list(probes)})
+    if (preview.get("held_out_probe_overlap_audit", {}).get(
+            "task_probe_input_digest") != expected_preview_probe_digest):
+        raise ValueError("history_candidate_preview_private_task_probe_mismatch")
+    if any((request.get("upstream_evidence", {}).get(
+                "task_family_history_prompt_projection", {}).get(
+                    "task_probe_input_digest") != expected_projection_probe_digest)
+            for _receipt, request, _records, _binding
+            in receipts_by_arm.values()):
+        raise ValueError("history_candidate_private_task_probe_binding_mismatch")
+    probes, answer_key = _answer_key(task, preview)
+    answers_by_arm: dict[str, list[int | None]] = {}
+    for arm, (receipt, request, _records, binding) in receipts_by_arm.items():
         objective_plan = {"task": task.specification(),
             "task_descriptor": task.public_descriptor(),
             "plan_digest": binding["objective_task_plan_digest"]}
         objective_score = _objective_score(objective_plan,
             receipt.get("output_text"), receipt.get("output_digest"))
+        probe_results = objective_score.get("probe_results")
         score_summary = pair_score["by_arm"].get(arm)
-        objective_probe_results = objective_score.get("probe_results")
-        if (not isinstance(objective_probe_results, list)
-                or len(objective_probe_results) != len(probes)
-                or any(not isinstance(row, Mapping) for row in objective_probe_results)):
+        if (not isinstance(probe_results, list)
+                or len(probe_results) != len(probes)
+                or any(not isinstance(row, Mapping) for row in probe_results)):
             raise ValueError("history_candidate_objective_score_invalid")
-        expected_correct_count = sum(
-            row.get("correct") is True for row in objective_probe_results
-            if isinstance(row, Mapping))
-        expected_answered_count = sum(
-            row.get("observed_answer") is not None for row in objective_probe_results
-            if isinstance(row, Mapping))
+        expected_correct_count = sum(row.get("correct") is True
+            for row in probe_results)
+        expected_answered_count = sum(row.get("observed_answer") is not None
+            for row in probe_results)
         if (not isinstance(score_summary, Mapping)
                 or score_summary.get("receipt_digest") != receipt.get("receipt_digest")
                 or score_summary.get("request_digest") != request.get("request_digest")
-                or score_summary.get("objective_score_digest") !=
-                    objective_score.get("score_digest")
+                or score_summary.get("objective_score_digest")
+                    != objective_score.get("score_digest")
                 or score_summary.get("answered_count") != expected_answered_count
-                or score_summary.get("outcome_counts", {}).get("correct") !=
-                    expected_correct_count
-                or sum(score_summary.get("outcome_counts", {}).values()) != len(probes)):
+                or score_summary.get("outcome_counts", {}).get("correct")
+                    != expected_correct_count
+                or sum(score_summary.get("outcome_counts", {}).values())
+                    != len(probes)):
             raise ValueError("history_candidate_pair_score_receipt_mismatch")
-        probe_results = objective_score.get("probe_results")
-        if (not isinstance(probe_results, list) or len(probe_results) != len(probes)
-                or any(not isinstance(row, Mapping)
-                    or type(row.get("probe_input")) is not int
-                    or row.get("probe_input") != probes[index]
-                    or row.get("correct") is not (
-                        row.get("observed_answer") == answer_key[preview["probe_binding_digests"][index]]
-                        if type(row.get("observed_answer")) is int else None)
-                    for index, row in enumerate(probe_results))):
+        if any(not isinstance(row, Mapping)
+                or type(row.get("probe_input")) is not int
+                or row.get("probe_input") != probes[index]
+                or row.get("correct") is not (
+                    row.get("observed_answer") == answer_key[
+                        preview["probe_binding_digests"][index]]
+                    if type(row.get("observed_answer")) is int else None)
+                for index, row in enumerate(probe_results)):
             raise ValueError("history_candidate_objective_score_invalid")
-        answers_by_arm[arm] = [row.get("observed_answer") for row in probe_results]
-        projections[arm] = records
-    if set(answers_by_arm) != set(prompt_to_arm.values()):
-        raise ValueError("history_candidate_pair_incomplete")
-    return preview, plan, task, answer_key, answers_by_arm, projections
-
-
-def score(preview_path: Path, source: Path, journal: Path, run: Path,
-        frozen_plan_path: Path, pair_score_path: Path) -> dict[str, Any]:
-    preview, plan, task, answer_key, answers_by_arm, projections = _load_frozen_inputs(
-        preview_path=preview_path, source=source, journal=journal, run=run,
-        frozen_plan_path=frozen_plan_path, pair_score_path=pair_score_path)
-    identity = _read_json(source / "cycle-result.json")["active_model_identity"]
-    probes = task.specification()["probe_inputs"]
-    if projections["vector_check_present"] != projections["vector_check_omitted"]:
-        raise ValueError("history_candidate_pair_history_projection_mismatch")
-    candidate, status, positive_count, distinct_count, selected = _history_candidate(
-        source=source, preview=preview, identity=identity,
-        projection_records=projections["vector_check_present"])
+        answers_by_arm[arm] = [row.get("observed_answer")
+            for row in probe_results]
     mapping = FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(preview["task_family_id"])
     if preview["task_family_id"] == VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY:
         mapping_scope = "variable_mapping_task_family"
@@ -399,7 +570,7 @@ def score(preview_path: Path, source: Path, journal: Path, run: Path,
         }
 
     body = {
-        "schema_version": "sentientos.history_derived_relation_candidate_shadow_score:v1",
+        "schema_version": "sentientos.history_derived_relation_candidate_shadow_score:v3",
         "analysis_plan_digest": plan["analysis_plan_digest"],
         "pair_preview_digest": preview["pair_preview_digest"],
         "task_digest": preview["task_digest"],
@@ -416,6 +587,19 @@ def score(preview_path: Path, source: Path, journal: Path, run: Path,
             if candidate is not None else None),
         "by_arm": by_arm,
         "selected_history_record_digests": [row["record_digest"] for row in selected],
+        "selected_history_admission_receipt_count": len(selected),
+        "selected_history_admission_receipt_set_digest": digest([
+            {"record_id": row["record_id"],
+                "record_digest": row["record_digest"],
+                "receipt_id": row["writeback_receipt_id"],
+                "receipt_digest": row["writeback_receipt_digest"]}
+            for row in selected]),
+        "selected_source_score_binding_set_digest": digest([
+            {"record_id": row["record_id"],
+                "record_digest": row["record_digest"],
+                "source_score_binding_digest": row[
+                    "source_score_binding_digest"]}
+            for row in selected]),
         "selected_history_projection_digest": digest(selected),
         "candidate_relation_retained": False,
         "candidate_answer_values_retained": False,
@@ -431,14 +615,15 @@ def score(preview_path: Path, source: Path, journal: Path, run: Path,
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("preview", "source-cycle", "journal-root", "run-root", "frozen-plan", "pair-score", "output"):
+    for name in ("preview", "source-cycle", "cycle-index", "journal-root", "run-root", "frozen-plan", "pair-score", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--verify-existing", action="store_true")
     args = parser.parse_args()
-    roots = [args.preview, args.source_cycle, args.journal_root,
+    roots = [args.preview, args.source_cycle, args.cycle_index, args.journal_root,
         args.run_root, args.frozen_plan, args.pair_score]
     _require_output_outside(args.output, roots)
-    report = score(args.preview, args.source_cycle, args.journal_root,
+    report = score(args.preview, args.source_cycle, args.cycle_index,
+        args.journal_root,
         args.run_root, args.frozen_plan, args.pair_score)
     print(_persist_or_verify(report, args.output,
         verify_existing=args.verify_existing))

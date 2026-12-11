@@ -1,0 +1,78 @@
+{
+  "schema_version": "sentientos.cpu_vocab_tokenizer_runtime_lock:v1",
+  "captured_at_utc": "2026-12-08",
+  "worker_source_sha256": "6cd4c142ef39f79f225fe84a50be20a746bb5d90f02a76d2259b3e33c2f1d5d2",
+  "capture_source_sha256": "9a04e168ec29efb764f8e33c2a6c766a5aa1a2cf6795249474661c8009ecd26b",
+  "platform": {
+    "distribution": "Ubuntu 24.04 under WSL2",
+    "python": "3.12.3",
+    "architecture": "x86_64",
+    "system_install_modified": false,
+    "install_target": "/home/zombinator/.local/state/sentientos-cognition-followup-20261122-wsl/sentientos-data/rootless-experimental/cpu-vocab-tokenizer-runtime-20261208/python-site-packages",
+    "wheel_store": "/home/zombinator/.local/state/sentientos-cognition-followup-20261122-wsl/sentientos-data/rootless-experimental/cpu-vocab-tokenizer-runtime-20261208/wheels"
+  },
+  "index": "https://abetlen.github.io/llama-cpp-python/whl/cpu",
+  "wheels": [
+    {
+      "filename": "llama_cpp_python-0.3.38-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "sha256": "9a27213ff2b65614f3a25d87cf1721829588ed475650e84ded16a8dedb033426"
+    },
+    {
+      "filename": "numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "sha256": "704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507"
+    },
+    {
+      "filename": "diskcache-5.6.3-py3-none-any.whl",
+      "sha256": "5e31b2d5fbad117cc363ebaf6b689474db18a1f6438bc82358b024abd4c2ca19"
+    },
+    {
+      "filename": "jinja2-3.1.6-py3-none-any.whl",
+      "sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67"
+    },
+    {
+      "filename": "markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "sha256": "8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581"
+    },
+    {
+      "filename": "typing_extensions-4.16.0-py3-none-any.whl",
+      "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8"
+    }
+  ],
+  "native_library_sha256": {
+    "libggml-base.so": "8574c3d2a7cc40b6ff4f3e6c9c50bdf3e509ebcbc24ba56b11f5c603acdf0774",
+    "libggml-cpu.so": "ac7d9d300c0cde755b778975e0a4662065acfbd14f9f4a0e59e561f179a02711",
+    "libggml.so": "8dc153c2d98472eacb3138b64158537c86c4c7cf835390aa60d10c7885ebc479",
+    "libllama.so": "3936c0503296d4c8f9686bfa151bd9f8091fffa60ac5d7eef30e59c734a5c8d6",
+    "libmtmd.so": "f2000fc20f659ae2eba78cab3a9a62beef93b33ce9737d906e4e00441374e6dd"
+  },
+  "verified_binding_surface": {
+    "version": "0.3.38",
+    "constructor_options": [
+      "vocab_only",
+      "n_gpu_layers",
+      "n_threads",
+      "n_threads_batch"
+    ],
+    "tokenize_options": [
+      "add_bos",
+      "special"
+    ],
+    "configuration_intended_for_future_worker": {
+      "vocab_only": true,
+      "n_gpu_layers": 0,
+      "n_threads": 1,
+      "n_threads_batch": 1,
+      "add_bos": true,
+      "special": true
+    }
+  },
+  "qualification": {
+    "model_opened": true,
+    "tokenization_calls": 6,
+    "cli_parity_verified": true,
+    "cli_parity_receipt_digest": "sha256:5dc57e48b2ba3dcd39a196f957a65f59a8d4b3c12c36f91ec695e7ef0fcb5038",
+    "approved_for_prompt_fit": true,
+    "wheel_hashes_recorded_after_download": true,
+    "native_library_hashes_recorded_after_isolated_install": true
+  }
+}

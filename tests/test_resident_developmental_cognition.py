@@ -360,14 +360,37 @@ class FakeInvoker:
                         or upstream.get("self_model_claim_ids") or
                         upstream.get("epistemic_consumed_packet_ids") or [])
             dependency = (self.lesson_dependency_override or consumed[0]) if consumed else "missing"
-            lesson = None if self.no_cognition_lesson else {
-                "statement": self.lesson_statement, "scope": self.lesson_scope,
-                "applicability": self.lesson_applicability,
-                "uncertainty": self.lesson_uncertainty,
-                "uncertainty_rationale": self.lesson_uncertainty_rationale,
-                "evidence_dependencies": [dependency],
-                "possible_contradiction_ids": [],
-            }
+            lesson_schema = (request.structured_output_schema.get(
+                "properties", {}).get("lesson_candidate", {})
+                if isinstance(request.structured_output_schema, Mapping) else {})
+            alternatives = (lesson_schema.get("anyOf", ())
+                if isinstance(lesson_schema, Mapping) else ())
+            split_required = (set(alternatives[1].get("required", ()))
+                if len(alternatives) > 1 and isinstance(alternatives[1], Mapping)
+                else set())
+            if self.no_cognition_lesson:
+                lesson = None
+            elif "descriptive_observation" in split_required:
+                lesson = {
+                    "descriptive_observation": self.lesson_statement,
+                    "prescriptive_candidate": None,
+                    "scope": self.lesson_scope,
+                    "applicability": self.lesson_applicability,
+                    "uncertainty": self.lesson_uncertainty,
+                    "uncertainty_rationale": self.lesson_uncertainty_rationale,
+                    "descriptive_evidence_dependencies": [dependency],
+                    "prescriptive_evidence_dependencies": [],
+                    "possible_contradiction_ids": [],
+                }
+            else:
+                lesson = {
+                    "statement": self.lesson_statement, "scope": self.lesson_scope,
+                    "applicability": self.lesson_applicability,
+                    "uncertainty": self.lesson_uncertainty,
+                    "uncertainty_rationale": self.lesson_uncertainty_rationale,
+                    "evidence_dependencies": [dependency],
+                    "possible_contradiction_ids": [],
+                }
             text = json.dumps({
                 "conclusion": f"Conclusion supporting: {self.lesson_statement}",
                 "lesson_candidate": lesson,
@@ -2497,7 +2520,7 @@ def test_candidate_integer_affine_strategy_requires_score_bound_consistent_examp
     assert strategy["relation"] == "output = 3 * input + 1"
     assert strategy["model_identity_relation"] == "model_identity_unbound"
     assert strategy["supporting_example_count"] == 3
-    assert strategy["scope"] == "exact_declared_integer_affine_task_family_only"
+    assert strategy["scope"] == "source_task_digest_only_applicability_unverified"
     assert strategy["performance_transfer_established"] is False
     assert strategy["learning_established"] is False
     assert strategy["historical_only"] is True
@@ -4189,7 +4212,7 @@ def test_admitted_family_example_supports_second_heldout_episode_after_restart(
     assert fourth_scores["history_restored"]["correct_count"] == 3
     fourth_progression = fourth_episode["progression"]
     assert fourth_progression["schema_version"] == \
-        "sentientos.objective_task_family_progression:v3"
+        "sentientos.objective_task_family_progression:v4"
     assert fourth_progression["target_model_outcome_summary_posture"] == \
         "descriptive_exact_episode_contrasts_only"
     cross_model_summary = next(item for item in
@@ -8078,7 +8101,7 @@ def test_compact_history_prompt_retains_lesson_scope_and_uncertainty() -> None:
         lesson["evidence_dependencies"])
     assert "evidence_dependencies" not in packet
     assert "possible_contradiction_ids" not in packet
-    assert "treat it as a provisional historical candidate" in bound["instruction"]
+    assert "A legacy lesson_statement has no verified description/prescription split" in bound["instruction"]
     assert "retain the lesson's uncertainty" in bound["instruction"]
 
 
@@ -9427,10 +9450,10 @@ def test_quarantine_custody_context_can_yield_scoped_later_tick_lesson(tmp_path:
     lesson_record = second.writeback.store.get(lesson_record_id)
     provenance = lesson_record.candidate["transformation_provenance"]
     lesson = provenance["lesson_candidate"]
-    assert lesson["statement"] == second_fake.lesson_statement
+    assert lesson["descriptive_observation"] == second_fake.lesson_statement
     assert lesson["scope"] == second_fake.lesson_scope
     assert lesson["uncertainty"] == "medium"
-    assert lesson["evidence_dependencies"] == [custody_fact.fact_id]
+    assert lesson["descriptive_evidence_dependencies"] == [custody_fact.fact_id]
     assert lesson["possible_contradiction_ids"] == []
     assert provenance["candidate_posture"] == (
         "untrusted_candidate_not_truth_policy_authority_or_adopted_procedure")
@@ -9559,7 +9582,7 @@ def test_configured_snapshot_verifier_failure_reaches_scoped_cognition(tmp_path:
     assert lesson_record.candidate["transformation_provenance"]["candidate_posture"] == (
         "untrusted_candidate_not_truth_policy_authority_or_adopted_procedure")
     assert lesson_record.candidate["transformation_provenance"]["lesson_candidate"][
-        "evidence_dependencies"] == [current_failure.fact_id]
+        "descriptive_evidence_dependencies"] == [current_failure.fact_id]
 
 
 def test_integrity_controller_gate_results_reach_configured_cognition_as_context(
@@ -9784,7 +9807,7 @@ def test_later_valid_custody_evidence_can_narrow_an_earlier_failure_interpretati
     assert prior_record_id
     prior = lesson_owner.writeback.store.get(prior_record_id)
     assert prior.candidate["transformation_provenance"]["lesson_candidate"][
-        "statement"] == lesson_fake.lesson_statement
+        "descriptive_observation"] == lesson_fake.lesson_statement
 
     # Model an external operator-preserved custody repair in this disposable
     # fixture. The real quarantine writer correctly refuses to overwrite the
@@ -9830,9 +9853,9 @@ def test_later_valid_custody_evidence_can_narrow_an_earlier_failure_interpretati
     assert candidate.candidate["epistemic_status"] == (
         "untrusted_history_conditioned_cognition_candidate")
     assert candidate.candidate["transformation_provenance"]["lesson_candidate"][
-        "evidence_dependencies"] == [current_fact.fact_id]
+        "descriptive_evidence_dependencies"] == [current_fact.fact_id]
     assert candidate.candidate["transformation_provenance"]["lesson_candidate"][
-        "statement"] == revision_fake.lesson_statement
+        "descriptive_observation"] == revision_fake.lesson_statement
     assert candidate.candidate["transformation_provenance"]["authority"] is False
     reset_runtime_governor()
 
@@ -9903,7 +9926,7 @@ def test_integrity_controller_gate_context_becomes_scoped_later_tick_history(
     assert lesson.candidate["transformation_provenance"]["candidate_posture"] == (
         "untrusted_candidate_not_truth_policy_authority_or_adopted_procedure")
     assert lesson.candidate["transformation_provenance"]["lesson_candidate"][
-        "evidence_dependencies"] == [current_fact.fact_id]
+        "descriptive_evidence_dependencies"] == [current_fact.fact_id]
     assert lesson.candidate["transformation_provenance"]["authority"] is False
     assert lesson.candidate["transformation_provenance"]["policy"] is False
     reset_runtime_governor()
@@ -11393,9 +11416,13 @@ def test_question_selected_self_model_cannot_override_unknown_current_evidence(
             match="cognition_companion_self_model_citations_invalid"):
         query_cognition._recover_observation_ticks(include_records=True)
     query_request = query_invoker.requests[-1]
+    assert query_prompt["prior_self_model_prompt_selection"]["schema_version"] == (
+        "sentientos.self_model_prompt_selection_view:v1")
+    assert query_request.upstream_evidence["self_model_prompt_selection"][
+        "schema_version"] == "sentientos.self_model_prompt_selection:v5"
     assert query_request.upstream_evidence["self_model_prompt_selection"][
         "selection_digest"] == query_prompt["prior_self_model_prompt_selection"][
-            "selection_digest"]
+            "selection_receipt_digest"]
     baseline_request = baseline_invoker.requests[-1]
     assert baseline_request.upstream_evidence["self_model_prompt_selection"][
         "selected_claim_ids"] == []
@@ -16904,17 +16931,38 @@ class HermeticCognitionBackend:
         current = context.get("current_evidence", {})
         evidence_ids.extend(str(item["fact_id"]) for item in current.get("facts", [])
                             if isinstance(item, dict) and isinstance(item.get("fact_id"), str))
+        lesson_schema = (schema.get("properties", {}).get("lesson_candidate", {})
+            if isinstance(schema, dict) else {})
+        alternatives = lesson_schema.get("anyOf", ())
+        split_required = (set(alternatives[1].get("required", ()))
+            if len(alternatives) > 1 and isinstance(alternatives[1], dict) else set())
+        lesson = None
+        if not self.no_lesson:
+            if "descriptive_observation" in split_required:
+                lesson = {
+                    "descriptive_observation": self.statement,
+                    "prescriptive_candidate": None,
+                    "scope": "the cited historical context",
+                    "applicability": "only while the cited conditions remain applicable",
+                    "uncertainty": "medium",
+                    "uncertainty_rationale": "the source is an interpretation of retained evidence",
+                    "descriptive_evidence_dependencies": evidence_ids[:1],
+                    "prescriptive_evidence_dependencies": [],
+                    "possible_contradiction_ids": [],
+                }
+            else:
+                lesson = {
+                    "statement": self.statement,
+                    "scope": "the cited historical context",
+                    "applicability": "only while the cited conditions remain applicable",
+                    "uncertainty": "medium",
+                    "uncertainty_rationale": "the source is an interpretation of retained evidence",
+                    "evidence_dependencies": evidence_ids[:1],
+                    "possible_contradiction_ids": [],
+                }
         return json.dumps({
             "conclusion": "I conclude: " + self.statement,
-            "lesson_candidate": None if self.no_lesson else {
-                "statement": self.statement,
-                "scope": "the cited historical context",
-                "applicability": "only while the cited conditions remain applicable",
-                "uncertainty": "medium",
-                "uncertainty_rationale": "the source is an interpretation of retained evidence",
-                "evidence_dependencies": evidence_ids[:1],
-                "possible_contradiction_ids": [],
-            },
+            "lesson_candidate": lesson,
         }, sort_keys=True)
 
 
