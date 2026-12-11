@@ -633,6 +633,56 @@ def test_gpu_snapshot_accepts_normal_wsl_reserved_memory_gap(runner, monkeypatch
     assert "not_process_attributed" in snapshot["scope"]
 
 
+def test_gpu_snapshot_falls_back_to_windows_after_wsl_nvml_failure(
+        runner, monkeypatch):
+    executables = {"nvidia-smi": "/usr/lib/wsl/lib/nvidia-smi",
+        "nvidia-smi.exe": "/mnt/c/Windows/system32/nvidia-smi.exe"}
+    monkeypatch.setattr(runner.shutil, "which",
+        lambda name: executables.get(name))
+    calls: list[str] = []
+
+    def query(command, **kwargs):
+        calls.append(command[0])
+        if command[0] == executables["nvidia-smi"]:
+            raise runner.subprocess.CalledProcessError(1, command,
+                stderr="Failed to initialize NVML: Generic operating system error")
+        return SimpleNamespace(stdout=
+            "NVIDIA GeForce RTX 3060, 12288, 2295, 9993, 42, 59.0\n")
+
+    monkeypatch.setattr(runner.subprocess, "run", query)
+    snapshot = runner._gpu_snapshot()
+
+    assert snapshot is not None
+    assert snapshot["name"] == "NVIDIA GeForce RTX 3060"
+    assert snapshot["source"] == "nvidia-smi-windows-host"
+    assert snapshot["memory_total_mib"] == 12288
+    assert snapshot["memory_free_mib"] == 9993
+    assert calls == [executables["nvidia-smi"], executables["nvidia-smi.exe"]]
+
+
+def test_gpu_snapshot_fails_closed_when_all_sources_are_unusable(
+        runner, monkeypatch):
+    executables = {"nvidia-smi": "/usr/lib/wsl/lib/nvidia-smi",
+        "nvidia-smi.exe": "/mnt/c/Windows/system32/nvidia-smi.exe"}
+    monkeypatch.setattr(runner.shutil, "which",
+        lambda name: executables.get(name))
+    calls: list[str] = []
+
+    def query(command, **kwargs):
+        calls.append(command[0])
+        raise runner.subprocess.CalledProcessError(1, command,
+            stderr="telemetry unavailable")
+
+    monkeypatch.setattr(runner.subprocess, "run", query)
+    snapshot = runner._gpu_snapshot()
+
+    assert snapshot is None
+    assert calls == [executables["nvidia-smi"], executables["nvidia-smi.exe"]]
+    with pytest.raises(runner.RootlessExperimentalError,
+            match="gpu_memory_telemetry_unavailable"):
+        runner._require_gpu_headroom(snapshot, 1)
+
+
 def test_guard_calls_backend_only_after_both_preflights(runner, monkeypatch):
     class Delegate:
         called = False
