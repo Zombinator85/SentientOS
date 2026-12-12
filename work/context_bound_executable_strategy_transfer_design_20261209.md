@@ -270,3 +270,30 @@ precommit and target cohort but no execution directory or score receipt. The
 new prerequisite therefore cannot pass in the current state; no V9 plan was
 issued. This check read directory metadata and plan metadata only, not target
 answer keys or outputs.
+
+### Status update — 2026-12-12
+
+The V8 r9 score is now available. Its raw score-receipt SHA-256 is
+`94bcc3e753f619e5d3d9f29fb5459b1e4784a71b838f4487e1b0ca15203111c2`, and
+that exact value is source-pinned with the r9 precommit and execution-plan
+digests in `context_bound_experimental_execution.py`. The V8 r9 report records
+497/768 correct in the history-enabled arm and 0/768 in current-only, while
+also recording that resident integration and cross-memory generalization were
+not established.
+
+The V7 successor preparation path now calls the pinned score verifier before
+writing its source bundle and before generating target tasks, requests, keys,
+or owner receipts; it records the verified source fingerprints in its frozen
+precommit. The completed successor report records 565/768 correct in the
+history-enabled arm and 0/768 in current-only. This is evidence that the
+history condition affected answers on that cohort, not evidence of durable
+learning or resident cognition improvement.
+
+Source attribution for that successor remains incomplete: two of the 50
+precommitted implementation byte sequences could not be recovered from the
+inspected worktrees or reachable Git-ref history. Preserve the result and its
+file-fingerprint provenance, but do not claim exact clean-commit source
+reproducibility. The separate V8 response-v3 cohort scored on 2026-12-12 has a
+different execution plan and receipt hash; it is not the r9 receipt and cannot
+substitute for it in the successor gate. No resident integration or cumulative
+learning claim follows from either result.
