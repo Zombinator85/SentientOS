@@ -56,13 +56,24 @@ They were changed to mode 700; the receipt files and contents were not edited.
 The corrected scorer then completed successfully. A separate arithmetic
 recheck reproduced the 53/0/11 task outcomes and exact sign-test probability.
 
+After scoring, the repository's read-only privilege lint found that the
+dispatcher filename requires the repository's standard privilege banner. The
+published dispatcher now carries that banner and the expected docstring order;
+no executable logic changed. Its exact pre-run bytes remain in the
+hash-bound V6 source archive: executed SHA-256
+`a5a06a31c925ef4654a7bc76b85180d59bfebfa52b8c2445fbd769ec5859fcf1`.
+The published wrapper SHA-256 after this header-only cleanup is
+`c3366ff376baf31587d6005a9540fb9a4c81ea8beca08dbd4aef70bfdb28cc14`.
+
 - Model: `hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M`, Ollama
   0.40.21, 40 GPU layers.
 - V6 execution-plan digest:
   `sha256:9ae1c8bf25c2b96e6a99e7819929ccdbc09c23511801af0401f3ef55d04d738d`
 - Target precommit digest:
   `sha256:a6cb5887d2ef8efd2a72bae50d7c11e31c2487e19d8e170b10a8a64d50bf4390`
-- Source archive SHA-256:
+- V6 coordinator source archive SHA-256:
+  `4e562f966b2778a6e01918a69e4cb8cd7077283981243f7ffab076c15fc8738b`
+- Inner V8 target-preparation source archive SHA-256:
   `3fecc3081ec7d037abd3bae940483cee0c6b2ad5f9899787fe63ddb454d5e7c1`
 - Corrected scorer source SHA-256 (also pinned in the source manifest):
   `4b7c135f0ee005410a8f47ace73b6b8a5ee41cc36f48ee28b917d664c4faa104`
