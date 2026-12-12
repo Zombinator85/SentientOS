@@ -36,6 +36,10 @@ score artifact's SHA-256 is
 frozen plan digest is
 `sha256:8824e0f2278791e276d335e55904666f4be2ab827bca984c16602dab845fd2eb`.
 
+### Exposure inventory qualification
+
+A read-only audit on 2026-12-12 reproduced the bundle and plan digests, checked all listed source-file fingerprints, reconstructed the declared prior-input set, and reproduced the zero-overlap calculation for the 54 unique target inputs. The preflight itself labels the inventory `caller_supplied_with_source_manifest_not_independently_authenticated`. The audit verified the declared sources but did not independently enumerate every possible source artifact, so the cohort's novelty is not confirmed. Treat this as a failed comparison on its frozen task set, not a verified held-out transfer result. The private audit receipt remains local.
+
 ## Next step
 
 Use the contrast to diagnose why the score-derived rule underperformed the
