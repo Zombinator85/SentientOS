@@ -32,6 +32,15 @@ The answer-free aggregate is preserved in the [V7 result artifact](../artifacts/
 
 The frozen design is documented in [`context_bound_executable_strategy_transfer_replication_v7_20261212.md`](context_bound_executable_strategy_transfer_replication_v7_20261212.md). Digests below bind the private artifacts; prompts, target keys, raw model outputs, and per-task records remain in owner-restricted local custody and are not published here.
 
+An independent arithmetic audit of the persisted score receipt on 2026-12-12
+confirmed its raw file SHA-256, recomputed its canonical receipt digest,
+re-summed per-task metrics to the arm aggregates, cross-checked the 64 paired
+task outcomes, and reproduced 46 wins, 0 losses, 18 ties with exact sign-test
+`p = 1.4210854715202004e-14`. The receipt lists 128 validated call entries.
+This audit checked receipt arithmetic and internal consistency; it did not
+independently rescore model outputs, open target keys, or read prompts or raw
+answers.
+
 - Pre-target source precommit: `sha256:30900a27b417e29a201b1e68ac239d6976cfcb267397a9261e9daa3460940d93`
 - Captured source archive file SHA-256: `febfdf4a8bc1cc3fd29e140a779ef00d75b615f8c30a354f36b0c9b06edb36ae`
 - Target precommit: `sha256:c4811b028ce537871e6cc97bc2af42168bc938b3b435531942d6772e0399e0d9`
