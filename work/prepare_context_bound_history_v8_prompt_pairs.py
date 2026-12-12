@@ -25,9 +25,13 @@ from scripts.prepare_variable_mapping_source_task import (
 from work.freeze_context_bound_history_v8_precommit import (
     RECURRING_TARGET_COUNT,
     SCHEMA as PRECOMMIT_SCHEMA,
+    STATUS as PRECOMMIT_STATUS,
     _implementation_hashes,
     _object,
     _private_read,
+)
+from work.context_bound_history_v8_source_bundle import (
+    verify_source_bundle_file,
 )
 from work.negative_guidance_intervention import digest
 
@@ -111,6 +115,7 @@ def _validate_precommit(precommit_path: Path, *, workspace: Path,
     body = {key: value for key, value in precommit.items()
         if key != "precommit_digest"}
     if (precommit.get("schema_version") != PRECOMMIT_SCHEMA
+            or precommit.get("status") != PRECOMMIT_STATUS
             or precommit.get("precommit_digest") != digest(body)
             or precommit.get("target_cohort_path")
                 != str(Path(os.path.abspath(target_root)))
@@ -120,6 +125,15 @@ def _validate_precommit(precommit_path: Path, *, workspace: Path,
     workspace = _private_directory(workspace)
     custody = (workspace / "sentientos-data"
         / "rootless-experimental").resolve(strict=True)
+    descriptor = precommit.get("implementation_source_bundle")
+    if not isinstance(descriptor, dict):
+        raise ValueError("v8_prompt_source_bundle_missing")
+    verify_source_bundle_file(
+        path=Path(str(descriptor.get("archive_path", ""))),
+        descriptor=descriptor,
+        expected_hashes=precommit["implementation_sha256"],
+        custody_root=custody,
+        expected_parent=precommit_path.parent)
     try:
         target_root.resolve(strict=True).relative_to(custody)
     except (OSError, ValueError) as exc:

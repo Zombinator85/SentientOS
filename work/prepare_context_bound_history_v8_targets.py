@@ -39,6 +39,7 @@ from work.freeze_context_bound_history_v8_precommit import (
     PROBE_COUNT,
     RECURRING_TARGET_COUNT,
     SCHEMA as PRECOMMIT_SCHEMA,
+    STATUS as PRECOMMIT_STATUS,
     SOURCE_SLOT_COUNT,
     PRIOR_EXPOSED_TARGET_PROBE_RANGES,
     TARGET_INPUT_RANGE,
@@ -46,6 +47,9 @@ from work.freeze_context_bound_history_v8_precommit import (
     _implementation_hashes,
     _object,
     _private_read,
+)
+from work.context_bound_history_v8_source_bundle import (
+    verify_source_bundle_file,
 )
 from work.negative_guidance_intervention import digest
 
@@ -206,9 +210,9 @@ def _verify_precommit(*, precommit_path: Path, workspace: Path,
             or not 0 <= generation["generation_seed"] <= 2**32 - 1
             or analysis != _analysis_plan()):
         raise ValueError("v8_target_precommit_design_invalid")
-    if (precommit.get("schema_version") != PRECOMMIT_SCHEMA
-            or precommit.get("status")
-                != "v8_response_v3_successor_precommitted_before_generation"
+    schema = precommit.get("schema_version")
+    status = precommit.get("status")
+    if (schema != PRECOMMIT_SCHEMA or status != PRECOMMIT_STATUS
             or precommit.get("precommit_digest") != digest(body)
             or precommit.get("target_cohort_path")
                 != str(Path(os.path.abspath(output_root)))
@@ -217,6 +221,19 @@ def _verify_precommit(*, precommit_path: Path, workspace: Path,
             or precommit.get("implementation_sha256")
                 != _implementation_hashes(Path(__file__).resolve().parents[1])):
         raise ValueError("v8_target_precommit_binding_invalid")
+
+    if schema == PRECOMMIT_SCHEMA:
+        descriptor = precommit.get("implementation_source_bundle")
+        if not isinstance(descriptor, dict):
+            raise ValueError("v8_target_source_bundle_missing")
+        bundle_path = Path(str(descriptor.get("archive_path", "")))
+        workspace_root = _private_directory(workspace)
+        custody_root = (workspace_root / "sentientos-data"
+            / "rootless-experimental").resolve(strict=True)
+        verify_source_bundle_file(path=bundle_path, descriptor=descriptor,
+            expected_hashes=precommit["implementation_sha256"],
+            custody_root=custody_root,
+            expected_parent=precommit_path.parent)
 
     inputs = (
         (source_plan_path, "source_cohort_plan_path",

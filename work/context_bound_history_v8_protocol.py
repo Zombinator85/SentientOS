@@ -35,7 +35,9 @@ from work.freeze_context_bound_history_v8_precommit import (
 SCHEMA = "sentientos.context_bound_history_v8_execution_plan:v3"
 FIT_SCHEMA = "sentientos.context_bound_history_v8_prompt_fit:v1"
 PROMPT_PAIR_SCHEMA = "sentientos.context_bound_history_v8_prompt_pair_roster:v1"
-PRECOMMIT_SCHEMA = "sentientos.context_bound_history_v8_precommit:v2"
+PRECOMMIT_SCHEMA = "sentientos.context_bound_history_v8_precommit:v3"
+PRECOMMIT_STATUS = (
+    "v8_response_v3_source_archived_precommitted_before_generation")
 RECURRING_COUNT = 64
 SESSION_CALL_LIMIT = 32
 CONTROL_CONDITIONS = frozenset({"changed", "unseen", "foreign_recurring"})
@@ -112,7 +114,7 @@ def freeze_plan(*, precommit: dict[str, Any],
         if key != "fit_receipt_digest"}
     if (precommit.get("schema_version") != PRECOMMIT_SCHEMA
             or precommit.get("status")
-                != "v8_response_v3_successor_precommitted_before_generation"
+                != PRECOMMIT_STATUS
             or precommit.get("precommit_digest") != digest(precommit_body)
             or precommit.get("implementation_sha256")
                 != current_precommit_implementation
