@@ -12,7 +12,6 @@ from typing import Any
 from work.context_bound_history_v8_protocol import (
     MODEL_BLOB_DIGEST,
     MODEL_MANIFEST_DIGEST,
-    MODEL_TAG,
     SESSION_CALL_LIMIT,
     TEMPLATE_DIGEST,
     digest,
@@ -29,6 +28,38 @@ from work.freeze_context_bound_history_v8_precommit import (
     _object,
     _private_read,
 )
+
+
+def _model_authority_id(model_identity: dict[str, Any]) -> str | None:
+    """Rebuild the opaque authority ID from the bound artifact identity."""
+    engine = model_identity.get("engine")
+    semantic_artifact = model_identity.get("semantic_artifact_identity")
+    configuration_digest = model_identity.get("configuration_digest")
+    if (not isinstance(engine, str) or not engine
+            or not isinstance(semantic_artifact, str) or not semantic_artifact
+            or not isinstance(configuration_digest, str)
+            or not configuration_digest):
+        return None
+    from sentientos.local_model_authority import digest_payload
+    record_seed = {
+        "engine": engine,
+        "semantic_artifact_identity": semantic_artifact,
+        "configuration_digest": configuration_digest,
+        "sidecar_metadata_digest": model_identity.get(
+            "sidecar_metadata_digest"),
+    }
+    return "lma-" + digest_payload(record_seed)[:24]
+
+
+def _paired_tasks_per_shard() -> int:
+    if not ARMS or SESSION_CALL_LIMIT % len(ARMS):
+        raise ValueError("v8_score_shard_not_divisible_into_task_pairs")
+    return SESSION_CALL_LIMIT // len(ARMS)
+
+
+def _history_selected_from_pair(pair_row: Any) -> bool:
+    return (isinstance(pair_row, dict)
+        and pair_row.get("history_selected") is True)
 
 
 def _private_directory(path: Path) -> Path:
@@ -157,7 +188,7 @@ def _validate_model_receipt(*, call_record: dict[str, Any],
             or request.get("prompt_digest") != expected_prompt_digest
             or request.get("prompt_size") != expected_prompt_size
             or request.get("active_model_identity") != model_identity
-            or request.get("model_id") != MODEL_TAG
+            or request.get("model_id") != _model_authority_id(model_identity)
             or request.get("model_artifact_digest")
                 != MODEL_BLOB_DIGEST.removeprefix("sha256:")
             or request.get("structured_output_schema")
@@ -352,7 +383,7 @@ def _validate_execution(*, execution_receipt: dict[str, Any],
             "call_record_sha256": row["call_record_sha256"],
             "invocation_receipt_digest": row["receipt_digest"],
         })
-    if (len(outputs) != 64
+    if (len(outputs) != _paired_tasks_per_shard()
             or any(set(row) != set(ARMS) for row in outputs.values())):
         raise ValueError("v8_score_outputs_incomplete")
     return outputs, call_evidence
@@ -594,7 +625,7 @@ def score(*, target_root: Path, precommit_path: Path, plan_path: Path,
                     != row.get("target_scoring_key_sha256")
                 or target_plan.get("owner_receipt_digest")
                     != row.get("owner_receipt_digest")
-                or row.get("history_selected") is not True):
+                or not _history_selected_from_pair(recurring.get(task_digest))):
             raise ValueError("v8_score_target_plan_binding_invalid")
         request, request_raw = _load(target_root / request_relative,
             maximum=1_000_000)
