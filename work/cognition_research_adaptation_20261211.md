@@ -101,3 +101,40 @@ active study runner called it and its behavior had not been validated. Add
 capture and final-precommit verification inside the versioned pre-target
 coordinator when a real cohort is ready; the coordinator must enforce that
 verification before it creates targets or scoring keys.
+
+## Sequential-evaluation refinement — 2026-12-12
+
+Recent continual-agent evaluations sharpen the sequential requirement above.
+AgentCL distinguishes dependent streams, where later tasks have known reusable
+knowledge, from independent held-out tasks, and finds that conventional streams
+with unknown dependencies can obscure whether memory designs help. MemoryArena
+likewise evaluates acquisition and later action inside interdependent
+multi-session tasks, rather than treating recall and task solving as separate
+capabilities. A 2026 arXiv preprint on sequential memory reuse reports that
+abstract procedural memories can transfer more reliably than detailed
+trajectories, while negative transfer can disproportionately hurt difficult
+cases. These findings motivate evaluation choices; they are not evidence about
+SentientOS.
+[AgentCL](https://arxiv.org/abs/2606.02461),
+[MemoryArena](https://proceedings.mlr.press/v306/he26am.html), and
+[When Continual Learning Moves to Memory](https://arxiv.org/abs/2604.27003).
+
+For the next sequential SentientOS study, preregister task relations before
+seeing target outcomes: (a) dependent tasks with an explicitly shared rule,
+(b) unrelated held-out tasks, and, only when justified, (c) contexts where
+applicability is uncertain. At each wave, preserve the prior bank, admit only
+experience justified by the independently completed score from the preceding
+wave, then compare the updated bank against that frozen prior bank and an
+empty-memory arm on the same new tasks. After intervening waves, revisit a
+small frozen subset of earlier tasks to measure forgetting and interference.
+Report by preregistered task and difficulty blocks, separating correct answers,
+wrong answers, abstentions, invalid outputs, and input-copy errors. This
+isolates the marginal value of each admitted wave and exposes harmful retrieval
+alongside forward transfer.
+
+The current 64-task strategy-inclusion cohort is useful for its frozen
+same-context inclusion question, but it does not implement this sequence: its
+history bank stays fixed and no task result is admitted between waves. Keep that
+cohort unchanged. Treat sequential acquisition and the independent-task test as
+a later study, and preserve the separate provenance and evidence-custody gates
+already required above.
