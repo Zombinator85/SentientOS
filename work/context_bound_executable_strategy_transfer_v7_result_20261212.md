@@ -28,6 +28,8 @@ The earlier V8 r9 cohort scored 497 correct, 55 wrong (24 input copies), and 216
 
 ## Evidence custody
 
+The answer-free aggregate is preserved in the [V7 result artifact](../artifacts/experiments/context_bound_executable_strategy_transfer_v7_result_20261212.json). After the four original sessions completed, a duplicate shard was mistakenly started; it stopped after 24 attempts, with 23 calls completed. It did not read scoring keys and was excluded from the score.
+
 The frozen design is documented in [`context_bound_executable_strategy_transfer_replication_v7_20261212.md`](context_bound_executable_strategy_transfer_replication_v7_20261212.md). Digests below bind the private artifacts; prompts, target keys, raw model outputs, and per-task records remain in owner-restricted local custody and are not published here.
 
 - Pre-target source precommit: `sha256:30900a27b417e29a201b1e68ac239d6976cfcb267397a9261e9daa3460940d93`
