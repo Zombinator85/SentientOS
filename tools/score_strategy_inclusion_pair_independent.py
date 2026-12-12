@@ -22,7 +22,7 @@ from sentientos.private_file_custody import (
     open_private_directory, publish_immutable_bytes, read_private_file_at,
 )
 
-SCHEMA = "sentientos.strategy_inclusion_intervention_independent_score:v2"
+SCHEMA = "sentientos.strategy_inclusion_intervention_independent_score:v3"
 ARMS = ("strategy_included", "strategy_omitted")
 PROTOCOL_SCHEMA_V6 = "sentientos.strategy_inclusion_intervention_protocol:v6"
 TASK_PLAN_SCHEMAS = {
@@ -100,7 +100,7 @@ def _normalized_request_digest(request: Mapping[str, Any], posture: str) -> str:
 
 def _read_receipt_output(receipt: Mapping[str, Any], *, arm: str,
         protocol: Mapping[str, Any], probes: list[str]) -> tuple[
-            list[int | None], list[int | None] | None, dict[str, str]]:
+            list[int | None], list[int | None] | None, dict[str, str], str]:
     valid, reasons = validate_receipt(receipt)
     if not valid:
         raise IndependentScoreError("receipt_invalid:" + ",".join(reasons))
@@ -148,9 +148,12 @@ def _read_receipt_output(receipt: Mapping[str, Any], *, arm: str,
         raise IndependentScoreError("receipt_output_schema_invalid:" + arm)
     properties = schema["properties"]
     fields = set(properties)
+    confidence_expected = "confidence_basis_points" in fields
     if (fields not in ({"answers"}, {"answers", "confidence_basis_points"})
             or set(schema["required"]) != fields
-            or set(output) != fields):
+            or "answers" not in output
+            or (set(output) - fields)
+            or (not confidence_expected and set(output) != fields)):
         raise IndependentScoreError("receipt_output_fields_mismatch:" + arm)
     answer_schema = properties.get("answers")
     answer_items = (answer_schema.get("items")
@@ -167,11 +170,16 @@ def _read_receipt_output(receipt: Mapping[str, Any], *, arm: str,
             or answer_types - {"integer", "null"}):
         raise IndependentScoreError("receipt_answer_schema_invalid:" + arm)
     answers = output.get("answers")
+    if isinstance(answers, Mapping):
+        if set(answers) != set(probes):
+            raise IndependentScoreError("receipt_answers_invalid:" + arm)
+        answers = [answers[probe] for probe in probes]
     if (not isinstance(answers, list) or len(answers) != len(probes)
             or any(item is not None and type(item) is not int for item in answers)
             or ("null" not in answer_types and any(item is None for item in answers))):
         raise IndependentScoreError("receipt_answers_invalid:" + arm)
     confidence: list[int | None] | None = None
+    confidence_status = "not_requested"
     if "confidence_basis_points" in fields:
         confidence_schema = properties["confidence_basis_points"]
         confidence_items = (confidence_schema.get("items")
@@ -183,20 +191,29 @@ def _read_receipt_output(receipt: Mapping[str, Any], *, arm: str,
             {confidence_items.get("type")} if isinstance(confidence_items, Mapping)
             else set())
         confidence_values = output.get("confidence_basis_points")
-        if (not isinstance(confidence_schema, Mapping)
+        if "confidence_basis_points" not in output:
+            confidence_status = "missing"
+        elif (not isinstance(confidence_schema, Mapping)
                 or confidence_schema.get("type") != "array"
                 or confidence_schema.get("minItems") != len(probes)
                 or confidence_schema.get("maxItems") != len(probes)
                 or "integer" not in confidence_types
-                or confidence_types - {"integer", "null"}
-                or not isinstance(confidence_values, list)
+                or confidence_types - {"integer", "null"}):
+            confidence_status = "invalid_values"
+        elif (not isinstance(confidence_values, list)
                 or len(confidence_values) != len(probes)
-                or any(value is not None and (type(value) is not int
-                    or not 0 <= value <= 10000) for value in confidence_values)
-                or any((answer is None) != (value is None)
-                    for answer, value in zip(answers, confidence_values))):
-            raise IndependentScoreError("receipt_confidence_invalid:" + arm)
-        confidence = confidence_values
+                or any(value is not None and type(value) is not int
+                    for value in confidence_values)):
+            confidence_status = "invalid_values"
+        elif any(value is not None and not 0 <= value <= 10000
+                for value in confidence_values):
+            confidence_status = "out_of_range"
+        elif any((answer is None) != (value is None)
+                for answer, value in zip(answers, confidence_values)):
+            confidence_status = "answer_confidence_mismatch"
+        else:
+            confidence = confidence_values
+            confidence_status = "valid"
     bindings = {
         "receipt_id": str(receipt.get("receipt_id")),
         "receipt_digest": str(receipt.get("receipt_digest")),
@@ -206,7 +223,7 @@ def _read_receipt_output(receipt: Mapping[str, Any], *, arm: str,
         "output_digest": str(receipt.get("output_digest")),
         "prompt_digest": str(request.get("prompt_digest")),
     }
-    return answers, confidence, bindings
+    return answers, confidence, bindings, confidence_status
 
 
 def _task_probe_inputs(task_plan: Mapping[str, Any],
@@ -415,11 +432,13 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
     receipt_bindings: dict[str, dict[str, str]] = {}
     brier_sums: dict[str, int] = {}
     confidence_counts: dict[str, int] = {}
+    confidence_status_by_arm: dict[str, str] = {}
     correct_counts: dict[str, int] = {}
     answered_counts: dict[str, int] = {}
     for arm in ARMS:
-        answers, confidence, binding = _read_receipt_output(
+        answers, confidence, binding, confidence_status = _read_receipt_output(
             receipts_by_arm[arm], arm=arm, protocol=protocol, probes=probes)
+        confidence_status_by_arm[arm] = confidence_status
         rows: list[dict[str, Any]] = []
         copy_rows: list[dict[str, Any]] = []
         brier = 0
@@ -461,7 +480,7 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
             "strategy_omitted"][index]["wrong_input_copy"]}
         for index, probe in enumerate(probes)]
     base_score: dict[str, Any] = {
-        "schema_version": "sentientos.strategy_inclusion_intervention_score:v2",
+        "schema_version": "sentientos.strategy_inclusion_intervention_score:v3",
         "protocol_digest": claimed_protocol_digest,
         "answer_key_digest": _digest(answer_key),
         "probe_count": len(probes), "outcomes_by_arm": outcomes,
@@ -489,6 +508,7 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
         "exact_cycle_prompt_reconstructed": True,
         "paired_delivery_verified": True,
         "learning_established": False,
+        "confidence_output_status_by_arm": confidence_status_by_arm,
     })
     owner_equivalent = {**semantic_score, "score_digest": _digest(semantic_score)}
     owner_match: bool | None = None
@@ -512,6 +532,7 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
         "paired_wrong_input_copy_diagnostics": paired_copy_diagnostics,
         "confidence_brier_squared_error_sums": brier_sums,
         "confidence_scored_counts": confidence_counts,
+        "confidence_output_status_by_arm": confidence_status_by_arm,
         "receipt_bindings": receipt_bindings,
         "scorer_source_sha256": hashlib.sha256(
             Path(__file__).read_bytes()).hexdigest(),

@@ -24,7 +24,7 @@ SESSION_ONLY_REQUEST_DIGEST_BINDING_POSTURE = (
     "request_semantics_with_rootless_session_custody_elided:v1")
 REQUEST_DIGEST_BINDING_POSTURE = (
     "request_semantics_with_rootless_session_custody_and_volatile_authority_map_digest_elided:v2")
-SCORE_SCHEMA_VERSION = "sentientos.strategy_inclusion_intervention_score:v2"
+SCORE_SCHEMA_VERSION = "sentientos.strategy_inclusion_intervention_score:v3"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ARMS = ("strategy_included", "strategy_omitted")
 _OWNER_PREVIEW_V2 = "sentientos.objective_strategy_inclusion_prompt_pair_preview:v2"
@@ -709,6 +709,9 @@ def score_strategy_inclusion_pair(*, protocol: Mapping[str, Any],
             for row in rows) * 10000) // len(probes) for arm, rows in outcome_rows.items()},
         "confidence_brier_squared_error_sums": confidence_sums,
         "confidence_scored_counts": confidence_counts,
+        "confidence_output_status_by_arm": {
+            arm: ("valid" if (confidence_basis_points or {}).get(arm)
+                else "not_requested") for arm in _ARMS},
         "inference_performed": True,
         "learning_established": False,
         "authority": False,
@@ -736,6 +739,32 @@ def _normalize_output_values(value: Any, probes: Sequence[str], *,
         return dict(zip(probes, value))
     raise StrategyInclusionInterventionError(
         "strategy_intervention_output_" + field + "_invalid")
+
+
+def _normalize_confidence_for_scoring(value: Any, probes: Sequence[str], *,
+        predictions: Mapping[str, int | None]
+        ) -> tuple[dict[str, int], str]:
+    """Keep answer scoring independent when optional confidence is malformed.
+
+    Confidence is secondary. If any confidence entry is malformed, out of
+    range, or inconsistent with abstention, omit confidence for this arm and
+    retain a compact diagnostic status; never discard its answer vector.
+    """
+    if not isinstance(value, list):
+        return {}, "invalid_values"
+    try:
+        values = _normalize_output_values(value, probes, field="confidence",
+            allow_null=True)
+    except StrategyInclusionInterventionError:
+        return {}, "invalid_values"
+    if any(item is not None and not 0 <= item <= 10000
+            for item in values.values()):
+        return {}, "out_of_range"
+    if any((predictions[probe] is None) != (values[probe] is None)
+            for probe in probes):
+        return {}, "answer_confidence_mismatch"
+    return ({probe: item for probe, item in values.items()
+        if item is not None}, "valid")
 
 
 def _objective_output_contract(schema: Any, probe_count: int
@@ -806,8 +835,9 @@ def score_verified_strategy_inclusion_pair(*, protocol: Mapping[str, Any],
         invocation_receipts_by_arm: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
     """Verify delivered paired calls, parse their bound outputs, and score them.
 
-    Receipts must include output text in the documented JSON answer format.
-    This establishes receipt-bound behavior for this task, not durable learning.
+    Each answer vector must parse under the task contract. Invalid confidence
+    is recorded as unavailable without discarding a valid answer vector. This
+    establishes receipt-bound behavior for this task, not durable learning.
     """
     if (not isinstance(invocation_receipts_by_arm, Mapping)
             or set(invocation_receipts_by_arm) != set(_ARMS)):
@@ -869,6 +899,7 @@ def score_verified_strategy_inclusion_pair(*, protocol: Mapping[str, Any],
 
     predictions: dict[str, dict[str, int | None]] = {}
     confidence: dict[str, dict[str, int]] = {}
+    confidence_status_by_arm: dict[str, str] = {}
     receipt_bindings: dict[str, dict[str, Any]] = {}
     for arm in _ARMS:
         receipt = invocation_receipts_by_arm[arm]
@@ -921,24 +952,25 @@ def score_verified_strategy_inclusion_pair(*, protocol: Mapping[str, Any],
             request.get("structured_output_schema"), len(probes))
         expected_fields = ({"answers", "confidence_basis_points"}
             if include_confidence else {"answers"})
-        if set(decoded) != expected_fields:
+        # Confidence is secondary to the preregistered answer-count outcome.
+        # Retain a parseable answer vector even when its confidence field is
+        # missing or malformed; score_verified records that status below.
+        if ("answers" not in decoded
+                or (set(decoded) - expected_fields)
+                or (not include_confidence and set(decoded) != expected_fields)):
             raise StrategyInclusionInterventionError(
                 "strategy_intervention_output_schema_mismatch:" + arm)
         predictions[arm] = _normalize_output_values(decoded["answers"], probes,
             field="answers", allow_null=allow_abstention)
         if include_confidence:
-            confidence_values = _normalize_output_values(
-                decoded["confidence_basis_points"], probes,
-                field="confidence", allow_null=True)
-            if (any(value is not None and not 0 <= value <= 10000
-                    for value in confidence_values.values())
-                    or any((predictions[arm][probe] is None)
-                        != (confidence_values[probe] is None)
-                        for probe in probes)):
-                raise StrategyInclusionInterventionError(
-                    "strategy_intervention_output_confidence_invalid:" + arm)
-            confidence[arm] = {probe: value for probe, value
-                in confidence_values.items() if value is not None}
+            if "confidence_basis_points" not in decoded:
+                confidence[arm], confidence_status = {}, "missing"
+            else:
+                confidence[arm], confidence_status = (
+                    _normalize_confidence_for_scoring(
+                        decoded["confidence_basis_points"], probes,
+                        predictions=predictions[arm]))
+            confidence_status_by_arm[arm] = confidence_status
         receipt_bindings[arm] = {
             "receipt_id": receipt.get("receipt_id"),
             "receipt_digest": receipt.get("receipt_digest"),
@@ -962,6 +994,9 @@ def score_verified_strategy_inclusion_pair(*, protocol: Mapping[str, Any],
     semantic_score["exact_cycle_prompt_reconstructed"] = True
     semantic_score["paired_delivery_verified"] = True
     semantic_score["learning_established"] = False
+    semantic_score["confidence_output_status_by_arm"] = {
+        arm: confidence_status_by_arm.get(arm, "not_requested")
+        for arm in _ARMS}
     return {**semantic_score, "score_digest": _digest(semantic_score)}
 
 
@@ -1028,21 +1063,15 @@ def verify_strategy_inclusion_arm_receipt(*, protocol: Mapping[str, Any],
         request.get("structured_output_schema"), len(probes))
     expected_fields = ({"answers", "confidence_basis_points"}
         if include_confidence else {"answers"})
-    if set(decoded) != expected_fields:
+    # This receipt check gates answer scoring. Confidence validity is audited
+    # separately so an abstention/confidence mismatch cannot discard answers.
+    if ("answers" not in decoded
+            or (set(decoded) - expected_fields)
+            or (not include_confidence and set(decoded) != expected_fields)):
         raise StrategyInclusionInterventionError(
             "strategy_intervention_output_schema_mismatch:" + arm)
     answers = _normalize_output_values(decoded["answers"], probes,
         field="answers", allow_null=allow_abstention)
-    if include_confidence:
-        confidence = _normalize_output_values(decoded[
-            "confidence_basis_points"], probes, field="confidence",
-            allow_null=True)
-        if (any(value is not None and not 0 <= value <= 10000
-                    for value in confidence.values())
-                or any((answers[probe] is None) !=
-                    (confidence[probe] is None) for probe in probes)):
-            raise StrategyInclusionInterventionError(
-                "strategy_intervention_output_confidence_invalid:" + arm)
     return {
         "receipt_id": receipt.get("receipt_id"),
         "receipt_digest": receipt.get("receipt_digest"),

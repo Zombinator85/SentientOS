@@ -8,6 +8,8 @@ from tools.score_strategy_inclusion_pair_independent import (
     _outcome_row,
     _task_probe_inputs,
 )
+from tools import score_strategy_inclusion_pair_independent as independent_scorer
+from work import strategy_inclusion_intervention as strategy_intervention
 
 pytestmark = pytest.mark.no_legacy_skip
 
@@ -59,4 +61,110 @@ def test_wrong_input_copy_diagnostic_separates_wrong_copy_from_other_outcomes() 
         wrong_copy, correct_copy, wrong_noncopy, abstention)] == [
             ("incorrect", True), ("correct", False),
             ("incorrect", False), ("abstained", False)]
+
+
+def test_malformed_confidence_does_not_discard_answer_scoring(monkeypatch) -> None:
+    probes = ["probe-1", "probe-2", "probe-3"]
+    predictions = {"probe-1": 7, "probe-2": None, "probe-3": 13}
+    confidence, status = strategy_intervention._normalize_confidence_for_scoring(
+        [9000, 6000, 8500], probes, predictions=predictions)
+
+    assert confidence == {}
+    assert status == "answer_confidence_mismatch"
+
+    monkeypatch.setattr(strategy_intervention,
+        "validate_strategy_inclusion_protocol", lambda *, protocol: None)
+    protocol = {
+        "schema_version": strategy_intervention.LEGACY_SCHEMA_VERSION,
+        "protocol_digest": "sha256:" + "a" * 64,
+        "probe_binding_digests": probes,
+    }
+    score = strategy_intervention.score_strategy_inclusion_pair(
+        protocol=protocol,
+        answer_key={"probe-1": 7, "probe-2": 11, "probe-3": 17},
+        predictions={
+            "strategy_included": predictions,
+            "strategy_omitted": predictions,
+        },
+        confidence_basis_points={
+            "strategy_included": confidence,
+            "strategy_omitted": confidence,
+        },
+    )
+
+    assert score["correct_counts"] == {
+        "strategy_included": 1, "strategy_omitted": 1}
+    assert score["answered_counts"] == {
+        "strategy_included": 2, "strategy_omitted": 2}
+    assert score["abstained_counts"] == {
+        "strategy_included": 1, "strategy_omitted": 1}
+
+
+def test_independent_scorer_keeps_answers_when_confidence_conflicts(monkeypatch) -> None:
+    probes = ["probe-1", "probe-2"]
+    model_identity = {"model": "test-model"}
+    generation_config = {"temperature": 0}
+    prompt_digest = "a" * 64
+    task_digest = "sha256:" + "b" * 64
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["answers", "confidence_basis_points"],
+        "properties": {
+            "answers": {"type": "array", "minItems": 2, "maxItems": 2,
+                "items": {"anyOf": [{"type": "integer"},
+                    {"type": "null"}]}},
+            "confidence_basis_points": {"type": "array", "minItems": 2,
+                "maxItems": 2, "items": {"anyOf": [
+                    {"type": "integer"}, {"type": "null"}]}},
+        },
+    }
+    request = {
+        "request_id": "lmreq-" + "c" * 24,
+        "request_digest": "c" * 64,
+        "prompt_digest": prompt_digest,
+        "active_model_identity": model_identity,
+        "upstream_evidence": {"objective_task_digest": task_digest},
+        "structured_output_schema": schema,
+    }
+    posture = independent_scorer.SESSION_ONLY_POSTURE
+    request_binding = independent_scorer._normalized_request_digest(
+        request, posture)
+    output_text = '{"answers":[7,null],"confidence_basis_points":[9000,6000]}'
+    receipt = {
+        "request": request,
+        "effects": {"local_model_inference": True},
+        "status": "admitted_completed",
+        "output_truncated": False,
+        "fallback_occurred": False,
+        "generation_config": generation_config,
+        "output_text": output_text,
+        "output_digest": independent_scorer._payload_digest(
+            {"output": output_text}),
+        "receipt_id": "receipt-test",
+        "receipt_digest": "digest-test",
+    }
+    protocol = {
+        "invocation_prompt_digests": {"strategy_included":
+            "sha256:" + prompt_digest},
+        "preview_request_digests": {"strategy_included":
+            "sha256:" + request_binding},
+        "request_digest_binding_posture": posture,
+        "target_model_identity_digest":
+            independent_scorer._payload_digest(model_identity),
+        "task_digest": task_digest,
+        "generation_config_digest":
+            independent_scorer._payload_digest(generation_config),
+    }
+    monkeypatch.setattr(independent_scorer, "validate_receipt",
+        lambda receipt: (True, []))
+
+    answers, confidence, _bindings, confidence_status = (
+        independent_scorer._read_receipt_output(
+            receipt, arm="strategy_included", protocol=protocol,
+            probes=probes))
+
+    assert answers == [7, None]
+    assert confidence is None
+    assert confidence_status == "answer_confidence_mismatch"
 
