@@ -1,0 +1,103 @@
+# Cognition research adaptation note — 2026-12-11
+
+## Decision
+
+Continue with SentientOS's existing evidence and history owners. Reuse research
+mechanisms as hypotheses and comparison arms; do not import another agent
+framework or treat a larger memory store as learning. Preserve immutable
+experience records. Refine a separate, versioned eligibility projection for
+what can guide a later task, and measure whether that guidance changes correct
+answers on disjoint tasks.
+
+## Evidence from research
+
+- **AutoGuide** generates conditional guidelines from prior experience and
+  selects them for the current state. Its useful mechanism is contextual
+  applicability, not an unqualified global instruction. The existing research
+  owners `work/experience_induction_guideline_selection.py` and
+  `work/verified_guideline_applicability.py` already represent these ideas as
+  answer-free, non-authoritative experimental contracts. The NeurIPS paper
+  describes the method; this note does not reuse its source code.
+- **PlugMem** separates episodic, semantic, and procedural knowledge and
+  organizes retrieval around knowledge units. Its repository declares
+  Apache-2.0. SentientOS already distinguishes scored episodes, descriptive
+  evidence, and prescriptive candidates; the transferable idea is keeping
+  those roles separate, not adopting PlugMem's runtime. [Paper](https://arxiv.org/abs/2603.03296),
+  [repository and license](https://github.com/TIMAN-group/PlugMem).
+- **ReMe** combines success/failure distillation, context-adaptive reuse, and
+  utility-based refinement. Those mechanisms motivate selective promotion and
+  maintenance, but the paper's benchmark results do not establish effects in
+  SentientOS. The official repository currently declares Apache-2.0;
+  integration is unnecessary for adapting the ideas.
+  [Paper](https://aclanthology.org/2026.findings-acl.829/),
+  [repository license](https://github.com/agentscope-ai/ReMe/blob/main/LICENSE).
+- **Experience-following evidence** reports that similar retrieved inputs can
+  induce similar outputs, allowing both useful examples and mistakes to
+  propagate. SentientOS's measured input-copy errors are a direct reason to
+  keep copy rate and answer correctness separate when scoring memory effects.
+  [ACL 2026 study](https://aclanthology.org/2026.acl-long.27/).
+- **Memory filtering evidence** finds that false deletion can be more damaging
+  than false retention in its tested synthetic setting, while bad labels can
+  still steer generation. This supports preserving historical records and
+  changing only a new, evidence-bound retrieval projection. It does not
+  establish a universal retention policy.
+  [REALM 2026 study](https://aclanthology.org/2026.realm-1.16/).
+
+## Existing SentientOS mechanisms
+
+- `sentientos.resident_developmental_cognition` validates task-family examples
+  against recorded deterministic scores, ranks favorable/comparable evidence
+  above wrong or abstained examples, tracks overlapping probes, and exposes
+  matched retrieval and lesson-evidence prompt projections.
+- `work.experience_induction_guideline_selection` freezes answer-free
+  candidate banks and verifies that a selector returns only offered IDs.
+- `work.verified_guideline_applicability` revalidates source candidates and
+  withholds ambiguous, unsupported, changed-context, or non-unique matches.
+  Its generic `certify_applicability` path re-induces the target rule from
+  public target support and therefore cannot establish target-support-free
+  transfer.
+- A separate `certify_history_rule_applicability` path does support an empty
+  target-support list, but only when the source and target owners attest the
+  same stable recurrence context and shared private roster. The bank projection
+  can select a uniquely matching source rule under that contract. This is a
+  useful narrow experiment path, not an open-ended contextual selector or
+  evidence of resident integration. The broader evaluation must freeze its
+  applicability decision from pre-existing context evidence before held-out
+  outcomes exist.
+- Existing V8 and successor reports show that supplied history can change
+  answers on fresh synthetic probes. They also report copying and abstention
+  failures. They do not show that a lesson was admitted into resident
+  cognition and then changed later behavior after target-specific support was
+  removed.
+
+## Next empirical question
+
+The next learning claim needs a disjoint held-out task whose rule is absent
+from its prompt and whose input probes do not overlap source episodes. Bind
+the retained, independently scored source evidence and its exact implementation
+bytes before target generation. Compare the same resident system with:
+
+1. no retained lesson;
+2. raw source episodes;
+3. an evidence-derived, context-qualified prescriptive lesson; and
+4. a matched contradictory or non-applicable lesson control.
+
+Score correct answers, wrong answers, abstentions, and copied inputs
+separately at the task unit. Preserve the source records in every arm; vary
+only the eligibility projection and delivered content. A positive result must
+be attributable to the retained experience, survive a restart or equivalent
+state reload, and transfer to disjoint tasks. A selector choosing the right ID,
+a prompt changing, or a deterministic rule fitting target support is not by
+itself evidence of cumulative learning. Cumulative evidence additionally needs
+sequential rounds: admit only lessons justified by earlier completed scores,
+then test the updated bank on a new disjoint cohort and compare its effect with
+the unchanged earlier bank and a no-retained-lesson condition. Previously
+scored cohorts become source evidence only after their held-out role is closed;
+future cohorts remain uncontaminated.
+
+Exact source-byte capture remains a prerequisite for the next frozen study.
+The standalone capture helper drafted during this review was removed because no
+active study runner called it and its behavior had not been validated. Add
+capture and final-precommit verification inside the versioned pre-target
+coordinator when a real cohort is ready; the coordinator must enforce that
+verification before it creates targets or scoring keys.
