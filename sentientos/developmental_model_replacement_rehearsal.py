@@ -11,9 +11,14 @@ from typing import Any, Mapping, cast
 from .config import GenerationConfig, ModelCandidate, ModelConfig
 from .control_plane_kernel import ControlPlaneKernel
 from .developmental_model_replacement_campaign import DevelopmentalModelReplacementCampaign
-from .developmental_model_replacement_experiment import (CognitiveModelIdentity,
-    DevelopmentalModelReplacementExperiment, FrozenCausalContext, ModelDevelopmentProvenance,
-    ModelReplacementArtifactStore, ObjectivePredictionTask, _digest)
+from .developmental_model_replacement_experiment import (
+    FAMILY_TASK_SCHEMA_V3, FAMILY_TASK_SCHEMA_V4, FAMILY_TASK_SCHEMA_V5,
+    FAMILY_TASK_SCHEMA_V6, FAMILY_TASK_SCHEMA_V7, FAMILY_TASK_SCHEMA_V8,
+    FAMILY_TASK_SCHEMA_V9, CognitiveModelIdentity,
+    DevelopmentalModelReplacementExperiment, FrozenCausalContext,
+    ModelDevelopmentProvenance, ModelReplacementArtifactStore,
+    ObjectivePredictionTask, _digest, _response_contract_version_from_descriptor,
+)
 from .developmental_model_replacement_experimental_serving import (
     APPROVAL_SCHEMA, ExperimentalModelServingController,
     ExperimentalModelServingError, approval_bindings)
@@ -311,13 +316,44 @@ def _task(scenario: Mapping[str, Any]) -> ObjectivePredictionTask | None:
     probes = raw.get("probe_inputs")
     nonce = scenario.get("objective_task_commitment_nonce")
     if isinstance(probes, list):
-        if isinstance(nonce, str):
-            return ObjectivePredictionTask(raw["multiplier"], raw["offset"], probes[0],
-                tuple(probes[1:]), raw.get("task_family_id"),
-                raw.get("requires_task_family_history", False), commitment_nonce=nonce)
-        return ObjectivePredictionTask(raw["multiplier"], raw["offset"], probes[0],
-            tuple(probes[1:]), raw.get("task_family_id"),
-            raw.get("requires_task_family_history", False))
+        schema_versions = {
+            FAMILY_TASK_SCHEMA_V3: 3,
+            FAMILY_TASK_SCHEMA_V4: 4,
+            FAMILY_TASK_SCHEMA_V5: 5,
+            FAMILY_TASK_SCHEMA_V6: 6,
+            FAMILY_TASK_SCHEMA_V7: 7,
+            FAMILY_TASK_SCHEMA_V8: 8,
+            FAMILY_TASK_SCHEMA_V9: 9,
+            "sentientos.affine_prediction_task_suite:v2": 4,
+        }
+        schema_version = raw.get("schema_version")
+        if schema_version is None:
+            family_contract_version = 4
+        else:
+            resolved_version = schema_versions.get(schema_version)
+            if resolved_version is None:
+                raise ValueError("rehearsal_objective_task_schema_unsupported")
+            family_contract_version = resolved_version
+        context = scenario.get("context")
+        projection = (context.get("current_projection_payload")
+            if isinstance(context, Mapping) else None)
+        descriptor = (projection.get("objective_task")
+            if isinstance(projection, Mapping) else None)
+        descriptor = descriptor if isinstance(descriptor, Mapping) else None
+        response_contract_version = _response_contract_version_from_descriptor(
+            descriptor)
+        return ObjectivePredictionTask(raw["multiplier"], raw["offset"],
+            probes[0], tuple(probes[1:]), raw.get("task_family_id"),
+            raw.get("requires_task_family_history", False),
+            **({"commitment_nonce": nonce} if isinstance(nonce, str) else {}),
+            family_contract_version=family_contract_version,
+            history_task_family_ids=tuple(raw.get("history_task_family_ids", ())),
+            history_prompt_identity_policy=(descriptor.get(
+                "history_prompt_identity_policy")
+                if descriptor is not None else None),
+            response_contract_version=response_contract_version,
+            recurrence_context_id=raw.get("recurrence_context_id"),
+            recurrence_context_status=raw.get("recurrence_context_status"))
     if isinstance(nonce, str):
         return ObjectivePredictionTask(raw["multiplier"], raw["offset"], raw["probe_input"],
             commitment_nonce=nonce)
