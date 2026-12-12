@@ -9900,7 +9900,7 @@ saved score digest. Prescription scored 47/48, with conditional and full typed
 representations at 46/48. No-history, raw-experience, and sham arms each had
 zero correct among 12 answered probes; no-history and sham also had one invalid
 block. This is a promising but narrow result from one synthetic task family and
-one candidate. The [pilot report](../../work/typed_candidate_representation_pilot_20261206.md)
+one candidate. The [pilot report](https://github.com/Zombinator85/SentientOS/blob/63fcf1830fa0181049e2affe9b0358f17f96602e/work/typed_candidate_representation_pilot_20261206.md)
 and [answer-free score summary](../../artifacts/experiments/typed-candidate-representation-pilot-20261206/score-summary-v2.json)
 preserve the limits. It does not establish resident integration or cumulative
 learning.
