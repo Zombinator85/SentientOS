@@ -41,6 +41,7 @@ from sentientos.local_model import ActiveModelIdentity
 from sentientos.local_model import (
     GenerationConfig, ModelCandidate, ModelConfig,
     candidate_artifact_identity, candidate_configuration_digest,
+    legacy_candidate_artifact_identity,
 )
 from sentientos.local_model_authority import (
     build_rootless_experimental_developmental_authority_map,
@@ -206,7 +207,8 @@ def _read_receipt(cycle_root: Path) -> tuple[Path, dict[str, Any]]:
 
 
 def _reconstruct_source_authority_policy_digest(cycle_root: Path,
-        identity_payload: Mapping[str, Any]) -> str:
+        identity_payload: Mapping[str, Any],
+        source_request: Mapping[str, Any] | None = None) -> str:
     """Rebuild the stable authority policy from the pinned source config."""
     terminal = json.loads((cycle_root / "cycle-result.json").read_text(
         encoding="utf-8"))
@@ -228,19 +230,45 @@ def _reconstruct_source_authority_policy_digest(cycle_root: Path,
     config = ModelConfig([candidate], default_engine="ollama",
         max_context_tokens=payload["max_context_tokens"],
         generation=GenerationConfig(**dict(payload["generation"])))
-    resolved, semantic, content_digest, artifact_size, sidecar_digest = (
-        candidate_artifact_identity(candidate, {}))
-    reconstructed_identity = ActiveModelIdentity(engine="ollama",
+    configuration_digest = candidate_configuration_digest(
+        candidate, config, "ollama")
+    identity_candidates = [candidate_artifact_identity(candidate, {}, "ollama")]
+    # Historical source receipts may carry the pre-v2 Ollama identity, which
+    # hashes the local manifest file itself. Accept that identity only when
+    # its complete reconstruction exactly matches the frozen receipt.
+    identity_candidates.append(legacy_candidate_artifact_identity(candidate, {}))
+    reconstructed_identities = [ActiveModelIdentity(engine="ollama",
         resolved_artifact_path=resolved,
         semantic_artifact_identity=semantic,
         model_content_sha256=content_digest,
         artifact_size_bytes=artifact_size,
         sidecar_metadata_digest=sidecar_digest,
-        configuration_digest=candidate_configuration_digest(
-            candidate, config, "ollama"),
+        configuration_digest=configuration_digest,
         candidate_index=0, posture="development_only", fallback=False)
-    if reconstructed_identity.to_dict() != dict(identity_payload):
+        for resolved, semantic, content_digest, artifact_size, sidecar_digest
+        in identity_candidates]
+    matched_identity_index = next((index for index, value in
+        enumerate(reconstructed_identities)
+        if value.to_dict() == dict(identity_payload)), None)
+    reconstructed_identity = (reconstructed_identities[matched_identity_index]
+        if matched_identity_index is not None else None)
+    if reconstructed_identity is None:
         raise ValueError("source_model_configuration_identity_mismatch")
+    if matched_identity_index == 1:
+        # The receipt is frozen under the pre-v2 identity scheme. Its verified
+        # request binds the authority-map digests from that scheme; rebuilding
+        # a v2 map would describe a different identity and falsely reject the
+        # valid historical receipt.
+        policy_digest = (source_request.get("authority_map_policy_digest")
+            if isinstance(source_request, Mapping) else None)
+        map_digest = (source_request.get("authority_map_digest")
+            if isinstance(source_request, Mapping) else None)
+        if (not isinstance(policy_digest, str) or len(policy_digest) != 64
+                or any(char not in "0123456789abcdef" for char in policy_digest)
+                or not isinstance(map_digest, str) or len(map_digest) != 64
+                or any(char not in "0123456789abcdef" for char in map_digest)):
+            raise ValueError("historical_source_authority_binding_unavailable")
+        return policy_digest
     authority_map = build_rootless_experimental_developmental_authority_map(
         config, allowed_roots=(artifact_path.parent,),
         observed_at="2026-11-23T00:00:00+00:00")
@@ -248,6 +276,11 @@ def _reconstruct_source_authority_policy_digest(cycle_root: Path,
         "resident_developmental_history_intervention_experiment")
     if record is None:
         raise ValueError("source_model_authority_policy_unavailable")
+    if (not isinstance(source_request, Mapping)
+            or source_request.get("authority_map_digest") != authority_map.map_digest
+            or source_request.get("authority_map_policy_digest")
+                != authority_map.policy_digest):
+        raise ValueError("source_model_authority_binding_mismatch")
     return authority_map.policy_digest
 
 
@@ -372,7 +405,8 @@ def _plan_bound_identity(plan_path: Path, cycle_index: int, *,
 def build_preflight(*, cycle_root: Path, seed: int,
         task_family_id: str, plan_path: Path | None = None,
         cycle_index: int = 0,
-        journal_root: Path | None = None) -> dict[str, Any]:
+        journal_root: Path | None = None,
+        transfer_probe_count: int = 3) -> dict[str, Any]:
     cycle_root = cycle_root.resolve(strict=True)
     receipt_path, receipt = _read_receipt(cycle_root)
     request = receipt["request"]
@@ -414,7 +448,8 @@ def build_preflight(*, cycle_root: Path, seed: int,
                 definitions=definitions, ledger=ledger),
             current_sequence=ledger.current_sequence)
         authority_policy_digest = (None if request_builder is not None else
-            _reconstruct_source_authority_policy_digest(cycle_root, identity))
+            _reconstruct_source_authority_policy_digest(cycle_root, identity,
+                request))
         invoker = _NoInferenceInvoker(request,
             identity_override=identity_override,
             request_builder=request_builder,
@@ -426,7 +461,8 @@ def build_preflight(*, cycle_root: Path, seed: int,
             invoker=invoker, current_sequence=ledger.current_sequence,
             invocation_receipt_verifier=_LocalReceiptVerifier(cycle_root))
         task_pair = rootless_integer_affine_transfer_task_pair(seed,
-            task_family_id=task_family_id)
+            task_family_id=task_family_id,
+            transfer_probe_count=transfer_probe_count)
         task = task_pair[1]
         snapshot = WorldStateBoardBuilder(clock=lambda: datetime(
             2026, 11, 23, tzinfo=timezone.utc)).build((),
@@ -637,13 +673,16 @@ def main() -> int:
     parser.add_argument("--plan", type=Path,
         help="verified campaign plan; reconstruct this cycle's model identity without loading it")
     parser.add_argument("--cycle-index", type=int, default=0)
+    parser.add_argument("--transfer-probe-count", type=int, default=3,
+        help="number of held-out probes in the task passed through the owner")
     parser.add_argument("--journal-root", type=Path,
         help="private experiment journal for the salted task plan and frozen protocol")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     result = build_preflight(cycle_root=args.cycle_root, seed=args.seed,
         task_family_id=args.task_family_id, plan_path=args.plan,
-        cycle_index=args.cycle_index, journal_root=args.journal_root)
+        cycle_index=args.cycle_index, journal_root=args.journal_root,
+        transfer_probe_count=args.transfer_probe_count)
     if args.output.exists():
         raise ValueError("preflight_output_already_exists")
     args.output.parent.mkdir(parents=True, exist_ok=True)

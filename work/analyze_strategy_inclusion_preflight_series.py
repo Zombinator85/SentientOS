@@ -446,11 +446,31 @@ def analyze_series(*, series_path: Path, analysis_path: Path,
     series, series_raw = _read_json(series_path)
     analysis, analysis_raw = _read_json(analysis_path)
     runtime_inputs, runtime_inputs_raw = _read_json(runtime_inputs_path)
-    if (series.get("schema_version") !=
-            "sentientos.strategy_inclusion_matched_task_cpu_preflight_series:v1"
-            or series.get("status") != "three_receipt_bound_preflights_verified"
+    series_schema = series.get("schema_version")
+    if series_schema == (
+            "sentientos.strategy_inclusion_matched_task_cpu_preflight_series:v1"):
+        expected_task_count = 3
+        expected_probe_count = 3
+        expected_series_status = "three_receipt_bound_preflights_verified"
+        expected_analysis_schema = (
+            "sentientos.strategy_inclusion_matched_task_analysis_protocol:v1")
+    elif series_schema == (
+            "sentientos.strategy_inclusion_matched_task_cpu_preflight_series:v2"):
+        expected_task_count = series.get("expected_task_count")
+        expected_probe_count = series.get("probe_count_per_task")
+        expected_series_status = "receipt_bound_preflights_verified"
+        if (type(expected_task_count) is not int
+                or not 1 <= expected_task_count <= 512
+                or type(expected_probe_count) is not int
+                or not 1 <= expected_probe_count <= 16):
+            raise SeriesAnalysisError("series_expected_task_count_invalid")
+        expected_analysis_schema = (
+            "sentientos.strategy_inclusion_matched_task_analysis_protocol:v2")
+    else:
+        raise SeriesAnalysisError("series_analysis_protocol_binding_invalid")
+    if (series.get("status") != expected_series_status
             or analysis.get("schema_version") !=
-                "sentientos.strategy_inclusion_matched_task_analysis_protocol:v1"
+                expected_analysis_schema
             or series.get("analysis_protocol") != analysis_path.name
             or series.get("analysis_protocol_digest") != _file_digest(analysis_raw)
             or runtime_inputs.get("schema_version") !=
@@ -458,9 +478,27 @@ def analyze_series(*, series_path: Path, analysis_path: Path,
         raise SeriesAnalysisError("series_analysis_protocol_binding_invalid")
     tasks = series.get("task_instances")
     entries = runtime_inputs.get("task_instances")
-    if (not isinstance(tasks, list) or len(tasks) != 3
+    primary = analysis.get("primary_outcome")
+    inference_policy = analysis.get("inference_policy")
+    if (analysis.get("task_instance_count") != expected_task_count
+            or analysis.get("probes_per_task_instance") != expected_probe_count
+            or not isinstance(primary, Mapping)
+            or primary.get("name") !=
+                "exact_answer_count_difference_included_minus_omitted"
+            or primary.get("per_task_range") !=
+                [-expected_probe_count, expected_probe_count]
+            or primary.get("aggregate_range") !=
+                [-expected_task_count * expected_probe_count,
+                    expected_task_count * expected_probe_count]
+            or primary.get("complete_series_required") is not True
+            or not isinstance(inference_policy, Mapping)
+            or inference_policy.get("p_values") is not False
+            or inference_policy.get("statistical_significance_claim") is not False):
+        raise SeriesAnalysisError("series_analysis_endpoints_invalid")
+    if (not isinstance(tasks, list) or len(tasks) != expected_task_count
             or not isinstance(entries, list) or len(entries) != len(tasks)
             or any(not isinstance(item, Mapping) for item in tasks + entries)
+            or any(item.get("probe_count") != expected_probe_count for item in tasks)
             or [item.get("task_seed") for item in tasks]
                 != analysis.get("expected_task_seeds")
             or analysis.get("preflight_series") != series_path.name
