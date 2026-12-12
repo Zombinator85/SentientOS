@@ -56,6 +56,30 @@ They were changed to mode 700; the receipt files and contents were not edited.
 The corrected scorer then completed successfully. A separate arithmetic
 recheck reproduced the 53/0/11 task outcomes and exact sign-test probability.
 
+### Execution chronology relative to the V7 report
+
+The earlier V7 protocol report records V6's state when V7 was frozen:
+the original V6 target pairs had been generated, but its first prompt-fit
+attempt failed with `cpu_vocab_identity_worker_source_mismatch`; no model call,
+target-key read, or target-output read had occurred. That report's statement
+that V6 was then unscored is accurate for that checkpoint. V7 used the
+separate `[510001, 540001)` range and did not reuse V6 probes.
+
+V6 later resumed the same already-generated 67-task cohort after the fit
+identity discrepancy was resolved. The V6 audit code validated the live
+CPU-only tokenizer worker from the clean
+`v8-transfer-cpu-fit` checkout at `8fee657e61119e08518eb9e23465dd8101aa8d75`.
+The worker file in that checkout had raw SHA-256
+`6cd4c142ef39f79f225fe84a50be20a746bb5d90f02a76d2259b3e33c2f1d5d2`; the
+Windows-line-ending copy in the V6 source snapshot had raw SHA-256
+`da91995438fbd6c023a106350cc8cb20340f200bb986bf20e20cc3fa9dc06a8c`. Their
+LF-normalized contents were identical. The fit receipt binds both raw hashes,
+the external checkout identity and clean state, the runtime snapshot and
+lock, one CPU thread, zero GPU layers, and no inference or scoring-key access.
+This was a resumed preflight for the original V6 cohort, not a new target
+generation. The cohort then made its first and only 128 model calls in four
+32-call sessions without retries.
+
 After scoring, the repository's read-only privilege lint found that the
 dispatcher filename requires the repository's standard privilege banner. The
 published dispatcher now carries that banner and the expected docstring order;
