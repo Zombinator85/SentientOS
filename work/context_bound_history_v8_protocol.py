@@ -104,6 +104,9 @@ def freeze_plan(*, precommit: dict[str, Any],
     from work.freeze_context_bound_history_v8_precommit import (
         _implementation_hashes,
     )
+    from work.context_bound_history_v8_source_bundle import (
+        verify_source_bundle_file,
+    )
     current_precommit_implementation = _implementation_hashes(
         Path(__file__).resolve().parents[1])
     precommit_body = {key: value for key, value in precommit.items()
@@ -175,6 +178,21 @@ def freeze_plan(*, precommit: dict[str, Any],
             or fit_receipt.get("target_outputs_read") is not False
             or fit_receipt.get("model_inference_performed") is not False):
         raise ValueError("v8_protocol_prompt_fit_receipt_invalid")
+    source_bundle = precommit.get("implementation_source_bundle")
+    if not isinstance(source_bundle, dict):
+        raise ValueError("v8_plan_source_bundle_missing")
+    workspace = Path(str(precommit.get("workspace_path", ""))).resolve(
+        strict=True)
+    target_cohort = Path(str(precommit.get("target_cohort_path", ""))).resolve(
+        strict=True)
+    custody = (workspace / "sentientos-data"
+        / "rootless-experimental").resolve(strict=True)
+    verify_source_bundle_file(
+        path=Path(str(source_bundle.get("archive_path", ""))),
+        descriptor=source_bundle,
+        expected_hashes=precommit["implementation_sha256"],
+        custody_root=custody,
+        expected_parent=target_cohort.parent)
     fit_pairs = fit_receipt.get("pairs")
     pairs = prompt_pair_manifest.get("pairs")
     if (not isinstance(pairs, list) or len(pairs) != 67
