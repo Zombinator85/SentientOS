@@ -121,10 +121,27 @@ def audit(*, target_root: Path, precommit_path: Path,
     precommit_body = {key: value for key, value in precommit.items()
         if key != "precommit_digest"}
     if (precommit.get("schema_version")
-            != "sentientos.context_bound_history_v8_precommit:v2"
+            != "sentientos.context_bound_history_v8_precommit:v3"
+            or precommit.get("status")
+                != "v8_response_v3_source_archived_precommitted_before_generation"
             or precommit.get("precommit_digest") != digest(precommit_body)
             or precommit.get("target_cohort_path") != str(target_root)):
         raise ValueError("v8_prompt_fit_precommit_invalid")
+    from work.context_bound_history_v8_source_bundle import (
+        verify_source_bundle_file,
+    )
+    workspace = _private_directory(Path(str(precommit.get("workspace_path", ""))))
+    custody = _private_directory(workspace / "sentientos-data"
+        / "rootless-experimental")
+    source_bundle = precommit.get("implementation_source_bundle")
+    if not isinstance(source_bundle, dict):
+        raise ValueError("v8_prompt_fit_source_bundle_missing")
+    verify_source_bundle_file(
+        path=Path(str(source_bundle.get("archive_path", ""))),
+        descriptor=source_bundle,
+        expected_hashes=precommit["implementation_sha256"],
+        custody_root=custody,
+        expected_parent=precommit_path.parent)
     pair_manifest, _ = _read_json(target_root / "prompt-pair-manifest.json")
     pair_body = {key: value for key, value in pair_manifest.items()
         if key != "prompt_pair_manifest_digest"}

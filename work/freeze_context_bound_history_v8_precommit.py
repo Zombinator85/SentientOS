@@ -23,9 +23,17 @@ from scripts.prepare_variable_mapping_source_task import (
 from work.negative_guidance_intervention import digest
 from work.context_bound_history_v8_scoring import output_schema_digest_for
 from work.typed_candidate_sign_test_power import minimum_fixed_blocks
+from work.context_bound_history_v8_source_bundle import (
+    MAX_ARCHIVE_BYTES,
+    SCHEMA as SOURCE_BUNDLE_SCHEMA,
+    build_source_archive,
+    manifest_digest as source_bundle_manifest_digest,
+    verify_source_archive,
+)
 
 
-SCHEMA = "sentientos.context_bound_history_v8_precommit:v2"
+SCHEMA = "sentientos.context_bound_history_v8_precommit:v3"
+STATUS = "v8_response_v3_source_archived_precommitted_before_generation"
 PLAN_SCHEMA = "sentientos.variable_mapping_source_cohort_plan:v7"
 AUDIT_SCHEMA = "sentientos.variable_mapping_history_candidate_audit:v5"
 PAIR_COUNT = 18
@@ -132,6 +140,7 @@ IMPLEMENTATION_FILES = (
     "sentientos/strict_json.py",
     "sentientos/rootless_experimental_ollama_epistemic_session.py",
     "sentientos/windows_handle_custody.py",
+    "work/context_bound_history_v8_source_bundle.py",
 )
 
 
@@ -237,6 +246,21 @@ def _implementation_hashes(repository: Path) -> dict[str, str]:
     return result
 
 
+def _write_new_private_bytes(path: Path, raw: bytes) -> None:
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fsync(stream.fileno())
+    directory_fd = os.open(path.parent, os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
 def freeze(*, workspace: Path, source_plan_path: Path,
         source_roster_path: Path, source_key_path: Path,
         candidate_audit_path: Path, target_cohort_path: Path,
@@ -259,10 +283,12 @@ def freeze(*, workspace: Path, source_plan_path: Path,
     target_parent = _private_directory(target_cohort_path.parent, root=custody)
     output_parent = _private_directory(output_path.parent, root=custody)
     receipt_path = target_parent / "target-preparation-receipt.json"
+    source_bundle_path = output_parent / (output_path.name + ".source.zip")
     if (target_parent != output_parent or target_cohort_path.exists()
             or target_cohort_path.is_symlink() or output_path.exists()
             or output_path.is_symlink() or receipt_path.exists()
-            or receipt_path.is_symlink()):
+            or receipt_path.is_symlink() or source_bundle_path.exists()
+            or source_bundle_path.is_symlink()):
         raise ValueError("v8_precommit_output_path_invalid")
 
     source_plan_path = Path(os.path.abspath(source_plan_path))
@@ -432,7 +458,29 @@ def freeze(*, workspace: Path, source_plan_path: Path,
         raise ValueError("v8_precommit_candidate_roster_binding_invalid")
 
     repository = Path(__file__).resolve().parents[1]
-    implementation_hashes = _implementation_hashes(repository)
+    source_bundle_raw, source_manifest = build_source_archive(
+        repository, IMPLEMENTATION_FILES)
+    implementation_hashes = {
+        row["path"]: row["sha256"] for row in source_manifest}
+    if implementation_hashes != _implementation_hashes(repository):
+        raise ValueError("v8_precommit_source_changed_during_capture")
+    source_bundle = {
+        "schema_version": SOURCE_BUNDLE_SCHEMA,
+        "archive_path": str(source_bundle_path.resolve(strict=False)),
+        "archive_sha256": hashlib.sha256(source_bundle_raw).hexdigest(),
+        "archive_size_bytes": len(source_bundle_raw),
+        "files": source_manifest,
+        "manifest_digest": source_bundle_manifest_digest(source_manifest),
+    }
+    if len(source_bundle_raw) > MAX_ARCHIVE_BYTES:
+        raise ValueError("v8_precommit_source_bundle_size_limit")
+    verify_source_archive(source_bundle_raw, descriptor=source_bundle,
+        expected_hashes=implementation_hashes)
+    _write_new_private_bytes(source_bundle_path, source_bundle_raw)
+    stored_source_bundle = _private_read(source_bundle_path,
+        maximum=MAX_ARCHIVE_BYTES)
+    verify_source_archive(stored_source_bundle, descriptor=source_bundle,
+        expected_hashes=implementation_hashes)
     generation_seed = secrets.randbits(32)
     generation = {
         "profile": "single_owner_verified_memory_64_independent_task_blocks",
@@ -463,7 +511,7 @@ def freeze(*, workspace: Path, source_plan_path: Path,
     analysis = _analysis_plan()
     body = {
         "schema_version": SCHEMA,
-        "status": "v8_response_v3_successor_precommitted_before_generation",
+        "status": STATUS,
         "workspace_path": str(workspace),
         "source_cohort_plan_path": str(source_plan_path.resolve(strict=True)),
         "source_cohort_plan_sha256": hashlib.sha256(plan_raw).hexdigest(),
@@ -487,6 +535,7 @@ def freeze(*, workspace: Path, source_plan_path: Path,
         "target_generation": generation,
         "analysis_plan": analysis,
         "implementation_sha256": implementation_hashes,
+        "implementation_source_bundle": source_bundle,
         "ordering_attestation": (
             "operator_asserted_frozen_before_target_generation"),
         "ordering_attestation_authenticated": False,
@@ -517,6 +566,8 @@ def freeze(*, workspace: Path, source_plan_path: Path,
     return {
         "status": result["status"],
         "precommit_digest": result["precommit_digest"],
+        "source_bundle_sha256": source_bundle["archive_sha256"],
+        "source_bundle_file_count": len(source_manifest),
         "candidate_audit_digest": audit["audit_digest"],
         "candidate_source_pair_id": candidate_pair_id,
         "recurring_target_count": RECURRING_TARGET_COUNT,
