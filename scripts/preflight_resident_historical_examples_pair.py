@@ -37,6 +37,7 @@ from sentientos.developmental_history_intervention_experiment import (
 from sentientos.developmental_model_replacement_experiment import (
     ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY,
     ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY,
+    ROOTLESS_INTEGER_AFFINE_NOVEL_TRANSFER_TASK_FAMILY,
     VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
     ObjectivePredictionTask,
     derive_rootless_task_commitment_nonces,
@@ -572,7 +573,8 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             or not 1 <= transfer_probe_count <= 16
             or (task_family_id not in {
                 ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY,
-                ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY}
+                ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY,
+                ROOTLESS_INTEGER_AFFINE_NOVEL_TRANSFER_TASK_FAMILY}
                 and not (variable_mapping_task and objective_task is not None
                     and expected_correct_support_examples_by_run is not None
                     and expected_support_source_task_digests is not None))
@@ -1950,6 +1952,7 @@ def main() -> int:
     parser.add_argument("--task-family", choices=(
         ROOTLESS_INTEGER_AFFINE_TRANSFER_TASK_FAMILY,
         ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY,
+        ROOTLESS_INTEGER_AFFINE_NOVEL_TRANSFER_TASK_FAMILY,
         VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY),
         default=ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY,
         help="task family used for matched history and held-out probes")
