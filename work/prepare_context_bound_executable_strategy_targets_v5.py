@@ -22,6 +22,14 @@ from work import freeze_context_bound_history_v8_precommit as v8_freezer
 from work import prepare_context_bound_history_v8_targets as v8_target_builder
 from work import context_bound_experimental_execution as execution_issuer
 from work.negative_guidance_intervention import digest
+from work.context_bound_history_v8_source_bundle import (
+    MAX_ARCHIVE_BYTES,
+    SCHEMA as SOURCE_BUNDLE_SCHEMA,
+    build_source_archive,
+    manifest_digest as source_bundle_manifest_digest,
+    verify_source_archive,
+    verify_source_bundle_file,
+)
 
 
 SCHEMA = "sentientos.context_bound_executable_strategy_targets_precommit:v5"
@@ -99,6 +107,8 @@ def _output_paths(*, precommit_path: Path, target_root: Path
     parent = target_root.parent
     return {
         "outer_precommit_path": str(precommit_path),
+        "outer_implementation_source_bundle_path": str(
+            parent / (precommit_path.name + ".source.zip")),
         "inner_v8_precommit_path": str(parent / "target-precommit.json"),
         "inner_v8_template_precommit_path": str(
             parent / "target-precommit-template.json"),
@@ -185,6 +195,31 @@ def freeze_precommit(*, workspace: Path, score_receipt_path: Path,
 
     repository = Path(__file__).resolve().parents[1]
     implementation_sha256 = _source_hashes(repository)
+    source_bundle_path = Path(
+        outputs["outer_implementation_source_bundle_path"])
+    source_bundle_raw, source_manifest = build_source_archive(
+        repository, list(implementation_sha256))
+    captured_hashes = {row["path"]: row["sha256"]
+        for row in source_manifest}
+    if captured_hashes != implementation_sha256:
+        raise ValueError("executable_strategy_source_changed_during_capture")
+    source_bundle = {
+        "schema_version": SOURCE_BUNDLE_SCHEMA,
+        "archive_path": str(source_bundle_path.resolve(strict=False)),
+        "archive_sha256": hashlib.sha256(source_bundle_raw).hexdigest(),
+        "archive_size_bytes": len(source_bundle_raw),
+        "files": source_manifest,
+        "manifest_digest": source_bundle_manifest_digest(source_manifest),
+    }
+    if len(source_bundle_raw) > MAX_ARCHIVE_BYTES:
+        raise ValueError("executable_strategy_source_bundle_size_limit")
+    verify_source_archive(source_bundle_raw, descriptor=source_bundle,
+        expected_hashes=implementation_sha256)
+    v8_freezer._write_new_private_bytes(source_bundle_path, source_bundle_raw)
+    stored_source_bundle = v8_freezer._private_read(source_bundle_path,
+        maximum=MAX_ARCHIVE_BYTES)
+    verify_source_archive(stored_source_bundle, descriptor=source_bundle,
+        expected_hashes=implementation_sha256)
     body = {
         "schema_version": SCHEMA,
         "status": "r9_score_verified_successor_v5_frozen_before_target_generation",
@@ -194,6 +229,7 @@ def freeze_precommit(*, workspace: Path, score_receipt_path: Path,
         "input_file_sha256": input_hashes,
         "verified_v8_score_receipt": score,
         "implementation_sha256": implementation_sha256,
+        "implementation_source_bundle": source_bundle,
         "successor_design": {
             "question": "context_bound_executable_strategy_application_on_fresh_targets",
             "target_task_family_schema": "sentientos.affine_prediction_task_family_suite:v8",
@@ -306,6 +342,14 @@ def prepare_targets(*, outer_precommit_path: Path) -> dict[str, Any]:
     repository = Path(__file__).resolve().parents[1]
     if precommit.get("implementation_sha256") != _source_hashes(repository):
         raise ValueError("executable_strategy_implementation_changed")
+    source_bundle = precommit.get("implementation_source_bundle")
+    source_bundle_path = Path(output_paths[
+        "outer_implementation_source_bundle_path"])
+    verify_source_bundle_file(path=source_bundle_path,
+        descriptor=source_bundle,
+        expected_hashes=precommit["implementation_sha256"],
+        custody_root=workspace / "sentientos-data" / "rootless-experimental",
+        expected_parent=target_parent)
     inputs = precommit.get("input_paths")
     expected_hashes = precommit.get("input_file_sha256")
     if (not isinstance(inputs, dict) or set(inputs) != set(INPUT_NAMES)
