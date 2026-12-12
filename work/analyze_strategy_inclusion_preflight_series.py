@@ -247,7 +247,8 @@ def _load_and_verify_task(*, task: Mapping[str, Any], analysis: Mapping[str, Any
         if key != "score_digest"}
     if (score.get("schema_version") not in {
             "sentientos.strategy_inclusion_intervention_score:v1",
-            "sentientos.strategy_inclusion_intervention_score:v2"}
+            "sentientos.strategy_inclusion_intervention_score:v2",
+            "sentientos.strategy_inclusion_intervention_score:v3"}
             or score.get("protocol_digest") != runtime_protocol_digest
             or score.get("score_digest") != score_digest
             or _digest(score_semantic) != score_digest
@@ -259,6 +260,26 @@ def _load_and_verify_task(*, task: Mapping[str, Any], analysis: Mapping[str, Any
             or score.get("probe_count") != len(
                 preflight_protocol.get("probe_binding_digests", ()))):
         raise SeriesAnalysisError("persisted_score_binding_invalid")
+    if score.get("schema_version") == (
+            "sentientos.strategy_inclusion_intervention_score:v3"):
+        confidence_status = score.get("confidence_output_status_by_arm")
+        allowed_confidence_status = {"not_requested", "valid", "missing",
+            "invalid_values", "out_of_range", "answer_confidence_mismatch"}
+        confidence_counts = score.get("confidence_scored_counts")
+        if (not isinstance(confidence_status, Mapping)
+                or set(confidence_status) != set(_ARMS)
+                or any(not isinstance(value, str)
+                    or value not in allowed_confidence_status
+                    for value in confidence_status.values())
+                or not isinstance(confidence_counts, Mapping)
+                or set(confidence_counts) != set(_ARMS)
+                or any(type(confidence_counts[arm]) is not int
+                    or not 0 <= confidence_counts[arm] <= len(
+                        preflight_protocol.get("probe_binding_digests", ()))
+                    for arm in _ARMS)
+                or any(confidence_status[arm] != "valid"
+                    and confidence_counts[arm] != 0 for arm in _ARMS)):
+            raise SeriesAnalysisError("score_confidence_output_status_invalid")
 
     receipt_bindings = score.get("invocation_receipt_bindings")
     if not isinstance(receipt_bindings, Mapping) or set(receipt_bindings) != set(_ARMS):
@@ -389,10 +410,11 @@ def _load_and_verify_task(*, task: Mapping[str, Any], analysis: Mapping[str, Any
             or score.get("confidence_scored_counts")
                 != confidence_scored_counts):
         raise SeriesAnalysisError("score_confidence_summary_mismatch")
-    # V2 binds these summaries in the score digest. V1 outcomes remain
-    # sufficient to derive the supplemental descriptive values below.
-    if score.get("schema_version") == (
-            "sentientos.strategy_inclusion_intervention_score:v2") and (
+    # V2 and later bind these summaries in the score digest. V1 outcomes
+    # remain sufficient to derive the supplemental descriptive values below.
+    if score.get("schema_version") in {
+            "sentientos.strategy_inclusion_intervention_score:v2",
+            "sentientos.strategy_inclusion_intervention_score:v3"} and (
             score.get("selective_accuracy_basis_points") != selective_accuracy
             or score.get("abstained_counts") != abstained_counts):
         raise SeriesAnalysisError("score_selective_summary_mismatch")
