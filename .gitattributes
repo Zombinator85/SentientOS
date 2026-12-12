@@ -9,3 +9,11 @@ artifacts/experiments/ordinary-chat-retention-20261125/balanced-transfer-distanc
 artifacts/experiments/ordinary-chat-retention-20261125/balanced-transfer-distance-ladder-hermes-rule-derivation-full-v1/source/** binary
 artifacts/experiments/ordinary-chat-retention-20261125/balanced-transfer-distance-ladder-hermes-explicit-rule-preflight-v1/source/** binary
 artifacts/experiments/ordinary-chat-retention-20261125/balanced-transfer-distance-ladder-hermes-explicit-rule-full-v1/source/** binary
+# Preserve the byte-pinned tokenizer runtime across Windows and POSIX checkouts.
+work/cpu_vocab_tokenizer_worker.py text eol=lf
+work/capture_cpu_vocab_tokenizer_identity.py text eol=lf
+work/cpu_vocab_tokenizer_runtime_lock_20261208.json text eol=crlf
+work/context_bound_history_v8_transfer_v7_cli.py text eol=lf
+work/context_bound_history_v8_transfer_v7_profile.py text eol=lf
+work/prepare_context_bound_executable_strategy_targets_v7.py text eol=lf
+work/context_bound_executable_strategy_transfer_replication_v7_20261212.md -text
