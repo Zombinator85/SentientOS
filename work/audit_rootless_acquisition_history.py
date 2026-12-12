@@ -23,6 +23,9 @@ from sentientos.developmental_history_intervention_experiment import (  # noqa: 
     _digest as experiment_digest,
 )
 from sentientos.governed_local_model_invocation import validate_receipt  # noqa: E402
+from sentientos.developmental_model_replacement_experiment import (  # noqa: E402
+    ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY,
+)
 from sentientos.local_model_authority import digest_payload  # noqa: E402
 from sentientos.local_runtime_provisioning import semantic_digest  # noqa: E402
 from sentientos.resident_developmental_cognition import (  # noqa: E402
@@ -942,6 +945,7 @@ def create_audit(*, cycle_root: Path, output_path: Path) -> dict[str, Any]:
     supported_families = {
         "rootless_integer_affine_transfer_low_range_v5",
         "rootless_integer_affine_transfer_low_range_v6",
+        ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY,
     }
     for fact in facts if isinstance(facts, (list, tuple)) else ():
         payload = fact.get("payload") if isinstance(fact, Mapping) else None
