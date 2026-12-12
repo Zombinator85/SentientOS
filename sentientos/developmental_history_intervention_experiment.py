@@ -1476,7 +1476,8 @@ class DevelopmentalExperimentStore:
         arms = {"strategy_included", "strategy_omitted"}
         if (score.get("schema_version") not in {
                 "sentientos.strategy_inclusion_intervention_score:v1",
-                "sentientos.strategy_inclusion_intervention_score:v2"}
+                "sentientos.strategy_inclusion_intervention_score:v2",
+                "sentientos.strategy_inclusion_intervention_score:v3"}
                 or score.get("protocol_digest") != protocol_digest
                 or not _valid_sha256_digest(score_digest)
                 or _strategy_intervention_digest(semantic) != score_digest
@@ -1522,7 +1523,8 @@ class DevelopmentalExperimentStore:
         receipt_bindings = value.get("invocation_receipt_bindings")
         if (value.get("schema_version") not in {
                 "sentientos.strategy_inclusion_intervention_score:v1",
-                "sentientos.strategy_inclusion_intervention_score:v2"}
+                "sentientos.strategy_inclusion_intervention_score:v2",
+                "sentientos.strategy_inclusion_intervention_score:v3"}
                 or value.get("protocol_digest") != protocol_digest
                 or value.get("score_digest") != score_digest
                 or _strategy_intervention_digest(semantic) != score_digest
