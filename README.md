@@ -241,6 +241,13 @@ estimate false inclusion or qualify retrieval quality; the floor remains
 unchanged. See the [threshold distribution](artifacts/experiments/semantic-retrieval-capacity-20261123/federated_semantic_similarity_floor_distribution_20261201.json)
 and [retrieval experiment record](docs/development/semantic_developmental_history_retrieval_experiment.md).
 
+A separate resident-history pair changed Hermes's answer vector on all 12
+probes when one retained example was included, but both arms scored 0/12
+correct. A post-hoc distance audit found the included outputs closer to the
+targets; source drift prevents exact reproduction from the current checkout.
+This is an exploratory output-change result, not evidence of learning or
+improvement. See the [result and provenance limits](work/g4_resident_history_pair_result_20261212.md).
+
 The next rejected-rule prompt hypothesis, `positive_evidence_rederive_v1`, is
 now frozen across six fresh matched pairs with 72 unique probes. CPU preflight
 reconstructed the exact prompt pairs and confirmed the shared history set; no
