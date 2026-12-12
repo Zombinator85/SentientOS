@@ -1,0 +1,142 @@
+{
+  "schema_version": "sentientos.synthetic_experimental_result_aggregate:v1",
+  "study": {
+    "name": "Context-bound resident-history transfer, response contract v3",
+    "date": "2026-12-12",
+    "design": "Frozen paired comparison of current-only and history-enabled owner prompts on fresh probes.",
+    "scope": "One verified lesson in its matching recurrence owner context; no population claim across memories.",
+    "target_task_count": 64,
+    "probes_per_task": 12,
+    "probes_per_arm": 768,
+    "primary_unit": "paired target task",
+    "task_block_sampling": "independent_uniform_with_replacement_across_task_blocks",
+    "prepared_control_tasks": {
+      "changed": 1,
+      "unseen": 1,
+      "foreign_recurring": 1
+    },
+    "control_tasks_inferred": false,
+    "response_contract_version": 3,
+    "history_selected_target_count": 64,
+    "resident_integration": false,
+    "candidate_authority": false,
+    "source_lesson_count": 1,
+    "owner_context_count": 1
+  },
+  "model_and_runtime": {
+    "model_tag": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
+    "model_blob_digest": "sha256:7ad9be1e446e3da0c149fdf55284c90be666d3e13c6e2581587853f4f9538073",
+    "model_manifest_digest": "sha256:ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989",
+    "template_digest": "sha256:2d54db2b9bb29ce7db54fea63a891f5859603813c555b1f88b5e0994652897f9",
+    "ollama_version": "0.40.21",
+    "gpu_layers": 40,
+    "generation": {
+      "context_tokens": 8192,
+      "gpu_layers": 40,
+      "max_new_tokens": 1024,
+      "repetition_penalty": 1.1,
+      "seed": 42,
+      "temperature": 0.6,
+      "top_p": 0.9
+    }
+  },
+  "results": {
+    "arms": {
+      "current_only": {
+        "probe_count": 768,
+        "correct_count": 0,
+        "wrong_count": 0,
+        "abstention_count": 768,
+        "answered_count": 0,
+        "input_copy_count": 0,
+        "input_copy_wrong_count": 0
+      },
+      "history_enabled": {
+        "probe_count": 768,
+        "correct_count": 496,
+        "wrong_count": 188,
+        "abstention_count": 84,
+        "answered_count": 684,
+        "input_copy_count": 109,
+        "input_copy_wrong_count": 109
+      }
+    },
+    "paired_task_outcomes": {
+      "win": 46,
+      "loss": 0,
+      "tie": 18
+    },
+    "primary_test": {
+      "alpha": 0.025,
+      "alternative": "history_enabled_has_higher_task_accuracy",
+      "history_losses": 0,
+      "history_wins": 46,
+      "non_tied_task_count": 46,
+      "p_value": 1.4210854715202004e-14,
+      "population_inference_across_memories": false,
+      "reject_null": true,
+      "test": "one_sided_exact_sign_test",
+      "ties_excluded": 18
+    }
+  },
+  "interpretation": {
+    "supported": "Supplying this verified history lesson improved task-level accuracy on fresh probes in its matching owner context relative to the paired current-only prompt.",
+    "not_established": [
+      "Learning that persists after the lesson is removed.",
+      "Generalization across independent memories, recurrence contexts, task families, or models.",
+      "Cumulative developmental improvement or resident writeback."
+    ],
+    "remaining_failure": "The history-enabled arm still copied probe inputs incorrectly on 109 of 768 probes."
+  },
+  "provenance": {
+    "source_precommit_digest": "sha256:30900a27b417e29a201b1e68ac239d6976cfcb267397a9261e9daa3460940d93",
+    "source_score_receipt_semantic_digest": "sha256:5bcbdd75a1bfd227aea5c4f89edda57d826486778a0293bef6049e35b1fde478",
+    "source_score_receipt_file_sha256": "94bcc3e753f619e5d3d9f29fb5459b1e4784a71b838f4487e1b0ca15203111c2",
+    "precommit_digest": "sha256:c4811b028ce537871e6cc97bc2af42168bc938b3b435531942d6772e0399e0d9",
+    "execution_plan_digest": "sha256:a782ca4be39fb6b35227d815a7435fcee1dc363127181e6eb839d10a28bba55b",
+    "prompt_pair_manifest_digest": "sha256:038b042761d2deced2519b47ca2ffc32249d078687c6191ffcd281c7d74b174d",
+    "prompt_fit_receipt_digest": "sha256:c1b4fc8c3d568b7e5bc11f3ede98cc2e47bad266de407f210471a7f32f1b741a",
+    "score_receipt_semantic_digest": "sha256:925d7c9b1f9052d59a5b0440d632f60f5af3f188f091d61b53942cb24f940bdf",
+    "score_receipt_file_sha256": "011c461e781a39faef1d694c86218e3dfe276dee16e45157b7f25071f3136c29",
+    "source_archive_sha256": "de69aaa6c6e27cfafead20e48be351344aaaa7b49ecd84186bc39fd01ecf75db",
+    "source_bundle_manifest_digest": "c45e05bfd2c91eb5e34d662988c0298b69e2f4f49a8cdd0ed85840d495a53142",
+    "pinned_source_file_count": 48,
+    "pinned_source_files_match_checkout": true,
+    "original_execution_shards": [
+      {
+        "shard_index": 0,
+        "receipt_digest": "d1aee96ffcea92d5c6a2788cdd806efba99756f5cc203943e1c47b347ee81c7f"
+      },
+      {
+        "shard_index": 1,
+        "receipt_digest": "3b22a2cd68c13befc163337a3c01bb46fb3ae9f36ed56a96c176048ce67c0002"
+      },
+      {
+        "shard_index": 2,
+        "receipt_digest": "3bc2869aedcd42f0bc99034acb82bf082ecb640e0faa52d027ccdc1a5e4314be"
+      },
+      {
+        "shard_index": 3,
+        "receipt_digest": "f9f1c9b24c4fe0b22bf7f42e550ac28ca05a8b3d220349b6e8bc027e916affea"
+      }
+    ],
+    "validated_original_call_count": 128,
+    "verified_clean_checkout_commit_for_pinned_archive": "8fee657e61119e08518eb9e23465dd8101aa8d75"
+  },
+  "post_execution_custody_note": {
+    "duplicate_shard_started_after_original_cohort_was_complete": true,
+    "attempted_calls": 24,
+    "completed_calls": 23,
+    "status": "session_shard_execution_incomplete_no_retry",
+    "scoring_keys_read": false,
+    "duplicate_receipt_digest": "6bd2eb25b5609574ea894e413b0affd4b899d96a22b306d14f420f01e9d81cc5",
+    "included_in_scored_cohort": false
+  },
+  "publication_boundary": {
+    "aggregate_only": true,
+    "prompts_published": false,
+    "scoring_keys_published": false,
+    "per_task_outputs_published": false,
+    "private_artifacts_remain_local": true
+  }
+}
