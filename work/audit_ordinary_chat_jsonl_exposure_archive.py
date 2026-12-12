@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 from typing import Any
 
 TASK_FAMILY_ID = "rootless_integer_affine_transfer_novel_range_v8"
@@ -76,6 +77,12 @@ def collect_scoped(item: Any) -> tuple[set[int], int, bool]:
 def audit(root: Path, cutoff: datetime, preflight: Path) -> dict[str, Any]:
     cutoff_ts = cutoff.timestamp()
     targets = extract_targets(preflight)
+    literal_alternatives = b"|".join(
+        str(value).encode("ascii") for value in
+        sorted(targets, key=lambda number: (-len(str(number)), number)))
+    literal_pattern = re.compile(
+        rb"(?<![0-9A-Za-z_.])(?:" + literal_alternatives
+        + rb")(?![0-9A-Za-z_.])")
     all_files: list[tuple[str, int, str]] = []
     eligible: list[tuple[Path, int, str, str]] = []
     resolved_root = root.resolve(strict=True)
@@ -111,13 +118,20 @@ def audit(root: Path, cutoff: datetime, preflight: Path) -> dict[str, Any]:
     prior: set[int] = set()
     any_integer_overlap: set[int] = set()
     any_integer_overlap_files = 0
+    exact_literal_values: set[bytes] = set()
+    exact_literal_files = 0
     family_files = family_objects = scoped_value_rows = malformed_rows = 0
     for path, _size, _rel, _sha in eligible:
         matched_file = False
         file_overlap = False
+        literal_overlap = False
         try:
             with path.open("rb") as stream:
                 for line in stream:
+                    literal_matches = literal_pattern.findall(line)
+                    if literal_matches:
+                        literal_overlap = True
+                        exact_literal_values.update(literal_matches)
                     if not line.strip():
                         continue
                     try:
@@ -151,15 +165,18 @@ def audit(root: Path, cutoff: datetime, preflight: Path) -> dict[str, Any]:
             raise ValueError("could not read a JSONL file in the audit scope") from exc
         family_files += int(matched_file)
         any_integer_overlap_files += int(file_overlap)
+        exact_literal_files += int(literal_overlap)
 
     all_files.sort(key=lambda row: row[0])
     eligible_manifest = sorted((rel, size, sha)
                                for _path, size, rel, sha in eligible)
     overlap = targets & prior
     return {
-        "schema": "sentientos.ordinary_chat_jsonl_archive_exposure_audit:v1",
+        "schema": "sentientos.ordinary_chat_jsonl_archive_exposure_audit:v2",
         "root": str(root),
         "cutoff_utc": cutoff.astimezone(timezone.utc).isoformat(),
+        "auditor_script_sha256": "sha256:" + hashlib.sha256(
+            Path(__file__).read_bytes()).hexdigest(),
         "preflight_sha256": "sha256:" + hashlib.sha256(preflight.read_bytes()).hexdigest(),
         "target_count": len(targets),
         "target_values_digest": digest(sorted(targets)),
@@ -179,6 +196,9 @@ def audit(root: Path, cutoff: datetime, preflight: Path) -> dict[str, Any]:
         "any_structured_integer_overlap_count": len(any_integer_overlap),
         "any_structured_integer_overlap_file_count": any_integer_overlap_files,
         "any_integer_overlap_is_not_evidence_of_task_exposure": True,
+        "exact_probe_number_literal_value_count": len(exact_literal_values),
+        "exact_probe_number_literal_file_count": exact_literal_files,
+        "literal_overlap_is_not_evidence_of_task_exposure": True,
         "malformed_jsonl_record_count": malformed_rows,
         "structured_family_scan_does_not_cover_unmarked_free_text": True,
         "probe_values_or_record_contents_emitted": False,
