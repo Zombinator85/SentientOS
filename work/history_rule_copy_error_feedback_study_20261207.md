@@ -27,7 +27,7 @@ On the same two positive task digests, rule-only guidance answered all 12 probes
 
 ## Interpretation
 
-In this cohort, explicitly reminding Hermes about a prior copy error did not prevent recurrence. It coincided with 24 new input-copy errors and erased the 24 correct answers produced by rule-only guidance. This is a strong negative result for this prompt intervention, not evidence that all feedback mechanisms fail. It reinforces the distinction between storing a correction and having that correction reliably govern generation. A deterministic checker or executable response path remains more promising than another natural-language reminder, subject to its own applicability and provenance qualification.
+In this cohort, explicitly reminding Hermes about a prior copy error did not prevent recurrence. It coincided with 24 new input-copy errors and erased the 24 correct answers produced by rule-only guidance. This is a clear failure in this specific cohort, not a stable effect estimate for the broader prompt intervention. A later exploratory cohort is recorded below; it also shows a different response pattern. It reinforces the distinction between storing a correction and having that correction reliably govern generation. A deterministic checker or executable response path remains more promising than another natural-language reminder, subject to its own applicability and provenance qualification.
 
 This is one synthetic task family, one history-derived candidate, and three applicable tasks. It establishes neither natural-task performance nor a general feedback effect. Keep the prompt intervention experimental; no resident behavior or candidate authority changed.
 
@@ -53,3 +53,22 @@ check experimental, not removing the generic provenance guidance.
 - Feedback protocol / run / receipt audit / score: `sha256:40ad99b0bac729ccff2441dc10173a79756831588ec08e2ad8774547cf9b58c8` / `89336946e979685aba5f5aa8db342c6f51f1fe639ba7a48aa003e25c61a39717` / `sha256:ee434c7e437da7209465d0bbc3cc1c0849e32c57648d8919e04bceeeb271fec1` / `e642b976c7aca3e4fbf5b94563065be08530e8d53a16588b5d31d10ab34791b3`
 - Private roots: `history-rule-copy-feedback-20261207-cognition-v2-rule-only` and `history-rule-copy-feedback-20261207-cognition-v2-with-error-feedback`; their run roots are `modular-guideline-answers-f46f37d0c6ac458a` and `modular-guideline-answers-b7cd9150d5ec4ba3`.
 - Private prompts, outputs, and keys remain in the WSL experiment store. Aggregate results only are recorded here.
+
+
+## Exploratory clean-novelty follow-up — 2026-12-12
+
+A later paired cohort reproduced the retrieval and scoring controls on fresh, non-overlapping probes. Across the three contexts where the lesson applied (36 probes per arm):
+
+| Measure | Rule only | Copy-error feedback |
+| --- | ---: | ---: |
+| Correct | 12 | 11 |
+| Incorrect input copies | 0 | 12 |
+| Other incorrect answers | 0 | 1 |
+| Abstained | 24 | 12 |
+| Answered | 12 | 24 |
+
+Feedback reduced abstentions by 12, but produced 13 wrong answers and one fewer correct answer. Comparing task accuracy across the three applicable tasks gives one feedback win, one loss, and one tie; no inferential test was performed. The six negative contexts used the no-guidelines prompt in both conditions. No-guidelines answer digests matched across all nine contexts.
+
+The 12 planned calls in each arm completed without fallback; all responses passed the output contract, and all 12 receipts per arm were verified before scoring-key access. Score and run digests recompute. Aggregate counts and receipt digests are in the [machine-readable artifact](../artifacts/experiments/history_rule_copy_error_feedback_novel_v3_aggregate_20261212.json).
+
+**Interpretation remains exploratory.** The novelty audit reports no overlap with retained history or prior cohorts, but the precommit ordering attestation is unauthenticated. The private handoff says the target range was selected after reviewing the prior inventory. The result is limited to one synthetic task family, one candidate lesson, and three applicable tasks. It does not establish an effect across memories, natural tasks, or resident learning. Keep this reminder experimental; it should not become a governing resident rule. Prompts, target values, scoring keys, and per-task answers remain private.
