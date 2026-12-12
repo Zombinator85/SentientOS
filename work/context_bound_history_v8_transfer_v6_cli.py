@@ -1,10 +1,19 @@
+#  _____  _             _
+# |  __ \| |           (_)
+# | |__) | |_   _  __ _ _ _ __   __ _
+# |  ___/| | | | |/ _` | | '_ \ / _` |
+# | |    | | |_| | (_| | | | | | (_| |
+# |_|    |_\__,_|\__, |_|_| |_|\__, |
+#                  __/ |         __/ |
+#                 |___/         |___/
+from __future__ import annotations
+
 """Invoke the V8 stages under the frozen V6 fresh-input-range profile.
 
 This dispatcher changes only the source-pinned target-range globals before
 loading a stage. It does not run inference unless explicitly called with the
 ``run`` subcommand.
 """
-from __future__ import annotations
 
 import importlib
 import sys
