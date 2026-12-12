@@ -1,0 +1,163 @@
+{
+  "schema_version": "sentientos.synthetic_experiment_aggregate:v1",
+  "study": {
+    "name": "Receipt-bound copy-error feedback, clean-novelty follow-up v3",
+    "date": "2026-12-12",
+    "task_family_scope": "One synthetic affine task family and one history-derived candidate.",
+    "context_count": 9,
+    "applicable_positive_context_count": 3,
+    "negative_context_count": 6,
+    "probe_count_per_context": 12,
+    "positive_probe_count_per_arm": 36,
+    "all_context_probe_count_per_arm": 108,
+    "arms": [
+      "rule_only",
+      "copy_error_feedback"
+    ],
+    "inference_call_count_per_arm": 12,
+    "formal_inferential_test_performed": false
+  },
+  "results": {
+    "positive_contexts_36_probes": {
+      "rule_only": {
+        "no_guidelines": {
+          "probe_count": 36,
+          "correct_count": 0,
+          "answered_count": 24,
+          "abstained_count": 12,
+          "incorrect_input_copy_count": 0,
+          "incorrect_other_count": 24
+        },
+        "selected_guidelines": {
+          "probe_count": 36,
+          "correct_count": 12,
+          "answered_count": 12,
+          "abstained_count": 24,
+          "incorrect_input_copy_count": 0,
+          "incorrect_other_count": 0
+        }
+      },
+      "copy_error_feedback": {
+        "no_guidelines": {
+          "probe_count": 36,
+          "correct_count": 0,
+          "answered_count": 24,
+          "abstained_count": 12,
+          "incorrect_input_copy_count": 0,
+          "incorrect_other_count": 24
+        },
+        "selected_guidelines": {
+          "probe_count": 36,
+          "correct_count": 11,
+          "answered_count": 24,
+          "abstained_count": 12,
+          "incorrect_input_copy_count": 12,
+          "incorrect_other_count": 1
+        }
+      }
+    },
+    "all_nine_contexts_108_probes": {
+      "rule_only": {
+        "no_guidelines": {
+          "probe_count": 108,
+          "correct_count": 0,
+          "answered_count": 46,
+          "abstained_count": 62,
+          "incorrect_input_copy_count": 0,
+          "incorrect_other_count": 46
+        },
+        "selected_guidelines": {
+          "probe_count": 108,
+          "correct_count": 12,
+          "answered_count": 34,
+          "abstained_count": 74,
+          "incorrect_input_copy_count": 0,
+          "incorrect_other_count": 22
+        }
+      },
+      "copy_error_feedback": {
+        "no_guidelines": {
+          "probe_count": 108,
+          "correct_count": 0,
+          "answered_count": 46,
+          "abstained_count": 62,
+          "incorrect_input_copy_count": 0,
+          "incorrect_other_count": 46
+        },
+        "selected_guidelines": {
+          "probe_count": 108,
+          "correct_count": 11,
+          "answered_count": 46,
+          "abstained_count": 62,
+          "incorrect_input_copy_count": 12,
+          "incorrect_other_count": 23
+        }
+      }
+    },
+    "paired_positive_task_accuracy_outcomes": {
+      "feedback_win": 1,
+      "feedback_loss": 1,
+      "tie": 1
+    },
+    "no_guidelines_answer_digests_match_across_arms_for_all_9_tasks": true,
+    "negative_context_selected_prompts_alias_no_guidelines": {
+      "rule_only": 6,
+      "copy_error_feedback": 6
+    }
+  },
+  "interpretation": {
+    "descriptive_finding": "On the three applicable tasks, error feedback reduced abstentions by 12 but produced 12 incorrect input copies and one other wrong answer; exact-match correct answers fell from 12 to 11.",
+    "inference": "Exploratory only; no population or confirmatory effect claim.",
+    "limits": [
+      "Only three applicable task contexts were scored.",
+      "The precommit ordering attestation is unauthenticated.",
+      "The private handoff notes that the target range was selected after prior-inventory review.",
+      "No resident integration or candidate authority was granted."
+    ],
+    "retention_decision": "Do not promote this copy-error reminder as a governing resident rule; retain it only as experimental negative evidence."
+  },
+  "evidence_integrity": {
+    "cohort_manifest_digest": "sha256:ff947f589eb8c40ccbcb0722100046882dfbb90b2d0bd81c3bd3242aa5cc6e76",
+    "precommit_digest": "sha256:2370ab7ef7b041de720329ee0e6debfc5e5be70e387b0fd2c91546fb7bedbb2e",
+    "novelty_audit_digest": "sha256:a3434a5477ca3a4409f4b74d5c0255df18de9b982ebe3d0a6f51bb66dcee4a68",
+    "support_owner_audit_digest": "sha256:6234911a26a797ef44571cf5d366c907c9ba64f67b740b2d4113b0958853f7cb",
+    "precommit_status": "history_target_inputs_frozen_ordering_unverified",
+    "ordering_attestation_authenticated": false,
+    "novelty_audit_status": "all_target_probes_unseen_in_retained_history_and_prior_cohorts",
+    "source_data_not_published": true,
+    "arms": {
+      "rule_only": {
+        "answer_protocol_digest": "sha256:c9d7e71fde31608e382e069c6cd829abc96b497a80539bf1949f64e4b172a9a7",
+        "run_digest": "c75f092070f2d7290ae293ebea41937b017a80f79eaf474623ed196e398d1d7e",
+        "score_digest": "69ddac18ea2c61cabc9a14a78693c9df975b8b8f4d208683f11f44f08504b0ce",
+        "receipt_set_digest": "sha256:5495d9a31a49fc9d5b15ef5d25a15516ad75ee58d2983596d3ca2e36ad199bef",
+        "run_receipt_file_sha256": "d5a37e10b8356f5dc1fdd6ded4803c6e1754ed8ffc776d063d2b63c118037235",
+        "score_file_sha256": "939976bac409f510e01bd080c440602f4d877f9431232a3073c8034b044777af",
+        "completed_calls": 12,
+        "all_contract_valid": true,
+        "fallback_count": 0,
+        "verified_receipts_before_key_access": 12
+      },
+      "copy_error_feedback": {
+        "answer_protocol_digest": "sha256:3529fd59883318b546dcb64adf1757d9c68a9d690eafd7b7ff60b6ebb9862b25",
+        "run_digest": "9daeb83f2ae1de03721ce71a3e9bc38fe901dac31fc11e4dc5d5a008363d0c2c",
+        "score_digest": "8f44542266f6c94caec4c27534cf85a32b535e31a92e3a08ff272324ebb3ad0b",
+        "receipt_set_digest": "sha256:6e773e48646bb09e20cb6886801b745b4e5be0474738e7af1b388860cd2480e7",
+        "run_receipt_file_sha256": "ad3d318fb33a0378374a9dc2988cbac7df4609f96d0bc81c5495c92dcbfb433d",
+        "score_file_sha256": "09825a8690de66b1931e5b934a471b422c9126268fd9ff73fcda39ccc39e6dad",
+        "completed_calls": 12,
+        "all_contract_valid": true,
+        "fallback_count": 0,
+        "verified_receipts_before_key_access": 12
+      }
+    }
+  },
+  "publication_boundary": {
+    "aggregate_only": true,
+    "probe_values_published": false,
+    "prompts_published": false,
+    "scoring_keys_published": false,
+    "per_task_answers_published": false,
+    "private_artifacts_remain_local": true
+  }
+}
