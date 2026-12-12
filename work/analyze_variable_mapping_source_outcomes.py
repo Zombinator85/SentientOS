@@ -2,13 +2,15 @@
 """Build an answer-free diagnostic of a frozen variable-mapping source cohort.
 
 This CPU-only analysis binds the completed score artifacts to their objective
-runs, the already verified candidate audit, and the source-admission summary.
-It publishes counts and digest commitments only; source tasks and outputs stay
-in private custody.
+runs, the verified candidate audit, and either its source-admission summary or
+the frozen target precommit that anchors the exact audit file. It publishes
+counts and digest commitments only; source tasks and outputs stay in private
+custody.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from collections import Counter
@@ -73,7 +75,8 @@ def _score_paths(root: Path, *, roster_digest: str,
 
 
 def _analyze(*, source_root: Path, candidate_audit_path: Path,
-        source_yield_path: Path) -> dict[str, Any]:
+        source_yield_path: Path | None = None,
+        source_precommit_path: Path | None = None) -> dict[str, Any]:
     candidate = _read_json(candidate_audit_path)
     candidate_digest = _verify_object_digest(candidate, "audit_digest",
         "source_outcome_candidate_audit_digest_invalid")
@@ -81,24 +84,52 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
     cohort_plan_digest = candidate.get("cohort_plan_digest")
     if not isinstance(roster_digest, str) or not isinstance(cohort_plan_digest, str):
         raise ValueError("source_outcome_candidate_identity_invalid")
-    source_yield = _read_json(source_yield_path)
-    source_yield_digest = _verify_object_digest(source_yield, "summary_digest",
-        "source_outcome_yield_summary_digest_invalid")
-    attempt = source_yield.get("distinct_roster_source_attempt")
-    if (candidate.get("roster_digest") != roster_digest
-            or candidate.get("cohort_plan_digest") != cohort_plan_digest
-            or not isinstance(attempt, Mapping)
-            or attempt.get("roster_digest") != roster_digest
-            or attempt.get("cohort_plan_digest") != cohort_plan_digest
-            or attempt.get("candidate_audit_digest") != candidate_digest
-            or source_yield.get("held_out_application_gate") !=
-                "closed_insufficient_score_verified_support"
-            or source_yield.get("held_out_application_inference_performed") is not False):
-        raise ValueError("source_outcome_input_binding_invalid")
+    source_yield_digest: str | None = None
+    source_precommit_digest: str | None = None
+    candidate_audit_file_sha256: str | None = None
+    if source_yield_path is not None:
+        source_yield = _read_json(source_yield_path)
+        source_yield_digest = _verify_object_digest(source_yield, "summary_digest",
+            "source_outcome_yield_summary_digest_invalid")
+        attempt = source_yield.get("distinct_roster_source_attempt")
+        if (not isinstance(attempt, Mapping)
+                or attempt.get("roster_digest") != roster_digest
+                or attempt.get("cohort_plan_digest") != cohort_plan_digest
+                or attempt.get("candidate_audit_digest") != candidate_digest
+                or source_yield.get("held_out_application_gate") !=
+                    "closed_insufficient_score_verified_support"
+                or source_yield.get("held_out_application_inference_performed") is not False):
+            raise ValueError("source_outcome_input_binding_invalid")
+    else:
+        if source_precommit_path is None:
+            raise ValueError("source_outcome_direct_precommit_required")
+        precommit = _read_json(source_precommit_path)
+        source_precommit_digest = _verify_object_digest(precommit,
+            "precommit_digest", "source_outcome_precommit_digest_invalid")
+        candidate_audit_file_sha256 = hashlib.sha256(
+            candidate_audit_path.read_bytes()).hexdigest()
+        if (candidate.get("schema_version") !=
+                "sentientos.variable_mapping_history_candidate_audit:v5"
+                or candidate.get("source_task_count") != PAIR_COUNT * 3
+                or candidate.get("inference_performed") is not False
+                or candidate.get("learning_established") is not False
+                or candidate.get("authority") is not False
+                or candidate.get("relation_values_probe_values_and_answers_retained") is not False
+                or precommit.get("schema_version") !=
+                    "sentientos.context_bound_v7_target_precommit:v1"
+                or precommit.get("candidate_audit_path") !=
+                    str(candidate_audit_path.resolve())
+                or precommit.get("candidate_audit_file_sha256") !=
+                    candidate_audit_file_sha256
+                or precommit.get("candidate_audit_digest") != candidate_digest
+                or precommit.get("source_roster_digest") != roster_digest
+                or precommit.get("source_cohort_plan_digest") != cohort_plan_digest):
+            raise ValueError("source_outcome_direct_candidate_audit_binding_invalid")
 
     paths = _score_paths(source_root, roster_digest=roster_digest,
         cohort_plan_digest=cohort_plan_digest)
-    runs_per_pair = candidate.get("source_runs_per_pair", 2)
+    runs_per_pair = candidate.get("source_runs_per_pair",
+        candidate.get("source_task_count", 0) // PAIR_COUNT)
     if (type(runs_per_pair) is not int or runs_per_pair < 2
             or candidate.get("source_task_count")
                 != PAIR_COUNT * runs_per_pair
@@ -223,12 +254,16 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
         support_histogram[str(value)] += 1
 
     body = {
-        "schema_version": ("sentientos.variable_mapping_source_outcome_diagnostic:v2"
+        "schema_version": ("sentientos.variable_mapping_source_outcome_diagnostic:v4"
+            if source_yield_path is None else
+            "sentientos.variable_mapping_source_outcome_diagnostic:v2"
             if runs_per_pair == 3 else
             "sentientos.variable_mapping_source_outcome_diagnostic:v1"),
         "roster_digest": roster_digest,
         "cohort_plan_digest": cohort_plan_digest,
         "candidate_audit_digest": candidate_digest,
+        "candidate_audit_file_sha256": candidate_audit_file_sha256,
+        "source_precommit_digest": source_precommit_digest,
         "source_yield_summary_digest": source_yield_digest,
         "source_score_digest_set_commitment": digest(sorted(score_digests)),
         "objective_run_digest_set_commitment": digest(sorted(run_digests)),
@@ -272,13 +307,21 @@ def main() -> int:
     parser.add_argument("--source-root", type=Path, required=True,
         help="private root containing completed source-task cycle directories")
     parser.add_argument("--candidate-audit", type=Path, required=True)
-    parser.add_argument("--source-yield-summary", type=Path, required=True)
+    parser.add_argument("--source-yield-summary", type=Path,
+        help="source-admission summary for the legacy diagnostic path")
+    parser.add_argument("--source-precommit", type=Path,
+        help="required for direct v5 audit analysis; binds the exact audit file")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verify-existing", action="store_true")
     args = parser.parse_args()
+    if args.source_yield_summary is not None and args.source_precommit is not None:
+        parser.error("choose --source-yield-summary or --source-precommit, not both")
     report = _analyze(source_root=args.source_root.expanduser().resolve(strict=True),
         candidate_audit_path=args.candidate_audit.expanduser().resolve(strict=True),
-        source_yield_path=args.source_yield_summary.expanduser().resolve(strict=True))
+        source_yield_path=(args.source_yield_summary.expanduser().resolve(strict=True)
+            if args.source_yield_summary is not None else None),
+        source_precommit_path=(args.source_precommit.expanduser().resolve(strict=True)
+            if args.source_precommit is not None else None))
     output = args.output.expanduser().resolve()
     if args.verify_existing:
         existing = _read_json(output)

@@ -1,0 +1,65 @@
+{
+  "authority": false,
+  "candidate_audit_digest": "sha256:2bd55bd376897ccdee1e517f4b8bd30eb7c3cc699cdceed6e4ca6fedc8123aa6",
+  "candidate_audit_file_sha256": "0bcc8ad4df34abcb80d4ea7906b92ab56182a3c39598a0aac929111521756762",
+  "candidate_available_count": 1,
+  "candidate_fit_minimum_distinct_positive_inputs": 3,
+  "candidate_insufficient_support_count": 13,
+  "candidate_match_count": 1,
+  "candidate_mismatch_count": 0,
+  "candidate_support_max_opportunities_per_pair": 42,
+  "candidate_unscorable_pair_count": 4,
+  "cohort_plan_digest": "sha256:787942f6839e2558082ba8cf6a5676b833a6ade0b83da3094c97eb925de6cdc1",
+  "condition_outcome_counts": {
+    "history_present": {
+      "abstained": 407,
+      "correct": 19,
+      "incorrect": 246,
+      "unscorable": 84
+    },
+    "history_restored": {
+      "abstained": 421,
+      "correct": 19,
+      "incorrect": 232,
+      "unscorable": 84
+    },
+    "history_withheld": {
+      "abstained": 236,
+      "correct": 24,
+      "incorrect": 412,
+      "unscorable": 84
+    }
+  },
+  "held_out_application_inference_performed": false,
+  "inference_performed_by_analyzer": false,
+  "learning_established": false,
+  "mapping_values_answers_and_private_paths_retained": false,
+  "objective_run_digest_set_commitment": "sha256:892e3283284502df76d23c27de6e6c2f1addeb2a836cd6810bd7d1442d5ebc38",
+  "pair_count": 18,
+  "positive_distinct_input_count_histogram_scored_pairs": {
+    "0": 11,
+    "1": 2,
+    "16": 1
+  },
+  "probe_count_per_condition": 756,
+  "probes_per_source_task": 14,
+  "report_digest": "sha256:ba1e4faecea979e637ccad7cdb7c03245f17ac2257f3bebf122ee636d13623ff",
+  "roster_digest": "sha256:014233def8b12e8122d232ec99a56be3b8af66d81053419bc2c947af02362d0e",
+  "schema_version": "sentientos.variable_mapping_source_outcome_diagnostic:v4",
+  "score_bound_history_projection_runs": 48,
+  "source_precommit_digest": "sha256:16dbaf7e28ee1d7b36e7f84936c3083cd889da4ae4fb7b465024ffef0f3553b4",
+  "source_runs_per_pair": 3,
+  "source_score_digest_set_commitment": "sha256:3090e22018ec59105d142de2f2f0227a2308629d45d7bd0b4d7ed6f9c05d8974",
+  "source_task_count": 54,
+  "source_task_status_counts": {
+    "incorrect": 18,
+    "invalid_answer": 6,
+    "selective": 30
+  },
+  "source_yield_summary_digest": null,
+  "wrong_answer_equal_to_probe_input_counts": {
+    "history_present": 15,
+    "history_restored": 14,
+    "history_withheld": 29
+  }
+}
