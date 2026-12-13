@@ -15,7 +15,8 @@ from typing import Any
 from work.negative_guidance_intervention import digest
 
 
-SCHEMA_VERSION = "sentientos.typed_developmental_candidate:v2"
+SCHEMA_VERSION = "sentientos.typed_developmental_candidate:v3"
+_LEGACY_SCHEMA_VERSION = "sentientos.typed_developmental_candidate:v2"
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _KINDS = {"proposition", "prescription", "conflict_policy"}
 _DISPOSITIONS = {"answer", "abstain", "not_applicable"}
@@ -100,8 +101,12 @@ def create_typed_development_candidate(*, kind: str,
         supporting_evidence: list[Mapping[str, Any]],
         opposing_evidence: list[Mapping[str, Any]],
         invalidation_conditions: str,
-        induction_method: str) -> dict[str, Any]:
+        induction_method: str,
+        _schema_version: str = SCHEMA_VERSION) -> dict[str, Any]:
     """Create a digest-bound candidate without granting it behavioral authority."""
+    if (not isinstance(_schema_version, str)
+            or _schema_version not in (SCHEMA_VERSION, _LEGACY_SCHEMA_VERSION)):
+        raise ValueError("typed_candidate_schema_version_invalid")
     if not isinstance(kind, str) or kind not in _KINDS:
         raise ValueError("typed_candidate_kind_invalid")
     if (not isinstance(task_family_id, str)
@@ -142,14 +147,18 @@ def create_typed_development_candidate(*, kind: str,
         allowed_outcomes={"correct", "appropriate_abstention"})
     opposition = (_evidence_refs(opposing_evidence,
         field="opposing_evidence",
-        allowed_outcomes={"wrong", "inappropriate_abstention"})
+        allowed_outcomes=(
+            {"wrong", "inappropriate_abstention"}
+            if _schema_version == _LEGACY_SCHEMA_VERSION else
+            {"wrong", "wrong_copied_input", "invalid_output",
+                "inappropriate_abstention"}))
         if opposing_evidence else [])
     if {(row["record_id"], row["evidence_digest"]) for row in support}.intersection(
             (row["record_id"], row["evidence_digest"]) for row in opposition):
         raise ValueError("typed_candidate_evidence_roles_overlap")
 
     body: dict[str, Any] = {
-        "schema_version": SCHEMA_VERSION,
+        "schema_version": _schema_version,
         "kind": kind,
         "task_family_id": task_family_id,
         "proposition": fields["proposition"],
@@ -185,7 +194,8 @@ def verify_typed_development_candidate(candidate: object) -> None:
         "resident_integration", "candidate_digest",
     }
     if (not isinstance(candidate, Mapping) or set(candidate) != expected_fields
-            or candidate.get("schema_version") != SCHEMA_VERSION
+            or candidate.get("schema_version") not in {
+                SCHEMA_VERSION, _LEGACY_SCHEMA_VERSION}
             or not isinstance(candidate.get("kind"), str)
             or candidate.get("kind") not in _KINDS
             or (candidate.get("required_disposition") is not None
@@ -215,6 +225,7 @@ def verify_typed_development_candidate(candidate: object) -> None:
             opposing_evidence=candidate["opposing_evidence"],
             invalidation_conditions=candidate["invalidation_conditions"],
             induction_method=candidate["induction_method"],
+            _schema_version=candidate["schema_version"],
         )
     except (TypeError, ValueError):
         raise ValueError("typed_candidate_content_invalid") from None
