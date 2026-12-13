@@ -174,7 +174,8 @@ def create_report(*, history_root: Path, owner_receipt_path: Path,
             history_task_family_ids=history_family_ids,
             unsettled_outcome_groups=unsettled_groups)
         prompt_strategy = (_compact_accumulated_integer_affine_strategy(
-            current_strategy) if isinstance(current_strategy, dict) else None)
+            current_strategy, include_registered_scope=True)
+            if isinstance(current_strategy, dict) else None)
         prompt_strategy_chars = (len(json.dumps(prompt_strategy,
             sort_keys=True, separators=(",", ":"), ensure_ascii=True,
             allow_nan=False)) if prompt_strategy is not None else 0)

@@ -1245,7 +1245,8 @@ class DevelopmentalExperimentStore:
                 "sentientos.strategy_inclusion_intervention_protocol:v3",
                 "sentientos.strategy_inclusion_intervention_protocol:v4",
                 "sentientos.strategy_inclusion_intervention_protocol:v5",
-                "sentientos.strategy_inclusion_intervention_protocol:v6"}
+                "sentientos.strategy_inclusion_intervention_protocol:v6",
+                "sentientos.strategy_inclusion_intervention_protocol:v7"}
                 or protocol.get("exact_pair_verified") is not True
                 or protocol.get("inference_performed") is not False
                 or protocol.get("learning_established") is not False
@@ -1288,7 +1289,8 @@ class DevelopmentalExperimentStore:
                 "sentientos.strategy_inclusion_intervention_protocol:v3",
                 "sentientos.strategy_inclusion_intervention_protocol:v4",
                 "sentientos.strategy_inclusion_intervention_protocol:v5",
-                "sentientos.strategy_inclusion_intervention_protocol:v6"}
+                "sentientos.strategy_inclusion_intervention_protocol:v6",
+                "sentientos.strategy_inclusion_intervention_protocol:v7"}
                 or value.get("protocol_digest") != protocol_digest
                 or _strategy_intervention_digest(semantic) != protocol_digest
                 or value.get("exact_pair_verified") is not True

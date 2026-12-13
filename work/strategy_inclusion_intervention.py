@@ -20,6 +20,7 @@ PREVIOUS_SCHEMA_VERSION = "sentientos.strategy_inclusion_intervention_protocol:v
 PRIVATE_TASK_SCHEMA_VERSION = "sentientos.strategy_inclusion_intervention_protocol:v4"
 SESSION_NORMALIZED_SCHEMA_VERSION = "sentientos.strategy_inclusion_intervention_protocol:v5"
 SCHEMA_VERSION = "sentientos.strategy_inclusion_intervention_protocol:v6"
+IDENTITY_MIGRATION_SCHEMA_VERSION = "sentientos.strategy_inclusion_intervention_protocol:v7"
 SESSION_ONLY_REQUEST_DIGEST_BINDING_POSTURE = (
     "request_semantics_with_rootless_session_custody_elided:v1")
 REQUEST_DIGEST_BINDING_POSTURE = (
@@ -213,7 +214,7 @@ def _protocol_preview_binding_valid(protocol: Mapping[str, Any]) -> bool:
             and "request_digest_binding_posture" not in protocol)
     if schema not in {PREVIOUS_SCHEMA_VERSION,
             PRIVATE_TASK_SCHEMA_VERSION, SESSION_NORMALIZED_SCHEMA_VERSION,
-            SCHEMA_VERSION} \
+            SCHEMA_VERSION, IDENTITY_MIGRATION_SCHEMA_VERSION} \
             or preview_schema != _OWNER_PREVIEW_V3:
         return False
     try:
@@ -423,6 +424,8 @@ def prepare_strategy_inclusion_pair(*, target_model_identity_digest: str,
         owner_prompt_pair_preview: Mapping[str, Any],
         private_task_plan_digest: str | None = None,
         answer_key_digest: str | None = None,
+        source_model_identity_digest: str | None = None,
+        source_identity_migration_digest: str | None = None,
         arm_order: Sequence[str] = _ARMS) -> dict[str, Any]:
     """Freeze a receipt-checkable protocol directly from the resident preview.
 
@@ -442,6 +445,17 @@ def prepare_strategy_inclusion_pair(*, target_model_identity_digest: str,
             "strategy_intervention_private_task_plan_digest_invalid")
         answer_key_digest = _require_digest(answer_key_digest,
             "strategy_intervention_answer_key_digest_invalid")
+    if ((source_model_identity_digest is None) !=
+            (source_identity_migration_digest is None)):
+        raise StrategyInclusionInterventionError(
+            "strategy_intervention_identity_migration_binding_incomplete")
+    if source_model_identity_digest is not None:
+        source_model_identity_digest = _require_digest(
+            source_model_identity_digest,
+            "strategy_intervention_source_model_identity_invalid")
+        source_identity_migration_digest = _require_digest(
+            source_identity_migration_digest,
+            "strategy_intervention_identity_migration_invalid")
     if not isinstance(owner_prompt_pair_preview, Mapping):
         raise StrategyInclusionInterventionError(
             "strategy_intervention_owner_prompt_pair_invalid")
@@ -459,6 +473,8 @@ def prepare_strategy_inclusion_pair(*, target_model_identity_digest: str,
     changed = ["task_family_accumulated_candidate_strategy"]
     semantic = {
         "schema_version": (
+            IDENTITY_MIGRATION_SCHEMA_VERSION
+            if source_model_identity_digest is not None else
             SCHEMA_VERSION if private_task_plan_digest is not None else
             PREVIOUS_SCHEMA_VERSION if owner_prompt_pair_preview[
                 "schema_version"] == _OWNER_PREVIEW_V3 else
@@ -501,6 +517,10 @@ def prepare_strategy_inclusion_pair(*, target_model_identity_digest: str,
         "learning_established": False,
         "authority": False,
     }
+    if source_model_identity_digest is not None:
+        semantic["source_model_identity_digest"] = source_model_identity_digest
+        semantic["source_identity_migration_digest"] = (
+            source_identity_migration_digest)
     if owner_prompt_pair_preview["schema_version"] == _OWNER_PREVIEW_V3:
         evidence_summary = dict(owner_prompt_pair_preview[
             "strategy_evidence_summary"])
@@ -524,7 +544,7 @@ def validate_strategy_inclusion_protocol(*, protocol: Mapping[str, Any],
             or protocol.get("schema_version") not in {
                 LEGACY_SCHEMA_VERSION, PREVIOUS_SCHEMA_VERSION,
                 PRIVATE_TASK_SCHEMA_VERSION, SESSION_NORMALIZED_SCHEMA_VERSION,
-                SCHEMA_VERSION}
+                SCHEMA_VERSION, IDENTITY_MIGRATION_SCHEMA_VERSION}
             or protocol.get("conditions") not in (list(_ARMS), list(reversed(_ARMS)))
             or protocol.get("intervention") !=
                 "remove_only_top_level_accumulated_candidate_strategy"
@@ -553,6 +573,11 @@ def validate_strategy_inclusion_protocol(*, protocol: Mapping[str, Any],
             "owner_prompt_pair_preview_digest"):
         _require_digest(protocol.get(field),
             "strategy_intervention_protocol_binding_invalid")
+    if protocol.get("schema_version") == IDENTITY_MIGRATION_SCHEMA_VERSION:
+        _require_digest(protocol.get("source_model_identity_digest"),
+            "strategy_intervention_source_model_identity_invalid")
+        _require_digest(protocol.get("source_identity_migration_digest"),
+            "strategy_intervention_identity_migration_invalid")
     if ((target_model_identity_digest is not None
             and protocol.get("target_model_identity_digest")
                 != target_model_identity_digest)
@@ -633,7 +658,7 @@ def score_strategy_inclusion_pair(*, protocol: Mapping[str, Any],
         raise StrategyInclusionInterventionError("strategy_intervention_answer_key_invalid")
     if (protocol.get("schema_version") in {
             PRIVATE_TASK_SCHEMA_VERSION, SESSION_NORMALIZED_SCHEMA_VERSION,
-            SCHEMA_VERSION}
+            SCHEMA_VERSION, IDENTITY_MIGRATION_SCHEMA_VERSION}
             and _digest(dict(answer_key)) != protocol.get("answer_key_digest")):
         raise StrategyInclusionInterventionError(
             "strategy_intervention_answer_key_digest_mismatch")
@@ -853,7 +878,7 @@ def score_verified_strategy_inclusion_pair(*, protocol: Mapping[str, Any],
     if (protocol.get("schema_version") not in {
                 LEGACY_SCHEMA_VERSION, PREVIOUS_SCHEMA_VERSION,
                 PRIVATE_TASK_SCHEMA_VERSION, SESSION_NORMALIZED_SCHEMA_VERSION,
-                SCHEMA_VERSION}
+                SCHEMA_VERSION, IDENTITY_MIGRATION_SCHEMA_VERSION}
             or protocol.get("conditions") not in (list(_ARMS),
                 list(reversed(_ARMS)))
             or protocol.get("exact_pair_verified") is not True
@@ -1221,7 +1246,7 @@ def execute_and_persist_strategy_inclusion_pair(*, store: Any,
     validate_strategy_inclusion_protocol(protocol=protocol)
     if (protocol.get("schema_version") in {
             PRIVATE_TASK_SCHEMA_VERSION, SESSION_NORMALIZED_SCHEMA_VERSION,
-            SCHEMA_VERSION}
+            SCHEMA_VERSION, IDENTITY_MIGRATION_SCHEMA_VERSION}
             and _digest(dict(answer_key)) != protocol.get("answer_key_digest")):
         raise StrategyInclusionInterventionError(
             "strategy_intervention_answer_key_digest_mismatch")

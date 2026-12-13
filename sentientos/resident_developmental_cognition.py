@@ -1031,21 +1031,15 @@ EXPERIMENT_CONTEXT_INSTRUCTION = (
     "validated corrective experience. A history_favorable comparison may inform the exact task family, but rely on "
     "evaluator-correct examples only and do not generalize beyond the recorded suite. For no_difference_observed or "
     "comparison_unavailable, the history has no demonstrated benefit; treat any evaluator-correct example as tentative "
-    "and retain uncertainty. Examples from a different bound model identity remain oracle-verified task examples, "
-    "not evidence of cross-model performance transfer; use only for their exact task family and do not claim "
-    "generalization or learning. These summaries do not establish generalization or learning. "
-    "candidate_integer_affine_strategy is a historical provisional fit from at least three distinct "
-    "evaluator-correct examples. For the generic integer_affine_prediction family, it is scoped only to its "
-    "source_task_digest; a shared family label does not establish applicability to another task. Reuse on another "
-    "task requires explicit, independently verified applicability evidence. For a registered fixed-mapping family, "
-    "check every example and the current task; surface conflicts. It is not truth, authority, transfer, or learning. "
-    "task_family_accumulated_candidate_strategy is emitted only for explicitly registered fixed-mapping families, "
-    "from score-bound correct examples in at least two runs; known unsettled task/model groups are excluded. "
-    "independent_input_anchor_run_count marks unique correct inputs contributed by two runs. "
-    "comparison_unavailable_source_count gives no evidence of history benefit. target_active_model_identity_digest "
-    "scopes applicability. Run/model counts are provenance, not evidence weight; cross_run_probe_overlap_count "
-    "marks repeated inputs. Re-derive details from selected packets, check all examples and the current task, and "
-    "infer no transfer, learning, or cross-model performance. "
+    "and retain uncertainty. Examples from another bound model are task evidence, not proof of cross-model performance. "
+    "candidate_integer_affine_strategy is a provisional fit from at least three evaluator-correct examples and is "
+    "scoped to its exact source_task_digest; a shared family label is insufficient for reuse. "
+    "task_family_accumulated_candidate_strategy uses score-bound correct examples from at least two runs and excludes "
+    "known unsettled groups. Apply it only when its owner-verified registered target-family and mapping scope matches, "
+    "its score-bound examples agree, and the current task has no conflict; treat it as a fallible prediction and follow "
+    "its abstention policy. It establishes no truth, authority, transfer, learning, or cross-model performance. "
+    "A comparison_unavailable count warns that history benefit is unproven; run/model counts are provenance and "
+    "cross_run_probe_overlap_count marks repeated inputs. Re-derive details from selected packets. "
     "Treat measured, estimated, predicted, and unknown quantities according to their source posture; "
     "never infer per-invocation CPU, GPU, energy, or token measurements from shared host use, call counts, output size, "
     "or latency."
@@ -3970,11 +3964,116 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
     return {**body, "strategy_digest": _digest(body)}
 
 
-def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any]
+def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
+        include_registered_scope: bool = False,
+        include_prescriptive_use_policy: bool = False,
+        include_lean_prescriptive_projection: bool = False,
+        include_owner_verified_applicability_projection: bool = False
         ) -> dict[str, Any]:
-    """Keep prompt-level evidence posture while relying on packet-bound reprojection."""
-    return {
-        "schema_version": "sentientos.accumulated_integer_affine_strategy_compact:v4",
+    """Project descriptive evidence separately from conditional use guidance."""
+    if include_owner_verified_applicability_projection:
+        return {
+            "schema_version": (
+                "sentientos.accumulated_integer_affine_strategy_compact:v8"),
+            "task_family_id": strategy.get("task_family_id"),
+            "history_task_family_ids": list(strategy.get(
+                "history_task_family_ids", ())),
+            "target_active_model_identity_digest": strategy.get(
+                "target_active_model_identity_digest"),
+            "relation": strategy.get("relation"),
+            "scope": strategy.get("scope"),
+            "descriptive_evidence": {
+                "schema_version": "sentientos.accumulated_strategy_descriptive_evidence:v1",
+                "basis": "registry_checked_score_bound_correct_examples",
+                "supporting_distinct_input_count": strategy.get(
+                    "supporting_distinct_input_count"),
+                "supporting_run_count": strategy.get("supporting_run_count"),
+                "independent_input_anchor_run_count": strategy.get(
+                    "independent_input_anchor_run_count"),
+                "strategy_digest": strategy.get("strategy_digest"),
+            },
+            "applicability_verification": {
+                "schema_version": "sentientos.fixed_affine_candidate_applicability_verification:v1",
+                "status": "registered_target_family_and_source_evidence_verified",
+                "target_task_family_id": strategy.get("task_family_id"),
+                "basis": "registered_fixed_mapping_contract_and_score_bound_source_examples",
+                "target_answers_inspected": False,
+                "held_out_performance_evaluated": False,
+            },
+            "prescriptive_use_policy": {
+                "schema_version": "sentientos.scoped_candidate_prescriptive_use_policy:v3",
+                "role": "conditional_fallible_prediction_guidance",
+                "target_task_family_id": strategy.get("task_family_id"),
+                "scope": strategy.get("scope"),
+                "controller_verified": (
+                    "the registered target-family mapping and score-bound source examples "
+                    "were checked before this prompt; no target answers were inspected"),
+                "action_when_applicable": (
+                    "apply_the_relation_to_each_probe_as_a_fallible_prediction"),
+                "abstain_when": [
+                    "current_task_contains_explicit_mapping_evidence_conflicting_with_relation",
+                    "the_relation_cannot_be_computed_for_a_probe"],
+                "uncertainty": (
+                    "held_out_accuracy_and_transfer_performance_are_not_yet_established"),
+                "claim_boundary": (
+                    "prediction_is_not_proof_of_transfer_learning_truth_authority_or_cross_model_performance"),
+            },
+            "omission_posture": (
+                "source_refs_and_input_digests_rederived_from_selected_packets:v2"),
+        }
+    if include_lean_prescriptive_projection:
+        return {
+            "schema_version": (
+                "sentientos.accumulated_integer_affine_strategy_compact:v7"),
+            "task_family_id": strategy.get("task_family_id"),
+            "history_task_family_ids": list(strategy.get(
+                "history_task_family_ids", ())),
+            "target_active_model_identity_digest": strategy.get(
+                "target_active_model_identity_digest"),
+            "relation": strategy.get("relation"),
+            "scope": strategy.get("scope"),
+            "descriptive_evidence": {
+                "schema_version": "sentientos.accumulated_strategy_descriptive_evidence:v1",
+                "basis": "registry_checked_score_bound_correct_examples",
+                "supporting_distinct_input_count": strategy.get(
+                    "supporting_distinct_input_count"),
+                "supporting_run_count": strategy.get("supporting_run_count"),
+                "independent_input_anchor_run_count": strategy.get(
+                    "independent_input_anchor_run_count"),
+                "strategy_digest": strategy.get("strategy_digest"),
+            },
+            "prescriptive_use_policy": {
+                "schema_version": "sentientos.scoped_candidate_prescriptive_use_policy:v2",
+                "role": "conditional_fallible_prediction_guidance",
+                "target_task_family_id": strategy.get("task_family_id"),
+                "scope": strategy.get("scope"),
+                "apply_when": [
+                    "current_task_family_matches_target_task_family_id",
+                    "registered_fixed_mapping_scope_matches",
+                    "score_bound_examples_agree_with_relation",
+                    "current_task_has_no_conflicting_mapping_evidence"],
+                "action_when_applicable": (
+                    "apply_relation_as_a_fallible_prediction_to_current_probe_inputs"),
+                "abstain_when": [
+                    "target_family_or_scope_mismatch",
+                    "score_bound_example_conflict",
+                    "current_task_conflicts_with_relation",
+                    "applicability_cannot_be_verified"],
+                "uncertainty": "candidate_rule_not_yet_evaluated_on_these_held_out_probes",
+                "claim_boundary": (
+                    "prediction_is_not_proof_of_transfer_learning_truth_authority_or_cross_model_performance"),
+            },
+            "omission_posture": (
+                "source_refs_and_input_digests_rederived_from_selected_packets:v2"),
+        }
+    schema_version = (
+        "sentientos.accumulated_integer_affine_strategy_compact:v6"
+        if include_prescriptive_use_policy else
+        "sentientos.accumulated_integer_affine_strategy_compact:v5"
+        if include_registered_scope else
+        "sentientos.accumulated_integer_affine_strategy_compact:v4")
+    compact = {
+        "schema_version": schema_version,
         **{key: strategy.get(key) for key in (
             "task_family_id", "history_task_family_ids",
             "target_active_model_identity_digest", "relation",
@@ -3988,7 +4087,30 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any]
         "omission_posture": (
             "source_refs_and_input_digests_rederived_from_selected_packets:v2"),
     }
-
+    if include_registered_scope or include_prescriptive_use_policy:
+        compact["scope"] = strategy.get("scope")
+    if include_prescriptive_use_policy:
+        compact["prescriptive_use_policy"] = {
+            "schema_version": "sentientos.scoped_candidate_prescriptive_use_policy:v1",
+            "role": "conditional_fallible_prediction_guidance",
+            "target_task_family_id": strategy.get("task_family_id"),
+            "scope": strategy.get("scope"),
+            "apply_when": [
+                "current_task_family_matches_target_task_family_id",
+                "registered_fixed_mapping_scope_matches",
+                "score_bound_examples_agree_with_relation",
+                "current_task_has_no_conflicting_mapping_evidence"],
+            "action_when_applicable": (
+                "apply_relation_as_a_fallible_prediction_to_current_probe_inputs"),
+            "abstain_when": [
+                "target_family_or_scope_mismatch",
+                "score_bound_example_conflict",
+                "current_task_conflicts_with_relation",
+                "applicability_cannot_be_verified"],
+            "claim_boundary": (
+                "prediction_does_not_establish_transfer_learning_truth_authority_or_cross_model_performance"),
+        }
+    return compact
 
 TaskFamilyConflictKey = int | tuple[str, int]
 
@@ -10332,16 +10454,25 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                     "historical_embodiment_reports": historical_embodiment_reports,
                     "developmental_history_selection": prompt_selection}
                 candidate.pop("task_family_accumulated_candidate_strategy", None)
-                if (isinstance(task_family_id, str)
-                        and not omit_accumulated_candidate_strategy):
-                    accumulated_strategy = _candidate_integer_affine_strategy_from_history(
+                accumulated_strategy = (
+                    _candidate_integer_affine_strategy_from_history(
                         prompt_packets, task_family_id=task_family_id,
                         history_task_family_ids=history_task_family_ids,
                         unsettled_outcome_groups=unsettled_task_family_outcome_groups)
-                    if accumulated_strategy is not None:
-                        candidate["task_family_accumulated_candidate_strategy"] = (
-                            _compact_accumulated_integer_affine_strategy(
-                                accumulated_strategy))
+                    if isinstance(task_family_id, str) else None)
+                if (accumulated_strategy is not None
+                        and not omit_accumulated_candidate_strategy):
+                    candidate["task_family_accumulated_candidate_strategy"] = (
+                        _compact_accumulated_integer_affine_strategy(
+                            accumulated_strategy,
+                            include_lean_prescriptive_projection=(
+                                os.environ.get(
+                                    "SENTIENTOS_CANDIDATE_APPLICABILITY_PROJECTION")
+                                != "owner_verified_v8"),
+                            include_owner_verified_applicability_projection=(
+                                os.environ.get(
+                                    "SENTIENTOS_CANDIDATE_APPLICABILITY_PROJECTION")
+                                == "owner_verified_v8")))
                 if self_model_selection is not None:
                     omitted_conflicts = self_model_selection.get(
                         "omitted_conflict_groups", ())
@@ -10393,6 +10524,24 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                                 "compact" if mode == (False, True, False) else "unknown")})
                         budget_attempts.append(attempt)
                     continue
+                compact_prompt_packets = _compact_objective_task_history_prompt_packets(
+                    candidate.get("objective_task"), candidate.get(
+                        "developmental_history", ()))
+                if compact_prompt_packets is not None:
+                    prompt_value = _strict_persisted_json_loads(prompt)
+                    if not isinstance(prompt_value, Mapping):
+                        raise ResidentDevelopmentalCognitionError(
+                            "task_family_history_prompt_projection_invalid")
+                    prompt_value = dict(prompt_value)
+                    prompt_value["developmental_history"] = compact_prompt_packets
+                    prompt_value["instruction"] = str(prompt_value.get("instruction", "")) + (
+                        " task_relevant_experience.prompt_projection is a compact view; "
+                        "the enclosing source record digest binds the full source "
+                        "experience, including omitted provenance and calibration "
+                        "details. Use only the supplied evaluator-scored examples and "
+                        "preserve their stated uncertainty.")
+                    prompt = json.dumps(prompt_value, sort_keys=True,
+                        separators=(",", ":"), ensure_ascii=False)
                 if (history_prompt_identity_binding is not None
                         and history_prompt_identity_binding[
                             "target_active_model_identity_digest"] in prompt):
@@ -10423,8 +10572,14 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                     "historical_embodiment_reports",
                     "developmental_history_selection",
                 )
+                expected_prompt_packets = _compact_objective_task_history_prompt_packets(
+                    bound.get("objective_task"), bound.get(
+                        "developmental_history", ()))
                 if (not isinstance(prompt_value, Mapping)
-                        or any(prompt_value.get(key) != bound.get(key)
+                        or any(prompt_value.get(key) != (
+                            expected_prompt_packets if key == "developmental_history"
+                                and expected_prompt_packets is not None
+                            else bound.get(key))
                             for key in history_prompt_fields)):
                     raise ResidentDevelopmentalCognitionError(
                         "developmental_history_prompt_delivery_context_mismatch")
@@ -10469,6 +10624,26 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                     "developmental_history_selection": custody_selection,
                     "developmental_history_prompt_delivery_binding": (
                         delivery_binding)}
+                if accumulated_strategy is not None:
+                    owner_evidence_fields = (
+                        "task_family_id", "history_task_family_ids", "relation",
+                        "scope", "target_active_model_identity_digest",
+                        "supporting_distinct_input_count", "supporting_run_count",
+                        "independent_input_anchor_run_count",
+                        "cross_run_probe_overlap_count",
+                        "supporting_model_identity_count",
+                        "source_run_model_identity_relation_counts",
+                        "supporting_source_count",
+                        "comparison_unavailable_source_count", "posture",
+                        "performance_transfer_established",
+                        "learning_established", "historical_only",
+                        "current_truth", "authority", "strategy_digest")
+                    metadata["task_family_accumulated_candidate_owner_evidence"] = {
+                        "schema_version": (
+                            "sentientos.accumulated_strategy_owner_evidence:v1"),
+                        **{key: accumulated_strategy.get(key)
+                            for key in owner_evidence_fields},
+                    }
                 if history_prompt_identity_binding is not None:
                     selected_identity_binding = {
                         **history_prompt_identity_binding,
@@ -10869,6 +11044,59 @@ def _task_family_history_probe_overlap(history: Sequence[Mapping[str, Any]], *,
     }
 
 
+def _compact_objective_task_history_prompt_packets(
+        task_descriptor: object, packets: object) -> list[dict[str, Any]] | None:
+    """Build a digest-bound prompt view while retaining full owner packets."""
+    if (not isinstance(task_descriptor, Mapping)
+            or task_descriptor.get("task_family_id") !=
+                "rootless_integer_affine_transfer_novel_range_v8"
+            or tuple(task_descriptor.get("history_task_family_ids", ())) != (
+                "rootless_integer_affine_transfer_low_range_v6",
+                "rootless_integer_affine_transfer_wide_range_v7",
+                "rootless_integer_affine_transfer_novel_range_v8")):
+        return None
+    if not isinstance(packets, (list, tuple)):
+        raise ResidentDevelopmentalCognitionError(
+            "task_family_history_experience_projection_invalid")
+    retained_fields = {
+        "schema_version", "task_family_id", "model_identity_relation",
+        "applicability_posture", "evaluator", "event_scope", "examples",
+        "candidate_integer_affine_strategy",
+        "candidate_integer_affine_strategy_withheld",
+        "candidate_integer_affine_strategy_source_outcomes_unsettled",
+        "controlled_task_effect", "derived_integer_affine_hypothesis",
+        "affine_hypothesis_kind", "prior_incorrect_examples",
+        "historical_confidence_calibration", "historical_only",
+        "current_truth", "authority"}
+    compact_packets: list[dict[str, Any]] = []
+    for packet in packets:
+        if not isinstance(packet, Mapping):
+            raise ResidentDevelopmentalCognitionError(
+                "task_family_history_experience_projection_invalid")
+        compact_packet = dict(packet)
+        compact_experiences = []
+        for experience in packet.get("task_relevant_experience", ()):
+            if not isinstance(experience, Mapping):
+                raise ResidentDevelopmentalCognitionError(
+                    "task_family_history_experience_projection_invalid")
+            omitted_fields = sorted(set(experience) - retained_fields)
+            projected_experience = {key: value for key, value in experience.items()
+                if key in retained_fields}
+            projected_experience["prompt_projection"] = {
+                "schema_version": (
+                    "sentientos.task_family_experience_prompt_projection:v1"),
+                "omitted_field_count": len(omitted_fields),
+                "omitted_field_names_digest": _digest(omitted_fields),
+                "posture": (
+                    "source_record_digest_binds_full_experience_and_omitted_fields"),
+                "authority": False,
+                "learning_established": False}
+            compact_experiences.append(projected_experience)
+        compact_packet["task_relevant_experience"] = compact_experiences
+        compact_packets.append(compact_packet)
+    return compact_packets
+
+
 def _task_family_history_prompt_projection(context: Mapping[str, Any], *,
         condition_id: str, task_family_id: str,
         task_probe_inputs: Sequence[int],
@@ -11022,7 +11250,12 @@ def _task_family_history_prompt_projection(context: Mapping[str, Any], *,
                 "task_family_prompt_projection_examples_invalid")
         packet_calibration_refs: list[dict[str, Any]] = []
         packet_history_effect_refs: list[dict[str, Any]] = []
-        serialized_packet = json.dumps(dict(packet), sort_keys=True,
+        prompt_packet = packet
+        compact_prompt_packets = _compact_objective_task_history_prompt_packets(
+            objective_task_descriptor, [packet])
+        if compact_prompt_packets is not None:
+            prompt_packet = compact_prompt_packets[0]
+        serialized_packet = json.dumps(dict(prompt_packet), sort_keys=True,
             separators=(",", ":"))
         if serialized_packet not in prompt:
             raise ResidentDevelopmentalCognitionError(
@@ -11575,9 +11808,27 @@ def _task_family_history_prompt_projection(context: Mapping[str, Any], *,
             in {"sentientos.accumulated_integer_affine_strategy_compact:v1",
                 "sentientos.accumulated_integer_affine_strategy_compact:v2",
                 "sentientos.accumulated_integer_affine_strategy_compact:v3",
-                "sentientos.accumulated_integer_affine_strategy_compact:v4"})
+                "sentientos.accumulated_integer_affine_strategy_compact:v4",
+                "sentientos.accumulated_integer_affine_strategy_compact:v5",
+                "sentientos.accumulated_integer_affine_strategy_compact:v6",
+                "sentientos.accumulated_integer_affine_strategy_compact:v7",
+                "sentientos.accumulated_integer_affine_strategy_compact:v8"})
+    compact_strategy_schema = (context.get(
+        "task_family_accumulated_candidate_strategy", {}).get("schema_version")
+        if isinstance(context.get(
+            "task_family_accumulated_candidate_strategy"), Mapping) else None)
     expected_prompt_strategy = (_compact_accumulated_integer_affine_strategy(
-        accumulated_strategy) if accumulated_strategy is not None
+        accumulated_strategy,
+        include_registered_scope=compact_strategy_schema in {
+            "sentientos.accumulated_integer_affine_strategy_compact:v5",
+            "sentientos.accumulated_integer_affine_strategy_compact:v6"},
+        include_prescriptive_use_policy=compact_strategy_schema ==
+            "sentientos.accumulated_integer_affine_strategy_compact:v6",
+        include_lean_prescriptive_projection=compact_strategy_schema ==
+            "sentientos.accumulated_integer_affine_strategy_compact:v7",
+        include_owner_verified_applicability_projection=compact_strategy_schema ==
+            "sentientos.accumulated_integer_affine_strategy_compact:v8")
+        if accumulated_strategy is not None
         and compact_accumulated_strategy else accumulated_strategy)
     if omit_accumulated_candidate_strategy:
         if accumulated_strategy is None:
@@ -11606,6 +11857,26 @@ def _task_family_history_prompt_projection(context: Mapping[str, Any], *,
             "canonical_accumulated_strategy_substring_in_exact_prompt:v1")
     semantic = {
         "schema_version": (
+            "sentientos.task_family_history_prompt_projection:v40"
+            if (isinstance(expected_prompt_strategy, Mapping)
+                and expected_prompt_strategy.get("schema_version") ==
+                    "sentientos.accumulated_integer_affine_strategy_compact:v8")
+            else
+            "sentientos.task_family_history_prompt_projection:v39"
+            if (isinstance(expected_prompt_strategy, Mapping)
+                and expected_prompt_strategy.get("schema_version") ==
+                    "sentientos.accumulated_integer_affine_strategy_compact:v7")
+            else
+            "sentientos.task_family_history_prompt_projection:v38"
+            if (isinstance(expected_prompt_strategy, Mapping)
+                and expected_prompt_strategy.get("schema_version") ==
+                    "sentientos.accumulated_integer_affine_strategy_compact:v6")
+            else
+            "sentientos.task_family_history_prompt_projection:v37"
+            if (isinstance(expected_prompt_strategy, Mapping)
+                and expected_prompt_strategy.get("schema_version") ==
+                    "sentientos.accumulated_integer_affine_strategy_compact:v5")
+            else
             "sentientos.task_family_history_prompt_projection:v35"
             if omit_accumulated_candidate_strategy
                 and include_confidence_history_effect else
@@ -22392,7 +22663,24 @@ class ResidentDevelopmentalCognitionOwner:
                 }[historical_examples_prompt_ablation_target]] = ablation_evidence
             else:
                 projection_semantic.update({
-                    "schema_version": "sentientos.task_family_history_prompt_projection:v36",
+                    "schema_version": (
+                        "sentientos.task_family_history_prompt_projection:v40"
+                        if task_family_prompt_projection.get("schema_version") ==
+                            "sentientos.task_family_history_prompt_projection:v40"
+                        else
+                        "sentientos.task_family_history_prompt_projection:v39"
+                        if task_family_prompt_projection.get("schema_version") ==
+                            "sentientos.task_family_history_prompt_projection:v39"
+                        else
+                        "sentientos.task_family_history_prompt_projection:v38"
+                        if task_family_prompt_projection.get("schema_version") ==
+                            "sentientos.task_family_history_prompt_projection:v38"
+                        else
+                        "sentientos.task_family_history_prompt_projection:v37"
+                        if task_family_prompt_projection.get("schema_version") ==
+                            "sentientos.task_family_history_prompt_projection:v37"
+                        else
+                        "sentientos.task_family_history_prompt_projection:v36"),
                     "governed_request_prompt_digest": digest_payload({"prompt": prompt}),
                     "prompt_packet_binding_posture": (
                         "selected_record_packets_with_examples_omitted_in_exact_prompt:v1"),
@@ -22587,7 +22875,11 @@ class ResidentDevelopmentalCognitionOwner:
                         "sentientos.task_family_history_prompt_projection:v33",
                     "sentientos.task_family_history_prompt_projection:v34",
                     "sentientos.task_family_history_prompt_projection:v35",
-                    "sentientos.task_family_history_prompt_projection:v36"}
+                    "sentientos.task_family_history_prompt_projection:v36",
+                    "sentientos.task_family_history_prompt_projection:v37",
+                    "sentientos.task_family_history_prompt_projection:v38",
+                    "sentientos.task_family_history_prompt_projection:v39",
+                    "sentientos.task_family_history_prompt_projection:v40"}
                     or not isinstance(task_family_evidence.get("projection_digest"), str)
                     or re.fullmatch(r"sha256:[0-9a-f]{64}",
                         task_family_evidence["projection_digest"]) is None
@@ -22640,6 +22932,15 @@ class ResidentDevelopmentalCognitionOwner:
                     and "historical_confidence_history_effect_count"
                         in task_family_evidence
                     and "historical_confidence_history_effects"
+                        in task_family_evidence)
+                or (task_family_evidence.get("schema_version") in {
+                    "sentientos.task_family_history_prompt_projection:v37",
+                    "sentientos.task_family_history_prompt_projection:v38",
+                    "sentientos.task_family_history_prompt_projection:v39",
+                    "sentientos.task_family_history_prompt_projection:v40"}
+                    and "historical_confidence_history_effect_count"
+                        in task_family_evidence
+                    and "historical_confidence_history_effects"
                         in task_family_evidence))
             task_specification = objective_plan.get("task")
             objective_probe_inputs = (task_specification.get("probe_inputs")
@@ -22663,7 +22964,11 @@ class ResidentDevelopmentalCognitionOwner:
                     "sentientos.task_family_history_prompt_projection:v33",
                     "sentientos.task_family_history_prompt_projection:v34",
                     "sentientos.task_family_history_prompt_projection:v35",
-                    "sentientos.task_family_history_prompt_projection:v36"}:
+                    "sentientos.task_family_history_prompt_projection:v36",
+                    "sentientos.task_family_history_prompt_projection:v37",
+                    "sentientos.task_family_history_prompt_projection:v38",
+                    "sentientos.task_family_history_prompt_projection:v39",
+                    "sentientos.task_family_history_prompt_projection:v40"}:
                 objective_task_descriptor = objective_plan.get(
                     "task_descriptor")
                 history_task_family_ids = (tuple(
@@ -22687,10 +22992,29 @@ class ResidentDevelopmentalCognitionOwner:
                         "sentientos.task_family_history_prompt_projection:v33",
                         "sentientos.task_family_history_prompt_projection:v34",
                         "sentientos.task_family_history_prompt_projection:v35",
-                        "sentientos.task_family_history_prompt_projection:v36"}
+                        "sentientos.task_family_history_prompt_projection:v36",
+                        "sentientos.task_family_history_prompt_projection:v37",
+                    "sentientos.task_family_history_prompt_projection:v38",
+                    "sentientos.task_family_history_prompt_projection:v39",
+                    "sentientos.task_family_history_prompt_projection:v40"}
                 expected_prompt_strategy = (
                     _compact_accumulated_integer_affine_strategy(
-                        expected_accumulated_strategy)
+                        expected_accumulated_strategy,
+                        include_registered_scope=task_family_evidence.get(
+                            "schema_version") in {
+                                "sentientos.task_family_history_prompt_projection:v37",
+                                "sentientos.task_family_history_prompt_projection:v38",
+                    "sentientos.task_family_history_prompt_projection:v39",
+                    "sentientos.task_family_history_prompt_projection:v40"},
+                        include_prescriptive_use_policy=(task_family_evidence.get(
+                            "schema_version") ==
+                            "sentientos.task_family_history_prompt_projection:v38"),
+                        include_lean_prescriptive_projection=(task_family_evidence.get(
+                            "schema_version") ==
+                            "sentientos.task_family_history_prompt_projection:v39"),
+                        include_owner_verified_applicability_projection=(
+                            task_family_evidence.get("schema_version") ==
+                            "sentientos.task_family_history_prompt_projection:v40"))
                     if expected_accumulated_strategy is not None
                         and compact_strategy_projection
                     else expected_accumulated_strategy)
@@ -22803,7 +23127,10 @@ class ResidentDevelopmentalCognitionOwner:
                 if not isinstance(experiences, (list, tuple)):
                     raise ResidentDevelopmentalCognitionError(
                         "task_family_history_prompt_projection_invalid")
-                for experience in experiences:
+                compact_history_packets = (
+                    _compact_objective_task_history_prompt_packets(
+                        objective_plan.get("task_descriptor"), [packet]))
+                for experience_index, experience in enumerate(experiences):
                     if not isinstance(experience, Mapping):
                         raise ResidentDevelopmentalCognitionError(
                             "task_family_history_prompt_projection_invalid")
@@ -22844,7 +23171,9 @@ class ResidentDevelopmentalCognitionOwner:
                     elif confidence_effect is not None:
                         raise ResidentDevelopmentalCognitionError(
                             "task_family_confidence_history_effect_schema_mismatch")
-                    prompt_experience = dict(experience)
+                    prompt_experience = (dict(compact_history_packets[0][
+                        "task_relevant_experience"][experience_index])
+                        if compact_history_packets is not None else dict(experience))
                     if (omit_historical_examples_prompt
                             and historical_examples_prompt_ablation_target ==
                                 "raw_examples"):
@@ -25169,7 +25498,7 @@ class ResidentDevelopmentalCognitionOwner:
             raise ResidentDevelopmentalCognitionError(
                 "objective_strategy_prompt_preview_strategy_posture_invalid")
         reduced_context = dict(included_context)
-        strategy = reduced_context.pop(
+        candidate_projection = reduced_context.pop(
             "task_family_accumulated_candidate_strategy")
         changed_fields = sorted(key for key in set(included_context)
             | set(omitted_context)
@@ -25201,6 +25530,29 @@ class ResidentDevelopmentalCognitionOwner:
                     != omitted_protocol.get("active_model_identity_digest")):
             raise ResidentDevelopmentalCognitionError(
                 "objective_strategy_prompt_preview_owner_bindings_mismatch")
+        included_request = included.get("request")
+        omitted_request = omitted.get("request")
+        included_upstream = (included_request.get("upstream_evidence")
+            if isinstance(included_request, Mapping) else None)
+        omitted_upstream = (omitted_request.get("upstream_evidence")
+            if isinstance(omitted_request, Mapping) else None)
+        strategy = (included_upstream.get(
+            "task_family_accumulated_candidate_owner_evidence")
+            if isinstance(included_upstream, Mapping) else None)
+        omitted_strategy = (omitted_upstream.get(
+            "task_family_accumulated_candidate_owner_evidence")
+            if isinstance(omitted_upstream, Mapping) else None)
+        candidate_evidence = (candidate_projection.get("descriptive_evidence")
+            if isinstance(candidate_projection, Mapping) else None)
+        if (not isinstance(strategy, Mapping)
+                or dict(strategy) != dict(omitted_strategy or {})
+                or strategy.get("schema_version") !=
+                    "sentientos.accumulated_strategy_owner_evidence:v1"
+                or not isinstance(candidate_evidence, Mapping)
+                or candidate_evidence.get("strategy_digest") !=
+                    strategy.get("strategy_digest")):
+            raise ResidentDevelopmentalCognitionError(
+                "objective_strategy_prompt_preview_owner_evidence_invalid")
         model_identity_digest = included_protocol.get(
             "active_model_identity_digest")
         if (not isinstance(model_identity_digest, str)
@@ -26614,7 +26966,8 @@ class ResidentDevelopmentalCognitionOwner:
                         "sentientos.strategy_inclusion_intervention_protocol:v3",
                         "sentientos.strategy_inclusion_intervention_protocol:v4",
                         "sentientos.strategy_inclusion_intervention_protocol:v5",
-                        "sentientos.strategy_inclusion_intervention_protocol:v6"}
+                        "sentientos.strategy_inclusion_intervention_protocol:v6",
+                        "sentientos.strategy_inclusion_intervention_protocol:v7"}
                         or protocol_value.get("owner_prompt_pair_composition_verified")
                             is not True
                         or not isinstance(protocol_value.get("conditions"), list)

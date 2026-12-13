@@ -25,6 +25,7 @@ from sentientos.private_file_custody import (
 SCHEMA = "sentientos.strategy_inclusion_intervention_independent_score:v3"
 ARMS = ("strategy_included", "strategy_omitted")
 PROTOCOL_SCHEMA_V6 = "sentientos.strategy_inclusion_intervention_protocol:v6"
+PROTOCOL_SCHEMA_V7 = "sentientos.strategy_inclusion_intervention_protocol:v7"
 TASK_PLAN_SCHEMAS = {
     "sentientos.historical_examples_private_task_plan:v1",
     "sentientos.historical_examples_private_task_plan:v2",
@@ -281,10 +282,12 @@ def _outcome_row(*, probe: str, answer: int | None,
 def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
         receipts_by_arm: Mapping[str, Mapping[str, Any]],
         expected_protocol_digest: str,
-        owner_score: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        owner_score: Mapping[str, Any] | None = None,
+        source_identity_migration_verified: bool = False) -> dict[str, Any]:
     """Recompute answer-free scores from exact saved protocol and receipts."""
     if (not isinstance(protocol, Mapping)
-            or protocol.get("schema_version") != PROTOCOL_SCHEMA_V6
+            or protocol.get("schema_version") not in {
+                PROTOCOL_SCHEMA_V6, PROTOCOL_SCHEMA_V7}
             or protocol.get("conditions") not in (list(ARMS), list(reversed(ARMS)))
             or protocol.get("intervention") !=
                 "remove_only_top_level_accumulated_candidate_strategy"
@@ -296,6 +299,10 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
             or protocol.get("learning_established") is not False
             or protocol.get("authority") is not False):
         raise IndependentScoreError("protocol_contract_invalid")
+    if (protocol.get("schema_version") == PROTOCOL_SCHEMA_V7
+            and source_identity_migration_verified is not True):
+        raise IndependentScoreError(
+            "source_identity_migration_not_independently_verified")
     claimed_protocol_digest = _require_digest(protocol.get("protocol_digest"),
         "protocol_digest_invalid")
     if _digest({key: value for key, value in protocol.items()
@@ -327,6 +334,11 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
             "strategy_omitted_context_serialization_digest",
             "owner_prompt_pair_preview_digest"):
         _require_digest(protocol.get(field), "protocol_binding_invalid:" + field)
+    if protocol.get("schema_version") == PROTOCOL_SCHEMA_V7:
+        for field in ("source_model_identity_digest",
+                "source_identity_migration_digest"):
+            _require_digest(protocol.get(field),
+                "protocol_binding_invalid:" + field)
     if (not isinstance(protocol.get("task_family_id"), str)
             or not protocol["task_family_id"]
             or not isinstance(protocol.get("snapshot_id"), str)
@@ -600,6 +612,9 @@ def main() -> int:
     parser.add_argument("--omitted-receipt", type=Path, required=True)
     parser.add_argument("--owner-score", type=Path)
     parser.add_argument("--expected-protocol-digest", required=True)
+    parser.add_argument("--preflight-report", type=Path)
+    parser.add_argument("--journal-root", type=Path)
+    parser.add_argument("--source-cycle-root", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:
@@ -611,10 +626,31 @@ def main() -> int:
         owner_score_raw = None
         if args.owner_score:
             owner_score, owner_score_raw = _read_object(args.owner_score)
+        migration_verified = False
+        if protocol.get("schema_version") == PROTOCOL_SCHEMA_V7:
+            if not all((args.preflight_report, args.journal_root,
+                    args.source_cycle_root)):
+                raise IndependentScoreError(
+                    "identity_migration_preflight_inputs_required")
+            from scripts.verify_resident_strategy_inclusion_preflight import (
+                _verify_preflight,
+            )
+            verification = _verify_preflight(
+                report_path=args.preflight_report,
+                journal_root=args.journal_root,
+                cycle_root=args.source_cycle_root)
+            if (verification.get("protocol_digest") !=
+                    protocol.get("protocol_digest")
+                    or verification.get(
+                        "source_identity_migration_verified") is not True):
+                raise IndependentScoreError(
+                    "identity_migration_preflight_verification_failed")
+            migration_verified = True
         report = score_pair(protocol=protocol, task_plan=plan,
             receipts_by_arm={"strategy_included": included,
                 "strategy_omitted": omitted}, owner_score=owner_score,
-            expected_protocol_digest=args.expected_protocol_digest)
+            expected_protocol_digest=args.expected_protocol_digest,
+            source_identity_migration_verified=migration_verified)
         report["input_artifact_sha256"] = {
             "protocol": hashlib.sha256(protocol_raw).hexdigest(),
             "task_plan": hashlib.sha256(plan_raw).hexdigest(),

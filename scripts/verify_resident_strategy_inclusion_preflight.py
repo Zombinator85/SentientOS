@@ -116,11 +116,13 @@ def _verify_preflight(*, report_path: Path, journal_root: Path,
             or protocol.get("schema_version") not in {
                 "sentientos.strategy_inclusion_intervention_protocol:v4",
                 "sentientos.strategy_inclusion_intervention_protocol:v5",
-                "sentientos.strategy_inclusion_intervention_protocol:v6"}):
+                "sentientos.strategy_inclusion_intervention_protocol:v6",
+                "sentientos.strategy_inclusion_intervention_protocol:v7"}):
         raise ValueError("strategy_preflight_report_protocol_binding_invalid")
     validate_strategy_inclusion_protocol(protocol=protocol,
-        target_model_identity_digest=report.get(
-            "source_model_identity_digest"), task_digest=task_digest)
+        target_model_identity_digest=report.get("target_model_identity_digest",
+            report.get("source_model_identity_digest")),
+        task_digest=task_digest)
 
     store = DevelopmentalExperimentStore(journal_root)
     saved_protocol = store.load_strategy_inclusion_protocol(protocol_digest)
@@ -170,6 +172,60 @@ def _verify_preflight(*, report_path: Path, journal_root: Path,
                 report.get("source_model_identity_digest")):
         raise ValueError("strategy_preflight_source_receipt_invalid:" +
             ",".join(reasons))
+    if protocol.get("schema_version") == (
+            "sentientos.strategy_inclusion_intervention_protocol:v7"):
+        migration = report.get("source_identity_migration")
+        terminal_path = cycle_root / "cycle-result.json"
+        terminal, _ = _read_regular_json(terminal_path,
+            max_bytes=MAX_REPORT_BYTES)
+        observation = terminal.get("model_configuration_observation")
+        config_payload = (observation.get("payload")
+            if isinstance(observation, Mapping) else None)
+        if not isinstance(migration, Mapping) or not isinstance(
+                config_payload, Mapping):
+            raise ValueError("strategy_preflight_identity_migration_missing")
+        target_config_payload = report.get(
+            "target_model_configuration_payload")
+        if (migration.get("schema_version") ==
+                "sentientos.ollama_identity_migration:v3"
+                and not isinstance(target_config_payload, Mapping)):
+            raise ValueError("strategy_preflight_target_configuration_missing")
+        target_identity = {
+            "engine": "ollama",
+            "resolved_artifact_path": migration[
+                "target_resolved_artifact_path"],
+            "semantic_artifact_identity": "sha256:" +
+                migration["target_manifest_sha256"],
+            "model_content_sha256": migration[
+                "model_layer_sha256"].removeprefix("sha256:"),
+            "artifact_size_bytes": migration["model_layer_size_bytes"],
+            "sidecar_metadata_digest": identity.get(
+                "sidecar_metadata_digest"),
+            "configuration_digest": migration.get(
+                "target_configuration_digest",
+                identity.get("configuration_digest")),
+            "candidate_index": 0, "posture": "development_only",
+            "fallback": False,
+        }
+        from work.ollama_identity_migration import verify_migration
+        verify_migration(migration=migration, source_identity=identity,
+            target_identity=target_identity,
+            manifest_path=Path(migration["target_resolved_artifact_path"]),
+            configuration_payload=config_payload,
+            target_configuration_payload=(target_config_payload
+                if isinstance(target_config_payload, Mapping) else None),
+            source_receipt_id=source_receipt_id,
+            source_receipt_digest=source_receipt_digest,
+            source_manifest_path=Path(identity["resolved_artifact_path"]))
+        if (migration.get("migration_digest") != protocol.get(
+                "source_identity_migration_digest")
+                or migration.get("source_identity_digest") !=
+                    protocol.get("source_model_identity_digest")
+                or migration.get("target_identity_digest") !=
+                    protocol.get("target_model_identity_digest")
+                or report.get("target_model_identity_digest") !=
+                    protocol.get("target_model_identity_digest")):
+            raise ValueError("strategy_preflight_identity_migration_binding_mismatch")
 
     history_root = cycle_root / "resident-cognition" / "history"
     records = {record.record_id: record.record_digest
@@ -213,6 +269,9 @@ def _verify_preflight(*, report_path: Path, journal_root: Path,
         "strategy_protocol_reloaded": True,
         "answer_key_commitment_verified": True,
         "source_receipt_verified": True,
+        "source_identity_migration_verified": (
+            protocol.get("schema_version") ==
+            "sentientos.strategy_inclusion_intervention_protocol:v7"),
         "selected_history_records_verified": True,
         "relation_or_answer_values_included": False,
         "model_loaded": False,
