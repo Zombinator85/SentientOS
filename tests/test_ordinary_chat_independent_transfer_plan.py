@@ -18,6 +18,11 @@ from sentientos.cognition_retrieval import (
     derive_ordinary_chat_integer_affine_negative_control,
 )
 from sentientos.local_model_authority import digest_payload
+from work.ordinary_chat_transfer_model_identity import (
+    LEGACY_IDENTITY_NORMALIZATION, MODEL_ARTIFACT_BRIDGE_AUDIT_SHA256,
+    LEGACY_MANIFEST_SIZE_BYTES, MODEL_ARTIFACT_SIZE_BYTES,
+    MODEL_CONTENT_SHA256, MODEL_MANIFEST_SHA256,
+)
 
 
 def test_independent_transfer_plan_is_deterministic_and_keeps_probe_sets_disjoint():
@@ -144,7 +149,16 @@ def _source_supports():
             "source_history_manifest_digest": _canonical_digest({"history": index}),
             "source_active_model_identity_digest": _canonical_digest(
                 {"identity": index}),
-            "source_model_content_sha256": "sha256:" + "a" * 64,
+            "source_model_content_sha256": "sha256:" + MODEL_CONTENT_SHA256,
+            "source_manifest_sha256": "sha256:" + MODEL_MANIFEST_SHA256,
+            "source_semantic_artifact_identity": "sha256:" + MODEL_MANIFEST_SHA256,
+            "source_legacy_model_content_sha256": "sha256:" + MODEL_MANIFEST_SHA256,
+            "source_configuration_digest": format(index + 1, "064x"),
+            "source_legacy_artifact_size_bytes": LEGACY_MANIFEST_SIZE_BYTES,
+            "source_model_artifact_size_bytes": MODEL_ARTIFACT_SIZE_BYTES,
+            "source_model_identity_normalization": LEGACY_IDENTITY_NORMALIZATION,
+            "model_artifact_identity_bridge_audit_sha256":
+                "sha256:" + MODEL_ARTIFACT_BRIDGE_AUDIT_SHA256,
             "source_fact_id": f"fact-source-{index}",
             "task_family_id": "rootless_integer_affine_transfer_novel_range_v8",
             "examples": examples,
@@ -286,9 +300,22 @@ def test_source_claim_collector_fixture_wires_three_cycle_bindings(tmp_path, mon
         Owner(int(root.parent.name.rsplit("-", 1)[1]) - 1))
     monkeypatch.setattr(claim_collector, "_ordinary_chat_integer_experiences",
         lambda candidate: [{"source_fact_id": "source-fact",
-            "source_active_model_identity": {"model_content_sha256": "b" * 64},
+            "source_active_model_identity": {"engine": "ollama",
+                "configuration_digest": "a" * 64,
+                "semantic_artifact_identity": "sha256:" + MODEL_MANIFEST_SHA256,
+                "model_content_sha256": MODEL_MANIFEST_SHA256,
+                "artifact_size_bytes": LEGACY_MANIFEST_SIZE_BYTES,
+                "candidate_index": 0, "fallback": False,
+                "posture": "development_only",
+                "sidecar_metadata_digest": MODEL_MANIFEST_SHA256},
             "source_active_model_identity_digest": "sha256:" + digest_payload(
-                {"model_content_sha256": "b" * 64})}])
+                {"engine": "ollama", "configuration_digest": "a" * 64,
+                 "semantic_artifact_identity": "sha256:" + MODEL_MANIFEST_SHA256,
+                 "model_content_sha256": MODEL_MANIFEST_SHA256,
+                 "artifact_size_bytes": LEGACY_MANIFEST_SIZE_BYTES,
+                 "candidate_index": 0, "fallback": False,
+                 "posture": "development_only",
+                 "sidecar_metadata_digest": MODEL_MANIFEST_SHA256})}])
     monkeypatch.setattr(claim_collector, "added_experience", lambda owner, record, receipt, reg: {
         "record_id": reg["run_id"], "record_digest": "b" * 64,
         "receipt_digest": "c" * 64, "source_run_digest": "d" * 64,
@@ -298,7 +325,11 @@ def test_source_claim_collector_fixture_wires_three_cycle_bindings(tmp_path, mon
             "observed_answer": 2 * (1001 + int(reg["run_id"][-1]) * 3 + j) + 1,
             "evaluator_correct": True, "abstained": False} for j in range(3)],
     })
-    claims = claim_collector.collect_source_claims(cycles, scratch)
+    monkeypatch.setattr(claim_collector,
+        "verify_model_artifact_identity_bridge_audit",
+        lambda _: "sha256:" + MODEL_ARTIFACT_BRIDGE_AUDIT_SHA256)
+    claims = claim_collector.collect_source_claims(cycles, scratch,
+        tmp_path / "model-identity-bridge-audit.json")
     assert len(claims) == 3
     assert len({claim["source_cycle_id"] for claim in claims}) == 3
     assert all(claim["source_history_manifest_digest"] for claim in claims)
@@ -340,7 +371,7 @@ def test_owner_capture_preflight_binds_all_trials_without_inference(tmp_path, mo
         cycles.append(cycle)
     scratch = tmp_path / "capture-scratch"
 
-    def fake_collect(cycle_paths, scratch_root):
+    def fake_collect(cycle_paths, scratch_root, model_identity_bridge_audit_path):
         for index in range(1, 4):
             source = scratch_root / f"task-{index:02d}" / "resident-cognition"
             (source / "history").mkdir(parents=True)
@@ -401,7 +432,15 @@ def test_owner_capture_preflight_binds_all_trials_without_inference(tmp_path, mo
 
     monkeypatch.setattr(prompt_capture, "_service_request", fake_service_request)
     result = prompt_capture.capture_preflight(plan, cycles, scratch,
-        model_identity={"model": "fixture", "model_content_sha256": "a" * 64},
+        model_identity={"engine": "ollama",
+            "configuration_digest": "7fe973256902d031057a46b91c063c9076f3a55b74bbf2c4c9974773545d91ed",
+            "semantic_artifact_identity": "sha256:" + MODEL_MANIFEST_SHA256,
+            "model_content_sha256": MODEL_CONTENT_SHA256,
+            "artifact_size_bytes": MODEL_ARTIFACT_SIZE_BYTES,
+            "candidate_index": 0, "fallback": False,
+            "posture": "development_only",
+            "sidecar_metadata_digest": MODEL_MANIFEST_SHA256},
+        model_identity_bridge_audit_path=tmp_path / "model-identity-bridge-audit.json",
         generation_config={"max_new_tokens": 160, "temperature": 0,
             "top_p": 1.0, "top_k": None, "repetition_penalty": None,
             "seed": 20261130},

@@ -14,6 +14,11 @@ from sentientos.cognition_retrieval import (
     derive_ordinary_chat_integer_affine_negative_control,
 )
 from sentientos.local_model_authority import digest_payload
+from work.ordinary_chat_transfer_model_identity import (
+    LEGACY_IDENTITY_NORMALIZATION, MODEL_ARTIFACT_BRIDGE_AUDIT_SHA256,
+    LEGACY_MANIFEST_SIZE_BYTES, MODEL_ARTIFACT_SIZE_BYTES, MODEL_CONTENT_SHA256,
+    MODEL_MANIFEST_SHA256,
+)
 from sentientos.developmental_model_replacement_experiment import (
     FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS,
     FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES,
@@ -58,7 +63,11 @@ def bind_preflight(plan: Mapping[str, Any],
     digest_fields = ("record_digest", "receipt_digest", "source_run_digest",
         "source_score_digest", "source_cycle_preregistration_digest",
         "source_cycle_terminal_digest", "source_history_manifest_digest",
-        "source_active_model_identity_digest", "source_model_content_sha256")
+        "source_active_model_identity_digest", "source_model_content_sha256",
+        "source_manifest_sha256", "source_legacy_model_content_sha256",
+        "model_artifact_identity_bridge_audit_sha256",
+        "source_semantic_artifact_identity",
+        "source_configuration_digest")
     for task_id, task in tasks.items():
         binding = task.get("support_record_binding")
         if source_claims:
@@ -77,7 +86,23 @@ def bind_preflight(plan: Mapping[str, Any],
                     or not binding["source_cycle_id"]
                     or any(not isinstance(binding.get(name), str)
                         or _HEX_DIGEST.fullmatch(binding[name]) is None
-                        for name in digest_fields)):
+                        for name in digest_fields)
+                    or binding.get("source_model_content_sha256")
+                        != "sha256:" + MODEL_CONTENT_SHA256
+                    or binding.get("source_manifest_sha256")
+                        != "sha256:" + MODEL_MANIFEST_SHA256
+                    or binding.get("source_semantic_artifact_identity")
+                        != "sha256:" + MODEL_MANIFEST_SHA256
+                    or binding.get("source_legacy_model_content_sha256")
+                        != "sha256:" + MODEL_MANIFEST_SHA256
+                    or binding.get("source_legacy_artifact_size_bytes")
+                        != LEGACY_MANIFEST_SIZE_BYTES
+                    or binding.get("source_model_artifact_size_bytes")
+                        != MODEL_ARTIFACT_SIZE_BYTES
+                    or binding.get("model_artifact_identity_bridge_audit_sha256")
+                        != "sha256:" + MODEL_ARTIFACT_BRIDGE_AUDIT_SHA256
+                    or binding.get("source_model_identity_normalization")
+                        != LEGACY_IDENTITY_NORMALIZATION):
                 raise ValueError("source record claims are absent or duplicated")
             bound_record_ids.add(binding["record_id"])
             bound_run_ids.add(binding["source_run_id"])

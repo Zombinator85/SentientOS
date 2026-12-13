@@ -21,6 +21,9 @@ from work.build_ordinary_chat_independent_transfer_plan import (
 )
 from work.collect_ordinary_chat_transfer_support_claims import collect_source_claims
 from sentientos.local_model_authority import digest_payload
+from work.ordinary_chat_transfer_model_identity import (
+    MODEL_ARTIFACT_SIZE_BYTES, MODEL_CONTENT_SHA256, validate_target_model_identity,
+)
 from work.preflight_ordinary_chat_retention import (
     _CapturedRequest, _owner, _service_request, _source_kinds_from_history,
 )
@@ -29,6 +32,7 @@ from scripts.preflight_resident_strategy_inclusion_pair import _read_receipt
 
 CAPTURE_SOURCE_FILES = (
     "work/capture_ordinary_chat_independent_transfer_preflight.py",
+    "work/ordinary_chat_transfer_model_identity.py",
     "work/collect_ordinary_chat_transfer_support_claims.py",
     "work/build_ordinary_chat_independent_transfer_plan.py",
     "work/bind_ordinary_chat_independent_transfer_preflight.py",
@@ -142,6 +146,7 @@ def build_trial_owner(task_id: str, arm: str, cycle: Path,
 
 def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
         scratch_root: Path, *, model_identity: Mapping[str, Any],
+        model_identity_bridge_audit_path: Path,
         generation_config: Mapping[str, Any], context_window_tokens: int,
         prompt_char_limit: int) -> dict[str, Any]:
     """Capture all 24 prompts through the real owner without invoking inference."""
@@ -158,14 +163,18 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
         raise ValueError("caller-supplied model settings and prompt limit are required")
     _generation_settings(generation_config)
 
-    claims = collect_source_claims(cycle_paths, scratch_root)
+    claims = collect_source_claims(cycle_paths, scratch_root,
+        model_identity_bridge_audit_path)
+    validate_target_model_identity(model_identity)
     target_model_content = model_identity.get("model_content_sha256")
-    if (not isinstance(target_model_content, str)
-            or len(target_model_content) != 64
-            or any(character not in "0123456789abcdef"
-                for character in target_model_content)
+    if (target_model_content != MODEL_CONTENT_SHA256
             or any(claim.get("source_model_content_sha256")
-                != "sha256:" + target_model_content for claim in claims)):
+                != "sha256:" + target_model_content
+                or claim.get("source_semantic_artifact_identity")
+                    != model_identity.get("semantic_artifact_identity")
+                or claim.get("source_model_artifact_size_bytes")
+                    != MODEL_ARTIFACT_SIZE_BYTES
+                for claim in claims)):
         raise ValueError("source and target model content digests differ")
     target_identity_digest = "sha256:" + digest_payload(dict(model_identity))
     tasks = {row["task_id"]: row for row in plan["tasks"]}
@@ -181,7 +190,13 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
                     "source_cycle_id", "source_cycle_preregistration_digest",
                     "source_cycle_terminal_digest", "source_history_manifest_digest",
                     "source_active_model_identity_digest",
-                    "source_model_content_sha256"))
+                    "source_model_content_sha256", "source_manifest_sha256",
+                    "source_semantic_artifact_identity", "source_configuration_digest",
+                    "source_legacy_model_content_sha256",
+                    "source_legacy_artifact_size_bytes",
+                    "source_model_artifact_size_bytes",
+                    "source_model_identity_normalization",
+                    "model_artifact_identity_bridge_audit_sha256"))
                 or task.get("support_examples") != claim.get("examples")):
             raise ValueError("frozen task support differs from authenticated source cycle")
 
@@ -288,6 +303,8 @@ def main() -> None:
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--model-identity", type=Path, required=True,
         help="JSON object describing the intended inference identity")
+    parser.add_argument("--model-identity-bridge-audit", type=Path, required=True,
+        help="private audited legacy-to-layer model identity transition receipt")
     parser.add_argument("--generation", type=Path, required=True,
         help="JSON object describing the intended generation settings")
     parser.add_argument("--context-window-tokens", type=int, required=True)
@@ -297,6 +314,8 @@ def main() -> None:
     args = parser.parse_args()
     result = capture_preflight(_read_json(args.plan), args.cycles, args.scratch,
         model_identity=_read_json(args.model_identity),
+        model_identity_bridge_audit_path=(
+            args.model_identity_bridge_audit.expanduser()),
         generation_config=_read_json(args.generation),
         context_window_tokens=args.context_window_tokens,
         prompt_char_limit=args.prompt_char_limit)

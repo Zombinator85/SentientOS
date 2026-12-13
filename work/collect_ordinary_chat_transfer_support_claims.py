@@ -26,11 +26,18 @@ from work.preflight_ordinary_chat_retention import (
     _owner, _source_kinds_from_history,
 )
 from work.preflight_sibling_chat_histories import added_experience, archive
+from work.ordinary_chat_transfer_model_identity import (
+    normalize_source_model_identity,
+    verify_model_artifact_identity_bridge_audit,
+)
 
 
-def collect_source_claims(cycle_paths: Sequence[Path], scratch_root: Path
+def collect_source_claims(cycle_paths: Sequence[Path], scratch_root: Path,
+        model_identity_bridge_audit_path: Path
         ) -> list[dict[str, Any]]:
     """Archive and validate exactly three completed, distinct source cycles."""
+    bridge_audit_sha256 = verify_model_artifact_identity_bridge_audit(
+        model_identity_bridge_audit_path)
     if len(cycle_paths) != 3 or len({path.resolve() for path in cycle_paths}) != 3:
         raise ValueError("three distinct source-cycle paths are required")
     resolved_scratch = scratch_root.resolve(strict=False)
@@ -80,14 +87,9 @@ def collect_source_claims(cycle_paths: Sequence[Path], scratch_root: Path
                 or source_identity_digest != "sha256:" + digest_payload(
                     source_identity)):
             raise ValueError(f"source cycle {index} has no verified model identity digest")
-        source_model_content = source_identity.get("model_content_sha256")
-        if (not isinstance(source_model_content, str)
-                or len(source_model_content) != 64
-                or any(character not in "0123456789abcdef"
-                    for character in source_model_content)):
-            raise ValueError(f"source cycle {index} has no verified model content digest")
         claim["source_active_model_identity_digest"] = source_identity_digest
-        claim["source_model_content_sha256"] = "sha256:" + source_model_content
+        claim.update(normalize_source_model_identity(source_identity,
+            verified_bridge_audit_sha256=bridge_audit_sha256))
         if experience.get("source_fact_id") is not None:
             claim["source_fact_id"] = experience["source_fact_id"]
         terminal_digest = hashlib.sha256(
@@ -136,6 +138,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scratch", type=Path, required=True,
         help="empty CPU scratch directory for immutable cycle archives")
+    parser.add_argument("--model-identity-bridge-audit", type=Path, required=True,
+        help="private audited legacy-to-layer model identity transition receipt")
     parser.add_argument("--output", type=Path, required=True,
         help="new private file for the claim bundle; raw claims are never printed")
     parser.add_argument("cycles", nargs=3, type=Path,
@@ -145,14 +149,20 @@ def main() -> None:
         parser.error("private claim bundles require POSIX mode custody; run under WSL")
     _require_private_output_outside(args.output,
         [args.scratch, *args.cycles])
-    claims = collect_source_claims(args.cycles, args.scratch)
+    claims = collect_source_claims(args.cycles, args.scratch,
+        args.model_identity_bridge_audit.expanduser())
     bundle = {
-        "schema": "sentientos.ordinary_chat_transfer_source_claims:v1",
+        "schema": "sentientos.ordinary_chat_transfer_source_claims:v2",
         "source_claims_authenticated_by": [
             "invocation_receipt", "preregistration_and_terminal_binding",
             "cycle_archive_boundary", "resident_writeback_inspection",
             "source_run_digest", "source_score_digest",
             "source_model_identity_digest", "source_model_content_sha256",
+            "source_manifest_sha256", "source_legacy_model_content_sha256",
+            "source_semantic_artifact_identity", "source_configuration_digest",
+            "source_legacy_artifact_size_bytes", "source_model_artifact_size_bytes",
+            "source_model_identity_normalization",
+            "model_artifact_identity_bridge_audit_sha256",
             "correct_scored_rows"],
         "inference_performed": False,
         "authority": False,
