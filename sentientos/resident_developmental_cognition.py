@@ -10393,6 +10393,24 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                                 "compact" if mode == (False, True, False) else "unknown")})
                         budget_attempts.append(attempt)
                     continue
+                compact_prompt_packets = _compact_objective_task_history_prompt_packets(
+                    candidate.get("objective_task"), candidate.get(
+                        "developmental_history", ()))
+                if compact_prompt_packets is not None:
+                    prompt_value = _strict_persisted_json_loads(prompt)
+                    if not isinstance(prompt_value, Mapping):
+                        raise ResidentDevelopmentalCognitionError(
+                            "task_family_history_prompt_projection_invalid")
+                    prompt_value = dict(prompt_value)
+                    prompt_value["developmental_history"] = compact_prompt_packets
+                    prompt_value["instruction"] = str(prompt_value.get("instruction", "")) + (
+                        " task_relevant_experience.prompt_projection is a compact view; "
+                        "the enclosing source record digest binds the full source "
+                        "experience, including omitted provenance and calibration "
+                        "details. Use only the supplied evaluator-scored examples and "
+                        "preserve their stated uncertainty.")
+                    prompt = json.dumps(prompt_value, sort_keys=True,
+                        separators=(",", ":"), ensure_ascii=False)
                 if (history_prompt_identity_binding is not None
                         and history_prompt_identity_binding[
                             "target_active_model_identity_digest"] in prompt):
@@ -10423,8 +10441,14 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                     "historical_embodiment_reports",
                     "developmental_history_selection",
                 )
+                expected_prompt_packets = _compact_objective_task_history_prompt_packets(
+                    bound.get("objective_task"), bound.get(
+                        "developmental_history", ()))
                 if (not isinstance(prompt_value, Mapping)
-                        or any(prompt_value.get(key) != bound.get(key)
+                        or any(prompt_value.get(key) != (
+                            expected_prompt_packets if key == "developmental_history"
+                                and expected_prompt_packets is not None
+                            else bound.get(key))
                             for key in history_prompt_fields)):
                     raise ResidentDevelopmentalCognitionError(
                         "developmental_history_prompt_delivery_context_mismatch")
@@ -10869,6 +10893,59 @@ def _task_family_history_probe_overlap(history: Sequence[Mapping[str, Any]], *,
     }
 
 
+def _compact_objective_task_history_prompt_packets(
+        task_descriptor: object, packets: object) -> list[dict[str, Any]] | None:
+    """Build a digest-bound prompt view while retaining full owner packets."""
+    if (not isinstance(task_descriptor, Mapping)
+            or task_descriptor.get("task_family_id") !=
+                "rootless_integer_affine_transfer_novel_range_v8"
+            or tuple(task_descriptor.get("history_task_family_ids", ())) != (
+                "rootless_integer_affine_transfer_low_range_v6",
+                "rootless_integer_affine_transfer_wide_range_v7",
+                "rootless_integer_affine_transfer_novel_range_v8")):
+        return None
+    if not isinstance(packets, (list, tuple)):
+        raise ResidentDevelopmentalCognitionError(
+            "task_family_history_experience_projection_invalid")
+    retained_fields = {
+        "schema_version", "task_family_id", "model_identity_relation",
+        "applicability_posture", "evaluator", "event_scope", "examples",
+        "candidate_integer_affine_strategy",
+        "candidate_integer_affine_strategy_withheld",
+        "candidate_integer_affine_strategy_source_outcomes_unsettled",
+        "controlled_task_effect", "derived_integer_affine_hypothesis",
+        "affine_hypothesis_kind", "prior_incorrect_examples",
+        "historical_confidence_calibration", "historical_only",
+        "current_truth", "authority"}
+    compact_packets: list[dict[str, Any]] = []
+    for packet in packets:
+        if not isinstance(packet, Mapping):
+            raise ResidentDevelopmentalCognitionError(
+                "task_family_history_experience_projection_invalid")
+        compact_packet = dict(packet)
+        compact_experiences = []
+        for experience in packet.get("task_relevant_experience", ()):
+            if not isinstance(experience, Mapping):
+                raise ResidentDevelopmentalCognitionError(
+                    "task_family_history_experience_projection_invalid")
+            omitted_fields = sorted(set(experience) - retained_fields)
+            projected_experience = {key: value for key, value in experience.items()
+                if key in retained_fields}
+            projected_experience["prompt_projection"] = {
+                "schema_version": (
+                    "sentientos.task_family_experience_prompt_projection:v1"),
+                "omitted_field_count": len(omitted_fields),
+                "omitted_field_names_digest": _digest(omitted_fields),
+                "posture": (
+                    "source_record_digest_binds_full_experience_and_omitted_fields"),
+                "authority": False,
+                "learning_established": False}
+            compact_experiences.append(projected_experience)
+        compact_packet["task_relevant_experience"] = compact_experiences
+        compact_packets.append(compact_packet)
+    return compact_packets
+
+
 def _task_family_history_prompt_projection(context: Mapping[str, Any], *,
         condition_id: str, task_family_id: str,
         task_probe_inputs: Sequence[int],
@@ -11022,7 +11099,12 @@ def _task_family_history_prompt_projection(context: Mapping[str, Any], *,
                 "task_family_prompt_projection_examples_invalid")
         packet_calibration_refs: list[dict[str, Any]] = []
         packet_history_effect_refs: list[dict[str, Any]] = []
-        serialized_packet = json.dumps(dict(packet), sort_keys=True,
+        prompt_packet = packet
+        compact_prompt_packets = _compact_objective_task_history_prompt_packets(
+            objective_task_descriptor, [packet])
+        if compact_prompt_packets is not None:
+            prompt_packet = compact_prompt_packets[0]
+        serialized_packet = json.dumps(dict(prompt_packet), sort_keys=True,
             separators=(",", ":"))
         if serialized_packet not in prompt:
             raise ResidentDevelopmentalCognitionError(
@@ -22803,7 +22885,10 @@ class ResidentDevelopmentalCognitionOwner:
                 if not isinstance(experiences, (list, tuple)):
                     raise ResidentDevelopmentalCognitionError(
                         "task_family_history_prompt_projection_invalid")
-                for experience in experiences:
+                compact_history_packets = (
+                    _compact_objective_task_history_prompt_packets(
+                        objective_plan.get("task_descriptor"), [packet]))
+                for experience_index, experience in enumerate(experiences):
                     if not isinstance(experience, Mapping):
                         raise ResidentDevelopmentalCognitionError(
                             "task_family_history_prompt_projection_invalid")
@@ -22844,7 +22929,9 @@ class ResidentDevelopmentalCognitionOwner:
                     elif confidence_effect is not None:
                         raise ResidentDevelopmentalCognitionError(
                             "task_family_confidence_history_effect_schema_mismatch")
-                    prompt_experience = dict(experience)
+                    prompt_experience = (dict(compact_history_packets[0][
+                        "task_relevant_experience"][experience_index])
+                        if compact_history_packets is not None else dict(experience))
                     if (omit_historical_examples_prompt
                             and historical_examples_prompt_ablation_target ==
                                 "raw_examples"):
