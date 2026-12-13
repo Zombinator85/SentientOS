@@ -31,6 +31,18 @@ answers on disjoint tasks.
   integration is unnecessary for adapting the ideas.
   [Paper](https://aclanthology.org/2026.findings-acl.829/),
   [repository license](https://github.com/agentscope-ai/ReMe/blob/main/LICENSE).
+- **HoMe** adds a directly relevant method for improving the memory harness
+  itself: trace failures through construction, maintenance, retrieval, and
+  answering; keep each harness candidate versioned; smoke-test it before a
+  formal evaluation; and reuse prior memory state only when construction is
+  equivalent. Its search gates structural changes before prompt-only tuning.
+  On its two memory benchmarks, HoMe improved the BEAM score from 0.650 to
+  0.704 and reduced average query tokens from 101.8K to 60.4K. On
+  LongMemEval-S, the score change from 0.888 to 0.916 was not statistically
+  significant; category-level regressions also remained. These results support
+  testing the method, not assuming its gains transfer to SentientOS.
+  [Paper](https://arxiv.org/abs/2611.34624),
+  [implementation in ReMe](https://github.com/agentscope-ai/ReMe).
 - **Experience-following evidence** reports that similar retrieved inputs can
   induce similar outputs, allowing both useful examples and mistakes to
   propagate. SentientOS's measured input-copy errors are a direct reason to
@@ -131,6 +143,15 @@ Report by preregistered task and difficulty blocks, separating correct answers,
 wrong answers, abstentions, invalid outputs, and input-copy errors. This
 isolates the marginal value of each admitted wave and exposes harmful retrieval
 alongside forward transfer.
+
+Use HoMe's diagnosis as an evaluation aid, not as permission to optimize on
+held-out outcomes. For each failure, preserve a trace from the scored source
+episode through retention, applicability decision, selected memory, prompt
+projection, and answer. Classify the first point where the evidence was lost
+or misused before proposing a harness change. Explore structural changes on a
+development cohort; keep the final transfer cohort hidden from candidate
+selection. A saved memory state may be reused across candidates only when
+their construction paths are byte-identical and the state digest matches.
 
 The current 64-task strategy-inclusion cohort is useful for its frozen
 same-context inclusion question, but it does not implement this sequence: its
