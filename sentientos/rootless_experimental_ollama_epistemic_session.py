@@ -59,6 +59,7 @@ ROOTLESS_OLLAMA_CPU_THREADS = 5
 ROOTLESS_RECEIPT_ID_RE = re.compile(r"^lmrec-[0-9a-f]{24}$")
 ROOTLESS_DEVELOPMENTAL_MAX_CALLS = 32
 ROOTLESS_DEVELOPMENTAL_MAX_INPUT_CHARS = 48_000
+ROOTLESS_DEVELOPMENTAL_MAX_NEW_TOKENS = 4096
 
 
 def _rootless_ollama_model_options(*, model_name: str,
@@ -155,7 +156,8 @@ class RootlessExperimentalOllamaEpistemicSession(
         context_limit = 8192 if developmental_cycle else MAX_CONTEXT_TOKENS
         max_context_tokens = (context_limit if max_context_tokens is None
             else max_context_tokens)
-        max_new_tokens = ((4096 if developmental_cycle else MAX_NEW_TOKENS)
+        max_new_tokens = ((ROOTLESS_DEVELOPMENTAL_MAX_NEW_TOKENS
+            if developmental_cycle else MAX_NEW_TOKENS)
             if max_new_tokens is None else max_new_tokens)
         if (type(max_context_tokens) is not int
                 or not 1 <= max_context_tokens <= context_limit
@@ -164,7 +166,7 @@ class RootlessExperimentalOllamaEpistemicSession(
                     or type(max_input_chars) is not int
                     or not 1 <= max_input_chars <= 131_072))
                 or type(max_new_tokens) is not int
-                or not 1 <= max_new_tokens <= 4096
+                or not 1 <= max_new_tokens <= ROOTLESS_DEVELOPMENTAL_MAX_NEW_TOKENS
                 or max_new_tokens >= max_context_tokens):
             raise RootlessExperimentalError(
                 "ollama_experimental_context_or_generation_budget_invalid")
