@@ -1147,6 +1147,8 @@ class DevelopmentalExperimentStore:
         if (receipt_id != observation.get("inference_receipt_id")
                 or receipt_digest != observation.get("inference_receipt_digest")):
             raise DevelopmentalHistoryInterventionError("objective_condition_receipt_binding_invalid")
+        if not isinstance(receipt_id, str) or not isinstance(receipt_digest, str):
+            raise DevelopmentalHistoryInterventionError("objective_condition_receipt_binding_invalid")
         if output_digest != observation.get("output_digest"):
             raise DevelopmentalHistoryInterventionError("objective_condition_output_binding_invalid")
         output_truncated = getattr(receipt, "output_truncated", False)

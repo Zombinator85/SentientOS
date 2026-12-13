@@ -4658,6 +4658,8 @@ class DevelopmentalModelReplacementExperiment:
                     "objective_generation_budget_drift")
         score = value.get("objective_task_score")
         if self.objective_plan is not None:
+            if not isinstance(score, Mapping):
+                raise DevelopmentalModelReplacementError("objective_task_score_invalid")
             if type(value.get("output_truncated")) is not bool:
                 raise DevelopmentalModelReplacementError("objective_output_truncation_invalid")
             self.store.verify_objective_plan(self.protocol, self.objective_plan)

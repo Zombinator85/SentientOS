@@ -3710,6 +3710,7 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
             source_family_id = (experience.get("task_family_id")
                 if isinstance(experience, Mapping) else None)
             if (not isinstance(experience, Mapping)
+                    or not isinstance(source_family_id, str)
                     or source_family_id not in source_family_ids
                     or not isinstance(experience.get("model_identity_relation"), str)
                     or experience.get("model_identity_relation") not in {
@@ -3722,6 +3723,8 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
                 continue
             effect = experience.get("controlled_task_effect")
             feedback_examples = experience.get("source_feedback_examples")
+            feedback_example_rows = (feedback_examples
+                if isinstance(feedback_examples, (list, tuple)) else ())
             has_source_feedback = (experience.get("source_feedback_policy") ==
                 "deterministic_source_evaluator_feedback_after_attempt:v1"
                 and isinstance(feedback_examples, (list, tuple))
@@ -3758,6 +3761,8 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
             source_model_binding_posture = experience.get(
                 "model_identity_binding_posture")
             model_relation = experience.get("model_identity_relation")
+            if not isinstance(model_relation, str):
+                continue
             target_model_digest = experience.get(
                 "target_active_model_identity_digest")
             if (target_model_digest is not None
@@ -3855,14 +3860,15 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
                         example["observed_answer"]))
             if invalid_source_examples or not source_pairs:
                 continue
-            run_binding = (provenance["source_run_id"],
-                provenance["source_task_digest"], provenance["source_score_digest"],
+            run_binding = (str(provenance["source_run_id"]),
+                str(provenance["source_task_digest"]),
+                str(provenance["source_score_digest"]),
                 source_model_digest)
             prior_run_binding = run_source_bindings.get(
-                provenance["source_run_digest"])
+                str(provenance["source_run_digest"]))
             if prior_run_binding is not None and prior_run_binding != run_binding:
                 return None
-            run_source_bindings[provenance["source_run_digest"]] = run_binding
+            run_source_bindings[str(provenance["source_run_digest"])] = run_binding
             target_model_digests.add(target_model_digest)
             if source_model_digest is not None:
                 previous_relation = source_model_relations.get(source_model_digest)
@@ -3870,9 +3876,9 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
                         and previous_relation != model_relation):
                     return None
                 source_model_relations[source_model_digest] = model_relation
-            source_key = (provenance["source_run_digest"],
-                provenance["source_score_digest"], record_digest,
-                provenance["source_fact_id"], source_model_digest or "",
+            source_key = (str(provenance["source_run_digest"]),
+                str(provenance["source_score_digest"]), str(record_digest),
+                str(provenance["source_fact_id"]), source_model_digest or "",
                 str(source_family_id), str(experience.get(
                     "source_feedback_digest") or ""))
             source_refs[source_key] = {
@@ -3882,14 +3888,15 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
                 "source_active_model_identity_digest": source_model_digest,
                 "source_feedback_digest": (experience.get(
                     "source_feedback_digest") if has_source_feedback else None),
-                "source_feedback_observation_count": (len(feedback_examples)
+                "source_feedback_observation_count": (len(feedback_example_rows)
                     if has_source_feedback else 0),
                 "evidence_regime": ("verified_source_evaluator_feedback"
                     if has_source_feedback else "score_bound_correct_model_predictions"),
                 "controlled_task_effect_posture": effect.get("posture"),
                 "controlled_task_effect_classification": effect_classification,
             }
-            runs.add((provenance["source_run_id"], provenance["source_run_digest"]))
+            runs.add((str(provenance["source_run_id"]),
+                str(provenance["source_run_digest"])))
             for probe_input, answer in source_pairs:
                 previous = answers_by_input.get(probe_input)
                 if previous is not None and previous != answer:
@@ -5028,7 +5035,8 @@ def _projected_task_family_acquisition_examples(
     score_digest = score.get("score_digest") if isinstance(score, Mapping) else None
     if (not isinstance(results, (list, tuple)) or not isinstance(score_digest, str)):
         return None
-    feedback = score.get("objective_source_evaluator_feedback")
+    score_mapping = score if isinstance(score, Mapping) else {}
+    feedback = score_mapping.get("objective_source_evaluator_feedback")
     feedback_by_probe = ({row.get("probe_input"): row for row in feedback.get("rows", ())
         if isinstance(row, Mapping)} if isinstance(feedback, Mapping) else {})
     examples = []
@@ -5376,6 +5384,10 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
         rows: list[dict[str, Any]] = []
         valid = True
         for example in examples:
+            example_probe_input = (example.get("probe_input")
+                if isinstance(example, Mapping) else None)
+            feedback_row = (feedback_by_probe.get(example_probe_input)
+                if isinstance(example_probe_input, int) else None)
             abstained = (isinstance(example, Mapping)
                 and isinstance(score, Mapping)
                 and score.get("schema_version") in {
@@ -5401,9 +5413,9 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                     or (source_feedback is not None and (
                         example.get("source_feedback_digest")
                             != source_feedback.get("feedback_digest")
+                        or not isinstance(feedback_row, Mapping)
                         or example.get("source_feedback_answer")
-                            != feedback_by_probe.get(example.get("probe_input"), {}).get(
-                                "source_feedback_answer")))):
+                            != feedback_row.get("source_feedback_answer")))):
                 valid = False
                 break
             row = {key: example[key] for key in (
@@ -6773,6 +6785,7 @@ def _historical_embodiment_evidence_context(candidate: Mapping[str, Any], *,
                         or projection.get("schema_version") ==
                             "sentientos.model_replacement_interpretation_projection:v6"))
             objective = payload.get("objective_evaluation")
+            objective_mapping = objective if isinstance(objective, Mapping) else {}
             descriptor = payload.get("objective_task_descriptor")
             selective = (objective.get("selective_metrics")
                 if isinstance(objective, Mapping) else None)
@@ -6962,25 +6975,28 @@ def _historical_embodiment_evidence_context(candidate: Mapping[str, Any], *,
                     and re.fullmatch(r"sha256:[0-9a-f]{64}", run_digest)
                     else None)
                 raw_continuity = payload.get("continuity_assessment")
-                continuity_assessment = ({key: raw_continuity.get(key)
+                raw_continuity_mapping = (raw_continuity
+                    if isinstance(raw_continuity, Mapping) else {})
+                continuity_assessment = ({key: raw_continuity_mapping.get(key)
                     for key in ("schema", "history", "history_set_digest", "restart",
                         "input", "model_use", "output", "classification", "improvement")
-                    if (raw_continuity.get(key) is None
-                        or isinstance(raw_continuity.get(key), str)
-                            and len(raw_continuity.get(key)) <= 128)}
+                    if ((raw_value := raw_continuity_mapping.get(key)) is None
+                        or isinstance(raw_value, str) and len(raw_value) <= 128)}
                     if isinstance(raw_continuity, Mapping) else None)
                 score_evidence_binding = None
                 score_contract = payload.get("objective_score_contract")
-                projected_score_digests = objective.get("condition_score_digests")
-                projected_score_vector_valid = (isinstance(projected_score_digests, list)
-                    and len(projected_score_digests) == 5
+                projected_score_digests = objective_mapping.get(
+                    "condition_score_digests")
+                projected_score_digest_items = (projected_score_digests
+                    if isinstance(projected_score_digests, list) else [])
+                projected_score_vector_valid = (len(projected_score_digest_items) == 5
                     and all(isinstance(value, str)
                         and re.fullmatch(r"[0-9a-f]{64}", value) is not None
-                        for value in projected_score_digests))
+                        for value in projected_score_digest_items))
                 if projected_score_vector_valid:
                     score_evidence_binding = {
                         "condition_score_digests": ["sha256:" + value
-                            for value in projected_score_digests],
+                            for value in projected_score_digest_items],
                         "condition_order": expected_order,
                         "score_contract_posture": (
                             "unavailable" if score_contract is None else
@@ -8710,7 +8726,8 @@ def _lesson_dependency_content_projection(record: Mapping[str, Any], *,
         projection_body["dependency_ids_by_role_digest"] = _digest(
             dependency_fields)
         projection_body["dependency_id_counts_by_role"] = {
-            role: len(values) for role, values in dependency_fields.items()}
+            role: len(values) if isinstance(values, list) else 0
+            for role, values in dependency_fields.items()}
         projection_body["unresolved_reference_count"] = len(all_unresolved)
         projection_body["unresolved_references_digest"] = _digest(all_unresolved)
         projection_body["possible_contradiction_id_count"] = len(contradiction_ids)
@@ -24312,11 +24329,12 @@ class ResidentDevelopmentalCognitionOwner:
                         break
                     seen_memory_ids.add(memory_id)
             relations = canonical_memory_context.get("correction_relations")
+            relation_rows = relations if isinstance(relations, list) else []
             valid_relations = isinstance(relations, list) and len(relations) <= (
                 len(seen_memory_ids) * MAX_MEMORY_CORRECTION_TARGETS)
             targets_by_source: dict[str, set[str]] = {}
             if valid_relations:
-                for relation in relations:
+                for relation in relation_rows:
                     pair = (relation.get("correcting_memory_id"),
                         relation.get("corrected_memory_id")) if isinstance(
                             relation, Mapping) else (None, None)
@@ -24343,7 +24361,8 @@ class ResidentDevelopmentalCognitionOwner:
                         break
                     targets.add(pair[1])
             if valid_records and valid_relations:
-                correcting_texts = {row["memory_id"]: row["text"] for row in records
+                record_rows = records if isinstance(records, list) else []
+                correcting_texts = {row["memory_id"]: row["text"] for row in record_rows
                     if row["memory_id"] in targets_by_source}
                 valid_relations = valid_competing_correction_groups(
                     canonical_memory_context.get("competing_correction_groups", []),
