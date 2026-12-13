@@ -469,3 +469,86 @@ def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None
     }
     validate_prior_exposure_inventory(plan, require_supplied=False)
     return plan, private_key
+
+
+def build_precommitted_source_plan(seed: int, *,
+        source_supports: list[dict[str, Any]],
+        source_archive_path: "Path", source_precommit_path: "Path",
+        repository_root: "Path",
+        prior_exposure_inputs: list[int] | tuple[int, ...] | None = None,
+        prior_exposure_source_manifest: dict[str, Any] | None = None
+        ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Verify and preserve implementation bytes before generating any targets.
+
+    Source-bound production plans must use this coordinator. ``build_plan``
+    remains available for synthetic fixtures and non-frozen design drafts.
+    """
+    from pathlib import Path
+
+    from work.ordinary_chat_transfer_source_precommit import (
+        create_source_precommit,
+    )
+
+    if not isinstance(source_supports, list) or not source_supports:
+        raise ValueError("precommitted_source_plan_requires_source_supports")
+    normalized_supports = _validate_source_supports(source_supports)
+    if type(seed) is not int or not 0 <= seed < 2**128:
+        raise ValueError("seed must be an unsigned 128-bit integer")
+    if (prior_exposure_inputs is not None
+            and (not isinstance(prior_exposure_inputs, (list, tuple))
+                or any(type(value) is not int or value < 0 or value > 1_000_000
+                    for value in prior_exposure_inputs)
+                or len(set(prior_exposure_inputs)) != len(prior_exposure_inputs))):
+        raise ValueError("prior exposure input inventory is invalid")
+    if (prior_exposure_source_manifest is not None
+            and (prior_exposure_inputs is None
+                or not isinstance(prior_exposure_source_manifest, dict))):
+        raise ValueError("prior exposure source manifest is invalid")
+    normalized_exposures = sorted(prior_exposure_inputs or ())
+    exposure_digest = _canonical_digest(normalized_exposures)
+    exposure_manifest_digest = (
+        _canonical_digest(prior_exposure_source_manifest)
+        if prior_exposure_source_manifest is not None else None)
+    exposure_validation_plan = {
+        "prior_exposure_inputs": normalized_exposures,
+        "prior_exposure_inputs_digest": exposure_digest,
+        "prior_exposure_source_manifest": prior_exposure_source_manifest,
+        "prior_exposure_source_manifest_digest": exposure_manifest_digest,
+        "prior_exposure_inventory_status": (
+            "not_supplied" if prior_exposure_inputs is None else
+            "caller_supplied_without_source_manifest"
+            if exposure_manifest_digest is None else
+            "caller_supplied_with_source_manifest_not_independently_authenticated"),
+        "tasks": [],
+    }
+    validate_prior_exposure_inventory(
+        exposure_validation_plan, require_supplied=True)
+    content_digests = {row.get("source_model_content_sha256")
+        for row in normalized_supports}
+    if len(content_digests) != 1:
+        raise ValueError("precommitted_source_plan_model_identity_mismatch")
+    support_digest = _canonical_digest(normalized_supports)
+    precommit = create_source_precommit(
+        repository_root=Path(repository_root),
+        archive_path=Path(source_archive_path),
+        receipt_path=Path(source_precommit_path), seed=seed,
+        source_support_digest=support_digest,
+        prior_exposure_inputs_digest=exposure_digest,
+        source_model_content_sha256=next(iter(content_digests)))
+
+    # This is intentionally the first target/key generation call in the path.
+    plan, private_key = build_plan(seed,
+        source_supports=source_supports,
+        prior_exposure_inputs=prior_exposure_inputs,
+        prior_exposure_source_manifest=prior_exposure_source_manifest)
+    private_key = dict(private_key)
+    private_key["schema"] = (
+        "sentientos.ordinary_chat_independent_transfer_scoring_key:v2")
+    private_key["source_precommit_digest"] = precommit["receipt_digest"]
+    plan = dict(plan)
+    plan["schema"] = (
+        "sentientos.ordinary_chat_independent_transfer_plan_draft:v3")
+    plan["source_precommit"] = precommit
+    plan["source_precommit_verified_before_target_generation"] = True
+    plan["private_scoring_key_digest"] = _canonical_digest(private_key)
+    return plan, private_key, precommit

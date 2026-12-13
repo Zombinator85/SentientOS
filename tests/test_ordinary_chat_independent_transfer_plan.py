@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import json
 import copy
+import os
 import random
+from pathlib import Path
 import pytest
 
+from work import build_ordinary_chat_independent_transfer_plan as plan_builder
 from work.build_ordinary_chat_independent_transfer_plan import (
     ARMS, SESSIONS, TIERS, _balanced_arm_orders, _canonical_digest, build_plan,
     validate_prior_exposure_inventory,
@@ -14,6 +17,9 @@ from work.bind_ordinary_chat_independent_transfer_preflight import bind_prefligh
 from work import collect_ordinary_chat_transfer_support_claims as claim_collector
 from work import capture_ordinary_chat_independent_transfer_preflight as prompt_capture
 from work.run_ordinary_chat_independent_transfer import validate_frozen_artifacts
+from work.ordinary_chat_transfer_source_precommit import (
+    verify_plan_source_precommit,
+)
 from sentientos.cognition_retrieval import (
     derive_ordinary_chat_integer_affine_hypothesis,
     derive_ordinary_chat_integer_affine_negative_control,
@@ -181,6 +187,29 @@ def _source_supports():
     return rows
 
 
+def _prior_exposure_manifest(exposed_inputs):
+    return {
+        "schema": "sentientos.ordinary_chat_prior_probe_exposure_source_manifest:v1",
+        "task_family_id": "rootless_integer_affine_transfer_novel_range_v8",
+        "repository_revision": "a" * 40,
+        "artifact_root": "artifacts/experiments",
+        "collector_script_sha256": "sha256:" + "b" * 64,
+        "tracked_json_artifact_count": 1,
+        "family_literal_artifact_count": 1,
+        "unscoped_literal_artifact_count": 0,
+        "recognized_probe_input_value_count_with_repeats": len(exposed_inputs),
+        "unique_prior_probe_input_count": len(exposed_inputs),
+        "unique_prior_probe_inputs_digest": _canonical_digest(sorted(exposed_inputs)),
+        "source_artifacts": [{
+            "artifact": "artifacts/experiments/fixture.json",
+            "artifact_sha256": "sha256:" + "c" * 64,
+            "scoped_object_count": 1,
+            "distinct_probe_input_count": len(exposed_inputs),
+            "probe_input_values_digest": _canonical_digest(sorted(exposed_inputs)),
+        }],
+    }
+
+
 def test_source_bound_plan_accepts_three_disjoint_claims_but_does_not_authenticate_them():
     supports = _source_supports()
     supports[0]["examples"].append({
@@ -273,6 +302,92 @@ def test_source_bound_plan_accepts_three_disjoint_claims_but_does_not_authentica
         build_plan(20261130, source_supports=malformed)
 
 
+@pytest.mark.skipif(os.name != "posix", reason="private nofollow custody is POSIX-only")
+@pytest.mark.no_legacy_skip
+def test_source_precommit_is_persisted_and_verified_before_target_generation(
+        tmp_path, monkeypatch):
+    supports = _source_supports()
+    exposure_inputs = [10_001, 50_000, 200_000]
+    custody = tmp_path / "custody"
+    custody.mkdir(mode=0o700)
+    custody.chmod(0o700)
+    archive_path = custody / "implementation.zip"
+    receipt_path = custody / "source-precommit.json"
+    repository_root = Path(__file__).resolve().parents[1]
+    with pytest.raises(ValueError, match="reviewable prior exposure inventory"):
+        plan_builder.build_precommitted_source_plan(
+            20261130, source_supports=supports,
+            source_archive_path=archive_path,
+            source_precommit_path=receipt_path,
+            repository_root=repository_root,
+            prior_exposure_inputs=exposure_inputs)
+    assert not archive_path.exists()
+    assert not receipt_path.exists()
+    exposure_manifest = _prior_exposure_manifest(exposure_inputs)
+    original_build_plan = plan_builder.build_plan
+    call_order = []
+
+    def observe_target_generation(seed, **kwargs):
+        assert receipt_path.is_file()
+        assert archive_path.is_file()
+        call_order.append("targets_and_key")
+        return original_build_plan(seed, **kwargs)
+
+    monkeypatch.setattr(plan_builder, "build_plan", observe_target_generation)
+    plan, key, precommit = plan_builder.build_precommitted_source_plan(
+        20261130, source_supports=supports,
+        source_archive_path=archive_path,
+        source_precommit_path=receipt_path,
+        repository_root=repository_root,
+        prior_exposure_inputs=exposure_inputs,
+        prior_exposure_source_manifest=exposure_manifest)
+
+    assert call_order == ["targets_and_key"]
+    assert plan["schema"] == (
+        "sentientos.ordinary_chat_independent_transfer_plan_draft:v3")
+    assert key["schema"] == (
+        "sentientos.ordinary_chat_independent_transfer_scoring_key:v2")
+    assert key["source_precommit_digest"] == precommit["receipt_digest"]
+    assert plan["private_scoring_key_digest"] == _canonical_digest(key)
+    assert verify_plan_source_precommit(plan=plan,
+        repository_root=repository_root)["precommit_digest"] == (
+            precommit["receipt_digest"])
+    legacy_plan = dict(plan)
+    legacy_plan["schema"] = (
+        "sentientos.ordinary_chat_independent_transfer_plan_draft:v2")
+    legacy_plan.pop("source_precommit")
+    legacy_plan.pop("source_precommit_verified_before_target_generation")
+    legacy_bytes = json.dumps(legacy_plan, sort_keys=True).encode("utf-8")
+    empty_preflight = b"{}"
+    with pytest.raises(ValueError, match="pretarget source precommit"):
+        validate_frozen_artifacts(legacy_plan, {}, legacy_bytes, empty_preflight,
+            expected_plan_sha256=__import__("hashlib").sha256(legacy_bytes).hexdigest(),
+            expected_preflight_sha256=__import__("hashlib").sha256(empty_preflight).hexdigest(),
+            repository_root=repository_root)
+
+    private_tasks = {row["task_id"]: row for row in key["tasks"]}
+    trials = []
+    for identity in plan["trial_order"]:
+        task = private_tasks[identity["task_id"]]
+        answers = [value for tier in TIERS for value in task[
+            "expected_outputs"][identity["session"]][tier]]
+        trials.append({**identity, "raw_output": json.dumps(
+            {"answers": answers}, separators=(",", ":"))})
+    score = score_run(plan, key, {
+        "schema": "sentientos.ordinary_chat_independent_transfer_run_fixture:v1",
+        "plan_digest": _canonical_digest(plan),
+        "source_precommit_digest": precommit["receipt_digest"],
+        "trials": trials,
+    })
+    assert score["outcome_counts"]["correct"] == 216
+    assert score["outcome_counts"]["wrong"] == 0
+
+    with archive_path.open("ab") as stream:
+        stream.write(b"tamper")
+    with pytest.raises(ValueError, match="source_bundle|source_precommit"):
+        verify_plan_source_precommit(plan=plan, repository_root=repository_root)
+
+
 def test_source_claim_collector_fixture_wires_three_cycle_bindings(tmp_path, monkeypatch):
     cycles = []
     for index in range(3):
@@ -355,28 +470,17 @@ def test_source_claim_collector_fixture_wires_three_cycle_bindings(tmp_path, mon
 def test_owner_capture_preflight_binds_all_trials_without_inference(tmp_path, monkeypatch):
     claims = _source_supports()
     exposed_inputs = [10_001, 50_000, 200_000]
-    inventory_manifest = {
-        "schema": "sentientos.ordinary_chat_prior_probe_exposure_source_manifest:v1",
-        "task_family_id": "rootless_integer_affine_transfer_novel_range_v8",
-        "repository_revision": "a" * 40,
-        "artifact_root": "artifacts/experiments",
-        "collector_script_sha256": "sha256:" + "b" * 64,
-        "tracked_json_artifact_count": 1,
-        "family_literal_artifact_count": 1,
-        "unscoped_literal_artifact_count": 0,
-        "recognized_probe_input_value_count_with_repeats": len(exposed_inputs),
-        "unique_prior_probe_input_count": len(exposed_inputs),
-        "unique_prior_probe_inputs_digest": _canonical_digest(sorted(exposed_inputs)),
-        "source_artifacts": [{
-            "artifact": "artifacts/experiments/fixture.json",
-            "artifact_sha256": "sha256:" + "c" * 64,
-            "scoped_object_count": 1,
-            "distinct_probe_input_count": len(exposed_inputs),
-            "probe_input_values_digest": _canonical_digest(sorted(exposed_inputs)),
-        }],
-    }
+    inventory_manifest = _prior_exposure_manifest(exposed_inputs)
     inventory_manifest_digest = _canonical_digest(inventory_manifest)
-    plan, _ = build_plan(20261130, source_supports=claims,
+    custody = tmp_path / "source-custody"
+    custody.mkdir(mode=0o700)
+    custody.chmod(0o700)
+    repository_root = Path(__file__).resolve().parents[1]
+    plan, _key, source_precommit = plan_builder.build_precommitted_source_plan(
+        20261130, source_supports=claims,
+        source_archive_path=custody / "implementation.zip",
+        source_precommit_path=custody / "source-precommit.json",
+        repository_root=repository_root,
         prior_exposure_inputs=exposed_inputs,
         prior_exposure_source_manifest=inventory_manifest)
     cycles = []
@@ -462,7 +566,9 @@ def test_owner_capture_preflight_binds_all_trials_without_inference(tmp_path, mo
         context_window_tokens=4096, prompt_char_limit=4096)
     assert result["status"] == "owner_prompts_captured_no_inference"
     assert result["schema"] == (
-        "sentientos.ordinary_chat_independent_transfer_owner_preflight:v2")
+        "sentientos.ordinary_chat_independent_transfer_owner_preflight:v3")
+    assert result["source_precommit_digest"] == (
+        source_precommit["receipt_digest"])
     assert result["prior_exposure_inputs_digest"] == (
         plan["prior_exposure_inputs_digest"])
     assert result["prior_exposure_source_manifest_digest"] == (
@@ -474,7 +580,7 @@ def test_owner_capture_preflight_binds_all_trials_without_inference(tmp_path, mo
     validated = validate_frozen_artifacts(plan, result, plan_bytes, preflight_bytes,
         expected_plan_sha256=__import__("hashlib").sha256(plan_bytes).hexdigest(),
         expected_preflight_sha256=__import__("hashlib").sha256(preflight_bytes).hexdigest(),
-        repository_root=prompt_capture.Path(__file__).resolve().parents[1])
+        repository_root=repository_root)
     assert validated["capture_count"] == 24
 
 

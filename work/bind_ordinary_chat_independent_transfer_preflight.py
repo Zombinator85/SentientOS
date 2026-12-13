@@ -31,7 +31,13 @@ _HEX_DIGEST = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
 def bind_preflight(plan: Mapping[str, Any],
         captures: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Validate 24 prompt captures without invoking or loading a model."""
-    if (plan.get("schema") != "sentientos.ordinary_chat_independent_transfer_plan_draft:v2"
+    plan_schema = plan.get("schema")
+    source_precommit = plan.get("source_precommit")
+    is_source_precommitted = plan_schema == (
+        "sentientos.ordinary_chat_independent_transfer_plan_draft:v3")
+    if (plan_schema not in {
+                "sentientos.ordinary_chat_independent_transfer_plan_draft:v2",
+                "sentientos.ordinary_chat_independent_transfer_plan_draft:v3"}
             or plan.get("status") != "cpu_design_only_not_frozen"
             or plan.get("support_evidence_status")
                 not in {"synthetic_fixture_only_not_score_bound",
@@ -39,7 +45,12 @@ def bind_preflight(plan: Mapping[str, Any],
             or plan.get("inference_performed") is not False
             or plan.get("output_constraint") != OUTPUT_CONSTRAINT
             or plan.get("output_constraint_sha256") != _output_constraint_digest()
-            or len(captures) != plan.get("call_count")):
+            or len(captures) != plan.get("call_count")
+            or (is_source_precommitted and (
+                not isinstance(source_precommit, Mapping)
+                or not isinstance(source_precommit.get("receipt_digest"), str)
+                or plan.get("source_precommit_verified_before_target_generation")
+                    is not True))):
         raise ValueError("draft plan or prompt capture count is invalid")
     validate_prior_exposure_inventory(dict(plan), require_supplied=False)
 
@@ -265,7 +276,7 @@ def bind_preflight(plan: Mapping[str, Any],
             or len(set(independent_evidence_digests)) != len(independent_evidence_digests)):
         raise ValueError("independent task instances share history records or support evidence")
 
-    return {
+    result = {
         "schema": "sentientos.ordinary_chat_independent_transfer_preflight:v1",
         "status": "matched_capture_fixture_no_inference",
         "capture_attestation": "caller_supplied_not_owner_authenticated",
@@ -294,6 +305,9 @@ def bind_preflight(plan: Mapping[str, Any],
         "learning_established": False,
         "captures": capture_rows,
     }
+    if is_source_precommitted:
+        result["source_precommit_digest"] = source_precommit["receipt_digest"]
+    return result
 
 
 def _output_constraint_digest() -> str:

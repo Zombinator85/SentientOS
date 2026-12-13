@@ -27,11 +27,15 @@ from work.ordinary_chat_transfer_model_identity import (
 from work.preflight_ordinary_chat_retention import (
     _CapturedRequest, _owner, _service_request, _source_kinds_from_history,
 )
+from work.ordinary_chat_transfer_source_precommit import (
+    verify_plan_source_precommit,
+)
 from scripts.preflight_resident_strategy_inclusion_pair import _read_receipt
 
 
 CAPTURE_SOURCE_FILES = (
     "work/capture_ordinary_chat_independent_transfer_preflight.py",
+    "work/ordinary_chat_transfer_source_precommit.py",
     "work/ordinary_chat_transfer_model_identity.py",
     "work/collect_ordinary_chat_transfer_support_claims.py",
     "work/build_ordinary_chat_independent_transfer_plan.py",
@@ -155,6 +159,10 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
             or plan.get("status") != "cpu_design_only_not_frozen"
             or plan.get("inference_performed") is not False):
         raise ValueError("preflight requires an unfrozen source-claim plan")
+    if plan.get("schema") == (
+            "sentientos.ordinary_chat_independent_transfer_plan_draft:v3"):
+        verify_plan_source_precommit(plan=plan,
+            repository_root=Path(__file__).resolve().parents[1])
     validate_prior_exposure_inventory(dict(plan), require_supplied=False)
     if (not isinstance(model_identity, Mapping) or not model_identity
             or not isinstance(generation_config, Mapping) or not generation_config
@@ -271,8 +279,12 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
     source_hashes = {name: hashlib.sha256(
         (repository_root / name).read_bytes()).hexdigest()
         for name in CAPTURE_SOURCE_FILES}
-    return {
-        "schema": "sentientos.ordinary_chat_independent_transfer_owner_preflight:v2",
+    is_source_precommitted = plan.get("schema") == (
+        "sentientos.ordinary_chat_independent_transfer_plan_draft:v3")
+    result = {
+        "schema": ("sentientos.ordinary_chat_independent_transfer_owner_preflight:v3"
+            if is_source_precommitted else
+            "sentientos.ordinary_chat_independent_transfer_owner_preflight:v2"),
         "status": "owner_prompts_captured_no_inference",
         "plan_digest": _canonical_digest(dict(plan)),
         "prior_exposure_inputs_digest": plan[
@@ -295,6 +307,10 @@ def capture_preflight(plan: Mapping[str, Any], cycle_paths: Sequence[Path],
         "learning_established": False,
         "captures": captures,
     }
+    if is_source_precommitted:
+        result["source_precommit_digest"] = plan["source_precommit"][
+            "receipt_digest"]
+    return result
 
 
 def main() -> None:

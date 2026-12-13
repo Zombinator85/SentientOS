@@ -239,6 +239,12 @@ evaluation provenance.
    plan/preflight file hashes, validates all capture-source hashes, recaptures
    the resident-owner prompts before starting the model server, and validates
    each governed inference receipt against the frozen prompt and model identity.
+   Source-bound execution now requires a v3 plan whose private byte-exact
+   implementation bundle and receipt were persisted and reverified before
+   target probes or the scoring key were generated. The owner preflight, run,
+   and scoring key carry that precommit digest; the runner rejects legacy
+   source-claim plans without it. The archive also includes the precommit
+   verifier itself.
    Before writing any artifacts, it now requires a new POSIX run directory with
    owner-only `0700` mode, outside the repository and all three source cycles;
    runner-created JSON artifacts are exclusively created with owner-only
