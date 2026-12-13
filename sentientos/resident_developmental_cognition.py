@@ -2000,6 +2000,15 @@ def _digest(value: Any) -> str:
     return "sha256:" + str(digest_payload(value))
 
 
+def _sha256_digest_text(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    raw = value.removeprefix("sha256:")
+    if re.fullmatch(r"[0-9a-f]{64}", raw) is None:
+        return None
+    return "sha256:" + raw
+
+
 def _self_model_projection_payload(value: Mapping[str, Any]) -> dict[str, Any]:
     """Serialize the schema's fields without adding newer defaults to old data."""
     payload = dict(value)
@@ -17803,12 +17812,15 @@ class ResidentDevelopmentalCognitionOwner:
             "observation_id": observation_id,
             "observation_digest": observation_digest,
             "inference_receipt_id": receipt.get("receipt_id"),
-            "inference_receipt_digest": receipt.get("receipt_digest"),
+            "inference_receipt_digest": _sha256_digest_text(
+                receipt.get("receipt_digest")),
             "request_id": request.get("request_id"),
-            "request_digest": request.get("request_digest"),
+            "request_digest": _sha256_digest_text(
+                request.get("request_digest")),
             "request_prompt_digest": request.get("prompt_digest"),
-            "output_digest": observation.get("output_digest"),
-            "active_model_identity_digest": digest_payload({
+            "output_digest": _sha256_digest_text(
+                observation.get("output_digest")),
+            "active_model_identity_digest": "sha256:" + digest_payload({
                 "identity": observation.get("active_model_identity", {})}),
             "objective_task_digest": (upstream.get("objective_task_digest")
                 if isinstance(upstream, Mapping) else None),
@@ -17819,6 +17831,11 @@ class ResidentDevelopmentalCognitionOwner:
             "historical_only": True,
             "authority": False,
         }
+        if any(_sha256_digest_text(base[field]) is None
+                for field in ("inference_receipt_digest", "request_digest",
+                    "output_digest", "active_model_identity_digest")):
+            raise ResidentDevelopmentalCognitionError(
+                "history_prompt_exposure_identity_invalid")
         if projection is None:
             body = {"schema_version":
                 "sentientos.verified_history_prompt_exposure:v1", **base,
