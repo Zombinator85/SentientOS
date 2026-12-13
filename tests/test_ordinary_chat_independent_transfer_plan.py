@@ -521,7 +521,7 @@ def test_independent_transfer_scorer_separates_wrong_abstained_invalid_and_missi
 def _prompt_captures(plan):
     tasks = {row["task_id"]: row for row in plan["tasks"]}
     identity = {"provider": "fixture", "model": "offline-test-model",
-        "model_content_sha256": "a" * 64}
+        "model_content_sha256": MODEL_CONTENT_SHA256}
     generation = {"temperature": 0, "max_new_tokens": 160}
     captures = []
     for trial in plan["trial_order"]:
