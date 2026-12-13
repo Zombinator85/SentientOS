@@ -21,6 +21,11 @@ from sentientos.developmental_model_replacement_experiment import (
     FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS,
     FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES,
 )
+from work.ordinary_chat_transfer_model_identity import (
+    LEGACY_IDENTITY_NORMALIZATION, MODEL_ARTIFACT_BRIDGE_AUDIT_SHA256,
+    LEGACY_MANIFEST_SIZE_BYTES, MODEL_ARTIFACT_SIZE_BYTES,
+    MODEL_CONTENT_SHA256, MODEL_MANIFEST_SHA256,
+)
 
 
 ARMS = ("raw_history", "derived_rule", "sham_rule", "empty_history")
@@ -150,7 +155,11 @@ def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dic
     required_digests = (
         "record_digest", "receipt_digest", "source_run_digest", "source_score_digest",
         "source_cycle_preregistration_digest", "source_cycle_terminal_digest",
-        "source_history_manifest_digest", "source_model_content_sha256")
+        "source_history_manifest_digest", "source_model_content_sha256",
+        "source_manifest_sha256", "source_legacy_model_content_sha256",
+        "model_artifact_identity_bridge_audit_sha256",
+        "source_semantic_artifact_identity",
+        "source_configuration_digest")
     for support in source_supports:
         if not isinstance(support, dict):
             raise ValueError("source support record must be an object")
@@ -169,6 +178,22 @@ def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dic
                     support.get("task_family_id")) != TASK_MAPPING
                 or not isinstance(source_model_identity_digest, str)
                 or _HEX_DIGEST.fullmatch(source_model_identity_digest) is None
+                or support.get("source_model_content_sha256")
+                    != "sha256:" + MODEL_CONTENT_SHA256
+                or support.get("source_manifest_sha256")
+                    != "sha256:" + MODEL_MANIFEST_SHA256
+                or support.get("source_semantic_artifact_identity")
+                    != "sha256:" + MODEL_MANIFEST_SHA256
+                or support.get("source_legacy_model_content_sha256")
+                    != "sha256:" + MODEL_MANIFEST_SHA256
+                or support.get("source_legacy_artifact_size_bytes")
+                    != LEGACY_MANIFEST_SIZE_BYTES
+                or support.get("source_model_artifact_size_bytes")
+                    != MODEL_ARTIFACT_SIZE_BYTES
+                or support.get("model_artifact_identity_bridge_audit_sha256")
+                    != "sha256:" + MODEL_ARTIFACT_BRIDGE_AUDIT_SHA256
+                or support.get("source_model_identity_normalization")
+                    != LEGACY_IDENTITY_NORMALIZATION
                 or any(not isinstance(support.get(name), str)
                     or _HEX_DIGEST.fullmatch(support[name]) is None
                     for name in required_digests)
@@ -221,7 +246,12 @@ def _validate_source_supports(source_supports: list[dict[str, Any]]) -> list[dic
                 "source_run_digest", "source_score_digest", "task_family_id",
                 "source_cycle_id", "source_cycle_preregistration_digest",
                 "source_cycle_terminal_digest", "source_history_manifest_digest",
-                "source_active_model_identity_digest", "source_model_content_sha256")},
+                "source_active_model_identity_digest", "source_model_content_sha256",
+                "source_manifest_sha256", "source_semantic_artifact_identity",
+                "source_legacy_model_content_sha256", "source_configuration_digest",
+                "source_legacy_artifact_size_bytes", "source_model_artifact_size_bytes",
+                "source_model_identity_normalization",
+                "model_artifact_identity_bridge_audit_sha256")},
             **({"source_fact_id": support["source_fact_id"]}
                 if support.get("source_fact_id") is not None else {}),
             "examples": [dict(row) for row in examples],
@@ -295,7 +325,12 @@ def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None
                 "source_run_digest", "source_score_digest", "task_family_id",
                 "source_cycle_id", "source_cycle_preregistration_digest",
                 "source_cycle_terminal_digest", "source_history_manifest_digest",
-                "source_active_model_identity_digest", "source_model_content_sha256")}
+                "source_active_model_identity_digest", "source_model_content_sha256",
+                "source_manifest_sha256", "source_semantic_artifact_identity",
+                "source_legacy_model_content_sha256", "source_configuration_digest",
+                "source_legacy_artifact_size_bytes", "source_model_artifact_size_bytes",
+                "source_model_identity_normalization",
+                "model_artifact_identity_bridge_audit_sha256")}
             if "source_fact_id" in source:
                 source_binding["source_fact_id"] = source["source_fact_id"]
         derived = _fixed_rule(candidate["multiplier"], candidate["offset"])
