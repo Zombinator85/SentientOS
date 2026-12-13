@@ -64,6 +64,45 @@ def _payload_digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
+def _receipt_output_digest(output: str) -> str:
+    """Match LocalModelInvocationReceipt's bare-hex output digest encoding."""
+    return _payload_digest({"output": output}).removeprefix("sha256:")
+
+
+def _preflight_execution_protocol_rebindings(*, preflight_report: Mapping[str, Any],
+        execution_protocol: Mapping[str, Any],
+        verification: Mapping[str, Any]) -> list[str]:
+    """Verify execution-only request rebinding against its checked preflight.
+
+    The resident runner may rebind request semantics at execution while keeping
+    the governed prompt pair and all task, model, history, and migration
+    bindings fixed. Only the pair-preview digest and preview request digests may
+    change; the preflight verifier remains bound to its original protocol.
+    """
+    preview_protocol = preflight_report.get("strategy_pair_protocol")
+    if (not isinstance(preview_protocol, Mapping)
+            or verification.get("protocol_digest") !=
+                preview_protocol.get("protocol_digest")
+            or verification.get("source_identity_migration_verified") is not True):
+        raise IndependentScoreError("identity_migration_preflight_verification_failed")
+    allowed = {"owner_prompt_pair_preview_digest", "preview_request_digests"}
+    changed = {key for key in set(preview_protocol) | set(execution_protocol)
+        if key != "protocol_digest"
+        and preview_protocol.get(key) != execution_protocol.get(key)}
+    if (changed != allowed
+            or preview_protocol.get("invocation_prompt_digests") !=
+                execution_protocol.get("invocation_prompt_digests")
+            or preview_protocol.get("source_identity_migration_digest") !=
+                execution_protocol.get("source_identity_migration_digest")):
+        raise IndependentScoreError("execution_protocol_preflight_binding_mismatch")
+    migration = preflight_report.get("source_identity_migration")
+    if (not isinstance(migration, Mapping)
+            or migration.get("migration_digest") !=
+                execution_protocol.get("source_identity_migration_digest")):
+        raise IndependentScoreError("execution_source_identity_migration_mismatch")
+    return sorted(changed)
+
+
 def _require_digest(value: Any, code: str) -> str:
     if not isinstance(value, str) or _SHA256.fullmatch(value) is None:
         raise IndependentScoreError(code)
@@ -132,8 +171,8 @@ def _read_receipt_output(receipt: Mapping[str, Any], *, arm: str,
             or _payload_digest(dict(receipt["generation_config"]))
                 != protocol.get("generation_config_digest")
             or not isinstance(receipt.get("output_text"), str)
-            or receipt.get("output_digest") != _payload_digest(
-                {"output": receipt["output_text"]})):
+            or receipt.get("output_digest") != _receipt_output_digest(
+                receipt["output_text"])):
         raise IndependentScoreError("receipt_protocol_binding_mismatch:" + arm)
     try:
         output = json.loads(receipt["output_text"])
@@ -627,24 +666,29 @@ def main() -> int:
         if args.owner_score:
             owner_score, owner_score_raw = _read_object(args.owner_score)
         migration_verified = False
+        verification = None
+        preflight_report = None
+        preflight_report_raw = None
+        execution_request_rebindings: list[str] = []
         if protocol.get("schema_version") == PROTOCOL_SCHEMA_V7:
             if not all((args.preflight_report, args.journal_root,
                     args.source_cycle_root)):
                 raise IndependentScoreError(
                     "identity_migration_preflight_inputs_required")
             from scripts.verify_resident_strategy_inclusion_preflight import (
-                _verify_preflight,
+                _read_regular_json, _verify_preflight,
             )
             verification = _verify_preflight(
                 report_path=args.preflight_report,
                 journal_root=args.journal_root,
                 cycle_root=args.source_cycle_root)
-            if (verification.get("protocol_digest") !=
-                    protocol.get("protocol_digest")
-                    or verification.get(
-                        "source_identity_migration_verified") is not True):
-                raise IndependentScoreError(
-                    "identity_migration_preflight_verification_failed")
+            preflight_report, preflight_report_raw = _read_regular_json(
+                args.preflight_report, max_bytes=4 * 1024 * 1024)
+            execution_request_rebindings = (
+                _preflight_execution_protocol_rebindings(
+                    preflight_report=preflight_report,
+                    execution_protocol=protocol,
+                    verification=verification))
             migration_verified = True
         report = score_pair(protocol=protocol, task_plan=plan,
             receipts_by_arm={"strategy_included": included,
@@ -660,6 +704,13 @@ def main() -> int:
         if owner_score_raw is not None:
             report["input_artifact_sha256"]["owner_score"] = hashlib.sha256(
                 owner_score_raw).hexdigest()
+        if preflight_report_raw is not None:
+            report["input_artifact_sha256"]["preflight_report"] = hashlib.sha256(
+                preflight_report_raw).hexdigest()
+            report["preflight_protocol_digest"] = verification[
+                "protocol_digest"]
+            report["execution_request_rebinding_fields"] = (
+                execution_request_rebindings)
         report_semantic = {key: value for key, value in report.items()
             if key != "independent_score_digest"}
         report["independent_score_digest"] = _digest(report_semantic)
