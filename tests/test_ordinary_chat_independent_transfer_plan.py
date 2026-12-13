@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import json
 import copy
+import random
 import pytest
 
 from work.build_ordinary_chat_independent_transfer_plan import (
-    ARMS, SESSIONS, TIERS, _canonical_digest, build_plan,
+    ARMS, SESSIONS, TIERS, _balanced_arm_orders, _canonical_digest, build_plan,
     validate_prior_exposure_inventory,
 )
 from work.score_ordinary_chat_independent_transfer import score_run
@@ -45,6 +46,20 @@ def test_independent_transfer_plan_is_deterministic_and_keeps_probe_sets_disjoin
         "immediate"}
     assert {row["session"] for row in plan["trial_order"][immediate_count:]} == {
         "later"}
+    position_counts = {arm: [0] * len(ARMS) for arm in ARMS}
+    for session in SESSIONS:
+        for task in plan["tasks"]:
+            block = [row["arm"] for row in plan["trial_order"]
+                if row["task_id"] == task["task_id"]
+                and row["session"] == session]
+            assert len(block) == len(ARMS)
+            assert set(block) == set(ARMS)
+            for position, arm in enumerate(block):
+                position_counts[arm][position] += 1
+    assert all(count in {1, 2} for counts in position_counts.values()
+        for count in counts)
+    assert _balanced_arm_orders(6, random.Random(173)) == _balanced_arm_orders(
+        6, random.Random(173))
 
     assert plan["private_scoring_key_digest"] == _canonical_digest(key)
     task_ids = {row["task_id"] for row in plan["tasks"]}

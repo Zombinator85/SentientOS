@@ -7,6 +7,7 @@ all model-visible prompts.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import random
 import re
@@ -48,6 +49,34 @@ def _canonical_digest(value: Any) -> str:
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"),
         ensure_ascii=True).encode("utf-8")
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
+
+
+def _balanced_arm_orders(block_count: int, rng: random.Random
+        ) -> list[tuple[str, ...]]:
+    """Return seeded, randomized arm orders with balanced position exposure.
+
+    The current draft has six task/session blocks and four arms. A randomized
+    set of six permutations can leave an arm concentrated at one position.
+    Four cyclic rows cover every arm once in every position; two additional
+    non-overlapping rows raise each arm/position count to either one or two.
+    """
+    if type(block_count) is not int or block_count != 6:
+        raise ValueError("balanced arm ordering requires six task/session blocks")
+    base = list(ARMS)
+    rng.shuffle(base)
+    cyclic = [tuple(base[offset:] + base[:offset]) for offset in range(len(ARMS))]
+    cyclic_set = set(cyclic)
+    candidates = [order for order in itertools.permutations(ARMS)
+        if order not in cyclic_set]
+    pairs = [(first, second) for index, first in enumerate(candidates)
+        for second in candidates[index + 1:]
+        if all(left != right for left, right in zip(first, second))]
+    if not pairs:
+        raise AssertionError("six-block balanced arm schedule is unavailable")
+    rng.shuffle(pairs)
+    orders = cyclic + list(pairs[0])
+    rng.shuffle(orders)
+    return orders
 
 
 def validate_prior_exposure_inventory(plan: dict[str, Any], *,
@@ -393,11 +422,12 @@ def build_plan(seed: int, *, source_supports: list[dict[str, Any]] | None = None
             "expected_outputs": expected})
 
     trial_order = []
-    for session in SESSIONS:
-        session_trials = [{"task_id": task["task_id"], "session": session,
-            "arm": arm} for task in task_rows for arm in ARMS]
-        rng.shuffle(session_trials)
-        trial_order.extend(session_trials)
+    blocks = [(task["task_id"], session) for session in SESSIONS
+        for task in task_rows]
+    arm_orders = _balanced_arm_orders(len(blocks), rng)
+    for (task_id, session), arms in zip(blocks, arm_orders):
+        trial_order.extend({"task_id": task_id, "session": session,
+            "arm": arm} for arm in arms)
     private_key = {
         "schema": "sentientos.ordinary_chat_independent_transfer_scoring_key:v1",
         "seed": seed,
