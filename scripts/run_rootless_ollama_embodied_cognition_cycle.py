@@ -2055,7 +2055,8 @@ def _execute_historical_pair_slot(*, context: Mapping[str, Any],
         source_provenance_at_start: Mapping[str, Any]) -> dict[str, Any]:
     global RUN_SOURCE_PROVENANCE_AT_END, RUN_FAILURE_DIAGNOSTIC
     plan = context["plan"]
-    protocol = context["protocol"]
+    preflight_protocol = context["protocol"]
+    protocol = preflight_protocol
     objective_task = context["objective_task"]
     trial_index = context["trial_index"]
     journal = context["journal"]
@@ -2569,6 +2570,12 @@ def _execute_strategy_inclusion_pair_slot(*, context: Mapping[str, Any],
         raise RootlessExperimentalError(
             "strategy_inclusion_live_owner_preview_mismatch")
 
+    # The preflight digest binds the study design. The live preview digest
+    # binds this run's exact governed requests after runtime-only custody and
+    # authority-map values have been observed. The series analyzer verifies
+    # that the persisted runtime protocol retains every frozen invariant.
+    protocol = reconstructed
+
     request_ids_by_arm: dict[str, str] = {}
     request_digests_by_arm: dict[str, str] = {}
     for arm in ("strategy_included", "strategy_omitted"):
@@ -2766,7 +2773,7 @@ def _execute_strategy_inclusion_pair_slot(*, context: Mapping[str, Any],
     runner_binding_semantic = {
         "schema_version": "sentientos.strategy_inclusion_runner_binding:v1",
         "run_id": RUN_ID,
-        "preflight_protocol_digest": protocol["protocol_digest"],
+        "preflight_protocol_digest": preflight_protocol["protocol_digest"],
         "runtime_protocol_digest": pair_result["protocol_digest"],
         "target_model_identity_digest": identity_digest,
         "runtime_bundle_digest": (runtime_bundle_digest
