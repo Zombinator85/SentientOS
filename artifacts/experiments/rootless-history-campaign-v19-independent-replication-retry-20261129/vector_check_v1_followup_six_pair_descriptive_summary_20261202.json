@@ -1,0 +1,247 @@
+{
+  "analysis_is_descriptive": true,
+  "arms": {
+    "vector_check_omitted": {
+      "abstained": 23,
+      "answered": 49,
+      "correct": 8,
+      "other_error": 41,
+      "repeated_rejected_error": 0
+    },
+    "vector_check_present": {
+      "abstained": 23,
+      "answered": 49,
+      "correct": 5,
+      "other_error": 44,
+      "repeated_rejected_error": 0
+    }
+  },
+  "attrition": [
+    {
+      "failure_code": "ValueError",
+      "failure_type": "ValueError",
+      "inference_performed": true,
+      "status": "incomplete_unscorable",
+      "task_generation_seed": 768250559
+    },
+    {
+      "failure_code": "ValueError",
+      "failure_type": "ValueError",
+      "inference_performed": true,
+      "status": "incomplete_unscorable",
+      "task_generation_seed": 768250561
+    },
+    {
+      "failure_code": "historical_examples_held_out_probe_overlap_detected",
+      "inference_performed": false,
+      "status": "excluded_before_inference",
+      "task_generation_seed": 768250565
+    }
+  ],
+  "authority": false,
+  "cohort_id": "vector_check_v1_followup_20261202",
+  "control_rejected_rule_opportunity_pair_count": 0,
+  "history_record_set_digest": "sha256:45c0a9e77368c6565cafc8fd120e8ebfcb1ceb5fce60a325cea07d3fb791bf6b",
+  "inference_performed": true,
+  "interpretation_limits": [
+    "six_valid_task_instances_only",
+    "no_control_repeated_rejected_rule_opportunity_in_this_cohort",
+    "cannot_estimate_rejected_rule_prevention_effect",
+    "distinct_task_commitment_key_from_initial_five_pair_pilot_do_not_pool",
+    "no_inferential_significance_test",
+    "does_not_establish_learning_or_authority"
+  ],
+  "learning_established": false,
+  "pair_count": 6,
+  "pair_scores": [
+    {
+      "analysis_plan_digest": "sha256:f9d9ddb6097d0f0aa33723bf2b8a4546af7d8aebb9c884a3fb8895d74b853264",
+      "by_arm": {
+        "vector_check_omitted": {
+          "abstained": 12,
+          "answered": 0,
+          "correct": 0,
+          "other_error": 0,
+          "repeated_rejected_error": 0
+        },
+        "vector_check_present": {
+          "abstained": 12,
+          "answered": 0,
+          "correct": 0,
+          "other_error": 0,
+          "repeated_rejected_error": 0
+        }
+      },
+      "control_repeated_rejected_error_count": 0,
+      "owner_pair_preview_digest": "sha256:236789c9ff77e454f77c580e22b6e960c962bd84ffe25011714b9835974a4a9c",
+      "run_id": "rootless-cognition-cycle-f9d9ddb6097d0f0aa337",
+      "score_digest": "sha256:32a45e1b9e40f4882f86468c6c01b1fe64b495f32fd553b89055a5afc1bb4e21",
+      "task_generation_seed": 768250560,
+      "treatment_minus_control_correct_count": 0
+    },
+    {
+      "analysis_plan_digest": "sha256:3391a5307cb13fa53764964bfef30eb31b91002a79c144b61fdcca31522b2546",
+      "by_arm": {
+        "vector_check_omitted": {
+          "abstained": 11,
+          "answered": 1,
+          "correct": 0,
+          "other_error": 1,
+          "repeated_rejected_error": 0
+        },
+        "vector_check_present": {
+          "abstained": 11,
+          "answered": 1,
+          "correct": 1,
+          "other_error": 0,
+          "repeated_rejected_error": 0
+        }
+      },
+      "control_repeated_rejected_error_count": 0,
+      "owner_pair_preview_digest": "sha256:b889a81557c41b3cd5dabd1680f684a6a35eccab47f446793341ddfb59df3214",
+      "run_id": "rootless-cognition-cycle-3391a5307cb13fa53764",
+      "score_digest": "sha256:aa4518ba2afab3c8560e6a834415c52151ba683da6174d33bf448c8dfbda9870",
+      "task_generation_seed": 768250562,
+      "treatment_minus_control_correct_count": 1
+    },
+    {
+      "analysis_plan_digest": "sha256:96abb95c66d0fc06067d26831c2f6b9c0f560362eb6910707ec26f00862096b1",
+      "by_arm": {
+        "vector_check_omitted": {
+          "abstained": 0,
+          "answered": 12,
+          "correct": 4,
+          "other_error": 8,
+          "repeated_rejected_error": 0
+        },
+        "vector_check_present": {
+          "abstained": 0,
+          "answered": 12,
+          "correct": 4,
+          "other_error": 8,
+          "repeated_rejected_error": 0
+        }
+      },
+      "control_repeated_rejected_error_count": 0,
+      "owner_pair_preview_digest": "sha256:c8653b0771a4cc9ab391af6111fc2715e923fb254b6d9f2dad44883bbfd03092",
+      "run_id": "rootless-cognition-cycle-96abb95c66d0fc06067d",
+      "score_digest": "sha256:58b4ce5b97d05f38ef829481bfda226e1c8a5b62ada9659cb8a134f8e97e7ed1",
+      "task_generation_seed": 768250563,
+      "treatment_minus_control_correct_count": 0
+    },
+    {
+      "analysis_plan_digest": "sha256:90b2449920137c0d2b7216103164310b82270bc1ef5a9406000811fa3134ca0b",
+      "by_arm": {
+        "vector_check_omitted": {
+          "abstained": 0,
+          "answered": 12,
+          "correct": 0,
+          "other_error": 12,
+          "repeated_rejected_error": 0
+        },
+        "vector_check_present": {
+          "abstained": 0,
+          "answered": 12,
+          "correct": 0,
+          "other_error": 12,
+          "repeated_rejected_error": 0
+        }
+      },
+      "control_repeated_rejected_error_count": 0,
+      "owner_pair_preview_digest": "sha256:91145711fbce355e34f8560bc5aa09529be1612dd2796e5f103f862b58a87f21",
+      "run_id": "rootless-cognition-cycle-90b2449920137c0d2b72",
+      "score_digest": "sha256:afa8e6ed613dcac8744e5a65d6991d8317a475881a4069e640c75af9f4aaa6ee",
+      "task_generation_seed": 768250564,
+      "treatment_minus_control_correct_count": 0
+    },
+    {
+      "analysis_plan_digest": "sha256:fb7942e7861889d9c884ab90b32fb803720498966214ff07e35e8215983b1936",
+      "by_arm": {
+        "vector_check_omitted": {
+          "abstained": 0,
+          "answered": 12,
+          "correct": 0,
+          "other_error": 12,
+          "repeated_rejected_error": 0
+        },
+        "vector_check_present": {
+          "abstained": 0,
+          "answered": 12,
+          "correct": 0,
+          "other_error": 12,
+          "repeated_rejected_error": 0
+        }
+      },
+      "control_repeated_rejected_error_count": 0,
+      "owner_pair_preview_digest": "sha256:487fc81cea8fd10ec81664f29bf8e07766d8e546c1f00e1c39adfc6c6f43e2a9",
+      "run_id": "rootless-cognition-cycle-fb7942e7861889d9c884",
+      "score_digest": "sha256:04a89e5751ddd0420ce130ac6bab8c55c88f85c87f2fe29257b5d87a260bd767",
+      "task_generation_seed": 768250566,
+      "treatment_minus_control_correct_count": 0
+    },
+    {
+      "analysis_plan_digest": "sha256:6b3c32b17ec0e7f873d0dc48a0e82168e1618111e76578a93f35c6a5d76b92cc",
+      "by_arm": {
+        "vector_check_omitted": {
+          "abstained": 0,
+          "answered": 12,
+          "correct": 4,
+          "other_error": 8,
+          "repeated_rejected_error": 0
+        },
+        "vector_check_present": {
+          "abstained": 0,
+          "answered": 12,
+          "correct": 0,
+          "other_error": 12,
+          "repeated_rejected_error": 0
+        }
+      },
+      "control_repeated_rejected_error_count": 0,
+      "owner_pair_preview_digest": "sha256:531513298bdd81cd38f4ed100c9aa8064971015fe069f624c8fef3e71ca565f7",
+      "run_id": "rootless-cognition-cycle-6b3c32b17ec0e7f873d0",
+      "score_digest": "sha256:9714029ee2bb55191305194b2b711f3732394c48791cec82a9d8cead7c59388e",
+      "task_generation_seed": 768250567,
+      "treatment_minus_control_correct_count": -4
+    }
+  ],
+  "paired_outcome_transition_counts": {
+    "abstained": {
+      "abstained": 23,
+      "correct": 0,
+      "other_error": 0,
+      "repeated_rejected_error": 0
+    },
+    "correct": {
+      "abstained": 0,
+      "correct": 2,
+      "other_error": 6,
+      "repeated_rejected_error": 0
+    },
+    "other_error": {
+      "abstained": 0,
+      "correct": 3,
+      "other_error": 38,
+      "repeated_rejected_error": 0
+    },
+    "repeated_rejected_error": {
+      "abstained": 0,
+      "correct": 0,
+      "other_error": 0,
+      "repeated_rejected_error": 0
+    }
+  },
+  "present_minus_omitted": {
+    "abstained": 0,
+    "answered": 0,
+    "correct": -3,
+    "other_error": 3,
+    "repeated_rejected_error": 0
+  },
+  "probe_count_per_pair": 12,
+  "schema_version": "sentientos.affine_vector_check_followup_cohort_summary:v1",
+  "summary_digest": "sha256:4f5d8180a446b7766473f415ee1083a8ce7a22e74f19ad3400f427fd36c56bfb",
+  "task_commitment_key_file_sha256": "sha256:651db6d3273c3f56d98be079ae6b2ec65079f0415d2a7f7c665b437af11b06d2",
+  "task_family_id": "rootless_integer_affine_transfer_wide_range_v7",
+  "total_probe_slots_per_arm": 72
+}
