@@ -201,6 +201,7 @@ from sentientos.rootless_experimental_local_model import (
     EXPERIMENT_ROOT, RootlessExperimentalError, _no_symlink_path)
 from sentientos.rootless_experimental_ollama_epistemic_session import (
     ROOTLESS_EXPERIMENTAL_OLLAMA_BACKEND_SEED,
+    ROOTLESS_DEVELOPMENTAL_MAX_NEW_TOKENS,
     RootlessExperimentalOllamaDevelopmentalSession,
     verify_rootless_historical_invocation_receipt,
     _rootless_ollama_model_options)
@@ -4404,8 +4405,9 @@ def _preflight_historical_pair_model_identity(*, context: Mapping[str, Any],
     candidate = ModelCandidate(manifest_path, "ollama", MODEL_NAME, options)
     config = ModelConfig([candidate], default_engine="ollama",
         max_context_tokens=8192,
-        generation=GenerationConfig(max_new_tokens=512, temperature=0,
-            top_p=1))
+        generation=GenerationConfig(
+            max_new_tokens=ROOTLESS_DEVELOPMENTAL_MAX_NEW_TOKENS,
+            temperature=0, top_p=1))
     resolved, semantic, content, size, sidecar = candidate_artifact_identity(
         candidate, {})
     if (resolved is None or semantic != "sha256:" + manifest_digest):
@@ -7951,7 +7953,8 @@ def run() -> dict[str, Any]:
     session = RootlessExperimentalOllamaDevelopmentalSession(
         model_manifest_path=manifest_path, model_name=MODEL_NAME,
         root=RUN_ROOT, session_binding=binding,
-        kernel_factory=lambda _: kernel, gpu_layers=GPU_LAYERS)
+        kernel_factory=lambda _: kernel, gpu_layers=GPU_LAYERS,
+        max_new_tokens=ROOTLESS_DEVELOPMENTAL_MAX_NEW_TOKENS)
     if (pair_execution_context is not None
             and pair_execution_context.get("mode") ==
                 "variable_mapping_source_task"
