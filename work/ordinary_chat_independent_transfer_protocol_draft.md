@@ -117,6 +117,29 @@ significance threshold and does not support a general-performance claim.
 Answerability and invalid-output rates remain separate outcomes even when the
 correctness criterion is met.
 
+### Cohort size and confirmatory follow-up
+
+The current three-task, 24-call design is a feasibility cohort. Its two-of-three
+replication rule is descriptive and cannot establish a confirmatory transfer
+effect. Do not expand its claims if the result is favorable.
+
+For planning only, an exact one-sided sign-test sensitivity calculation at
+alpha 0.05 gives about 80% power with 23 non-tied task pairs if the probability
+that the derived-rule arm wins among non-ties is 0.75. At 0.70, it takes 37
+non-tied pairs; at 0.65, 69. V7 had 18 ties among 64 tasks (28.1%). If a new
+study had the same tie rate, those scenarios imply approximately 32, 52, or 96
+total tasks. With four arms and two sessions per task, that is 256, 416, or 768
+calls. These are sensitivity scenarios, not forecasts: V7 used one owner and
+one lesson, so its tie rate and win probabilities may not transfer to this
+resident-history comparison.
+
+This calculation uses binary task-level wins and losses and does not power the
+planned exact-correct-count contrast or the requirement to replicate in both
+sessions. Before a confirmatory follow-up, use pilot task-level data to choose
+one primary endpoint, account for task and session dependence, set the tie
+handling and multiplicity rule, and freeze the sample size. Keep the current
+cohort labeled exploratory regardless of its outcome.
+
 ## Execution boundary
 
 The model-bound plan, source hashes, frozen prompts, and scorer must be reviewed
