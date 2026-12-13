@@ -82,7 +82,7 @@ _CROSS_RANGE_HISTORY_ENABLED_COMPETENCE_PROTOCOL_V1 = {
     "baseline_competence_required": False,
     "claim_scope": "history_conditioned_capability_pattern_only",
 }
-_CROSS_RANGE_HISTORY_ENABLED_COMPETENCE_PROTOCOL = {
+_CROSS_RANGE_HISTORY_ENABLED_COMPETENCE_PROTOCOL_V2 = {
     **_CROSS_RANGE_HISTORY_ENABLED_COMPETENCE_PROTOCOL_V1,
     "schema_version": "sentientos.cross_range_history_enabled_competence_protocol:v2",
     "per_probe_outcomes_required": True,
@@ -90,6 +90,11 @@ _CROSS_RANGE_HISTORY_ENABLED_COMPETENCE_PROTOCOL = {
         "sentientos.objective_probe_transition_summary:v1",
     "score_digest_binding_required": True,
     "answer_values_in_summary": False,
+}
+_CROSS_RANGE_HISTORY_ENABLED_COMPETENCE_PROTOCOL = {
+    **_CROSS_RANGE_HISTORY_ENABLED_COMPETENCE_PROTOCOL_V2,
+    "schema_version": "sentientos.cross_range_history_enabled_competence_protocol:v3",
+    "process_restart_boundary_required": True,
 }
 _LOW_RANGE_SOURCE_ACQUISITION_PROTOCOL = {
     "schema_version": "sentientos.low_range_source_acquisition_protocol:v1",
@@ -1176,6 +1181,7 @@ def _load_plan(plan_path: Path) -> dict[str, Any]:
                     "sentientos.rootless_history_boundary_campaign_plan:v13"}:
                 if plan.get("cross_range_history_enabled_competence") not in (
                         _CROSS_RANGE_HISTORY_ENABLED_COMPETENCE_PROTOCOL_V1,
+                        _CROSS_RANGE_HISTORY_ENABLED_COMPETENCE_PROTOCOL_V2,
                         _CROSS_RANGE_HISTORY_ENABLED_COMPETENCE_PROTOCOL):
                     raise ValueError(
                         "history_campaign_cross_range_protocol_invalid")

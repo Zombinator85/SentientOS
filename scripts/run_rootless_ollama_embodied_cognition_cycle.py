@@ -186,6 +186,7 @@ from sentientos.resident_developmental_cognition import (
     ResidentDevelopmentalCognitionConfig, ResidentDevelopmentalCognitionOwner,
     ResidentDevelopmentalCognitionError,
     _task_family_history_examples, _task_family_history_probe_overlap,
+    _valid_rootless_epistemic_session_binding,
     audit_task_family_history_projection, load_objective_request,
     objective_request_payload,
     objective_task_for_request, stage_objective_request)
@@ -204,7 +205,7 @@ from sentientos.rootless_experimental_ollama_epistemic_session import (
     ROOTLESS_DEVELOPMENTAL_MAX_NEW_TOKENS,
     RootlessExperimentalOllamaDevelopmentalSession,
     verify_rootless_historical_invocation_receipt,
-    _rootless_ollama_model_options)
+    _rootless_ollama_model_options, rootless_process_instance_digest)
 from sentientos.control_plane_kernel import ControlPlaneKernel
 from sentientos.federated_enforcement_policy import resolve_policy
 from sentientos.host_resource_runtime import (
@@ -3312,6 +3313,38 @@ def _cross_range_history_competence_eligibility(*, owner: Any,
                         task_family_id=source_task_family_id))), None)
             if isinstance(match, str) and match not in source_record_ids:
                 source_record_ids.append(match)
+    records_by_id = {record.record_id: record for record in records}
+    source_process_bindings: list[dict[str, str]] = []
+    for record_id in source_record_ids:
+        record = records_by_id.get(record_id)
+        candidate = (record.candidate
+            if record is not None and isinstance(record.candidate, Mapping)
+            else None)
+        provenance = (candidate.get("transformation_provenance")
+            if isinstance(candidate, Mapping) else None)
+        source_request = (provenance.get("source_request")
+            if isinstance(provenance, Mapping) else None)
+        linkage = (source_request.get("linkage")
+            if isinstance(source_request, Mapping) else None)
+        session_binding = (linkage.get("rootless_experimental_session")
+            if isinstance(linkage, Mapping) else None)
+        process_digest = (session_binding.get("process_instance_digest")
+            if isinstance(session_binding, Mapping) else None)
+        source_run_id = (session_binding.get("run_id")
+            if isinstance(session_binding, Mapping) else None)
+        if (isinstance(session_binding, Mapping)
+                and _valid_rootless_epistemic_session_binding(session_binding)
+                and session_binding.get("schema_version")
+                    == "sentientos.rootless_experimental_cognition_session:v2"
+                and isinstance(process_digest, str)
+                and re.fullmatch(r"[0-9a-f]{64}", process_digest) is not None
+                and isinstance(source_run_id, str)
+                and re.fullmatch(r"rootless-cognition-cycle-[0-9a-f]{20}",
+                    source_run_id) is not None):
+            source_process_bindings.append({
+                "record_id": record_id,
+                "source_run_id": source_run_id,
+                "process_instance_digest": process_digest})
     history_packets = []
     for record in records:
         experiences = [experience for family_id in declared_families
@@ -3329,16 +3362,26 @@ def _cross_range_history_competence_eligibility(*, owner: Any,
     held_out = (
         overlap.get("historical_probe_overlap_measurement_complete") is True
         and overlap.get("historical_probe_overlap_input_count") == 0)
-    eligible = source_anchors_available and held_out
+    source_process_identity_qualified = (
+        len(source_process_bindings) == len(source_record_ids) == 2
+        and len({row["source_run_id"] for row in source_process_bindings}) == 2
+        and len({row["process_instance_digest"]
+            for row in source_process_bindings}) == 2)
+    eligible = (source_anchors_available and held_out
+        and source_process_identity_qualified)
     return {
         "eligible": eligible,
         "status": ("eligible" if eligible else
             "skipped_source_anchor_gate_not_met" if not source_anchors_available else
+            "skipped_source_process_identity_unavailable"
+                if not source_process_identity_qualified else
             "skipped_transfer_probes_overlap_or_history_incomplete"),
         "source_task_family_id": source_task_family_id,
         "target_task_family_id": target_family_id,
         "source_history_projection_audit": source_projection,
         "source_record_ids": source_record_ids,
+        "source_process_bindings": source_process_bindings,
+        "source_process_identity_qualified": source_process_identity_qualified,
         "all_family_probe_overlap": overlap,
         "held_out_transfer_qualified": held_out,
         "inference_performed": False,
@@ -7947,8 +7990,9 @@ def run() -> dict[str, Any]:
             expected_recovery_boundary=campaign_prior_recovery_boundary)
     _set_run_stage(RUN_STAGE)
     runtime, runtime_sha = _runtime_observation(manifest_digest)
-    binding = {"schema_version": "sentientos.rootless_experimental_cognition_session:v1",
+    binding = {"schema_version": "sentientos.rootless_experimental_cognition_session:v2",
         "session_id": "rootless-cognition-session-" + uuid.uuid4().hex[:20],
+        "process_instance_digest": rootless_process_instance_digest(),
         "run_id": RUN_ID, "preregistration_digest": "0" * 64,
         "model_manifest_digest": manifest_digest,
         "runtime_bundle_digest": runtime_sha,
