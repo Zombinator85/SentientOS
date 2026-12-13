@@ -434,10 +434,17 @@ def build_preflight(*, cycle_root: Path, seed: int,
         config_payload = observation.get("payload", {})
         options = dict(config_payload.get("options", {}))
         model_name = options.get("model")
-        manifest_path = Path(str(source_identity.get(
+        source_manifest_path = Path(str(source_identity.get(
             "resolved_artifact_path", "")))
+        target_manifest_path = os.environ.get(
+            "SENTIENTOS_HERMES_MODEL_MANIFEST_PATH")
+        manifest_path = (Path(target_manifest_path)
+            if isinstance(target_manifest_path, str)
+                and target_manifest_path.strip()
+            else source_manifest_path)
         if (config_payload.get("engine") != "ollama"
                 or not isinstance(model_name, str) or not model_name
+                or not source_manifest_path.is_file()
                 or not manifest_path.is_file()):
             raise ValueError("source_identity_migration_configuration_unavailable")
         candidate = ModelCandidate(manifest_path, "ollama", model_name, options)
@@ -463,7 +470,8 @@ def build_preflight(*, cycle_root: Path, seed: int,
                 configuration_payload=candidate_configuration_payload(
                     candidate, model_config, "ollama"),
                 source_receipt_id=str(receipt.get("receipt_id")),
-                source_receipt_digest=str(receipt.get("receipt_digest")))
+                source_receipt_digest=str(receipt.get("receipt_digest")),
+                source_manifest_path=source_manifest_path)
     generation_config = receipt.get("generation_config")
     if not isinstance(generation_config, Mapping):
         raise ValueError("source_receipt_generation_config_missing")
