@@ -55,7 +55,8 @@ CONTROL_CONDITIONS = ["changed", "unseen", "foreign_recurring"]
 # Earlier V8 target preparations cover 30,001..210,000. Frozen r6/r7
 # successors reserved 210,001..270,000, and terminal r8 consumed
 # 270,001..300,000 without producing a score. Preserve every range; r9 starts
-# at 300,001.
+# at 300,001. V7 later evaluated 510,001..540,000; reserve that cohort too so
+# future ranges cannot accidentally reuse its probe inputs.
 TARGET_INPUT_RANGE = [300_001, 330_001]
 PRIOR_EXPOSED_TARGET_PROBE_RANGES = [
     [30_001, 90_001],
@@ -66,6 +67,7 @@ PRIOR_EXPOSED_TARGET_PROBE_RANGES = [
     [210_001, 240_001],
     [240_001, 270_001],
     [270_001, 300_001],
+    [510_001, 540_001],
 ]
 
 
