@@ -1904,6 +1904,13 @@ def _load_strategy_inclusion_execution_context() -> dict[str, Any] | None:
             if not isinstance(config_payload, Mapping) or not isinstance(
                     migration, Mapping):
                 raise ValueError("identity_migration_source_configuration_missing")
+            target_config_payload = report.get(
+                "target_model_configuration_payload")
+            if (migration.get("schema_version") ==
+                    "sentientos.ollama_identity_migration:v3"
+                    and not isinstance(target_config_payload, Mapping)):
+                raise ValueError(
+                    "identity_migration_target_configuration_missing")
             from work.ollama_identity_migration import verify_migration
             target_identity = {
                 "engine": "ollama",
@@ -1917,8 +1924,9 @@ def _load_strategy_inclusion_execution_context() -> dict[str, Any] | None:
                     "model_layer_size_bytes"],
                 "sidecar_metadata_digest": source_identity.get(
                     "sidecar_metadata_digest"),
-                "configuration_digest": source_identity.get(
-                    "configuration_digest"),
+                "configuration_digest": migration.get(
+                    "target_configuration_digest",
+                    source_identity.get("configuration_digest")),
                 "candidate_index": 0, "posture": "development_only",
                 "fallback": False,
             }
@@ -1928,6 +1936,8 @@ def _load_strategy_inclusion_execution_context() -> dict[str, Any] | None:
                 manifest_path=Path(migration[
                     "target_resolved_artifact_path"]),
                 configuration_payload=config_payload,
+                target_configuration_payload=(target_config_payload
+                    if isinstance(target_config_payload, Mapping) else None),
                 source_receipt_id=str(source_receipt.get("receipt_id")),
                 source_receipt_digest=str(source_receipt.get(
                     "receipt_digest")),

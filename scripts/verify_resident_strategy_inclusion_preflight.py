@@ -184,6 +184,12 @@ def _verify_preflight(*, report_path: Path, journal_root: Path,
         if not isinstance(migration, Mapping) or not isinstance(
                 config_payload, Mapping):
             raise ValueError("strategy_preflight_identity_migration_missing")
+        target_config_payload = report.get(
+            "target_model_configuration_payload")
+        if (migration.get("schema_version") ==
+                "sentientos.ollama_identity_migration:v3"
+                and not isinstance(target_config_payload, Mapping)):
+            raise ValueError("strategy_preflight_target_configuration_missing")
         target_identity = {
             "engine": "ollama",
             "resolved_artifact_path": migration[
@@ -195,7 +201,9 @@ def _verify_preflight(*, report_path: Path, journal_root: Path,
             "artifact_size_bytes": migration["model_layer_size_bytes"],
             "sidecar_metadata_digest": identity.get(
                 "sidecar_metadata_digest"),
-            "configuration_digest": identity.get("configuration_digest"),
+            "configuration_digest": migration.get(
+                "target_configuration_digest",
+                identity.get("configuration_digest")),
             "candidate_index": 0, "posture": "development_only",
             "fallback": False,
         }
@@ -204,6 +212,8 @@ def _verify_preflight(*, report_path: Path, journal_root: Path,
             target_identity=target_identity,
             manifest_path=Path(migration["target_resolved_artifact_path"]),
             configuration_payload=config_payload,
+            target_configuration_payload=(target_config_payload
+                if isinstance(target_config_payload, Mapping) else None),
             source_receipt_id=source_receipt_id,
             source_receipt_digest=source_receipt_digest,
             source_manifest_path=Path(identity["resolved_artifact_path"]))
