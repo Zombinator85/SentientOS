@@ -26614,7 +26614,8 @@ class ResidentDevelopmentalCognitionOwner:
                         "sentientos.strategy_inclusion_intervention_protocol:v3",
                         "sentientos.strategy_inclusion_intervention_protocol:v4",
                         "sentientos.strategy_inclusion_intervention_protocol:v5",
-                        "sentientos.strategy_inclusion_intervention_protocol:v6"}
+                        "sentientos.strategy_inclusion_intervention_protocol:v6",
+                        "sentientos.strategy_inclusion_intervention_protocol:v7"}
                         or protocol_value.get("owner_prompt_pair_composition_verified")
                             is not True
                         or not isinstance(protocol_value.get("conditions"), list)
