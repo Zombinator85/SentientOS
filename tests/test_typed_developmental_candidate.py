@@ -4,7 +4,9 @@ import copy
 
 import pytest
 
+from work.negative_guidance_intervention import digest
 from work.typed_developmental_candidate import (
+    SCHEMA_VERSION,
     create_typed_development_candidate,
     verify_typed_development_candidate,
 )
@@ -102,3 +104,25 @@ def test_evidence_outcome_must_match_support_or_opposition_role() -> None:
 
     with pytest.raises(ValueError, match="typed_candidate_opposing_evidence_invalid"):
         _create(opposing_evidence=[_evidence(outcome="correct", record_id="devrec-other")])
+
+
+def test_copy_errors_and_invalid_outputs_remain_distinct_opposing_evidence() -> None:
+    candidate = _create(opposing_evidence=[
+        _evidence(outcome="wrong_copied_input", record_id="devrec-copy"),
+        _evidence(outcome="invalid_output", record_id="devrec-invalid"),
+    ])
+
+    verify_typed_development_candidate(candidate)
+
+    assert candidate["schema_version"] == SCHEMA_VERSION
+    assert [row["outcome"] for row in candidate["opposing_evidence"]] == [
+        "wrong_copied_input", "invalid_output"]
+
+
+def test_v2_candidate_remains_verifiable_without_new_outcome_labels() -> None:
+    candidate = _create()
+    candidate["schema_version"] = "sentientos.typed_developmental_candidate:v2"
+    candidate["candidate_digest"] = digest({key: value
+        for key, value in candidate.items() if key != "candidate_digest"})
+
+    verify_typed_development_candidate(candidate)
