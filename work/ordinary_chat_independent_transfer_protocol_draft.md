@@ -83,8 +83,10 @@ It does not test model weight change or establish learning.
 - Verify the candidate and sham rule strings have equal character length and
   the same formatting. Record all prompt digests and the selected-history
   evidence signature before inference.
-- Randomize arm order within each session block from a committed seed; keep the
-  immediate block before the later-session block. Keep output text,
+- Randomize arm order within each task/session block from a committed seed.
+  Across the six task/session blocks, balance each arm's position so every arm
+  appears once or twice in each position. Keep the immediate session block
+  before the later-session block. Keep output text,
   receipts, and answer keys bound to their trial IDs; the scorer must reject
   missing, duplicated, reordered, or mismatched calls.
 - Freeze the model-bound plan and answer-key commitments before any model call.
