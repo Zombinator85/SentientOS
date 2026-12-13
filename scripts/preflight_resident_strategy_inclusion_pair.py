@@ -72,6 +72,9 @@ from work.strategy_inclusion_intervention import (
 )
 from work.historical_examples_intervention import HistoricalExamplesPairJournal
 from work.ollama_identity_migration import build_migration
+from work.ollama_identity_migration import (
+    RUNTIME_CONFIGURATION_MIGRATION_SCHEMA,
+)
 
 
 class _NoInferenceInvoker:
@@ -473,11 +476,13 @@ def build_preflight(*, cycle_root: Path, seed: int,
         if source_identity_digest != target_identity_digest:
             migration = build_migration(source_identity=source_identity,
                 target_identity=identity, manifest_path=manifest_path,
-                configuration_payload=candidate_configuration_payload(
+                configuration_payload=config_payload,
+                target_configuration_payload=candidate_configuration_payload(
                     candidate, model_config, "ollama"),
                 source_receipt_id=str(receipt.get("receipt_id")),
                 source_receipt_digest=str(receipt.get("receipt_digest")),
-                source_manifest_path=source_manifest_path)
+                source_manifest_path=source_manifest_path,
+                schema_version=RUNTIME_CONFIGURATION_MIGRATION_SCHEMA)
     generation_config = receipt.get("generation_config")
     if not isinstance(generation_config, Mapping):
         raise ValueError("source_receipt_generation_config_missing")
@@ -735,6 +740,9 @@ def build_preflight(*, cycle_root: Path, seed: int,
                 "sha256:" + digest_payload(dict(source_identity))),
             "target_model_identity_digest": identity_digest,
             "source_identity_migration": migration,
+            **({"target_model_configuration_payload":
+                candidate_configuration_payload(candidate, model_config,
+                    "ollama")} if migration is not None else {}),
             "source_identity_posture": "reconstructed_from_verified_historical_receipt",
             "plan_binding": plan_binding,
             "task_family_id": task_family_id,

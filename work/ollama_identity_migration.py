@@ -13,11 +13,14 @@ import stat
 from pathlib import Path
 from typing import Any, Mapping
 
-from sentientos.local_model import ActiveModelIdentity
+from sentientos.local_model import (
+    ActiveModelIdentity, candidate_configuration_digest_from_payload)
 from sentientos.local_model_authority import digest_payload
 
 
 SCHEMA = "sentientos.ollama_identity_migration:v2"
+RUNTIME_CONFIGURATION_MIGRATION_SCHEMA = (
+    "sentientos.ollama_identity_migration:v3")
 
 
 def _read_manifest(path: Path) -> tuple[bytes, dict[str, Any]]:
@@ -58,7 +61,9 @@ def build_migration(*, source_identity: Mapping[str, Any],
         target_identity: Mapping[str, Any], manifest_path: Path,
         configuration_payload: Mapping[str, Any], source_receipt_id: str,
         source_receipt_digest: str,
-        source_manifest_path: Path | None = None) -> dict[str, Any]:
+        source_manifest_path: Path | None = None,
+        target_configuration_payload: Mapping[str, Any] | None = None,
+        schema_version: str = SCHEMA) -> dict[str, Any]:
     """Build a non-authoritative bridge after verifying both manifest copies."""
     source = ActiveModelIdentity(**dict(source_identity)).to_dict()
     target = ActiveModelIdentity(**dict(target_identity)).to_dict()
@@ -94,6 +99,32 @@ def build_migration(*, source_identity: Mapping[str, Any],
                 for character in layer["digest"][7:])
             or type(layer.get("size")) is not int or layer["size"] <= 0):
         raise ValueError("ollama_identity_migration_model_layer_invalid")
+    if schema_version == SCHEMA:
+        if source["configuration_digest"] != target["configuration_digest"]:
+            raise ValueError("ollama_identity_migration_identity_mismatch")
+        configuration_fields = {
+            "configuration_digest": source["configuration_digest"],
+            "configuration_payload_digest": "sha256:" + digest_payload(
+                dict(configuration_payload)),
+        }
+    elif schema_version == RUNTIME_CONFIGURATION_MIGRATION_SCHEMA:
+        if (not isinstance(target_configuration_payload, Mapping)
+                or candidate_configuration_digest_from_payload(
+                    configuration_payload) != source["configuration_digest"]
+                or candidate_configuration_digest_from_payload(
+                    target_configuration_payload) != target["configuration_digest"]):
+            raise ValueError(
+                "ollama_identity_migration_configuration_binding_mismatch")
+        configuration_fields = {
+            "source_configuration_digest": source["configuration_digest"],
+            "target_configuration_digest": target["configuration_digest"],
+            "source_configuration_payload_digest": "sha256:" +
+                digest_payload(dict(configuration_payload)),
+            "target_configuration_payload_digest": "sha256:" +
+                digest_payload(dict(target_configuration_payload)),
+        }
+    else:
+        raise ValueError("ollama_identity_migration_schema_unsupported")
     if (source["engine"] != "ollama" or target["engine"] != "ollama"
             or source["semantic_artifact_identity"] != "sha256:" + source_digest
             or source["model_content_sha256"] != source_digest
@@ -101,11 +132,10 @@ def build_migration(*, source_identity: Mapping[str, Any],
             or target["semantic_artifact_identity"] != "sha256:" + target_digest
             or target["model_content_sha256"] !=
                 layer["digest"].removeprefix("sha256:")
-            or target["artifact_size_bytes"] != layer["size"]
-            or source["configuration_digest"] != target["configuration_digest"]):
+            or target["artifact_size_bytes"] != layer["size"]):
         raise ValueError("ollama_identity_migration_identity_mismatch")
     semantic = {
-        "schema_version": SCHEMA,
+        "schema_version": schema_version,
         "source_receipt_id": source_receipt_id,
         "source_receipt_digest": source_receipt_digest,
         "source_identity_digest": "sha256:" + digest_payload(source),
@@ -117,9 +147,7 @@ def build_migration(*, source_identity: Mapping[str, Any],
         "target_resolved_artifact_path": str(target_path),
         "model_layer_sha256": layer["digest"],
         "model_layer_size_bytes": layer["size"],
-        "configuration_digest": source["configuration_digest"],
-        "configuration_payload_digest": "sha256:" + digest_payload(
-            dict(configuration_payload)),
+        **configuration_fields,
         "inference_performed": False,
         "learning_established": False,
         "authority": False,
@@ -131,12 +159,17 @@ def verify_migration(*, migration: Mapping[str, Any],
         source_identity: Mapping[str, Any], target_identity: Mapping[str, Any],
         manifest_path: Path, configuration_payload: Mapping[str, Any],
         source_receipt_id: str, source_receipt_digest: str,
-        source_manifest_path: Path | None = None) -> None:
+        source_manifest_path: Path | None = None,
+        target_configuration_payload: Mapping[str, Any] | None = None) -> None:
+    schema_version = migration.get("schema_version")
     expected = build_migration(source_identity=source_identity,
         target_identity=target_identity, manifest_path=manifest_path,
         configuration_payload=configuration_payload,
         source_receipt_id=source_receipt_id,
         source_receipt_digest=source_receipt_digest,
-        source_manifest_path=source_manifest_path)
+        source_manifest_path=source_manifest_path,
+        target_configuration_payload=target_configuration_payload,
+        schema_version=(schema_version if isinstance(schema_version, str)
+            else SCHEMA))
     if dict(migration) != expected:
         raise ValueError("ollama_identity_migration_digest_mismatch")
