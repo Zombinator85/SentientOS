@@ -72,3 +72,21 @@ Feedback reduced abstentions by 12, but produced 13 wrong answers and one fewer 
 The 12 planned calls in each arm completed without fallback; all responses passed the output contract, and all 12 receipts per arm were verified before scoring-key access. Score and run digests recompute. Aggregate counts and receipt digests are in the [machine-readable artifact](../artifacts/experiments/history_rule_copy_error_feedback_novel_v3_aggregate_20261212.json).
 
 **Interpretation remains exploratory.** The novelty audit reports no overlap with retained history or prior cohorts, but the precommit ordering attestation is unauthenticated. The private handoff says the target range was selected after reviewing the prior inventory. The result is limited to one synthetic task family, one candidate lesson, and three applicable tasks. It does not establish an effect across memories, natural tasks, or resident learning. Keep this reminder experimental; it should not become a governing resident rule. Prompts, target values, scoring keys, and per-task answers remain private.
+
+
+## Three-cohort exact-novelty follow-up — 2026-12-12
+
+The three completed matched cohorts used 108 exact-value-disjoint target inputs per cohort, with 36 probes in the three owner-selected applicable contexts. All six arm score digests and receipt-audit digests recompute from their stored aggregate artifacts; each arm has 12 verified call receipts bound to its run. The machine-readable aggregate records cohort, protocol, run, score, receipt-audit, and file digests without publishing prompts, target values, or answer keys.
+
+| Cohort | Rule only: correct / abstained / wrong | Copy-error feedback: correct / abstained / copied / other wrong |
+| --- | ---: | ---: |
+| v1, 100k–200k | 24 / 12 / 0 | 24 / 12 / 0 / 0 |
+| v2, 200k–300k | 0 / 36 / 0 | 0 / 36 / 0 / 0 |
+| v3, 100k–200k | 12 / 24 / 0 | 11 / 12 / 12 / 1 |
+| **Descriptive total, 108 probes** | **36 / 72 / 0** | **35 / 60 / 12 / 1** |
+
+Across the three cohorts, feedback reduced abstentions by 12, produced 12 repeated input copies and one other wrong answer, and yielded one fewer correct response. The outcome varied by domain: one cohort tied at 24/36, one had both arms abstain on all 36, and one lost one correct response under feedback. These are descriptive outcomes from a small synthetic task family; no inferential test was performed.
+
+The novelty audits report zero exact-probe overlap with retained history or the enumerated prior affine requests and zero task-digest overlap. However, the target ranges were selected after reviewing prior inventories, and each precommit’s ordering attestation is unauthenticated. Treat the result as exploratory exact-value-disjoint evidence, not a blind or general transfer evaluation. Candidate authority and resident integration remained false. Do not promote the reminder to a governing resident rule.
+
+Aggregate provenance and publication boundaries are recorded in [the three-cohort artifact](../artifacts/experiments/history_rule_copy_error_feedback_novel_cohorts_20261212.json). Prompts, target values, per-probe answers, and scoring keys remain private.
