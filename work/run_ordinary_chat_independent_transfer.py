@@ -45,11 +45,12 @@ from work.capture_ordinary_chat_independent_transfer_preflight import (
 from work.run_sibling_chat_recall import (
     BASE, VerifiedChat, get_api, model_server, read,
 )
+from work.ordinary_chat_transfer_model_identity import (
+    MODEL_MANIFEST_SHA256, validate_target_model_identity,
+)
 
 
 MODEL = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
-MODEL_MANIFEST_SHA256 = (
-    "ebb2efeea46036ca7f276589e710729aff06c3a4b7b7b970c09da1712daf0989")
 GPU_LAYERS = 24
 _HEX = re.compile(r"[0-9a-f]{64}")
 MAX_REVIEWED_ARTIFACT_BYTES = 16 * 1024 * 1024
@@ -257,15 +258,14 @@ def _validate_pinned_model_identity(identity: Mapping[str, Any]) -> None:
     """Fail before creating a run or starting Ollama if the reviewed identity
     cannot match this runner's pinned Hermes artifact.
     """
-    if (not isinstance(identity, Mapping)
-            or identity.get("model_content_sha256") != MODEL_MANIFEST_SHA256):
-        raise ValueError("reviewed model content digest does not match pinned Hermes manifest")
+    validate_target_model_identity(identity)
 
 
 def run_frozen_cohort(plan_path: Path, preflight_path: Path,
         cycle_paths: Sequence[Path], install: Path, models: Path, run_root: Path, *,
         expected_plan_sha256: str, expected_preflight_sha256: str,
-        gpu_layers: int) -> dict[str, Any]:
+        gpu_layers: int, model_identity_bridge_audit_path: Path
+        ) -> dict[str, Any]:
     if os.name != "posix" or not hasattr(os, "getuid"):
         raise ValueError("independent_transfer_private_run_requires_posix")
     if type(gpu_layers) is not int or not 1 <= gpu_layers <= 128:
@@ -292,6 +292,7 @@ def run_frozen_cohort(plan_path: Path, preflight_path: Path,
     capture_root = run_root / "source-revalidation"
     fresh = capture_preflight(plan, cycle_paths, capture_root,
         model_identity=identity, generation_config=generation_values,
+        model_identity_bridge_audit_path=model_identity_bridge_audit_path,
         context_window_tokens=context_window, prompt_char_limit=prompt_char_limit)
     if (fresh.get("captures") != preflight.get("captures")
             or fresh.get("capture_binding") != preflight.get("capture_binding")
@@ -445,12 +446,16 @@ def main() -> None:
     parser.add_argument("--expected-plan-sha256", required=True)
     parser.add_argument("--expected-preflight-sha256", required=True)
     parser.add_argument("--gpu-layers", type=int, required=True)
+    parser.add_argument("--model-identity-bridge-audit", type=Path, required=True,
+        help="private audited legacy-to-layer model identity transition receipt")
     args = parser.parse_args()
     run_frozen_cohort(args.plan, args.owner_preflight, args.cycles,
         args.install, args.models, args.run_directory,
         expected_plan_sha256=args.expected_plan_sha256,
         expected_preflight_sha256=args.expected_preflight_sha256,
-        gpu_layers=args.gpu_layers)
+        gpu_layers=args.gpu_layers,
+        model_identity_bridge_audit_path=(
+            args.model_identity_bridge_audit.expanduser()))
 
 
 if __name__ == "__main__":
