@@ -55,6 +55,22 @@ answers on disjoint tasks.
   establish a universal retention policy.
   [REALM 2026 study](https://aclanthology.org/2026.realm-1.16/).
 
+### Boundary for ReMe-style utility
+
+ReMe tracks retrieval frequency `f` and utility `u`; `u` increases when a
+recalled experience is associated with a successful task, and its reported
+deletion rule applies only after `f >= 5` when `u/f <= 0.5`. This is a useful
+pool-maintenance heuristic, but that counter alone does not identify which of
+several recalled memories caused a success. SentientOS should not turn
+co-occurrence into a truth or deletion decision. Keep source evidence
+immutable; treat recall and outcome counts as descriptive exposure; and let a
+separate, versioned retrieval-eligibility projection change only when
+receipt-verified matched inclusion/withholding evidence supports the change.
+Score correctness, wrong answers, abstentions, and input-copy errors
+separately, and qualify the estimate by task family and applicability
+context. The paper's `5` and `0.5` thresholds are benchmark choices, not
+SentientOS defaults. [ReMe utility definition and thresholds](https://aclanthology.org/2026.findings-acl.829/).
+
 ## Existing SentientOS mechanisms
 
 - `sentientos.resident_developmental_cognition` validates task-family examples
