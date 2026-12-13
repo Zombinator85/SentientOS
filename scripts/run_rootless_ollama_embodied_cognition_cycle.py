@@ -2538,6 +2538,10 @@ def _execute_strategy_inclusion_pair_slot(*, context: Mapping[str, Any],
             owner_prompt_pair_preview=live_preview,
             private_task_plan_digest=protocol["private_task_plan_digest"],
             answer_key_digest=protocol["answer_key_digest"],
+            source_model_identity_digest=protocol.get(
+                "source_model_identity_digest"),
+            source_identity_migration_digest=protocol.get(
+                "source_identity_migration_digest"),
             arm_order=protocol["conditions"])["protocol"]
     except (KeyError, TypeError, ValueError) as exc:
         raise RootlessExperimentalError(
@@ -2686,7 +2690,7 @@ def _execute_strategy_inclusion_pair_slot(*, context: Mapping[str, Any],
                             expected_request_id=actual_request_id,
                             expected_request_digest=actual_digest,
                             expected_active_model_identity=
-                                context["source_model_identity"])
+                                session.active_model_identity)
                         from work.strategy_inclusion_intervention import (
                             verify_strategy_inclusion_arm_receipt,
                         )
