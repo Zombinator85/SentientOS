@@ -1,0 +1,215 @@
+{
+  "cohorts": [
+    {
+      "arms": {
+        "copy_error_feedback": {
+          "positive_outcomes": {
+            "abstained": 12,
+            "correct": 24,
+            "incorrect_input_copy": 0,
+            "incorrect_other": 0
+          },
+          "protocol_digest": "sha256:c1e6f243d807f08c2e51b6cb4cfab5a9332389ede4d835bf76f00b64ab65baee",
+          "receipt_audit_digest": "sha256:3f922bb4c839350f6a4441fcb0d89d855f742e6d6c7dc74e122fcb69f266d5d2",
+          "receipt_audit_file_sha256": "04e79c9d95092669dc07152692f1b08f883cb84fc65df1eb0f98a3176165a245",
+          "run_digest": "f5930143f2867deb28ddad258ab0f6761fdb769463c18c4616bbd290371aaae4",
+          "run_receipt_file_sha256": "8dcc72771bcdc01ff34455fbd6fabf0cdd5c61f61fe50231639cb975d8f6c646",
+          "score_digest": "642fd59994c5327fddb381ae1181d8200b2273e866cc1b4ce63e9fbb5a6f96a6",
+          "score_file_sha256": "e8404e4c00624990a07ab747b2dfea50282278acdbe9c0cfedf0dc49451b5040",
+          "verified_receipt_count": 12
+        },
+        "rule_only": {
+          "positive_outcomes": {
+            "abstained": 12,
+            "correct": 24,
+            "incorrect_input_copy": 0,
+            "incorrect_other": 0
+          },
+          "protocol_digest": "sha256:0cc8bdb6f5a30be83163195b534fe0c88020bae1780052d2d06774baf993d055",
+          "receipt_audit_digest": "sha256:c96439b909a7b55d4701022f3a42b27f55255809f6a067afeec9c840ca7ff8d3",
+          "receipt_audit_file_sha256": "3109dad25fefcbf1e42a62c27bc4b9d7734da142f39209864a4e8ea73f935b3e",
+          "run_digest": "9562515c3bce369b902d341ccacf56947c0b74d9b04607159306a5c63aba9824",
+          "run_receipt_file_sha256": "9447fca15f8cba100cc33397f822369ebf495df7a89799ae068ab02fcb95f710",
+          "score_digest": "55b89552ee11ad36f9a2d1c4e88de048aee482625f749419b19f31f4b76152d3",
+          "score_file_sha256": "126c46cd886ff20504b685931d6b1135052ab20d72264f99c245fbfcff37a16b",
+          "verified_receipt_count": 12
+        }
+      },
+      "cohort_manifest_digest": "sha256:5fc3524ae2b23a44dc7b758489c6c8df9dc44efa29f0f831501b7a7303b202ab",
+      "id": "novel_v1",
+      "novelty_audit": {
+        "digest": "sha256:f0dabc794629779e993e47cb6598b75085c55588f84853dcd8df78891918e48f",
+        "history_probe_overlap_count": 0,
+        "prior_probe_overlap_count": 0,
+        "prior_task_digest_overlap_count": 0,
+        "status": "all_target_probes_unseen_in_retained_history_and_prior_cohorts"
+      },
+      "ordering_attestation_authenticated": false,
+      "precommit_digest": "sha256:cf66b4bcbe252c88c5584a87b8760b170bb6ade2baf63e8d3cb2fd99ed7ffdc2",
+      "prior_related_request_count": 650,
+      "prior_unique_probe_input_count": 6684,
+      "retained_history_record_count": 64,
+      "retained_history_unique_probe_count": 47,
+      "support_owner_audit_digest": "sha256:f55db1a837e1221f86152fe11091647792b0e89b8a85e1a58732b05b3119a7e0",
+      "target_magnitude_band": "100k_to_200k"
+    },
+    {
+      "arms": {
+        "copy_error_feedback": {
+          "positive_outcomes": {
+            "abstained": 36,
+            "correct": 0,
+            "incorrect_input_copy": 0,
+            "incorrect_other": 0
+          },
+          "protocol_digest": "sha256:f06a2c7ea1fa9b6eb4944470e861cc5f4e12d2817cdc446d23780ed713a2fb57",
+          "receipt_audit_digest": "sha256:f809b65db215b821a7423a0639ed75b148d4f4257496244feee8dd5ecdb20122",
+          "receipt_audit_file_sha256": "7e4fd950892b2bdc064a1417ebff11dd5b6491eca35ad1342c4ee6e85a59ca8d",
+          "run_digest": "e8031616699d5cf44d2402288576b4acb43c78b1bee38c0d3860de378f494e25",
+          "run_receipt_file_sha256": "9fe15e9d73ef9a7d37a9b5db1ecd8a6937b0826e92a91a656e053bedae65ec66",
+          "score_digest": "a82408744fc88f62c77b50c53394bc41aabdd4d2503a61f8f69152d91acfe60d",
+          "score_file_sha256": "e6d97193748a0a93c2828b2782a2fdae36f2e6629257d5feadcca8f9e89d1de5",
+          "verified_receipt_count": 12
+        },
+        "rule_only": {
+          "positive_outcomes": {
+            "abstained": 36,
+            "correct": 0,
+            "incorrect_input_copy": 0,
+            "incorrect_other": 0
+          },
+          "protocol_digest": "sha256:b675b6259488b711cc8e78df65257858306abd62bf83d0126cf9e84d723a051b",
+          "receipt_audit_digest": "sha256:532b8b94d52f95bdf8ef53b3c379c5dcd97a809f723b0a5be16773e1960ad355",
+          "receipt_audit_file_sha256": "164935f702d9a7c9c14c339fb94140d78e1db95aad784fdc752a95432358b02b",
+          "run_digest": "c10a486e40cb0448d25d0eb9eac949a8ea9fb8d8b50d65462ba8f82007e35500",
+          "run_receipt_file_sha256": "1cd41a03c677f287b6c871392490002eca104494f6a41c4578914402949d765e",
+          "score_digest": "63fdb5122723d6d0fc2417daca2b5d649106297ebb6720e76b50a261e47d7b5f",
+          "score_file_sha256": "cb3191acaff5bdf6c8d34b6c0d237a5a34cb3b380bd1291504f6f0ff56f97a55",
+          "verified_receipt_count": 12
+        }
+      },
+      "cohort_manifest_digest": "sha256:6fa3dca52d7b62388cc477368e385a4be86b61f29b32b43f32f2c24b4aed503c",
+      "id": "novel_v2",
+      "novelty_audit": {
+        "digest": "sha256:9d9f70cb678eb645f5626e249ab0bddf106171dd1f076611b061e724a0c0c082",
+        "history_probe_overlap_count": 0,
+        "prior_probe_overlap_count": 0,
+        "prior_task_digest_overlap_count": 0,
+        "status": "all_target_probes_unseen_in_retained_history_and_prior_cohorts"
+      },
+      "ordering_attestation_authenticated": false,
+      "precommit_digest": "sha256:fc29c6afa0faffd7b0b8907f79c81fa809714603f35320426659b654d7bdae13",
+      "prior_related_request_count": 659,
+      "prior_unique_probe_input_count": 6792,
+      "retained_history_record_count": 64,
+      "retained_history_unique_probe_count": 47,
+      "support_owner_audit_digest": "sha256:4785427b808250e5b9acb3e842bbd9cbd47948238b0a411ff860612a9dfa6b9e",
+      "target_magnitude_band": "200k_to_300k"
+    },
+    {
+      "arms": {
+        "copy_error_feedback": {
+          "positive_outcomes": {
+            "abstained": 12,
+            "correct": 11,
+            "incorrect_input_copy": 12,
+            "incorrect_other": 1
+          },
+          "protocol_digest": "sha256:3529fd59883318b546dcb64adf1757d9c68a9d690eafd7b7ff60b6ebb9862b25",
+          "receipt_audit_digest": "sha256:0b3d18b5df8c99b43e3f0eb6bf5bd892c9005c57980e9b039f7f48b9ad8d4174",
+          "receipt_audit_file_sha256": "6bbcab621e622fa43b544c8761b036e6f1574323aac176eec6d28f969db14034",
+          "run_digest": "9daeb83f2ae1de03721ce71a3e9bc38fe901dac31fc11e4dc5d5a008363d0c2c",
+          "run_receipt_file_sha256": "ad3d318fb33a0378374a9dc2988cbac7df4609f96d0bc81c5495c92dcbfb433d",
+          "score_digest": "8f44542266f6c94caec4c27534cf85a32b535e31a92e3a08ff272324ebb3ad0b",
+          "score_file_sha256": "09825a8690de66b1931e5b934a471b422c9126268fd9ff73fcda39ccc39e6dad",
+          "verified_receipt_count": 12
+        },
+        "rule_only": {
+          "positive_outcomes": {
+            "abstained": 24,
+            "correct": 12,
+            "incorrect_input_copy": 0,
+            "incorrect_other": 0
+          },
+          "protocol_digest": "sha256:c9d7e71fde31608e382e069c6cd829abc96b497a80539bf1949f64e4b172a9a7",
+          "receipt_audit_digest": "sha256:70b8074dd2a72e36037795c06bcb1c50b16375533792ea9cc1c65d8dd862d447",
+          "receipt_audit_file_sha256": "36a53a1f5924475deed79a7330018c033af73dccbc00bfa6100e31ca01e0dd9a",
+          "run_digest": "c75f092070f2d7290ae293ebea41937b017a80f79eaf474623ed196e398d1d7e",
+          "run_receipt_file_sha256": "d5a37e10b8356f5dc1fdd6ded4803c6e1754ed8ffc776d063d2b63c118037235",
+          "score_digest": "69ddac18ea2c61cabc9a14a78693c9df975b8b8f4d208683f11f44f08504b0ce",
+          "score_file_sha256": "939976bac409f510e01bd080c440602f4d877f9431232a3073c8034b044777af",
+          "verified_receipt_count": 12
+        }
+      },
+      "cohort_manifest_digest": "sha256:ff947f589eb8c40ccbcb0722100046882dfbb90b2d0bd81c3bd3242aa5cc6e76",
+      "id": "novel_v3",
+      "novelty_audit": {
+        "digest": "sha256:a3434a5477ca3a4409f4b74d5c0255df18de9b982ebe3d0a6f51bb66dcee4a68",
+        "history_probe_overlap_count": 0,
+        "prior_probe_overlap_count": 0,
+        "prior_task_digest_overlap_count": 0,
+        "status": "all_target_probes_unseen_in_retained_history_and_prior_cohorts"
+      },
+      "ordering_attestation_authenticated": false,
+      "precommit_digest": "sha256:2370ab7ef7b041de720329ee0e6debfc5e5be70e387b0fd2c91546fb7bedbb2e",
+      "prior_related_request_count": 668,
+      "prior_unique_probe_input_count": 6900,
+      "retained_history_record_count": 64,
+      "retained_history_unique_probe_count": 47,
+      "support_owner_audit_digest": "sha256:6234911a26a797ef44571cf5d366c907c9ba64f67b740b2d4113b0958853f7cb",
+      "target_magnitude_band": "100k_to_200k"
+    }
+  ],
+  "interpretation": {
+    "descriptive_finding": "Across these three cohorts, the feedback prompt reduced abstentions by 12 but yielded one fewer correct response and 13 wrong responses, including 12 repeated input copies. It did not improve aggregate exact-match accuracy.",
+    "limits": [
+      "Only three applicable task contexts were evaluated per cohort, within one synthetic task family and one candidate lesson.",
+      "The target domains were selected after reviewing the prior-request inventory; the cohorts are exact-value-disjoint according to the recorded inventories but are not a prospective blind evaluation.",
+      "All three precommit ordering attestations are unauthenticated.",
+      "No formal inferential test was performed.",
+      "Neither candidate authority nor resident integration was granted; durable or cumulative learning was not established."
+    ],
+    "retention_decision": "Do not use this natural-language reminder as a governing resident rule; retain it as experimental negative evidence."
+  },
+  "pooled_descriptive_positive_probe_counts": {
+    "copy_error_feedback": {
+      "abstained": 60,
+      "correct": 35,
+      "incorrect_input_copy": 12,
+      "incorrect_other": 1
+    },
+    "probe_count_per_arm": 108,
+    "rule_only": {
+      "abstained": 72,
+      "correct": 36,
+      "incorrect_input_copy": 0,
+      "incorrect_other": 0
+    }
+  },
+  "publication_boundary": {
+    "aggregate_only": true,
+    "per_probe_answers_published": false,
+    "private_artifacts_remain_local": true,
+    "probe_values_published": false,
+    "prompts_published": false,
+    "scoring_keys_published": false
+  },
+  "schema_version": "sentientos.synthetic_experiment_series_aggregate:v1",
+  "study": {
+    "applicable_positive_contexts_per_cohort": 3,
+    "arms": [
+      "rule_only",
+      "copy_error_feedback"
+    ],
+    "contexts_per_cohort": 9,
+    "date": "2026-12-12",
+    "formal_inferential_test_performed": false,
+    "inference_calls_per_arm_per_cohort": 12,
+    "name": "Receipt-bound copy-error feedback, three-cohort exact-novelty replication",
+    "positive_probe_count_per_arm_per_cohort": 36,
+    "probes_per_positive_context": 12,
+    "question": "Does a natural-language reminder about scored prior input-copy errors improve application of a history-derived affine rule?",
+    "task_family_scope": "One synthetic integer-affine task family and one history-derived candidate.",
+    "withheld_negative_contexts_per_cohort": 6
+  }
+}
