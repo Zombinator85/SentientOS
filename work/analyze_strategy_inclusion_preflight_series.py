@@ -173,7 +173,8 @@ def _load_and_verify_task(*, task: Mapping[str, Any], analysis: Mapping[str, Any
             "source_identity_migration_verification_missing")
     if (series_schema in {
             "sentientos.strategy_inclusion_matched_task_cpu_preflight_series:v3",
-            "sentientos.strategy_inclusion_matched_task_cpu_preflight_series:v4"}
+            "sentientos.strategy_inclusion_matched_task_cpu_preflight_series:v4",
+            "sentientos.strategy_inclusion_matched_task_cpu_preflight_series:v5"}
             and (preflight.get("target_model_identity_digest") !=
                     series.get("shared_target_model_identity_digest")
                 or preflight_protocol.get("source_model_identity_digest") !=
@@ -527,6 +528,18 @@ def analyze_series(*, series_path: Path, analysis_path: Path,
             raise SeriesAnalysisError("series_expected_task_count_invalid")
         expected_analysis_schema = (
             "sentientos.strategy_inclusion_matched_task_analysis_protocol:v4")
+    elif series_schema == (
+            "sentientos.strategy_inclusion_matched_task_cpu_preflight_series:v5"):
+        expected_task_count = series.get("expected_task_count")
+        expected_probe_count = series.get("probe_count_per_task")
+        expected_series_status = "receipt_bound_preflights_verified"
+        if (type(expected_task_count) is not int
+                or not 1 <= expected_task_count <= 512
+                or type(expected_probe_count) is not int
+                or not 1 <= expected_probe_count <= 16):
+            raise SeriesAnalysisError("series_expected_task_count_invalid")
+        expected_analysis_schema = (
+            "sentientos.strategy_inclusion_matched_task_analysis_protocol:v5")
     else:
         raise SeriesAnalysisError("series_analysis_protocol_binding_invalid")
     if (series.get("status") != expected_series_status
