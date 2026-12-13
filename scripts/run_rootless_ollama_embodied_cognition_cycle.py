@@ -1906,10 +1906,10 @@ def _load_strategy_inclusion_execution_context() -> dict[str, Any] | None:
             from work.ollama_identity_migration import verify_migration
             target_identity = {
                 "engine": "ollama",
-                "resolved_artifact_path": source_identity.get(
-                    "resolved_artifact_path"),
+                "resolved_artifact_path": migration[
+                    "target_resolved_artifact_path"],
                 "semantic_artifact_identity": "sha256:" +
-                    migration["manifest_sha256"],
+                    migration["target_manifest_sha256"],
                 "model_content_sha256": migration[
                     "model_layer_sha256"].removeprefix("sha256:"),
                 "artifact_size_bytes": migration[
@@ -1924,12 +1924,14 @@ def _load_strategy_inclusion_execution_context() -> dict[str, Any] | None:
             verify_migration(migration=migration,
                 source_identity=source_identity,
                 target_identity=target_identity,
-                manifest_path=Path(source_identity[
-                    "resolved_artifact_path"]),
+                manifest_path=Path(migration[
+                    "target_resolved_artifact_path"]),
                 configuration_payload=config_payload,
                 source_receipt_id=str(source_receipt.get("receipt_id")),
                 source_receipt_digest=str(source_receipt.get(
-                    "receipt_digest")))
+                    "receipt_digest")),
+                source_manifest_path=Path(source_identity[
+                    "resolved_artifact_path"]))
             if (migration.get("migration_digest") != protocol.get(
                     "source_identity_migration_digest")
                     or migration.get("source_identity_digest") !=

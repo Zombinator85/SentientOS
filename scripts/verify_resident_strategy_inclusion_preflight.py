@@ -186,9 +186,10 @@ def _verify_preflight(*, report_path: Path, journal_root: Path,
             raise ValueError("strategy_preflight_identity_migration_missing")
         target_identity = {
             "engine": "ollama",
-            "resolved_artifact_path": identity.get("resolved_artifact_path"),
+            "resolved_artifact_path": migration[
+                "target_resolved_artifact_path"],
             "semantic_artifact_identity": "sha256:" +
-                migration["manifest_sha256"],
+                migration["target_manifest_sha256"],
             "model_content_sha256": migration[
                 "model_layer_sha256"].removeprefix("sha256:"),
             "artifact_size_bytes": migration["model_layer_size_bytes"],
@@ -201,10 +202,11 @@ def _verify_preflight(*, report_path: Path, journal_root: Path,
         from work.ollama_identity_migration import verify_migration
         verify_migration(migration=migration, source_identity=identity,
             target_identity=target_identity,
-            manifest_path=Path(identity["resolved_artifact_path"]),
+            manifest_path=Path(migration["target_resolved_artifact_path"]),
             configuration_payload=config_payload,
             source_receipt_id=source_receipt_id,
-            source_receipt_digest=source_receipt_digest)
+            source_receipt_digest=source_receipt_digest,
+            source_manifest_path=Path(identity["resolved_artifact_path"]))
         if (migration.get("migration_digest") != protocol.get(
                 "source_identity_migration_digest")
                 or migration.get("source_identity_digest") !=
