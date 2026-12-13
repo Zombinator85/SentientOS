@@ -1,0 +1,1105 @@
+{
+  "authority": false,
+  "candidate_audit_digest": "sha256:2bd55bd376897ccdee1e517f4b8bd30eb7c3cc699cdceed6e4ca6fedc8123aa6",
+  "candidate_audit_file_sha256": "0bcc8ad4df34abcb80d4ea7906b92ab56182a3c39598a0aac929111521756762",
+  "candidate_available_count": 1,
+  "candidate_fit_minimum_distinct_positive_inputs": 3,
+  "candidate_insufficient_support_count": 13,
+  "candidate_match_count": 1,
+  "candidate_mismatch_count": 0,
+  "candidate_support_max_opportunities_per_pair": 42,
+  "candidate_unscorable_pair_count": 4,
+  "cohort_plan_digest": "sha256:787942f6839e2558082ba8cf6a5676b833a6ade0b83da3094c97eb925de6cdc1",
+  "condition_outcome_counts": {
+    "history_present": {
+      "abstained": 407,
+      "correct": 19,
+      "incorrect": 246,
+      "unscorable": 84
+    },
+    "history_restored": {
+      "abstained": 421,
+      "correct": 19,
+      "incorrect": 232,
+      "unscorable": 84
+    },
+    "history_withheld": {
+      "abstained": 236,
+      "correct": 24,
+      "incorrect": 412,
+      "unscorable": 84
+    }
+  },
+  "held_out_application_inference_performed": false,
+  "inference_performed_by_analyzer": false,
+  "learning_established": false,
+  "mapping_values_answers_and_private_paths_retained": false,
+  "objective_run_digest_set_commitment": "sha256:892e3283284502df76d23c27de6e6c2f1addeb2a836cd6810bd7d1442d5ebc38",
+  "pair_count": 18,
+  "pair_level_contrast_direction_counts": {
+    "history_present_vs_withheld": {
+      "abstained": {
+        "equal": 7,
+        "greater": 9,
+        "less": 2
+      },
+      "correct": {
+        "equal": 14,
+        "greater": 1,
+        "less": 3
+      },
+      "incorrect": {
+        "equal": 5,
+        "greater": 2,
+        "less": 11
+      },
+      "unscorable": {
+        "equal": 14,
+        "greater": 2,
+        "less": 2
+      },
+      "wrong_copied_input": {
+        "equal": 16,
+        "greater": 1,
+        "less": 1
+      }
+    },
+    "history_restored_vs_present": {
+      "abstained": {
+        "equal": 17,
+        "greater": 1,
+        "less": 0
+      },
+      "correct": {
+        "equal": 18,
+        "greater": 0,
+        "less": 0
+      },
+      "incorrect": {
+        "equal": 17,
+        "greater": 0,
+        "less": 1
+      },
+      "unscorable": {
+        "equal": 18,
+        "greater": 0,
+        "less": 0
+      },
+      "wrong_copied_input": {
+        "equal": 17,
+        "greater": 0,
+        "less": 1
+      }
+    },
+    "history_restored_vs_withheld": {
+      "abstained": {
+        "equal": 6,
+        "greater": 10,
+        "less": 2
+      },
+      "correct": {
+        "equal": 14,
+        "greater": 1,
+        "less": 3
+      },
+      "incorrect": {
+        "equal": 4,
+        "greater": 2,
+        "less": 12
+      },
+      "unscorable": {
+        "equal": 14,
+        "greater": 2,
+        "less": 2
+      },
+      "wrong_copied_input": {
+        "equal": 17,
+        "greater": 0,
+        "less": 1
+      }
+    }
+  },
+  "pair_level_outcomes": [
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 42,
+          "correct": 0,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 42,
+          "correct": 0,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 42,
+          "correct": 0,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-01",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 42,
+          "correct": 0,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 42,
+          "correct": 0,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 28,
+          "correct": 1,
+          "incorrect": 13,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-02",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 14,
+          "correct_delta": -1,
+          "incorrect_delta": -13,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 14,
+          "correct_delta": -1,
+          "incorrect_delta": -13,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 28,
+          "correct": 0,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 14,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 28,
+          "correct": 0,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 14,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 16,
+          "correct": 0,
+          "incorrect": 12,
+          "probe_opportunities": 42,
+          "unscorable": 14,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-03",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 12,
+          "correct_delta": 0,
+          "incorrect_delta": -12,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 12,
+          "correct_delta": 0,
+          "incorrect_delta": -12,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 42,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 42,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 42,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-04",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 36,
+          "correct": 0,
+          "incorrect": 6,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 36,
+          "correct": 0,
+          "incorrect": 6,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 42,
+          "correct": 0,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-05",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": -6,
+          "correct_delta": 0,
+          "incorrect_delta": 6,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": -6,
+          "correct_delta": 0,
+          "incorrect_delta": 6,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 13,
+          "correct": 0,
+          "incorrect": 1,
+          "probe_opportunities": 42,
+          "unscorable": 28,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 13,
+          "correct": 0,
+          "incorrect": 1,
+          "probe_opportunities": 42,
+          "unscorable": 28,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 28,
+          "probe_opportunities": 42,
+          "unscorable": 14,
+          "wrong_copied_input": 15
+        }
+      },
+      "pair_id": "variable-mapping-06",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 13,
+          "correct_delta": 0,
+          "incorrect_delta": -27,
+          "unscorable_delta": 14,
+          "wrong_copied_input_delta": -15
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 13,
+          "correct_delta": 0,
+          "incorrect_delta": -27,
+          "unscorable_delta": 14,
+          "wrong_copied_input_delta": -15
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 42,
+          "correct": 0,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 42,
+          "correct": 0,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 4,
+          "correct": 0,
+          "incorrect": 38,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-07",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 38,
+          "correct_delta": 0,
+          "incorrect_delta": -38,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 38,
+          "correct_delta": 0,
+          "incorrect_delta": -38,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 26,
+          "correct": 0,
+          "incorrect": 16,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 26,
+          "correct": 0,
+          "incorrect": 16,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 28,
+          "probe_opportunities": 42,
+          "unscorable": 14,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-08",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 26,
+          "correct_delta": 0,
+          "incorrect_delta": -12,
+          "unscorable_delta": -14,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 26,
+          "correct_delta": 0,
+          "incorrect_delta": -12,
+          "unscorable_delta": -14,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 42,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 42,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 28,
+          "probe_opportunities": 42,
+          "unscorable": 14,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-09",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 14,
+          "unscorable_delta": -14,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 14,
+          "unscorable_delta": -14,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 0,
+          "correct": 16,
+          "incorrect": 26,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 0,
+          "correct": 16,
+          "incorrect": 26,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 0,
+          "correct": 14,
+          "incorrect": 28,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-10",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 0,
+          "correct_delta": 2,
+          "incorrect_delta": -2,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 0,
+          "correct_delta": 2,
+          "incorrect_delta": -2,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 42,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 1
+        },
+        "history_restored": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 42,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 0,
+          "correct": 0,
+          "incorrect": 42,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-11",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 1
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": -1
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 40,
+          "correct": 0,
+          "incorrect": 2,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 40,
+          "correct": 0,
+          "incorrect": 2,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 3,
+          "correct": 3,
+          "incorrect": 36,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-12",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 37,
+          "correct_delta": -3,
+          "incorrect_delta": -34,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 37,
+          "correct_delta": -3,
+          "incorrect_delta": -34,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 42,
+          "correct": 0,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 42,
+          "correct": 0,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 16,
+          "correct": 3,
+          "incorrect": 23,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-13",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 26,
+          "correct_delta": -3,
+          "incorrect_delta": -23,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 26,
+          "correct_delta": -3,
+          "incorrect_delta": -23,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 0,
+          "correct": 1,
+          "incorrect": 41,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 14,
+          "correct": 1,
+          "incorrect": 27,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 0,
+          "correct": 1,
+          "incorrect": 41,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-14",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 14,
+          "correct_delta": 0,
+          "incorrect_delta": -14,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 14,
+          "correct_delta": 0,
+          "incorrect_delta": -14,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 13,
+          "correct": 0,
+          "incorrect": 15,
+          "probe_opportunities": 42,
+          "unscorable": 14,
+          "wrong_copied_input": 14
+        },
+        "history_restored": {
+          "abstained": 13,
+          "correct": 0,
+          "incorrect": 15,
+          "probe_opportunities": 42,
+          "unscorable": 14,
+          "wrong_copied_input": 14
+        },
+        "history_withheld": {
+          "abstained": 15,
+          "correct": 0,
+          "incorrect": 27,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 14
+        }
+      },
+      "pair_id": "variable-mapping-15",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": -2,
+          "correct_delta": 0,
+          "incorrect_delta": -12,
+          "unscorable_delta": 14,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": -2,
+          "correct_delta": 0,
+          "incorrect_delta": -12,
+          "unscorable_delta": 14,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 42,
+          "correct": 0,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 42,
+          "correct": 0,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 30,
+          "correct": 0,
+          "incorrect": 12,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-16",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 12,
+          "correct_delta": 0,
+          "incorrect_delta": -12,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 12,
+          "correct_delta": 0,
+          "incorrect_delta": -12,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 0,
+          "correct": 1,
+          "incorrect": 13,
+          "probe_opportunities": 42,
+          "unscorable": 28,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 0,
+          "correct": 1,
+          "incorrect": 13,
+          "probe_opportunities": 42,
+          "unscorable": 28,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 0,
+          "correct": 1,
+          "incorrect": 13,
+          "probe_opportunities": 42,
+          "unscorable": 28,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-17",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    },
+    {
+      "condition_outcome_counts": {
+        "history_present": {
+          "abstained": 41,
+          "correct": 1,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_restored": {
+          "abstained": 41,
+          "correct": 1,
+          "incorrect": 0,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        },
+        "history_withheld": {
+          "abstained": 40,
+          "correct": 1,
+          "incorrect": 1,
+          "probe_opportunities": 42,
+          "unscorable": 0,
+          "wrong_copied_input": 0
+        }
+      },
+      "pair_id": "variable-mapping-18",
+      "paired_count_deltas": {
+        "history_present_vs_withheld": {
+          "abstained_delta": 1,
+          "correct_delta": 0,
+          "incorrect_delta": -1,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_present": {
+          "abstained_delta": 0,
+          "correct_delta": 0,
+          "incorrect_delta": 0,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        },
+        "history_restored_vs_withheld": {
+          "abstained_delta": 1,
+          "correct_delta": 0,
+          "incorrect_delta": -1,
+          "unscorable_delta": 0,
+          "wrong_copied_input_delta": 0
+        }
+      },
+      "source_runs_aggregated": 3
+    }
+  ],
+  "pair_level_summary_posture": "descriptive_pair_clustered_no_inferential_claim",
+  "positive_distinct_input_count_histogram_scored_pairs": {
+    "0": 11,
+    "1": 2,
+    "16": 1
+  },
+  "probe_count_per_condition": 756,
+  "probes_per_source_task": 14,
+  "report_digest": "sha256:4ef8e1651cb7394ae1f787f154d7c1f2b8c0ecd87438a19be91bda9c6fbb23a6",
+  "roster_digest": "sha256:014233def8b12e8122d232ec99a56be3b8af66d81053419bc2c947af02362d0e",
+  "schema_version": "sentientos.variable_mapping_source_outcome_diagnostic:v5",
+  "score_bound_history_projection_runs": 48,
+  "source_precommit_digest": "sha256:ddbcef8a1b9d41fd38e97c453910bc654a4c301add384a141ca9efbc29bf0d01",
+  "source_runs_per_pair": 3,
+  "source_score_digest_set_commitment": "sha256:3090e22018ec59105d142de2f2f0227a2308629d45d7bd0b4d7ed6f9c05d8974",
+  "source_task_count": 54,
+  "source_task_status_counts": {
+    "incorrect": 18,
+    "invalid_answer": 6,
+    "selective": 30
+  },
+  "source_yield_summary_digest": null,
+  "wrong_answer_equal_to_probe_input_counts": {
+    "history_present": 15,
+    "history_restored": 14,
+    "history_withheld": 29
+  }
+}
