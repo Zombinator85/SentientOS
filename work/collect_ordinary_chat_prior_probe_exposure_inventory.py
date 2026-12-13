@@ -77,22 +77,68 @@ def _collect_scoped(document: Any) -> tuple[set[int], int, bool]:
     return values, scoped_objects, family_literal
 
 
+def _committed_json_artifacts(repository_root: Path
+        ) -> tuple[str, list[tuple[str, bytes]]]:
+    """Read experiment JSON from one immutable Git tree, never the index/worktree."""
+    revision = subprocess.run(["git", "rev-parse", "--verify", "HEAD^{commit}"],
+        cwd=repository_root, check=True, capture_output=True,
+        text=True).stdout.strip()
+    tree = subprocess.run(["git", "ls-tree", "-r", "-z", "--full-tree",
+        revision, "--", "artifacts/experiments"], cwd=repository_root,
+        check=True, capture_output=True).stdout
+    objects: list[tuple[str, str, str]] = []
+    for entry in tree.split(b"\0"):
+        if not entry:
+            continue
+        metadata, raw_path = entry.split(b"\t", 1)
+        mode, object_type, object_id = metadata.decode("ascii").split()
+        if not raw_path.lower().endswith(b".json"):
+            continue
+        if object_type != "blob" or mode not in {"100644", "100755"}:
+            raise ValueError("committed experiment JSON is not a regular blob")
+        objects.append((object_id, raw_path.decode("utf-8"), mode))
+
+    if not objects:
+        return revision, []
+    batch = subprocess.run(["git", "cat-file", "--batch"], cwd=repository_root,
+        input="".join(f"{object_id}\n" for object_id, _path, _mode
+            in objects).encode("ascii"), check=True, capture_output=True).stdout
+    result: list[tuple[str, bytes]] = []
+    cursor = 0
+    for expected_id, path, _mode in objects:
+        header_end = batch.find(b"\n", cursor)
+        if header_end < 0:
+            raise ValueError("committed artifact object header is truncated")
+        header = batch[cursor:header_end].decode("ascii").split()
+        if len(header) != 3 or header[0] != expected_id or header[1] != "blob":
+            raise ValueError("committed artifact object identity is invalid")
+        try:
+            size = int(header[2])
+        except ValueError as exc:
+            raise ValueError("committed artifact object size is invalid") from exc
+        payload_start = header_end + 1
+        payload_end = payload_start + size
+        if (size < 0 or payload_end >= len(batch)
+                or batch[payload_end:payload_end + 1] != b"\n"):
+            raise ValueError("committed artifact object payload is truncated")
+        result.append((path, batch[payload_start:payload_end]))
+        cursor = payload_end + 1
+    if cursor != len(batch):
+        raise ValueError("committed artifact object batch has trailing data")
+    return revision, result
+
+
 def collect_inventory(repository_root: Path) -> dict[str, Any]:
     root = repository_root.resolve(strict=True)
-    completed = subprocess.run(["git", "ls-files", "-z", "--",
-        "artifacts/experiments"], cwd=root, check=True, capture_output=True)
-    tracked = [root / Path(name.decode("utf-8"))
-        for name in completed.stdout.split(b"\0") if name]
-    artifact_paths = sorted(path for path in tracked
-        if path.suffix.lower() == ".json" and path.is_file())
+    revision, artifact_blobs = _committed_json_artifacts(root)
+    artifact_blobs.sort(key=lambda row: row[0])
     entries: list[dict[str, Any]] = []
     all_inputs: set[int] = set()
     literal_file_count = 0
     unscoped_literal_file_count = 0
     recognized_value_count = 0
 
-    for path in artifact_paths:
-        raw = path.read_bytes()
+    for artifact_path, raw in artifact_blobs:
         if TASK_FAMILY_ID.encode("ascii") not in raw:
             continue
         literal_file_count += 1
@@ -109,7 +155,7 @@ def collect_inventory(repository_root: Path) -> dict[str, Any]:
         recognized_value_count += len(ordered)
         all_inputs.update(values)
         entries.append({
-            "artifact": path.relative_to(root).as_posix(),
+            "artifact": artifact_path,
             "artifact_sha256": "sha256:" + hashlib.sha256(raw).hexdigest(),
             "scoped_object_count": scoped_objects,
             "distinct_probe_input_count": len(ordered),
@@ -121,10 +167,9 @@ def collect_inventory(repository_root: Path) -> dict[str, Any]:
         "task_family_id": TASK_FAMILY_ID,
         "collector_script_sha256": "sha256:" + hashlib.sha256(
             Path(__file__).read_bytes()).hexdigest(),
-        "repository_revision": subprocess.run(["git", "rev-parse", "HEAD"],
-            cwd=root, check=True, capture_output=True, text=True).stdout.strip(),
+        "repository_revision": revision,
         "artifact_root": "artifacts/experiments",
-        "tracked_json_artifact_count": len(artifact_paths),
+        "tracked_json_artifact_count": len(artifact_blobs),
         "family_literal_artifact_count": literal_file_count,
         "unscoped_literal_artifact_count": unscoped_literal_file_count,
         "recognized_probe_input_value_count_with_repeats": recognized_value_count,
