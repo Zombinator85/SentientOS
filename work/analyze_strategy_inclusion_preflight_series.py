@@ -582,6 +582,20 @@ def analyze_series(*, series_path: Path, analysis_path: Path,
             or len(set(item.get("cycle_root") for item in entries)) != len(entries)
             or len(set(item.get("journal_root") for item in entries)) != len(entries)):
         raise SeriesAnalysisError("series_runtime_input_set_invalid")
+    if series_schema == (
+            "sentientos.strategy_inclusion_matched_task_cpu_preflight_series:v5"):
+        excluded = analysis.get("excluded_prior_attempts")
+        expected_ids = set(analysis.get("expected_cycle_ids", ()))
+        if (not isinstance(excluded, list)
+                or series.get("excluded_prior_attempts") != excluded
+                or any(not isinstance(item, Mapping)
+                    or not isinstance(item.get("run_id"), str)
+                    or item.get("run_id") in expected_ids
+                    or item.get("inference_performed") is not False
+                    or item.get("model_loaded") is not False
+                    for item in excluded)
+                or len({item["run_id"] for item in excluded}) != len(excluded)):
+            raise SeriesAnalysisError("series_excluded_attempt_binding_invalid")
     series_root = series_path.parent
     outcomes: list[dict[str, Any]] = []
     for task, runtime_entry in zip(tasks, entries, strict=True):
