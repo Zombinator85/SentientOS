@@ -827,6 +827,16 @@ def _is_companion_comparison_projection(payload: Mapping[str, Any]) -> bool:
 
 
 def _writeback_input_limit(facts: Sequence[Mapping[str, Any]]) -> int:
+    if (_selected_fact_byte_limit(facts)
+            == MAX_OBJECTIVE_TASK_FAMILY_SELECTED_EVIDENCE_BYTES
+            and facts and all(_is_bounded_objective_task_family_trial(fact)
+                and isinstance(fact.get("payload"), Mapping)
+                and isinstance(fact["payload"].get("objective_task_descriptor"), Mapping)
+                and fact["payload"]["objective_task_descriptor"].get(
+                    "source_evaluator_feedback_policy") ==
+                    "deterministic_source_evaluator_feedback_after_attempt:v1"
+                for fact in facts)):
+        return MAX_OBJECTIVE_TASK_FAMILY_INPUT_CHARS
     if (len(facts) == 1
             and _selected_fact_byte_limit(facts)
                 == MAX_OBJECTIVE_TASK_FAMILY_SELECTED_EVIDENCE_BYTES
@@ -873,6 +883,21 @@ def _selected_fact_byte_limit(facts: Sequence[Mapping[str, Any]]) -> int:
     # A scored family trial and its three independently reconciled condition
     # receipts must be admitted together for the later exact-run join. Keep
     # this larger allowance confined to that complete, historical-only shape.
+    if 2 <= len(facts) <= 4 and all(
+            _is_bounded_objective_task_family_trial(fact)
+            and isinstance(fact.get("payload"), Mapping)
+            and isinstance(fact["payload"].get("objective_task_descriptor"), Mapping)
+            and fact["payload"]["objective_task_descriptor"].get(
+                "source_evaluator_feedback_policy") ==
+                "deterministic_source_evaluator_feedback_after_attempt:v1"
+            for fact in facts):
+        family_ids = {fact["payload"].get("objective_task_family")
+            for fact in facts}
+        source_ids = {fact.get("source", {}).get("source_id")
+            for fact in facts if isinstance(fact.get("source"), Mapping)}
+        if (len(family_ids) == 1 and None not in family_ids
+                and len(source_ids) == len(facts)):
+            return MAX_OBJECTIVE_TASK_FAMILY_SELECTED_EVIDENCE_BYTES
     if len(facts) == 4:
         trial = [fact for fact in facts if isinstance(fact.get("source"), Mapping)
             and fact["source"].get("kind") == "embodiment"
@@ -2451,6 +2476,11 @@ def _developmental_history_interpretation_projection(
                 "score_digest": item.get("score_digest"),
                 "status": item.get("status"),
                 "correct": item.get("correct"),
+                **({"objective_source_evaluator_feedback": dict(
+                    item["objective_source_evaluator_feedback"])}
+                    if isinstance(item.get(
+                        "objective_source_evaluator_feedback"), Mapping)
+                        and item.get("condition_id") == "history_present" else {}),
                 **({key: item.get(key) for key in (
                     "confidence_basis_points",
                     "brier_squared_error_sum_basis_points_squared",
@@ -2896,6 +2926,83 @@ def _developmental_history_interpretation_projection(
                 "evaluator_correct": result["correct"],
                 "source_score_digest": history_score["score_digest"],
                 "source_condition": "history_present"})
+        source_feedback = history_score.get(
+            "objective_source_evaluator_feedback")
+        if source_feedback is not None:
+            feedback_semantic = {key: value for key, value in source_feedback.items()
+                if key != "feedback_digest"} if isinstance(source_feedback, Mapping) else {}
+            policy = (descriptor.get("source_evaluator_feedback_policy")
+                if isinstance(descriptor, Mapping) else None)
+            feedback_rows = (source_feedback.get("rows")
+                if isinstance(source_feedback, Mapping) else None)
+            feedback_checks = {
+                "mapping": isinstance(source_feedback, Mapping),
+                "schema": isinstance(source_feedback, Mapping) and source_feedback.get(
+                    "schema_version") == "sentientos.objective_source_evaluator_feedback:v1",
+                "policy": policy == "deterministic_source_evaluator_feedback_after_attempt:v1",
+                "source_role": isinstance(source_feedback, Mapping) and source_feedback.get(
+                    "task_role") == "source_task_not_history_required",
+                "family": isinstance(source_feedback, Mapping) and source_feedback.get(
+                    "task_family_id") == family_id,
+                "score_digest": isinstance(source_feedback, Mapping) and source_feedback.get(
+                    "source_score_digest") == history_score.get("score_digest"),
+                "protocol": isinstance(source_feedback, Mapping) and
+                    source_feedback.get("source_protocol_id") == original.get(
+                        "protocol_id") and source_feedback.get(
+                        "source_protocol_digest") == original.get("protocol_digest"),
+                "condition_observation": isinstance(source_feedback, Mapping) and
+                    source_feedback.get("source_condition_id") == "history_present" and
+                    source_feedback.get("source_observation_id") == history_condition.get(
+                        "observation_id") and source_feedback.get(
+                        "source_observation_digest") == history_condition.get(
+                        "observation_digest"),
+                "invocation_receipt": isinstance(source_feedback, Mapping) and
+                    source_feedback.get("source_inference_receipt_id") == history_condition.get(
+                        "inference_receipt_id") and source_feedback.get(
+                        "source_inference_receipt_digest") == history_condition.get(
+                        "inference_receipt_digest"),
+                "context_binding": isinstance(source_feedback, Mapping) and
+                    source_feedback.get("source_run_binding_posture") ==
+                        "enclosing_canonical_run_digest_binds_feedback_record:v1" and
+                    isinstance(source_feedback.get("source_current_projection_id"), str) and
+                    bool(source_feedback.get("source_current_projection_id")) and
+                    isinstance(source_feedback.get("source_current_projection_digest"), str) and
+                    bool(source_feedback.get("source_current_projection_digest")),
+                "task_digest": isinstance(source_feedback, Mapping) and source_feedback.get(
+                    "task_digest") == descriptor.get("task_digest"),
+                "evaluator": isinstance(source_feedback, Mapping) and source_feedback.get(
+                    "evaluator") == history_score.get("evaluator"),
+                "disclosure_rule": isinstance(source_feedback, Mapping) and source_feedback.get(
+                    "disclosure_rule") == "deterministic_source_evaluator_after_attempt:v1",
+                "labels_posture": isinstance(source_feedback, Mapping) and source_feedback.get(
+                    "labels_are_source_only") is True,
+                "authority": isinstance(source_feedback, Mapping) and source_feedback.get(
+                    "authority") is False,
+                "model_calls": isinstance(source_feedback, Mapping) and source_feedback.get(
+                    "additional_model_calls") == 0,
+                "digest": isinstance(source_feedback, Mapping) and source_feedback.get(
+                    "feedback_digest") == _digest(feedback_semantic),
+                "rows": isinstance(feedback_rows, list) and len(feedback_rows)
+                    == len(expected_examples),
+            }
+            if not all(feedback_checks.values()):
+                raise DevelopmentalWritebackError(
+                    "developmental_history_source_feedback_invalid",
+                    diagnostic={"failed_checks": [key for key, valid in
+                        feedback_checks.items() if not valid]})
+            for example, feedback_row in zip(expected_examples, feedback_rows):
+                if (not isinstance(feedback_row, Mapping)
+                        or feedback_row.get("probe_input") != example["probe_input"]
+                        or feedback_row.get("model_prediction") != example["observed_answer"]
+                        or feedback_row.get("model_evaluator_correct")
+                            is not example["evaluator_correct"]
+                        or type(feedback_row.get("source_feedback_answer")) is not int):
+                    raise DevelopmentalWritebackError(
+                        "developmental_history_source_feedback_binding_invalid")
+                example["source_feedback_answer"] = feedback_row[
+                    "source_feedback_answer"]
+                example["source_feedback_digest"] = source_feedback[
+                    "feedback_digest"]
         examples = original["acquisition_examples"]
         if examples != expected_examples:
             raise DevelopmentalWritebackError("developmental_history_task_example_binding_invalid")

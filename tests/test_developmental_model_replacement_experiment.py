@@ -8,11 +8,13 @@ from typing import Any, Mapping
 import pytest
 
 from sentientos.developmental_model_replacement_experiment import (
-    CONDITION_ORDER, PURPOSE, CognitiveModelIdentity, DevelopmentalModelReplacementError,
+    CONDITION_ORDER, OBJECTIVE_SOURCE_FEEDBACK_POLICY, PURPOSE,
+    CognitiveModelIdentity, DevelopmentalModelReplacementError,
     DevelopmentalModelReplacementExperiment, FrozenCausalContext,
     ModelDevelopmentClaim, ModelDevelopmentProvenance,
     ObjectivePredictionTask, _digest, _inference_event_time,
-    _objective_score, _prior_cognition_bindings,
+    _objective_score, _objective_source_evaluator_feedback,
+    _prior_cognition_bindings,
 )
 from sentientos.local_model_authority import digest_payload
 from sentientos.persistent_epistemic_state import (PersistentEpistemicStateOwner,
@@ -66,6 +68,77 @@ def test_objective_suite_scorer_still_rejects_duplicate_json_keys():
 
     assert score["status"] == "invalid_answer"
     assert score["answer"] is None
+
+
+def _source_feedback_plan(*, requires_history: bool = False,
+        feedback_enabled: bool = True):
+    task = ObjectivePredictionTask(3, 2, 7, additional_probe_inputs=(8, 9),
+        task_family_id="test-affine-family",
+        requires_task_family_history=requires_history,
+        source_evaluator_feedback_policy=(OBJECTIVE_SOURCE_FEEDBACK_POLICY
+            if feedback_enabled and not requires_history else None))
+    task_spec = task.specification()
+    return {"task": task_spec, "plan_digest": digest({"plan": "source-feedback"}),
+        "task_descriptor": task.public_descriptor()}
+
+
+def test_source_evaluator_feedback_preserves_wrong_predictions_as_separate_data():
+    plan = _source_feedback_plan()
+    output = '{"answers":[999,998,997]}'
+    score = _objective_score(plan, output, _digest({"output": output}))
+
+    feedback = _objective_source_evaluator_feedback(plan, score)
+
+    assert score["answer"] == [999, 998, 997]
+    assert score["correct_count"] == 0
+    assert [row["correct"] for row in score["probe_results"]] == [False, False, False]
+    assert feedback is not None
+    assert [row["source_feedback_answer"] for row in feedback["rows"]] == [23, 26, 29]
+    assert [row["model_prediction"] for row in feedback["rows"]] == [999, 998, 997]
+    assert [row["model_evaluator_correct"] for row in feedback["rows"]] == [
+        False, False, False]
+    assert feedback["source_score_digest"] == score["score_digest"]
+    assert feedback["feedback_observation_count"] == 3
+    assert feedback["additional_model_calls"] == 0
+
+
+def test_source_evaluator_feedback_is_unavailable_for_history_required_targets():
+    plan = _source_feedback_plan(requires_history=True)
+    output = '{"answers":[999,998,997]}'
+    score = _objective_score(plan, output, _digest({"output": output}))
+
+    assert _objective_source_evaluator_feedback(plan, score) is None
+
+
+def test_source_evaluator_feedback_requires_explicit_regime_declaration():
+    plan = _source_feedback_plan(feedback_enabled=False)
+    output = '{"answers":[999,998,997]}'
+    score = _objective_score(plan, output, _digest({"output": output}))
+
+    assert _objective_source_evaluator_feedback(plan, score) is None
+
+
+def test_source_feedback_regime_cannot_be_declared_for_heldout_task():
+    task = ObjectivePredictionTask(3, 2, 7, additional_probe_inputs=(8, 9),
+        task_family_id="test-affine-family", requires_task_family_history=True,
+        source_evaluator_feedback_policy=OBJECTIVE_SOURCE_FEEDBACK_POLICY)
+
+    with pytest.raises(DevelopmentalModelReplacementError,
+            match="objective_source_feedback_policy_invalid"):
+        task.specification()
+
+
+def test_source_evaluator_feedback_rejects_changed_prediction_score_rows():
+    plan = _source_feedback_plan()
+    output = '{"answers":[999,998,997]}'
+    score = _objective_score(plan, output, _digest({"output": output}))
+    score["probe_results"][0]["observed_answer"] = 23
+    score["score_digest"] = _digest({key: value for key, value in score.items()
+        if key != "score_digest"})
+
+    with pytest.raises(DevelopmentalModelReplacementError,
+            match="objective_source_feedback_outcome_binding_invalid"):
+        _objective_source_evaluator_feedback(plan, score)
 
 
 def identity(name: str) -> CognitiveModelIdentity:
