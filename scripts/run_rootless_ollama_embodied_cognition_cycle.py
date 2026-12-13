@@ -2055,8 +2055,7 @@ def _execute_historical_pair_slot(*, context: Mapping[str, Any],
         source_provenance_at_start: Mapping[str, Any]) -> dict[str, Any]:
     global RUN_SOURCE_PROVENANCE_AT_END, RUN_FAILURE_DIAGNOSTIC
     plan = context["plan"]
-    preflight_protocol = context["protocol"]
-    protocol = preflight_protocol
+    protocol = context["protocol"]
     objective_task = context["objective_task"]
     trial_index = context["trial_index"]
     journal = context["journal"]
@@ -2507,7 +2506,8 @@ def _execute_strategy_inclusion_pair_slot(*, context: Mapping[str, Any],
         invocation_resource_evidence: list[dict[str, Any]],
         source_provenance_at_start: Mapping[str, Any]) -> dict[str, Any]:
     global RUN_SOURCE_PROVENANCE_AT_END
-    protocol = context["protocol"]
+    preflight_protocol = context["protocol"]
+    protocol = preflight_protocol
     objective_task = context["objective_task"]
     if not _resident_history_seed_rechecked(history_seed_evidence):
         raise RootlessExperimentalError(
