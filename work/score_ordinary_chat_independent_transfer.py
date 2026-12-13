@@ -87,6 +87,24 @@ def score_run(plan: Mapping[str, Any], scoring_key: Mapping[str, Any],
                     for name in ("owner_preflight_digest",
                         "invocation_receipt_validation_digest"))):
             raise ValueError("execution run lacks preflight and receipt-validation bindings")
+        execution_trials = run.get("trials")
+        if not isinstance(execution_trials, list):
+            raise ValueError("execution run trial receipt bindings are invalid")
+        receipt_bindings = []
+        for trial in execution_trials:
+            if (not isinstance(trial, Mapping)
+                    or not isinstance(trial.get("receipt_id"), str)
+                    or not trial["receipt_id"]
+                    or not isinstance(trial.get("receipt_digest"), str)
+                    or _HEX_DIGEST.fullmatch(trial["receipt_digest"]) is None):
+                raise ValueError("execution run trial receipt bindings are invalid")
+            receipt_bindings.append({"receipt_id": trial["receipt_id"],
+                "receipt_digest": trial["receipt_digest"]})
+        if len({item["receipt_id"] for item in receipt_bindings}) != len(receipt_bindings):
+            raise ValueError("execution run reuses a trial receipt ID")
+        if (run["invocation_receipt_validation_digest"]
+                != _canonical_digest(receipt_bindings)):
+            raise ValueError("execution receipt digest does not bind scored trial receipts")
 
     seed = scoring_key.get("seed")
     if type(seed) is not int:
@@ -260,5 +278,5 @@ def score_run(plan: Mapping[str, Any], scoring_key: Mapping[str, Any],
         "learning_established": False,
         "execution_evidence_posture": (
             "synthetic_cpu_scoring_fixture_only" if run["schema"] == _FIXTURE_RUN_SCHEMA
-            else "caller_supplied_preflight_and_receipt_digests_not_authenticated_by_scorer"),
+            else "trial_receipt_digests_bound_to_validation_digest_but_not_authenticated_by_scorer"),
     }

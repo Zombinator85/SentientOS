@@ -184,14 +184,38 @@ def test_source_bound_plan_accepts_three_disjoint_claims_but_does_not_authentica
     assert scored["outcome_counts"]["abstained"] == 162
     assert scored["replication_assessment"][
         "two_of_three_tasks_in_both_sessions_criterion_met"] is True
+    execution_trials = [{**trial, "receipt_id": f"receipt-{index}",
+        "receipt_digest": f"{index + 1:064x}"}
+        for index, trial in enumerate(trial_rows)]
+    receipt_bindings = [{"receipt_id": trial["receipt_id"],
+        "receipt_digest": trial["receipt_digest"]} for trial in execution_trials]
     execution_run = {**run,
         "schema": "sentientos.ordinary_chat_independent_transfer_run:v1",
         "inference_performed": True,
         "owner_preflight_digest": "f" * 64,
-        "invocation_receipt_validation_digest": "e" * 64}
+        "invocation_receipt_validation_digest": _canonical_digest(receipt_bindings),
+        "trials": execution_trials}
     execution_score = score_run(plan, key, execution_run)
     assert execution_score["execution_evidence_posture"] == (
-        "caller_supplied_preflight_and_receipt_digests_not_authenticated_by_scorer")
+        "trial_receipt_digests_bound_to_validation_digest_but_not_authenticated_by_scorer")
+    detached_receipt = {**execution_run,
+        "invocation_receipt_validation_digest": "e" * 64}
+    with pytest.raises(ValueError, match="does not bind scored trial receipts"):
+        score_run(plan, key, detached_receipt)
+    reused_receipt_trials = [dict(trial) for trial in execution_trials]
+    reused_receipt_trials[1]["receipt_id"] = reused_receipt_trials[0]["receipt_id"]
+    reused_bindings = [{"receipt_id": trial["receipt_id"],
+        "receipt_digest": trial["receipt_digest"]} for trial in reused_receipt_trials]
+    reused_receipt = {**execution_run,
+        "trials": reused_receipt_trials,
+        "invocation_receipt_validation_digest": _canonical_digest(reused_bindings)}
+    with pytest.raises(ValueError, match="reuses a trial receipt ID"):
+        score_run(plan, key, reused_receipt)
+    missing_trial_receipt = {**execution_run,
+        "trials": [{**execution_trials[0], "receipt_digest": "invalid"},
+            *execution_trials[1:]]}
+    with pytest.raises(ValueError, match="trial receipt bindings are invalid"):
+        score_run(plan, key, missing_trial_receipt)
     malformed_execution_run = {**execution_run,
         "invocation_receipt_validation_digest": "missing"}
     with pytest.raises(ValueError, match="preflight and receipt-validation bindings"):
