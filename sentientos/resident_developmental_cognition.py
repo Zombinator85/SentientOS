@@ -728,12 +728,15 @@ def _valid_rootless_epistemic_session_binding(value: Any) -> bool:
         "runtime_bundle_digest", "active_model_identity_digest",
         "purpose", "production_authority",
         "eligible_as_production_serving_evidence"}
-    if (not isinstance(value, Mapping)
-            or value.get("schema_version") not in {
+    if not isinstance(value, Mapping):
+        return False
+    schema_version = value.get("schema_version")
+    if (not isinstance(schema_version, str)
+            or schema_version not in {
                 "sentientos.rootless_experimental_cognition_session:v1",
                 "sentientos.rootless_experimental_cognition_session:v2"}):
         return False
-    version_two = value.get("schema_version").endswith(":v2")
+    version_two = schema_version.endswith(":v2")
     if version_two:
         required = required | {"process_instance_digest"}
     digests = ("preregistration_digest", "model_manifest_digest",
