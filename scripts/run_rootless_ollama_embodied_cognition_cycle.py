@@ -1791,8 +1791,9 @@ def _load_strategy_inclusion_execution_context() -> dict[str, Any] | None:
             or report.get("private_task_plan_persisted") is not True
             or report.get("strategy_protocol_persisted") is not True
             or not isinstance(protocol, Mapping)
-            or protocol.get("schema_version") !=
-                "sentientos.strategy_inclusion_intervention_protocol:v6"):
+            or protocol.get("schema_version") not in {
+                "sentientos.strategy_inclusion_intervention_protocol:v6",
+                "sentientos.strategy_inclusion_intervention_protocol:v7"}):
         raise RootlessExperimentalError(
             "strategy_inclusion_preview_report_invalid")
     cycle_root_id = report.get("cycle_root_id")
@@ -1819,7 +1820,8 @@ def _load_strategy_inclusion_execution_context() -> dict[str, Any] | None:
             cycle_root=source_cycle_root)
         validate_strategy_inclusion_protocol(protocol=protocol,
             target_model_identity_digest=report.get(
-                "source_model_identity_digest"),
+                "target_model_identity_digest",
+                report.get("source_model_identity_digest")),
             task_digest=report.get("task_digest"))
     except (KeyError, OSError, TypeError, ValueError, RuntimeError) as exc:
         raise RootlessExperimentalError(
@@ -1879,7 +1881,8 @@ def _load_strategy_inclusion_execution_context() -> dict[str, Any] | None:
                 "source_receipt_digest")
             or not isinstance(source_identity, Mapping)
             or "sha256:" + digest_payload(dict(source_identity)) !=
-                protocol.get("target_model_identity_digest")
+                protocol.get("source_model_identity_digest",
+                    protocol.get("target_model_identity_digest"))
             or type(source_timeout) is not int
             or not 1 <= source_timeout <= 300
             or type(source_input_limit) is not int
@@ -1887,6 +1890,56 @@ def _load_strategy_inclusion_execution_context() -> dict[str, Any] | None:
         raise RootlessExperimentalError(
             "strategy_inclusion_source_receipt_invalid:" +
             ",".join(reasons))
+    if protocol.get("schema_version") == (
+            "sentientos.strategy_inclusion_intervention_protocol:v7"):
+        migration = report.get("source_identity_migration")
+        try:
+            terminal = _read_historical_pair_json(
+                source_cycle_root / "cycle-result.json",
+                code="strategy_inclusion_source_cycle_result")
+            observation = terminal.get("model_configuration_observation")
+            config_payload = (observation.get("payload")
+                if isinstance(observation, Mapping) else None)
+            if not isinstance(config_payload, Mapping) or not isinstance(
+                    migration, Mapping):
+                raise ValueError("identity_migration_source_configuration_missing")
+            from work.ollama_identity_migration import verify_migration
+            target_identity = {
+                "engine": "ollama",
+                "resolved_artifact_path": source_identity.get(
+                    "resolved_artifact_path"),
+                "semantic_artifact_identity": "sha256:" +
+                    migration["manifest_sha256"],
+                "model_content_sha256": migration[
+                    "model_layer_sha256"].removeprefix("sha256:"),
+                "artifact_size_bytes": migration[
+                    "model_layer_size_bytes"],
+                "sidecar_metadata_digest": source_identity.get(
+                    "sidecar_metadata_digest"),
+                "configuration_digest": source_identity.get(
+                    "configuration_digest"),
+                "candidate_index": 0, "posture": "development_only",
+                "fallback": False,
+            }
+            verify_migration(migration=migration,
+                source_identity=source_identity,
+                target_identity=target_identity,
+                manifest_path=Path(source_identity[
+                    "resolved_artifact_path"]),
+                configuration_payload=config_payload,
+                source_receipt_id=str(source_receipt.get("receipt_id")),
+                source_receipt_digest=str(source_receipt.get(
+                    "receipt_digest")))
+            if (migration.get("migration_digest") != protocol.get(
+                    "source_identity_migration_digest")
+                    or migration.get("source_identity_digest") !=
+                        protocol.get("source_model_identity_digest")
+                    or migration.get("target_identity_digest") !=
+                        protocol.get("target_model_identity_digest")):
+                raise ValueError("identity_migration_protocol_binding_mismatch")
+        except (KeyError, OSError, TypeError, ValueError) as exc:
+            raise RootlessExperimentalError(
+                "strategy_inclusion_identity_migration_invalid") from exc
     prior_history_raw = os.environ.get(
         "SENTIENTOS_ROOTLESS_PRIOR_HISTORY_ROOT")
     if not isinstance(prior_history_raw, str) or not prior_history_raw.strip():
@@ -4349,8 +4402,7 @@ def _preflight_historical_pair_model_identity(*, context: Mapping[str, Any],
             top_p=1))
     resolved, semantic, content, size, sidecar = candidate_artifact_identity(
         candidate, {})
-    if (content != manifest_digest or size != manifest_size
-            or resolved is None or semantic != "sha256:" + manifest_digest):
+    if (resolved is None or semantic != "sha256:" + manifest_digest):
         raise RootlessExperimentalError(
             "historical_examples_pair_model_artifact_preflight_mismatch")
     identity = ActiveModelIdentity(engine="ollama",

@@ -41,6 +41,7 @@ from sentientos.local_model import ActiveModelIdentity
 from sentientos.local_model import (
     GenerationConfig, ModelCandidate, ModelConfig,
     candidate_artifact_identity, candidate_configuration_digest,
+    candidate_configuration_payload,
     legacy_candidate_artifact_identity,
 )
 from sentientos.local_model_authority import (
@@ -66,6 +67,7 @@ from work.strategy_inclusion_intervention import (
     validate_strategy_inclusion_protocol,
 )
 from work.historical_examples_intervention import HistoricalExamplesPairJournal
+from work.ollama_identity_migration import build_migration
 
 
 class _NoInferenceInvoker:
@@ -74,7 +76,8 @@ class _NoInferenceInvoker:
     def __init__(self, request: Mapping[str, Any], *,
             identity_override: Mapping[str, Any] | None = None,
             request_builder: Any | None = None,
-            authority_policy_digest: str | None = None) -> None:
+            authority_policy_digest: str | None = None,
+            authority_map_digest: str | None = None) -> None:
         identity = (identity_override if identity_override is not None
             else request.get("active_model_identity"))
         if not isinstance(identity, Mapping) or not identity:
@@ -82,7 +85,8 @@ class _NoInferenceInvoker:
         self._identity = dict(identity)
         self.model = SimpleNamespace(active_identity=ActiveModelIdentity(**identity))
         self.authority_map = SimpleNamespace(
-            map_digest=request.get("authority_map_digest"),
+            map_digest=(authority_map_digest
+                or request.get("authority_map_digest")),
             policy_digest=(authority_policy_digest
                 or request.get("authority_map_policy_digest")))
         self._model_id = request.get("model_id")
@@ -406,6 +410,9 @@ def build_preflight(*, cycle_root: Path, seed: int,
         task_family_id: str, plan_path: Path | None = None,
         cycle_index: int = 0,
         journal_root: Path | None = None,
+        source_task_journal_root: Path | None = None,
+        source_task_digest: str | None = None,
+        source_task_plan_digest: str | None = None,
         transfer_probe_count: int = 3) -> dict[str, Any]:
     cycle_root = cycle_root.resolve(strict=True)
     receipt_path, receipt = _read_receipt(cycle_root)
@@ -416,8 +423,47 @@ def build_preflight(*, cycle_root: Path, seed: int,
     if plan_path is not None:
         identity_override, request_builder, plan_binding = (
             _plan_bound_identity(plan_path, cycle_index))
-    identity = (identity_override if identity_override is not None
+    source_identity = (identity_override if identity_override is not None
         else request["active_model_identity"])
+    migration = None
+    identity = dict(source_identity)
+    if plan_path is None:
+        terminal = json.loads((cycle_root / "cycle-result.json").read_text(
+            encoding="utf-8"))
+        observation = terminal.get("model_configuration_observation", {})
+        config_payload = observation.get("payload", {})
+        options = dict(config_payload.get("options", {}))
+        model_name = options.get("model")
+        manifest_path = Path(str(source_identity.get(
+            "resolved_artifact_path", "")))
+        if (config_payload.get("engine") != "ollama"
+                or not isinstance(model_name, str) or not model_name
+                or not manifest_path.is_file()):
+            raise ValueError("source_identity_migration_configuration_unavailable")
+        candidate = ModelCandidate(manifest_path, "ollama", model_name, options)
+        model_config = ModelConfig([candidate], default_engine="ollama",
+            max_context_tokens=int(config_payload["max_context_tokens"]),
+            generation=GenerationConfig(**dict(config_payload["generation"])))
+        resolved, semantic, content, size, sidecar = candidate_artifact_identity(
+            candidate, {}, "ollama")
+        identity = ActiveModelIdentity(engine="ollama",
+            resolved_artifact_path=resolved,
+            semantic_artifact_identity=semantic,
+            model_content_sha256=content, artifact_size_bytes=size,
+            sidecar_metadata_digest=sidecar,
+            configuration_digest=candidate_configuration_digest(
+                candidate, model_config, "ollama"),
+            candidate_index=0, posture="development_only", fallback=False
+        ).to_dict()
+        source_identity_digest = "sha256:" + digest_payload(dict(source_identity))
+        target_identity_digest = "sha256:" + digest_payload(identity)
+        if source_identity_digest != target_identity_digest:
+            migration = build_migration(source_identity=source_identity,
+                target_identity=identity, manifest_path=manifest_path,
+                configuration_payload=candidate_configuration_payload(
+                    candidate, model_config, "ollama"),
+                source_receipt_id=str(receipt.get("receipt_id")),
+                source_receipt_digest=str(receipt.get("receipt_digest")))
     generation_config = receipt.get("generation_config")
     if not isinstance(generation_config, Mapping):
         raise ValueError("source_receipt_generation_config_missing")
@@ -447,23 +493,55 @@ def build_preflight(*, cycle_root: Path, seed: int,
             admission_verifier=RuntimeAdmissionVerifier(
                 definitions=definitions, ledger=ledger),
             current_sequence=ledger.current_sequence)
-        authority_policy_digest = (None if request_builder is not None else
-            _reconstruct_source_authority_policy_digest(cycle_root, identity,
-                request))
+        authority_map_digest = None
+        if request_builder is not None:
+            authority_policy_digest = None
+        elif migration is not None:
+            target_authority = build_rootless_experimental_developmental_authority_map(
+                model_config, allowed_roots=(manifest_path.parent,),
+                observed_at="2026-11-23T00:00:00+00:00")
+            target_record = target_authority.record_for_active_identity(
+                ActiveModelIdentity(**identity),
+                "resident_developmental_history_intervention_experiment")
+            if target_record is None:
+                raise ValueError("target_model_authority_policy_unavailable")
+            authority_map_digest = target_authority.map_digest
+            authority_policy_digest = target_authority.policy_digest
+        else:
+            authority_policy_digest = _reconstruct_source_authority_policy_digest(
+                cycle_root, source_identity, request)
         invoker = _NoInferenceInvoker(request,
-            identity_override=identity_override,
+            identity_override=(identity_override if identity_override is not None
+                else identity if migration is not None else None),
             request_builder=request_builder,
-            authority_policy_digest=authority_policy_digest)
+            authority_policy_digest=authority_policy_digest,
+            authority_map_digest=authority_map_digest)
         owner = ResidentDevelopmentalCognitionOwner(config=config,
             writeback=writeback,
             admission_authority=RuntimeAdmissionAuthority(
                 definitions=definitions, ledger=ledger),
             invoker=invoker, current_sequence=ledger.current_sequence,
             invocation_receipt_verifier=_LocalReceiptVerifier(cycle_root))
-        task_pair = rootless_integer_affine_transfer_task_pair(seed,
-            task_family_id=task_family_id,
-            transfer_probe_count=transfer_probe_count)
-        task = task_pair[1]
+        if source_task_journal_root is not None:
+            if (source_task_digest is None
+                    or source_task_plan_digest is None):
+                raise ValueError("source_private_task_plan_binding_incomplete")
+            source_store = DevelopmentalExperimentStore(
+                source_task_journal_root)
+            task = HistoricalExamplesPairJournal(
+                store=source_store).load_private_task_plan(
+                    task_digest=source_task_digest,
+                    task_plan_digest=source_task_plan_digest)
+            if (task.public_descriptor().get("task_family_id") !=
+                    task_family_id):
+                raise ValueError("source_private_task_family_mismatch")
+        else:
+            if source_task_digest is not None or source_task_plan_digest is not None:
+                raise ValueError("source_private_task_journal_missing")
+            task_pair = rootless_integer_affine_transfer_task_pair(seed,
+                task_family_id=task_family_id,
+                transfer_probe_count=transfer_probe_count)
+            task = task_pair[1]
         snapshot = WorldStateBoardBuilder(clock=lambda: datetime(
             2026, 11, 23, tzinfo=timezone.utc)).build((),
                 manifest_id="resident-strategy-cpu-preflight")
@@ -573,7 +651,12 @@ def build_preflight(*, cycle_root: Path, seed: int,
             target_model_identity_digest=identity_digest,
             task_digest=task.public_descriptor()["task_digest"],
             generation_config_digest=generation_config_digest,
-            owner_prompt_pair_preview=preview)
+            owner_prompt_pair_preview=preview,
+            source_model_identity_digest=(
+                "sha256:" + digest_payload(dict(source_identity))
+                if migration is not None else None),
+            source_identity_migration_digest=(
+                migration["migration_digest"] if migration is not None else None))
         protocol = prepared["protocol"]
         private_task_plan_digest = None
         answer_key_digest = None
@@ -606,7 +689,12 @@ def build_preflight(*, cycle_root: Path, seed: int,
                 generation_config_digest=generation_config_digest,
                 owner_prompt_pair_preview=preview,
                 private_task_plan_digest=private_task_plan_digest,
-                answer_key_digest=answer_key_digest)
+                answer_key_digest=answer_key_digest,
+                source_model_identity_digest=(
+                    "sha256:" + digest_payload(dict(source_identity))
+                    if migration is not None else None),
+                source_identity_migration_digest=(
+                    migration["migration_digest"] if migration is not None else None))
             protocol = prepared["protocol"]
             persisted_protocol = journal_store.persist_strategy_inclusion_protocol(
                 protocol)
@@ -629,7 +717,10 @@ def build_preflight(*, cycle_root: Path, seed: int,
             "cycle_root_id": cycle_root.name,
             "source_receipt_id": receipt.get("receipt_id"),
             "source_receipt_digest": receipt.get("receipt_digest"),
-            "source_model_identity_digest": identity_digest,
+            "source_model_identity_digest": (
+                "sha256:" + digest_payload(dict(source_identity))),
+            "target_model_identity_digest": identity_digest,
+            "source_identity_migration": migration,
             "source_identity_posture": "reconstructed_from_verified_historical_receipt",
             "plan_binding": plan_binding,
             "task_family_id": task_family_id,
@@ -677,11 +768,18 @@ def main() -> int:
         help="number of held-out probes in the task passed through the owner")
     parser.add_argument("--journal-root", type=Path,
         help="private experiment journal for the salted task plan and frozen protocol")
+    parser.add_argument("--source-task-journal-root", type=Path,
+        help="read-only journal containing an already frozen private task plan")
+    parser.add_argument("--source-task-digest")
+    parser.add_argument("--source-task-plan-digest")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     result = build_preflight(cycle_root=args.cycle_root, seed=args.seed,
         task_family_id=args.task_family_id, plan_path=args.plan,
         cycle_index=args.cycle_index, journal_root=args.journal_root,
+        source_task_journal_root=args.source_task_journal_root,
+        source_task_digest=args.source_task_digest,
+        source_task_plan_digest=args.source_task_plan_digest,
         transfer_probe_count=args.transfer_probe_count)
     if args.output.exists():
         raise ValueError("preflight_output_already_exists")
