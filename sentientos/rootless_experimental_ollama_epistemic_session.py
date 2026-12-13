@@ -6,6 +6,7 @@ They do not provide production serving authority.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -57,6 +58,38 @@ if (not isinstance(_raw_backend_seed, str)
 ROOTLESS_EXPERIMENTAL_OLLAMA_BACKEND_SEED = int(_raw_backend_seed)
 ROOTLESS_OLLAMA_CPU_THREADS = 5
 ROOTLESS_RECEIPT_ID_RE = re.compile(r"^lmrec-[0-9a-f]{24}$")
+
+
+def rootless_process_instance_digest() -> str:
+    """Digest this OS process instance without persisting raw identifiers."""
+    try:
+        pid = os.getpid()
+        if os.name == "posix":
+            boot_id = Path("/proc/sys/kernel/random/boot_id").read_text(
+                encoding="ascii").strip()
+            stat = Path("/proc/self/stat").read_text(encoding="ascii")
+            command_end = stat.rfind(")")
+            fields = stat[command_end + 2:].split()
+            # /proc/PID/stat field 22 (starttime), with fields beginning at 3.
+            start_ticks = fields[19]
+            if (not boot_id or command_end < 0
+                    or not start_ticks.isdecimal()):
+                raise ValueError("process_start_identity_invalid")
+            identity = {"boot_id": boot_id, "pid": pid,
+                "start_ticks": start_ticks}
+        elif os.name == "nt":
+            import psutil
+            identity = {"pid": pid,
+                "create_time": psutil.Process(pid).create_time()}
+        else:
+            raise ValueError("process_identity_platform_unsupported")
+        canonical = json.dumps(identity, sort_keys=True,
+            separators=(",", ":"), ensure_ascii=True).encode("ascii")
+        return hashlib.sha256(canonical).hexdigest()
+    except Exception as exc:
+        raise RootlessExperimentalError(
+            "process_instance_identity_unavailable") from exc
+
 ROOTLESS_DEVELOPMENTAL_MAX_CALLS = 32
 ROOTLESS_DEVELOPMENTAL_MAX_INPUT_CHARS = 48_000
 ROOTLESS_DEVELOPMENTAL_MAX_NEW_TOKENS = 4096
@@ -175,12 +208,19 @@ class RootlessExperimentalOllamaEpistemicSession(
         except (ValueError, OSError) as exc:
             raise RootlessExperimentalError(
                 "epistemic_session_root_outside_rootless_experiment") from exc
+        from .resident_developmental_cognition import (
+            _valid_rootless_epistemic_session_binding)
         if (not isinstance(session_binding, Mapping)
+                or not _valid_rootless_epistemic_session_binding(session_binding)
                 or session_binding.get("purpose") != purpose
                 or session_binding.get("production_authority") is not False
                 or session_binding.get("eligible_as_production_serving_evidence") is not False
                 or session_binding.get("preregistration_digest") != "0" * 64
-                or session_binding.get("active_model_identity_digest") != "0" * 64):
+                or session_binding.get("active_model_identity_digest") != "0" * 64
+                or (session_binding.get("schema_version")
+                        == "sentientos.rootless_experimental_cognition_session:v2"
+                    and session_binding.get("process_instance_digest")
+                        != rootless_process_instance_digest())):
             raise RootlessExperimentalError("epistemic_session_binding_invalid")
         self.session_binding = dict(session_binding)
         path = _safe_child(EXPERIMENT_ROOT, Path(model_manifest_path)).resolve(strict=True)
@@ -347,12 +387,25 @@ class RootlessExperimentalOllamaEpistemicSession(
             "preregistration_digest", "model_manifest_digest",
             "runtime_bundle_digest", "active_model_identity_digest", "purpose",
             "production_authority", "eligible_as_production_serving_evidence"}
+        binding_version = session_binding.get("schema_version")
+        if binding_version == "sentientos.rootless_experimental_cognition_session:v2":
+            required = required | {"process_instance_digest"}
         digests = ("preregistration_digest", "model_manifest_digest",
             "runtime_bundle_digest", "active_model_identity_digest")
         runtime_digest = semantic_digest(dict(runtime_bundle))
         if (set(session_binding) != required
-                or session_binding.get("schema_version")
-                    != "sentientos.rootless_experimental_cognition_session:v1"
+                or binding_version not in {
+                    "sentientos.rootless_experimental_cognition_session:v1",
+                    "sentientos.rootless_experimental_cognition_session:v2"}
+                or (binding_version.endswith(":v2")
+                    and (session_binding.get("purpose")
+                            != ROOTLESS_EXPERIMENTAL_DEVELOPMENTAL_PURPOSE
+                        or not isinstance(session_binding.get(
+                            "process_instance_digest"), str)
+                        or not re.fullmatch(r"[0-9a-f]{64}",
+                            session_binding["process_instance_digest"])
+                        or session_binding["process_instance_digest"]
+                            != rootless_process_instance_digest()))
                 or not isinstance(session_binding.get("session_id"), str)
                 or not session_binding["session_id"].startswith(
                     "rootless-cognition-session-")

@@ -68,6 +68,32 @@ def _raw_file_digest(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _verified_process_restart_digest(source_process_bindings: Any,
+        target_process_digests: Mapping[str, str]) -> str:
+    if (not isinstance(source_process_bindings, list)
+            or len(source_process_bindings) != 2
+            or any(not isinstance(row, Mapping)
+                or not isinstance(row.get("source_run_id"), str)
+                or not isinstance(row.get("process_instance_digest"), str)
+                or re.fullmatch(r"[0-9a-f]{64}",
+                    row["process_instance_digest"]) is None
+                for row in source_process_bindings)
+            or len({row["source_run_id"] for row in source_process_bindings}) != 2
+            or len({row["process_instance_digest"]
+                for row in source_process_bindings}) != 2
+            or set(target_process_digests) != set(CONDITIONS)
+            or any(not isinstance(value, str)
+                or re.fullmatch(r"[0-9a-f]{64}", value) is None
+                for value in target_process_digests.values())):
+        raise ValueError("cross_range_process_identity_inputs_invalid")
+    target_values = set(target_process_digests.values())
+    source_values = {row["process_instance_digest"]
+        for row in source_process_bindings}
+    if len(target_values) != 1 or target_values & source_values:
+        raise ValueError("cross_range_process_restart_boundary_invalid")
+    return next(iter(target_values))
+
+
 def _write_report_exclusive(path: Path, report: Mapping[str, Any]) -> None:
     if path.is_symlink() or path.exists():
         raise ValueError("cross_range_verification_report_exists")
@@ -263,11 +289,15 @@ def verify_outcome(*, plan_path: Path, preflight_path: Path,
     implementation = verify_experiment_implementation(plan)
     protocol = plan.get("cross_range_history_enabled_competence")
     if (not isinstance(protocol, Mapping)
-            or protocol.get("schema_version") !=
-                "sentientos.cross_range_history_enabled_competence_protocol:v2"
+            or protocol.get("schema_version") not in {
+                "sentientos.cross_range_history_enabled_competence_protocol:v2",
+                "sentientos.cross_range_history_enabled_competence_protocol:v3"}
             or protocol.get("per_probe_outcomes_required") is not True
-            or protocol.get("answer_values_in_summary") is not False):
-        raise ValueError("cross_range_v2_protocol_required")
+            or protocol.get("answer_values_in_summary") is not False
+            or (protocol.get("schema_version")
+                    == "sentientos.cross_range_history_enabled_competence_protocol:v3"
+                and protocol.get("process_restart_boundary_required") is not True)):
+        raise ValueError("cross_range_v2_or_v3_protocol_required")
     preflight = verify_preflight_report(report_path=preflight_path,
         plan_path=plan_path)
     if preflight.get("status") != "verified":
@@ -282,6 +312,28 @@ def verify_outcome(*, plan_path: Path, preflight_path: Path,
             or len(set(eligibility["source_record_ids"]))
                 != len(eligibility["source_record_ids"])):
         raise ValueError("cross_range_preflight_gate_invalid")
+    source_process_bindings = eligibility.get("source_process_bindings")
+    process_restart_required = protocol.get("schema_version") == (
+        "sentientos.cross_range_history_enabled_competence_protocol:v3")
+    if process_restart_required and source_process_bindings is None:
+        raise ValueError("cross_range_source_process_lineage_invalid")
+    if source_process_bindings is not None and (
+            not isinstance(source_process_bindings, list)
+            or len(source_process_bindings) != len(
+                eligibility["source_record_ids"])
+            or [row.get("record_id") for row in source_process_bindings
+                if isinstance(row, Mapping)]
+                != eligibility["source_record_ids"]
+            or any(not isinstance(row, Mapping)
+                or not isinstance(row.get("source_run_id"), str)
+                or not isinstance(row.get("process_instance_digest"), str)
+                or re.fullmatch(r"[0-9a-f]{64}",
+                    row["process_instance_digest"]) is None
+                for row in source_process_bindings)
+            or len({row["source_run_id"] for row in source_process_bindings}) != 2
+            or len({row["process_instance_digest"]
+                for row in source_process_bindings}) != 2):
+        raise ValueError("cross_range_source_process_lineage_invalid")
     cycle_result = _read_object(cycle_result_path)
     cycle_ids = plan.get("ordered_cycle_ids")
     if (not isinstance(cycle_ids, list)
@@ -400,6 +452,7 @@ def verify_outcome(*, plan_path: Path, preflight_path: Path,
     reports = {row["condition_id"]: row for row in condition_summaries}
     retrieved_by_condition: dict[str, list[str]] = {}
     verified_receipts: dict[str, dict[str, str]] = {}
+    target_process_digests: dict[str, str] = {}
     receipt_root = cycle_result_path.parent / "inference-custody" / "receipts"
     for condition in CONDITIONS:
         observation = observations[condition]
@@ -461,6 +514,13 @@ def verify_outcome(*, plan_path: Path, preflight_path: Path,
                     (condition != "history_withheld")
                 or "resident_cognitive_serving" in linkage
                 or not _valid_rootless_epistemic_session_binding(session_binding)
+                or (source_process_bindings is not None and (
+                    session_binding.get("schema_version")
+                        != "sentientos.rootless_experimental_cognition_session:v2"
+                    or not isinstance(session_binding.get(
+                        "process_instance_digest"), str)
+                    or re.fullmatch(r"[0-9a-f]{64}",
+                        session_binding["process_instance_digest"]) is None))
                 or session_binding.get("run_id") != cycle_id
                 or session_binding.get("model_manifest_digest")
                     != cycle_result.get("model_manifest_digest")
@@ -515,8 +575,13 @@ def verify_outcome(*, plan_path: Path, preflight_path: Path,
                 or delivery.get("raw_prompt_included") is not False):
             raise ValueError("cross_range_condition_score_receipt_binding_invalid")
         retrieved_by_condition[condition] = retrieved
+        process_instance_digest = session_binding.get(
+            "process_instance_digest")
+        if isinstance(process_instance_digest, str):
+            target_process_digests[condition] = process_instance_digest
         verified_receipts[condition] = {
             "receipt_id": receipt_id,
+            "process_instance_digest": process_instance_digest,
             "receipt_digest": "sha256:" + receipt_digest,
             "receipt_file_sha256": _raw_file_digest(receipt_path),
             "projection_digest": projection_digest,
@@ -536,6 +601,11 @@ def verify_outcome(*, plan_path: Path, preflight_path: Path,
     if (retrieved_by_condition["history_present"]
             != retrieved_by_condition["history_restored"]):
         raise ValueError("cross_range_present_restored_history_mismatch")
+    process_restart_boundary_verified = source_process_bindings is not None
+    target_process_instance_digest = None
+    if process_restart_boundary_verified:
+        target_process_instance_digest = _verified_process_restart_digest(
+            source_process_bindings, target_process_digests)
     if outcome.get("exact_source_record_receipts_verified") is not True:
         raise ValueError("cross_range_exact_source_receipt_claim_invalid")
 
@@ -555,12 +625,18 @@ def verify_outcome(*, plan_path: Path, preflight_path: Path,
         "condition_score_digests": outcome["condition_score_digests"],
         "condition_receipts": verified_receipts,
         "source_record_ids": required_sources,
+        "source_process_bindings": source_process_bindings,
+        "target_process_instance_digest": target_process_instance_digest,
+        "process_restart_boundary_verified": process_restart_boundary_verified,
         "probe_inputs": probes,
         "learning_established": False,
         "authority": False,
         "inference_origin_attested": False,
         "verification_scope": (
-            "plan_preflight_score_run_digest_per_probe_outcomes_and_condition_receipt_summary"),
+            "plan_preflight_score_run_digest_per_probe_outcomes_and_condition_receipts"
+            + ("_with_source_target_process_identity"
+                if process_restart_boundary_verified else
+                "_without_process_restart_evidence")),
         "input_artifact_digests": {
             "plan": _raw_file_digest(plan_path),
             "preflight": _raw_file_digest(preflight_path),

@@ -17232,6 +17232,15 @@ def test_rootless_developmental_session_binding_is_identity_and_namespace_bound(
         "eligible_as_production_serving_evidence": False,
     }
     assert _valid_rootless_epistemic_session_binding(binding)
+    process_bound = {
+        **binding,
+        "schema_version": "sentientos.rootless_experimental_cognition_session:v2",
+        "process_instance_digest": "7" * 64,
+    }
+    assert _valid_rootless_epistemic_session_binding(process_bound)
+    assert not _valid_rootless_epistemic_session_binding({
+        **process_bound, "process_instance_digest": "invalid",
+    })
     assert not _valid_rootless_epistemic_session_binding({
         **binding, "session_id": "rootless-epistemic-session-" + "1" * 12,
     })

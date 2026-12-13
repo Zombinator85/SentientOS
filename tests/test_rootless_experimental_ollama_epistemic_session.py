@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -15,10 +18,28 @@ from sentientos.rootless_experimental_ollama_epistemic_session import (
     ROOTLESS_DEVELOPMENTAL_MAX_CALLS,
     ROOTLESS_DEVELOPMENTAL_MAX_INPUT_CHARS,
     ROOTLESS_OLLAMA_CPU_THREADS,
-    _rootless_ollama_model_options,
+    _rootless_ollama_model_options, rootless_process_instance_digest,
     RootlessExperimentalOllamaEpistemicSession,
     RootlessExperimentalOllamaDevelopmentalSession,
 )
+
+
+
+
+def test_process_instance_digest_is_stable_and_distinguishes_child_process():
+    current = rootless_process_instance_digest()
+    assert current == rootless_process_instance_digest()
+    assert len(current) == 64
+    assert all(char in "0123456789abcdef" for char in current)
+    if os.name != "posix":
+        pytest.skip("child process identity test requires POSIX /proc")
+    code = ("from sentientos.rootless_experimental_ollama_epistemic_session "
+        "import rootless_process_instance_digest; "
+        "print(rootless_process_instance_digest())")
+    child = subprocess.check_output([sys.executable, "-c", code],
+        text=True).strip()
+    assert len(child) == 64
+    assert child != current
 
 
 class _Invoker:
@@ -108,23 +129,31 @@ def test_developmental_ollama_session_forwards_explicit_gpu_layers(monkeypatch,
 def test_existing_companion_invoker_is_bound_to_rootless_receipt_custody(
         tmp_path, monkeypatch):
     from sentientos.local_runtime_provisioning import semantic_digest
-    from sentientos.local_model import ActiveModelIdentity
+    from sentientos.config import ModelCandidate, ModelConfig
+    from sentientos.local_model import (
+        ActiveModelIdentity, candidate_configuration_digest)
     import sentientos.rootless_experimental_ollama_epistemic_session as module
+    import sentientos.rootless_experimental_local_model as local_model
 
     workspace = tmp_path / "workspace"
+    monkeypatch.setattr(local_model, "WORKSPACE_ROOT", workspace)
     experiment_root = workspace / "sentientos-data" / "rootless-experimental"
     session_root = experiment_root / "live-companion-sessions" / "rootless-cognition-cycle-test"
     runtime_root = session_root / "inference-custody"
     runtime_root.mkdir(parents=True)
     model_digest = "a" * 64
+    candidate = ModelCandidate(path=None, engine="ollama", name="fixture")
+    model_config = ModelConfig(candidates=[candidate])
+    configuration_digest = candidate_configuration_digest(
+        candidate, model_config, "ollama")
     identity = ActiveModelIdentity(
         engine="ollama", resolved_artifact_path=None,
         semantic_artifact_identity="sha256:" + model_digest,
         model_content_sha256=model_digest, artifact_size_bytes=1,
-        sidecar_metadata_digest=None, configuration_digest="c" * 64,
+        sidecar_metadata_digest=None, configuration_digest=configuration_digest,
         candidate_index=0, posture="development_only", fallback=False)
     identity_payload = identity.to_dict()
-    model = SimpleNamespace(active_identity=identity)
+    model = SimpleNamespace(active_identity=identity, config=model_config)
     purpose = ROOTLESS_EXPERIMENTAL_DEVELOPMENTAL_INVOCATION_PURPOSES[1]
     allowed_purposes = ROOTLESS_EXPERIMENTAL_DEVELOPMENTAL_COMPANION_INVOCATION_PURPOSES
 
@@ -217,6 +246,7 @@ def test_existing_companion_invoker_is_bound_to_rootless_receipt_custody(
         ResidentDevelopmentalCognitionOwner,
     )
     owner = object.__new__(ResidentDevelopmentalCognitionOwner)
+    owner.invocation_receipt_verifier = session
     owner.invoker = session
     observation = {
         "active_model_identity": identity_payload,
