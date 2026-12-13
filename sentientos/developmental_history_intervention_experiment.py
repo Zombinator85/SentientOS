@@ -256,6 +256,36 @@ def _digest(value: Any) -> str:
     return "sha256:" + str(digest_payload(value))
 
 
+def _objective_source_feedback_binding(*, plan: Mapping[str, Any],
+        score: Mapping[str, Any], protocol: Any, condition_id: str,
+        observation: Mapping[str, Any], receipt_id: str,
+        receipt_digest: str) -> dict[str, Any] | None:
+    """Bind explicit source labels to the actual scored condition and context."""
+    from .developmental_model_replacement_experiment import (
+        _objective_source_evaluator_feedback)
+
+    feedback = _objective_source_evaluator_feedback(plan, score)
+    if feedback is None:
+        return None
+    semantic = {key: value for key, value in feedback.items()
+        if key != "feedback_digest"}
+    semantic.update({
+        "source_protocol_id": protocol.protocol_id,
+        "source_protocol_digest": protocol.protocol_digest,
+        "source_condition_id": condition_id,
+        "source_observation_id": observation.get("observation_id"),
+        "source_observation_digest": observation.get("observation_digest"),
+        "source_inference_receipt_id": receipt_id,
+        "source_inference_receipt_digest": receipt_digest,
+        "source_current_projection_id": observation.get("current_projection_id"),
+        "source_current_projection_digest": observation.get(
+            "current_projection_digest"),
+        "source_run_binding_posture": (
+            "enclosing_canonical_run_digest_binds_feedback_record:v1"),
+    })
+    return {**semantic, "feedback_digest": _digest(semantic)}
+
+
 def _valid_sha256_digest(value: Any) -> bool:
     return (type(value) is str and len(value) == 71
         and value.startswith("sha256:")
@@ -1017,6 +1047,8 @@ class DevelopmentalExperimentStore:
                 "sentientos.affine_prediction_task_family_suite:v9"}:
             expected_task_fields.update({"recurrence_context_id",
                 "recurrence_context_status"})
+        if isinstance(task, Mapping) and "source_evaluator_feedback_policy" in task:
+            expected_task_fields.add("source_evaluator_feedback_policy")
         if not isinstance(task, Mapping) or set(task) != expected_task_fields:
             raise DevelopmentalHistoryInterventionError("objective_task_plan_invalid")
         from .developmental_model_replacement_experiment import (
@@ -1050,6 +1082,8 @@ class DevelopmentalExperimentStore:
                     recurrence_context_id=task.get("recurrence_context_id"),
                     recurrence_context_status=task.get(
                         "recurrence_context_status"),
+                    source_evaluator_feedback_policy=task.get(
+                        "source_evaluator_feedback_policy"),
                     history_prompt_identity_policy=(
                         value.get("task_descriptor", {}).get(
                             "history_prompt_identity_policy")
@@ -1113,6 +1147,8 @@ class DevelopmentalExperimentStore:
         if (receipt_id != observation.get("inference_receipt_id")
                 or receipt_digest != observation.get("inference_receipt_digest")):
             raise DevelopmentalHistoryInterventionError("objective_condition_receipt_binding_invalid")
+        if not isinstance(receipt_id, str) or not isinstance(receipt_digest, str):
+            raise DevelopmentalHistoryInterventionError("objective_condition_receipt_binding_invalid")
         if output_digest != observation.get("output_digest"):
             raise DevelopmentalHistoryInterventionError("objective_condition_output_binding_invalid")
         output_truncated = getattr(receipt, "output_truncated", False)
@@ -1125,6 +1161,10 @@ class DevelopmentalExperimentStore:
         try:
             score = _objective_score(verified_plan, output_text,
                 output_digest, output_truncated=output_truncated)
+            source_feedback = _objective_source_feedback_binding(
+                plan=verified_plan, score=score, protocol=protocol,
+                condition_id=condition_id, observation=observation,
+                receipt_id=receipt_id, receipt_digest=receipt_digest)
         except (TypeError, ValueError) as exc:
             raise DevelopmentalHistoryInterventionError("objective_condition_score_invalid") from exc
         semantic = {"schema_version": "sentientos.objective_condition_score:v1",
@@ -1138,6 +1178,8 @@ class DevelopmentalExperimentStore:
             "inference_receipt_digest": receipt_digest,
             "output_digest": output_digest, "output_truncated": output_truncated,
             "score": score}
+        if source_feedback is not None:
+            semantic["objective_source_evaluator_feedback"] = source_feedback
         digest = _digest(semantic)
         record = {**semantic, "score_record_id": "devscore-" + digest[7:31],
             "score_record_digest": digest}
@@ -1185,6 +1227,8 @@ class DevelopmentalExperimentStore:
                 "condition_id", "observation_id", "observation_digest", "request_id",
                 "request_digest", "inference_receipt_id", "inference_receipt_digest",
                 "output_digest", "score", "score_record_id", "score_record_digest"}
+        if "objective_source_evaluator_feedback" in value:
+            expected_fields.add("objective_source_evaluator_feedback")
         if "output_truncated" in value:
             expected_fields.add("output_truncated")
         output_truncated = value.get("output_truncated", False)
@@ -1220,8 +1264,19 @@ class DevelopmentalExperimentStore:
         try:
             _verify_objective_score(plan, score, value["output_digest"],
                 output_truncated=output_truncated)
+            expected_feedback = _objective_source_feedback_binding(
+                plan=plan, score=score, protocol=protocol,
+                condition_id=condition_id, observation=observation,
+                receipt_id=value["inference_receipt_id"],
+                receipt_digest=value["inference_receipt_digest"])
         except (KeyError, TypeError, ValueError) as exc:
             raise DevelopmentalHistoryInterventionError("objective_condition_score_invalid") from exc
+        if ((expected_feedback is not None
+                and value.get("objective_source_evaluator_feedback") != expected_feedback)
+                or (expected_feedback is None
+                    and "objective_source_evaluator_feedback" in value)):
+            raise DevelopmentalHistoryInterventionError(
+                "objective_condition_source_feedback_binding_invalid")
         return value
 
     def persist_strategy_inclusion_protocol(
@@ -3019,12 +3074,22 @@ class DevelopmentalExperimentStore:
                 verified_receipt = verified_invocations.get(condition_id)
                 output_truncated = (verified_receipt.get("output_truncated", False)
                     if verified_receipt is not None else False)
+                allowed_wrapper_fields = {
+                    frozenset({"condition_id", "inference_receipt_id",
+                        "inference_receipt_digest", "invocation_output_digest", "score"}),
+                    frozenset({"condition_id", "inference_receipt_id",
+                        "inference_receipt_digest", "invocation_output_digest",
+                        "output_truncated", "score"}),
+                    frozenset({"condition_id", "inference_receipt_id",
+                        "inference_receipt_digest", "invocation_output_digest", "score",
+                        "objective_source_evaluator_feedback"}),
+                    frozenset({"condition_id", "inference_receipt_id",
+                        "inference_receipt_digest", "invocation_output_digest",
+                        "output_truncated", "score",
+                        "objective_source_evaluator_feedback"}),
+                }
                 if (not isinstance(wrapper, Mapping)
-                        or set(wrapper) not in ({"condition_id", "inference_receipt_id",
-                            "inference_receipt_digest", "invocation_output_digest", "score"}
-                            , {"condition_id", "inference_receipt_id",
-                            "inference_receipt_digest", "invocation_output_digest",
-                            "output_truncated", "score"})
+                        or frozenset(wrapper) not in allowed_wrapper_fields
                         or wrapper.get("condition_id") != condition_id
                         or wrapper.get("output_truncated", False) is not output_truncated
                         or not isinstance(observation_payload, Mapping)
@@ -3045,6 +3110,10 @@ class DevelopmentalExperimentStore:
                     condition_id=condition_id, observation=observation_payload)
                 if canonical(checkpoint.get("score")) != canonical(wrapper["score"]):
                     raise DevelopmentalHistoryInterventionError("objective_score_checkpoint_mismatch")
+                if (wrapper.get("objective_source_evaluator_feedback")
+                        != checkpoint.get("objective_source_evaluator_feedback")):
+                    raise DevelopmentalHistoryInterventionError(
+                        "objective_score_source_feedback_checkpoint_mismatch")
                 verified_scores.append(dict(wrapper))
             evaluation = summarize_objective_task(plan, verified_scores,
                 include_probe_transitions=(protocol.schema_version in {
@@ -3575,6 +3644,12 @@ class DevelopmentalExperimentStore:
                         "score_digest": source_score["score_digest"],
                         "status": source_score["status"],
                         "correct": source_score["correct"]}
+                    source_feedback = item.get("objective_source_evaluator_feedback")
+                    if source_feedback is not None:
+                        # Feedback has its own score-bound digest and remains
+                        # distinct from the model's prediction rows.
+                        projected_score["objective_source_evaluator_feedback"] = (
+                            source_feedback)
                     if "correct_count" in source_score:
                         projected_score["correct_count"] = source_score["correct_count"]
                         projected_score["probe_count"] = source_score["probe_count"]
@@ -3603,13 +3678,46 @@ class DevelopmentalExperimentStore:
                     if item.get("condition_id") == "history_present"), None)
                 if isinstance(history_score, Mapping) and isinstance(
                         history_score.get("probe_results"), list):
-                    acquisition_examples = [{
-                        "probe_input": item.get("probe_input"),
-                        "observed_answer": item.get("observed_answer"),
-                        "evaluator_correct": item.get("correct"),
-                        "source_score_digest": history_score.get("score_digest"),
-                        "source_condition": "history_present",
-                    } for item in history_score["probe_results"]]
+                    feedback = history_score.get(
+                        "objective_source_evaluator_feedback")
+                    feedback_by_probe: dict[int, Mapping[str, Any]] = {}
+                    if feedback is not None:
+                        rows = feedback.get("rows") if isinstance(feedback, Mapping) else None
+                        if (not isinstance(rows, list)
+                                or len(rows) != len(history_score["probe_results"])
+                                or any(not isinstance(row, Mapping)
+                                    or type(row.get("probe_input")) is not int
+                                    for row in rows)
+                                or len({row["probe_input"] for row in rows
+                                    if isinstance(row, Mapping)}) != len(rows)):
+                            raise DevelopmentalHistoryInterventionError(
+                                "run_projection_source_feedback_invalid")
+                        feedback_by_probe = {row["probe_input"]: row for row in rows}
+                    acquisition_examples = []
+                    for item in history_score["probe_results"]:
+                        example = {
+                            "probe_input": item.get("probe_input"),
+                            "observed_answer": item.get("observed_answer"),
+                            "evaluator_correct": item.get("correct"),
+                            "source_score_digest": history_score.get("score_digest"),
+                            "source_condition": "history_present",
+                        }
+                        if feedback is not None:
+                            feedback_row = feedback_by_probe.get(item.get("probe_input"))
+                            if (not isinstance(feedback_row, Mapping)
+                                    or feedback_row.get("model_prediction")
+                                        != item.get("observed_answer")
+                                    or feedback_row.get("model_evaluator_correct")
+                                        != item.get("correct")):
+                                raise DevelopmentalHistoryInterventionError(
+                                    "run_projection_source_feedback_binding_invalid")
+                            example.update({
+                                "source_feedback_answer": feedback_row.get(
+                                    "source_feedback_answer"),
+                                "source_feedback_digest": feedback.get(
+                                    "feedback_digest"),
+                            })
+                        acquisition_examples.append(example)
             run_summary = run.get("summary")
             run_summary = run_summary if isinstance(run_summary, Mapping) else {}
             response_assessment = run_summary.get("companion_response_assessment")

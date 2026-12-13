@@ -1349,6 +1349,8 @@ def _objective_task_from_specification(specification: Any,
                 "sentientos.affine_prediction_task_family_suite:v8",
                 "sentientos.affine_prediction_task_family_suite:v9"}:
             fields |= {"recurrence_context_id", "recurrence_context_status"}
+        if "source_evaluator_feedback_policy" in specification:
+            fields.add("source_evaluator_feedback_policy")
         if set(specification) != fields:
             raise ResidentDevelopmentalCognitionError("objective_request_task_invalid")
         probes = specification.get("probe_inputs")
@@ -1376,6 +1378,8 @@ def _objective_task_from_specification(specification: Any,
             recurrence_context_id=specification.get("recurrence_context_id"),
             recurrence_context_status=specification.get(
                 "recurrence_context_status"),
+            source_evaluator_feedback_policy=specification.get(
+                "source_evaluator_feedback_policy"),
             response_contract_version=response_contract_version)
     else:
         raise ResidentDevelopmentalCognitionError("objective_request_task_schema_unsupported")
@@ -3089,7 +3093,11 @@ def _compact_task_family_history_example(example: Mapping[str, Any]) -> dict[str
         "source_recurrence_context_id", "source_recurrence_context_status",
         "source_recurrence_context_posture",
         "source_score_digest",
-        "source_active_model_identity_digest", "target_active_model_identity_digest",
+        "source_feedback_policy", "source_feedback_observation_count",
+        "source_feedback_digest", "source_feedback_examples",
+        "source_active_model_identity_digest",
+        "source_active_model_identity_projection_posture",
+        "target_active_model_identity_digest",
         "model_identity_binding_posture", "model_identity_relation",
         "applicability_posture", "evaluator", "event_scope", "examples",
         "candidate_integer_affine_strategy", "controlled_task_effect",
@@ -3648,14 +3656,17 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
     if (isinstance(task_family_id, str)
             and task_family_id in QUARANTINED_VARIABLE_MAPPING_TASK_FAMILIES):
         return None
+    registered_fixed_family = is_registered_fixed_affine_transfer_family(
+        task_family_id)
     if (not isinstance(task_family_id, str)
-            or not is_registered_fixed_affine_transfer_family(task_family_id)):
+            or (not registered_fixed_family
+                and task_family_id != "integer_affine_prediction")):
         return None
     fixed_mapping: tuple[int, int] | None = None
     fixed_probe_ranges: tuple[tuple[int, int], ...] = ()
     probe_ranges_by_family: dict[str, tuple[tuple[int, int], ...]] = {}
     source_family_ids = history_task_family_ids or (task_family_id,)
-    if is_registered_fixed_affine_transfer_family(task_family_id):
+    if registered_fixed_family:
         fixed_mapping = FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(task_family_id)
         fixed_probe_ranges = FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES.get(
             task_family_id, ())
@@ -3683,7 +3694,7 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
     answers_by_input: dict[int, int] = {}
     input_run_sources: dict[int, set[str]] = {}
     inputs_by_run: dict[str, set[int]] = {}
-    source_refs: dict[tuple[str, str, str, str, str, str], dict[str, Any]] = {}
+    source_refs: dict[tuple[str, str, str, str, str, str, str], dict[str, Any]] = {}
     runs: set[tuple[str, str]] = set()
     run_source_bindings: dict[str, tuple[str, str, str, str | None]] = {}
     target_model_digests: set[str | None] = set()
@@ -3699,6 +3710,7 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
             source_family_id = (experience.get("task_family_id")
                 if isinstance(experience, Mapping) else None)
             if (not isinstance(experience, Mapping)
+                    or not isinstance(source_family_id, str)
                     or source_family_id not in source_family_ids
                     or not isinstance(experience.get("model_identity_relation"), str)
                     or experience.get("model_identity_relation") not in {
@@ -3710,12 +3722,21 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
                         is not None):
                 continue
             effect = experience.get("controlled_task_effect")
+            feedback_examples = experience.get("source_feedback_examples")
+            feedback_example_rows = (feedback_examples
+                if isinstance(feedback_examples, (list, tuple)) else ())
+            has_source_feedback = (experience.get("source_feedback_policy") ==
+                "deterministic_source_evaluator_feedback_after_attempt:v1"
+                and isinstance(feedback_examples, (list, tuple))
+                and bool(feedback_examples))
             if (not isinstance(effect, Mapping)
                     or (effect.get("effect_classification") not in {
                             "history_favorable", "no_difference_observed",
                             "comparison_unavailable"}
                         and not (effect.get("effect_classification") is None
-                            and effect.get("posture") == "comparison_unavailable"))):
+                            and effect.get("posture") == "comparison_unavailable")
+                        and not (has_source_feedback
+                            and effect.get("effect_classification") == "history_adverse"))):
                 continue
             effect_classification = effect.get("effect_classification")
             if effect_classification is None:
@@ -3725,7 +3746,7 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
                 effect_classification = "comparison_unavailable"
             outcome_group = (experience.get("source_task_digest"),
                 experience.get("source_active_model_identity_digest"))
-            if outcome_group in unsettled_outcome_groups:
+            if outcome_group in unsettled_outcome_groups and not has_source_feedback:
                 continue
             provenance = {
                 "source_fact_id": experience.get("source_fact_id"),
@@ -3740,6 +3761,8 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
             source_model_binding_posture = experience.get(
                 "model_identity_binding_posture")
             model_relation = experience.get("model_identity_relation")
+            if not isinstance(model_relation, str):
+                continue
             target_model_digest = experience.get(
                 "target_active_model_identity_digest")
             if (target_model_digest is not None
@@ -3791,36 +3814,61 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
                     or experience.get("authority") is not False):
                 continue
             examples = experience.get("examples")
-            if not isinstance(examples, (list, tuple)) or not examples:
+            if (not isinstance(examples, (list, tuple))
+                    or (not examples and not has_source_feedback)):
                 continue
             source_pairs: list[tuple[int, int]] = []
             invalid_source_examples = False
-            for example in examples:
-                if (not isinstance(example, Mapping)
-                        or example.get("evaluator_correct") is not True
-                        or ("abstained" in example
-                            and example.get("abstained") is not False)
-                        or type(example.get("probe_input")) is not int
-                        or type(example.get("observed_answer")) is not int
-                        or (probe_ranges_by_family.get(source_family_id)
-                            and not any(
-                            low <= example["probe_input"] <= high
-                            for low, high in probe_ranges_by_family[
-                                source_family_id]))):
+            if has_source_feedback:
+                feedback_digest = experience.get("source_feedback_digest")
+                if (experience.get("source_feedback_observation_count")
+                        != len(feedback_examples)
+                        or not isinstance(feedback_digest, str)
+                        or re.fullmatch(r"sha256:[0-9a-f]{64}", feedback_digest) is None
+                        or any(not isinstance(row, Mapping)
+                            or row.get("source_feedback_digest") != feedback_digest
+                            or type(row.get("probe_input")) is not int
+                            or type(row.get("source_feedback_answer")) is not int
+                            for row in feedback_examples)):
                     invalid_source_examples = True
-                    break
-                source_pairs.append((example["probe_input"],
-                    example["observed_answer"]))
+                else:
+                    for row in feedback_examples:
+                        probe = row["probe_input"]
+                        if (probe_ranges_by_family.get(source_family_id)
+                                and not any(low <= probe <= high
+                                    for low, high in probe_ranges_by_family[
+                                        source_family_id])):
+                            invalid_source_examples = True
+                            break
+                        source_pairs.append((probe, row["source_feedback_answer"]))
+            else:
+                for example in examples:
+                    if (not isinstance(example, Mapping)
+                            or example.get("evaluator_correct") is not True
+                            or ("abstained" in example
+                                and example.get("abstained") is not False)
+                            or type(example.get("probe_input")) is not int
+                            or type(example.get("observed_answer")) is not int
+                            or (probe_ranges_by_family.get(source_family_id)
+                                and not any(
+                                low <= example["probe_input"] <= high
+                                for low, high in probe_ranges_by_family[
+                                    source_family_id]))):
+                        invalid_source_examples = True
+                        break
+                    source_pairs.append((example["probe_input"],
+                        example["observed_answer"]))
             if invalid_source_examples or not source_pairs:
                 continue
-            run_binding = (provenance["source_run_id"],
-                provenance["source_task_digest"], provenance["source_score_digest"],
+            run_binding = (str(provenance["source_run_id"]),
+                str(provenance["source_task_digest"]),
+                str(provenance["source_score_digest"]),
                 source_model_digest)
             prior_run_binding = run_source_bindings.get(
-                provenance["source_run_digest"])
+                str(provenance["source_run_digest"]))
             if prior_run_binding is not None and prior_run_binding != run_binding:
                 return None
-            run_source_bindings[provenance["source_run_digest"]] = run_binding
+            run_source_bindings[str(provenance["source_run_digest"])] = run_binding
             target_model_digests.add(target_model_digest)
             if source_model_digest is not None:
                 previous_relation = source_model_relations.get(source_model_digest)
@@ -3828,19 +3876,27 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
                         and previous_relation != model_relation):
                     return None
                 source_model_relations[source_model_digest] = model_relation
-            source_key = (provenance["source_run_digest"],
-                provenance["source_score_digest"], record_digest,
-                provenance["source_fact_id"], source_model_digest or "",
-                str(source_family_id))
+            source_key = (str(provenance["source_run_digest"]),
+                str(provenance["source_score_digest"]), str(record_digest),
+                str(provenance["source_fact_id"]), source_model_digest or "",
+                str(source_family_id), str(experience.get(
+                    "source_feedback_digest") or ""))
             source_refs[source_key] = {
                 "record_id": record_id, "record_digest": record_digest,
                 "source_task_family_id": source_family_id,
                 **{key: str(value) for key, value in provenance.items()},
                 "source_active_model_identity_digest": source_model_digest,
+                "source_feedback_digest": (experience.get(
+                    "source_feedback_digest") if has_source_feedback else None),
+                "source_feedback_observation_count": (len(feedback_example_rows)
+                    if has_source_feedback else 0),
+                "evidence_regime": ("verified_source_evaluator_feedback"
+                    if has_source_feedback else "score_bound_correct_model_predictions"),
                 "controlled_task_effect_posture": effect.get("posture"),
                 "controlled_task_effect_classification": effect_classification,
             }
-            runs.add((provenance["source_run_id"], provenance["source_run_digest"]))
+            runs.add((str(provenance["source_run_id"]),
+                str(provenance["source_run_digest"])))
             for probe_input, answer in source_pairs:
                 previous = answers_by_input.get(probe_input)
                 if previous is not None and previous != answer:
@@ -3969,6 +4025,13 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
         "independent_input_anchor_run_count": len(
             independent_input_anchor_pair),
         "supporting_source_count": len(ordered_sources),
+        "supporting_evidence_regime": (
+            "verified_source_evaluator_feedback" if any(item.get(
+                "evidence_regime") == "verified_source_evaluator_feedback"
+                for item in ordered_sources) else
+            "score_bound_correct_model_predictions"),
+        "source_feedback_observation_count": sum(item.get(
+            "source_feedback_observation_count", 0) for item in ordered_sources),
         "supporting_sources_digest": _digest(ordered_sources),
         "supporting_source_refs": visible_sources,
         "comparison_unavailable_source_count": sum(
@@ -3976,8 +4039,13 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
                 == "comparison_unavailable" for item in ordered_sources),
         "omitted_supporting_source_count": len(omitted_sources),
         "omitted_supporting_source_refs_digest": _digest(omitted_sources),
-        "posture": "provisional_relation_fit_to_score_bound_examples_accumulated_across_runs",
-        "scope": "explicit_registered_same_mapping_source_families_for_target_family",
+        "posture": ("provisional_relation_fit_to_source_evaluator_feedback_accumulated_across_runs"
+            if any(item.get("evidence_regime") ==
+                "verified_source_evaluator_feedback" for item in ordered_sources)
+            else "provisional_relation_fit_to_score_bound_examples_accumulated_across_runs"),
+        "scope": ("explicit_task_family_source_feedback_for_target_family"
+            if not registered_fixed_family else
+            "explicit_registered_same_mapping_source_families_for_target_family"),
         "performance_transfer_established": False,
         "learning_established": False,
         "historical_only": True,
@@ -4007,10 +4075,17 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
             "scope": strategy.get("scope"),
             "descriptive_evidence": {
                 "schema_version": "sentientos.accumulated_strategy_descriptive_evidence:v1",
-                "basis": "registry_checked_score_bound_correct_examples",
+                "basis": ("registered_source_task_evaluator_feedback"
+                    if strategy.get("supporting_evidence_regime")
+                        == "verified_source_evaluator_feedback" else
+                    "registry_checked_score_bound_correct_examples"),
                 "supporting_distinct_input_count": strategy.get(
                     "supporting_distinct_input_count"),
                 "supporting_run_count": strategy.get("supporting_run_count"),
+                "supporting_evidence_regime": strategy.get(
+                    "supporting_evidence_regime"),
+                "source_feedback_observation_count": strategy.get(
+                    "source_feedback_observation_count"),
                 "independent_input_anchor_run_count": strategy.get(
                     "independent_input_anchor_run_count"),
                 "strategy_digest": strategy.get("strategy_digest"),
@@ -4029,7 +4104,8 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
                 "target_task_family_id": strategy.get("task_family_id"),
                 "scope": strategy.get("scope"),
                 "controller_verified": (
-                    "the registered target-family mapping and score-bound source examples "
+                    "the registered target-family mapping and separately typed source "
+                    "evaluator feedback or score-bound source examples "
                     "were checked before this prompt; no target answers were inspected"),
                 "action_when_applicable": (
                     "apply_the_relation_to_each_probe_as_a_fallible_prediction"),
@@ -4057,10 +4133,17 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
             "scope": strategy.get("scope"),
             "descriptive_evidence": {
                 "schema_version": "sentientos.accumulated_strategy_descriptive_evidence:v1",
-                "basis": "registry_checked_score_bound_correct_examples",
+                "basis": ("registered_source_task_evaluator_feedback"
+                    if strategy.get("supporting_evidence_regime")
+                        == "verified_source_evaluator_feedback" else
+                    "registry_checked_score_bound_correct_examples"),
                 "supporting_distinct_input_count": strategy.get(
                     "supporting_distinct_input_count"),
                 "supporting_run_count": strategy.get("supporting_run_count"),
+                "supporting_evidence_regime": strategy.get(
+                    "supporting_evidence_regime"),
+                "source_feedback_observation_count": strategy.get(
+                    "source_feedback_observation_count"),
                 "independent_input_anchor_run_count": strategy.get(
                     "independent_input_anchor_run_count"),
                 "strategy_digest": strategy.get("strategy_digest"),
@@ -4101,6 +4184,7 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
             "task_family_id", "history_task_family_ids",
             "target_active_model_identity_digest", "relation",
             "supporting_distinct_input_count", "supporting_run_count",
+            "supporting_evidence_regime", "source_feedback_observation_count",
             "independent_input_anchor_run_count",
             "cross_run_probe_overlap_count", "supporting_model_identity_count",
             "source_run_model_identity_relation_counts", "supporting_source_count",
@@ -4951,13 +5035,30 @@ def _projected_task_family_acquisition_examples(
     score_digest = score.get("score_digest") if isinstance(score, Mapping) else None
     if (not isinstance(results, (list, tuple)) or not isinstance(score_digest, str)):
         return None
-    return [{
-        "probe_input": row.get("probe_input"),
-        "observed_answer": row.get("observed_answer"),
-        "evaluator_correct": row.get("correct"),
-        "source_score_digest": score_digest,
-        "source_condition": "history_present",
-    } for row in results if isinstance(row, Mapping)]
+    score_mapping = score if isinstance(score, Mapping) else {}
+    feedback = score_mapping.get("objective_source_evaluator_feedback")
+    feedback_by_probe = ({row.get("probe_input"): row for row in feedback.get("rows", ())
+        if isinstance(row, Mapping)} if isinstance(feedback, Mapping) else {})
+    examples = []
+    for row in results:
+        if not isinstance(row, Mapping):
+            continue
+        example = {
+            "probe_input": row.get("probe_input"),
+            "observed_answer": row.get("observed_answer"),
+            "evaluator_correct": row.get("correct"),
+            "source_score_digest": score_digest,
+            "source_condition": "history_present",
+        }
+        feedback_row = feedback_by_probe.get(row.get("probe_input"))
+        if isinstance(feedback, Mapping) and isinstance(feedback_row, Mapping):
+            example.update({
+                "source_feedback_answer": feedback_row.get(
+                    "source_feedback_answer"),
+                "source_feedback_digest": feedback.get("feedback_digest"),
+            })
+        examples.append(example)
+    return examples
 
 
 def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
@@ -5082,6 +5183,83 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                 or len(probe_results) != len(examples)):
             continue
         score_bound_examples: list[dict[str, Any]] = []
+        source_feedback_examples: list[dict[str, Any]] = []
+        source_feedback = score.get("objective_source_evaluator_feedback")
+        feedback_by_probe: dict[int, Mapping[str, Any]] = {}
+        if source_feedback is not None:
+            source_condition = next((item for item in payload.get("conditions", ())
+                if isinstance(item, Mapping)
+                and item.get("condition_id") == "history_present"), None)
+            feedback_semantic = ({key: value for key, value in source_feedback.items()
+                if key != "feedback_digest"}
+                if isinstance(source_feedback, Mapping) else {})
+            feedback_rows = (source_feedback.get("rows")
+                if isinstance(source_feedback, Mapping) else None)
+            feedback_policy = descriptor.get("source_evaluator_feedback_policy")
+            if (not isinstance(source_feedback, Mapping)
+                    or source_feedback.get("schema_version") !=
+                        "sentientos.objective_source_evaluator_feedback:v1"
+                    or feedback_policy !=
+                        "deterministic_source_evaluator_feedback_after_attempt:v1"
+                    or source_feedback.get("task_role") !=
+                        "source_task_not_history_required"
+                    or source_feedback.get("task_family_id") != task_family_id
+                    or source_feedback.get("task_digest") != descriptor.get("task_digest")
+                    or source_feedback.get("source_score_digest") != score.get("score_digest")
+                    or source_feedback.get("source_protocol_id")
+                        != payload.get("protocol_id")
+                    or source_feedback.get("source_protocol_digest")
+                        != payload.get("protocol_digest")
+                    or source_feedback.get("source_condition_id") != "history_present"
+                    or not isinstance(source_condition, Mapping)
+                    or source_feedback.get("source_observation_id")
+                        != source_condition.get("observation_id")
+                    or source_feedback.get("source_observation_digest")
+                        != source_condition.get("observation_digest")
+                    or source_feedback.get("source_inference_receipt_id")
+                        != source_condition.get("inference_receipt_id")
+                    or source_feedback.get("source_inference_receipt_digest")
+                        != source_condition.get("inference_receipt_digest")
+                    or source_feedback.get("evaluator") != score.get("evaluator")
+                    or not isinstance(source_feedback.get(
+                        "source_current_projection_id"), str)
+                    or not source_feedback.get("source_current_projection_id")
+                    or not isinstance(source_feedback.get(
+                        "source_current_projection_digest"), str)
+                    or not source_feedback.get("source_current_projection_digest")
+                    or source_feedback.get("source_run_binding_posture") !=
+                        "enclosing_canonical_run_digest_binds_feedback_record:v1"
+                    or source_feedback.get("labels_are_source_only") is not True
+                    or source_feedback.get("authority") is not False
+                    or source_feedback.get("additional_model_calls") != 0
+                    or source_feedback.get("feedback_digest") != _digest(feedback_semantic)
+                    or not isinstance(feedback_rows, list)
+                    or len(feedback_rows) != len(probe_inputs)):
+                continue
+            feedback_valid = True
+            for probe, result, feedback_row in zip(
+                    probe_inputs, probe_results, feedback_rows, strict=True):
+                if (not isinstance(result, Mapping)
+                        or not isinstance(feedback_row, Mapping)
+                        or feedback_row.get("probe_input") != probe
+                        or feedback_row.get("model_prediction")
+                            != result.get("observed_answer")
+                        or feedback_row.get("model_evaluator_correct")
+                            is not result.get("correct")
+                        or feedback_row.get("model_abstained")
+                            is not (result.get("abstained") is True)
+                        or type(feedback_row.get("source_feedback_answer")) is not int):
+                    feedback_valid = False
+                    break
+                source_feedback_examples.append({
+                    "probe_input": probe,
+                    "source_feedback_answer": feedback_row[
+                        "source_feedback_answer"],
+                    "source_feedback_digest": source_feedback["feedback_digest"],
+                })
+            if not feedback_valid or not source_feedback_examples:
+                continue
+            feedback_by_probe = {row["probe_input"]: row for row in feedback_rows}
         score_rows_valid = True
         selective_score = score.get("schema_version") in {
             "sentientos.objective_task_score:v4",
@@ -5126,11 +5304,22 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                     or not calibrated_confidence_valid):
                 score_rows_valid = False
                 break
-            score_bound_examples.append({"probe_input": probe_input,
+            expected_example = {"probe_input": probe_input,
                 "observed_answer": observed_answer,
                 "evaluator_correct": evaluator_correct,
                 "source_score_digest": score["score_digest"],
-                "source_condition": "history_present"})
+                "source_condition": "history_present"}
+            if source_feedback is not None:
+                feedback_row = feedback_by_probe.get(probe_input)
+                if not isinstance(feedback_row, Mapping):
+                    score_rows_valid = False
+                    break
+                expected_example.update({
+                    "source_feedback_answer": feedback_row[
+                        "source_feedback_answer"],
+                    "source_feedback_digest": source_feedback["feedback_digest"],
+                })
+            score_bound_examples.append(expected_example)
         correct_result_count = sum(
             result.get("correct") is True for result in probe_results
             if isinstance(result, Mapping))
@@ -5195,6 +5384,10 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
         rows: list[dict[str, Any]] = []
         valid = True
         for example in examples:
+            example_probe_input = (example.get("probe_input")
+                if isinstance(example, Mapping) else None)
+            feedback_row = (feedback_by_probe.get(example_probe_input)
+                if isinstance(example_probe_input, int) else None)
             abstained = (isinstance(example, Mapping)
                 and isinstance(score, Mapping)
                 and score.get("schema_version") in {
@@ -5206,13 +5399,23 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
             answered = (isinstance(example, Mapping)
                 and type(example.get("observed_answer")) is int
                 and type(example.get("evaluator_correct")) is bool)
+            expected_example_fields = {"probe_input", "observed_answer",
+                "evaluator_correct", "source_score_digest", "source_condition"}
+            if source_feedback is not None:
+                expected_example_fields.update({"source_feedback_answer",
+                    "source_feedback_digest"})
             if (not isinstance(example, Mapping)
-                    or set(example) != {"probe_input", "observed_answer", "evaluator_correct",
-                        "source_score_digest", "source_condition"}
+                    or set(example) != expected_example_fields
                     or type(example.get("probe_input")) is not int
                     or not (answered or abstained)
                     or example.get("source_score_digest") != score.get("score_digest")
-                    or example.get("source_condition") != "history_present"):
+                    or example.get("source_condition") != "history_present"
+                    or (source_feedback is not None and (
+                        example.get("source_feedback_digest")
+                            != source_feedback.get("feedback_digest")
+                        or not isinstance(feedback_row, Mapping)
+                        or example.get("source_feedback_answer")
+                            != feedback_row.get("source_feedback_answer")))):
                 valid = False
                 break
             row = {key: example[key] for key in (
@@ -5752,16 +5955,31 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                     "salted_objective_task_commitment_bound:v1"),
             } if source_context_id is not None else {}),
             "source_score_digest": score["score_digest"],
+            **({"source_feedback_examples": source_feedback_examples,
+                "source_feedback_policy":
+                    "deterministic_source_evaluator_feedback_after_attempt:v1",
+                "source_feedback_observation_count": len(source_feedback_examples),
+                "source_feedback_digest": source_feedback.get("feedback_digest")}
+                if isinstance(source_feedback, Mapping) else {}),
             "source_active_model_identity": (dict(active_model_identity)
                 if isinstance(active_model_identity, Mapping) else None),
             "source_active_model_identity_digest": (active_model_identity_digest
                 if model_identity_bound else None),
+            **({"source_active_model_identity_projection_posture": payload.get(
+                "active_model_identity_projection_posture")}
+                if active_model_identity is None and model_identity_bound else {}),
             "model_identity_binding_posture": ("protocol_bound_source_identity"
                 if model_identity_bound else "source_model_identity_unbound"),
             "applicability_posture": "target_model_identity_unbound",
             "evaluator": score["evaluator"],
             "event_scope": "scored_benchmark_outcome_not_external_environmental_event",
             "examples": rows,
+            **({"source_feedback_examples": source_feedback_examples,
+                "source_feedback_policy":
+                    "deterministic_source_evaluator_feedback_after_attempt:v1",
+                "source_feedback_observation_count": len(source_feedback_examples),
+                "source_feedback_digest": source_feedback.get("feedback_digest")}
+                if isinstance(source_feedback, Mapping) else {}),
             **({"historical_confidence_calibration": {
                 "schema_version": "sentientos.task_family_confidence_calibration:v1",
                 "source_score_digest": score["score_digest"],
@@ -6567,6 +6785,7 @@ def _historical_embodiment_evidence_context(candidate: Mapping[str, Any], *,
                         or projection.get("schema_version") ==
                             "sentientos.model_replacement_interpretation_projection:v6"))
             objective = payload.get("objective_evaluation")
+            objective_mapping = objective if isinstance(objective, Mapping) else {}
             descriptor = payload.get("objective_task_descriptor")
             selective = (objective.get("selective_metrics")
                 if isinstance(objective, Mapping) else None)
@@ -6756,25 +6975,28 @@ def _historical_embodiment_evidence_context(candidate: Mapping[str, Any], *,
                     and re.fullmatch(r"sha256:[0-9a-f]{64}", run_digest)
                     else None)
                 raw_continuity = payload.get("continuity_assessment")
-                continuity_assessment = ({key: raw_continuity.get(key)
+                raw_continuity_mapping = (raw_continuity
+                    if isinstance(raw_continuity, Mapping) else {})
+                continuity_assessment = ({key: raw_continuity_mapping.get(key)
                     for key in ("schema", "history", "history_set_digest", "restart",
                         "input", "model_use", "output", "classification", "improvement")
-                    if (raw_continuity.get(key) is None
-                        or isinstance(raw_continuity.get(key), str)
-                            and len(raw_continuity.get(key)) <= 128)}
+                    if ((raw_value := raw_continuity_mapping.get(key)) is None
+                        or isinstance(raw_value, str) and len(raw_value) <= 128)}
                     if isinstance(raw_continuity, Mapping) else None)
                 score_evidence_binding = None
                 score_contract = payload.get("objective_score_contract")
-                projected_score_digests = objective.get("condition_score_digests")
-                projected_score_vector_valid = (isinstance(projected_score_digests, list)
-                    and len(projected_score_digests) == 5
+                projected_score_digests = objective_mapping.get(
+                    "condition_score_digests")
+                projected_score_digest_items = (projected_score_digests
+                    if isinstance(projected_score_digests, list) else [])
+                projected_score_vector_valid = (len(projected_score_digest_items) == 5
                     and all(isinstance(value, str)
                         and re.fullmatch(r"[0-9a-f]{64}", value) is not None
-                        for value in projected_score_digests))
+                        for value in projected_score_digest_items))
                 if projected_score_vector_valid:
                     score_evidence_binding = {
                         "condition_score_digests": ["sha256:" + value
-                            for value in projected_score_digests],
+                            for value in projected_score_digest_items],
                         "condition_order": expected_order,
                         "score_contract_posture": (
                             "unavailable" if score_contract is None else
@@ -8504,7 +8726,8 @@ def _lesson_dependency_content_projection(record: Mapping[str, Any], *,
         projection_body["dependency_ids_by_role_digest"] = _digest(
             dependency_fields)
         projection_body["dependency_id_counts_by_role"] = {
-            role: len(values) for role, values in dependency_fields.items()}
+            role: len(values) if isinstance(values, list) else 0
+            for role, values in dependency_fields.items()}
         projection_body["unresolved_reference_count"] = len(all_unresolved)
         projection_body["unresolved_references_digest"] = _digest(all_unresolved)
         projection_body["possible_contradiction_id_count"] = len(contradiction_ids)
@@ -23954,6 +24177,9 @@ class ResidentDevelopmentalCognitionOwner:
                 "invocation_output_digest": receipt.output_digest,
                 "output_truncated": receipt.output_truncated,
                 "score": score,
+                **({"objective_source_evaluator_feedback": checkpoint[
+                    "objective_source_evaluator_feedback"]}
+                    if "objective_source_evaluator_feedback" in checkpoint else {}),
             }
         if (lesson_payload is not None and isinstance(lesson_payload.get("lesson_candidate"), Mapping)
                 and source_output_text is not None):
@@ -24103,11 +24329,12 @@ class ResidentDevelopmentalCognitionOwner:
                         break
                     seen_memory_ids.add(memory_id)
             relations = canonical_memory_context.get("correction_relations")
+            relation_rows = relations if isinstance(relations, list) else []
             valid_relations = isinstance(relations, list) and len(relations) <= (
                 len(seen_memory_ids) * MAX_MEMORY_CORRECTION_TARGETS)
             targets_by_source: dict[str, set[str]] = {}
             if valid_relations:
-                for relation in relations:
+                for relation in relation_rows:
                     pair = (relation.get("correcting_memory_id"),
                         relation.get("corrected_memory_id")) if isinstance(
                             relation, Mapping) else (None, None)
@@ -24134,7 +24361,8 @@ class ResidentDevelopmentalCognitionOwner:
                         break
                     targets.add(pair[1])
             if valid_records and valid_relations:
-                correcting_texts = {row["memory_id"]: row["text"] for row in records
+                record_rows = records if isinstance(records, list) else []
+                correcting_texts = {row["memory_id"]: row["text"] for row in record_rows
                     if row["memory_id"] in targets_by_source}
                 valid_relations = valid_competing_correction_groups(
                     canonical_memory_context.get("competing_correction_groups", []),

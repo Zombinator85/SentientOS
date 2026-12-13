@@ -10,6 +10,7 @@ from tools.score_strategy_inclusion_pair_independent import (
 )
 from tools import score_strategy_inclusion_pair_independent as independent_scorer
 from work import strategy_inclusion_intervention as strategy_intervention
+from sentientos.local_model_authority import digest_payload
 
 pytestmark = pytest.mark.no_legacy_skip
 
@@ -61,6 +62,73 @@ def test_wrong_input_copy_diagnostic_separates_wrong_copy_from_other_outcomes() 
         wrong_copy, correct_copy, wrong_noncopy, abstention)] == [
             ("incorrect", True), ("correct", False),
             ("incorrect", False), ("abstained", False)]
+
+
+def test_receipt_output_digest_matches_governed_receipt_encoding() -> None:
+    output = '{"answers":[7]}'
+    digest = independent_scorer._receipt_output_digest(output)
+
+    assert digest == digest_payload({"output": output})
+    assert len(digest) == 64
+    assert not digest.startswith("sha256:")
+
+
+def test_v7_execution_rebinding_keeps_prompt_and_migration_bound() -> None:
+    preview = {
+        "protocol_digest": "sha256:" + "1" * 64,
+        "owner_prompt_pair_preview_digest": "sha256:" + "2" * 64,
+        "preview_request_digests": {"strategy_included": "sha256:" + "3" * 64,
+            "strategy_omitted": "sha256:" + "4" * 64},
+        "invocation_prompt_digests": {"strategy_included": "sha256:" + "5" * 64,
+            "strategy_omitted": "sha256:" + "6" * 64},
+        "source_identity_migration_digest": "sha256:" + "7" * 64,
+        "task_digest": "sha256:" + "8" * 64,
+    }
+    execution = {**preview,
+        "protocol_digest": "sha256:" + "9" * 64,
+        "owner_prompt_pair_preview_digest": "sha256:" + "a" * 64,
+        "preview_request_digests": {"strategy_included": "sha256:" + "b" * 64,
+            "strategy_omitted": "sha256:" + "c" * 64}}
+    report = {"strategy_pair_protocol": preview,
+        "source_identity_migration": {
+            "migration_digest": preview["source_identity_migration_digest"]}}
+    verification = {"protocol_digest": preview["protocol_digest"],
+        "source_identity_migration_verified": True}
+
+    assert independent_scorer._preflight_execution_protocol_rebindings(
+        preflight_report=report, execution_protocol=execution,
+        verification=verification) == [
+            "owner_prompt_pair_preview_digest", "preview_request_digests"]
+
+
+def test_v7_execution_rebinding_rejects_prompt_or_migration_changes() -> None:
+    preview = {
+        "protocol_digest": "sha256:" + "1" * 64,
+        "owner_prompt_pair_preview_digest": "sha256:" + "2" * 64,
+        "preview_request_digests": {"strategy_included": "sha256:" + "3" * 64,
+            "strategy_omitted": "sha256:" + "4" * 64},
+        "invocation_prompt_digests": {"strategy_included": "sha256:" + "5" * 64,
+            "strategy_omitted": "sha256:" + "6" * 64},
+        "source_identity_migration_digest": "sha256:" + "7" * 64,
+        "task_digest": "sha256:" + "8" * 64,
+    }
+    report = {"strategy_pair_protocol": preview,
+        "source_identity_migration": {
+            "migration_digest": preview["source_identity_migration_digest"]}}
+    verification = {"protocol_digest": preview["protocol_digest"],
+        "source_identity_migration_verified": True}
+    execution = {**preview, "protocol_digest": "sha256:" + "9" * 64,
+        "owner_prompt_pair_preview_digest": "sha256:" + "a" * 64,
+        "preview_request_digests": {"strategy_included": "sha256:" + "b" * 64,
+            "strategy_omitted": "sha256:" + "c" * 64},
+        "invocation_prompt_digests": {"strategy_included": "sha256:" + "d" * 64,
+            "strategy_omitted": "sha256:" + "e" * 64}}
+
+    with pytest.raises(IndependentScoreError,
+            match="execution_protocol_preflight_binding_mismatch"):
+        independent_scorer._preflight_execution_protocol_rebindings(
+            preflight_report=report, execution_protocol=execution,
+            verification=verification)
 
 
 def test_malformed_confidence_does_not_discard_answer_scoring(monkeypatch) -> None:
@@ -139,8 +207,7 @@ def test_independent_scorer_keeps_answers_when_confidence_conflicts(monkeypatch)
         "fallback_occurred": False,
         "generation_config": generation_config,
         "output_text": output_text,
-        "output_digest": independent_scorer._payload_digest(
-            {"output": output_text}),
+        "output_digest": independent_scorer._receipt_output_digest(output_text),
         "receipt_id": "receipt-test",
         "receipt_digest": "digest-test",
     }

@@ -80,6 +80,8 @@ FAMILY_TASK_SCHEMA_V6 = "sentientos.affine_prediction_task_family_suite:v6"
 FAMILY_TASK_SCHEMA_V7 = "sentientos.affine_prediction_task_family_suite:v7"
 FAMILY_TASK_SCHEMA_V8 = "sentientos.affine_prediction_task_family_suite:v8"
 FAMILY_TASK_SCHEMA_V9 = "sentientos.affine_prediction_task_family_suite:v9"
+OBJECTIVE_SOURCE_FEEDBACK_POLICY = (
+    "deterministic_source_evaluator_feedback_after_attempt:v1")
 MODULAR_RESIDUE_TASK_SCHEMA_V1 = (
     "sentientos.modular_residue_prediction_task_suite:v1")
 MODULAR_RESIDUE_TASK_FAMILY = "integer_modular_residue_classification"
@@ -1763,7 +1765,9 @@ class ModelReplacementArtifactStore:
                     recurrence_context_id=specification.get(
                         "recurrence_context_id"),
                     recurrence_context_status=specification.get(
-                        "recurrence_context_status"))
+                        "recurrence_context_status"),
+                    source_evaluator_feedback_policy=specification.get(
+                        "source_evaluator_feedback_policy"))
             else:
                 task = (ObjectivePredictionTask(specification["multiplier"], specification["offset"],
                     specification["probe_input"], commitment_nonce=nonce) if isinstance(nonce, str)
@@ -2015,6 +2019,15 @@ class ModelReplacementArtifactStore:
                 score = observation.get("objective_task_score")
                 _verify_objective_score(plan, score, observation.get("output_digest"),
                     output_truncated=observation.get("output_truncated", False))
+                expected_source_feedback = _objective_source_evaluator_feedback(
+                    plan, score)
+                if ((expected_source_feedback is not None
+                        and observation.get("objective_source_evaluator_feedback")
+                            != expected_source_feedback)
+                        or (expected_source_feedback is None
+                            and "objective_source_evaluator_feedback" in observation)):
+                    raise DevelopmentalModelReplacementError(
+                        "objective_source_feedback_observation_binding_invalid")
             current_evaluation = _objective_evaluation(plan, value["observations"])
             prior_probe_evaluation = dict(current_evaluation)
             prior_probe_evaluation.pop("matched_common_answer_brier_comparisons", None)
@@ -2381,6 +2394,7 @@ class ObjectivePredictionTask:
     response_contract_version: int = field(default=1, repr=False)
     recurrence_context_id: str | None = None
     recurrence_context_status: str | None = None
+    source_evaluator_feedback_policy: str | None = field(default=None, repr=False)
 
     def specification(self) -> dict[str, Any]:
         if any(type(value) is not int or abs(value) > 1_000_000
@@ -2435,6 +2449,14 @@ class ObjectivePredictionTask:
         if (type(self.family_contract_version) is not int
                 or self.family_contract_version not in {3, 4, 5, 6, 7, 8, 9}):
             raise DevelopmentalModelReplacementError("objective_task_family_contract_invalid")
+        if (self.source_evaluator_feedback_policy is not None
+                and (self.source_evaluator_feedback_policy
+                        != OBJECTIVE_SOURCE_FEEDBACK_POLICY
+                    or self.task_family_id is None
+                    or self.requires_task_family_history is not False
+                    or not self.additional_probe_inputs)):
+            raise DevelopmentalModelReplacementError(
+                "objective_source_feedback_policy_invalid")
         if (self.family_contract_version in {7, 8, 9}
                 and (self.task_family_id is None or not self.additional_probe_inputs
                     or not isinstance(self.recurrence_context_id, str)
@@ -2538,6 +2560,9 @@ class ObjectivePredictionTask:
                     self.recurrence_context_id)
                 specification["recurrence_context_status"] = (
                     self.recurrence_context_status)
+            if self.source_evaluator_feedback_policy is not None:
+                specification["source_evaluator_feedback_policy"] = (
+                    self.source_evaluator_feedback_policy)
             return specification
         return {"schema_version": "sentientos.affine_prediction_task_suite:v2",
             "multiplier": self.multiplier, "offset": self.offset,
@@ -2708,6 +2733,9 @@ class ObjectivePredictionTask:
                     + descriptor["question"])
             if self.response_contract_version in {2, 3}:
                 descriptor["response_schema_version"] = response_schema
+            if self.source_evaluator_feedback_policy is not None:
+                descriptor["source_evaluator_feedback_policy"] = (
+                    self.source_evaluator_feedback_policy)
             return descriptor
         return {"task_digest": task_digest,
             "task_digest_posture": "salted_private_oracle_commitment:v1",
@@ -3730,6 +3758,93 @@ def _objective_score(plan: Mapping[str, Any], output: object, output_digest: obj
     return {**semantic, "score_digest": _digest(semantic)}
 
 
+def _objective_source_evaluator_feedback(plan: Mapping[str, Any],
+        score: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Build a separate source-only evaluator disclosure without rewriting predictions.
+
+    The feedback is available only for registered task-family source tasks,
+    identified by ``requires_task_family_history is False``. Held-out tasks
+    require history and therefore never disclose their oracle outputs through
+    this channel. The caller binds the returned object into the verified
+    observation after the model attempt.
+    """
+    task = plan.get("task")
+    descriptor = plan.get("task_descriptor")
+    if (not isinstance(task, Mapping) or not isinstance(descriptor, Mapping)
+            or not isinstance(task.get("task_family_id"), str)
+            or not task.get("task_family_id")
+            or task.get("requires_task_family_history") is not False
+            or task.get("source_evaluator_feedback_policy")
+                != OBJECTIVE_SOURCE_FEEDBACK_POLICY
+            or descriptor.get("requires_task_family_history") is not False
+            or descriptor.get("source_evaluator_feedback_policy")
+                != OBJECTIVE_SOURCE_FEEDBACK_POLICY
+            or descriptor.get("task_family_id") != task.get("task_family_id")):
+        return None
+    if (score.get("plan_digest") != plan.get("plan_digest")
+            or score.get("task_digest") != descriptor.get("task_digest")
+            or score.get("evaluator") !=
+                "deterministic_exact_integer_suite_oracle_v2"
+            or score.get("schema_version") not in {
+                "sentientos.objective_task_score:v3",
+                "sentientos.objective_task_score:v4",
+                "sentientos.objective_task_score:v5",
+                "sentientos.objective_task_score:v6"}
+            or score.get("status") not in {"correct", "incorrect", "selective"}
+            or not isinstance(score.get("score_digest"), str)
+            or score.get("score_digest") != _digest({key: value
+                for key, value in score.items() if key != "score_digest"})):
+        raise DevelopmentalModelReplacementError(
+            "objective_source_feedback_score_binding_invalid")
+    probes = task.get("probe_inputs")
+    results = score.get("probe_results")
+    expected = _objective_expected_answers(task)
+    if (not isinstance(probes, list) or len(probes) != len(expected)
+            or not isinstance(results, list) or len(results) != len(probes)
+            or score.get("probe_count") != len(probes)):
+        raise DevelopmentalModelReplacementError(
+            "objective_source_feedback_probe_binding_invalid")
+    feedback_rows: list[dict[str, Any]] = []
+    for probe, target, result in zip(probes, expected, results, strict=True):
+        if not isinstance(result, Mapping) or result.get("probe_input") != probe:
+            raise DevelopmentalModelReplacementError(
+                "objective_source_feedback_probe_binding_invalid")
+        prediction = result.get("observed_answer")
+        abstained = result.get("abstained") is True
+        evaluator_correct = result.get("correct")
+        expected_correct = prediction == target if type(prediction) is int else None
+        if (type(probe) is not int
+                or type(evaluator_correct) not in {bool, type(None)}
+                or evaluator_correct is not expected_correct
+                or abstained != (prediction is None)
+                or (abstained and evaluator_correct is not None)):
+            raise DevelopmentalModelReplacementError(
+                "objective_source_feedback_outcome_binding_invalid")
+        feedback_rows.append({
+            "probe_input": probe,
+            "model_prediction": prediction,
+            "model_evaluator_correct": evaluator_correct,
+            "model_abstained": abstained,
+            "source_feedback_answer": target,
+        })
+    semantic = {
+        "schema_version": "sentientos.objective_source_evaluator_feedback:v1",
+        "task_role": "source_task_not_history_required",
+        "task_family_id": task["task_family_id"],
+        "task_digest": descriptor["task_digest"],
+        "source_plan_digest": plan["plan_digest"],
+        "source_score_digest": score["score_digest"],
+        "evaluator": score["evaluator"],
+        "disclosure_rule": "deterministic_source_evaluator_after_attempt:v1",
+        "feedback_observation_count": len(feedback_rows),
+        "additional_model_calls": 0,
+        "labels_are_source_only": True,
+        "authority": False,
+        "rows": feedback_rows,
+    }
+    return {**semantic, "feedback_digest": _digest(semantic)}
+
+
 def _objective_score_v4_legacy(plan: Mapping[str, Any], output: object,
         output_digest: object, *, output_truncated: bool = False) -> dict[str, Any]:
     """Recompute historical v4 selective scores with their original aggregate semantics."""
@@ -4460,8 +4575,13 @@ class DevelopmentalModelReplacementExperiment:
             truncated = receipt.get("output_truncated", False)
             if type(truncated) is not bool:
                 raise DevelopmentalModelReplacementError("objective_output_truncation_invalid")
-            semantic["objective_task_score"] = _objective_score(self.objective_plan,
+            objective_score = _objective_score(self.objective_plan,
                 receipt.get("output_text"), receipt["output_digest"], output_truncated=truncated)
+            semantic["objective_task_score"] = objective_score
+            source_feedback = _objective_source_evaluator_feedback(
+                self.objective_plan, objective_score)
+            if source_feedback is not None:
+                semantic["objective_source_evaluator_feedback"] = source_feedback
         semantic.update(_resource_receipt_binding(receipt))
         semantic.update(_model_serving_receipt_reference(receipt))
         semantic.update(_prior_cognition_bindings(self.context.current_projection_payload))
@@ -4538,13 +4658,27 @@ class DevelopmentalModelReplacementExperiment:
                     "objective_generation_budget_drift")
         score = value.get("objective_task_score")
         if self.objective_plan is not None:
+            if not isinstance(score, Mapping):
+                raise DevelopmentalModelReplacementError("objective_task_score_invalid")
             if type(value.get("output_truncated")) is not bool:
                 raise DevelopmentalModelReplacementError("objective_output_truncation_invalid")
             self.store.verify_objective_plan(self.protocol, self.objective_plan)
             _verify_objective_score(self.objective_plan, score, value.get("output_digest"),
                 output_truncated=value["output_truncated"])
+            expected_source_feedback = _objective_source_evaluator_feedback(
+                self.objective_plan, score)
+            if ((expected_source_feedback is not None
+                    and value.get("objective_source_evaluator_feedback")
+                        != expected_source_feedback)
+                    or (expected_source_feedback is None
+                        and "objective_source_evaluator_feedback" in value)):
+                raise DevelopmentalModelReplacementError(
+                    "objective_source_feedback_observation_binding_invalid")
         elif score is not None:
             raise DevelopmentalModelReplacementError("objective_task_oracle_missing")
+        elif "objective_source_evaluator_feedback" in value:
+            raise DevelopmentalModelReplacementError(
+                "objective_source_feedback_without_source_score")
         if serving_binding:
             serving_verifier = getattr(endpoint, "verify_persisted_observation_receipts", None)
             if callable(serving_verifier):
