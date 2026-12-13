@@ -45,6 +45,9 @@ from sentientos.local_model import (
     candidate_configuration_payload,
     legacy_candidate_artifact_identity,
 )
+from sentientos.rootless_experimental_ollama_epistemic_session import (
+    ROOTLESS_DEVELOPMENTAL_MAX_NEW_TOKENS,
+)
 from sentientos.local_model_authority import (
     build_rootless_experimental_developmental_authority_map,
     digest_payload,
@@ -451,7 +454,9 @@ def build_preflight(*, cycle_root: Path, seed: int,
         candidate = ModelCandidate(manifest_path, "ollama", model_name, options)
         model_config = ModelConfig([candidate], default_engine="ollama",
             max_context_tokens=int(config_payload["max_context_tokens"]),
-            generation=GenerationConfig(**dict(config_payload["generation"])))
+            generation=GenerationConfig(
+                max_new_tokens=ROOTLESS_DEVELOPMENTAL_MAX_NEW_TOKENS,
+                temperature=0, top_p=1))
         resolved, semantic, content, size, sidecar = candidate_artifact_identity(
             candidate, {}, "ollama")
         identity = ActiveModelIdentity(engine="ollama",
