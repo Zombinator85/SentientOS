@@ -48,6 +48,9 @@ from work.run_sibling_chat_recall import (
 from work.ordinary_chat_transfer_model_identity import (
     MODEL_MANIFEST_SHA256, validate_target_model_identity,
 )
+from work.ordinary_chat_transfer_source_precommit import (
+    verify_plan_source_precommit,
+)
 
 
 MODEL = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
@@ -221,9 +224,26 @@ def validate_frozen_artifacts(plan: Mapping[str, Any], preflight: Mapping[str, A
             or _sha256(plan_bytes) != expected_plan_sha256
             or _sha256(preflight_bytes) != expected_preflight_sha256):
         raise ValueError("reviewed plan or owner-preflight file hash does not match")
+    plan_schema = plan.get("schema")
+    if plan_schema == "sentientos.ordinary_chat_independent_transfer_plan_draft:v3":
+        verified_source = verify_plan_source_precommit(plan=plan,
+            repository_root=repository_root)
+        source_precommit_digest = verified_source.get("precommit_digest")
+        expected_preflight_schema = (
+            "sentientos.ordinary_chat_independent_transfer_owner_preflight:v3")
+        if (preflight.get("source_precommit_digest")
+                != source_precommit_digest):
+            raise ValueError("owner preflight does not bind pretarget source bytes")
+    elif (plan_schema ==
+            "sentientos.ordinary_chat_independent_transfer_plan_draft:v2"
+            and plan.get("support_evidence_status")
+                == "source_claims_supplied_not_authenticated"):
+        raise ValueError("source-bound inference requires a pretarget source precommit")
+    else:
+        expected_preflight_schema = (
+            "sentientos.ordinary_chat_independent_transfer_owner_preflight:v2")
     validate_prior_exposure_inventory(dict(plan), require_supplied=True)
-    if (preflight.get("schema")
-            != "sentientos.ordinary_chat_independent_transfer_owner_preflight:v2"
+    if (preflight.get("schema") != expected_preflight_schema
             or preflight.get("status") != "owner_prompts_captured_no_inference"
             or preflight.get("inference_performed") is not False
             or preflight.get("plan_digest") != _canonical_digest(dict(plan))
@@ -297,6 +317,8 @@ def run_frozen_cohort(plan_path: Path, preflight_path: Path,
     if (fresh.get("captures") != preflight.get("captures")
             or fresh.get("capture_binding") != preflight.get("capture_binding")
             or fresh.get("capture_source_sha256") != preflight.get("capture_source_sha256")
+            or fresh.get("source_precommit_digest")
+                != preflight.get("source_precommit_digest")
             or fresh.get("source_claim_bundle_digest")
                 != preflight.get("source_claim_bundle_digest")):
         raise ValueError("fresh resident-owner preflight differs from the reviewed capture")
@@ -418,6 +440,9 @@ def run_frozen_cohort(plan_path: Path, preflight_path: Path,
             "schema": "sentientos.ordinary_chat_independent_transfer_run:v1",
             "plan_digest": _canonical_digest(plan),
             "owner_preflight_digest": _canonical_digest(preflight),
+            "source_precommit_digest": (
+                plan.get("source_precommit", {}).get("receipt_digest")
+                if isinstance(plan.get("source_precommit"), Mapping) else None),
             "invocation_receipt_validation_digest": _canonical_digest(validated_receipts),
             "inference_performed": bool(trials or failures),
             "model_identity": actual_identity,

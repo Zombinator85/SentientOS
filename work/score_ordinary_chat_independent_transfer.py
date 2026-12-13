@@ -71,16 +71,35 @@ def score_run(plan: Mapping[str, Any], scoring_key: Mapping[str, Any],
     runner must separately validate model identity, prompt digests, history
     selection, and governed invocation receipts before passing a run here.
     """
+    is_v3_plan = (isinstance(plan, Mapping) and plan.get("schema") ==
+        "sentientos.ordinary_chat_independent_transfer_plan_draft:v3")
+    expected_plan_schema = (
+        "sentientos.ordinary_chat_independent_transfer_plan_draft:v3"
+        if is_v3_plan else
+        "sentientos.ordinary_chat_independent_transfer_plan_draft:v2")
+    expected_key_schema = (
+        "sentientos.ordinary_chat_independent_transfer_scoring_key:v2"
+        if is_v3_plan else
+        "sentientos.ordinary_chat_independent_transfer_scoring_key:v1")
     if (not isinstance(plan, Mapping) or not isinstance(scoring_key, Mapping)
             or not isinstance(run, Mapping)
-            or plan.get("schema") != "sentientos.ordinary_chat_independent_transfer_plan_draft:v2"
+            or plan.get("schema") != expected_plan_schema
             or plan.get("status") != "cpu_design_only_not_frozen"
-            or scoring_key.get("schema")
-                != "sentientos.ordinary_chat_independent_transfer_scoring_key:v1"
+            or scoring_key.get("schema") != expected_key_schema
             or run.get("schema") not in {_FIXTURE_RUN_SCHEMA, _EXECUTION_RUN_SCHEMA}
             or run.get("plan_digest") != _canonical_digest(plan)
             or plan.get("private_scoring_key_digest") != _canonical_digest(scoring_key)):
         raise ValueError("plan, scoring key, or run identity is invalid")
+    if is_v3_plan:
+        source_precommit = plan.get("source_precommit")
+        if (not isinstance(source_precommit, Mapping)
+                or scoring_key.get("source_precommit_digest")
+                    != source_precommit.get("receipt_digest")
+                or plan.get("source_precommit_verified_before_target_generation")
+                    is not True
+                or run.get("source_precommit_digest")
+                    != source_precommit.get("receipt_digest")):
+            raise ValueError("plan, scoring key, and run source precommit differ")
     if run.get("schema") == _EXECUTION_RUN_SCHEMA:
         if (run.get("inference_performed") is not True
                 or any(not isinstance(run.get(name), str)
@@ -136,6 +155,16 @@ def score_run(plan: Mapping[str, Any], scoring_key: Mapping[str, Any],
         prior_exposure_inputs=exposure_inputs,
         prior_exposure_source_manifest=plan.get(
             "prior_exposure_source_manifest"))
+    if is_v3_plan:
+        rebuilt_key = dict(rebuilt_key)
+        rebuilt_key["schema"] = expected_key_schema
+        rebuilt_key["source_precommit_digest"] = plan[
+            "source_precommit"]["receipt_digest"]
+        rebuilt_plan = dict(rebuilt_plan)
+        rebuilt_plan["schema"] = expected_plan_schema
+        rebuilt_plan["source_precommit"] = dict(plan["source_precommit"])
+        rebuilt_plan["source_precommit_verified_before_target_generation"] = True
+        rebuilt_plan["private_scoring_key_digest"] = _canonical_digest(rebuilt_key)
     if dict(plan) != rebuilt_plan or dict(scoring_key) != rebuilt_key:
         raise ValueError("plan or scoring key differs from deterministic construction")
 
