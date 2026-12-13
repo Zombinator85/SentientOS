@@ -75,7 +75,8 @@ def _verified_histogram(value: dict[str, Any]) -> tuple[dict[int, int], int, int
     if (value.get("report_digest") != digest(body)
             or value.get("schema_version") not in {
                 "sentientos.variable_mapping_source_outcome_diagnostic:v1",
-                "sentientos.variable_mapping_source_outcome_diagnostic:v2"}
+                "sentientos.variable_mapping_source_outcome_diagnostic:v2",
+                "sentientos.variable_mapping_source_outcome_diagnostic:v5"}
             or value.get("pair_count") != PAIR_COUNT
             or value.get("authority") is not False
             or value.get("learning_established") is not False

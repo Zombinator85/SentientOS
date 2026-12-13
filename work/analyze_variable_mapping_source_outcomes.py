@@ -137,6 +137,7 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
         raise ValueError("source_outcome_cohort_slot_count_invalid")
 
     condition_counts = {condition: Counter() for condition in CONDITIONS}
+    pair_condition_counts: dict[str, dict[str, Counter[str]]] = {}
     run_statuses: Counter[str] = Counter()
     history_binding_count = 0
     score_digests: list[str] = []
@@ -162,6 +163,8 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
                 or (pair_id, run_index) in seen_slots):
             raise ValueError("source_outcome_slot_identity_invalid")
         seen_slots.add((pair_id, run_index))
+        pair_counts = pair_condition_counts.setdefault(pair_id, {
+            condition: Counter() for condition in CONDITIONS})
         score_digests.append(score["score_digest"])
         run_statuses[str(score.get("score_status"))] += 1
         history_binding_count += score.get("source_history_score_binding") == \
@@ -204,6 +207,8 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
                 if condition_score.get("correct_count") != 0:
                     raise ValueError("source_outcome_invalid_answer_count_mismatch")
                 condition_counts[condition]["unscorable"] += probe_count
+                pair_counts[condition]["unscorable"] += probe_count
+                pair_counts[condition]["probe_opportunities"] += probe_count
                 continue
             if len(probes) != probe_count:
                 raise ValueError("source_outcome_probe_rows_invalid")
@@ -218,12 +223,15 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
                     observed_correct += correct
                     if not correct and answer == probe.get("probe_input"):
                         condition_counts[condition]["wrong_copied_input"] += 1
+                        pair_counts[condition]["wrong_copied_input"] += 1
                 elif (correct is None and answer is None
                         and probe.get("abstained") is True):
                     kind = "abstained"
                 else:
                     raise ValueError("source_outcome_probe_outcome_invalid")
                 condition_counts[condition][kind] += 1
+                pair_counts[condition][kind] += 1
+                pair_counts[condition]["probe_opportunities"] += 1
             if condition_score.get("correct_count") != observed_correct:
                 raise ValueError("source_outcome_correct_count_mismatch")
 
@@ -231,8 +239,57 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
         for index in range(1, PAIR_COUNT + 1)
         for run_index in range(1, runs_per_pair + 1)}
     if (seen_slots != expected_slots
-            or len(probe_counts) != 1):
+            or len(probe_counts) != 1
+            or set(pair_condition_counts) != {
+                f"variable-mapping-{index:02d}"
+                for index in range(1, PAIR_COUNT + 1)}):
         raise ValueError("source_outcome_roster_shape_invalid")
+
+    paired_contrasts: dict[str, dict[str, Counter[str]]] = {
+        contrast: {metric: Counter() for metric in (
+            "correct", "incorrect", "abstained", "unscorable",
+            "wrong_copied_input")}
+        for contrast in (
+            "history_present_vs_withheld", "history_restored_vs_withheld",
+            "history_restored_vs_present")}
+    pair_level_outcomes = []
+    for pair_id in sorted(pair_condition_counts):
+        conditions_for_pair = pair_condition_counts[pair_id]
+        condition_summary = {
+            condition: {metric: conditions_for_pair[condition][metric]
+                for metric in ("correct", "incorrect", "abstained",
+                    "unscorable", "wrong_copied_input",
+                    "probe_opportunities")}
+            for condition in CONDITIONS}
+        contrasts_for_pair: dict[str, dict[str, int]] = {}
+        for contrast, (left, right) in {
+                "history_present_vs_withheld": (
+                    "history_present", "history_withheld"),
+                "history_restored_vs_withheld": (
+                    "history_restored", "history_withheld"),
+                "history_restored_vs_present": (
+                    "history_restored", "history_present")}.items():
+            metric_deltas = {}
+            for metric in paired_contrasts[contrast]:
+                delta = (conditions_for_pair[left][metric]
+                    - conditions_for_pair[right][metric])
+                metric_deltas[f"{metric}_delta"] = delta
+                direction = "greater" if delta > 0 else (
+                    "less" if delta < 0 else "equal")
+                paired_contrasts[contrast][metric][direction] += 1
+            contrasts_for_pair[contrast] = metric_deltas
+        pair_level_outcomes.append({
+            "pair_id": pair_id,
+            "source_runs_aggregated": runs_per_pair,
+            "condition_outcome_counts": condition_summary,
+            "paired_count_deltas": contrasts_for_pair,
+        })
+    pair_level_contrast_directions = {
+        contrast: {metric: {
+            direction: paired_contrasts[contrast][metric][direction]
+            for direction in ("greater", "equal", "less")}
+            for metric in paired_contrasts[contrast]}
+        for contrast in paired_contrasts}
     audited_score_digests: list[str] = []
     for row in pair_support:
         values = row.get("source_score_digests")
@@ -254,11 +311,7 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
         support_histogram[str(value)] += 1
 
     body = {
-        "schema_version": ("sentientos.variable_mapping_source_outcome_diagnostic:v4"
-            if source_yield_path is None else
-            "sentientos.variable_mapping_source_outcome_diagnostic:v2"
-            if runs_per_pair == 3 else
-            "sentientos.variable_mapping_source_outcome_diagnostic:v1"),
+        "schema_version": "sentientos.variable_mapping_source_outcome_diagnostic:v5",
         "roster_digest": roster_digest,
         "cohort_plan_digest": cohort_plan_digest,
         "candidate_audit_digest": candidate_digest,
@@ -277,6 +330,10 @@ def _analyze(*, source_root: Path, candidate_audit_path: Path,
             condition: {key: condition_counts[condition][key]
                 for key in ("correct", "incorrect", "abstained", "unscorable")}
             for condition in CONDITIONS},
+        "pair_level_outcomes": pair_level_outcomes,
+        "pair_level_contrast_direction_counts": pair_level_contrast_directions,
+        "pair_level_summary_posture": (
+            "descriptive_pair_clustered_no_inferential_claim"),
         "wrong_answer_equal_to_probe_input_counts": {
             condition: condition_counts[condition]["wrong_copied_input"]
             for condition in CONDITIONS},
