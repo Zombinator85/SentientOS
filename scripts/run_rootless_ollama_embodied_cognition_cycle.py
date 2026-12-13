@@ -4929,6 +4929,7 @@ def _runtime_observation(model_digest: str) -> tuple[dict[str, Any], str]:
     with opener.open(request, timeout=5) as response:
         payload = json.loads(response.read(4096).decode("utf-8"))
     observed = {"backend": "ollama-loopback",
+        "api_base": "http://127.0.0.1:11434",
         "version": str(payload.get("version", "unknown")),
         "model_manifest_digest": model_digest,
         "runtime_attestation": "local_observation_only"}
