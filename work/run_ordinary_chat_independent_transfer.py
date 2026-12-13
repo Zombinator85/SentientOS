@@ -404,13 +404,15 @@ def run_frozen_cohort(plan_path: Path, preflight_path: Path,
                 "invocation_prompt_digest": prompt_digest,
                 "receipt_id": receipt.receipt_id,
                 "receipt_digest": receipt.receipt_digest,
+                "receipt_output_digest": disk["output_digest"],
                 "active_model_identity": actual_identity,
                 "session_id": session_id,
             }
             _save_private_artifact(trial_root / "result.json", trial_row)
             trials.append(trial_row)
             validated_receipts.append({"receipt_id": receipt.receipt_id,
-                "receipt_digest": receipt.receipt_digest})
+                "receipt_digest": receipt.receipt_digest,
+                "receipt_output_digest": disk["output_digest"]})
         run = {
             "schema": "sentientos.ordinary_chat_independent_transfer_run:v1",
             "plan_digest": _canonical_digest(plan),
