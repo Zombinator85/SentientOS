@@ -588,6 +588,7 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             or (feedback_source_application and (
                 expected_correct_support_examples_by_run is not None
                 or candidate_bound_raw_example_task
+                or not isinstance(expected_source_feedback_examples_by_run, tuple)
                 or len(expected_source_feedback_examples_by_run) != 3
                 or not isinstance(expected_support_source_task_digests, tuple)
                 or len(expected_support_source_task_digests) != len(
