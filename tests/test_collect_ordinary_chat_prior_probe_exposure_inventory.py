@@ -35,6 +35,8 @@ def _prior_target_inventory(probes: list[int]) -> dict[str, Any]:
         probe_inputs=probes, source_artifacts=[{
             "source_id": "completed-target-cohort-20261201",
             "source_artifact_sha256": "c" * 64,
+            "completion_artifact_sha256": "d" * 64,
+            "completion_plan_digest": "sha256:" + "e" * 64,
             "probe_inputs": probes,
         }])
 
@@ -86,6 +88,16 @@ def test_prior_exposure_inventory_combines_owner_history_and_published_inputs(
         "inventory_digest"] == prior_target_inventory["inventory_digest"]
     assert result["source_manifest"]["prior_target_inventory"]["status"] == (
         "caller_asserted_source_artifact_digests_not_independently_authenticated")
+    target_bindings = result["source_manifest"]["prior_target_inventory"][
+        "source_artifact_bindings"]
+    assert target_bindings == [{
+        "source_id": "completed-target-cohort-20261201",
+        "source_artifact_sha256": "c" * 64,
+        "completion_artifact_sha256": "d" * 64,
+        "completion_plan_digest": "sha256:" + "e" * 64,
+        "distinct_probe_input_count": 2,
+        "probe_input_values_digest": collector._canonical_digest([100, 400]),
+    }]
     plan, _ = build_plan(20261130,
         prior_exposure_inputs=result["unique_prior_probe_inputs"],
         prior_exposure_source_manifest=result["source_manifest"])
@@ -146,5 +158,19 @@ def test_prior_target_inventory_requires_union_of_bound_artifact_inputs() -> Non
             probe_inputs=[300], source_artifacts=[{
                 "source_id": "completed-target-cohort-20261201",
                 "source_artifact_sha256": "c" * 64,
+                "completion_artifact_sha256": "d" * 64,
+                "completion_plan_digest": "sha256:" + "e" * 64,
                 "probe_inputs": [301],
+            }])
+
+
+def test_prior_target_inventory_requires_plan_and_completion_fingerprints() -> None:
+    with pytest.raises(ValueError, match="prior target exposure inventory binding"):
+        collector.build_prior_target_exposure_inventory(
+            probe_inputs=[300], source_artifacts=[{
+                "source_id": "completed-target-cohort-20261201",
+                "source_artifact_sha256": "c" * 64,
+                "completion_artifact_sha256": "invalid",
+                "completion_plan_digest": "sha256:" + "e" * 64,
+                "probe_inputs": [300],
             }])
