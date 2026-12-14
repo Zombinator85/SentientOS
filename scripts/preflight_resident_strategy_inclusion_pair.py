@@ -315,19 +315,19 @@ def _read_completed_source_task_receipt(cycle_root: Path,
             raise ValueError("source_task_identity_anchor_artifact_missing")
     try:
         run = json.loads(run_path.read_text(encoding="utf-8"))
-        score = json.loads(score_path.read_text(encoding="utf-8"))
+        evaluation = json.loads(score_path.read_text(encoding="utf-8"))
         preregistration = json.loads(
             preregistration_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError("source_task_identity_anchor_artifact_invalid") from exc
     run_semantic = {key: value for key, value in run.items()
         if key != "run_report_digest"} if isinstance(run, Mapping) else {}
-    score_semantic = {key: value for key, value in score.items()
-        if key != "score_digest"} if isinstance(score, Mapping) else {}
+    score_semantic = {key: value for key, value in evaluation.items()
+        if key != "score_digest"} if isinstance(evaluation, Mapping) else {}
     identity = (preregistration.get("model_identity")
         if isinstance(preregistration, Mapping) else None)
-    receipt_bindings = score.get("source_receipts") if isinstance(
-        score, Mapping) else None
+    receipt_bindings = evaluation.get("source_receipts") if isinstance(
+        evaluation, Mapping) else None
     reported_score_path = (Path(run.get("score_path", ""))
         if isinstance(run, Mapping)
         and isinstance(run.get("score_path"), str) else None)
@@ -345,19 +345,19 @@ def _read_completed_source_task_receipt(cycle_root: Path,
             or run.get("run_id") != cycle_root.name
             or run.get("run_id") != preregistration.get("run_id")
             or not reported_score_path_matches
-            or run.get("score_digest") != score.get("score_digest")
+            or run.get("score_digest") != evaluation.get("score_digest")
             or run.get("run_report_digest") !=
                 "sha256:" + digest_payload(run_semantic)
-            or not isinstance(score, Mapping)
-            or score.get("schema_version") !=
+            or not isinstance(evaluation, Mapping)
+            or evaluation.get("schema_version") !=
                 "sentientos.variable_mapping_source_task_score:v1"
-            or score.get("score_digest") !=
+            or evaluation.get("score_digest") !=
                 "sha256:" + digest_payload(score_semantic)
-            or score.get("plan_digest") != run.get("plan_digest")
-            or score.get("cohort_plan_digest") !=
+            or evaluation.get("plan_digest") != run.get("plan_digest")
+            or evaluation.get("cohort_plan_digest") !=
                 run.get("cohort_plan_digest")
-            or score.get("pair_id") != run.get("pair_id")
-            or score.get("source_run_index") != run.get("source_run_index")
+            or evaluation.get("pair_id") != run.get("pair_id")
+            or evaluation.get("source_run_index") != run.get("source_run_index")
             or not isinstance(identity, Mapping) or not identity
             or not isinstance(receipt_bindings, list)
             or len(receipt_bindings) != 3):
