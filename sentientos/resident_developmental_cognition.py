@@ -4059,9 +4059,82 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
         include_registered_scope: bool = False,
         include_prescriptive_use_policy: bool = False,
         include_lean_prescriptive_projection: bool = False,
-        include_owner_verified_applicability_projection: bool = False
+        include_owner_verified_applicability_projection: bool = False,
+        include_factorized_v9_projection: bool = False,
+        include_applicability_proof: bool = False,
+        include_per_probe_action_guidance: bool = False
         ) -> dict[str, Any]:
     """Project descriptive evidence separately from conditional use guidance."""
+    if include_factorized_v9_projection:
+        task_family_id = strategy.get("task_family_id")
+        fixed_mapping = (FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(task_family_id)
+            if isinstance(task_family_id, str) else None)
+        expected_relation = (None if fixed_mapping is None else
+            f"output = {fixed_mapping[0]} * input + {fixed_mapping[1]}")
+        if (include_applicability_proof
+                and strategy.get("relation") != expected_relation):
+            raise ResidentDevelopmentalCognitionError(
+                "factorized_strategy_applicability_proof_not_registry_bound")
+        projection: dict[str, Any] = {
+            "schema_version": (
+                "sentientos.accumulated_integer_affine_strategy_compact:v9"),
+            "task_family_id": strategy.get("task_family_id"),
+            "history_task_family_ids": list(strategy.get(
+                "history_task_family_ids", ())),
+            "target_active_model_identity_digest": strategy.get(
+                "target_active_model_identity_digest"),
+            "relation": strategy.get("relation"),
+            "scope": strategy.get("scope"),
+            "descriptive_evidence": {
+                "schema_version": "sentientos.accumulated_strategy_descriptive_evidence:v1",
+                "basis": ("registered_source_task_evaluator_feedback"
+                    if strategy.get("supporting_evidence_regime")
+                        == "verified_source_evaluator_feedback" else
+                    "registry_checked_score_bound_correct_examples"),
+                "supporting_distinct_input_count": strategy.get(
+                    "supporting_distinct_input_count"),
+                "supporting_run_count": strategy.get("supporting_run_count"),
+                "supporting_evidence_regime": strategy.get(
+                    "supporting_evidence_regime"),
+                "source_feedback_observation_count": strategy.get(
+                    "source_feedback_observation_count"),
+                "independent_input_anchor_run_count": strategy.get(
+                    "independent_input_anchor_run_count"),
+                "strategy_digest": strategy.get("strategy_digest"),
+            },
+            "prescriptive_use_policy": {
+                "schema_version": "sentientos.scoped_candidate_prescriptive_use_policy:v4",
+                "role": "conditional_fallible_prediction_guidance",
+                "target_task_family_id": strategy.get("task_family_id"),
+                "scope": strategy.get("scope"),
+                "abstain_when": [
+                    "current_task_contains_explicit_mapping_evidence_conflicting_with_relation",
+                    "the_relation_cannot_be_computed_for_a_probe"],
+                "uncertainty": (
+                    "held_out_accuracy_and_transfer_performance_are_not_yet_established"),
+                "claim_boundary": (
+                    "prediction_is_not_proof_of_transfer_learning_truth_authority_or_cross_model_performance"),
+            },
+            "omission_posture": (
+                "source_refs_and_input_digests_rederived_from_selected_packets:v2"),
+        }
+        if include_applicability_proof:
+            projection["applicability_verification"] = {
+                "schema_version": "sentientos.fixed_affine_candidate_applicability_verification:v1",
+                "status": "registered_target_family_and_source_evidence_verified",
+                "target_task_family_id": strategy.get("task_family_id"),
+                "basis": (
+                    "registered_fixed_mapping_contract_and_verified_source_evaluator_feedback"
+                    if strategy.get("supporting_evidence_regime") ==
+                        "verified_source_evaluator_feedback" else
+                    "registered_fixed_mapping_contract_and_score_bound_source_examples"),
+                "target_answers_inspected": False,
+                "held_out_performance_evaluated": False,
+            }
+        if include_per_probe_action_guidance:
+            projection["prescriptive_use_policy"]["action_when_applicable"] = (
+                "apply_the_relation_to_each_probe_as_a_fallible_prediction")
+        return projection
     if include_owner_verified_applicability_projection:
         return {
             "schema_version": (
@@ -4218,6 +4291,49 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
                 "prediction_does_not_establish_transfer_learning_truth_authority_or_cross_model_performance"),
         }
     return compact
+
+
+_FACTORIAL_STRATEGY_PROJECTION_MODES = {
+    "factorial_v9_proof_off_action_off": (False, False),
+    "factorial_v9_proof_off_action_on": (False, True),
+    "factorial_v9_proof_on_action_off": (True, False),
+    "factorial_v9_proof_on_action_on": (True, True),
+}
+
+
+def _factorial_strategy_projection_options(projection: object) -> dict[str, bool]:
+    """Recover the two v9 treatment factors from the delivered projection."""
+    if (not isinstance(projection, Mapping)
+            or projection.get("schema_version") !=
+                "sentientos.accumulated_integer_affine_strategy_compact:v9"):
+        return {}
+    policy = projection.get("prescriptive_use_policy")
+    return {
+        "include_factorized_v9_projection": True,
+        "include_applicability_proof": isinstance(
+            projection.get("applicability_verification"), Mapping),
+        "include_per_probe_action_guidance": (
+            isinstance(policy, Mapping)
+            and policy.get("action_when_applicable") ==
+                "apply_the_relation_to_each_probe_as_a_fallible_prediction"),
+    }
+
+
+def _compact_accumulated_strategy_for_prompt(strategy: Mapping[str, Any]
+        ) -> dict[str, Any]:
+    """Select an opt-in projection while preserving the established default."""
+    mode = os.environ.get("SENTIENTOS_CANDIDATE_APPLICABILITY_PROJECTION")
+    if mode == "owner_verified_v8":
+        return _compact_accumulated_integer_affine_strategy(strategy,
+            include_owner_verified_applicability_projection=True)
+    if mode in _FACTORIAL_STRATEGY_PROJECTION_MODES:
+        proof, action = _FACTORIAL_STRATEGY_PROJECTION_MODES[mode]
+        return _compact_accumulated_integer_affine_strategy(strategy,
+            include_factorized_v9_projection=True,
+            include_applicability_proof=proof,
+            include_per_probe_action_guidance=action)
+    return _compact_accumulated_integer_affine_strategy(strategy,
+        include_lean_prescriptive_projection=True)
 
 TaskFamilyConflictKey = int | tuple[str, int]
 
@@ -10709,16 +10825,8 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                 if (accumulated_strategy is not None
                         and not omit_accumulated_candidate_strategy):
                     candidate["task_family_accumulated_candidate_strategy"] = (
-                        _compact_accumulated_integer_affine_strategy(
-                            accumulated_strategy,
-                            include_lean_prescriptive_projection=(
-                                os.environ.get(
-                                    "SENTIENTOS_CANDIDATE_APPLICABILITY_PROJECTION")
-                                != "owner_verified_v8"),
-                            include_owner_verified_applicability_projection=(
-                                os.environ.get(
-                                    "SENTIENTOS_CANDIDATE_APPLICABILITY_PROJECTION")
-                                == "owner_verified_v8")))
+                        _compact_accumulated_strategy_for_prompt(
+                            accumulated_strategy))
                 if self_model_selection is not None:
                     omitted_conflicts = self_model_selection.get(
                         "omitted_conflict_groups", ())
@@ -10880,7 +10988,9 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                         "supporting_model_identity_count",
                         "source_run_model_identity_relation_counts",
                         "supporting_source_count",
-                        "comparison_unavailable_source_count", "posture",
+                        "comparison_unavailable_source_count",
+                        "supporting_evidence_regime",
+                        "source_feedback_observation_count", "posture",
                         "performance_transfer_established",
                         "learning_established", "historical_only",
                         "current_truth", "authority", "strategy_digest")
@@ -12058,7 +12168,8 @@ def _task_family_history_prompt_projection(context: Mapping[str, Any], *,
                 "sentientos.accumulated_integer_affine_strategy_compact:v5",
                 "sentientos.accumulated_integer_affine_strategy_compact:v6",
                 "sentientos.accumulated_integer_affine_strategy_compact:v7",
-                "sentientos.accumulated_integer_affine_strategy_compact:v8"})
+                "sentientos.accumulated_integer_affine_strategy_compact:v8",
+                "sentientos.accumulated_integer_affine_strategy_compact:v9"})
     compact_strategy_schema = (context.get(
         "task_family_accumulated_candidate_strategy", {}).get("schema_version")
         if isinstance(context.get(
@@ -12073,7 +12184,9 @@ def _task_family_history_prompt_projection(context: Mapping[str, Any], *,
         include_lean_prescriptive_projection=compact_strategy_schema ==
             "sentientos.accumulated_integer_affine_strategy_compact:v7",
         include_owner_verified_applicability_projection=compact_strategy_schema ==
-            "sentientos.accumulated_integer_affine_strategy_compact:v8")
+            "sentientos.accumulated_integer_affine_strategy_compact:v8",
+        **_factorial_strategy_projection_options(
+            context.get("task_family_accumulated_candidate_strategy")))
         if accumulated_strategy is not None
         and compact_accumulated_strategy else accumulated_strategy)
     if omit_accumulated_candidate_strategy:
@@ -12103,6 +12216,11 @@ def _task_family_history_prompt_projection(context: Mapping[str, Any], *,
             "canonical_accumulated_strategy_substring_in_exact_prompt:v1")
     semantic = {
         "schema_version": (
+            "sentientos.task_family_history_prompt_projection:v41"
+            if (isinstance(expected_prompt_strategy, Mapping)
+                and expected_prompt_strategy.get("schema_version") ==
+                    "sentientos.accumulated_integer_affine_strategy_compact:v9")
+            else
             "sentientos.task_family_history_prompt_projection:v40"
             if (isinstance(expected_prompt_strategy, Mapping)
                 and expected_prompt_strategy.get("schema_version") ==
@@ -22918,6 +23036,10 @@ class ResidentDevelopmentalCognitionOwner:
             else:
                 projection_semantic.update({
                     "schema_version": (
+                        "sentientos.task_family_history_prompt_projection:v41"
+                        if task_family_prompt_projection.get("schema_version") ==
+                            "sentientos.task_family_history_prompt_projection:v41"
+                        else
                         "sentientos.task_family_history_prompt_projection:v40"
                         if task_family_prompt_projection.get("schema_version") ==
                             "sentientos.task_family_history_prompt_projection:v40"
@@ -23133,7 +23255,8 @@ class ResidentDevelopmentalCognitionOwner:
                     "sentientos.task_family_history_prompt_projection:v37",
                     "sentientos.task_family_history_prompt_projection:v38",
                     "sentientos.task_family_history_prompt_projection:v39",
-                    "sentientos.task_family_history_prompt_projection:v40"}
+                    "sentientos.task_family_history_prompt_projection:v40",
+                    "sentientos.task_family_history_prompt_projection:v41"}
                     or not isinstance(task_family_evidence.get("projection_digest"), str)
                     or re.fullmatch(r"sha256:[0-9a-f]{64}",
                         task_family_evidence["projection_digest"]) is None
@@ -23191,7 +23314,8 @@ class ResidentDevelopmentalCognitionOwner:
                     "sentientos.task_family_history_prompt_projection:v37",
                     "sentientos.task_family_history_prompt_projection:v38",
                     "sentientos.task_family_history_prompt_projection:v39",
-                    "sentientos.task_family_history_prompt_projection:v40"}
+                    "sentientos.task_family_history_prompt_projection:v40",
+                    "sentientos.task_family_history_prompt_projection:v41"}
                     and "historical_confidence_history_effect_count"
                         in task_family_evidence
                     and "historical_confidence_history_effects"
@@ -23222,7 +23346,8 @@ class ResidentDevelopmentalCognitionOwner:
                     "sentientos.task_family_history_prompt_projection:v37",
                     "sentientos.task_family_history_prompt_projection:v38",
                     "sentientos.task_family_history_prompt_projection:v39",
-                    "sentientos.task_family_history_prompt_projection:v40"}:
+                    "sentientos.task_family_history_prompt_projection:v40",
+                    "sentientos.task_family_history_prompt_projection:v41"}:
                 objective_task_descriptor = objective_plan.get(
                     "task_descriptor")
                 history_task_family_ids = (tuple(
@@ -23250,7 +23375,8 @@ class ResidentDevelopmentalCognitionOwner:
                         "sentientos.task_family_history_prompt_projection:v37",
                     "sentientos.task_family_history_prompt_projection:v38",
                     "sentientos.task_family_history_prompt_projection:v39",
-                    "sentientos.task_family_history_prompt_projection:v40"}
+                    "sentientos.task_family_history_prompt_projection:v40",
+                    "sentientos.task_family_history_prompt_projection:v41"}
                 expected_prompt_strategy = (
                     _compact_accumulated_integer_affine_strategy(
                         expected_accumulated_strategy,
@@ -23259,7 +23385,8 @@ class ResidentDevelopmentalCognitionOwner:
                                 "sentientos.task_family_history_prompt_projection:v37",
                                 "sentientos.task_family_history_prompt_projection:v38",
                     "sentientos.task_family_history_prompt_projection:v39",
-                    "sentientos.task_family_history_prompt_projection:v40"},
+                    "sentientos.task_family_history_prompt_projection:v40",
+                    "sentientos.task_family_history_prompt_projection:v41"},
                         include_prescriptive_use_policy=(task_family_evidence.get(
                             "schema_version") ==
                             "sentientos.task_family_history_prompt_projection:v38"),
@@ -23268,7 +23395,10 @@ class ResidentDevelopmentalCognitionOwner:
                             "sentientos.task_family_history_prompt_projection:v39"),
                         include_owner_verified_applicability_projection=(
                             task_family_evidence.get("schema_version") ==
-                            "sentientos.task_family_history_prompt_projection:v40"))
+                            "sentientos.task_family_history_prompt_projection:v40"),
+                        **_factorial_strategy_projection_options(
+                            context.get(
+                                "task_family_accumulated_candidate_strategy")))
                     if expected_accumulated_strategy is not None
                         and compact_strategy_projection
                     else expected_accumulated_strategy)
@@ -25826,6 +25956,7 @@ class ResidentDevelopmentalCognitionOwner:
             "cross_run_probe_overlap_count", "supporting_model_identity_count",
             "source_run_model_identity_relation_counts",
             "supporting_source_count", "comparison_unavailable_source_count",
+            "supporting_evidence_regime", "source_feedback_observation_count",
             "posture", "performance_transfer_established",
             "learning_established", "historical_only", "current_truth",
             "authority", "strategy_digest")
@@ -25885,8 +26016,20 @@ class ResidentDevelopmentalCognitionOwner:
                 or strategy_evidence[
                     "comparison_unavailable_source_count"] >
                         strategy_evidence["supporting_source_count"]
-                or strategy_evidence["posture"] !=
-                    "provisional_relation_fit_to_score_bound_examples_accumulated_across_runs"
+                or not (
+                    strategy_evidence["supporting_evidence_regime"] ==
+                        "score_bound_correct_model_predictions"
+                    and strategy_evidence["posture"] ==
+                        "provisional_relation_fit_to_score_bound_examples_accumulated_across_runs"
+                    and strategy_evidence["source_feedback_observation_count"] == 0
+                    or strategy_evidence["supporting_evidence_regime"] ==
+                        "verified_source_evaluator_feedback"
+                    and strategy_evidence["posture"] ==
+                        "provisional_relation_fit_to_source_evaluator_feedback_accumulated_across_runs"
+                    and type(strategy_evidence[
+                        "source_feedback_observation_count"]) is int
+                    and strategy_evidence["source_feedback_observation_count"] >=
+                        strategy_evidence["supporting_distinct_input_count"])
                 or strategy_evidence["performance_transfer_established"] is not False
                 or strategy_evidence["learning_established"] is not False
                 or strategy_evidence["historical_only"] is not True
@@ -25916,6 +26059,15 @@ class ResidentDevelopmentalCognitionOwner:
                 "record_ids": list(included_protocol["record_ids"]),
                 "record_digests": list(included_protocol["record_digests"])}),
             "strategy_digest": strategy.get("strategy_digest"),
+            "strategy_projection_factor_state": ({
+                "schema_version": "sentientos.strategy_projection_factor_state:v1",
+                "applicability_proof_included": factor_options[
+                    "include_applicability_proof"],
+                "per_probe_action_guidance_included": factor_options[
+                    "include_per_probe_action_guidance"],
+            } if (factor_options :=
+                _factorial_strategy_projection_options(candidate_projection))
+                else None),
             "strategy_evidence_summary": strategy_evidence,
             "probe_binding_digests": [_digest({
                 "schema_version": "sentientos.objective_probe_binding:v1",

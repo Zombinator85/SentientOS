@@ -49,6 +49,10 @@ from sentientos.resident_developmental_cognition import (
     _historical_embodiment_retrieval_text,
     load_objective_request, objective_task_for_request, stage_objective_request,
     stored_objective_request_disposition, stored_objective_request_record,
+    _compact_accumulated_integer_affine_strategy,
+    _compact_accumulated_strategy_for_prompt,
+    _factorial_strategy_projection_options,
+    _task_family_history_prompt_projection,
     _valid_rootless_epistemic_session_binding, _parse_companion_interaction_output,
 )
 from sentientos.resident_developmental_writeback import (
@@ -87,6 +91,95 @@ from sentientos.persistent_epistemic_state import (PersistentEpistemicStateOwner
     make_epistemic_update_candidate)
 
 pytestmark = pytest.mark.no_legacy_skip
+
+
+def test_factorial_strategy_projection_separates_applicability_proof_and_action_cue(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    import sentientos.resident_developmental_cognition as cognition_module
+
+    strategy = {
+        "task_family_id": "rootless_integer_affine_transfer_wide_range_v7",
+        "history_task_family_ids": ["rootless_integer_affine_transfer_wide_range_v7"],
+        "target_active_model_identity_digest": "sha256:" + "1" * 64,
+        "relation": "output = 2 * input + 1",
+        "scope": "registered fixed mapping",
+        "supporting_evidence_regime": "score_bound_correct_model_predictions",
+        "supporting_distinct_input_count": 6,
+        "supporting_run_count": 2,
+        "source_feedback_observation_count": 0,
+        "independent_input_anchor_run_count": 2,
+        "strategy_digest": "sha256:" + "2" * 64,
+    }
+    modes = {
+        "factorial_v9_proof_off_action_off": (False, False),
+        "factorial_v9_proof_off_action_on": (False, True),
+        "factorial_v9_proof_on_action_off": (True, False),
+        "factorial_v9_proof_on_action_on": (True, True),
+    }
+    monkeypatch.setattr(cognition_module,
+        "_candidate_integer_affine_strategy_from_history",
+        lambda history, **kwargs: strategy)
+    projections = {}
+    prompt_evidence = {}
+    for mode, (proof, action) in modes.items():
+        monkeypatch.setenv("SENTIENTOS_CANDIDATE_APPLICABILITY_PROJECTION", mode)
+        projection = _compact_accumulated_strategy_for_prompt(strategy)
+        projections[mode] = projection
+        assert projection["schema_version"] == (
+            "sentientos.accumulated_integer_affine_strategy_compact:v9")
+        assert ("applicability_verification" in projection) is proof
+        assert ("action_when_applicable" in projection[
+            "prescriptive_use_policy"]) is action
+        assert _factorial_strategy_projection_options(projection) == {
+            "include_factorized_v9_projection": True,
+            "include_applicability_proof": proof,
+            "include_per_probe_action_guidance": action,
+        }
+        context = {
+            "developmental_history": [],
+            "objective_task": {"task_family_id": strategy["task_family_id"]},
+            "task_family_accumulated_candidate_strategy": projection,
+        }
+        prompt = json.dumps(context, sort_keys=True, separators=(",", ":"))
+        bound = _task_family_history_prompt_projection(context,
+            condition_id="history_present",
+            task_family_id=strategy["task_family_id"],
+            task_probe_inputs=(900001, 900002),
+            governed_request_prompt_digest=digest_payload({"prompt": prompt}),
+            prompt=prompt)
+        assert bound["schema_version"] == (
+            "sentientos.task_family_history_prompt_projection:v41")
+        assert bound["accumulated_candidate_integer_affine_strategy"] == strategy
+        assert bound["projection_digest"] == "sha256:" + digest_payload({
+            key: value for key, value in bound.items() if key != "projection_digest"})
+        prompt_evidence[mode] = bound
+
+    def erase_factors(value: dict[str, Any]) -> dict[str, Any]:
+        common = copy.deepcopy(value)
+        common.pop("applicability_verification", None)
+        common["prescriptive_use_policy"].pop("action_when_applicable", None)
+        return common
+
+    assert len({json.dumps(erase_factors(value), sort_keys=True)
+        for value in projections.values()}) == 1
+    assert len({json.dumps({key: value for key, value in evidence.items()
+        if key not in {"projection_digest", "governed_request_prompt_digest"}},
+        sort_keys=True) for evidence in prompt_evidence.values()}) == 1
+    monkeypatch.delenv("SENTIENTOS_CANDIDATE_APPLICABILITY_PROJECTION")
+    assert _compact_accumulated_strategy_for_prompt(strategy) == (
+        _compact_accumulated_integer_affine_strategy(strategy,
+            include_lean_prescriptive_projection=True))
+    monkeypatch.setenv("SENTIENTOS_CANDIDATE_APPLICABILITY_PROJECTION",
+        "owner_verified_v8")
+    assert _compact_accumulated_strategy_for_prompt(strategy) == (
+        _compact_accumulated_integer_affine_strategy(strategy,
+            include_owner_verified_applicability_projection=True))
+    with pytest.raises(ResidentDevelopmentalCognitionError,
+            match="factorized_strategy_applicability_proof_not_registry_bound"):
+        _compact_accumulated_integer_affine_strategy(
+            {**strategy, "task_family_id": "integer_affine_prediction"},
+            include_factorized_v9_projection=True,
+            include_applicability_proof=True)
 
 
 def _semantic_embedding_fixture(model_id: str, revision: str,
@@ -141,6 +234,7 @@ class FakeInvoker:
         self.history_interpretation = "bounded history"
         self.companion_output_override = None
         self.companion_output_by_condition = {}
+        self.valid_authority_digests_for_strategy_preview = False
 
     def observed_current_model_identity(self):
         return dict(self.active_model_identity) if self.active_model_identity else None
@@ -174,6 +268,10 @@ class FakeInvoker:
             "allowed_effects": {"local_model_inference": True},
             "forbidden_effects": dict(FORBIDDEN_EFFECTS),
         }
+        if self.valid_authority_digests_for_strategy_preview:
+            request.authority_map_digest = "a" * 64
+            semantic["authority_map_digest"] = request.authority_map_digest
+            semantic["authority_map_policy_digest"] = "b" * 64
         request.semantic_payload = lambda: dict(semantic)
         request.request_digest = digest_payload(semantic); request.request_id = "lmreq-" + request.request_digest[:24]
         request.to_receipt_request_dict = lambda: {**semantic, "request_id":request.request_id,
@@ -309,6 +407,9 @@ class FakeInvoker:
                 answers = ([23, 26, *([0] * max(0, len(probes) - 2))]
                     if history else [0 for _ in probes])
             response = {"answers": answers} if suite else {"answer": answers[0]}
+            if suite and "confidence_basis_points" in descriptor.get("answer_format", ""):
+                response["confidence_basis_points"] = [
+                    10_000 if answer is not None else None for answer in answers]
             output = ("{\"answer\":23,\"answer\":0}" if self.objective_mode == "malformed"
                 else json.dumps(response, sort_keys=True, separators=(",", ":")))
             original_output = output
@@ -1631,18 +1732,23 @@ print(json.dumps({"context_id": context["context_id"],
 
 
 def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
-        tmp_path: Path) -> None:
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The resident source path retains labels separately without rewriting predictions."""
     fake = SessionBoundFakeInvoker()
     fake.active_model_identity = {"provider": "fixture", "model": "feedback-source"}
     fake.objective_mode = "degrade"
     fake.objective_plan_root = tmp_path / "state" / "developmental_experiments" / "protocols"
+    family = "rootless_integer_affine_transfer_wide_range_v7"
+    recurrence_context_id = "ctx_" + "a" * 64
     cognition, _ = owner(tmp_path, comparison=True, invoker=fake,
         allowed_source_kinds=("capability_registry", "embodiment"), max_selected_facts=16)
     assert cognition.run_tick(snapshot=snapshot(),
         tick_id="source-feedback-seed").written_record_id
-    task = ObjectivePredictionTask(0, 23, 6, (7, 8),
-        task_family_id="integer_affine_prediction",
+    task = ObjectivePredictionTask(2, 1, 2, (3, 4),
+        task_family_id=family, family_contract_version=7,
+        response_contract_version=1,
+        recurrence_context_id=recurrence_context_id,
+        recurrence_context_status="stable",
         source_evaluator_feedback_policy=OBJECTIVE_SOURCE_FEEDBACK_POLICY)
     stage_objective_request(tmp_path / "state", request_id="source-feedback", task=task)
     request = load_objective_request(tmp_path / "state")
@@ -1657,13 +1763,13 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     score = source_score["score"]
     feedback = source_score["objective_source_evaluator_feedback"]
     assert all(row["correct"] is False for row in score["probe_results"])
-    assert [row["source_feedback_answer"] for row in feedback["rows"]] == [23, 23, 23]
+    assert [row["source_feedback_answer"] for row in feedback["rows"]] == [5, 7, 9]
     assert [row["model_prediction"] for row in feedback["rows"]] == [
         row["observed_answer"] for row in score["probe_results"]]
     records = cognition.experiments.world_state_records(run_refs=((
         run["run_id"], run["run_digest"]),))
     assert all(row["evaluator_correct"] is False
-        and row["source_feedback_answer"] == 23
+        and row["source_feedback_answer"] in {5, 7, 9}
         and row["observed_answer"] != row["source_feedback_answer"]
         for row in records[0]["payload"]["acquisition_examples"])
     snapshot_with_source = WorldStateBoardBuilder().build(records)
@@ -1697,14 +1803,17 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     retained = cognition.writeback.store.get(tick.written_record_id)
     from sentientos.resident_developmental_cognition import _task_family_history_examples
     [experience] = _task_family_history_examples(retained.candidate,
-        task_family_id="integer_affine_prediction")
+        task_family_id=family)
     assert [row["evaluator_correct"] for row in experience["examples"]] == [
         False, False, False]
     assert [row["source_feedback_answer"]
-        for row in experience["source_feedback_examples"]] == [23, 23, 23]
+        for row in experience["source_feedback_examples"]] == [5, 7, 9]
 
-    second_task = ObjectivePredictionTask(0, 23, 9, (10, 11),
-        task_family_id="integer_affine_prediction",
+    second_task = ObjectivePredictionTask(2, 1, 5, (6, 7),
+        task_family_id=family, family_contract_version=7,
+        response_contract_version=1,
+        recurrence_context_id=recurrence_context_id,
+        recurrence_context_status="stable",
         source_evaluator_feedback_policy=OBJECTIVE_SOURCE_FEEDBACK_POLICY)
     stage_objective_request(tmp_path / "state", request_id="source-feedback-second",
         task=second_task)
@@ -1723,7 +1832,7 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     assert second_tick.written_record_id
     second_retained = cognition.writeback.store.get(second_tick.written_record_id)
     second_experiences = _task_family_history_examples(second_retained.candidate,
-        task_family_id="integer_affine_prediction")
+        task_family_id=family)
     second_experience = next(item for item in second_experiences
         if item["source_run_id"] == second_run["run_id"])
     from sentientos.resident_developmental_cognition import (
@@ -1743,9 +1852,9 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     candidate = _candidate_integer_affine_strategy_from_history(
         [packet_for(retained, experience),
             packet_for(second_retained, second_experience)],
-        task_family_id="integer_affine_prediction")
+        task_family_id=family)
     assert candidate is not None
-    assert candidate["relation"] == "output = 0 * input + 23"
+    assert candidate["relation"] == "output = 2 * input + 1"
     assert candidate["supporting_run_count"] == 2
     assert candidate["supporting_distinct_input_count"] == 6
     assert candidate["supporting_evidence_regime"] == (
@@ -1754,7 +1863,8 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     restarted_candidate = _reconstruct_feedback_candidate_in_child(tmp_path,
         [(retained.record_id, retained.record_digest),
             (second_retained.record_id, second_retained.record_digest)],
-        active_model_identity=fake.active_model_identity)
+        active_model_identity=fake.active_model_identity,
+        task_family_id=family)
     assert restarted_candidate["relation"] == candidate["relation"]
     assert restarted_candidate["supporting_run_count"] == 2
     assert restarted_candidate["supporting_distinct_input_count"] == 6
@@ -1765,7 +1875,7 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     history_inventory = cognition.ordinary_chat_developmental_history_probe_input_inventory()
     assert history_inventory["owner_verified"] is True
     assert history_inventory["authority"] is False
-    assert {6, 7, 8, 9, 10, 11}.issubset(
+    assert {2, 3, 4, 5, 6, 7}.issubset(
         set(history_inventory["probe_inputs"]))
     assert history_inventory["probe_inputs_digest"] == digest_payload({
         "probe_inputs": history_inventory["probe_inputs"]})
@@ -1776,40 +1886,50 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     assert history_inventory["inventory_digest"] == digest_payload({
         key: value for key, value in history_inventory.items()
         if key != "inventory_digest"})
-    target_task = ObjectivePredictionTask(0, 23, 12, (13, 14),
-        task_family_id="integer_affine_prediction",
-        requires_task_family_history=True)
-    stage_objective_request(tmp_path / "state", request_id="source-feedback-target",
-        task=target_task)
+    target_task = ObjectivePredictionTask(2, 1, 10, (11, 12),
+        task_family_id=family, requires_task_family_history=True,
+        family_contract_version=7, response_contract_version=1,
+        recurrence_context_id=recurrence_context_id,
+        recurrence_context_status="stable")
+    empty_snapshot = WorldStateBoardBuilder().build([])
+    factor_modes = {
+        "factorial_v9_proof_off_action_off": (False, False),
+        "factorial_v9_proof_off_action_on": (False, True),
+        "factorial_v9_proof_on_action_off": (True, False),
+        "factorial_v9_proof_on_action_on": (True, True),
+    }
+    previews = {}
+    for index, (mode, (proof, action)) in enumerate(factor_modes.items()):
+        monkeypatch.setenv("SENTIENTOS_CANDIDATE_APPLICABILITY_PROJECTION", mode)
+        fake.valid_authority_digests_for_strategy_preview = True
+        preview = cognition.preview_objective_strategy_inclusion_pair(
+            snapshot=empty_snapshot, tick_id=f"factorized-preview-{index}",
+            objective_task=target_task)
+        assert preview["inference_performed"] is False
+        assert preview["pair_preview_digest"] == "sha256:" + digest_payload({
+            key: value for key, value in preview.items()
+            if key != "pair_preview_digest"})
+        assert preview["strategy_projection_factor_state"] == {
+            "schema_version": "sentientos.strategy_projection_factor_state:v1",
+            "applicability_proof_included": proof,
+            "per_probe_action_guidance_included": action,
+        }
+        assert preview["changed_context_fields"] == [
+            "task_family_accumulated_candidate_strategy"]
+        previews[mode] = preview
+    assert len({preview["history_set_digest"] for preview in previews.values()}) == 1
+    assert len({preview["invocation_prompt_digests"]["strategy_included"]
+        for preview in previews.values()}) == 4
+
+    stage_objective_request(tmp_path / "state",
+        request_id="source-feedback-target-after-preview", task=target_task)
     target_request = load_objective_request(tmp_path / "state")
     assert target_request is not None
-    combined_source_world = WorldStateBoardBuilder().build(
-        [*records, *second_records])
     target_result = cognition.run_objective_intervention_once(
-        snapshot=combined_source_world, tick_id="source-feedback-target-run",
+        snapshot=empty_snapshot, tick_id="source-feedback-target-after-preview",
         objective_task=target_task, request_id=target_request["request_id"],
         request_digest=target_request["request_digest"])
     assert target_result.changed_cognition_measurement_id
-    target_prompts = [json.loads(request.prompt) for request in fake.requests[-3:]]
-    assert len(target_prompts) == 3
-    history_prompts = [prompt for prompt in target_prompts
-        if prompt.get("developmental_history")]
-    control_prompts = [prompt for prompt in target_prompts
-        if not prompt.get("developmental_history")]
-    assert len(history_prompts) == 2
-    assert len(control_prompts) == 1
-    assert all(prompt["task_family_accumulated_candidate_strategy"]["relation"]
-        == "output = 0 * input + 23" for prompt in history_prompts)
-    assert all(any(experience.get("source_feedback_examples")
-        for packet in prompt.get("developmental_history", ())
-        for experience in packet.get("task_relevant_experience", ()))
-        for prompt in history_prompts)
-    assert all("task_family_accumulated_candidate_strategy" not in prompt
-        for prompt in control_prompts)
-
-    # A later target episode can expose a computation failure without turning
-    # that failure into contradictory evidence about the separately verified
-    # source relation.
     target_run = cognition.experiments.load_run(
         target_result.changed_cognition_measurement_id)
     target_score = next(row for row in target_run["objective_scores"]
@@ -1819,11 +1939,11 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     target_records = cognition.experiments.world_state_records(run_refs=((
         target_run["run_id"], target_run["run_digest"]),))
     target_tick = cognition.run_tick(snapshot=WorldStateBoardBuilder().build(
-        target_records), tick_id="source-feedback-target-writeback")
+        target_records), tick_id="source-feedback-target-after-preview-writeback")
     assert target_tick.written_record_id
     target_retained = cognition.writeback.store.get(target_tick.written_record_id)
     target_experiences = _task_family_history_examples(target_retained.candidate,
-        task_family_id="integer_affine_prediction")
+        task_family_id=family)
     target_experience = next(item for item in target_experiences
         if item["source_run_id"] == target_run["run_id"])
     assert not target_experience.get("source_feedback_examples")
@@ -1831,7 +1951,7 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
         [packet_for(retained, experience),
             packet_for(second_retained, second_experience),
             packet_for(target_retained, target_experience)],
-        task_family_id="integer_affine_prediction")
+        task_family_id=family)
     assert candidate_after_target_error is not None
     assert candidate_after_target_error["relation"] == candidate["relation"]
     assert candidate_after_target_error["supporting_run_count"] == 2
@@ -9340,7 +9460,8 @@ print(json.dumps(owner.verified_objective_task_family_progression(
 
 def _reconstruct_feedback_candidate_in_child(root: Path,
         record_refs: list[tuple[str, str]], *,
-        active_model_identity: Mapping[str, Any]) -> Mapping[str, Any]:
+        active_model_identity: Mapping[str, Any],
+        task_family_id: str = "integer_affine_prediction") -> Mapping[str, Any]:
     """Rebuild a source-feedback candidate from admitted records after restart."""
     child_code = r'''
 import importlib.util, json, sys
@@ -9349,6 +9470,7 @@ from pathlib import Path
 root = Path(sys.argv[1])
 record_refs = json.loads(sys.argv[2])
 active_model_identity = json.loads(sys.argv[3])
+task_family_id = sys.argv[4]
 test_path = Path.cwd() / "tests" / "test_resident_developmental_cognition.py"
 spec = importlib.util.spec_from_file_location("fixture_feedback_restart", test_path)
 module = importlib.util.module_from_spec(spec)
@@ -9370,7 +9492,7 @@ for record, receipt in records:
     assert receipt.record_id == record.record_id
     assert receipt.record_digest == record.record_digest
     [experience] = _task_family_history_examples(record.candidate,
-        task_family_id="integer_affine_prediction")
+        task_family_id=task_family_id)
     assert all(row["evaluator_correct"] is False
         for row in experience["examples"])
     assert len(experience["source_feedback_examples"]) == 3
@@ -9387,7 +9509,7 @@ for record, receipt in records:
         "record_digest": record.record_digest,
         "task_relevant_experience": [bound]})
 candidate = _candidate_integer_affine_strategy_from_history(packets,
-    task_family_id="integer_affine_prediction")
+    task_family_id=task_family_id)
 assert candidate is not None
 print(json.dumps({
     "relation": candidate["relation"],
@@ -9399,7 +9521,8 @@ print(json.dumps({
 }, sort_keys=True))
 '''
     child = subprocess.run([sys.executable, "-c", child_code, str(root),
-        json.dumps(record_refs), json.dumps(active_model_identity, sort_keys=True)],
+        json.dumps(record_refs), json.dumps(active_model_identity, sort_keys=True),
+        task_family_id],
         cwd=Path(__file__).resolve().parents[1], capture_output=True,
         text=True, check=True)
     return json.loads(child.stdout.strip().splitlines()[-1])
