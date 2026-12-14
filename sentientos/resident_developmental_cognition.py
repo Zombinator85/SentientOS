@@ -17252,7 +17252,7 @@ class ResidentDevelopmentalCognitionOwner:
                 "output_size_bytes": row.get("output_size_bytes"),
                 "posture": row.get("output_size_posture")} for row in condition_rows],
         }
-        target_model_outcomes: dict[str, dict[str, Any]] = {}
+        target_model_outcomes: dict[tuple[str, str], dict[str, Any]] = {}
         target_identity_unresolved_episode_count = 0
         for episode in episodes:
             profiles = episode.get("model_generation_profiles", ())
@@ -17267,7 +17267,15 @@ class ResidentDevelopmentalCognitionOwner:
                 target_identity_unresolved_episode_count += 1
                 continue
             target_digest = identity_digests[0]
-            summary = target_model_outcomes.setdefault(target_digest, {
+            family_id = episode.get("task_family", {}).get("task_family_id")
+            if not isinstance(family_id, str) or not family_id:
+                target_identity_unresolved_episode_count += 1
+                continue
+            # Contrasts from different task families are not exchangeable.
+            # Keep model outcome summaries scoped to both the active model
+            # identity and the preregistered task family.
+            summary = target_model_outcomes.setdefault((family_id, target_digest), {
+                "task_family_id": family_id,
                 "target_model_identity_digest": target_digest,
                 "episode_count": 0, "task_suite_digests": set(),
                 "history_favorable_episode_count": 0,
