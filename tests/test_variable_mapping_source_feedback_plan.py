@@ -116,6 +116,8 @@ def test_preflight_rebuilds_feedback_sources_under_stable_context(
             "support_inputs_by_run": input_runs,
             "support_outputs_by_run": output_runs,
             "probe_inputs": list(range(100, 112)),
+            "expected_probe_outputs": [2 * value + 1
+                for value in range(100, 112)],
             "task_commitment_nonces": [f"{index:064x}"
                 for index in range(1, 5)],
         }],
@@ -130,9 +132,10 @@ def test_preflight_rebuilds_feedback_sources_under_stable_context(
     assert task.family_contract_version == 7
     assert task.recurrence_context_status == "stable"
     assert len(feedback) == len(source_digests) == 3
-    assert all(len(run) == 14 for run in feedback)
+    assert all(len(run) == 12 for run in feedback)
     assert task.specification().get("source_evaluator_feedback_policy") is None
-    assert feedback[0][0] == (1, 3)
+    assert feedback[0] == tuple((value, 2 * value + 1)
+        for value in range(100, 112))
 
 
 def test_feedback_preflight_uses_raw_history_pair_not_rule_instruction_ablation(
@@ -150,6 +153,8 @@ def test_feedback_preflight_uses_raw_history_pair_not_rule_instruction_ablation(
             "support_outputs_by_run": [[2 * value + 1 for value in run]
                 for run in input_runs],
             "probe_inputs": list(range(100, 112)),
+            "expected_probe_outputs": [2 * value + 1
+                for value in range(100, 112)],
             "task_commitment_nonces": [f"{index:064x}"
                 for index in range(1, 5)],
         }],
@@ -181,6 +186,9 @@ def test_feedback_preflight_uses_raw_history_pair_not_rule_instruction_ablation(
     assert result["prompt_preview_only"] is False
     assert result["expected_correct_support_examples_by_run"] is None
     assert len(result["expected_source_feedback_examples_by_run"]) == 3
+    assert all(run == tuple((value, 2 * value + 1)
+        for value in range(100, 112))
+        for run in result["expected_source_feedback_examples_by_run"])
     assert result["expected_support_source_task_digests"] is not None
 
     preflight.build_variable_mapping_application_preflight(**common)

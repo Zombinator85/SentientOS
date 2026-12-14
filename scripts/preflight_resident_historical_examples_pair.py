@@ -1923,14 +1923,25 @@ def _variable_mapping_task_bindings(*, master_key: str,
         recurrence_context_status=("stable" if source_evaluator_feedback
             else None),
         source_evaluator_feedback=source_evaluator_feedback)
-    expected_support_examples_by_run = tuple(
-        tuple((probe_input, answer) for probe_input, answer in zip(
-            source_inputs, source_outputs, strict=True))
-        for source_inputs, source_outputs in zip(
-            raw_support_inputs, raw_support_outputs, strict=True))
+    if source_evaluator_feedback:
+        raw_probe_outputs = row.get("expected_probe_outputs")
+        if (not isinstance(raw_probe_outputs, list)
+                or len(raw_probe_outputs) != len(raw_probe_inputs)
+                or any(type(value) is not int for value in raw_probe_outputs)):
+            raise ValueError("variable_mapping_source_feedback_probe_answers_invalid")
+        expected_examples_by_run = tuple(
+            tuple((probe_input, answer) for probe_input, answer in zip(
+                raw_probe_inputs, raw_probe_outputs, strict=True))
+            for _ in raw_support_inputs)
+    else:
+        expected_examples_by_run = tuple(
+            tuple((probe_input, answer) for probe_input, answer in zip(
+                source_inputs, source_outputs, strict=True))
+            for source_inputs, source_outputs in zip(
+                raw_support_inputs, raw_support_outputs, strict=True))
     support_task_digests = tuple(task.public_descriptor()["task_digest"]
         for task in tasks[:-1])
-    return (tasks[-1], expected_support_examples_by_run,
+    return (tasks[-1], expected_examples_by_run,
         commitment_nonces, verification["roster_digest"],
         support_task_digests)
 
