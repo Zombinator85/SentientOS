@@ -25962,7 +25962,7 @@ class ResidentDevelopmentalCognitionOwner:
             "authority", "strategy_digest")
         strategy_evidence = {
             "schema_version": (
-                "sentientos.accumulated_strategy_evidence_summary:v2"),
+                "sentientos.accumulated_strategy_evidence_summary:v3"),
             **{key: strategy.get(key) for key in evidence_fields},
             "relation_withheld": True,
             "supporting_answer_values_withheld": True,
