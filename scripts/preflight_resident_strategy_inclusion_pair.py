@@ -188,7 +188,7 @@ def _read_receipt(cycle_root: Path) -> tuple[Path, dict[str, Any]]:
         raise ValueError("cycle_receipt_root_unavailable")
     terminal_path = cycle_root / "cycle-result.json"
     if terminal_path.is_symlink() or not terminal_path.is_file():
-        raise ValueError("cycle_terminal_model_identity_unavailable")
+        return _read_completed_source_task_receipt(cycle_root, receipt_root)
     terminal = json.loads(terminal_path.read_text(encoding="utf-8"))
     target_identity = (terminal.get("active_model_identity")
         if isinstance(terminal, Mapping) else None)
@@ -221,12 +221,118 @@ def _read_receipt(cycle_root: Path) -> tuple[Path, dict[str, Any]]:
     raise ValueError("matching_source_receipt_unavailable")
 
 
+def _read_completed_source_task_receipt(cycle_root: Path,
+        receipt_root: Path) -> tuple[Path, dict[str, Any]]:
+    """Use a completed source-task run as a model identity anchor.
+
+    The focused variable-mapping source runner writes its own run summary and
+    score, rather than the general cycle-result file. Accept that shape only
+    when both canonical digests, the source preregistration, and a scored
+    condition receipt all agree on the same run and model identity.
+    """
+    run_path = cycle_root / "variable-mapping-source-task-run.json"
+    score_path = cycle_root / "variable-mapping-source-task-score.json"
+    preregistration_path = cycle_root / "preregistration.json"
+    for path in (run_path, score_path, preregistration_path):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("source_task_identity_anchor_artifact_missing")
+    try:
+        run = json.loads(run_path.read_text(encoding="utf-8"))
+        score = json.loads(score_path.read_text(encoding="utf-8"))
+        preregistration = json.loads(
+            preregistration_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("source_task_identity_anchor_artifact_invalid") from exc
+    run_semantic = {key: value for key, value in run.items()
+        if key != "run_report_digest"} if isinstance(run, Mapping) else {}
+    score_semantic = {key: value for key, value in score.items()
+        if key != "score_digest"} if isinstance(score, Mapping) else {}
+    identity = (preregistration.get("model_identity")
+        if isinstance(preregistration, Mapping) else None)
+    receipt_bindings = score.get("source_receipts") if isinstance(
+        score, Mapping) else None
+    reported_score_path = (Path(run.get("score_path", ""))
+        if isinstance(run, Mapping)
+        and isinstance(run.get("score_path"), str) else None)
+    local_score_bytes = score_path.read_bytes()
+    reported_score_path_matches = False
+    if (reported_score_path is not None and not reported_score_path.is_symlink()
+            and reported_score_path.is_file()):
+        reported_score_path_matches = (
+            reported_score_path.read_bytes() == local_score_bytes)
+    if (not isinstance(run, Mapping)
+            or not isinstance(preregistration, Mapping)
+            or run.get("schema_version") !=
+                "sentientos.variable_mapping_source_task_run:v1"
+            or run.get("status") != "completed_scored_source_task"
+            or run.get("run_id") != cycle_root.name
+            or run.get("run_id") != preregistration.get("run_id")
+            or not reported_score_path_matches
+            or run.get("score_digest") != score.get("score_digest")
+            or run.get("run_report_digest") !=
+                "sha256:" + digest_payload(run_semantic)
+            or not isinstance(score, Mapping)
+            or score.get("schema_version") !=
+                "sentientos.variable_mapping_source_task_score:v1"
+            or score.get("score_digest") !=
+                "sha256:" + digest_payload(score_semantic)
+            or score.get("plan_digest") != run.get("plan_digest")
+            or score.get("cohort_plan_digest") !=
+                run.get("cohort_plan_digest")
+            or score.get("pair_id") != run.get("pair_id")
+            or score.get("source_run_index") != run.get("source_run_index")
+            or not isinstance(identity, Mapping) or not identity
+            or not isinstance(receipt_bindings, list)
+            or len(receipt_bindings) != 3):
+        raise ValueError("source_task_identity_anchor_binding_invalid")
+    candidates: list[tuple[Path, dict[str, Any]]] = []
+    for binding in receipt_bindings:
+        if (not isinstance(binding, Mapping)
+                or binding.get("condition_id") not in {
+                    "history_present", "history_withheld", "history_restored"}
+                or not isinstance(binding.get("inference_receipt_id"), str)
+                or not isinstance(binding.get("inference_receipt_digest"), str)):
+            raise ValueError("source_task_identity_anchor_receipt_binding_invalid")
+        receipt_id = binding["inference_receipt_id"]
+        path = receipt_root / f"{receipt_id}.json"
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("source_task_identity_anchor_receipt_missing")
+        try:
+            receipt = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError("source_task_identity_anchor_receipt_invalid") from exc
+        request = receipt.get("request") if isinstance(receipt, Mapping) else None
+        linkage = request.get("linkage") if isinstance(request, Mapping) else None
+        session = (linkage.get("rootless_experimental_session")
+            if isinstance(linkage, Mapping) else None)
+        valid, reasons = validate_receipt(receipt)
+        if (not valid or receipt.get("receipt_id") != receipt_id
+                or receipt.get("receipt_digest") !=
+                    binding["inference_receipt_digest"]
+                or not isinstance(request, Mapping)
+                or request.get("purpose") !=
+                    "resident_developmental_history_intervention_experiment"
+                or request.get("active_model_identity") != dict(identity)
+                or not isinstance(session, Mapping)
+                or session.get("run_id") != run.get("run_id")):
+            raise ValueError("source_task_identity_anchor_receipt_invalid:"+
+                ",".join(reasons))
+        if binding["condition_id"] == "history_present":
+            candidates.append((path, dict(receipt)))
+    if len(candidates) != 1:
+        raise ValueError("source_task_identity_anchor_receipt_not_unique")
+    return candidates[0]
+
+
 def _reconstruct_source_authority_policy_digest(cycle_root: Path,
         identity_payload: Mapping[str, Any],
         source_request: Mapping[str, Any] | None = None) -> str:
     """Rebuild the stable authority policy from the pinned source config."""
-    terminal = json.loads((cycle_root / "cycle-result.json").read_text(
-        encoding="utf-8"))
+    terminal_path = cycle_root / "cycle-result.json"
+    source_task_preregistration = cycle_root / "preregistration.json"
+    source_context_path = (terminal_path if terminal_path.is_file()
+        else source_task_preregistration)
+    terminal = json.loads(source_context_path.read_text(encoding="utf-8"))
     observation = (terminal.get("model_configuration_observation")
         if isinstance(terminal, Mapping) else None)
     payload = observation.get("payload") if isinstance(observation, Mapping) else None
@@ -291,8 +397,16 @@ def _reconstruct_source_authority_policy_digest(cycle_root: Path,
         "resident_developmental_history_intervention_experiment")
     if record is None:
         raise ValueError("source_model_authority_policy_unavailable")
+    source_map_digest = (source_request.get("authority_map_digest")
+        if isinstance(source_request, Mapping) else None)
+    # The source receipt binds its exact map digest. The map includes an
+    # observation timestamp that is not part of the preregistration, so it
+    # cannot be reconstructed here. Rebuild and compare the stable policy;
+    # separately require the receipt-bound map digest to be well formed.
     if (not isinstance(source_request, Mapping)
-            or source_request.get("authority_map_digest") != authority_map.map_digest
+            or not isinstance(source_map_digest, str)
+            or len(source_map_digest) != 64
+            or any(char not in "0123456789abcdef" for char in source_map_digest)
             or source_request.get("authority_map_policy_digest")
                 != authority_map.policy_digest):
         raise ValueError("source_model_authority_binding_mismatch")

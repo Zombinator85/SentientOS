@@ -236,9 +236,98 @@ def _read_history_record_allowlist(path: Path
             "verified_single_source_candidate_record"
         and isinstance(value.get("source_candidate_binding_digest"), str)
         and re.fullmatch(r"sha256:[0-9a-f]{64}", value[
-            "source_candidate_binding_digest"]) is not None)
+            "source_candidate_binding_digest"]) is not None) or (
+        schema == "sentientos.historical_examples_record_allowlist:v3"
+        and value.get("basis") ==
+            "single_verified_source_feedback_record_for_pilot:v1"
+        and isinstance(value.get("source_feedback_binding"), Mapping)
+        and value["source_feedback_binding"].get("schema_version") ==
+            "sentientos.single_source_feedback_transfer_binding:v1"
+        and isinstance(value.get("source_feedback_binding_digest"), str)
+        and value["source_feedback_binding_digest"] == _digest(dict(
+            value["source_feedback_binding"]))
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", value[
+            "source_feedback_binding_digest"]) is not None) or (
+        schema == "sentientos.historical_examples_record_allowlist:v4"
+        and value.get("basis") ==
+            "verified_multi_run_source_evaluator_feedback:v1"
+        and isinstance(value.get("source_feedback_binding"), Mapping)
+        and value["source_feedback_binding"].get("schema_version") ==
+            "sentientos.multi_run_source_feedback_transfer_binding:v1"
+        and isinstance(value.get("source_feedback_binding_digest"), str)
+        and value["source_feedback_binding_digest"] == _digest(dict(
+            value["source_feedback_binding"]))
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", value[
+            "source_feedback_binding_digest"]) is not None)
+    if (schema == "sentientos.historical_examples_record_allowlist:v3"
+            and valid_basis):
+        binding = value["source_feedback_binding"]
+        if (len(ids) != 1
+                or binding.get("source_record_id") != ids[0]
+                or not isinstance(binding.get("source_record_digest"), str)
+                or digests.get(ids[0]) !=
+                    binding.get("source_record_digest")
+                or type(binding.get("source_feedback_example_count")) is not int
+                or binding.get("source_feedback_example_count", 0) <= 0
+                or not isinstance(binding.get("source_feedback_digest"), str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                    binding["source_feedback_digest"]) is None
+                or value.get("source_feedback_binding_digest") != _digest(
+                    dict(binding))):
+            raise ValueError(
+                "historical_examples_source_feedback_allowlist_binding_invalid")
+    if (schema == "sentientos.historical_examples_record_allowlist:v4"
+            and valid_basis):
+        binding = value["source_feedback_binding"]
+        source_run_ids = binding.get("source_run_ids")
+        source_task_digests = binding.get("source_task_digests")
+        source_record_ids = binding.get("source_record_ids")
+        source_record_digests = binding.get("source_record_digests")
+        source_score_digests = binding.get("source_score_digests")
+        writeback_digests = binding.get("writeback_receipt_digests")
+        digest_fields = ("source_candidate_audit_digest",
+            "cohort_plan_digest", "roster_digest")
+        if (not isinstance(binding.get("pair_id"), str)
+                or re.fullmatch(r"variable-mapping-[0-9]{2}",
+                    binding["pair_id"]) is None
+                or any(not isinstance(binding.get(field), str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                        binding[field]) is None for field in digest_fields)
+                or not isinstance(source_run_ids, list)
+                or len(source_run_ids) != 3
+                or any(not isinstance(item, str)
+                    or re.fullmatch(r"rootless-cognition-cycle-[0-9a-f]{20}",
+                        item) is None for item in source_run_ids)
+                or len(set(source_run_ids)) != 3
+                or not isinstance(source_task_digests, list)
+                or len(source_task_digests) != 3
+                or any(not isinstance(item, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}", item) is None
+                    for item in source_task_digests)
+                or len(set(source_task_digests)) != 3
+                or not isinstance(source_record_ids, list)
+                or source_record_ids != ids
+                or not isinstance(source_record_digests, dict)
+                or source_record_digests != digests
+                or not isinstance(source_score_digests, list)
+                or len(source_score_digests) != 3
+                or any(not isinstance(item, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}", item) is None
+                    for item in source_score_digests)
+                or len(set(source_score_digests)) != 3
+                or not isinstance(writeback_digests, list)
+                or len(writeback_digests) != 3
+                or any(not isinstance(item, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}", item) is None
+                    for item in writeback_digests)
+                or len(set(writeback_digests)) != 3
+                or binding.get("source_feedback_example_count") != 42
+                or binding.get("source_feedback_distinct_input_count") != 42
+                or binding.get("candidate_matches_private_task") is not True):
+            raise ValueError(
+                "historical_examples_source_feedback_allowlist_binding_invalid")
     if (not valid_basis
-            or not isinstance(ids, list) or not ids
+            or not isinstance(ids, list) or not 1 <= len(ids) <= 8
             or any(not isinstance(item, str) or not item.startswith("devrec-")
                 for item in ids)
             or len(ids) != len(set(ids))
