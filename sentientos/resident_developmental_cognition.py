@@ -4066,15 +4066,16 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
         ) -> dict[str, Any]:
     """Project descriptive evidence separately from conditional use guidance."""
     if include_factorized_v9_projection:
-        fixed_mapping = FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(
-            strategy.get("task_family_id"))
+        task_family_id = strategy.get("task_family_id")
+        fixed_mapping = (FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(task_family_id)
+            if isinstance(task_family_id, str) else None)
         expected_relation = (None if fixed_mapping is None else
             f"output = {fixed_mapping[0]} * input + {fixed_mapping[1]}")
         if (include_applicability_proof
                 and strategy.get("relation") != expected_relation):
             raise ResidentDevelopmentalCognitionError(
                 "factorized_strategy_applicability_proof_not_registry_bound")
-        projection = {
+        projection: dict[str, Any] = {
             "schema_version": (
                 "sentientos.accumulated_integer_affine_strategy_compact:v9"),
             "task_family_id": strategy.get("task_family_id"),
