@@ -133,3 +133,57 @@ def test_preflight_rebuilds_feedback_sources_under_stable_context(
     assert all(len(run) == 14 for run in feedback)
     assert task.specification().get("source_evaluator_feedback_policy") is None
     assert feedback[0][0] == (1, 3)
+
+
+def test_feedback_preflight_uses_raw_history_pair_not_rule_instruction_ablation(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    key = "a" * 64
+    input_runs = [list(range(1, 15)), list(range(15, 29)),
+        list(range(29, 43))]
+    roster = {
+        "schema_version": "sentientos.variable_mapping_application_roster:v3",
+        "pairs": [{
+            "pair_id": "variable-mapping-01",
+            "multiplier": 2,
+            "offset": 1,
+            "support_inputs_by_run": input_runs,
+            "support_outputs_by_run": [[2 * value + 1 for value in run]
+                for run in input_runs],
+            "probe_inputs": list(range(100, 112)),
+            "task_commitment_nonces": [f"{index:064x}"
+                for index in range(1, 5)],
+        }],
+    }
+    monkeypatch.setattr(preflight, "_read_private_variable_mapping_key",
+        lambda _path: (key, "c" * 64))
+    monkeypatch.setattr(preflight, "_read_private_variable_mapping_roster",
+        lambda _path: roster)
+    monkeypatch.setattr(preflight, "verify_variable_mapping_application_roster",
+        lambda *_args, **_kwargs: {"roster_digest": "sha256:" + "b" * 64})
+    captured = []
+    monkeypatch.setattr(preflight, "build_preflight",
+        lambda **kwargs: captured.append(kwargs) or kwargs)
+    common = {
+        "cycle_root": tmp_path,
+        "seed": 42,
+        "journal_root": tmp_path / "journal",
+        "roster_file": tmp_path / "roster.json",
+        "task_commitment_key_file": tmp_path / "roster.key",
+        "roster_seed": 17,
+        "pair_id": "variable-mapping-01",
+        "history_record_allowlist_file": tmp_path / "history.json",
+    }
+
+    result = preflight.build_variable_mapping_application_preflight(
+        **common, source_evaluator_feedback=True)
+    assert result == captured[-1]
+    assert result["ablation_target"] == "raw_examples"
+    assert result["prompt_preview_only"] is False
+    assert result["expected_correct_support_examples_by_run"] is None
+    assert len(result["expected_source_feedback_examples_by_run"]) == 3
+    assert result["expected_support_source_task_digests"] is not None
+
+    preflight.build_variable_mapping_application_preflight(**common)
+    assert captured[-1]["ablation_target"] == \
+        "correct_subset_application_instruction"
+    assert captured[-1]["prompt_preview_only"] is True

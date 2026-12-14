@@ -595,7 +595,9 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                     expected_source_feedback_examples_by_run)))
             or (variable_mapping_task and transfer_probe_count != 12)
             or (variable_mapping_task and not candidate_bound_raw_example_task
-                and ablation_target != "correct_subset_application_instruction")
+                and ablation_target != ("raw_examples"
+                    if feedback_source_application else
+                    "correct_subset_application_instruction"))
             or (variable_mapping_task and not candidate_bound_raw_example_task and (
                 task_commitment_nonces is None
                 or task_commitment_key_file_sha256 is None
@@ -1032,9 +1034,10 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         raise ValueError("historical_examples_task_description_invalid")
     if prompt_preview_only:
         ablation = preview.get({
+            "raw_examples": "historical_examples_prompt_ablation",
+            "negative_guidance": "historical_negative_guidance_ablation",
             "vector_check": "affine_vector_check_ablation",
             "vector_check_positive_evidence": "affine_vector_check_ablation",
-            "negative_guidance": "historical_negative_guidance_ablation",
             "correct_subset_rule": "correct_subset_affine_rule_ablation",
             "correct_subset_application_instruction":
                 "correct_subset_application_instruction_ablation",
@@ -1332,6 +1335,10 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         "task_family_id": descriptor.get("task_family_id"),
         "transfer_probe_count": transfer_probe_count,
         "task_digest": descriptor["task_digest"],
+        **({"source_feedback_examples_match_roster": True,
+            "source_evidence_regime":
+                "verified_source_evaluator_feedback"}
+            if feedback_source_application else {}),
         **({"history_prompt_identity_policy": descriptor[
             "history_prompt_identity_policy"]}
             if descriptor.get("history_prompt_identity_policy") is not None else {}),
@@ -1698,9 +1705,10 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
             protocol=protocol, objective_task=task, arm=arm,
             tick_id=protocol["owner_execution_tick_ids"][arm])
     candidate_source_binding = saved.get("candidate_source_binding")
-    reconstructed_support = None
-    reconstructed_source_feedback = None
-    reconstructed_source_task_digests = None
+    reconstructed_support: tuple[tuple[tuple[int, int], ...], ...] | None = None
+    reconstructed_source_feedback: tuple[
+        tuple[tuple[int, int], ...], ...] | None = None
+    reconstructed_source_task_digests: tuple[str, ...] | None = None
     if candidate_source_binding is not None:
         if (not isinstance(candidate_source_binding, Mapping)
                 or saved.get("candidate_source_binding_digest") !=
@@ -1773,6 +1781,17 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
         reconstructed_support = (support,)
         reconstructed_source_task_digests = (
             source_experience["source_task_digest"],)
+    elif expected_source_feedback_examples_by_run is not None:
+        if (task_family_id != VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY
+                or saved.get("source_evidence_regime") !=
+                    "verified_source_evaluator_feedback"
+                or not isinstance(expected_support_source_task_digests, tuple)):
+            raise ValueError(
+                "historical_examples_feedback_source_binding_invalid")
+        reconstructed_source_feedback = (
+            expected_source_feedback_examples_by_run)
+        reconstructed_source_task_digests = (
+            expected_support_source_task_digests)
     rebuilt = build_preflight(cycle_root=cycle_root, seed=seed,
         journal_root=journal_root, plan_path=plan_path,
         cycle_index=cycle_index, task_family_id=task_family_id,
@@ -1961,8 +1980,9 @@ def build_variable_mapping_application_preflight(*, cycle_root: Path,
             allow_recomputed_campaign_source_pin_mismatch,
         arm_order_seed=arm_order_seed,
         transfer_response_contract_version=response_contract_version,
-        ablation_target="correct_subset_application_instruction",
-        prompt_preview_only=True)
+        ablation_target=("raw_examples" if source_evaluator_feedback else
+            "correct_subset_application_instruction"),
+        prompt_preview_only=not source_evaluator_feedback)
 
 
 def verify_variable_mapping_application_preflight(*, cycle_root: Path,
@@ -2072,10 +2092,12 @@ def main() -> int:
                 or args.shared_task_commitment_key_file is None
                 or args.history_record_allowlist_file is None
                 or args.ablation_target !=
-                    "correct_subset_application_instruction"
+                    ("raw_examples" if args.source_evaluator_feedback else
+                        "correct_subset_application_instruction")
                 or args.history_prompt_identity_policy is not None
                 or args.authority_map_observed_at is not None
-                or not args.prompt_preview_only
+                or args.prompt_preview_only !=
+                    (not args.source_evaluator_feedback)
                 or (args.transfer_probe_count is not None
                     and args.transfer_probe_count != 12)):
             raise ValueError("variable_mapping_preflight_cli_arguments_invalid")
