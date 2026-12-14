@@ -28,6 +28,7 @@ def _fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     schedule = {
         "schedule_digest": "sha256:" + "a" * 64,
+        "pair_count": 1,
         "source_slot_count": 1,
         "planned_model_invocation_count": 3,
         "batches": [{"batch_index": 1, "slots": [{
@@ -180,6 +181,7 @@ def test_schedule_runner_stops_after_first_failed_slot(tmp_path: Path,
     schedule = {
         "schedule_digest": "sha256:" + "a" * 64,
         "cohort_plan_digest": "sha256:" + "e" * 64,
+        "pair_count": 1,
         "source_slot_count": 2,
         "planned_model_invocation_count": 6,
         "batches": [{"batch_index": 1, "slots": [
