@@ -75,6 +75,9 @@ def _source_feedback_plan(*, requires_history: bool = False,
     task = ObjectivePredictionTask(3, 2, 7, additional_probe_inputs=(8, 9),
         task_family_id="test-affine-family",
         requires_task_family_history=requires_history,
+        family_contract_version=8, response_contract_version=2,
+        recurrence_context_id="ctx_" + "f" * 64,
+        recurrence_context_status="stable",
         source_evaluator_feedback_policy=(OBJECTIVE_SOURCE_FEEDBACK_POLICY
             if feedback_enabled and not requires_history else None))
     task_spec = task.specification()
@@ -82,13 +85,26 @@ def _source_feedback_plan(*, requires_history: bool = False,
         "task_descriptor": task.public_descriptor()}
 
 
+def _source_feedback_output(answers: list[int]) -> str:
+    return json.dumps({"answers": answers,
+        "confidence_basis_points": [5000 for _ in answers],
+        "inferred_relation": None}, sort_keys=True, separators=(",", ":"))
+
+
 def test_source_evaluator_feedback_preserves_wrong_predictions_as_separate_data():
     plan = _source_feedback_plan()
-    output = '{"answers":[999,998,997]}'
+    output = _source_feedback_output([999, 998, 997])
     score = _objective_score(plan, output, _digest({"output": output}))
 
     feedback = _objective_source_evaluator_feedback(plan, score)
 
+    descriptor = plan["task_descriptor"]
+    assert descriptor["requires_task_family_history"] is False
+    assert descriptor["source_evaluator_feedback_policy"] == OBJECTIVE_SOURCE_FEEDBACK_POLICY
+    assert not {"multiplier", "offset", "synthetic_training_observations",
+        "training_evidence_provenance"}.intersection(descriptor)
+    assert "output = 3 * input + 2" not in descriptor["question"]
+    assert "Verified examples" not in descriptor["question"]
     assert score["answer"] == [999, 998, 997]
     assert score["correct_count"] == 0
     assert [row["correct"] for row in score["probe_results"]] == [False, False, False]
@@ -104,7 +120,7 @@ def test_source_evaluator_feedback_preserves_wrong_predictions_as_separate_data(
 
 def test_source_evaluator_feedback_is_unavailable_for_history_required_targets():
     plan = _source_feedback_plan(requires_history=True)
-    output = '{"answers":[999,998,997]}'
+    output = _source_feedback_output([999, 998, 997])
     score = _objective_score(plan, output, _digest({"output": output}))
 
     assert _objective_source_evaluator_feedback(plan, score) is None
@@ -112,7 +128,7 @@ def test_source_evaluator_feedback_is_unavailable_for_history_required_targets()
 
 def test_source_evaluator_feedback_requires_explicit_regime_declaration():
     plan = _source_feedback_plan(feedback_enabled=False)
-    output = '{"answers":[999,998,997]}'
+    output = _source_feedback_output([999, 998, 997])
     score = _objective_score(plan, output, _digest({"output": output}))
 
     assert _objective_source_evaluator_feedback(plan, score) is None
@@ -130,7 +146,7 @@ def test_source_feedback_regime_cannot_be_declared_for_heldout_task():
 
 def test_source_evaluator_feedback_rejects_changed_prediction_score_rows():
     plan = _source_feedback_plan()
-    output = '{"answers":[999,998,997]}'
+    output = _source_feedback_output([999, 998, 997])
     score = _objective_score(plan, output, _digest({"output": output}))
     score["probe_results"][0]["observed_answer"] = 23
     score["score_digest"] = _digest({key: value for key, value in score.items()
@@ -144,7 +160,7 @@ def test_source_evaluator_feedback_rejects_changed_prediction_score_rows():
 @pytest.mark.parametrize("binding", ["plan_digest", "task_digest"])
 def test_source_evaluator_feedback_rejects_score_from_another_source_task(binding):
     plan = _source_feedback_plan()
-    output = '{"answers":[999,998,997]}'
+    output = _source_feedback_output([999, 998, 997])
     score = _objective_score(plan, output, _digest({"output": output}))
     score[binding] = digest({"different_source_task": binding})
     score["score_digest"] = _digest({key: value for key, value in score.items()
@@ -157,7 +173,7 @@ def test_source_evaluator_feedback_rejects_score_from_another_source_task(bindin
 
 def test_source_evaluator_feedback_rejects_probe_rows_rebound_to_other_inputs():
     plan = _source_feedback_plan()
-    output = '{"answers":[999,998,997]}'
+    output = _source_feedback_output([999, 998, 997])
     score = _objective_score(plan, output, _digest({"output": output}))
     score["probe_results"][0]["probe_input"] += 1
     score["score_digest"] = _digest({key: value for key, value in score.items()
