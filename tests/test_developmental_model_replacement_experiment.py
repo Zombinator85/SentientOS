@@ -141,6 +141,33 @@ def test_source_evaluator_feedback_rejects_changed_prediction_score_rows():
         _objective_source_evaluator_feedback(plan, score)
 
 
+@pytest.mark.parametrize("binding", ["plan_digest", "task_digest"])
+def test_source_evaluator_feedback_rejects_score_from_another_source_task(binding):
+    plan = _source_feedback_plan()
+    output = '{"answers":[999,998,997]}'
+    score = _objective_score(plan, output, _digest({"output": output}))
+    score[binding] = digest({"different_source_task": binding})
+    score["score_digest"] = _digest({key: value for key, value in score.items()
+        if key != "score_digest"})
+
+    with pytest.raises(DevelopmentalModelReplacementError,
+            match="objective_source_feedback_score_binding_invalid"):
+        _objective_source_evaluator_feedback(plan, score)
+
+
+def test_source_evaluator_feedback_rejects_probe_rows_rebound_to_other_inputs():
+    plan = _source_feedback_plan()
+    output = '{"answers":[999,998,997]}'
+    score = _objective_score(plan, output, _digest({"output": output}))
+    score["probe_results"][0]["probe_input"] += 1
+    score["score_digest"] = _digest({key: value for key, value in score.items()
+        if key != "score_digest"})
+
+    with pytest.raises(DevelopmentalModelReplacementError,
+            match="objective_source_feedback_probe_binding_invalid"):
+        _objective_source_evaluator_feedback(plan, score)
+
+
 def identity(name: str) -> CognitiveModelIdentity:
     model_artifact = f"artifact-{name}"
     model_digest = digest({"model": name})
