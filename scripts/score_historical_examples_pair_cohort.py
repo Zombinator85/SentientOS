@@ -179,11 +179,15 @@ def score_cohort(*, cohort: Mapping[str, Any], plan: Mapping[str, Any],
         independent_verifications: Sequence[Mapping[str, Any]] | None = None,
         execution_plan: Mapping[str, Any] | None = None, cycle_roots: Path | None = None
         ) -> dict[str, Any]:
-    """Require every frozen pair and produce the preregistered descriptive mean."""
+    """Require verified pairs and report either a pilot difference or cohort mean."""
     semantic_cohort = {key: value for key, value in cohort.items()
         if key != "cohort_digest"}
-    if (cohort.get("schema_version") !=
+    pilot = (cohort.get("schema_version") ==
+            "sentientos.historical_examples_preflight_cohort_audit:v2"
+        and cohort.get("cohort_posture") == "single_pair_exploratory_pilot")
+    if ((cohort.get("schema_version") !=
             "sentientos.historical_examples_preflight_cohort_audit:v1"
+            and not pilot)
             or cohort.get("cohort_digest") != _digest(semantic_cohort)
             or cohort.get("model_loaded") is not False
             or cohort.get("model_invoked") is not False
@@ -197,8 +201,9 @@ def score_cohort(*, cohort: Mapping[str, Any], plan: Mapping[str, Any],
     if execution_plan is not None and cycle_roots is not None:
         attribution = _attribute_execution(execution_plan=execution_plan, cycle_roots=cycle_roots,
             cohort=cohort, analysis_plan=plan, journal=journal)
-    independent_scorer_required = plan.get("schema_version") == (
-        "sentientos.historical_examples_pair_cohort_analysis_plan:v2")
+    independent_scorer_required = plan.get("schema_version") in {
+        "sentientos.historical_examples_pair_cohort_analysis_plan:v2",
+        "sentientos.historical_examples_pair_cohort_analysis_plan:v3"}
     expected_scorer_digest = None
     if independent_scorer_required or independent_verifications is not None:
         scorer_source_path = Path(__file__).with_name(
@@ -361,9 +366,9 @@ def score_cohort(*, cohort: Mapping[str, Any], plan: Mapping[str, Any],
                 "verification_digest"]
     differences = [Fraction(row["per_task_accuracy_difference"]["numerator"],
         row["per_task_accuracy_difference"]["denominator"]) for row in rows]
-    mean = sum(differences, Fraction()) / len(differences)
-    semantic = {"schema_version":
-            "sentientos.historical_examples_pair_cohort_score:v3",
+    semantic = {"schema_version": (
+            "sentientos.historical_examples_pair_cohort_score:v5" if pilot else
+            "sentientos.historical_examples_pair_cohort_score:v3"),
         "cohort_digest": cohort["cohort_digest"],
         "analysis_plan_digest": plan["analysis_plan_digest"],
         "trial_count": len(rows), "complete_trial_count": len(rows),
@@ -388,10 +393,7 @@ def score_cohort(*, cohort: Mapping[str, Any], plan: Mapping[str, Any],
             "task_generation_seed": row["task_generation_seed"],
             "arm_order": row["arm_order"]} for row in rows],
         "per_trial_results": rows,
-        "cohort_mean_accuracy_difference": {
-            "numerator": mean.numerator, "denominator": mean.denominator,
-            "decimal_rounded_6": round(float(mean), 6)},
-        "analysis_unit": "task_seed_pair_not_individual_probe",
+        "analysis_unit": plan["analysis_unit"],
         "inference_scope": "immediate_response_difference_only",
         "source_score_artifact_verification":
             "reconstructed_from_private_task_plan_archived_verified_arm_receipts_and_stable_record_and_receipt_inventory:v2",
@@ -401,10 +403,24 @@ def score_cohort(*, cohort: Mapping[str, Any], plan: Mapping[str, Any],
         "general_transfer_established": False,
         "model_independence_established": False,
         "learning_established": False, "authority": False}
+    if pilot:
+        difference = differences[0]
+        semantic["single_pair_accuracy_difference"] = {
+            "numerator": difference.numerator,
+            "denominator": difference.denominator,
+            "decimal_rounded_6": round(float(difference), 6)}
+        semantic["exploratory_pilot_only"] = True
+        semantic["independent_source_run_replication_established"] = False
+    else:
+        mean = sum(differences, Fraction()) / len(differences)
+        semantic["cohort_mean_accuracy_difference"] = {
+            "numerator": mean.numerator, "denominator": mean.denominator,
+            "decimal_rounded_6": round(float(mean), 6)}
     if attribution is not None and execution_plan is not None:
-        semantic.update(schema_version="sentientos.historical_examples_pair_cohort_score:v4",
-            execution_plan_digest=execution_plan["execution_plan_digest"],
+        semantic.update(execution_plan_digest=execution_plan["execution_plan_digest"],
             receipt_run_attribution=attribution)
+        if not pilot:
+            semantic["schema_version"] = "sentientos.historical_examples_pair_cohort_score:v4"
     return {**semantic, "cohort_score_digest": _digest(semantic)}
 
 
@@ -476,8 +492,11 @@ def main() -> int:
         "cohort_digest": result["cohort_digest"],
         "analysis_plan_digest": result["analysis_plan_digest"],
         "complete_trial_count": result["complete_trial_count"],
-        "cohort_mean_accuracy_difference":
-            result["cohort_mean_accuracy_difference"],
+        **({"single_pair_accuracy_difference":
+                result["single_pair_accuracy_difference"]}
+            if "single_pair_accuracy_difference" in result else {
+                "cohort_mean_accuracy_difference":
+                    result["cohort_mean_accuracy_difference"]}),
         "learning_established": False, "authority": False},
         sort_keys=True, indent=2))
     return 0
