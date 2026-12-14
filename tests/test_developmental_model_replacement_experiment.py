@@ -14,6 +14,7 @@ from sentientos.developmental_model_replacement_experiment import (
     ModelDevelopmentClaim, ModelDevelopmentProvenance,
     ObjectivePredictionTask, _digest, _inference_event_time,
     _objective_score, _objective_source_evaluator_feedback,
+    _verify_objective_score,
     _prior_cognition_bindings, variable_mapping_application_task_set,
 )
 from sentientos.local_model_authority import digest_payload
@@ -116,6 +117,45 @@ def test_source_evaluator_feedback_preserves_wrong_predictions_as_separate_data(
     assert feedback["source_score_digest"] == score["score_digest"]
     assert feedback["feedback_observation_count"] == 3
     assert feedback["additional_model_calls"] == 0
+    assert feedback["schema_version"] == (
+        "sentientos.objective_source_evaluator_feedback:v2")
+    assert feedback["model_response_status"] == "incorrect"
+
+
+def test_source_evaluator_feedback_preserves_labels_for_unparseable_attempt():
+    plan = _source_feedback_plan()
+    output = ('{"answers":[23,26,29],"answers":[23,26,29],'
+        '"confidence_basis_points":[5000,5000,5000],"inferred_relation":null}')
+    output_digest = _digest({"output": output})
+
+    score = _objective_score(plan, output, output_digest)
+    verified = _verify_objective_score(plan, score, output_digest)
+    feedback = _objective_source_evaluator_feedback(plan, verified)
+
+    assert verified["status"] == "invalid_answer"
+    assert verified["answer"] is None
+    assert verified["probe_results"] == []
+    assert feedback is not None
+    assert feedback["model_response_status"] == "invalid_answer"
+    assert [row["source_feedback_answer"] for row in feedback["rows"]] == [
+        23, 26, 29]
+    assert [row["model_prediction"] for row in feedback["rows"]] == [
+        None, None, None]
+    assert [row["model_evaluator_correct"] for row in feedback["rows"]] == [
+        None, None, None]
+    assert [row["model_abstained"] for row in feedback["rows"]] == [
+        False, False, False]
+
+
+def test_unparseable_heldout_attempt_does_not_receive_source_feedback():
+    plan = _source_feedback_plan(requires_history=True)
+    output = '{"answers":[23,26,29],"answers":[23,26,29]}'
+
+    score = _objective_score(plan, output, _digest({"output": output}))
+
+    assert score["status"] == "invalid_answer"
+    assert score["probe_results"] == []
+    assert _objective_source_evaluator_feedback(plan, score) is None
 
 
 def test_source_evaluator_feedback_is_unavailable_for_history_required_targets():

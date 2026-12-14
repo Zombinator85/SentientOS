@@ -3796,7 +3796,8 @@ def _objective_source_evaluator_feedback(plan: Mapping[str, Any],
                 "sentientos.objective_task_score:v4",
                 "sentientos.objective_task_score:v5",
                 "sentientos.objective_task_score:v6"}
-            or score.get("status") not in {"correct", "incorrect", "selective"}
+            or score.get("status") not in {
+                "correct", "incorrect", "selective", "invalid_answer"}
             or not isinstance(score.get("score_digest"), str)
             or score.get("score_digest") != _digest({key: value
                 for key, value in score.items() if key != "score_digest"})):
@@ -3805,6 +3806,14 @@ def _objective_source_evaluator_feedback(plan: Mapping[str, Any],
     probes = task.get("probe_inputs")
     results = score.get("probe_results")
     expected = _objective_expected_answers(task)
+    invalid_response = score.get("status") == "invalid_answer"
+    if invalid_response:
+        if score.get("probe_results") != []:
+            raise DevelopmentalModelReplacementError(
+                "objective_source_feedback_probe_binding_invalid")
+        results = [{"probe_input": probe, "observed_answer": None,
+            "correct": None, "response_status": "invalid_answer"}
+            for probe in probes] if isinstance(probes, list) else None
     if (not isinstance(probes, list) or len(probes) != len(expected)
             or not isinstance(results, list) or len(results) != len(probes)
             or score.get("probe_count") != len(probes)):
@@ -3816,25 +3825,34 @@ def _objective_source_evaluator_feedback(plan: Mapping[str, Any],
             raise DevelopmentalModelReplacementError(
                 "objective_source_feedback_probe_binding_invalid")
         prediction = result.get("observed_answer")
+        response_status = score["status"]
+        invalid_response = response_status == "invalid_answer"
         abstained = result.get("abstained") is True
         evaluator_correct = result.get("correct")
         expected_correct = prediction == target if type(prediction) is int else None
+        invalid_outcome_valid = (invalid_response
+            and result.get("response_status") == "invalid_answer"
+            and prediction is None and evaluator_correct is None
+            and "abstained" not in result)
+        scored_outcome_valid = (not invalid_response
+            and type(evaluator_correct) in {bool, type(None)}
+            and evaluator_correct is expected_correct
+            and abstained == (prediction is None)
+            and (not abstained or evaluator_correct is None))
         if (type(probe) is not int
-                or type(evaluator_correct) not in {bool, type(None)}
-                or evaluator_correct is not expected_correct
-                or abstained != (prediction is None)
-                or (abstained and evaluator_correct is not None)):
+                or not (invalid_outcome_valid or scored_outcome_valid)):
             raise DevelopmentalModelReplacementError(
                 "objective_source_feedback_outcome_binding_invalid")
         feedback_rows.append({
             "probe_input": probe,
             "model_prediction": prediction,
             "model_evaluator_correct": evaluator_correct,
-            "model_abstained": abstained,
+            "model_abstained": abstained if not invalid_response else False,
             "source_feedback_answer": target,
         })
     semantic = {
-        "schema_version": "sentientos.objective_source_evaluator_feedback:v1",
+        "schema_version": "sentientos.objective_source_evaluator_feedback:v2",
+        "model_response_status": score["status"],
         "task_role": "source_task_not_history_required",
         "task_family_id": task["task_family_id"],
         "task_digest": descriptor["task_digest"],
@@ -4021,8 +4039,8 @@ def _verify_objective_score(plan: Mapping[str, Any], score: object,
                 or (calibrated_family_suite and (
                     value.get("confidence_basis_points") is not None
                     or value.get("brier_squared_error_sum_basis_points_squared") != 0
-                    or value.get("brier_scored_answer_count") != 0
-                    or value.get("probe_results") != []))):
+                    or value.get("brier_scored_answer_count") != 0))
+                or (family_suite and value.get("probe_results") != [])):
             raise DevelopmentalModelReplacementError("objective_score_invalid_output_binding")
     elif status == "output_unavailable":
         if output_truncated:

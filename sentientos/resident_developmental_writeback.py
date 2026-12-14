@@ -564,6 +564,36 @@ def _is_bounded_objective_task_family_trial(fact: Mapping[str, Any]) -> bool:
         if isinstance(descriptor, Mapping) else None)
     examples_projectable = (isinstance(examples, list)
         and 1 <= len(examples) <= 16)
+    history_feedback = (history_score.get("objective_source_evaluator_feedback")
+        if isinstance(history_score, Mapping) else None)
+    history_feedback_rows = (history_feedback.get("rows")
+        if isinstance(history_feedback, Mapping) else None)
+    if (not examples_projectable and isinstance(history_score, Mapping)
+            and history_score.get("status") == "invalid_answer"
+            and isinstance(history_feedback, Mapping)
+            and history_feedback.get("schema_version") ==
+                "sentientos.objective_source_evaluator_feedback:v2"
+            and history_feedback.get("model_response_status") == "invalid_answer"
+            and history_feedback.get("source_score_digest") ==
+                history_score.get("score_digest")
+            and isinstance(history_feedback_rows, list)
+            and 1 <= len(history_feedback_rows) <= 16
+            and [row.get("probe_input") for row in history_feedback_rows
+                if isinstance(row, Mapping)] == descriptor_inputs
+            and all(isinstance(row, Mapping)
+                and row.get("model_prediction") is None
+                and row.get("model_evaluator_correct") is None
+                and row.get("model_abstained") is False
+                and type(row.get("source_feedback_answer")) is int
+                for row in history_feedback_rows)):
+        examples = [{
+            "probe_input": row["probe_input"],
+            "observed_answer": None,
+            "evaluator_correct": None,
+            "source_score_digest": history_score.get("score_digest"),
+            "source_condition": "history_present",
+        } for row in history_feedback_rows]
+        examples_projectable = True
     if (not examples_projectable and isinstance(projection, Mapping)
             and projection.get("schema_version") ==
                 "sentientos.developmental_history_interpretation_projection:v4"
@@ -790,7 +820,32 @@ def _is_bounded_objective_task_family_trial(fact: Mapping[str, Any]) -> bool:
     if history_score.get("schema_version") in {
             "sentientos.objective_task_score:v4", "sentientos.objective_task_score:v5",
             "sentientos.objective_task_score:v6"}:
-        if (type(history_score.get("answered_count")) is not int
+        invalid_feedback = history_score.get(
+            "objective_source_evaluator_feedback")
+        invalid_feedback_rows = (invalid_feedback.get("rows")
+            if isinstance(invalid_feedback, Mapping) else None)
+        invalid_score_has_bound_feedback = (
+            history_score.get("status") == "invalid_answer"
+            and history_score.get("answered_count") is None
+            and history_score.get("abstained_count") is None
+            and isinstance(invalid_feedback, Mapping)
+            and invalid_feedback.get("schema_version") ==
+                "sentientos.objective_source_evaluator_feedback:v2"
+            and invalid_feedback.get("model_response_status") == "invalid_answer"
+            and invalid_feedback.get("source_score_digest") ==
+                history_score.get("score_digest")
+            and isinstance(invalid_feedback_rows, list)
+            and len(invalid_feedback_rows) == history_score.get("probe_count")
+            and [row.get("probe_input") for row in invalid_feedback_rows
+                if isinstance(row, Mapping)] == descriptor_inputs
+            and all(isinstance(row, Mapping)
+                and row.get("model_prediction") is None
+                and row.get("model_evaluator_correct") is None
+                and row.get("model_abstained") is False
+                and type(row.get("source_feedback_answer")) is int
+                for row in invalid_feedback_rows))
+        if not invalid_score_has_bound_feedback and (
+                type(history_score.get("answered_count")) is not int
                 or type(history_score.get("abstained_count")) is not int
                 or history_score["answered_count"] + history_score["abstained_count"]
                     != history_score.get("probe_count")):
@@ -2802,6 +2857,21 @@ def _developmental_history_interpretation_projection(
         history_condition = next((row for row in conditions if isinstance(row, Mapping)
             and row.get("condition_id") == "history_present"), None)
         probe_results = history_score.get("probe_results") if isinstance(history_score, Mapping) else None
+        initial_feedback = (history_score.get("objective_source_evaluator_feedback")
+            if isinstance(history_score, Mapping) else None)
+        if (not isinstance(probe_results, (list, tuple)) or not probe_results
+                and isinstance(initial_feedback, Mapping)
+                and initial_feedback.get("schema_version") ==
+                    "sentientos.objective_source_evaluator_feedback:v2"
+                and initial_feedback.get("model_response_status") == "invalid_answer"):
+            feedback_rows = initial_feedback.get("rows")
+            if isinstance(feedback_rows, (list, tuple)):
+                probe_results = [{
+                    "probe_input": row.get("probe_input"),
+                    "observed_answer": row.get("model_prediction"),
+                    "correct": row.get("model_evaluator_correct"),
+                    "response_status": "invalid_answer",
+                } for row in feedback_rows if isinstance(row, Mapping)]
         probes = descriptor.get("probe_inputs") if isinstance(descriptor, Mapping) else None
         binding_failures: list[str] = []
         if not isinstance(history_score, Mapping):
@@ -2918,12 +2988,19 @@ def _developmental_history_interpretation_projection(
                     "sentientos.objective_task_score:v4",
                     "sentientos.objective_task_score:v5",
                     "sentientos.objective_task_score:v6"})
+            invalid_response = (isinstance(result, Mapping)
+                and result.get("response_status") == "invalid_answer"
+                and result.get("observed_answer") is None
+                and result.get("correct") is None
+                and "abstained" not in result
+                and history_score_mapping.get("schema_version") ==
+                    "sentientos.objective_task_score:v6")
             answered = (isinstance(result, Mapping)
                 and type(result.get("observed_answer")) is int
                 and type(result.get("correct")) is bool)
             if (type(probe) is not int or not isinstance(result, Mapping)
                     or result.get("probe_input") != probe
-                    or not (answered or abstained)):
+                    or not (answered or abstained or invalid_response)):
                 raise DevelopmentalWritebackError("developmental_history_task_example_invalid")
             expected_examples.append({"probe_input": probe,
                 "observed_answer": result["observed_answer"],
@@ -2944,7 +3021,14 @@ def _developmental_history_interpretation_projection(
             feedback_checks = {
                 "mapping": isinstance(source_feedback, Mapping),
                 "schema": isinstance(source_feedback, Mapping) and source_feedback.get(
-                    "schema_version") == "sentientos.objective_source_evaluator_feedback:v1",
+                    "schema_version") in {
+                        "sentientos.objective_source_evaluator_feedback:v1",
+                        "sentientos.objective_source_evaluator_feedback:v2"},
+                "model_response_status": isinstance(source_feedback, Mapping) and (
+                    source_feedback.get("schema_version") ==
+                        "sentientos.objective_source_evaluator_feedback:v1"
+                    or source_feedback.get("model_response_status") ==
+                        history_score_mapping.get("status")),
                 "policy": policy == "deterministic_source_evaluator_feedback_after_attempt:v1",
                 "source_role": isinstance(source_feedback, Mapping) and source_feedback.get(
                     "task_role") == "source_task_not_history_required",
@@ -3002,6 +3086,10 @@ def _developmental_history_interpretation_projection(
                         or feedback_row.get("model_prediction") != example["observed_answer"]
                         or feedback_row.get("model_evaluator_correct")
                             is not example["evaluator_correct"]
+                        or feedback_row.get("model_abstained") is not (
+                            history_score_mapping.get("status") != "invalid_answer"
+                            and isinstance(example, Mapping)
+                            and example.get("observed_answer") is None)
                         or type(feedback_row.get("source_feedback_answer")) is not int):
                     raise DevelopmentalWritebackError(
                         "developmental_history_source_feedback_binding_invalid")
@@ -3025,8 +3113,10 @@ def _developmental_history_interpretation_projection(
         # score's exact probe rows. Preserve this one validated vector in the
         # compact projection; the examples already retain these same values,
         # while the withheld/restored answer vectors remain omitted.
-        projected_history_score["probe_results"] = [dict(result)
-            for result in probe_results]
+        if (isinstance(history_score.get("probe_results"), (list, tuple))
+                and history_score.get("probe_results")):
+            projected_history_score["probe_results"] = [dict(result)
+                for result in probe_results]
         summary.update({"objective_task_family": family_id,
             "objective_task_descriptor": dict(descriptor),
             "task_family_posture": "operator_declared_protocol_bound"})

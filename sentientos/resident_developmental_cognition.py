@@ -5164,10 +5164,24 @@ def _projected_task_family_acquisition_examples(
         and item.get("condition_id") == "history_present"), None)
     results = score.get("probe_results") if isinstance(score, Mapping) else None
     score_digest = score.get("score_digest") if isinstance(score, Mapping) else None
+    feedback = (score.get("objective_source_evaluator_feedback")
+        if isinstance(score, Mapping) else None)
+    if (not isinstance(results, (list, tuple)) or not results
+            and isinstance(feedback, Mapping)
+            and feedback.get("schema_version") ==
+                "sentientos.objective_source_evaluator_feedback:v2"
+            and feedback.get("model_response_status") == "invalid_answer"):
+        feedback_rows = feedback.get("rows")
+        if isinstance(feedback_rows, (list, tuple)):
+            results = [{
+                "probe_input": row.get("probe_input"),
+                "observed_answer": row.get("model_prediction"),
+                "correct": row.get("model_evaluator_correct"),
+                "response_status": "invalid_answer",
+            } for row in feedback_rows if isinstance(row, Mapping)]
     if (not isinstance(results, (list, tuple)) or not isinstance(score_digest, str)):
         return None
     score_mapping = score if isinstance(score, Mapping) else {}
-    feedback = score_mapping.get("objective_source_evaluator_feedback")
     feedback_by_probe = ({row.get("probe_input"): row for row in feedback.get("rows", ())
         if isinstance(row, Mapping)} if isinstance(feedback, Mapping) else {})
     examples = []
@@ -5306,6 +5320,20 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
             continue
         probe_inputs = descriptor.get("probe_inputs")
         probe_results = score.get("probe_results")
+        source_feedback = score.get("objective_source_evaluator_feedback")
+        if (not isinstance(probe_results, (list, tuple)) or not probe_results
+                and isinstance(source_feedback, Mapping)
+                and source_feedback.get("schema_version") ==
+                    "sentientos.objective_source_evaluator_feedback:v2"
+                and source_feedback.get("model_response_status") == "invalid_answer"):
+            feedback_rows = source_feedback.get("rows")
+            if isinstance(feedback_rows, (list, tuple)):
+                probe_results = [{
+                    "probe_input": row.get("probe_input"),
+                    "observed_answer": row.get("model_prediction"),
+                    "correct": row.get("model_evaluator_correct"),
+                    "response_status": "invalid_answer",
+                } for row in feedback_rows if isinstance(row, Mapping)]
         if (not isinstance(probe_inputs, (list, tuple))
                 or not isinstance(probe_results, (list, tuple))
                 or any(type(value) is not int for value in probe_inputs)
@@ -5315,7 +5343,6 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
             continue
         score_bound_examples: list[dict[str, Any]] = []
         source_feedback_examples: list[dict[str, Any]] = []
-        source_feedback = score.get("objective_source_evaluator_feedback")
         feedback_by_probe: dict[int, Mapping[str, Any]] = {}
         if source_feedback is not None:
             source_condition = next((item for item in payload.get("conditions", ())
@@ -5328,8 +5355,9 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                 if isinstance(source_feedback, Mapping) else None)
             feedback_policy = descriptor.get("source_evaluator_feedback_policy")
             if (not isinstance(source_feedback, Mapping)
-                    or source_feedback.get("schema_version") !=
-                        "sentientos.objective_source_evaluator_feedback:v1"
+                    or source_feedback.get("schema_version") not in {
+                        "sentientos.objective_source_evaluator_feedback:v1",
+                        "sentientos.objective_source_evaluator_feedback:v2"}
                     or feedback_policy !=
                         "deterministic_source_evaluator_feedback_after_attempt:v1"
                     or source_feedback.get("task_role") !=
@@ -5360,6 +5388,10 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                     or not source_feedback.get("source_current_projection_digest")
                     or source_feedback.get("source_run_binding_posture") !=
                         "enclosing_canonical_run_digest_binds_feedback_record:v1"
+                    or (source_feedback.get("schema_version") ==
+                            "sentientos.objective_source_evaluator_feedback:v2"
+                        and source_feedback.get("model_response_status")
+                            != score.get("status"))
                     or source_feedback.get("labels_are_source_only") is not True
                     or source_feedback.get("authority") is not False
                     or source_feedback.get("additional_model_calls") != 0
@@ -5377,8 +5409,15 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                             != result.get("observed_answer")
                         or feedback_row.get("model_evaluator_correct")
                             is not result.get("correct")
-                        or feedback_row.get("model_abstained")
-                            is not (result.get("abstained") is True)
+                        or feedback_row.get("model_abstained") is not (
+                            source_feedback.get("schema_version") ==
+                                "sentientos.objective_source_evaluator_feedback:v1"
+                            and result.get("abstained") is True
+                            or source_feedback.get("schema_version") ==
+                                "sentientos.objective_source_evaluator_feedback:v2"
+                            and source_feedback.get("model_response_status")
+                                != "invalid_answer"
+                            and result.get("abstained") is True)
                         or type(feedback_row.get("source_feedback_answer")) is not int):
                     feedback_valid = False
                     break
@@ -5405,6 +5444,11 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
             if calibrated_score else
             {frozenset(base_result_fields),
                 frozenset(base_result_fields | {"abstained"})})
+        allowed_result_fields |= {
+            frozenset(base_result_fields | {"response_status"}),
+            frozenset(base_result_fields | {"confidence_basis_points",
+                "response_status"}),
+        }
         for probe_input, result in zip(probe_inputs, probe_results):
             if not isinstance(result, Mapping):
                 score_rows_valid = False
@@ -5422,16 +5466,21 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                     | {"abstained"}
                 and (not calibrated_score
                     or result.get("confidence_basis_points") is None))
+            invalid_response = (source_feedback is not None
+                and source_feedback.get("model_response_status") == "invalid_answer"
+                and result.get("response_status") == "invalid_answer"
+                and observed_answer is None and evaluator_correct is None
+                and "abstained" not in result)
             calibrated_confidence_valid = (not calibrated_score
                 or (result.get("confidence_basis_points") is None
-                    if abstained else
+                    if abstained or invalid_response else
                     type(result.get("confidence_basis_points")) is int
                     and 0 <= result["confidence_basis_points"] <= 10_000))
             if (type(probe_input) is not int
                     or type(result.get("probe_input")) is not int
                     or result.get("probe_input") != probe_input
                     or frozenset(result) not in allowed_result_fields
-                    or not (answered or abstained)
+                    or not (answered or abstained or invalid_response)
                     or not calibrated_confidence_valid):
                 score_rows_valid = False
                 break
@@ -5457,28 +5506,35 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
         answered_result_count = sum(
             result.get("correct") is not None for result in probe_results
             if isinstance(result, Mapping))
+        invalid_response_score = (score.get("status") == "invalid_answer"
+            and source_feedback is not None
+            and source_feedback.get("model_response_status") == "invalid_answer")
         if (type(score.get("probe_count")) is not int
                 or score["probe_count"] != len(probe_inputs)
                 or type(score.get("correct_count")) is not int
                 or score["correct_count"] != correct_result_count
-                or selective_score and (
+                or selective_score and invalid_response_score and (
+                    score.get("answered_count") is not None
+                    or score.get("abstained_count") is not None)
+                or selective_score and not invalid_response_score and (
                     type(score.get("answered_count")) is not int
                     or score["answered_count"] != answered_result_count
                     or type(score.get("abstained_count")) is not int
                     or score["abstained_count"] != len(probe_results) - answered_result_count)):
             score_rows_valid = False
-        observed_abstained_count = len(probe_results) - answered_result_count
+        observed_abstained_count = (0 if invalid_response_score else
+            len(probe_results) - answered_result_count)
         all_probes_correct = correct_result_count == len(probe_inputs)
         legacy_selective_score = score.get("schema_version") == (
             "sentientos.objective_task_score:v4")
         selective_status_score = score.get("schema_version") in {
             "sentientos.objective_task_score:v5",
             "sentientos.objective_task_score:v6"}
-        expected_status = (
+        expected_status = ("invalid_answer" if invalid_response_score else
             "incorrect" if legacy_selective_score and observed_abstained_count else
             "selective" if selective_status_score and observed_abstained_count else
             "correct" if all_probes_correct else "incorrect")
-        expected_correct = (
+        expected_correct = (False if invalid_response_score else
             None if selective_status_score and observed_abstained_count else
             all_probes_correct)
         if (score.get("status") != expected_status
@@ -5493,7 +5549,8 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                 if isinstance(result, Mapping)
                 and type(result.get("confidence_basis_points")) is int
                 and type(result.get("correct")) is bool]
-            confidence_vector_valid = (
+            confidence_vector_valid = (confidence_values is None
+                if invalid_response_score else
                 isinstance(confidence_values, list)
                 and len(confidence_values) == len(probe_results)
                 and all(value is None or (type(value) is int
@@ -5503,7 +5560,8 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                 (10_000 if correct else 0)) ** 2
                 for confidence, correct in scored_pairs)
             if (not confidence_vector_valid
-                    or confidence_values != probe_confidence_values
+                    or (not invalid_response_score
+                        and confidence_values != probe_confidence_values)
                     or type(score.get("brier_squared_error_sum_basis_points_squared")) is not int
                     or score.get("brier_squared_error_sum_basis_points_squared")
                         != expected_brier_sum
@@ -5526,6 +5584,11 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                     "sentientos.objective_task_score:v5",
                     "sentientos.objective_task_score:v6"}
                 and example.get("observed_answer") is None
+                and example.get("evaluator_correct") is None
+                and not invalid_response_score)
+            invalid_example = (invalid_response_score
+                and isinstance(example, Mapping)
+                and example.get("observed_answer") is None
                 and example.get("evaluator_correct") is None)
             answered = (isinstance(example, Mapping)
                 and type(example.get("observed_answer")) is int
@@ -5538,7 +5601,7 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
             if (not isinstance(example, Mapping)
                     or set(example) != expected_example_fields
                     or type(example.get("probe_input")) is not int
-                    or not (answered or abstained)
+                    or not (answered or abstained or invalid_example)
                     or example.get("source_score_digest") != score.get("score_digest")
                     or example.get("source_condition") != "history_present"
                     or (source_feedback is not None and (
@@ -5556,6 +5619,8 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                     "sentientos.objective_task_score:v5",
                     "sentientos.objective_task_score:v6"}:
                 row["abstained"] = abstained
+                if invalid_example:
+                    row["response_status"] = "invalid_answer"
             rows.append(row)
         if not valid or list(examples) != score_bound_examples:
             continue
