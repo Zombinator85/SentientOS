@@ -1863,6 +1863,7 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     restarted_candidate = _reconstruct_feedback_candidate_in_child(tmp_path,
         [(retained.record_id, retained.record_digest),
             (second_retained.record_id, second_retained.record_digest)],
+        receipts=fake.receipts,
         active_model_identity=fake.active_model_identity,
         task_family_id=family)
     assert restarted_candidate["relation"] == candidate["relation"]
@@ -1872,6 +1873,18 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
         "verified_source_evaluator_feedback")
     assert restarted_candidate["source_feedback_observation_count"] == 6
     assert restarted_candidate["all_source_model_predictions_remained_incorrect"] is True
+    restarted_preview = restarted_candidate["resident_preview"]
+    assert restarted_preview["schema_version"] == (
+        "sentientos.objective_strategy_inclusion_prompt_pair_preview:v3")
+    assert restarted_preview["inference_performed"] is False
+    assert restarted_preview["changed_context_fields"] == [
+        "task_family_accumulated_candidate_strategy"]
+    assert restarted_preview["strategy_evidence_summary"][
+        "supporting_evidence_regime"] == "verified_source_evaluator_feedback"
+    assert restarted_preview["strategy_evidence_summary"][
+        "source_feedback_observation_count"] == 6
+    assert restarted_preview["strategy_evidence_summary"][
+        "relation_withheld"] is True
     history_inventory = cognition.ordinary_chat_developmental_history_probe_input_inventory()
     assert history_inventory["owner_verified"] is True
     assert history_inventory["authority"] is False
@@ -9246,7 +9259,8 @@ def owner(root: Path, *, comparison: bool = False, invoker: FakeInvoker | None =
           max_retrieved_records: int = 4,
           max_inference_input_chars: int | None = None,
           semantic_history_model_id: str | None = None,
-          semantic_history_model_revision: str | None = None):
+          semantic_history_model_revision: str | None = None,
+          invocation_receipt_verifier=None):
     if os.name == "nt":
         from sentientos.windows_handle_custody import ensure_private_child_directory
         root = ensure_private_child_directory(root.parent, root.name)
@@ -9271,7 +9285,8 @@ def owner(root: Path, *, comparison: bool = False, invoker: FakeInvoker | None =
         semantic_history_model_revision=semantic_history_model_revision), writeback=ctrl,
         admission_authority=RuntimeAdmissionAuthority(definitions=definitions, ledger=ledger),
         invoker=fake, current_sequence=next_sequence, objective_task=objective_task,
-        resource_context_owner=resource_context_owner)
+        resource_context_owner=resource_context_owner,
+        invocation_receipt_verifier=invocation_receipt_verifier)
     return result, fake
 
 
@@ -9507,17 +9522,57 @@ print(json.dumps(owner.verified_objective_task_family_progression(
 
 def _reconstruct_feedback_candidate_in_child(root: Path,
         record_refs: list[tuple[str, str]], *,
+        receipts: Mapping[str, Any],
         active_model_identity: Mapping[str, Any],
         task_family_id: str = "integer_affine_prediction") -> Mapping[str, Any]:
     """Rebuild a source-feedback candidate from admitted records after restart."""
+    receipt_path = root / "fixture-feedback-invocation-receipts.json"
+    receipt_bytes = json.dumps({receipt_id: receipt.to_dict()
+        for receipt_id, receipt in receipts.items()}, sort_keys=True,
+        separators=(",", ":")).encode("utf-8")
+    if len(receipt_bytes) > 4 * 1024 * 1024:
+        raise AssertionError("fixture receipt custody exceeded bounded test size")
+    receipt_path.write_bytes(receipt_bytes)
+    receipt_digest = hashlib.sha256(receipt_bytes).hexdigest()
     child_code = r'''
-import importlib.util, json, sys
+import hashlib, importlib.util, json, sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
 record_refs = json.loads(sys.argv[2])
 active_model_identity = json.loads(sys.argv[3])
 task_family_id = sys.argv[4]
+receipt_path = Path(sys.argv[5])
+raw_receipts = receipt_path.read_bytes()
+assert len(raw_receipts) <= 4 * 1024 * 1024
+assert hashlib.sha256(raw_receipts).hexdigest() == sys.argv[6]
+receipts = json.loads(raw_receipts.decode("utf-8"))
+assert json.dumps(receipts, sort_keys=True, separators=(",", ":")).encode("utf-8") == raw_receipts
+from sentientos.governed_local_model_invocation import validate_receipt
+class PersistedFixtureReceiptVerifier:
+    def verify_persisted_invocation_receipt(self, receipt_id, receipt_digest, **expected):
+        value = receipts[receipt_id]
+        valid, reasons = validate_receipt(value)
+        assert valid, reasons
+        assert value["receipt_id"] == receipt_id and value["receipt_digest"] == receipt_digest
+        request = value["request"]
+        assert request["request_id"] == expected["expected_request_id"]
+        assert request["request_digest"] == expected["expected_request_digest"]
+        assert request["active_model_identity"] == expected["expected_active_model_identity"]
+        serving = request["linkage"]["resident_cognitive_serving"]
+        assert serving["session_id"] == expected["expected_session_id"]
+        binding = expected["expected_session_binding"]
+        for key in ("model_serving_admission_ref", "activation_state_semantic_digest"):
+            assert serving[key] == binding[key]
+        if expected.get("expected_session_receipt_id") is not None:
+            assert serving["session_receipt_id"] == expected["expected_session_receipt_id"]
+            assert serving["session_receipt_semantic_digest"] == expected[
+                "expected_session_receipt_digest"]
+        return {key: value[key] for key in ("receipt_id", "receipt_digest", "request",
+            "status", "output_digest", "output_truncated", "generation_config",
+            "output_size_bytes", "resource_allocation_digest", "resource_attempt_id",
+            "resource_consumption_receipt_digests", "resource_linkage_digest",
+            "backend_completion", "observed_at") if key in value}
 test_path = Path.cwd() / "tests" / "test_resident_developmental_cognition.py"
 spec = importlib.util.spec_from_file_location("fixture_feedback_restart", test_path)
 module = importlib.util.module_from_spec(spec)
@@ -9525,9 +9580,11 @@ sys.modules[spec.name] = module
 spec.loader.exec_module(module)
 invoker = module.FakeInvoker()
 invoker.active_model_identity = active_model_identity
+invoker.valid_authority_digests_for_strategy_preview = True
 owner, _ = module.owner(root, comparison=True, invoker=invoker,
     allowed_source_kinds=("capability_registry", "embodiment"),
-    max_selected_facts=16)
+    max_selected_facts=16,
+    invocation_receipt_verifier=PersistedFixtureReceiptVerifier())
 records = owner.writeback.store.load_verified_admitted_records(
     record_digests=dict(record_refs))
 from sentientos.resident_developmental_cognition import (
@@ -9558,6 +9615,15 @@ for record, receipt in records:
 candidate = _candidate_integer_affine_strategy_from_history(packets,
     task_family_id=task_family_id)
 assert candidate is not None
+target_task = module.ObjectivePredictionTask(2, 1, 10, (11, 12),
+    task_family_id=task_family_id, requires_task_family_history=True,
+    family_contract_version=7, response_contract_version=1,
+    recurrence_context_id="ctx_" + "a" * 64,
+    recurrence_context_status="stable")
+preview = owner.preview_objective_strategy_inclusion_pair(
+    snapshot=module.WorldStateBoardBuilder().build([]),
+    tick_id="feedback-restart-resident-preview", objective_task=target_task)
+assert preview["inference_performed"] is False
 print(json.dumps({
     "relation": candidate["relation"],
     "supporting_run_count": candidate["supporting_run_count"],
@@ -9565,13 +9631,24 @@ print(json.dumps({
     "supporting_evidence_regime": candidate["supporting_evidence_regime"],
     "source_feedback_observation_count": candidate["source_feedback_observation_count"],
     "all_source_model_predictions_remained_incorrect": all_predictions_incorrect,
+    "resident_preview": {
+        "schema_version": preview["schema_version"],
+        "inference_performed": preview["inference_performed"],
+        "changed_context_fields": preview["changed_context_fields"],
+        "strategy_digest": preview["strategy_digest"],
+        "strategy_evidence_summary": preview["strategy_evidence_summary"],
+    },
 }, sort_keys=True))
 '''
-    child = subprocess.run([sys.executable, "-c", child_code, str(root),
-        json.dumps(record_refs), json.dumps(active_model_identity, sort_keys=True),
-        task_family_id],
-        cwd=Path(__file__).resolve().parents[1], capture_output=True,
-        text=True, check=True)
+    try:
+        child = subprocess.run([sys.executable, "-c", child_code, str(root),
+            json.dumps(record_refs), json.dumps(active_model_identity, sort_keys=True),
+            task_family_id, str(receipt_path), receipt_digest],
+            cwd=Path(__file__).resolve().parents[1],
+            capture_output=True, text=True, check=True)
+    except subprocess.CalledProcessError as exc:
+        raise AssertionError(
+            f"feedback restart child failed: {exc.stderr}") from exc
     return json.loads(child.stdout.strip().splitlines()[-1])
 
 
