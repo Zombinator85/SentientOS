@@ -755,7 +755,8 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
             if (prior_audit.get("schema_version") not in {
                     "sentientos.variable_mapping_history_candidate_audit:v3",
                     "sentientos.variable_mapping_history_candidate_audit:v4",
-                    "sentientos.variable_mapping_source_execution_audit:v1"}
+                    "sentientos.variable_mapping_source_execution_audit:v1",
+                    "sentientos.variable_mapping_source_execution_audit:v2"}
                     or prior_audit.get("audit_digest")
                         != audit_digest(audit_body)
                     or prior_audit.get("cohort_plan_digest")
@@ -763,8 +764,19 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
                     or prior_audit.get("roster_digest") != prior.get(
                         "roster_digest")
                     or prior_audit.get("source_task_count")
-                        != prior.get("source_slot_count")
-                    or prior_audit.get("pair_count") != 18
+                        != prior_audit.get("scheduled_source_task_count",
+                            prior_audit.get("source_task_count"))
+                    or (prior_audit.get("schema_version") !=
+                            "sentientos.variable_mapping_source_execution_audit:v2"
+                        and (prior_audit.get("source_task_count")
+                                != prior.get("source_slot_count")
+                            or prior_audit.get("pair_count") != 18))
+                    or (prior_audit.get("schema_version") ==
+                            "sentientos.variable_mapping_source_execution_audit:v2"
+                        and (not 1 <= prior_audit.get("pair_count", 0)
+                                <= prior.get("pair_count", 0)
+                            or prior_audit.get("source_task_count", 0)
+                                > prior.get("source_slot_count", 0)))
                     or prior_audit.get("authority") is not False
                     or prior_audit.get("learning_established") is not False
                     or prior_audit.get(
@@ -772,8 +784,9 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
                             is not False):
                 raise ValueError(
                     "variable_mapping_source_prior_cohort_audit_invalid")
-            if (prior_audit.get("schema_version") ==
-                    "sentientos.variable_mapping_source_execution_audit:v1"):
+            if (prior_audit.get("schema_version") in {
+                    "sentientos.variable_mapping_source_execution_audit:v1",
+                    "sentientos.variable_mapping_source_execution_audit:v2"}):
                 status_counts = prior_audit.get("slot_status_counts")
                 if (prior_audit.get("answer_values_retained") is not False
                         or not isinstance(prior_audit.get("ledger_digest"), str)
@@ -784,9 +797,29 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
                         or any(type(value) is not int or value < 0
                             for value in status_counts.values())
                         or sum(status_counts.values())
-                            != prior.get("source_slot_count")):
+                            != prior_audit.get("source_task_count")):
                     raise ValueError(
                         "variable_mapping_source_prior_execution_audit_invalid")
+                if (prior_audit.get("schema_version") ==
+                        "sentientos.variable_mapping_source_execution_audit:v2"):
+                    scheduled = prior_audit.get(
+                        "scheduled_source_task_digests")
+                    completed = prior_audit.get(
+                        "completed_source_task_digests")
+                    if (not isinstance(scheduled, list)
+                            or len(scheduled) != prior_audit.get(
+                                "source_task_count")
+                            or len(set(scheduled)) != len(scheduled)
+                            or any(not isinstance(value, str)
+                                or re.fullmatch(r"sha256:[0-9a-f]{64}", value,
+                                    flags=re.ASCII) is None
+                                for value in scheduled)
+                            or not isinstance(completed, list)
+                            or len(completed) != status_counts["completed"]
+                            or any(value not in scheduled for value in completed)
+                            or len(set(completed)) != len(completed)):
+                        raise ValueError(
+                            "variable_mapping_source_prior_execution_audit_invalid")
             if any(binding["cohort_plan_digest"]
                     == prior["cohort_plan_digest"]
                     for binding in prior_cohort_bindings):
@@ -796,12 +829,16 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
                 "cohort_plan_digest": prior["cohort_plan_digest"],
                 "audit_digest": prior_audit["audit_digest"],
             })
+            prior_scheduled_task_digests = (
+                prior_audit.get("scheduled_source_task_digests")
+                if prior_audit.get("schema_version") ==
+                    "sentientos.variable_mapping_source_execution_audit:v2"
+                else [slot["task_digest"] for slot in prior["source_slots"]])
             if (prior.get("source_history_boundary_digest") == history_digest
                     and prior.get("model_configuration")
                         == target_model_configuration
                     and current_task_digests.intersection(
-                        slot["task_digest"]
-                        for slot in prior["source_slots"])):
+                        prior_scheduled_task_digests)):
                 raise ValueError(
                     "variable_mapping_source_cohort_duplicate_task_replay")
     if superseded_cohort_plan_path is not None:
