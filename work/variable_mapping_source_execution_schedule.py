@@ -7,6 +7,7 @@ model or authorize inference.
 from __future__ import annotations
 
 import argparse
+import hashlib
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -36,6 +37,18 @@ SLOT_FIELDS = (
     "task_digest", "request_digest")
 
 
+def _focus_pair_id(cohort_plan_digest: str) -> str:
+    """Choose one source mapping from the frozen plan, before outcomes exist."""
+    if (not isinstance(cohort_plan_digest, str)
+            or not cohort_plan_digest.startswith("sha256:")):
+        raise ValueError("source_execution_schedule_cohort_digest_invalid")
+    selector = hashlib.sha256(
+        b"sentientos.variable_mapping_feedback_focus_pair:v1\0"
+        + cohort_plan_digest.encode("ascii")).digest()
+    index = int.from_bytes(selector[:8], "big") % PAIR_COUNT + 1
+    return f"variable-mapping-{index:02d}"
+
+
 def build(*, cohort_plan_path: Path, roster_path: Path,
         key_path: Path, focused_pair_id: str | None = None
         ) -> dict[str, Any]:
@@ -54,9 +67,10 @@ def build(*, cohort_plan_path: Path, roster_path: Path,
 
     expected_pairs = {f"variable-mapping-{index:02d}"
         for index in range(1, PAIR_COUNT + 1)}
+    selected_focus = _focus_pair_id(cohort["cohort_plan_digest"])
     if (focused_pair_id is not None
             and (not isinstance(focused_pair_id, str)
-                or focused_pair_id not in expected_pairs)):
+                or focused_pair_id != selected_focus)):
         raise ValueError("source_execution_schedule_focus_pair_invalid")
     scheduled_pairs = ({focused_pair_id} if focused_pair_id is not None
         else expected_pairs)
@@ -114,7 +128,9 @@ def build(*, cohort_plan_path: Path, roster_path: Path,
         "conditions_per_source_task": list(SOURCE_CONDITIONS),
         "pair_count": len(scheduled_pairs),
         **({"cohort_pair_count": PAIR_COUNT,
-            "focused_pair_id": focused_pair_id}
+            "focused_pair_id": focused_pair_id,
+            "focused_pair_selection_rule":
+                "cohort_plan_digest_hash_mod_pair_count:v1"}
             if focused_pair_id is not None else {}),
         "source_runs_per_pair": SOURCE_RUN_COUNT,
         "source_slot_count": len(seen),
@@ -146,8 +162,8 @@ def main() -> int:
     parser.add_argument("--cohort-plan", type=Path, required=True)
     parser.add_argument("--roster", type=Path, required=True)
     parser.add_argument("--key", type=Path, required=True)
-    parser.add_argument("--focused-pair-id",
-        help="freeze one mapping's three source attempts before inference")
+    parser.add_argument("--focused-source-feedback", action="store_true",
+        help="select one mapping deterministically from the cohort digest")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verify-existing", action="store_true")
     args = parser.parse_args()
@@ -157,9 +173,15 @@ def main() -> int:
     _require_output_outside(args.output, [cohort_plan.parent,
         roster.parent, key.parent])
     try:
+        focused_pair_id = None
+        if args.focused_source_feedback:
+            cohort = load_verified_source_cohort_plan(
+                cohort_plan_path=cohort_plan, target_plan_path=None,
+                roster_path=roster, key_path=key)
+            focused_pair_id = _focus_pair_id(cohort["cohort_plan_digest"])
         report = build(cohort_plan_path=cohort_plan,
             roster_path=roster, key_path=key,
-            focused_pair_id=args.focused_pair_id)
+            focused_pair_id=focused_pair_id)
     except (OSError, KeyError, TypeError, ValueError) as exc:
         parser.exit(2, f"blocked: {exc}\n")
     print(_persist_or_verify(report, args.output,
