@@ -4065,6 +4065,13 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
         include_per_probe_action_guidance: bool = False
         ) -> dict[str, Any]:
     """Project descriptive evidence separately from conditional use guidance."""
+    source_feedback_regime = (strategy.get("supporting_evidence_regime") ==
+        "verified_source_evaluator_feedback")
+    evidence_support_condition = ("verified_source_feedback_supports_relation"
+        if source_feedback_regime else "score_bound_examples_agree_with_relation")
+    evidence_conflict_condition = (
+        "verified_source_feedback_conflicts_with_relation"
+        if source_feedback_regime else "score_bound_example_conflict")
     if include_factorized_v9_projection:
         task_family_id = strategy.get("task_family_id")
         fixed_mapping = (FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(task_family_id)
@@ -4233,13 +4240,13 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
                 "apply_when": [
                     "current_task_family_matches_target_task_family_id",
                     "registered_fixed_mapping_scope_matches",
-                    "score_bound_examples_agree_with_relation",
+                    evidence_support_condition,
                     "current_task_has_no_conflicting_mapping_evidence"],
                 "action_when_applicable": (
                     "apply_relation_as_a_fallible_prediction_to_current_probe_inputs"),
                 "abstain_when": [
                     "target_family_or_scope_mismatch",
-                    "score_bound_example_conflict",
+                    evidence_conflict_condition,
                     "current_task_conflicts_with_relation",
                     "applicability_cannot_be_verified"],
                 "uncertainty": "candidate_rule_not_yet_evaluated_on_these_held_out_probes",
@@ -4282,13 +4289,13 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
             "apply_when": [
                 "current_task_family_matches_target_task_family_id",
                 "registered_fixed_mapping_scope_matches",
-                "score_bound_examples_agree_with_relation",
+                evidence_support_condition,
                 "current_task_has_no_conflicting_mapping_evidence"],
             "action_when_applicable": (
                 "apply_relation_as_a_fallible_prediction_to_current_probe_inputs"),
             "abstain_when": [
                 "target_family_or_scope_mismatch",
-                "score_bound_example_conflict",
+                evidence_conflict_condition,
                 "current_task_conflicts_with_relation",
                 "applicability_cannot_be_verified"],
             "claim_boundary": (
