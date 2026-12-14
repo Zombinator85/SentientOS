@@ -30,13 +30,15 @@ SOURCE_RUN_COUNT = 3
 SOURCE_CONDITIONS = (
     "history_present", "history_withheld", "history_restored")
 SCHEDULE_SCHEMA = "sentientos.variable_mapping_source_execution_schedule:v1"
+FOCUSED_SCHEDULE_SCHEMA = "sentientos.variable_mapping_source_execution_schedule:v2"
 SLOT_FIELDS = (
     "pair_id", "source_run_index", "plan_path", "plan_digest", "run_id",
     "task_digest", "request_digest")
 
 
 def build(*, cohort_plan_path: Path, roster_path: Path,
-        key_path: Path) -> dict[str, Any]:
+        key_path: Path, focused_pair_id: str | None = None
+        ) -> dict[str, Any]:
     cohort = load_verified_source_cohort_plan(
         cohort_plan_path=cohort_plan_path, target_plan_path=None,
         roster_path=roster_path, key_path=key_path)
@@ -52,14 +54,22 @@ def build(*, cohort_plan_path: Path, roster_path: Path,
 
     expected_pairs = {f"variable-mapping-{index:02d}"
         for index in range(1, PAIR_COUNT + 1)}
+    if (focused_pair_id is not None
+            and (not isinstance(focused_pair_id, str)
+                or focused_pair_id not in expected_pairs)):
+        raise ValueError("source_execution_schedule_focus_pair_invalid")
+    scheduled_pairs = ({focused_pair_id} if focused_pair_id is not None
+        else expected_pairs)
     batches: list[dict[str, Any]] = []
     seen: set[tuple[str, int]] = set()
     for run_index in range(1, SOURCE_RUN_COUNT + 1):
         selected = [slot for slot in raw_slots
             if isinstance(slot, Mapping)
-            and slot.get("source_run_index") == run_index]
+            and slot.get("source_run_index") == run_index
+            and slot.get("pair_id") in scheduled_pairs]
         pair_ids = {slot.get("pair_id") for slot in selected}
-        if (len(selected) != PAIR_COUNT or pair_ids != expected_pairs
+        if (len(selected) != len(scheduled_pairs)
+                or pair_ids != scheduled_pairs
                 or any(type(slot.get("source_run_index")) is not int
                     or any(not isinstance(slot.get(field), str)
                         for field in SLOT_FIELDS if field != "source_run_index")
@@ -87,12 +97,14 @@ def build(*, cohort_plan_path: Path, roster_path: Path,
             "slots": batch_slots,
         })
 
-    if len(seen) != PAIR_COUNT * SOURCE_RUN_COUNT:
+    expected_scheduled_slots = len(scheduled_pairs) * SOURCE_RUN_COUNT
+    if len(seen) != expected_scheduled_slots:
         raise ValueError("source_execution_schedule_cohort_coverage_invalid")
     total_calls = sum(row["planned_model_invocation_count"] for row in batches)
     timeout_seconds = cohort["execution_limits"]["inference_timeout_seconds"]
     body = {
-        "schema_version": SCHEDULE_SCHEMA,
+        "schema_version": (FOCUSED_SCHEDULE_SCHEMA
+            if focused_pair_id is not None else SCHEDULE_SCHEMA),
         "cohort_plan_digest": cohort["cohort_plan_digest"],
         "roster_digest": cohort["roster_digest"],
         "source_history_boundary_digest":
@@ -100,7 +112,10 @@ def build(*, cohort_plan_path: Path, roster_path: Path,
         "source_repository_revision": cohort["source_repository_revision"],
         "model_configuration_digest": digest(cohort["model_configuration"]),
         "conditions_per_source_task": list(SOURCE_CONDITIONS),
-        "pair_count": PAIR_COUNT,
+        "pair_count": len(scheduled_pairs),
+        **({"cohort_pair_count": PAIR_COUNT,
+            "focused_pair_id": focused_pair_id}
+            if focused_pair_id is not None else {}),
         "source_runs_per_pair": SOURCE_RUN_COUNT,
         "source_slot_count": len(seen),
         "planned_model_invocation_count": total_calls,
@@ -109,6 +124,11 @@ def build(*, cohort_plan_path: Path, roster_path: Path,
         "timeout_only_upper_bound_minutes": total_calls * timeout_seconds / 60,
         "batches": batches,
         "stop_rule": (
+            ("Execute the three preselected source attempts for the named "
+                "mapping in order. Selection is frozen before inference; do "
+                "not replace or stop slots based on answer yield. Preserve "
+                "all terminal records and do not retry a terminal slot.")
+            if focused_pair_id is not None else
             "Execute the frozen batches in order. Do not select, replace, "
             "omit, or stop slots based on observed answer yield. A protocol "
             "validity failure or operator resource pause may leave the cohort "
@@ -126,6 +146,8 @@ def main() -> int:
     parser.add_argument("--cohort-plan", type=Path, required=True)
     parser.add_argument("--roster", type=Path, required=True)
     parser.add_argument("--key", type=Path, required=True)
+    parser.add_argument("--focused-pair-id",
+        help="freeze one mapping's three source attempts before inference")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verify-existing", action="store_true")
     args = parser.parse_args()
@@ -136,7 +158,8 @@ def main() -> int:
         roster.parent, key.parent])
     try:
         report = build(cohort_plan_path=cohort_plan,
-            roster_path=roster, key_path=key)
+            roster_path=roster, key_path=key,
+            focused_pair_id=args.focused_pair_id)
     except (OSError, KeyError, TypeError, ValueError) as exc:
         parser.exit(2, f"blocked: {exc}\n")
     print(_persist_or_verify(report, args.output,

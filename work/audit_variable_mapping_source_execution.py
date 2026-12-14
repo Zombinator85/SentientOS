@@ -86,7 +86,8 @@ def audit(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
     recorded_schedule = _json_object(schedule_raw,
         "variable_mapping_execution_schedule_invalid")
     rebuilt_schedule = build_schedule(cohort_plan_path=cohort_plan_path,
-        roster_path=roster_path, key_path=key_path)
+        roster_path=roster_path, key_path=key_path,
+        focused_pair_id=recorded_schedule.get("focused_pair_id"))
     if recorded_schedule != rebuilt_schedule:
         raise ValueError("variable_mapping_execution_schedule_mismatch")
 
@@ -104,8 +105,9 @@ def audit(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
             slots.append(dict(slot))
             batch_slot_positions[(batch_index, str(slot.get("run_id")),
                 batch_slot_index)] = len(slots)
-    if (len(slots) != cohort.get("source_slot_count")
-            or recorded_schedule.get("source_slot_count") != len(slots)):
+    if (len(slots) != recorded_schedule.get("source_slot_count")
+            or recorded_schedule.get("cohort_pair_count", recorded_schedule.get(
+                "pair_count")) != cohort.get("pair_count")):
         raise ValueError("variable_mapping_execution_schedule_slot_count_invalid")
 
     ledger_raw = _read_private_file(ledger_path, max_bytes=MAX_LEDGER_BYTES)
@@ -213,7 +215,7 @@ def audit(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
         "model_configuration_digest": digest(cohort["model_configuration"]),
         "schedule_digest": recorded_schedule["schedule_digest"],
         "ledger_digest": "sha256:" + hashlib.sha256(ledger_raw).hexdigest(),
-        "pair_count": cohort["pair_count"],
+        "pair_count": recorded_schedule["pair_count"],
         "source_task_count": len(slots),
         "slot_status_counts": status_counts,
         "started_slot_count": started,
