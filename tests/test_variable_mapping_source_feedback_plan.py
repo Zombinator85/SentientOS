@@ -6,8 +6,43 @@ import pytest
 
 import scripts.prepare_variable_mapping_source_task as planner
 import scripts.preflight_resident_historical_examples_pair as preflight
+from sentientos.config import GenerationConfig, ModelCandidate, ModelConfig
+from sentientos.local_model import (
+    candidate_configuration_digest_from_payload,
+    candidate_configuration_payload,
+)
+from sentientos.local_model_authority import stream_sha256
+from sentientos.rootless_experimental_ollama_epistemic_session import (
+    ROOTLESS_DEVELOPMENTAL_MAX_NEW_TOKENS,
+    _rootless_ollama_model_options,
+)
 
 pytestmark = pytest.mark.no_legacy_skip
+
+
+def test_source_plan_configuration_matches_resident_developmental_session(
+        tmp_path: Path) -> None:
+    manifest = tmp_path / "model.manifest"
+    manifest.write_bytes(b"pinned model manifest")
+    model_name = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
+    manifest_digest, _manifest_size = stream_sha256(manifest)
+    planned_digest = planner.active_model_configuration_digest(
+        model_name=model_name, manifest_path=manifest,
+        manifest_digest=manifest_digest, gpu_layers=32,
+        backend_seed=planner.ROOTLESS_EXPERIMENTAL_OLLAMA_BACKEND_SEED)
+
+    options = _rootless_ollama_model_options(model_name=model_name,
+        manifest_digest=manifest_digest, gpu_layers=32)
+    candidate = ModelCandidate(manifest, "ollama", model_name, options)
+    runtime_config = ModelConfig([candidate], default_engine="ollama",
+        max_context_tokens=8192,
+        generation=GenerationConfig(
+            max_new_tokens=ROOTLESS_DEVELOPMENTAL_MAX_NEW_TOKENS,
+            temperature=0, top_p=1))
+    runtime_digest = candidate_configuration_digest_from_payload(
+        candidate_configuration_payload(candidate, runtime_config, "ollama"))
+
+    assert planned_digest == runtime_digest
 
 
 def _fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
