@@ -14,7 +14,7 @@ from sentientos.developmental_model_replacement_experiment import (
     ModelDevelopmentClaim, ModelDevelopmentProvenance,
     ObjectivePredictionTask, _digest, _inference_event_time,
     _objective_score, _objective_source_evaluator_feedback,
-    _prior_cognition_bindings,
+    _prior_cognition_bindings, variable_mapping_application_task_set,
 )
 from sentientos.local_model_authority import digest_payload
 from sentientos.persistent_epistemic_state import (PersistentEpistemicStateOwner,
@@ -142,6 +142,39 @@ def test_source_feedback_regime_cannot_be_declared_for_heldout_task():
     with pytest.raises(DevelopmentalModelReplacementError,
             match="objective_source_feedback_policy_invalid"):
         task.specification()
+
+
+def test_variable_mapping_feedback_opt_in_marks_only_source_tasks():
+    tasks = variable_mapping_application_task_set(
+        multiplier=2, offset=1,
+        support_inputs_by_run=(tuple(range(1, 15)), tuple(range(15, 29)),
+            tuple(range(29, 43))),
+        probe_inputs=tuple(range(100, 112)),
+        commitment_nonces=tuple(f"{value:064x}" for value in range(1, 5)),
+        protocol_version=3, family_contract_version=7,
+        recurrence_context_id="ctx_" + "a" * 64,
+        recurrence_context_status="stable", source_evaluator_feedback=True)
+
+    assert len(tasks) == 4
+    assert all(task.specification().get("source_evaluator_feedback_policy")
+        == OBJECTIVE_SOURCE_FEEDBACK_POLICY for task in tasks[:3])
+    assert all(task.public_descriptor().get("source_evaluator_feedback_policy")
+        == OBJECTIVE_SOURCE_FEEDBACK_POLICY for task in tasks[:3])
+    assert tasks[3].requires_task_family_history is True
+    assert "source_evaluator_feedback_policy" not in tasks[3].specification()
+    assert "source_evaluator_feedback_policy" not in tasks[3].public_descriptor()
+
+
+def test_variable_mapping_feedback_opt_in_requires_context_bound_v3_sources():
+    with pytest.raises(DevelopmentalModelReplacementError,
+            match="variable_mapping_task_coefficients_invalid"):
+        variable_mapping_application_task_set(
+            multiplier=2, offset=1,
+            support_inputs_by_run=(tuple(range(1, 15)), tuple(range(15, 29)),
+                tuple(range(29, 43))),
+            probe_inputs=tuple(range(100, 112)),
+            protocol_version=3, family_contract_version=5,
+            source_evaluator_feedback=True)
 
 
 def test_source_evaluator_feedback_rejects_changed_prediction_score_rows():

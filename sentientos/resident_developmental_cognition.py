@@ -26418,6 +26418,9 @@ class ResidentDevelopmentalCognitionOwner:
             expected_correct_support_examples_by_run: tuple[
                 tuple[tuple[int, int], ...], ...
             ] | None = None,
+            expected_source_feedback_examples_by_run: tuple[
+                tuple[tuple[int, int], ...], ...
+            ] | None = None,
             expected_support_source_task_digests: tuple[str, ...] | None = None
             ) -> dict[str, Any]:
         """Build both owner requests and verify the selected history or instruction ablation."""
@@ -26453,6 +26456,18 @@ class ResidentDevelopmentalCognitionOwner:
                         for run_examples in
                             expected_correct_support_examples_by_run)
                     or (not require_candidate_relation_matches_task)))
+                or (expected_source_feedback_examples_by_run is not None and (
+                    expected_correct_support_examples_by_run is not None
+                    or type(expected_source_feedback_examples_by_run) is not tuple
+                    or len(expected_source_feedback_examples_by_run) < 2
+                    or any(type(run_examples) is not tuple
+                        or not run_examples
+                        or any(type(pair) is not tuple or len(pair) != 2
+                            or any(type(value) is not int for value in pair)
+                            for pair in run_examples)
+                        for run_examples in
+                            expected_source_feedback_examples_by_run)
+                    or not require_candidate_relation_matches_task))
                 or (expected_support_source_task_digests is not None and (
                     type(expected_support_source_task_digests) is not tuple
                     or len(expected_support_source_task_digests) < 2
@@ -26461,9 +26476,11 @@ class ResidentDevelopmentalCognitionOwner:
                         for value in expected_support_source_task_digests)
                     or len(set(expected_support_source_task_digests)) !=
                         len(expected_support_source_task_digests)
-                    or len(expected_support_source_task_digests) !=
-                        len(expected_correct_support_examples_by_run or ())
-                    or expected_correct_support_examples_by_run is None))
+                    or len(expected_support_source_task_digests) != len(
+                        expected_correct_support_examples_by_run
+                            or expected_source_feedback_examples_by_run or ())
+                    or (expected_correct_support_examples_by_run is None
+                        and expected_source_feedback_examples_by_run is None)))
                 or not isinstance(descriptor.get("probe_inputs"), (list, tuple))
                 or not descriptor["probe_inputs"]
                 or any(type(value) is not int for value in descriptor["probe_inputs"])
@@ -26661,6 +26678,156 @@ class ResidentDevelopmentalCognitionOwner:
                         != set(expected_support_source_task_digests)):
                 raise ResidentDevelopmentalCognitionError(
                     "objective_historical_examples_support_pairs_mismatch")
+        if expected_source_feedback_examples_by_run is not None:
+            multiplier = getattr(objective_task, "multiplier", None)
+            offset = getattr(objective_task, "offset", None)
+            included_protocol = included.get("protocol")
+            current_model_digest = (included_protocol.get(
+                "active_model_identity_digest")
+                if isinstance(included_protocol, Mapping) else None)
+            recurrence_context_id = descriptor.get("recurrence_context_id")
+            if (type(multiplier) is not int or type(offset) is not int
+                    or not isinstance(current_model_digest, str)
+                    or getattr(objective_task,
+                        "family_contract_version", None) != 7
+                    or not isinstance(recurrence_context_id, str)
+                    or descriptor.get("recurrence_context_status") != "stable"
+                    or expected_support_source_task_digests is None
+                    or any(answer != multiplier * probe + offset
+                        for run_examples in expected_source_feedback_examples_by_run
+                        for probe, answer in run_examples)):
+                raise ResidentDevelopmentalCognitionError(
+                    "objective_historical_examples_feedback_roster_invalid")
+            history_packets = included_context.get("developmental_history")
+            feedback_by_task: dict[str, set[tuple[int, int]]] = {}
+            feedback_run_bindings: set[str] = set()
+            run_digests: set[str] = set()
+            record_ids: set[str] = set()
+            feedback_digests: set[str] = set()
+            if (not isinstance(history_packets, list)
+                    or len(history_packets) != len(
+                        expected_source_feedback_examples_by_run)):
+                raise ResidentDevelopmentalCognitionError(
+                    "objective_historical_examples_feedback_packet_count_invalid")
+            for packet in history_packets:
+                experiences = (packet.get("task_relevant_experience")
+                    if isinstance(packet, Mapping) else None)
+                if not isinstance(experiences, list) or len(experiences) != 1:
+                    raise ResidentDevelopmentalCognitionError(
+                        "objective_historical_examples_feedback_experience_count_invalid")
+                experience = experiences[0]
+                examples = (experience.get("examples")
+                    if isinstance(experience, Mapping) else None)
+                feedback_rows = (experience.get("source_feedback_examples")
+                    if isinstance(experience, Mapping) else None)
+                feedback_digest = (experience.get("source_feedback_digest")
+                    if isinstance(experience, Mapping) else None)
+                source_task_digest = (experience.get("source_task_digest")
+                    if isinstance(experience, Mapping) else None)
+                run_digest = (experience.get("source_run_digest")
+                    if isinstance(experience, Mapping) else None)
+                record_id = packet.get("record_id") if isinstance(packet, Mapping) else None
+                binding = (tuple(experience.get(field) for field in (
+                    "source_run_id", "source_task_digest", "source_score_digest"))
+                    if isinstance(experience, Mapping) else ())
+                if (not isinstance(experience, Mapping)
+                        or experience.get("task_family_id") !=
+                            "integer_affine_prediction"
+                        or experience.get("source_feedback_policy") !=
+                            "deterministic_source_evaluator_feedback_after_attempt:v1"
+                        or experience.get("target_active_model_identity_digest")
+                            != current_model_digest
+                        or experience.get("source_active_model_identity_digest")
+                            != current_model_digest
+                        or experience.get("model_identity_relation") !=
+                            "same_active_model_identity"
+                        or experience.get("recurrence_context_id")
+                            != recurrence_context_id
+                        or experience.get("recurrence_context_status") != "stable"
+                        or not isinstance(examples, list)
+                        or not isinstance(feedback_rows, list)
+                        or not feedback_rows
+                        or len(feedback_rows) != len(examples)
+                        or not isinstance(feedback_digest, str)
+                        or re.fullmatch(r"sha256:[0-9a-f]{64}", feedback_digest)
+                            is None
+                        or experience.get("source_feedback_observation_count")
+                            != len(feedback_rows)
+                        or not isinstance(source_task_digest, str)
+                        or source_task_digest not in
+                            expected_support_source_task_digests
+                        or not isinstance(run_digest, str)
+                        or re.fullmatch(r"sha256:[0-9a-f]{64}", run_digest)
+                            is None
+                        or len(binding) != 3
+                        or any(not isinstance(value, str) or not value
+                            for value in binding)
+                        or not isinstance(record_id, str)
+                        or not record_id or record_id in record_ids):
+                    raise ResidentDevelopmentalCognitionError(
+                        "objective_historical_examples_feedback_provenance_invalid")
+                record_ids.add(record_id)
+                binding_key = json.dumps(binding,
+                    separators=(",", ":"))
+                if (run_digest in run_digests
+                        or binding_key in feedback_run_bindings
+                        or source_task_digest in feedback_by_task):
+                    raise ResidentDevelopmentalCognitionError(
+                        "objective_historical_examples_feedback_source_reused")
+                run_digests.add(run_digest)
+                feedback_run_bindings.add(binding_key)
+                feedback_digests.add(feedback_digest)
+                by_probe: dict[int, tuple[int | None, bool | None]] = {}
+                for example in examples:
+                    if (not isinstance(example, Mapping)
+                            or type(example.get("probe_input")) is not int
+                            or example.get("probe_input") in by_probe
+                            or type(example.get("evaluator_correct"))
+                                not in {bool, type(None)}):
+                        raise ResidentDevelopmentalCognitionError(
+                            "objective_historical_examples_feedback_model_rows_invalid")
+                    prediction = example.get("observed_answer")
+                    if prediction is not None and type(prediction) is not int:
+                        raise ResidentDevelopmentalCognitionError(
+                            "objective_historical_examples_feedback_model_rows_invalid")
+                    by_probe[example["probe_input"]] = (prediction,
+                        example.get("evaluator_correct"))
+                pairs: set[tuple[int, int]] = set()
+                for row in feedback_rows:
+                    if (not isinstance(row, Mapping)
+                            or row.get("source_feedback_digest") != feedback_digest
+                            or type(row.get("probe_input")) is not int
+                            or row["probe_input"] not in by_probe
+                            or type(row.get("source_feedback_answer")) is not int):
+                        raise ResidentDevelopmentalCognitionError(
+                            "objective_historical_examples_feedback_rows_invalid")
+                    pairs.add((row["probe_input"], row["source_feedback_answer"]))
+                if (len(pairs) != len(feedback_rows)
+                        or {probe for probe, _ in pairs} != set(by_probe)):
+                    raise ResidentDevelopmentalCognitionError(
+                        "objective_historical_examples_feedback_rows_invalid")
+                feedback_by_task[source_task_digest] = pairs
+            expected_by_task = dict(zip(expected_support_source_task_digests,
+                expected_source_feedback_examples_by_run, strict=True))
+            expected_support_inputs = [probe for values in
+                expected_source_feedback_examples_by_run
+                for probe, _answer in values]
+            actual_pairs = [pair for values in feedback_by_task.values()
+                for pair in values]
+            if (set(feedback_by_task) != set(expected_by_task)
+                    or len(set(expected_support_inputs)) !=
+                        len(expected_support_inputs)
+                    or len(set(actual_pairs)) != len(actual_pairs)
+                    or any(feedback_by_task[task_digest] != set(pairs)
+                        for task_digest, pairs in expected_by_task.items())
+                    or feedback_digests != {row.get("source_feedback_digest")
+                        for packet in history_packets
+                        for experience in packet.get("task_relevant_experience", [])
+                        if isinstance(experience, Mapping)
+                        for row in experience.get("source_feedback_examples", [])
+                        if isinstance(row, Mapping)}):
+                raise ResidentDevelopmentalCognitionError(
+                    "objective_historical_examples_feedback_pairs_mismatch")
         omitted_request = omitted.get("request")
         omitted_upstream = (omitted_request.get("upstream_evidence")
             if isinstance(omitted_request, Mapping) else None)
