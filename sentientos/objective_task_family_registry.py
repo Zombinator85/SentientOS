@@ -12,6 +12,8 @@ ROOTLESS_INTEGER_AFFINE_NOVEL_TRANSFER_TASK_FAMILY = (
     "rootless_integer_affine_transfer_novel_range_v8")
 ROOTLESS_INTEGER_AFFINE_SOURCE_NEAR_TRANSFER_TASK_FAMILY = (
     "rootless_integer_affine_transfer_source_near_v9")
+ROOTLESS_INTEGER_AFFINE_SECOND_RULE_TASK_FAMILY = (
+    "rootless_integer_affine_transfer_secondary_mapping_v1")
 
 # v5 is intentionally absent: that historical identifier was reused for
 # independently randomized mappings and is quarantined from rule reuse.
@@ -20,6 +22,7 @@ FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS = MappingProxyType({
     ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY: (2, 1),
     ROOTLESS_INTEGER_AFFINE_NOVEL_TRANSFER_TASK_FAMILY: (2, 1),
     ROOTLESS_INTEGER_AFFINE_SOURCE_NEAR_TRANSFER_TASK_FAMILY: (2, 1),
+    ROOTLESS_INTEGER_AFFINE_SECOND_RULE_TASK_FAMILY: (3, -2),
 })
 
 FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES = MappingProxyType({
@@ -28,6 +31,7 @@ FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES = MappingProxyType({
     ROOTLESS_INTEGER_AFFINE_NOVEL_TRANSFER_TASK_FAMILY: (
         (1001, 10000), (10001, 1000000)),
     ROOTLESS_INTEGER_AFFINE_SOURCE_NEAR_TRANSFER_TASK_FAMILY: ((10, 1000),),
+    ROOTLESS_INTEGER_AFFINE_SECOND_RULE_TASK_FAMILY: ((2, 9), (10, 1000)),
 })
 
 
