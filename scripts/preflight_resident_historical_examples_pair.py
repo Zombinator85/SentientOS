@@ -261,7 +261,14 @@ def _read_history_record_allowlist(path: Path
             "source_feedback_binding_digest"]) is not None)
     if (schema == "sentientos.historical_examples_record_allowlist:v3"
             and valid_basis):
-        binding = value["source_feedback_binding"]
+        if not isinstance(ids, list) or not isinstance(digests, dict):
+            raise ValueError(
+                "historical_examples_source_feedback_allowlist_binding_invalid")
+        binding_value = value.get("source_feedback_binding")
+        if not isinstance(binding_value, Mapping):
+            raise ValueError(
+                "historical_examples_source_feedback_allowlist_binding_invalid")
+        binding = binding_value
         if (len(ids) != 1
                 or binding.get("source_record_id") != ids[0]
                 or not isinstance(binding.get("source_record_digest"), str)

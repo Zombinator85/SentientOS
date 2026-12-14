@@ -173,6 +173,13 @@ def audit_preflight_cohort(*, report_paths: list[Path],
                 task_family_id=report.get("task_family_id"))
             if task_commitment_key is not None else None)
         if pilot:
+            if (variable_mapping_roster_path is None
+                    or task_commitment_key_path is None
+                    or variable_mapping_roster_seed is None
+                    or variable_mapping_pair_id is None
+                    or allowlist_path is None):
+                raise ValueError(
+                    "historical_examples_single_pair_pilot_inputs_required")
             protocol_for_pilot = report.get("historical_examples_protocol")
             if (report.get("task_family_id") != "integer_affine_prediction"
                     or report.get("source_evidence_regime") !=

@@ -834,6 +834,9 @@ def prepare_source_cohort_plan(*, roster_path: Path, key_path: Path,
                 if prior_audit.get("schema_version") ==
                     "sentientos.variable_mapping_source_execution_audit:v2"
                 else [slot["task_digest"] for slot in prior["source_slots"]])
+            if not isinstance(prior_scheduled_task_digests, list):
+                raise ValueError(
+                    "variable_mapping_source_prior_cohort_audit_invalid")
             if (prior.get("source_history_boundary_digest") == history_digest
                     and prior.get("model_configuration")
                         == target_model_configuration
