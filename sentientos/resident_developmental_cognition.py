@@ -4076,8 +4076,11 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
         task_family_id = strategy.get("task_family_id")
         fixed_mapping = (FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(task_family_id)
             if isinstance(task_family_id, str) else None)
+        offset_term = (None if fixed_mapping is None else
+            f"+ {fixed_mapping[1]}" if fixed_mapping[1] >= 0 else
+            f"- {abs(fixed_mapping[1])}")
         expected_relation = (None if fixed_mapping is None else
-            f"output = {fixed_mapping[0]} * input + {fixed_mapping[1]}")
+            f"output = {fixed_mapping[0]} * input {offset_term}")
         if (include_applicability_proof
                 and strategy.get("relation") != expected_relation):
             raise ResidentDevelopmentalCognitionError(
