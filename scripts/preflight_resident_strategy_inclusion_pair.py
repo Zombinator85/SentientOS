@@ -182,13 +182,90 @@ class _LocalReceiptVerifier:
         return dict(value)
 
 
+def _read_interrupted_pair_receipt(cycle_root: Path,
+        receipt_root: Path) -> tuple[Path, dict[str, Any]]:
+    """Use verified arm receipts from the known post-inference scorer failure."""
+    failure_path = cycle_root / "cycle-failure.json"
+    preregistration_path = cycle_root / "preregistration.json"
+    if any(path.is_symlink() or not path.is_file()
+            for path in (failure_path, preregistration_path)):
+        raise ValueError("incomplete_cycle_identity_artifact_unavailable")
+    failure = json.loads(failure_path.read_text(encoding="utf-8"))
+    preregistration = json.loads(
+        preregistration_path.read_text(encoding="utf-8"))
+    run_id = preregistration.get("run_id")
+    prereg_digest = preregistration.get("preregistration_digest")
+    if (failure.get("schema_version") !=
+            "sentientos.rootless_ollama_embodied_cognition_failure:v9"
+            or failure.get("status") != "incomplete"
+            or failure.get("failure_code") !=
+                "historical_examples_receipt_projection_mismatch"
+            or failure.get("stage") != "historical_examples_pair_execution"
+            or failure.get("source_provenance_stable_for_run") is not True
+            or failure.get("source_provenance_fingerprint_complete") is not True
+            or not isinstance(run_id, str) or not run_id
+            or failure.get("run_id") != run_id
+            or failure.get("run_preregistration_digest") != prereg_digest
+            or failure.get("external_preregistration_digest") !=
+                preregistration.get("external_protocol_digest")
+            or not isinstance(preregistration.get("model_identity"), Mapping)
+            or not isinstance(failure.get("inference_receipts"), list)):
+        raise ValueError("incomplete_cycle_identity_binding_invalid")
+    candidates = [entry for entry in failure["inference_receipts"]
+        if isinstance(entry, Mapping)
+        and entry.get("purpose") ==
+            "resident_developmental_history_intervention_experiment"
+        and entry.get("reason_codes") == ["completed"]
+        and entry.get("run_preregistration_digest") == prereg_digest]
+    if len(candidates) != 2:
+        raise ValueError("incomplete_cycle_pair_receipt_inventory_invalid")
+    verified: list[tuple[Path, dict[str, Any]]] = []
+    expected_identity = preregistration["model_identity"]
+    for entry in candidates:
+        receipt_id = entry.get("receipt_id")
+        if not isinstance(receipt_id, str) or not receipt_id.startswith("lmrec-"):
+            raise ValueError("incomplete_cycle_pair_receipt_id_invalid")
+        path = receipt_root / (receipt_id + ".json")
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("incomplete_cycle_pair_receipt_missing")
+        receipt = json.loads(path.read_text(encoding="utf-8"))
+        valid, reasons = validate_receipt(receipt)
+        request = receipt.get("request") if isinstance(receipt, Mapping) else None
+        linkage = request.get("linkage") if isinstance(request, Mapping) else None
+        session = (linkage.get("rootless_experimental_session")
+            if isinstance(linkage, Mapping) else None)
+        if (not valid or receipt.get("receipt_id") != receipt_id
+                or receipt.get("receipt_digest") != entry.get("receipt_digest")
+                or not isinstance(request, Mapping)
+                or request.get("active_model_identity") != expected_identity
+                or not isinstance(session, Mapping)
+                or session.get("run_id") != run_id):
+            raise ValueError("incomplete_cycle_pair_receipt_invalid:" +
+                ",".join(reasons))
+        verified.append((path, dict(receipt)))
+    # Both arms must come from one exact frozen task and differ by the named
+    # intervention. Return the first only as a model-identity anchor.
+    requests = [receipt["request"] for _, receipt in verified]
+    plans = [request.get("upstream_evidence", {}).get(
+        "objective_task_plan_digest") for request in requests]
+    if (len(set(plans)) != 1 or plans[0] is None
+            or len({request.get("prompt_digest") for request in requests}) != 2):
+        raise ValueError("incomplete_cycle_pair_semantics_invalid")
+    return verified[0]
+
+
 def _read_receipt(cycle_root: Path) -> tuple[Path, dict[str, Any]]:
     receipt_root = cycle_root / "inference-custody" / "receipts"
     if receipt_root.is_symlink() or not receipt_root.is_dir():
         raise ValueError("cycle_receipt_root_unavailable")
     terminal_path = cycle_root / "cycle-result.json"
-    if terminal_path.is_symlink() or not terminal_path.is_file():
-        return _read_completed_source_task_receipt(cycle_root, receipt_root)
+    if terminal_path.is_symlink():
+        raise ValueError("cycle_terminal_invalid")
+    if not terminal_path.is_file():
+        try:
+            return _read_completed_source_task_receipt(cycle_root, receipt_root)
+        except (OSError, TypeError, ValueError, KeyError):
+            return _read_interrupted_pair_receipt(cycle_root, receipt_root)
     terminal = json.loads(terminal_path.read_text(encoding="utf-8"))
     target_identity = (terminal.get("active_model_identity")
         if isinstance(terminal, Mapping) else None)
@@ -553,9 +630,24 @@ def build_preflight(*, cycle_root: Path, seed: int,
     migration = None
     identity = dict(source_identity)
     if plan_path is None:
-        terminal = json.loads((cycle_root / "cycle-result.json").read_text(
-            encoding="utf-8"))
-        observation = terminal.get("model_configuration_observation", {})
+        terminal_path = cycle_root / "cycle-result.json"
+        if terminal_path.is_symlink():
+            raise ValueError("source_identity_terminal_invalid")
+        if terminal_path.is_file():
+            terminal = json.loads(terminal_path.read_text(encoding="utf-8"))
+            observation = terminal.get("model_configuration_observation", {})
+        else:
+            # Focused source-task runs have no generic cycle-result terminal.
+            # Their preregistration binds the observed configuration used by
+            # the same completed-run receipt path accepted above.
+            preregistration_path = cycle_root / "preregistration.json"
+            if (preregistration_path.is_symlink()
+                    or not preregistration_path.is_file()):
+                raise ValueError("source_identity_configuration_unavailable")
+            preregistration = json.loads(
+                preregistration_path.read_text(encoding="utf-8"))
+            observation = preregistration.get(
+                "model_configuration_observation", {})
         config_payload = observation.get("payload", {})
         options = dict(config_payload.get("options", {}))
         model_name = options.get("model")
