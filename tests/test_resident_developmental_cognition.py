@@ -2977,6 +2977,41 @@ def test_candidate_integer_affine_strategy_requires_score_bound_consistent_examp
         examples) is None
 
 
+def test_answer_relation_diagnostic_detects_copied_inputs_after_rule_reporting() -> None:
+    from sentientos import resident_developmental_cognition as cognition_module
+
+    prompt = "Apply the retained affine rule to each probe."
+    probe_inputs = tuple(range(1, 13))
+    projection_body = {
+        "condition_id": "history_present",
+        "treatment": "present",
+        "task_probe_input_count": len(probe_inputs),
+        "task_probe_input_digest": cognition_module._digest({
+            "probe_inputs": list(probe_inputs)}),
+        "governed_request_prompt_digest": digest_payload({"prompt": prompt}),
+    }
+    projection = {**projection_body,
+        "projection_digest": cognition_module._digest(projection_body)}
+
+    diagnostic = cognition_module._task_family_answer_relation_consistency(
+        output={"answers": list(probe_inputs)},
+        projection=projection,
+        prompt=prompt,
+        inferred_relation={"multiplier": 3, "offset": 7},
+        request_digest="a" * 64,
+        output_digest="b" * 64,
+        task_probe_inputs=probe_inputs)
+
+    assert diagnostic["reported_relation_present"] is True
+    assert diagnostic["answered_count"] == len(probe_inputs)
+    assert diagnostic["abstained_count"] == 0
+    assert diagnostic["answers_consistent_with_reported_relation_count"] == 0
+    assert diagnostic["raw_answers_retained"] is False
+    assert diagnostic["relation_values_retained"] is False
+    assert diagnostic["authority"] is False
+    assert diagnostic["learning_established"] is False
+
+
 def test_unsettled_task_family_outcomes_withhold_candidate_strategy_from_context(
         monkeypatch: pytest.MonkeyPatch) -> None:
     from sentientos import resident_developmental_cognition as cognition_module
