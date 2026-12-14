@@ -54,6 +54,33 @@ def _fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return root, plan, roster, key, schedule_path, ledger_path, schedule, cohort
 
 
+def test_source_plan_revision_uses_native_git_in_wsl_mounted_checkout(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    import scripts.prepare_variable_mapping_source_task as plan_module
+
+    monkeypatch.setattr(plan_module, "os", SimpleNamespace(
+        name="posix", environ=plan_module.os.environ))
+    monkeypatch.setattr(plan_module, "REPOSITORY_ROOT", Path("/mnt/c/repo"))
+    monkeypatch.delenv("SENTIENTOS_SOURCE_PROVENANCE_GIT", raising=False)
+    monkeypatch.setattr(plan_module.shutil, "which",
+        lambda name: "/mnt/c/Program Files/Git/cmd/git.exe"
+            if name == "git.exe" else None)
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append((args, kwargs))
+        return SimpleNamespace(stdout=b"a" * 40 + b"\n" if args[1]
+            == "rev-parse" else b"")
+
+    monkeypatch.setattr(plan_module.subprocess, "run", fake_run)
+
+    assert plan_module.current_clean_source_revision() == "a" * 40
+    assert [call[0][0] for call in calls] == [
+        "/mnt/c/Program Files/Git/cmd/git.exe",
+        "/mnt/c/Program Files/Git/cmd/git.exe"]
+    assert all(call[1]["cwd"] == Path("/mnt/c/repo") for call in calls)
+
+
 def _write_failed_ledger(path: Path, schedule: dict, cohort: dict) -> None:
     events = [
         {"event": "schedule_started", "schedule_digest": schedule[

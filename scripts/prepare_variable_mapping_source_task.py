@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import stat
 import subprocess
 import sys
@@ -455,11 +456,17 @@ SOURCE_COHORT_PLAN_CONTEXT_BOUND_SCHEMA = (
 
 def current_clean_source_revision() -> str:
     """Return the exact repository revision only for a clean source tree."""
+    git = os.environ.get("SENTIENTOS_SOURCE_PROVENANCE_GIT", "").strip()
+    if not git:
+        git = "git"
+        if (os.name != "nt"
+                and REPOSITORY_ROOT.as_posix().startswith("/mnt/")):
+            git = shutil.which("git.exe") or git
     try:
-        revision = subprocess.run(["git", "rev-parse", "--verify", "HEAD"],
+        revision = subprocess.run([git, "rev-parse", "--verify", "HEAD"],
             cwd=REPOSITORY_ROOT, capture_output=True, check=True,
             timeout=10).stdout.decode("ascii", errors="strict").strip()
-        status = subprocess.run(["git", "status", "--porcelain=v1", "-z",
+        status = subprocess.run([git, "status", "--porcelain=v1", "-z",
             "--untracked-files=all"], cwd=REPOSITORY_ROOT,
             capture_output=True, check=True, timeout=10).stdout
     except (OSError, UnicodeError, subprocess.CalledProcessError,
