@@ -116,3 +116,21 @@ def test_cli_refuses_existing_output_before_build(tmp_path, monkeypatch):
         cli.main()
     assert output.read_bytes() == b"preserve"
 
+
+def test_cli_refuses_reserved_output_before_build(tmp_path, monkeypatch):
+    output = tmp_path / "report.json"
+    reservation = output.with_name("." + output.name + ".capture-reservation")
+    reservation.write_bytes(b"another capture owns this destination")
+    monkeypatch.setattr("sys.argv", ["preflight", "--cycle-root", str(tmp_path),
+        "--output", str(output)])
+
+    def build_must_not_run(**_kwargs):
+        raise AssertionError("build_preflight ran before destination reservation")
+
+    monkeypatch.setattr(cli, "build_preflight", build_must_not_run)
+    with pytest.raises(StrategyPreflightPairError,
+            match="preflight_output_destination_reserved"):
+        cli.main()
+    assert not output.exists()
+    assert reservation.read_bytes() == b"another capture owns this destination"
+

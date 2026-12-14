@@ -67,6 +67,7 @@ from sentientos.runtime_admission import (
 from sentientos.world_state_board import WorldStateBoardBuilder, validate_snapshot
 from work.strategy_preflight_publication import (
     StrategyPreflightPairError, publish_fresh_private_bytes,
+    reserve_fresh_private_destination,
 )
 from work.strategy_inclusion_intervention import (
     _digest,
@@ -799,18 +800,16 @@ def main() -> int:
     parser.add_argument("--source-task-plan-digest")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.output.exists() or args.output.is_symlink():
-        raise StrategyPreflightPairError(
-            "preflight_output_path_already_exists")
-    result = build_preflight(cycle_root=args.cycle_root, seed=args.seed,
-        task_family_id=args.task_family_id, plan_path=args.plan,
-        cycle_index=args.cycle_index, journal_root=args.journal_root,
-        source_task_journal_root=args.source_task_journal_root,
-        source_task_digest=args.source_task_digest,
-        source_task_plan_digest=args.source_task_plan_digest,
-        transfer_probe_count=args.transfer_probe_count)
-    raw = (json.dumps(result, sort_keys=True, indent=2) + "\n").encode("utf-8")
-    publish_fresh_private_bytes(args.output, raw, max_bytes=1_000_000)
+    with reserve_fresh_private_destination(args.output):
+        result = build_preflight(cycle_root=args.cycle_root, seed=args.seed,
+            task_family_id=args.task_family_id, plan_path=args.plan,
+            cycle_index=args.cycle_index, journal_root=args.journal_root,
+            source_task_journal_root=args.source_task_journal_root,
+            source_task_digest=args.source_task_digest,
+            source_task_plan_digest=args.source_task_plan_digest,
+            transfer_probe_count=args.transfer_probe_count)
+        raw = (json.dumps(result, sort_keys=True, indent=2) + "\n").encode("utf-8")
+        publish_fresh_private_bytes(args.output, raw, max_bytes=1_000_000)
     print(json.dumps(result, sort_keys=True, indent=2))
     return 0
 
