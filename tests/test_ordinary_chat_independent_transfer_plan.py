@@ -5,6 +5,7 @@ import copy
 import os
 import random
 from pathlib import Path
+import sys
 import pytest
 
 from work import build_ordinary_chat_independent_transfer_plan as plan_builder
@@ -582,6 +583,77 @@ def test_owner_capture_preflight_binds_all_trials_without_inference(tmp_path, mo
         expected_preflight_sha256=__import__("hashlib").sha256(preflight_bytes).hexdigest(),
         repository_root=repository_root)
     assert validated["capture_count"] == 24
+
+
+@pytest.mark.no_legacy_skip
+def test_capture_cli_publishes_immutably_and_refuses_existing_report(
+        tmp_path, monkeypatch):
+    plan = tmp_path / "plan.json"
+    identity = tmp_path / "identity.json"
+    generation = tmp_path / "generation.json"
+    plan.write_text("{}", encoding="utf-8")
+    identity.write_text("{}", encoding="utf-8")
+    generation.write_text("{}", encoding="utf-8")
+    output = tmp_path / "preflight.json"
+    cycles = [tmp_path / f"cycle-{index}" for index in range(3)]
+    argv = ["capture", str(plan), "--scratch", str(tmp_path / "scratch"),
+        "--model-identity", str(identity), "--model-identity-bridge-audit",
+        str(tmp_path / "bridge.json"), "--generation", str(generation),
+        "--context-window-tokens", "4096", "--prompt-char-limit", "4096",
+        "--output", str(output), *(str(path) for path in cycles)]
+    monkeypatch.setattr(sys, "argv", argv)
+    calls = []
+    marker = output.with_name("." + output.name + ".capture-reservation")
+
+    def capture_while_reserved(*args, **kwargs):
+        assert marker.exists()
+        calls.append((args, kwargs))
+        return {
+            "status": "owner_prompts_captured_no_inference",
+            "inference_performed": False}
+
+    monkeypatch.setattr(prompt_capture, "capture_preflight",
+        capture_while_reserved)
+    prompt_capture.main()
+    first_bytes = output.read_bytes()
+    assert not marker.exists()
+    assert json.loads(first_bytes)["inference_performed"] is False
+    with pytest.raises(ValueError, match="preflight_output_path_already_exists"):
+        prompt_capture.main()
+    assert output.read_bytes() == first_bytes
+    assert len(calls) == 1
+
+
+@pytest.mark.no_legacy_skip
+def test_capture_cli_immutable_publication_preserves_concurrent_collision(
+        tmp_path, monkeypatch):
+    plan = tmp_path / "plan.json"
+    identity = tmp_path / "identity.json"
+    generation = tmp_path / "generation.json"
+    plan.write_text("{}", encoding="utf-8")
+    identity.write_text("{}", encoding="utf-8")
+    generation.write_text("{}", encoding="utf-8")
+    output = tmp_path / "preflight.json"
+    cycles = [tmp_path / f"cycle-{index}" for index in range(3)]
+    monkeypatch.setattr(sys, "argv", ["capture", str(plan), "--scratch",
+        str(tmp_path / "scratch"), "--model-identity", str(identity),
+        "--model-identity-bridge-audit", str(tmp_path / "bridge.json"),
+        "--generation", str(generation), "--context-window-tokens", "4096",
+        "--prompt-char-limit", "4096", "--output", str(output),
+        *(str(path) for path in cycles)])
+
+    def race_writer(*args, **kwargs):
+        assert output.with_name(
+            "." + output.name + ".capture-reservation").exists()
+        output.write_bytes(b"concurrent artifact")
+        return {"status": "replacement must not publish"}
+
+    monkeypatch.setattr(prompt_capture, "capture_preflight", race_writer)
+    with pytest.raises(ValueError, match="preflight_output_path_already_exists"):
+        prompt_capture.main()
+    assert output.read_bytes() == b"concurrent artifact"
+    assert not output.with_name(
+        "." + output.name + ".capture-reservation").exists()
 
 
 def test_independent_transfer_scorer_separates_wrong_abstained_invalid_and_missing():
