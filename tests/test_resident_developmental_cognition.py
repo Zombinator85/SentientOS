@@ -23,6 +23,10 @@ from sentientos.developmental_history_intervention_experiment import (
 from sentientos.developmental_model_replacement_experiment import (
     OBJECTIVE_SOURCE_FEEDBACK_POLICY, ObjectivePredictionTask,
 )
+from sentientos.objective_task_family_registry import (
+    ROOTLESS_INTEGER_AFFINE_SECOND_RULE_TASK_FAMILY,
+    ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY,
+)
 from sentientos.config import GenerationConfig, ModelCandidate, ModelConfig
 from sentientos.control_plane_kernel import AuthorityClass, ControlPlaneKernel, LifecyclePhase
 from sentientos.host_collectors import HostCollectorResult
@@ -1757,20 +1761,24 @@ print(json.dumps({"context_id": context["context_id"],
     assert len(fake.requests) == invocation_count_before_reconstruction
 
 
+@pytest.mark.parametrize("family,multiplier,offset", [
+    (ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY, 2, 1),
+    (ROOTLESS_INTEGER_AFFINE_SECOND_RULE_TASK_FAMILY, 3, -2),
+])
 def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, family: str,
+        multiplier: int, offset: int) -> None:
     """The resident source path retains labels separately without rewriting predictions."""
     fake = SessionBoundFakeInvoker()
     fake.active_model_identity = {"provider": "fixture", "model": "feedback-source"}
     fake.objective_mode = "degrade"
     fake.objective_plan_root = tmp_path / "state" / "developmental_experiments" / "protocols"
-    family = "rootless_integer_affine_transfer_wide_range_v7"
     recurrence_context_id = "ctx_" + "a" * 64
     cognition, _ = owner(tmp_path, comparison=True, invoker=fake,
         allowed_source_kinds=("capability_registry", "embodiment"), max_selected_facts=16)
     assert cognition.run_tick(snapshot=snapshot(),
         tick_id="source-feedback-seed").written_record_id
-    task = ObjectivePredictionTask(2, 1, 2, (3, 4),
+    task = ObjectivePredictionTask(multiplier, offset, 2, (3, 4),
         task_family_id=family, family_contract_version=7,
         response_contract_version=1,
         recurrence_context_id=recurrence_context_id,
@@ -1789,13 +1797,15 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     score = source_score["score"]
     feedback = source_score["objective_source_evaluator_feedback"]
     assert all(row["correct"] is False for row in score["probe_results"])
-    assert [row["source_feedback_answer"] for row in feedback["rows"]] == [5, 7, 9]
+    assert [row["source_feedback_answer"] for row in feedback["rows"]] == [
+        multiplier * probe + offset for probe in (2, 3, 4)]
     assert [row["model_prediction"] for row in feedback["rows"]] == [
         row["observed_answer"] for row in score["probe_results"]]
     records = cognition.experiments.world_state_records(run_refs=((
         run["run_id"], run["run_digest"]),))
     assert all(row["evaluator_correct"] is False
-        and row["source_feedback_answer"] in {5, 7, 9}
+        and row["source_feedback_answer"] == (
+            multiplier * row["probe_input"] + offset)
         and row["observed_answer"] != row["source_feedback_answer"]
         for row in records[0]["payload"]["acquisition_examples"])
     snapshot_with_source = WorldStateBoardBuilder().build(records)
@@ -1833,9 +1843,10 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     assert [row["evaluator_correct"] for row in experience["examples"]] == [
         False, False, False]
     assert [row["source_feedback_answer"]
-        for row in experience["source_feedback_examples"]] == [5, 7, 9]
+        for row in experience["source_feedback_examples"]] == [
+            multiplier * probe + offset for probe in (2, 3, 4)]
 
-    second_task = ObjectivePredictionTask(2, 1, 5, (6, 7),
+    second_task = ObjectivePredictionTask(multiplier, offset, 5, (6, 7),
         task_family_id=family, family_contract_version=7,
         response_contract_version=1,
         recurrence_context_id=recurrence_context_id,
@@ -1880,7 +1891,8 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
             packet_for(second_retained, second_experience)],
         task_family_id=family)
     assert candidate is not None
-    assert candidate["relation"] == "output = 2 * input + 1"
+    offset_term = (f"+ {offset}" if offset >= 0 else f"- {abs(offset)}")
+    assert candidate["relation"] == f"output = {multiplier} * input {offset_term}"
     assert candidate["supporting_run_count"] == 2
     assert candidate["supporting_distinct_input_count"] == 6
     assert candidate["supporting_evidence_regime"] == (
@@ -1934,7 +1946,7 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     assert history_inventory["inventory_digest"] == digest_payload({
         key: value for key, value in history_inventory.items()
         if key != "inventory_digest"})
-    target_task = ObjectivePredictionTask(2, 1, 10, (11, 12),
+    target_task = ObjectivePredictionTask(multiplier, offset, 10, (11, 12),
         task_family_id=family, requires_task_family_history=True,
         family_contract_version=7, response_contract_version=1,
         recurrence_context_id=recurrence_context_id,
@@ -9651,7 +9663,10 @@ for record, receipt in records:
 candidate = _candidate_integer_affine_strategy_from_history(packets,
     task_family_id=task_family_id)
 assert candidate is not None
-target_task = module.ObjectivePredictionTask(2, 1, 10, (11, 12),
+from sentientos.objective_task_family_registry import (
+    FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS)
+multiplier, offset = FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS[task_family_id]
+target_task = module.ObjectivePredictionTask(multiplier, offset, 10, (11, 12),
     task_family_id=task_family_id, requires_task_family_history=True,
     family_contract_version=7, response_contract_version=1,
     recurrence_context_id="ctx_" + "a" * 64,
