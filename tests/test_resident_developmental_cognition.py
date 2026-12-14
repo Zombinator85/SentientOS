@@ -2169,6 +2169,130 @@ def test_distinct_source_feedback_lessons_reconstruct_separately_from_mixed_hist
             ROOTLESS_INTEGER_AFFINE_SECOND_RULE_TASK_FAMILY)) is None
 
 
+def test_two_source_feedback_lessons_remain_family_scoped_after_resident_restart(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Admitted feedback for two rules is independently projected after restart."""
+    fake = SessionBoundFakeInvoker()
+    fake.active_model_identity = {"provider": "fixture", "model": "two-rules"}
+    fake.objective_mode = "degrade"
+    fake.objective_plan_root = tmp_path / "state" / "developmental_experiments" / "protocols"
+    cognition, _ = owner(tmp_path, comparison=True, invoker=fake,
+        allowed_source_kinds=("capability_registry", "embodiment"),
+        max_selected_facts=16)
+    assert cognition.run_tick(snapshot=snapshot(),
+        tick_id="two-rules-source-seed").written_record_id
+
+    families = (
+        (ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY, 2, 1, (2, 5), 100),
+        (ROOTLESS_INTEGER_AFFINE_SECOND_RULE_TASK_FAMILY, 3, -2, (3, 6), 200),
+    )
+    retained_refs = {family: [] for family, *_rest in families}
+    context_ids = {family: "ctx_" + f"{index + 1:064x}"
+        for index, (family, *_rest) in enumerate(families)}
+    for family_index, (family, multiplier, offset, starts, target_start) in enumerate(
+            families):
+        recurrence_context_id = context_ids[family]
+        for run_index, start in enumerate(starts):
+            task = ObjectivePredictionTask(multiplier, offset, start,
+                (start + 1, start + 2), task_family_id=family,
+                family_contract_version=7, response_contract_version=1,
+                recurrence_context_id=recurrence_context_id,
+                recurrence_context_status="stable",
+                source_evaluator_feedback_policy=OBJECTIVE_SOURCE_FEEDBACK_POLICY)
+            request_id = f"two-rules-source-{family_index}-{run_index}"
+            stage_objective_request(tmp_path / "state", request_id=request_id,
+                task=task)
+            request = load_objective_request(tmp_path / "state")
+            assert request is not None
+            result = cognition.run_objective_intervention_once(
+                snapshot=snapshot(), tick_id=request_id + "-run",
+                objective_task=task, request_id=request["request_id"],
+                request_digest=request["request_digest"])
+            assert isinstance(result.changed_cognition_measurement_id, str)
+            run = cognition.experiments.load_run(
+                result.changed_cognition_measurement_id)
+            source_score = next(row["score"] for row in run["objective_scores"]
+                if row["condition_id"] == "history_present")
+            assert all(row["correct"] is False
+                for row in source_score["probe_results"])
+            source_records = cognition.experiments.world_state_records(run_refs=((
+                run["run_id"], run["run_digest"]),))
+            tick = cognition.run_tick(snapshot=WorldStateBoardBuilder().build(
+                source_records), tick_id=request_id + "-writeback")
+            assert tick.written_record_id
+            retained = cognition.writeback.store.get(tick.written_record_id)
+            retained_refs[family].append((retained.record_id,
+                retained.record_digest))
+
+    restarted, _ = owner(tmp_path, comparison=True, invoker=fake,
+        allowed_source_kinds=("capability_registry", "embodiment"),
+        max_selected_facts=16)
+    fake.valid_authority_digests_for_strategy_preview = True
+    monkeypatch.setenv("SENTIENTOS_CANDIDATE_APPLICABILITY_PROJECTION",
+        "factorial_v9_proof_on_action_on")
+    empty_snapshot = WorldStateBoardBuilder().build([])
+    receipt_count = len(fake.receipts)
+    captured_previews = []
+    original_run_tick = restarted._run_tick
+    projected_strategy_digests = []
+
+    def capture_prompt_preview(**kwargs):
+        result = original_run_tick(**kwargs)
+        if isinstance(result.prompt_preview, Mapping):
+            captured_previews.append(dict(result.prompt_preview))
+        return result
+
+    monkeypatch.setattr(restarted, "_run_tick", capture_prompt_preview)
+
+    for family_index, (family, multiplier, offset, _starts, target_start) in enumerate(
+            families):
+        child_candidate = _reconstruct_feedback_candidate_in_child(tmp_path,
+            retained_refs[family], receipts=fake.receipts,
+            active_model_identity=fake.active_model_identity,
+            task_family_id=family, recurrence_context_id=context_ids[family],
+            target_probe_start=target_start)
+        expected_relation = (
+            f"output = {multiplier} * input "
+            f"{'+' if offset >= 0 else '-'} {abs(offset)}")
+        assert child_candidate["relation"] == expected_relation
+        assert child_candidate["supporting_run_count"] == 2
+        assert child_candidate["supporting_distinct_input_count"] == 6
+        assert child_candidate["source_feedback_observation_count"] == 6
+        target = ObjectivePredictionTask(multiplier, offset, target_start,
+            (target_start + 1, target_start + 2), task_family_id=family,
+            requires_task_family_history=True, family_contract_version=7,
+            response_contract_version=1,
+            recurrence_context_id=context_ids[family],
+            recurrence_context_status="stable")
+        preview = restarted.preview_objective_strategy_inclusion_pair(
+            snapshot=empty_snapshot, tick_id=f"two-rules-preview-{target_start}",
+            objective_task=target)
+        assert preview["inference_performed"] is False
+        summary = preview["strategy_evidence_summary"]
+        assert summary["task_family_id"] == family
+        assert summary["supporting_run_count"] == 2
+        assert summary["supporting_distinct_input_count"] == 6
+        assert summary["supporting_evidence_regime"] == (
+            "verified_source_evaluator_feedback")
+        assert summary["source_feedback_observation_count"] == 6
+        projected_strategy_digests.append(summary["strategy_digest"])
+        included_preview, omitted_preview = captured_previews[-2:]
+        assert included_preview["prompt_digest"] == preview[
+            "invocation_prompt_digests"]["strategy_included"]
+        prompt = json.loads(included_preview["prompt"])
+        candidate = prompt["task_family_accumulated_candidate_strategy"]
+        assert candidate["relation"] == expected_relation
+        assert candidate["task_family_id"] == family
+        assert candidate["descriptive_evidence"]["basis"] == (
+            "registered_source_task_evaluator_feedback")
+        assert prompt["objective_task"]["task_family_id"] == family
+        omitted_prompt = json.loads(omitted_preview["prompt"])
+        assert "task_family_accumulated_candidate_strategy" not in omitted_prompt
+
+    assert len(set(projected_strategy_digests)) == 2
+    assert len(fake.receipts) == receipt_count
+
+
 def test_objective_staging_arguments_can_require_exact_task_family_history() -> None:
     from scripts.stage_resident_objective_intervention import objective_task_from_arguments
 
@@ -9767,7 +9891,9 @@ def _reconstruct_feedback_candidate_in_child(root: Path,
         record_refs: list[tuple[str, str]], *,
         receipts: Mapping[str, Any],
         active_model_identity: Mapping[str, Any],
-        task_family_id: str = "integer_affine_prediction") -> Mapping[str, Any]:
+        task_family_id: str = "integer_affine_prediction",
+        recurrence_context_id: str = "ctx_" + "a" * 64,
+        target_probe_start: int = 10) -> Mapping[str, Any]:
     """Rebuild a source-feedback candidate from admitted records after restart."""
     receipt_path = root / "fixture-feedback-invocation-receipts.json"
     receipt_bytes = json.dumps({receipt_id: receipt.to_dict()
@@ -9785,6 +9911,8 @@ root = Path(sys.argv[1])
 record_refs = json.loads(sys.argv[2])
 active_model_identity = json.loads(sys.argv[3])
 task_family_id = sys.argv[4]
+recurrence_context_id = sys.argv[7]
+target_probe_start = int(sys.argv[8])
 receipt_path = Path(sys.argv[5])
 raw_receipts = receipt_path.read_bytes()
 assert len(raw_receipts) <= 4 * 1024 * 1024
@@ -9862,10 +9990,11 @@ assert candidate is not None
 from sentientos.objective_task_family_registry import (
     FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS)
 multiplier, offset = FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS[task_family_id]
-target_task = module.ObjectivePredictionTask(multiplier, offset, 10, (11, 12),
+target_task = module.ObjectivePredictionTask(multiplier, offset,
+    target_probe_start, (target_probe_start + 1, target_probe_start + 2),
     task_family_id=task_family_id, requires_task_family_history=True,
     family_contract_version=7, response_contract_version=1,
-    recurrence_context_id="ctx_" + "a" * 64,
+    recurrence_context_id=recurrence_context_id,
     recurrence_context_status="stable")
 preview = owner.preview_objective_strategy_inclusion_pair(
     snapshot=module.WorldStateBoardBuilder().build([]),
@@ -9914,7 +10043,8 @@ print(json.dumps({
     try:
         child = subprocess.run([sys.executable, "-c", child_code, str(root),
             json.dumps(record_refs), json.dumps(active_model_identity, sort_keys=True),
-            task_family_id, str(receipt_path), receipt_digest],
+            task_family_id, str(receipt_path), receipt_digest,
+            recurrence_context_id, str(target_probe_start)],
             cwd=Path(__file__).resolve().parents[1],
             capture_output=True, text=True, check=True)
     except subprocess.CalledProcessError as exc:
