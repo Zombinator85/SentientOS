@@ -1860,13 +1860,14 @@ def test_historical_pair_preview_accepts_feedback_from_wholly_wrong_sources(
     (ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY, 2, 1),
     (ROOTLESS_INTEGER_AFFINE_SECOND_RULE_TASK_FAMILY, 3, -2),
 ])
+@pytest.mark.parametrize("objective_mode", ["degrade", "malformed"])
 def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, family: str,
-        multiplier: int, offset: int) -> None:
-    """The resident source path retains labels separately without rewriting predictions."""
+        multiplier: int, offset: int, objective_mode: str) -> None:
+    """The resident source path retains labels even with wrong or unparseable predictions."""
     fake = SessionBoundFakeInvoker()
     fake.active_model_identity = {"provider": "fixture", "model": "feedback-source"}
-    fake.objective_mode = "degrade"
+    fake.objective_mode = objective_mode
     fake.objective_plan_root = tmp_path / "state" / "developmental_experiments" / "protocols"
     recurrence_context_id = "ctx_" + "a" * 64
     cognition, _ = owner(tmp_path, comparison=True, invoker=fake,
@@ -1891,17 +1892,28 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
         if row["condition_id"] == "history_present")
     score = source_score["score"]
     feedback = source_score["objective_source_evaluator_feedback"]
-    assert all(row["correct"] is False for row in score["probe_results"])
+    assert feedback["schema_version"] == (
+        "sentientos.objective_source_evaluator_feedback:v2")
+    assert feedback["model_response_status"] == (
+        "invalid_answer" if objective_mode == "malformed" else "incorrect")
+    if objective_mode == "malformed":
+        assert score["status"] == "invalid_answer"
+        assert score["probe_results"] == []
+    else:
+        assert all(row["correct"] is False for row in score["probe_results"])
     assert [row["source_feedback_answer"] for row in feedback["rows"]] == [
         multiplier * probe + offset for probe in (2, 3, 4)]
-    assert [row["model_prediction"] for row in feedback["rows"]] == [
-        row["observed_answer"] for row in score["probe_results"]]
+    assert [row["model_prediction"] for row in feedback["rows"]] == (
+        [None, None, None] if objective_mode == "malformed" else
+        [row["observed_answer"] for row in score["probe_results"]])
     records = cognition.experiments.world_state_records(run_refs=((
         run["run_id"], run["run_digest"]),))
-    assert all(row["evaluator_correct"] is False
+    assert all(row["evaluator_correct"] is (
+            None if objective_mode == "malformed" else False)
         and row["source_feedback_answer"] == (
             multiplier * row["probe_input"] + offset)
-        and row["observed_answer"] != row["source_feedback_answer"]
+        and (row["observed_answer"] is None if objective_mode == "malformed"
+            else row["observed_answer"] != row["source_feedback_answer"])
         for row in records[0]["payload"]["acquisition_examples"])
     snapshot_with_source = WorldStateBoardBuilder().build(records)
     from sentientos.resident_developmental_writeback import (
@@ -1935,8 +1947,9 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     from sentientos.resident_developmental_cognition import _task_family_history_examples
     [experience] = _task_family_history_examples(retained.candidate,
         task_family_id=family)
-    assert [row["evaluator_correct"] for row in experience["examples"]] == [
-        False, False, False]
+    assert [row["evaluator_correct"] for row in experience["examples"]] == (
+        [None, None, None] if objective_mode == "malformed"
+        else [False, False, False])
     assert [row["source_feedback_answer"]
         for row in experience["source_feedback_examples"]] == [
             multiplier * probe + offset for probe in (2, 3, 4)]
@@ -1998,14 +2011,17 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
             (second_retained.record_id, second_retained.record_digest)],
         receipts=fake.receipts,
         active_model_identity=fake.active_model_identity,
-        task_family_id=family)
+        task_family_id=family,
+        source_response_status=("invalid_answer" if objective_mode == "malformed"
+            else "incorrect"))
     assert restarted_candidate["relation"] == candidate["relation"]
     assert restarted_candidate["supporting_run_count"] == 2
     assert restarted_candidate["supporting_distinct_input_count"] == 6
     assert restarted_candidate["supporting_evidence_regime"] == (
         "verified_source_evaluator_feedback")
     assert restarted_candidate["source_feedback_observation_count"] == 6
-    assert restarted_candidate["all_source_model_predictions_remained_incorrect"] is True
+    assert restarted_candidate["all_source_model_predictions_remained_incorrect"] is (
+        None if objective_mode == "malformed" else True)
     restarted_preview = restarted_candidate["resident_preview"]
     assert restarted_preview["schema_version"] == (
         "sentientos.objective_strategy_inclusion_prompt_pair_preview:v3")
@@ -2127,6 +2143,9 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
         request_id="source-feedback-target-after-preview", task=target_task)
     target_request = load_objective_request(tmp_path / "state")
     assert target_request is not None
+    # This assertion isolates held-out feedback eligibility from malformed
+    # source-response handling, which was exercised above.
+    fake.objective_mode = "degrade"
     target_result = cognition.run_objective_intervention_once(
         snapshot=empty_snapshot, tick_id="source-feedback-target-after-preview",
         objective_task=target_task, request_id=target_request["request_id"],
@@ -9978,7 +9997,8 @@ def _reconstruct_feedback_candidate_in_child(root: Path,
         active_model_identity: Mapping[str, Any],
         task_family_id: str = "integer_affine_prediction",
         recurrence_context_id: str = "ctx_" + "a" * 64,
-        target_probe_start: int = 10) -> Mapping[str, Any]:
+        target_probe_start: int = 10,
+        source_response_status: str = "incorrect") -> Mapping[str, Any]:
     """Rebuild a source-feedback candidate from admitted records after restart."""
     receipt_path = root / "fixture-feedback-invocation-receipts.json"
     receipt_bytes = json.dumps({receipt_id: receipt.to_dict()
@@ -9998,6 +10018,7 @@ active_model_identity = json.loads(sys.argv[3])
 task_family_id = sys.argv[4]
 recurrence_context_id = sys.argv[7]
 target_probe_start = int(sys.argv[8])
+source_response_status = sys.argv[9]
 receipt_path = Path(sys.argv[5])
 raw_receipts = receipt_path.read_bytes()
 assert len(raw_receipts) <= 4 * 1024 * 1024
@@ -10048,22 +10069,29 @@ from sentientos.resident_developmental_cognition import (
     _candidate_integer_affine_strategy_from_history,
     _task_family_history_examples, _task_family_model_applicability)
 packets = []
-all_predictions_incorrect = True
+all_predictions_incorrect = True if source_response_status == "incorrect" else None
 for record, receipt in records:
     assert receipt.record_id == record.record_id
     assert receipt.record_digest == record.record_digest
     [experience] = _task_family_history_examples(record.candidate,
         task_family_id=task_family_id)
-    assert all(row["evaluator_correct"] is False
-        for row in experience["examples"])
+    if source_response_status == "invalid_answer":
+        assert all(row["evaluator_correct"] is None
+            and row["observed_answer"] is None
+            and row.get("response_status") == "invalid_answer"
+            for row in experience["examples"])
+    else:
+        assert all(row["evaluator_correct"] is False
+            for row in experience["examples"])
     assert len(experience["source_feedback_examples"]) == 3
     feedback_by_probe = {row["probe_input"]: row["source_feedback_answer"]
         for row in experience["source_feedback_examples"]}
-    assert all(row["observed_answer"] != feedback_by_probe[row["probe_input"]]
-        for row in experience["examples"])
-    all_predictions_incorrect = all_predictions_incorrect and all(
-        row["observed_answer"] != feedback_by_probe[row["probe_input"]]
-        for row in experience["examples"])
+    if source_response_status == "incorrect":
+        assert all(row["observed_answer"] != feedback_by_probe[row["probe_input"]]
+            for row in experience["examples"])
+        all_predictions_incorrect = all_predictions_incorrect and all(
+            row["observed_answer"] != feedback_by_probe[row["probe_input"]]
+            for row in experience["examples"])
     bound = {**experience, **_task_family_model_applicability(experience,
         target_model_identity=active_model_identity)}
     packets.append({"record_id": record.record_id,
@@ -10129,7 +10157,7 @@ print(json.dumps({
         child = subprocess.run([sys.executable, "-c", child_code, str(root),
             json.dumps(record_refs), json.dumps(active_model_identity, sort_keys=True),
             task_family_id, str(receipt_path), receipt_digest,
-            recurrence_context_id, str(target_probe_start)],
+            recurrence_context_id, str(target_probe_start), source_response_status],
             cwd=Path(__file__).resolve().parents[1],
             capture_output=True, text=True, check=True)
     except subprocess.CalledProcessError as exc:

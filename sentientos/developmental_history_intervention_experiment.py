@@ -3645,7 +3645,8 @@ class DevelopmentalExperimentStore:
                         "status": source_score["status"],
                         "correct": source_score["correct"]}
                     source_feedback = item.get("objective_source_evaluator_feedback")
-                    if source_feedback is not None:
+                    if (source_feedback is not None
+                            and item.get("condition_id") == "history_present"):
                         # Feedback has its own score-bound digest and remains
                         # distinct from the model's prediction rows.
                         projected_score["objective_source_evaluator_feedback"] = (
@@ -3676,48 +3677,63 @@ class DevelopmentalExperimentStore:
                     and score_projection is not None):
                 history_score = next((item for item in score_projection
                     if item.get("condition_id") == "history_present"), None)
-                if isinstance(history_score, Mapping) and isinstance(
-                        history_score.get("probe_results"), list):
+                if isinstance(history_score, Mapping):
                     feedback = history_score.get(
                         "objective_source_evaluator_feedback")
-                    feedback_by_probe: dict[int, Mapping[str, Any]] = {}
-                    if feedback is not None:
-                        rows = feedback.get("rows") if isinstance(feedback, Mapping) else None
-                        if (not isinstance(rows, list)
-                                or len(rows) != len(history_score["probe_results"])
-                                or any(not isinstance(row, Mapping)
-                                    or type(row.get("probe_input")) is not int
-                                    for row in rows)
-                                or len({row["probe_input"] for row in rows
-                                    if isinstance(row, Mapping)}) != len(rows)):
-                            raise DevelopmentalHistoryInterventionError(
-                                "run_projection_source_feedback_invalid")
-                        feedback_by_probe = {row["probe_input"]: row for row in rows}
-                    acquisition_examples = []
-                    for item in history_score["probe_results"]:
-                        example = {
-                            "probe_input": item.get("probe_input"),
-                            "observed_answer": item.get("observed_answer"),
-                            "evaluator_correct": item.get("correct"),
-                            "source_score_digest": history_score.get("score_digest"),
-                            "source_condition": "history_present",
-                        }
+                    source_probe_results = history_score.get("probe_results")
+                    if (not isinstance(source_probe_results, list)
+                            or not source_probe_results
+                            and isinstance(feedback, Mapping)
+                            and feedback.get("schema_version") ==
+                                "sentientos.objective_source_evaluator_feedback:v2"
+                            and feedback.get("model_response_status") == "invalid_answer"):
+                        feedback_rows = feedback.get("rows")
+                        if isinstance(feedback_rows, list):
+                            source_probe_results = [{
+                                "probe_input": row.get("probe_input"),
+                                "observed_answer": row.get("model_prediction"),
+                                "correct": row.get("model_evaluator_correct"),
+                                "response_status": "invalid_answer",
+                            } for row in feedback_rows if isinstance(row, Mapping)]
+                    if isinstance(source_probe_results, list):
+                        feedback_by_probe: dict[int, Mapping[str, Any]] = {}
                         if feedback is not None:
-                            feedback_row = feedback_by_probe.get(item.get("probe_input"))
-                            if (not isinstance(feedback_row, Mapping)
-                                    or feedback_row.get("model_prediction")
-                                        != item.get("observed_answer")
-                                    or feedback_row.get("model_evaluator_correct")
-                                        != item.get("correct")):
+                            rows = feedback.get("rows") if isinstance(feedback, Mapping) else None
+                            if (not isinstance(rows, list)
+                                    or len(rows) != len(source_probe_results)
+                                    or any(not isinstance(row, Mapping)
+                                        or type(row.get("probe_input")) is not int
+                                        for row in rows)
+                                    or len({row["probe_input"] for row in rows
+                                        if isinstance(row, Mapping)}) != len(rows)):
                                 raise DevelopmentalHistoryInterventionError(
-                                    "run_projection_source_feedback_binding_invalid")
-                            example.update({
-                                "source_feedback_answer": feedback_row.get(
-                                    "source_feedback_answer"),
-                                "source_feedback_digest": feedback.get(
-                                    "feedback_digest"),
-                            })
-                        acquisition_examples.append(example)
+                                    "run_projection_source_feedback_invalid")
+                            feedback_by_probe = {row["probe_input"]: row for row in rows}
+                        acquisition_examples = []
+                        for item in source_probe_results:
+                            example = {
+                                "probe_input": item.get("probe_input"),
+                                "observed_answer": item.get("observed_answer"),
+                                "evaluator_correct": item.get("correct"),
+                                "source_score_digest": history_score.get("score_digest"),
+                                "source_condition": "history_present",
+                            }
+                            if feedback is not None:
+                                feedback_row = feedback_by_probe.get(item.get("probe_input"))
+                                if (not isinstance(feedback_row, Mapping)
+                                        or feedback_row.get("model_prediction")
+                                            != item.get("observed_answer")
+                                        or feedback_row.get("model_evaluator_correct")
+                                            is not item.get("correct")):
+                                    raise DevelopmentalHistoryInterventionError(
+                                        "run_projection_source_feedback_binding_invalid")
+                                example.update({
+                                    "source_feedback_answer": feedback_row.get(
+                                        "source_feedback_answer"),
+                                    "source_feedback_digest": feedback.get(
+                                        "feedback_digest"),
+                                })
+                            acquisition_examples.append(example)
             run_summary = run.get("summary")
             run_summary = run_summary if isinstance(run_summary, Mapping) else {}
             response_assessment = run_summary.get("companion_response_assessment")
@@ -4946,7 +4962,8 @@ def _objective_probe_level_outcomes(
     probes = task.get("probe_inputs") if isinstance(task, Mapping) else None
     task_schema = task.get("schema_version") if isinstance(task, Mapping) else None
     task_digest = descriptor.get("task_digest") if isinstance(descriptor, Mapping) else None
-    if (not isinstance(probes, list) or not probes
+    if (not isinstance(task, Mapping)
+            or not isinstance(probes, list) or not probes
             or any(type(probe) is not int for probe in probes)
             or len(set(probes)) != len(probes)
             or not _valid_sha256_digest(task_digest)
