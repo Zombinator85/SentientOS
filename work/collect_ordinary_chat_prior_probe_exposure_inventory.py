@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any, Mapping
@@ -20,6 +21,7 @@ from sentientos.local_model_authority import digest_payload
 TASK_FAMILY_ID = "rootless_integer_affine_transfer_novel_range_v8"
 SCHEMA = "sentientos.ordinary_chat_prior_probe_exposure_inventory:v1"
 PROBE_FIELDS = frozenset({"probe_input", "probe_inputs"})
+_HEX_SHA256 = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
 
 
 def _canonical_digest(value: Any) -> str:
@@ -69,11 +71,11 @@ def _verified_resident_history_inventory(value: object) -> dict[str, Any] | None
 
 def build_prior_target_exposure_inventory(*, probe_inputs: list[int],
         source_artifacts: list[dict[str, Any]]) -> dict[str, Any]:
-    """Bind caller-inventoried prior targets to reviewed artifact fingerprints.
+    """Bind prior targets to caller-supplied plan and completion fingerprints.
 
     This does not open or independently authenticate private source files. It
-    creates a canonical handoff that the collector can verify and that later
-    plans can bind alongside retained-history and committed-artifact inputs.
+    binds each target plan, completion artifact, completion-to-plan digest, and
+    input list into a canonical handoff for later plans and verification.
     """
     if (not isinstance(probe_inputs, list)
             or any(type(probe) is not int or not 0 <= probe <= 1_000_000
@@ -84,7 +86,9 @@ def build_prior_target_exposure_inventory(*, probe_inputs: list[int],
     normalized_artifacts: list[dict[str, Any]] = []
     for row in source_artifacts:
         if (not isinstance(row, Mapping)
-                or set(row) != {"source_id", "source_artifact_sha256", "probe_inputs"}):
+                or set(row) != {"source_id", "source_artifact_sha256",
+                    "completion_artifact_sha256", "completion_plan_digest",
+                    "probe_inputs"}):
             raise ValueError("prior target source artifact fields are invalid")
         values = row["probe_inputs"]
         if (not isinstance(values, list)
@@ -95,6 +99,8 @@ def build_prior_target_exposure_inventory(*, probe_inputs: list[int],
         normalized_artifacts.append({
             "source_id": row["source_id"],
             "source_artifact_sha256": row["source_artifact_sha256"],
+            "completion_artifact_sha256": row["completion_artifact_sha256"],
+            "completion_plan_digest": row["completion_plan_digest"],
             "probe_inputs": values,
             "distinct_probe_input_count": len(values),
             "probe_input_values_digest": _canonical_digest(values),
@@ -106,7 +112,7 @@ def build_prior_target_exposure_inventory(*, probe_inputs: list[int],
     if artifact_union != probe_inputs:
         raise ValueError("prior target probes must equal the source artifact union")
     body = {
-        "schema_version": "sentientos.prior_target_probe_exposure_inventory:v1",
+        "schema_version": "sentientos.prior_target_probe_exposure_inventory:v2",
         "task_family_id": TASK_FAMILY_ID,
         "probe_inputs": probe_inputs,
         "probe_inputs_digest": _canonical_digest(probe_inputs),
@@ -138,7 +144,7 @@ def _verified_prior_target_inventory(value: object) -> dict[str, Any] | None:
     probes = inventory.get("probe_inputs")
     artifacts = inventory.get("source_artifacts")
     if (inventory.get("schema_version") !=
-            "sentientos.prior_target_probe_exposure_inventory:v1"
+            "sentientos.prior_target_probe_exposure_inventory:v2"
             or inventory.get("task_family_id") != TASK_FAMILY_ID
             or not isinstance(probes, list)
             or any(type(probe) is not int or not 0 <= probe <= 1_000_000
@@ -146,14 +152,22 @@ def _verified_prior_target_inventory(value: object) -> dict[str, Any] | None:
             or probes != sorted(set(probes))
             or not isinstance(artifacts, list) or not artifacts
             or any(not isinstance(row, Mapping)
-                or set(row) != {"source_id", "source_artifact_sha256", "probe_inputs",
-                    "distinct_probe_input_count", "probe_input_values_digest"}
+                or set(row) != {"source_id", "source_artifact_sha256",
+                    "completion_artifact_sha256", "completion_plan_digest",
+                    "probe_inputs", "distinct_probe_input_count",
+                    "probe_input_values_digest"}
                 or not isinstance(row.get("source_id"), str)
                 or not row["source_id"].strip()
                 or not isinstance(row.get("source_artifact_sha256"), str)
                 or len(row["source_artifact_sha256"]) != 64
                 or any(char not in "0123456789abcdef"
                     for char in row["source_artifact_sha256"])
+                or not isinstance(row.get("completion_artifact_sha256"), str)
+                or len(row["completion_artifact_sha256"]) != 64
+                or any(char not in "0123456789abcdef"
+                    for char in row["completion_artifact_sha256"])
+                or not isinstance(row.get("completion_plan_digest"), str)
+                or _HEX_SHA256.fullmatch(row["completion_plan_digest"]) is None
                 or not isinstance(row.get("probe_inputs"), list)
                 or any(type(probe) is not int or not 0 <= probe <= 1_000_000
                     for probe in row["probe_inputs"])
@@ -357,6 +371,15 @@ def collect_inventory(repository_root: Path, *,
         "distinct_probe_input_count": len(ordered_prior_target_inputs),
         "probe_input_values_digest": _canonical_digest(
             ordered_prior_target_inputs),
+        "source_artifact_bindings": ([{
+            "source_id": row["source_id"],
+            "source_artifact_sha256": row["source_artifact_sha256"],
+            "completion_artifact_sha256": row["completion_artifact_sha256"],
+            "completion_plan_digest": row["completion_plan_digest"],
+            "distinct_probe_input_count": row["distinct_probe_input_count"],
+            "probe_input_values_digest": row["probe_input_values_digest"],
+        } for row in target_inventory["source_artifacts"]]
+            if target_inventory is not None else []),
     }
     source_manifest = {
         "schema": "sentientos.ordinary_chat_prior_probe_exposure_source_manifest:v1",
