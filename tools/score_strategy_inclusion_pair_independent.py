@@ -26,6 +26,8 @@ SCHEMA = "sentientos.strategy_inclusion_intervention_independent_score:v3"
 ARMS = ("strategy_included", "strategy_omitted")
 PROTOCOL_SCHEMA_V6 = "sentientos.strategy_inclusion_intervention_protocol:v6"
 PROTOCOL_SCHEMA_V7 = "sentientos.strategy_inclusion_intervention_protocol:v7"
+STRATEGY_PROJECTION_FACTOR_STATE_SCHEMA = (
+    "sentientos.strategy_projection_factor_state:v1")
 TASK_PLAN_SCHEMAS = {
     "sentientos.historical_examples_private_task_plan:v1",
     "sentientos.historical_examples_private_task_plan:v2",
@@ -41,6 +43,17 @@ _SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 
 class IndependentScoreError(ValueError):
     """The supplied frozen task, protocol, or receipt set is inconsistent."""
+
+
+def _validate_strategy_projection_factor_state(value: Any) -> None:
+    fields = {"schema_version", "applicability_proof_included",
+        "per_probe_action_guidance_included"}
+    if (not isinstance(value, Mapping) or set(value) != fields
+            or value.get("schema_version") !=
+                STRATEGY_PROJECTION_FACTOR_STATE_SCHEMA
+            or type(value.get("applicability_proof_included")) is not bool
+            or type(value.get("per_probe_action_guidance_included")) is not bool):
+        raise IndependentScoreError("strategy_projection_factor_state_invalid")
 
 
 def _canonical(value: Any) -> bytes:
@@ -347,6 +360,13 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
     if _digest({key: value for key, value in protocol.items()
             if key != "protocol_digest"}) != claimed_protocol_digest:
         raise IndependentScoreError("protocol_digest_mismatch")
+    if "strategy_projection_factor_state" in protocol:
+        try:
+            _validate_strategy_projection_factor_state(
+                protocol["strategy_projection_factor_state"])
+        except IndependentScoreError as exc:
+            raise IndependentScoreError(
+                "strategy_projection_factor_state_invalid") from exc
     if _require_digest(expected_protocol_digest,
             "expected_protocol_digest_invalid") != claimed_protocol_digest:
         raise IndependentScoreError("protocol_preregistration_digest_mismatch")
@@ -548,6 +568,9 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
         "inference_performed": True, "learning_established": False,
         "authority": False,
     }
+    if "strategy_projection_factor_state" in protocol:
+        base_score["strategy_projection_factor_state"] = dict(
+            protocol["strategy_projection_factor_state"])
     base_score["score_digest"] = _digest(base_score)
     semantic_score = {key: value for key, value in base_score.items()
         if key != "score_digest"}
