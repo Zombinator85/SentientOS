@@ -1885,6 +1885,15 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
         "source_feedback_observation_count"] == 6
     assert restarted_preview["strategy_evidence_summary"][
         "relation_withheld"] is True
+    resident_prompt_projection = restarted_candidate[
+        "resident_prompt_projection"]
+    assert resident_prompt_projection["relation_matches_reconstructed_candidate"] is True
+    assert resident_prompt_projection["descriptive_evidence_basis"] == (
+        "registered_source_task_evaluator_feedback")
+    assert resident_prompt_projection["applicability_basis"] == (
+        "registered_fixed_mapping_contract_and_verified_source_evaluator_feedback")
+    assert resident_prompt_projection["action_when_applicable"] == (
+        "apply_the_relation_to_each_probe_as_a_fallible_prediction")
     history_inventory = cognition.ordinary_chat_developmental_history_probe_input_inventory()
     assert history_inventory["owner_verified"] is True
     assert history_inventory["authority"] is False
@@ -9535,7 +9544,7 @@ def _reconstruct_feedback_candidate_in_child(root: Path,
     receipt_path.write_bytes(receipt_bytes)
     receipt_digest = hashlib.sha256(receipt_bytes).hexdigest()
     child_code = r'''
-import hashlib, importlib.util, json, sys
+import hashlib, importlib.util, json, os, sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
@@ -9581,6 +9590,7 @@ spec.loader.exec_module(module)
 invoker = module.FakeInvoker()
 invoker.active_model_identity = active_model_identity
 invoker.valid_authority_digests_for_strategy_preview = True
+os.environ["SENTIENTOS_CANDIDATE_APPLICABILITY_PROJECTION"] = "owner_verified_v8"
 owner, _ = module.owner(root, comparison=True, invoker=invoker,
     allowed_source_kinds=("capability_registry", "embodiment"),
     max_selected_facts=16,
@@ -9624,6 +9634,23 @@ preview = owner.preview_objective_strategy_inclusion_pair(
     snapshot=module.WorldStateBoardBuilder().build([]),
     tick_id="feedback-restart-resident-preview", objective_task=target_task)
 assert preview["inference_performed"] is False
+preview_contexts = [json.loads(request.prompt) for request in invoker.requests
+    if isinstance(request.prompt, str) and request.prompt.lstrip().startswith("{")]
+included_contexts = [context for context in preview_contexts
+    if "task_family_accumulated_candidate_strategy" in context]
+assert included_contexts, "included resident preview prompt was not captured"
+included_context = included_contexts[-1]
+prompt_strategy = included_context[
+    "task_family_accumulated_candidate_strategy"]
+assert prompt_strategy["schema_version"] == (
+    "sentientos.accumulated_integer_affine_strategy_compact:v8")
+assert prompt_strategy["relation"] == candidate["relation"]
+assert prompt_strategy["descriptive_evidence"]["basis"] == (
+    "registered_source_task_evaluator_feedback")
+assert prompt_strategy["applicability_verification"]["basis"] == (
+    "registered_fixed_mapping_contract_and_verified_source_evaluator_feedback")
+assert prompt_strategy["prescriptive_use_policy"]["action_when_applicable"] == (
+    "apply_the_relation_to_each_probe_as_a_fallible_prediction")
 print(json.dumps({
     "relation": candidate["relation"],
     "supporting_run_count": candidate["supporting_run_count"],
@@ -9631,6 +9658,13 @@ print(json.dumps({
     "supporting_evidence_regime": candidate["supporting_evidence_regime"],
     "source_feedback_observation_count": candidate["source_feedback_observation_count"],
     "all_source_model_predictions_remained_incorrect": all_predictions_incorrect,
+    "resident_prompt_projection": {
+        "relation_matches_reconstructed_candidate": True,
+        "descriptive_evidence_basis": prompt_strategy["descriptive_evidence"]["basis"],
+        "applicability_basis": prompt_strategy["applicability_verification"]["basis"],
+        "action_when_applicable": prompt_strategy["prescriptive_use_policy"][
+            "action_when_applicable"],
+    },
     "resident_preview": {
         "schema_version": preview["schema_version"],
         "inference_performed": preview["inference_performed"],

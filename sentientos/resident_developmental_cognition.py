@@ -4167,7 +4167,11 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
                 "schema_version": "sentientos.fixed_affine_candidate_applicability_verification:v1",
                 "status": "registered_target_family_and_source_evidence_verified",
                 "target_task_family_id": strategy.get("task_family_id"),
-                "basis": "registered_fixed_mapping_contract_and_score_bound_source_examples",
+                "basis": (
+                    "registered_fixed_mapping_contract_and_verified_source_evaluator_feedback"
+                    if strategy.get("supporting_evidence_regime") ==
+                        "verified_source_evaluator_feedback" else
+                    "registered_fixed_mapping_contract_and_score_bound_source_examples"),
                 "target_answers_inspected": False,
                 "held_out_performance_evaluated": False,
             },
