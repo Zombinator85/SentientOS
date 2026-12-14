@@ -30,6 +30,15 @@ def _resident_inventory(probes: list[int]) -> dict[str, Any]:
     return {**body, "inventory_digest": digest_payload(body)}
 
 
+def _prior_target_inventory(probes: list[int]) -> dict[str, Any]:
+    return collector.build_prior_target_exposure_inventory(
+        probe_inputs=probes, source_artifacts=[{
+            "source_id": "completed-target-cohort-20261201",
+            "source_artifact_sha256": "c" * 64,
+            "probe_inputs": probes,
+        }])
+
+
 def _stub_committed_artifact(monkeypatch: pytest.MonkeyPatch,
         document: dict[str, Any]) -> None:
     raw = json.dumps(document, sort_keys=True).encode("utf-8")
@@ -48,7 +57,7 @@ def test_prior_exposure_inventory_combines_owner_history_and_published_inputs(
     result = collector.collect_inventory(tmp_path,
         resident_history_inventory=owner_inventory)
 
-    assert result["status"] == "committed_artifacts_and_owner_inventory_digest_bound"
+    assert result["status"] == "committed_artifacts_and_retained_history_digest_bound"
     assert result["published_unique_prior_probe_inputs"] == [100, 200]
     assert result["resident_history_probe_inputs"] == [200, 300]
     assert result["unique_prior_probe_inputs"] == [100, 200, 300]
@@ -60,20 +69,32 @@ def test_prior_exposure_inventory_combines_owner_history_and_published_inputs(
     assert history_source["inventory_digest"] == owner_inventory["inventory_digest"]
     assert result["source_manifest"][
         "recognized_probe_input_value_count_definition"] == (
-            "published_occurrences_plus_one_per_retained_history_distinct_input:v1")
+            "published_occurrences_plus_one_per_distinct_external_input_source:v1")
     assert result["source_manifest_digest"] == collector._canonical_digest(
         result["source_manifest"])
     assert result["source_manifest"]["unique_prior_probe_inputs_digest"] == (
         collector._canonical_digest([100, 200, 300]))
+    prior_target_inventory = _prior_target_inventory([100, 400])
+    result = collector.collect_inventory(tmp_path,
+        resident_history_inventory=owner_inventory,
+        prior_target_inventory=prior_target_inventory)
+    assert result["status"] == (
+        "committed_artifacts_retained_history_and_prior_targets_bound")
+    assert result["prior_target_probe_inputs"] == [100, 400]
+    assert result["unique_prior_probe_inputs"] == [100, 200, 300, 400]
+    assert result["source_manifest"]["prior_target_inventory"][
+        "inventory_digest"] == prior_target_inventory["inventory_digest"]
+    assert result["source_manifest"]["prior_target_inventory"]["status"] == (
+        "caller_asserted_source_artifact_digests_not_independently_authenticated")
     plan, _ = build_plan(20261130,
         prior_exposure_inputs=result["unique_prior_probe_inputs"],
         prior_exposure_source_manifest=result["source_manifest"])
     assert validate_prior_exposure_inventory(plan, require_supplied=True) == [
-        100, 200, 300]
+        100, 200, 300, 400]
     planned = {probe for task in plan["tasks"]
         for session in task["probe_inputs"].values()
         for tier in session.values() for probe in tier}
-    assert not planned.intersection({100, 200, 300})
+    assert not planned.intersection({100, 200, 300, 400})
 
 
 def test_prior_exposure_inventory_preserves_artifact_only_scope_without_owner_data(
@@ -104,3 +125,26 @@ def test_prior_exposure_inventory_rejects_tampered_owner_digest(
     with pytest.raises(ValueError, match="resident history probe inventory binding"):
         collector.collect_inventory(tmp_path,
             resident_history_inventory=copy.deepcopy(inventory))
+
+
+def test_prior_exposure_inventory_rejects_tampered_unretained_target_inventory(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _stub_committed_artifact(monkeypatch, {
+        "task_family_id": collector.TASK_FAMILY_ID,
+        "probe_inputs": [100],
+    })
+    inventory = _prior_target_inventory([300])
+    inventory["probe_inputs"] = [301]
+
+    with pytest.raises(ValueError, match="prior target exposure inventory binding"):
+        collector.collect_inventory(tmp_path, prior_target_inventory=inventory)
+
+
+def test_prior_target_inventory_requires_union_of_bound_artifact_inputs() -> None:
+    with pytest.raises(ValueError, match="source artifact union"):
+        collector.build_prior_target_exposure_inventory(
+            probe_inputs=[300], source_artifacts=[{
+                "source_id": "completed-target-cohort-20261201",
+                "source_artifact_sha256": "c" * 64,
+                "probe_inputs": [301],
+            }])

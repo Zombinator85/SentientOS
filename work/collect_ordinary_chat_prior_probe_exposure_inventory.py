@@ -1,9 +1,9 @@
 """Inventory prior probe inputs for the ordinary-chat transfer family.
 
 The inventory combines committed experiment JSON under ``artifacts/experiments``
-with an optional digest-verified inventory returned by the resident history
-owner. The source manifest keeps both provenance components distinct and does
-not claim independent authentication or complete exposure coverage.
+with optional inventories for resident history and unretained prior targets.
+The source manifest keeps all provenance components distinct and does not
+claim independent authentication or complete exposure coverage.
 """
 from __future__ import annotations
 
@@ -64,6 +64,117 @@ def _verified_resident_history_inventory(value: object) -> dict[str, Any] | None
                 key: item for key, item in inventory.items()
                 if key != "inventory_digest"})):
         raise ValueError("resident history probe inventory binding is invalid")
+    return inventory
+
+
+def build_prior_target_exposure_inventory(*, probe_inputs: list[int],
+        source_artifacts: list[dict[str, Any]]) -> dict[str, Any]:
+    """Bind caller-inventoried prior targets to reviewed artifact fingerprints.
+
+    This does not open or independently authenticate private source files. It
+    creates a canonical handoff that the collector can verify and that later
+    plans can bind alongside retained-history and committed-artifact inputs.
+    """
+    if (not isinstance(probe_inputs, list)
+            or any(type(probe) is not int or not 0 <= probe <= 1_000_000
+                for probe in probe_inputs)
+            or probe_inputs != sorted(set(probe_inputs))
+            or not isinstance(source_artifacts, list) or not source_artifacts):
+        raise ValueError("prior target exposure inventory inputs are invalid")
+    normalized_artifacts: list[dict[str, Any]] = []
+    for row in source_artifacts:
+        if (not isinstance(row, Mapping)
+                or set(row) != {"source_id", "source_artifact_sha256", "probe_inputs"}):
+            raise ValueError("prior target source artifact fields are invalid")
+        values = row["probe_inputs"]
+        if (not isinstance(values, list)
+                or any(type(probe) is not int or not 0 <= probe <= 1_000_000
+                    for probe in values)
+                or values != sorted(set(values))):
+            raise ValueError("prior target source artifact probes are invalid")
+        normalized_artifacts.append({
+            "source_id": row["source_id"],
+            "source_artifact_sha256": row["source_artifact_sha256"],
+            "probe_inputs": values,
+            "distinct_probe_input_count": len(values),
+            "probe_input_values_digest": _canonical_digest(values),
+        })
+    normalized_artifacts.sort(key=lambda row: row["source_id"]
+        if isinstance(row["source_id"], str) else "")
+    artifact_union = sorted({probe for row in normalized_artifacts
+        for probe in row["probe_inputs"]})
+    if artifact_union != probe_inputs:
+        raise ValueError("prior target probes must equal the source artifact union")
+    body = {
+        "schema_version": "sentientos.prior_target_probe_exposure_inventory:v1",
+        "task_family_id": TASK_FAMILY_ID,
+        "probe_inputs": probe_inputs,
+        "probe_inputs_digest": _canonical_digest(probe_inputs),
+        "source_artifacts": normalized_artifacts,
+        "source_artifacts_digest": _canonical_digest(normalized_artifacts),
+    }
+    inventory = {**body, "inventory_digest": _canonical_digest(body)}
+    verified = _verified_prior_target_inventory(inventory)
+    if verified is None:
+        raise AssertionError("constructed prior target inventory was not verified")
+    return verified
+
+
+def _verified_prior_target_inventory(value: object) -> dict[str, Any] | None:
+    """Validate a separately supplied inventory of unretained prior targets.
+
+    Source artifact digests are structurally bound here, but this collector does
+    not reopen those private source artifacts. The result therefore preserves
+    their provenance without claiming independent authentication.
+    """
+    if value is None:
+        return None
+    fields = {"schema_version", "task_family_id", "probe_inputs",
+        "probe_inputs_digest", "source_artifacts", "source_artifacts_digest",
+        "inventory_digest"}
+    if not isinstance(value, Mapping) or set(value) != fields:
+        raise ValueError("prior target exposure inventory fields are invalid")
+    inventory = dict(value)
+    probes = inventory.get("probe_inputs")
+    artifacts = inventory.get("source_artifacts")
+    if (inventory.get("schema_version") !=
+            "sentientos.prior_target_probe_exposure_inventory:v1"
+            or inventory.get("task_family_id") != TASK_FAMILY_ID
+            or not isinstance(probes, list)
+            or any(type(probe) is not int or not 0 <= probe <= 1_000_000
+                for probe in probes)
+            or probes != sorted(set(probes))
+            or not isinstance(artifacts, list) or not artifacts
+            or any(not isinstance(row, Mapping)
+                or set(row) != {"source_id", "source_artifact_sha256", "probe_inputs",
+                    "distinct_probe_input_count", "probe_input_values_digest"}
+                or not isinstance(row.get("source_id"), str)
+                or not row["source_id"].strip()
+                or not isinstance(row.get("source_artifact_sha256"), str)
+                or len(row["source_artifact_sha256"]) != 64
+                or any(char not in "0123456789abcdef"
+                    for char in row["source_artifact_sha256"])
+                or not isinstance(row.get("probe_inputs"), list)
+                or any(type(probe) is not int or not 0 <= probe <= 1_000_000
+                    for probe in row["probe_inputs"])
+                or row["probe_inputs"] != sorted(set(row["probe_inputs"]))
+                or type(row.get("distinct_probe_input_count")) is not int
+                or row["distinct_probe_input_count"] != len(row["probe_inputs"])
+                or not isinstance(row.get("probe_input_values_digest"), str)
+                or row["probe_input_values_digest"] != _canonical_digest(
+                    row["probe_inputs"])
+                for row in artifacts)
+            or [row["source_id"] for row in artifacts]
+                != sorted({row["source_id"] for row in artifacts})
+            or inventory.get("probe_inputs_digest") != _canonical_digest(probes)
+            or inventory.get("source_artifacts_digest")
+                != _canonical_digest(artifacts)
+            or sorted({probe for row in artifacts
+                for probe in row["probe_inputs"]}) != probes
+            or inventory.get("inventory_digest") != _canonical_digest({
+                key: item for key, item in inventory.items()
+                if key != "inventory_digest"})):
+        raise ValueError("prior target exposure inventory binding is invalid")
     return inventory
 
 
@@ -170,14 +281,18 @@ def _committed_json_artifacts(repository_root: Path
 
 
 def collect_inventory(repository_root: Path, *,
-        resident_history_inventory: Mapping[str, Any] | None = None
+        resident_history_inventory: Mapping[str, Any] | None = None,
+        prior_target_inventory: Mapping[str, Any] | None = None
         ) -> dict[str, Any]:
     root = repository_root.resolve(strict=True)
     revision, artifact_blobs = _committed_json_artifacts(root)
     history_inventory = _verified_resident_history_inventory(
         resident_history_inventory)
+    target_inventory = _verified_prior_target_inventory(prior_target_inventory)
     resident_inputs = (history_inventory["probe_inputs"]
         if history_inventory is not None else [])
+    prior_target_inputs = (target_inventory["probe_inputs"]
+        if target_inventory is not None else [])
     artifact_blobs.sort(key=lambda row: row[0])
     entries: list[dict[str, Any]] = []
     published_inputs: set[int] = set()
@@ -209,11 +324,13 @@ def collect_inventory(repository_root: Path, *,
             "probe_input_values_digest": _canonical_digest(ordered),
         })
 
-    all_inputs = published_inputs | set(resident_inputs)
+    all_inputs = published_inputs | set(resident_inputs) | set(prior_target_inputs)
     ordered_published_inputs = sorted(published_inputs)
     ordered_resident_inputs = sorted(resident_inputs)
+    ordered_prior_target_inputs = sorted(prior_target_inputs)
     ordered_all_inputs = sorted(all_inputs)
-    recognized_value_count += len(ordered_resident_inputs)
+    recognized_value_count += (len(ordered_resident_inputs)
+        + len(ordered_prior_target_inputs))
     resident_history_source = {
         "status": ("not_supplied" if history_inventory is None else
             "owner_inventory_digest_validated_not_independently_authenticated"),
@@ -227,6 +344,19 @@ def collect_inventory(repository_root: Path, *,
             if history_inventory is not None else 0),
         "distinct_probe_input_count": len(ordered_resident_inputs),
         "probe_input_values_digest": _canonical_digest(ordered_resident_inputs),
+    }
+    prior_target_source = {
+        "status": ("not_supplied" if target_inventory is None else
+            "caller_asserted_source_artifact_digests_not_independently_authenticated"),
+        "inventory_digest": (target_inventory.get("inventory_digest")
+            if target_inventory is not None else None),
+        "source_artifacts_digest": (target_inventory.get(
+            "source_artifacts_digest") if target_inventory is not None else None),
+        "source_artifact_count": (len(target_inventory["source_artifacts"])
+            if target_inventory is not None else 0),
+        "distinct_probe_input_count": len(ordered_prior_target_inputs),
+        "probe_input_values_digest": _canonical_digest(
+            ordered_prior_target_inputs),
     }
     source_manifest = {
         "schema": "sentientos.ordinary_chat_prior_probe_exposure_source_manifest:v1",
@@ -242,8 +372,9 @@ def collect_inventory(repository_root: Path, *,
         "published_probe_input_values_digest": _canonical_digest(
             ordered_published_inputs),
         "resident_history_inventory": resident_history_source,
+        "prior_target_inventory": prior_target_source,
         "recognized_probe_input_value_count_definition": (
-            "published_occurrences_plus_one_per_retained_history_distinct_input:v1"),
+            "published_occurrences_plus_one_per_distinct_external_input_source:v1"),
         "recognized_probe_input_value_count_with_repeats": recognized_value_count,
         "unique_prior_probe_input_count": len(ordered_all_inputs),
         "unique_prior_probe_inputs_digest": _canonical_digest(ordered_all_inputs),
@@ -251,14 +382,19 @@ def collect_inventory(repository_root: Path, *,
     }
     return {
         "schema": SCHEMA,
-        "status": ("committed_artifacts_and_owner_inventory_digest_bound"
+        "status": ("committed_artifacts_retained_history_and_prior_targets_bound"
+            if history_inventory is not None and target_inventory is not None else
+            "committed_artifacts_and_retained_history_digest_bound"
             if history_inventory is not None else
+            "committed_artifacts_and_prior_targets_digest_bound"
+            if target_inventory is not None else
             "committed_repository_artifacts_only_resident_history_not_scanned"),
         **source_manifest,
         "source_manifest": source_manifest,
         "source_manifest_digest": _canonical_digest(source_manifest),
         "published_unique_prior_probe_inputs": ordered_published_inputs,
         "resident_history_probe_inputs": ordered_resident_inputs,
+        "prior_target_probe_inputs": ordered_prior_target_inputs,
         "recognized_probe_input_value_count_with_repeats": recognized_value_count,
         "unique_prior_probe_input_count": len(ordered_all_inputs),
         "unique_prior_probe_inputs": ordered_all_inputs,
@@ -290,6 +426,8 @@ def main() -> None:
         help="new private JSON file outside the repository")
     parser.add_argument("--resident-history-inventory", type=Path,
         help="JSON output from ordinary_chat_developmental_history_probe_input_inventory")
+    parser.add_argument("--prior-target-inventory", type=Path,
+        help="separately typed inventory of prior target probes that were not retained")
     args = parser.parse_args()
     root = args.repository_root.resolve(strict=True)
     output = args.output.absolute()
@@ -299,8 +437,13 @@ def main() -> None:
     if args.resident_history_inventory is not None:
         resident_history_inventory = json.loads(
             args.resident_history_inventory.read_text(encoding="utf-8"))
+    prior_target_inventory = None
+    if args.prior_target_inventory is not None:
+        prior_target_inventory = json.loads(
+            args.prior_target_inventory.read_text(encoding="utf-8"))
     result = collect_inventory(root,
-        resident_history_inventory=resident_history_inventory)
+        resident_history_inventory=resident_history_inventory,
+        prior_target_inventory=prior_target_inventory)
     _write_private(output, result)
     print(json.dumps({key: result[key] for key in (
         "status", "repository_revision", "tracked_json_artifact_count",
@@ -308,6 +451,7 @@ def main() -> None:
         "recognized_probe_input_value_count_with_repeats",
         "unique_prior_probe_input_count",
         "resident_history_inventory",
+        "prior_target_inventory",
         "source_manifest_digest",
         "unique_prior_probe_inputs_digest")}, sort_keys=True))
 
