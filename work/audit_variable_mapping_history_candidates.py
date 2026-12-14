@@ -647,7 +647,8 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
         cohort_plan_path: Path,
         plan_paths: list[Path], score_paths: list[Path],
         run_roots: list[Path],
-        evidence_regime: str = "score_bound_correct_model_predictions") -> dict[str, Any]:
+        evidence_regime: str = "score_bound_correct_model_predictions",
+        focused_pair_id: str | None = None) -> dict[str, Any]:
     if evidence_regime not in {"score_bound_correct_model_predictions",
             "verified_source_evaluator_feedback"}:
         raise ValueError("variable_mapping_candidate_evidence_regime_invalid")
@@ -660,8 +661,16 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
             or checked.get("roster_digest") != roster.get("roster_digest")
             or not isinstance(pairs, list) or len(pairs) != PAIR_COUNT):
         raise ValueError("variable_mapping_candidate_roster_invalid")
+    roster_by_id = {item.get("pair_id"): item for item in pairs
+        if isinstance(item, Mapping)}
+    if len(roster_by_id) != PAIR_COUNT:
+        raise ValueError("variable_mapping_candidate_roster_pair_ids_invalid")
+    if focused_pair_id is not None and focused_pair_id not in roster_by_id:
+        raise ValueError("variable_mapping_candidate_focus_pair_invalid")
+    analysed_pair_ids = ({focused_pair_id} if focused_pair_id is not None
+        else set(roster_by_id))
     source_runs_per_pair = len(pairs[0].get("support_inputs_by_run", []))
-    source_slot_count = PAIR_COUNT * source_runs_per_pair
+    source_slot_count = len(analysed_pair_ids) * source_runs_per_pair
     if (source_runs_per_pair < 2
             or len(plan_paths) != source_slot_count
             or len(score_paths) != source_slot_count
@@ -672,14 +681,10 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
         roster_path=roster_path, key_path=key_path)
     expected_plan_paths = {
         (cohort_plan_path.parent / slot["plan_path"]).resolve(strict=True)
-        for slot in cohort["source_slots"]}
+        for slot in cohort["source_slots"]
+        if focused_pair_id is None or slot.get("pair_id") == focused_pair_id}
     if expected_plan_paths != {path.resolve(strict=True) for path in plan_paths}:
         raise ValueError("variable_mapping_candidate_plan_set_mismatch")
-    roster_by_id = {item.get("pair_id"): item for item in pairs
-        if isinstance(item, Mapping)}
-    if len(roster_by_id) != PAIR_COUNT:
-        raise ValueError("variable_mapping_candidate_roster_pair_ids_invalid")
-
     observations: dict[str, list[tuple[int, int]]] = {
         pair_id: [] for pair_id in roster_by_id}
     feedback_observations: dict[str, list[tuple[int, int]]] = {
@@ -735,7 +740,7 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
         pair_id for pair_id, rows in slot_digests.items()
         if any(row.get("history_projection_posture")
             == "owner_score_unusable" for row in rows)}
-    for pair_id in sorted(roster_by_id):
+    for pair_id in sorted(analysed_pair_ids):
         mapping = roster_by_id[pair_id]
         if pair_id in unscorable_pairs:
             candidate = None
@@ -784,29 +789,37 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
             "private_mapping_retained": False,
         })
     body = {
-        "schema_version": ("sentientos.variable_mapping_history_candidate_audit:v6"
+        "schema_version": ("sentientos.variable_mapping_history_candidate_audit:v7"
+            if focused_pair_id is not None else
+            "sentientos.variable_mapping_history_candidate_audit:v6"
             if evidence_regime == "verified_source_evaluator_feedback" else
             "sentientos.variable_mapping_history_candidate_audit:v5"),
         **({"evidence_regime": evidence_regime}
             if evidence_regime == "verified_source_evaluator_feedback" else {}),
+        **({"focused_pair_id": focused_pair_id,
+            "cohort_pair_count": PAIR_COUNT,
+            "analysis_scope": "preselected_pair_source_feedback_only:v1"}
+            if focused_pair_id is not None else {}),
         "cohort_plan_digest": next(iter(cohort_plan_digests)),
         "source_provenance_digest": next(iter(source_provenance_digests)),
         "source_repository_revision": next(iter(source_revisions)),
         "roster_digest": roster["roster_digest"],
         "roster_key_file_sha256": key_file_sha256,
-        "pair_count": PAIR_COUNT,
+        "pair_count": len(analysed_pair_ids),
         "source_task_count": source_slot_count,
         "source_runs_per_pair": source_runs_per_pair,
         "unusable_source_score_count": sum(
             row.get("history_projection_posture") == "owner_score_unusable"
             for rows in slot_digests.values() for row in rows),
         "candidate_available_count": available,
-        "candidate_unavailable_count": PAIR_COUNT - available,
+        "candidate_unavailable_count": len(analysed_pair_ids) - available,
         "unscorable_pair_count": len(unscorable_pairs),
         "candidate_match_count": correct,
         "candidate_mismatch_count": available - correct,
-        "candidate_availability_over_all_pairs": available / PAIR_COUNT,
-        "candidate_match_fraction_over_all_pairs": correct / PAIR_COUNT,
+        "candidate_availability_over_all_pairs": (
+            available / len(analysed_pair_ids)),
+        "candidate_match_fraction_over_all_pairs": (
+            correct / len(analysed_pair_ids)),
         "candidate_accuracy_among_available": (
             correct / available if available else None),
         "status_counts": {name: statuses[name] for name in STATUS_NAMES},
@@ -838,6 +851,8 @@ def main() -> int:
         "score_bound_correct_model_predictions",
         "verified_source_evaluator_feedback"),
         default="score_bound_correct_model_predictions")
+    parser.add_argument("--focused-pair-id",
+        help="audit exactly one preselected mapping's complete source-run set")
     args = parser.parse_args()
     inputs = [args.roster, args.roster_key, args.cohort_plan,
         *args.source_plans,
@@ -853,7 +868,8 @@ def main() -> int:
         plan_paths=[path.resolve(strict=True) for path in args.source_plans],
         score_paths=[path.resolve(strict=True) for path in args.source_scores],
         run_roots=[path.resolve(strict=True) for path in args.source_run_roots],
-        evidence_regime=args.evidence_regime)
+        evidence_regime=args.evidence_regime,
+        focused_pair_id=args.focused_pair_id)
     print(_persist_or_verify(report, args.output,
         verify_existing=args.verify_existing))
     return 0
