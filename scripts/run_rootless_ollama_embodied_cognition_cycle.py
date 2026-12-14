@@ -4556,6 +4556,15 @@ _SOURCE_PROVENANCE_COMMAND_TIMEOUT_SECONDS = 180
 def _source_provenance_git_environment(root: Path) -> dict[str, str]:
     """Resolve a Windows Git worktree pointer when this checkout runs in WSL."""
     environment = os.environ.copy()
+    # WSL can invoke Git for Windows directly. In that case, the subprocess
+    # inherits a Windows working directory translated from /mnt/<drive>, and
+    # Git for Windows resolves the .git pointer itself. Rewriting GIT_DIR to a
+    # Linux /mnt path makes Git for Windows treat that path as invalid, while
+    # asking Linux Git to scan the same Windows-mounted worktree can be both
+    # extremely slow and sensitive to Windows checkout settings.
+    if (os.name != "nt"
+            and Path(_SOURCE_PROVENANCE_GIT).suffix.lower() == ".exe"):
+        return environment
     if environment.get("GIT_DIR") or os.name == "nt":
         return environment
     marker = root / ".git"

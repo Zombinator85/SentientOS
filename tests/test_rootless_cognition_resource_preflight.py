@@ -483,6 +483,20 @@ def test_source_provenance_records_revision_and_hashes_worktree_paths_only(
     assert calls[1][1]["cwd"] == tmp_path
 
 
+def test_source_provenance_keeps_native_git_exe_worktree_discovery_in_wsl(
+        runner, monkeypatch):
+    monkeypatch.setattr(runner.os, "name", "posix")
+    monkeypatch.setattr(runner, "_SOURCE_PROVENANCE_GIT",
+        r"C:\Program Files\Git\cmd\git.exe")
+    monkeypatch.delenv("GIT_DIR", raising=False)
+    monkeypatch.delenv("GIT_WORK_TREE", raising=False)
+
+    environment = runner._source_provenance_git_environment(Path("/mnt/c/repo"))
+
+    assert "GIT_DIR" not in environment
+    assert "GIT_WORK_TREE" not in environment
+
+
 def test_source_provenance_fingerprints_tracked_diff_without_storing_it(
         runner, monkeypatch, tmp_path):
     diff = {"value": b"first tracked edit"}
