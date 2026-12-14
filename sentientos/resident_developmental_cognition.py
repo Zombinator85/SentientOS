@@ -26700,7 +26700,7 @@ class ResidentDevelopmentalCognitionOwner:
                     "objective_historical_examples_feedback_roster_invalid")
             history_packets = included_context.get("developmental_history")
             feedback_by_task: dict[str, set[tuple[int, int]]] = {}
-            feedback_run_bindings: set[tuple[str, str, str]] = set()
+            feedback_run_bindings: set[str] = set()
             run_digests: set[str] = set()
             record_ids: set[str] = set()
             feedback_digests: set[str] = set()
@@ -26767,13 +26767,15 @@ class ResidentDevelopmentalCognitionOwner:
                     raise ResidentDevelopmentalCognitionError(
                         "objective_historical_examples_feedback_provenance_invalid")
                 record_ids.add(record_id)
+                binding_key = json.dumps(binding,
+                    separators=(",", ":"))
                 if (run_digest in run_digests
-                        or binding in feedback_run_bindings
+                        or binding_key in feedback_run_bindings
                         or source_task_digest in feedback_by_task):
                     raise ResidentDevelopmentalCognitionError(
                         "objective_historical_examples_feedback_source_reused")
                 run_digests.add(run_digest)
-                feedback_run_bindings.add(binding)
+                feedback_run_bindings.add(binding_key)
                 feedback_digests.add(feedback_digest)
                 by_probe: dict[int, tuple[int | None, bool | None]] = {}
                 for example in examples:
