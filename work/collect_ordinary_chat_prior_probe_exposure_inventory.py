@@ -70,14 +70,16 @@ def _verified_resident_history_inventory(value: object) -> dict[str, Any] | None
 
 
 def build_prior_target_exposure_inventory(*, probe_inputs: list[int],
-        source_artifacts: list[dict[str, Any]]) -> dict[str, Any]:
+        source_artifacts: list[dict[str, Any]],
+        task_family_id: str = TASK_FAMILY_ID) -> dict[str, Any]:
     """Bind prior targets to caller-supplied plan and completion fingerprints.
 
     This does not open or independently authenticate private source files. It
     binds each target plan, completion artifact, completion-to-plan digest, and
     input list into a canonical handoff for later plans and verification.
     """
-    if (not isinstance(probe_inputs, list)
+    if (not isinstance(task_family_id, str) or not task_family_id.strip()
+            or not isinstance(probe_inputs, list)
             or any(type(probe) is not int or not 0 <= probe <= 1_000_000
                 for probe in probe_inputs)
             or probe_inputs != sorted(set(probe_inputs))
@@ -113,20 +115,22 @@ def build_prior_target_exposure_inventory(*, probe_inputs: list[int],
         raise ValueError("prior target probes must equal the source artifact union")
     body = {
         "schema_version": "sentientos.prior_target_probe_exposure_inventory:v2",
-        "task_family_id": TASK_FAMILY_ID,
+        "task_family_id": task_family_id,
         "probe_inputs": probe_inputs,
         "probe_inputs_digest": _canonical_digest(probe_inputs),
         "source_artifacts": normalized_artifacts,
         "source_artifacts_digest": _canonical_digest(normalized_artifacts),
     }
     inventory = {**body, "inventory_digest": _canonical_digest(body)}
-    verified = _verified_prior_target_inventory(inventory)
+    verified = _verified_prior_target_inventory(inventory,
+        task_family_id=task_family_id)
     if verified is None:
         raise AssertionError("constructed prior target inventory was not verified")
     return verified
 
 
-def _verified_prior_target_inventory(value: object) -> dict[str, Any] | None:
+def _verified_prior_target_inventory(value: object, *,
+        task_family_id: str = TASK_FAMILY_ID) -> dict[str, Any] | None:
     """Validate a separately supplied inventory of unretained prior targets.
 
     Source artifact digests are structurally bound here, but this collector does
@@ -145,7 +149,7 @@ def _verified_prior_target_inventory(value: object) -> dict[str, Any] | None:
     artifacts = inventory.get("source_artifacts")
     if (inventory.get("schema_version") !=
             "sentientos.prior_target_probe_exposure_inventory:v2"
-            or inventory.get("task_family_id") != TASK_FAMILY_ID
+            or inventory.get("task_family_id") != task_family_id
             or not isinstance(probes, list)
             or any(type(probe) is not int or not 0 <= probe <= 1_000_000
                 for probe in probes)
@@ -211,7 +215,8 @@ def _input_values(value: Any, *, scalar: bool) -> list[int]:
     return values
 
 
-def _collect_scoped(document: Any) -> tuple[set[int], int, bool]:
+def _collect_scoped(document: Any, *,
+        task_family_id: str = TASK_FAMILY_ID) -> tuple[set[int], int, bool]:
     values: set[int] = set()
     scoped_objects = 0
     family_literal = False
@@ -221,8 +226,8 @@ def _collect_scoped(document: Any) -> tuple[set[int], int, bool]:
         if isinstance(item, dict):
             family = item.get("task_family_id")
             family_list = item.get("task_family_ids")
-            has_family = (family == TASK_FAMILY_ID
-                or isinstance(family_list, list) and TASK_FAMILY_ID in family_list)
+            has_family = (family == task_family_id
+                or isinstance(family_list, list) and task_family_id in family_list)
             family_literal |= has_family
             active = active or has_family
             if active:
@@ -296,13 +301,17 @@ def _committed_json_artifacts(repository_root: Path
 
 def collect_inventory(repository_root: Path, *,
         resident_history_inventory: Mapping[str, Any] | None = None,
-        prior_target_inventory: Mapping[str, Any] | None = None
+        prior_target_inventory: Mapping[str, Any] | None = None,
+        task_family_id: str = TASK_FAMILY_ID,
         ) -> dict[str, Any]:
+    if not isinstance(task_family_id, str) or not task_family_id.strip():
+        raise ValueError("task family id must be a nonempty string")
     root = repository_root.resolve(strict=True)
     revision, artifact_blobs = _committed_json_artifacts(root)
     history_inventory = _verified_resident_history_inventory(
         resident_history_inventory)
-    target_inventory = _verified_prior_target_inventory(prior_target_inventory)
+    target_inventory = _verified_prior_target_inventory(prior_target_inventory,
+        task_family_id=task_family_id)
     resident_inputs = (history_inventory["probe_inputs"]
         if history_inventory is not None else [])
     prior_target_inputs = (target_inventory["probe_inputs"]
@@ -315,17 +324,22 @@ def collect_inventory(repository_root: Path, *,
     recognized_value_count = 0
 
     for artifact_path, raw in artifact_blobs:
-        if TASK_FAMILY_ID.encode("ascii") not in raw:
+        try:
+            family_literal = task_family_id.encode("ascii")
+        except UnicodeEncodeError as exc:
+            raise ValueError("task family id must be ASCII") from exc
+        if family_literal not in raw:
             continue
         literal_file_count += 1
         try:
             document = json.loads(raw)
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise ValueError("published family artifact is not valid JSON") from exc
-        values, scoped_objects, family_literal = _collect_scoped(document)
+        values, scoped_objects, has_family_literal = _collect_scoped(document,
+            task_family_id=task_family_id)
         has_probe_fields = any(field.encode("ascii") in raw
             for field in PROBE_FIELDS)
-        if has_probe_fields and (not family_literal or not scoped_objects):
+        if has_probe_fields and (not has_family_literal or not scoped_objects):
             unscoped_literal_file_count += 1
         ordered = sorted(values)
         recognized_value_count += len(ordered)
@@ -383,7 +397,7 @@ def collect_inventory(repository_root: Path, *,
     }
     source_manifest = {
         "schema": "sentientos.ordinary_chat_prior_probe_exposure_source_manifest:v1",
-        "task_family_id": TASK_FAMILY_ID,
+        "task_family_id": task_family_id,
         "collector_script_sha256": "sha256:" + hashlib.sha256(
             Path(__file__).read_bytes()).hexdigest(),
         "repository_revision": revision,
@@ -451,6 +465,8 @@ def main() -> None:
         help="JSON output from ordinary_chat_developmental_history_probe_input_inventory")
     parser.add_argument("--prior-target-inventory", type=Path,
         help="separately typed inventory of prior target probes that were not retained")
+    parser.add_argument("--task-family-id", default=TASK_FAMILY_ID,
+        help="registered task family to scan (defaults to the V8 transfer family)")
     args = parser.parse_args()
     root = args.repository_root.resolve(strict=True)
     output = args.output.absolute()
@@ -466,7 +482,8 @@ def main() -> None:
             args.prior_target_inventory.read_text(encoding="utf-8"))
     result = collect_inventory(root,
         resident_history_inventory=resident_history_inventory,
-        prior_target_inventory=prior_target_inventory)
+        prior_target_inventory=prior_target_inventory,
+        task_family_id=args.task_family_id)
     _write_private(output, result)
     print(json.dumps({key: result[key] for key in (
         "status", "repository_revision", "tracked_json_artifact_count",

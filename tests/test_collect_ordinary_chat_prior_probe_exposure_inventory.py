@@ -30,15 +30,41 @@ def _resident_inventory(probes: list[int]) -> dict[str, Any]:
     return {**body, "inventory_digest": digest_payload(body)}
 
 
-def _prior_target_inventory(probes: list[int]) -> dict[str, Any]:
+def _prior_target_inventory(probes: list[int], *,
+        task_family_id: str = collector.TASK_FAMILY_ID) -> dict[str, Any]:
     return collector.build_prior_target_exposure_inventory(
-        probe_inputs=probes, source_artifacts=[{
+        probe_inputs=probes, task_family_id=task_family_id,
+        source_artifacts=[{
             "source_id": "completed-target-cohort-20261201",
             "source_artifact_sha256": "c" * 64,
             "completion_artifact_sha256": "d" * 64,
             "completion_plan_digest": "sha256:" + "e" * 64,
             "probe_inputs": probes,
         }])
+
+
+def test_prior_exposure_inventory_can_scope_a_second_registered_family(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    v7_family = "rootless_integer_affine_transfer_wide_range_v7"
+    raw = json.dumps({"records": [
+        {"task_family_id": collector.TASK_FAMILY_ID, "probe_inputs": [100]},
+        {"task_family_id": v7_family, "probe_inputs": [200, 300]},
+    ]}, sort_keys=True).encode("utf-8")
+    monkeypatch.setattr(collector, "_committed_json_artifacts",
+        lambda _root: ("1" * 40, [("artifacts/experiments/prior.json", raw)]))
+    prior_targets = _prior_target_inventory([400], task_family_id=v7_family)
+
+    result = collector.collect_inventory(tmp_path,
+        prior_target_inventory=prior_targets, task_family_id=v7_family)
+
+    assert result["task_family_id"] == v7_family
+    assert result["published_unique_prior_probe_inputs"] == [200, 300]
+    assert result["prior_target_probe_inputs"] == [400]
+    assert result["unique_prior_probe_inputs"] == [200, 300, 400]
+    assert result["source_manifest"]["task_family_id"] == v7_family
+
+    with pytest.raises(ValueError, match="prior target exposure inventory binding"):
+        collector.collect_inventory(tmp_path, prior_target_inventory=prior_targets)
 
 
 def _stub_committed_artifact(monkeypatch: pytest.MonkeyPatch,
