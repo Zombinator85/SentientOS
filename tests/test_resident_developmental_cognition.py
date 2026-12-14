@@ -212,6 +212,16 @@ def test_factorial_strategy_projection_separates_applicability_proof_and_action_
             include_applicability_proof=True)
 
 
+def test_factorial_applicability_proof_rejects_unregistered_family_even_without_relation() -> None:
+    with pytest.raises(ResidentDevelopmentalCognitionError,
+            match="factorized_strategy_applicability_proof_not_registry_bound"):
+        _compact_accumulated_integer_affine_strategy({
+            "task_family_id": "unregistered_family",
+            "relation": None,
+        }, include_factorized_v9_projection=True,
+            include_applicability_proof=True)
+
+
 def _semantic_embedding_fixture(model_id: str, revision: str,
         vectors: tuple[tuple[float, ...], ...]) -> SimpleNamespace:
     identity = {"schema_version": "sentientos.semantic_embedder_identity:v1",

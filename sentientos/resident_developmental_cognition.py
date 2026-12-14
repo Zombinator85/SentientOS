@@ -4082,7 +4082,8 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
         expected_relation = (None if fixed_mapping is None else
             f"output = {fixed_mapping[0]} * input {offset_term}")
         if (include_applicability_proof
-                and strategy.get("relation") != expected_relation):
+                and (expected_relation is None
+                    or strategy.get("relation") != expected_relation)):
             raise ResidentDevelopmentalCognitionError(
                 "factorized_strategy_applicability_proof_not_registry_bound")
         projection: dict[str, Any] = {
