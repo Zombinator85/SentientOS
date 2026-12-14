@@ -1807,6 +1807,37 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     assert all("task_family_accumulated_candidate_strategy" not in prompt
         for prompt in control_prompts)
 
+    # A later target episode can expose a computation failure without turning
+    # that failure into contradictory evidence about the separately verified
+    # source relation.
+    target_run = cognition.experiments.load_run(
+        target_result.changed_cognition_measurement_id)
+    target_score = next(row for row in target_run["objective_scores"]
+        if row["condition_id"] == "history_present")["score"]
+    assert all(row["correct"] is False for row in target_score["probe_results"])
+    assert "objective_source_evaluator_feedback" not in target_score
+    target_records = cognition.experiments.world_state_records(run_refs=((
+        target_run["run_id"], target_run["run_digest"]),))
+    target_tick = cognition.run_tick(snapshot=WorldStateBoardBuilder().build(
+        target_records), tick_id="source-feedback-target-writeback")
+    assert target_tick.written_record_id
+    target_retained = cognition.writeback.store.get(target_tick.written_record_id)
+    target_experiences = _task_family_history_examples(target_retained.candidate,
+        task_family_id="integer_affine_prediction")
+    target_experience = next(item for item in target_experiences
+        if item["source_run_id"] == target_run["run_id"])
+    assert not target_experience.get("source_feedback_examples")
+    candidate_after_target_error = _candidate_integer_affine_strategy_from_history(
+        [packet_for(retained, experience),
+            packet_for(second_retained, second_experience),
+            packet_for(target_retained, target_experience)],
+        task_family_id="integer_affine_prediction")
+    assert candidate_after_target_error is not None
+    assert candidate_after_target_error["relation"] == candidate["relation"]
+    assert candidate_after_target_error["supporting_run_count"] == 2
+    assert candidate_after_target_error["supporting_distinct_input_count"] == 6
+    assert candidate_after_target_error["source_feedback_observation_count"] == 6
+
 
 def test_objective_staging_arguments_can_require_exact_task_family_history() -> None:
     from scripts.stage_resident_objective_intervention import objective_task_from_arguments
