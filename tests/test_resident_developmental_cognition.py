@@ -1751,6 +1751,17 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     assert candidate["supporting_evidence_regime"] == (
         "verified_source_evaluator_feedback")
     assert candidate["source_feedback_observation_count"] == 6
+    restarted_candidate = _reconstruct_feedback_candidate_in_child(tmp_path,
+        [(retained.record_id, retained.record_digest),
+            (second_retained.record_id, second_retained.record_digest)],
+        active_model_identity=fake.active_model_identity)
+    assert restarted_candidate["relation"] == candidate["relation"]
+    assert restarted_candidate["supporting_run_count"] == 2
+    assert restarted_candidate["supporting_distinct_input_count"] == 6
+    assert restarted_candidate["supporting_evidence_regime"] == (
+        "verified_source_evaluator_feedback")
+    assert restarted_candidate["source_feedback_observation_count"] == 6
+    assert restarted_candidate["all_source_model_predictions_remained_incorrect"] is True
     target_task = ObjectivePredictionTask(0, 23, 12, (13, 14),
         task_family_id="integer_affine_prediction",
         requires_task_family_history=True)
@@ -9279,6 +9290,73 @@ print(json.dumps(owner.verified_objective_task_family_progression(
     child = subprocess.run([sys.executable, "-c", child_code, str(root), str(receipt_path),
         json.dumps(request_refs), receipt_digest], cwd=Path(__file__).resolve().parents[1],
         capture_output=True, text=True, check=True)
+    return json.loads(child.stdout.strip().splitlines()[-1])
+
+
+def _reconstruct_feedback_candidate_in_child(root: Path,
+        record_refs: list[tuple[str, str]], *,
+        active_model_identity: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Rebuild a source-feedback candidate from admitted records after restart."""
+    child_code = r'''
+import importlib.util, json, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+record_refs = json.loads(sys.argv[2])
+active_model_identity = json.loads(sys.argv[3])
+test_path = Path.cwd() / "tests" / "test_resident_developmental_cognition.py"
+spec = importlib.util.spec_from_file_location("fixture_feedback_restart", test_path)
+module = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = module
+spec.loader.exec_module(module)
+invoker = module.FakeInvoker()
+invoker.active_model_identity = active_model_identity
+owner, _ = module.owner(root, comparison=True, invoker=invoker,
+    allowed_source_kinds=("capability_registry", "embodiment"),
+    max_selected_facts=16)
+records = owner.writeback.store.load_verified_admitted_records(
+    record_digests=dict(record_refs))
+from sentientos.resident_developmental_cognition import (
+    _candidate_integer_affine_strategy_from_history,
+    _task_family_history_examples, _task_family_model_applicability)
+packets = []
+all_predictions_incorrect = True
+for record, receipt in records:
+    assert receipt.record_id == record.record_id
+    assert receipt.record_digest == record.record_digest
+    [experience] = _task_family_history_examples(record.candidate,
+        task_family_id="integer_affine_prediction")
+    assert all(row["evaluator_correct"] is False
+        for row in experience["examples"])
+    assert len(experience["source_feedback_examples"]) == 3
+    feedback_by_probe = {row["probe_input"]: row["source_feedback_answer"]
+        for row in experience["source_feedback_examples"]}
+    assert all(row["observed_answer"] != feedback_by_probe[row["probe_input"]]
+        for row in experience["examples"])
+    all_predictions_incorrect = all_predictions_incorrect and all(
+        row["observed_answer"] != feedback_by_probe[row["probe_input"]]
+        for row in experience["examples"])
+    bound = {**experience, **_task_family_model_applicability(experience,
+        target_model_identity=active_model_identity)}
+    packets.append({"record_id": record.record_id,
+        "record_digest": record.record_digest,
+        "task_relevant_experience": [bound]})
+candidate = _candidate_integer_affine_strategy_from_history(packets,
+    task_family_id="integer_affine_prediction")
+assert candidate is not None
+print(json.dumps({
+    "relation": candidate["relation"],
+    "supporting_run_count": candidate["supporting_run_count"],
+    "supporting_distinct_input_count": candidate["supporting_distinct_input_count"],
+    "supporting_evidence_regime": candidate["supporting_evidence_regime"],
+    "source_feedback_observation_count": candidate["source_feedback_observation_count"],
+    "all_source_model_predictions_remained_incorrect": all_predictions_incorrect,
+}, sort_keys=True))
+'''
+    child = subprocess.run([sys.executable, "-c", child_code, str(root),
+        json.dumps(record_refs), json.dumps(active_model_identity, sort_keys=True)],
+        cwd=Path(__file__).resolve().parents[1], capture_output=True,
+        text=True, check=True)
     return json.loads(child.stdout.strip().splitlines()[-1])
 
 
