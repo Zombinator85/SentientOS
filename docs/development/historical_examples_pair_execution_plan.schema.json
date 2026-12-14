@@ -22,8 +22,9 @@
     "target_model_identity_digest": {"$ref": "#/$defs/digest"},
     "history_prompt_identity_policy": {"type": ["string", "null"], "enum": ["matched_cross_model_identity_omitted:v1", null]},
     "task_family_id": {"type": "string", "minLength": 1, "maxLength": 96},
-    "trial_count": {"type": "integer", "minimum": 2, "maximum": 32},
-    "trials": {"type": "array", "minItems": 2, "maxItems": 32, "items": {"$ref": "#/$defs/trial"}},
+    "cohort_posture": {"const": "single_pair_exploratory_pilot"},
+    "trial_count": {"type": "integer", "minimum": 1, "maximum": 32},
+    "trials": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"$ref": "#/$defs/trial"}},
     "execution_policy": {
       "type": "object", "additionalProperties": false,
       "required": ["ordered_one_pair_per_run", "retry_ambiguous_invocation", "replace_incomplete_trial", "require_all_trials_for_cohort_score"],
@@ -42,6 +43,16 @@
     "authority": {"const": false},
     "execution_plan_digest": {"$ref": "#/$defs/digest"}
   },
+  "allOf": [
+    {
+      "if": {"properties": {"trial_count": {"const": 1}}, "required": ["trial_count"]},
+      "then": {"required": ["cohort_posture"]}
+    },
+    {
+      "if": {"required": ["cohort_posture"]},
+      "then": {"properties": {"trial_count": {"const": 1}, "trials": {"minItems": 1, "maxItems": 1}}}
+    }
+  ],
   "$defs": {
     "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "trial": {

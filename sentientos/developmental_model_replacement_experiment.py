@@ -3273,7 +3273,7 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
         recurrence_context_status: str | None = None,
         source_evaluator_feedback: bool = False
         ) -> tuple[ObjectivePredictionTask, ...]:
-    """Build protocol-v2 or v3 source tasks and one held-out task.
+    """Build protocol-v2, v3, or single-source-feedback tasks and one held-out task.
 
     The generic family name intentionally does not encode the coefficients.
     Callers must isolate this task's history to the score-bound source records
@@ -3281,7 +3281,7 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
     with fourteen probes each. The final task requires history and uses the
     held-out probes. Mapping and answer-key values remain in private plans.
     """
-    if (type(protocol_version) is not int or protocol_version not in {2, 3}
+    if (type(protocol_version) is not int or protocol_version not in {2, 3, 4}
             or type(family_contract_version) is not int
             or family_contract_version not in {5, 7}
             or (family_contract_version == 7
@@ -3293,15 +3293,18 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
                 and (recurrence_context_id is not None
                     or recurrence_context_status is not None))
             or type(source_evaluator_feedback) is not bool
+            or (protocol_version == 4 and not source_evaluator_feedback)
             or (source_evaluator_feedback and (
-                protocol_version != 3 or family_contract_version != 7))
+                protocol_version not in {3, 4}
+                or family_contract_version != 7))
             or type(multiplier) is not int or multiplier not in {-3, -2, -1, 1, 2, 3}
             or type(offset) is not int or not -15 <= offset <= 15):
         raise DevelopmentalModelReplacementError(
             "variable_mapping_task_coefficients_invalid")
-    source_run_count = 3 if protocol_version == 3 else 2
-    support_inputs_per_run = 14 if protocol_version == 3 else 2
-    support_input_upper_bound = 99 if protocol_version == 3 else 20
+    source_run_count = 1 if protocol_version == 4 else (
+        3 if protocol_version == 3 else 2)
+    support_inputs_per_run = 14 if protocol_version in {3, 4} else 2
+    support_input_upper_bound = 99 if protocol_version in {3, 4} else 20
     if (type(support_inputs_by_run) is not tuple
             or len(support_inputs_by_run) != source_run_count
             or any(type(run_inputs) is not tuple
@@ -3315,7 +3318,7 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
                 for value in run_inputs)) != source_run_count * support_inputs_per_run):
         raise DevelopmentalModelReplacementError(
             "variable_mapping_support_inputs_invalid")
-    if (protocol_version == 3 and any(
+    if (protocol_version in {3, 4} and any(
             multiplier * value + offset == value
             for run_inputs in support_inputs_by_run for value in run_inputs)):
         raise DevelopmentalModelReplacementError(
