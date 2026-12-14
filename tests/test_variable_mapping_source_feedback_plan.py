@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+import scripts.prepare_variable_mapping_source_task as planner
+import scripts.preflight_resident_historical_examples_pair as preflight
+
+pytestmark = pytest.mark.no_legacy_skip
+
+
+def _fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    private.chmod(0o700)
+    key_path = private / "roster.key"
+    key_path.write_text("a" * 64, encoding="ascii")
+    key_path.chmod(0o600)
+    roster_path = private / "roster.json"
+    roster_path.write_text("{}", encoding="utf-8")
+    roster_path.chmod(0o600)
+    key = "a" * 64
+    nonces = [f"{index:064x}" for index in range(1, 5)]
+    roster = {
+        "schema_version": "sentientos.variable_mapping_application_roster:v3",
+        "roster_seed": 17,
+        "roster_digest": "sha256:" + "b" * 64,
+        "pairs": [{
+            "pair_id": "variable-mapping-01",
+            "multiplier": 2,
+            "offset": 1,
+            "support_inputs_by_run": [list(range(1, 15)),
+                list(range(15, 29)), list(range(29, 43))],
+            "probe_inputs": list(range(100, 112)),
+            "task_commitment_nonces": nonces,
+        }],
+    }
+    monkeypatch.setattr(planner, "_read_private_variable_mapping_key",
+        lambda _path: (key, "c" * 64))
+    monkeypatch.setattr(planner, "_read_private_variable_mapping_roster",
+        lambda _path: roster)
+    monkeypatch.setattr(planner, "verify_variable_mapping_application_roster",
+        lambda *_args, **_kwargs: {"roster_digest": roster["roster_digest"]})
+    monkeypatch.setattr(planner, "active_model_configuration_digest",
+        lambda **_kwargs: "d" * 64)
+    manifest = private / "model.manifest"
+    manifest.write_bytes(b"manifest")
+    manifest.chmod(0o600)
+    return private, roster_path, key_path, manifest
+
+
+def test_feedback_source_plan_round_trips_with_feedback_only_on_source_task(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    private, roster, key, manifest = _fixture(tmp_path, monkeypatch)
+    plan_path = private / "source-plan.json"
+    receipt = planner.prepare_source_task_plan(
+        roster_path=roster, key_path=key, roster_seed=17,
+        pair_id="variable-mapping-01", source_run_index=1,
+        output_path=plan_path, model_name="pinned-hermes",
+        model_manifest_path=manifest,
+        backend_seed=planner.ROOTLESS_EXPERIMENTAL_OLLAMA_BACKEND_SEED,
+        gpu_layers=32, bind_recurrence_context=True,
+        source_evaluator_feedback=True)
+
+    plan, source_task = planner.load_verified_source_task_plan(
+        plan_path=plan_path, roster_path=roster, key_path=key)
+    all_tasks = planner.variable_mapping_application_task_set(
+        multiplier=2, offset=1,
+        support_inputs_by_run=(tuple(range(1, 15)), tuple(range(15, 29)),
+            tuple(range(29, 43))),
+        probe_inputs=tuple(range(100, 112)),
+        commitment_nonces=tuple(f"{index:064x}" for index in range(1, 5)),
+        protocol_version=3, family_contract_version=7,
+        recurrence_context_id=planner._source_recurrence_context_id(
+            key="a" * 64, roster_seed=17,
+            pair_id="variable-mapping-01"),
+        recurrence_context_status="stable", source_evaluator_feedback=True)
+    assert receipt["schema_version"] == (
+        "sentientos.variable_mapping_source_task_plan_receipt:v4")
+    assert plan["schema_version"] == planner.PLAN_SCHEMA_V5
+    assert receipt["plan_digest"] == plan["plan_digest"]
+    assert source_task == all_tasks[0]
+    assert source_task.specification()["source_evaluator_feedback_policy"] == (
+        "deterministic_source_evaluator_feedback_after_attempt:v1")
+    assert "source_evaluator_feedback_policy" not in all_tasks[-1].specification()
+
+
+def test_feedback_plan_option_requires_context_bound_source_tasks(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    private, roster, key, manifest = _fixture(tmp_path, monkeypatch)
+    with pytest.raises(ValueError,
+            match="variable_mapping_source_feedback_profile_invalid"):
+        planner.prepare_source_task_plan(
+            roster_path=roster, key_path=key, roster_seed=17,
+            pair_id="variable-mapping-01", source_run_index=1,
+            output_path=private / "invalid-plan.json",
+            model_name="pinned-hermes", model_manifest_path=manifest,
+            backend_seed=planner.ROOTLESS_EXPERIMENTAL_OLLAMA_BACKEND_SEED,
+            gpu_layers=32, source_evaluator_feedback=True)
+
+
+def test_preflight_rebuilds_feedback_sources_under_stable_context(
+        monkeypatch: pytest.MonkeyPatch):
+    key = "a" * 64
+    input_runs = [list(range(1, 15)), list(range(15, 29)),
+        list(range(29, 43))]
+    output_runs = [[2 * value + 1 for value in run]
+        for run in input_runs]
+    roster = {
+        "schema_version": "sentientos.variable_mapping_application_roster:v3",
+        "pairs": [{
+            "pair_id": "variable-mapping-01",
+            "multiplier": 2,
+            "offset": 1,
+            "support_inputs_by_run": input_runs,
+            "support_outputs_by_run": output_runs,
+            "probe_inputs": list(range(100, 112)),
+            "task_commitment_nonces": [f"{index:064x}"
+                for index in range(1, 5)],
+        }],
+    }
+    monkeypatch.setattr(preflight, "verify_variable_mapping_application_roster",
+        lambda *_args, **_kwargs: {"roster_digest": "sha256:" + "b" * 64})
+    task, feedback, _nonces, _roster_digest, source_digests = (
+        preflight._variable_mapping_task_bindings(master_key=key,
+            roster=roster, roster_seed=17,
+            pair_id="variable-mapping-01", response_contract_version=1,
+            source_evaluator_feedback=True))
+    assert task.family_contract_version == 7
+    assert task.recurrence_context_status == "stable"
+    assert len(feedback) == len(source_digests) == 3
+    assert all(len(run) == 14 for run in feedback)
+    assert task.specification().get("source_evaluator_feedback_policy") is None
+    assert feedback[0][0] == (1, 3)

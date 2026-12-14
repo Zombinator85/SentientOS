@@ -3270,7 +3270,8 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
         protocol_version: int = 2,
         family_contract_version: int = 5,
         recurrence_context_id: str | None = None,
-        recurrence_context_status: str | None = None
+        recurrence_context_status: str | None = None,
+        source_evaluator_feedback: bool = False
         ) -> tuple[ObjectivePredictionTask, ...]:
     """Build protocol-v2 or v3 source tasks and one held-out task.
 
@@ -3291,6 +3292,9 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
             or (family_contract_version != 7
                 and (recurrence_context_id is not None
                     or recurrence_context_status is not None))
+            or type(source_evaluator_feedback) is not bool
+            or (source_evaluator_feedback and (
+                protocol_version != 3 or family_contract_version != 7))
             or type(multiplier) is not int or multiplier not in {-3, -2, -1, 1, 2, 3}
             or type(offset) is not int or not -15 <= offset <= 15):
         raise DevelopmentalModelReplacementError(
@@ -3356,6 +3360,8 @@ def variable_mapping_application_task_set(*, multiplier: int, offset: int,
             recurrence_context_id=recurrence_context_id,
             recurrence_context_status=recurrence_context_status,
             response_contract_version=response_contract_version,
+            source_evaluator_feedback_policy=(OBJECTIVE_SOURCE_FEEDBACK_POLICY
+                if source_evaluator_feedback and not requires_history else None),
             **nonce_kwargs)
 
     source_tasks = tuple(task(inputs, requires_history=False,
