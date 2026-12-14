@@ -65,6 +65,9 @@ from sentientos.runtime_admission import (
     RuntimeAdmissionVerifier,
 )
 from sentientos.world_state_board import WorldStateBoardBuilder, validate_snapshot
+from work.strategy_preflight_publication import (
+    StrategyPreflightPairError, publish_fresh_private_bytes,
+)
 from work.strategy_inclusion_intervention import (
     _digest,
     prepare_strategy_inclusion_pair,
@@ -796,6 +799,9 @@ def main() -> int:
     parser.add_argument("--source-task-plan-digest")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.output.exists() or args.output.is_symlink():
+        raise StrategyPreflightPairError(
+            "preflight_output_path_already_exists")
     result = build_preflight(cycle_root=args.cycle_root, seed=args.seed,
         task_family_id=args.task_family_id, plan_path=args.plan,
         cycle_index=args.cycle_index, journal_root=args.journal_root,
@@ -803,11 +809,8 @@ def main() -> int:
         source_task_digest=args.source_task_digest,
         source_task_plan_digest=args.source_task_plan_digest,
         transfer_probe_count=args.transfer_probe_count)
-    if args.output.exists():
-        raise ValueError("preflight_output_already_exists")
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n",
-        encoding="utf-8")
+    raw = (json.dumps(result, sort_keys=True, indent=2) + "\n").encode("utf-8")
+    publish_fresh_private_bytes(args.output, raw, max_bytes=1_000_000)
     print(json.dumps(result, sort_keys=True, indent=2))
     return 0
 
