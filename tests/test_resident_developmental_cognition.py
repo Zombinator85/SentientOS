@@ -2066,6 +2066,99 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
     assert candidate_after_target_error["source_feedback_observation_count"] == 6
 
 
+def test_distinct_source_feedback_lessons_reconstruct_separately_from_mixed_history():
+    """Fixture evidence keeps two source-feedback mappings family-scoped."""
+    from sentientos import resident_developmental_cognition as cognition_module
+
+    identity = {"provider": "fixture", "model": "two-lesson-history"}
+    identity_digest = cognition_module._digest(identity)
+    families = (
+        (ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY, 2, 1,
+            ((2, 3, 4), (5, 6, 7))),
+        (ROOTLESS_INTEGER_AFFINE_SECOND_RULE_TASK_FAMILY, 3, -2,
+            ((10, 11, 12), (13, 14, 15))),
+    )
+    packets = []
+    for family_index, (family, multiplier, offset, runs) in enumerate(families):
+        for run_index, inputs in enumerate(runs):
+            run_id = f"lesson-{family_index}-run-{run_index}"
+            feedback_digest = cognition_module._digest({"run": run_id,
+                "evaluator_feedback": True})
+            feedback = [{
+                "probe_input": probe,
+                "source_feedback_answer": multiplier * probe + offset,
+                "source_feedback_digest": feedback_digest,
+            } for probe in inputs]
+            wrong_predictions = [{
+                "probe_input": probe,
+                "observed_answer": multiplier * probe + offset + 100,
+                "evaluator_correct": False,
+            } for probe in inputs]
+            experience = {
+                "task_family_id": family,
+                "source_fact_id": "fact-" + run_id,
+                "source_run_id": run_id,
+                "source_run_digest": cognition_module._digest({"run": run_id}),
+                "source_task_digest": cognition_module._digest({"task": run_id}),
+                "source_score_digest": cognition_module._digest({"score": run_id}),
+                "source_active_model_identity": identity,
+                "source_active_model_identity_digest": identity_digest,
+                "source_active_model_identity_projection_posture": (
+                    "verified_source_identity_map_present"),
+                "model_identity_binding_posture": "protocol_bound_source_identity",
+                "target_active_model_identity_digest": identity_digest,
+                "model_identity_relation": "same_active_model_identity",
+                "evaluator": "deterministic_exact_integer_suite_oracle_v2",
+                "controlled_task_effect": {
+                    "effect_classification": "history_adverse"},
+                "source_feedback_policy": OBJECTIVE_SOURCE_FEEDBACK_POLICY,
+                "source_feedback_digest": feedback_digest,
+                "source_feedback_observation_count": len(feedback),
+                "source_feedback_examples": feedback,
+                "examples": wrong_predictions,
+                "historical_only": True,
+                "current_truth": False,
+                "authority": False,
+            }
+            record_id = "record-" + run_id
+            packets.append({
+                "record_id": record_id,
+                "record_digest": cognition_module._digest({"record_id": record_id}),
+                "task_relevant_experience": [experience],
+            })
+
+    candidates = {}
+    for family, multiplier, offset, _runs in families:
+        candidate = cognition_module._candidate_integer_affine_strategy_from_history(
+            packets, task_family_id=family)
+        assert candidate is not None
+        assert candidate["multiplier"] == multiplier
+        assert candidate["offset"] == offset
+        assert candidate["supporting_run_count"] == 2
+        assert candidate["supporting_distinct_input_count"] == 6
+        assert candidate["source_feedback_observation_count"] == 6
+        assert candidate["supporting_evidence_regime"] == (
+            "verified_source_evaluator_feedback")
+        assert candidate["historical_only"] is True
+        assert candidate["current_truth"] is False
+        assert candidate["learning_established"] is False
+        assert candidate["authority"] is False
+        assert {item["source_task_family_id"] for item in
+            candidate["supporting_source_refs"]} == {family}
+        candidates[family] = candidate
+
+    assert candidates[ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY][
+        "relation"] == "output = 2 * input + 1"
+    assert candidates[ROOTLESS_INTEGER_AFFINE_SECOND_RULE_TASK_FAMILY][
+        "relation"] == "output = 3 * input - 2"
+    assert cognition_module._candidate_integer_affine_strategy_from_history(
+        packets,
+        task_family_id=ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY,
+        history_task_family_ids=(
+            ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY,
+            ROOTLESS_INTEGER_AFFINE_SECOND_RULE_TASK_FAMILY)) is None
+
+
 def test_objective_staging_arguments_can_require_exact_task_family_history() -> None:
     from scripts.stage_resident_objective_intervention import objective_task_from_arguments
 
