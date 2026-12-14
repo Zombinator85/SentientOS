@@ -1762,6 +1762,20 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
         "verified_source_evaluator_feedback")
     assert restarted_candidate["source_feedback_observation_count"] == 6
     assert restarted_candidate["all_source_model_predictions_remained_incorrect"] is True
+    history_inventory = cognition.ordinary_chat_developmental_history_probe_input_inventory()
+    assert history_inventory["owner_verified"] is True
+    assert history_inventory["authority"] is False
+    assert {6, 7, 8, 9, 10, 11}.issubset(
+        set(history_inventory["probe_inputs"]))
+    assert history_inventory["probe_inputs_digest"] == digest_payload({
+        "probe_inputs": history_inventory["probe_inputs"]})
+    assert history_inventory["record_count"] >= 2
+    assert len(history_inventory["record_refs_digest"]) == 64
+    assert all(char in "0123456789abcdef"
+        for char in history_inventory["record_refs_digest"])
+    assert history_inventory["inventory_digest"] == digest_payload({
+        key: value for key, value in history_inventory.items()
+        if key != "inventory_digest"})
     target_task = ObjectivePredictionTask(0, 23, 12, (13, 14),
         task_family_id="integer_affine_prediction",
         requires_task_family_history=True)
