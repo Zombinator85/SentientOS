@@ -79,12 +79,69 @@ def test_independent_scorer_validates_factor_state_without_coordinator() -> None
         "applicability_proof_included": True,
         "per_probe_action_guidance_included": False,
     }
-
     independent_scorer._validate_strategy_projection_factor_state(factor_state)
     with pytest.raises(IndependentScoreError,
             match="strategy_projection_factor_state_invalid"):
         independent_scorer._validate_strategy_projection_factor_state({
             **factor_state, "applicability_proof_included": 1})
+
+
+def test_evidence_summary_binds_feedback_and_legacy_prediction_regimes() -> None:
+    strategy_digest = _digest({"strategy": "feedback"})
+    common = {
+        "task_family_id": "integer_affine_prediction",
+        "history_task_family_ids": ["integer_affine_prediction"],
+        "supporting_distinct_input_count": 6,
+        "supporting_run_count": 2,
+        "independent_input_anchor_run_count": 2,
+        "cross_run_probe_overlap_count": 0,
+        "supporting_model_identity_count": 1,
+        "source_run_model_identity_relation_counts": {
+            "same_active_model_identity": 2,
+            "different_active_model_identity": 0,
+            "model_identity_unbound": 0,
+        },
+        "supporting_source_count": 2,
+        "comparison_unavailable_source_count": 0,
+        "performance_transfer_established": False,
+        "learning_established": False,
+        "historical_only": True,
+        "current_truth": False,
+        "authority": False,
+        "strategy_digest": strategy_digest,
+        "relation_withheld": True,
+        "supporting_answer_values_withheld": True,
+    }
+    feedback_summary = {
+        "schema_version": "sentientos.accumulated_strategy_evidence_summary:v3",
+        **common,
+        "supporting_evidence_regime": "verified_source_evaluator_feedback",
+        "source_feedback_observation_count": 3,
+        "posture": (
+            "provisional_relation_fit_to_source_evaluator_feedback_accumulated_across_runs"),
+    }
+
+    strategy_intervention._validate_strategy_evidence_summary(
+        feedback_summary, strategy_digest=strategy_digest)
+    independent_scorer._validate_strategy_evidence_summary(
+        feedback_summary, strategy_digest=strategy_digest)
+
+    legacy_summary = {
+        "schema_version": "sentientos.accumulated_strategy_evidence_summary:v2",
+        **common,
+        "posture": (
+            "provisional_relation_fit_to_score_bound_examples_accumulated_across_runs"),
+    }
+    strategy_intervention._validate_strategy_evidence_summary(
+        legacy_summary, strategy_digest=strategy_digest)
+    independent_scorer._validate_strategy_evidence_summary(
+        legacy_summary, strategy_digest=strategy_digest)
+
+    with pytest.raises(IndependentScoreError,
+            match="strategy_evidence_summary_invalid"):
+        independent_scorer._validate_strategy_evidence_summary({
+            **feedback_summary, "source_feedback_observation_count": 0,
+        }, strategy_digest=strategy_digest)
 
 
 def test_factor_state_survives_independent_score_and_exact_owner_comparison(
@@ -117,6 +174,36 @@ def test_factor_state_survives_independent_score_and_exact_owner_comparison(
         "applicability_proof_included": True,
         "per_probe_action_guidance_included": False,
     }
+    strategy_digest = _digest({"strategy": 1})
+    evidence_summary = {
+        "schema_version": "sentientos.accumulated_strategy_evidence_summary:v3",
+        "task_family_id": family,
+        "history_task_family_ids": [family],
+        "supporting_distinct_input_count": 6,
+        "supporting_run_count": 2,
+        "independent_input_anchor_run_count": 2,
+        "cross_run_probe_overlap_count": 0,
+        "supporting_model_identity_count": 1,
+        "source_run_model_identity_relation_counts": {
+            "same_active_model_identity": 2,
+            "different_active_model_identity": 0,
+            "model_identity_unbound": 0,
+        },
+        "supporting_source_count": 2,
+        "comparison_unavailable_source_count": 0,
+        "supporting_evidence_regime": "verified_source_evaluator_feedback",
+        "source_feedback_observation_count": 6,
+        "posture": (
+            "provisional_relation_fit_to_source_evaluator_feedback_accumulated_across_runs"),
+        "performance_transfer_established": False,
+        "learning_established": False,
+        "historical_only": True,
+        "current_truth": False,
+        "authority": False,
+        "strategy_digest": strategy_digest,
+        "relation_withheld": True,
+        "supporting_answer_values_withheld": True,
+    }
     protocol = {
         "schema_version": independent_scorer.PROTOCOL_SCHEMA_V6,
         "conditions": list(arms),
@@ -137,7 +224,8 @@ def test_factor_state_survives_independent_score_and_exact_owner_comparison(
         "generation_budget_digest": _digest({"budget": 1}),
         "snapshot_id": "fixture-snapshot",
         "snapshot_digest": _digest({"snapshot": 1}),
-        "strategy_digest": _digest({"strategy": 1}),
+        "strategy_digest": strategy_digest,
+        "strategy_evidence_summary": evidence_summary,
         "history_record_ids": history_ids,
         "history_record_digests": history_digests,
         "history_set_digest": _digest({"record_ids": history_ids,
@@ -149,6 +237,8 @@ def test_factor_state_survives_independent_score_and_exact_owner_comparison(
         "strategy_omitted_context_serialization_digest": _digest(
             {"context": "omitted"}),
         "owner_prompt_pair_preview_digest": _digest({"preview": 1}),
+        "owner_prompt_pair_preview_schema": (
+            "sentientos.objective_strategy_inclusion_prompt_pair_preview:v3"),
         "owner_execution_tick_ids": {arm: "tick-" + arm for arm in arms},
         "private_task_plan_digest": plan_digest,
         "answer_key_digest": _digest({binding: 2 * probe + 1

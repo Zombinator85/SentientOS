@@ -56,6 +56,89 @@ def _validate_strategy_projection_factor_state(value: Any) -> None:
         raise IndependentScoreError("strategy_projection_factor_state_invalid")
 
 
+def _validate_strategy_evidence_summary(value: Any, *,
+        strategy_digest: Any) -> None:
+    """Validate the versioned, answer-free source evidence summary independently."""
+    fields_v2 = {
+        "schema_version", "task_family_id", "history_task_family_ids",
+        "supporting_distinct_input_count", "supporting_run_count",
+        "independent_input_anchor_run_count", "cross_run_probe_overlap_count",
+        "supporting_model_identity_count",
+        "source_run_model_identity_relation_counts", "supporting_source_count",
+        "comparison_unavailable_source_count", "posture",
+        "performance_transfer_established", "learning_established",
+        "historical_only", "current_truth", "authority", "strategy_digest",
+        "relation_withheld", "supporting_answer_values_withheld"}
+    fields_v3 = fields_v2 | {
+        "supporting_evidence_regime", "source_feedback_observation_count"}
+    schema = value.get("schema_version") if isinstance(value, Mapping) else None
+    expected_fields = (fields_v2 if schema ==
+        "sentientos.accumulated_strategy_evidence_summary:v2" else
+        fields_v3 if schema ==
+        "sentientos.accumulated_strategy_evidence_summary:v3" else None)
+    relations = (value.get("source_run_model_identity_relation_counts")
+        if isinstance(value, Mapping) else None)
+    if (not isinstance(value, Mapping) or expected_fields is None
+            or set(value) != expected_fields
+            or value.get("strategy_digest") != strategy_digest
+            or not isinstance(value.get("task_family_id"), str)
+            or not value["task_family_id"]
+            or not isinstance(value.get("history_task_family_ids"), list)
+            or not value["history_task_family_ids"]
+            or any(not isinstance(item, str) or not item
+                for item in value["history_task_family_ids"])
+            or len(set(value["history_task_family_ids"])) !=
+                len(value["history_task_family_ids"])
+            or type(value.get("supporting_distinct_input_count")) is not int
+            or value["supporting_distinct_input_count"] < 3
+            or type(value.get("supporting_run_count")) is not int
+            or value["supporting_run_count"] < 2
+            or value.get("independent_input_anchor_run_count") != 2
+            or type(value.get("independent_input_anchor_run_count")) is not int
+            or type(value.get("cross_run_probe_overlap_count")) is not int
+            or value["cross_run_probe_overlap_count"] < 0
+            or type(value.get("supporting_model_identity_count")) is not int
+            or value["supporting_model_identity_count"] < 0
+            or not isinstance(relations, Mapping)
+            or set(relations) != {"same_active_model_identity",
+                "different_active_model_identity", "model_identity_unbound"}
+            or any(type(item) is not int or item < 0
+                for item in relations.values())
+            or sum(relations.values()) != value["supporting_run_count"]
+            or type(value.get("supporting_source_count")) is not int
+            or value["supporting_source_count"] < 2
+            or type(value.get("comparison_unavailable_source_count")) is not int
+            or value["comparison_unavailable_source_count"] < 0
+            or value["comparison_unavailable_source_count"] >
+                value["supporting_source_count"]
+            or value.get("performance_transfer_established") is not False
+            or value.get("learning_established") is not False
+            or value.get("historical_only") is not True
+            or value.get("current_truth") is not False
+            or value.get("authority") is not False
+            or value.get("relation_withheld") is not True
+            or value.get("supporting_answer_values_withheld") is not True):
+        raise IndependentScoreError("strategy_evidence_summary_invalid")
+    score_bound = (value.get("posture") ==
+        "provisional_relation_fit_to_score_bound_examples_accumulated_across_runs")
+    if schema == "sentientos.accumulated_strategy_evidence_summary:v2":
+        valid_regime = score_bound
+    else:
+        regime = value.get("supporting_evidence_regime")
+        feedback_count = value.get("source_feedback_observation_count")
+        valid_regime = (
+            score_bound
+            and regime == "score_bound_correct_model_predictions"
+            and type(feedback_count) is int and feedback_count == 0
+            or regime == "verified_source_evaluator_feedback"
+            and value.get("posture") ==
+                "provisional_relation_fit_to_source_evaluator_feedback_accumulated_across_runs"
+            and type(feedback_count) is int
+            and feedback_count > 0)
+    if not valid_regime:
+        raise IndependentScoreError("strategy_evidence_summary_invalid")
+
+
 def _canonical(value: Any) -> bytes:
     try:
         return json.dumps(value, sort_keys=True, separators=(",", ":"),
@@ -367,6 +450,12 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
         except IndependentScoreError as exc:
             raise IndependentScoreError(
                 "strategy_projection_factor_state_invalid") from exc
+    if ("strategy_evidence_summary" in protocol
+            or protocol.get("owner_prompt_pair_preview_schema") ==
+                "sentientos.objective_strategy_inclusion_prompt_pair_preview:v3"):
+        _validate_strategy_evidence_summary(
+            protocol.get("strategy_evidence_summary"),
+            strategy_digest=protocol.get("strategy_digest"))
     if _require_digest(expected_protocol_digest,
             "expected_protocol_digest_invalid") != claimed_protocol_digest:
         raise IndependentScoreError("protocol_preregistration_digest_mismatch")

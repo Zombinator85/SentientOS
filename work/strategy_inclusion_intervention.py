@@ -165,7 +165,7 @@ def _receipt_request_matches_preview(*, request: Mapping[str, Any],
 
 def _validate_strategy_evidence_summary(value: Any, *,
         strategy_digest: str) -> None:
-    fields = {
+    fields_v2 = {
         "schema_version", "task_family_id", "history_task_family_ids",
         "supporting_distinct_input_count", "supporting_run_count",
         "independent_input_anchor_run_count", "cross_run_probe_overlap_count",
@@ -175,9 +175,15 @@ def _validate_strategy_evidence_summary(value: Any, *,
         "performance_transfer_established", "learning_established",
         "historical_only", "current_truth", "authority", "strategy_digest",
         "relation_withheld", "supporting_answer_values_withheld"}
-    if (not isinstance(value, Mapping) or set(value) != fields
-            or value.get("schema_version") !=
-                "sentientos.accumulated_strategy_evidence_summary:v2"
+    fields_v3 = fields_v2 | {
+        "supporting_evidence_regime", "source_feedback_observation_count"}
+    schema = value.get("schema_version") if isinstance(value, Mapping) else None
+    expected_fields = (fields_v2 if schema ==
+        "sentientos.accumulated_strategy_evidence_summary:v2" else
+        fields_v3 if schema ==
+        "sentientos.accumulated_strategy_evidence_summary:v3" else None)
+    if (not isinstance(value, Mapping) or expected_fields is None
+            or set(value) != expected_fields
             or value.get("strategy_digest") != strategy_digest
             or not isinstance(value.get("task_family_id"), str)
             or not value["task_family_id"]
@@ -209,8 +215,23 @@ def _validate_strategy_evidence_summary(value: Any, *,
             or value["supporting_source_count"] < 2
             or value["comparison_unavailable_source_count"] >
                 value["supporting_source_count"]
-            or value.get("posture") !=
-                "provisional_relation_fit_to_score_bound_examples_accumulated_across_runs"
+            or (schema == "sentientos.accumulated_strategy_evidence_summary:v2"
+                and value.get("posture") !=
+                    "provisional_relation_fit_to_score_bound_examples_accumulated_across_runs")
+            or (schema == "sentientos.accumulated_strategy_evidence_summary:v3"
+                and not (
+                    value.get("supporting_evidence_regime") ==
+                        "score_bound_correct_model_predictions"
+                    and value.get("posture") ==
+                        "provisional_relation_fit_to_score_bound_examples_accumulated_across_runs"
+                    and type(value.get("source_feedback_observation_count")) is int
+                    and value["source_feedback_observation_count"] == 0
+                    or value.get("supporting_evidence_regime") ==
+                        "verified_source_evaluator_feedback"
+                    and value.get("posture") ==
+                        "provisional_relation_fit_to_source_evaluator_feedback_accumulated_across_runs"
+                    and type(value.get("source_feedback_observation_count")) is int
+                    and value["source_feedback_observation_count"] > 0))
             or value.get("performance_transfer_established") is not False
             or value.get("learning_established") is not False
             or value.get("historical_only") is not True

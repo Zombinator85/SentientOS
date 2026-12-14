@@ -1919,22 +1919,20 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
         assert preview["changed_context_fields"] == [
             "task_family_accumulated_candidate_strategy"]
         previews[mode] = preview
-        # This source fixture is intentionally too small to qualify the v3
-        # evidence summary. Exercise the additive factor-state protocol binding
-        # through the supported v2 preview shape, independently of that gate.
-        protocol_preview = dict(preview)
-        protocol_preview["schema_version"] = (
-            "sentientos.objective_strategy_inclusion_prompt_pair_preview:v2")
-        protocol_preview.pop("strategy_evidence_summary", None)
-        protocol_preview["pair_preview_digest"] = "sha256:" + digest_payload({
-            key: value for key, value in protocol_preview.items()
-            if key != "pair_preview_digest"})
+        assert preview["schema_version"] == (
+            "sentientos.objective_strategy_inclusion_prompt_pair_preview:v3")
+        evidence_summary = preview["strategy_evidence_summary"]
+        assert evidence_summary["schema_version"] == (
+            "sentientos.accumulated_strategy_evidence_summary:v3")
+        assert evidence_summary["supporting_evidence_regime"] == (
+            "verified_source_evaluator_feedback")
+        assert evidence_summary["source_feedback_observation_count"] == 6
         protocol = strategy_intervention.prepare_strategy_inclusion_pair(
             target_model_identity_digest=preview[
                 "target_model_identity_digest"],
             task_digest=preview["task_digest"],
             generation_config_digest="sha256:" + "9" * 64,
-            owner_prompt_pair_preview=protocol_preview)["protocol"]
+            owner_prompt_pair_preview=preview)["protocol"]
         expected_factor_state = {
             "schema_version": "sentientos.strategy_projection_factor_state:v1",
             "applicability_proof_included": proof,
