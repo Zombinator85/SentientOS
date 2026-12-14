@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from sentientos.local_model_authority import digest_payload
+from work import collect_ordinary_chat_prior_probe_exposure_inventory as collector
+from work.build_ordinary_chat_independent_transfer_plan import (
+    build_plan, validate_prior_exposure_inventory,
+)
+
+pytestmark = pytest.mark.no_legacy_skip
+
+
+def _resident_inventory(probes: list[int]) -> dict[str, Any]:
+    body = {
+        "schema_version": "sentientos.resident_history_probe_input_inventory:v1",
+        "history_state_digest": "a" * 64,
+        "record_count": 3,
+        "record_refs_digest": "b" * 64,
+        "probe_inputs": probes,
+        "probe_inputs_digest": digest_payload({"probe_inputs": probes}),
+        "owner_verified": True,
+        "authority": False,
+    }
+    return {**body, "inventory_digest": digest_payload(body)}
+
+
+def _stub_committed_artifact(monkeypatch: pytest.MonkeyPatch,
+        document: dict[str, Any]) -> None:
+    raw = json.dumps(document, sort_keys=True).encode("utf-8")
+    monkeypatch.setattr(collector, "_committed_json_artifacts",
+        lambda _root: ("1" * 40, [("artifacts/experiments/prior.json", raw)]))
+
+
+def test_prior_exposure_inventory_combines_owner_history_and_published_inputs(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _stub_committed_artifact(monkeypatch, {
+        "task_family_id": collector.TASK_FAMILY_ID,
+        "probe_inputs": [100, 200],
+    })
+
+    owner_inventory = _resident_inventory([200, 300])
+    result = collector.collect_inventory(tmp_path,
+        resident_history_inventory=owner_inventory)
+
+    assert result["status"] == "committed_artifacts_and_owner_inventory_digest_bound"
+    assert result["published_unique_prior_probe_inputs"] == [100, 200]
+    assert result["resident_history_probe_inputs"] == [200, 300]
+    assert result["unique_prior_probe_inputs"] == [100, 200, 300]
+    assert result["unique_prior_probe_input_count"] == 3
+    assert result["published_distinct_probe_input_count"] == 2
+    history_source = result["source_manifest"]["resident_history_inventory"]
+    assert history_source["status"] == (
+        "owner_inventory_digest_validated_not_independently_authenticated")
+    assert history_source["inventory_digest"] == owner_inventory["inventory_digest"]
+    assert result["source_manifest"][
+        "recognized_probe_input_value_count_definition"] == (
+            "published_occurrences_plus_one_per_retained_history_distinct_input:v1")
+    assert result["source_manifest_digest"] == collector._canonical_digest(
+        result["source_manifest"])
+    assert result["source_manifest"]["unique_prior_probe_inputs_digest"] == (
+        collector._canonical_digest([100, 200, 300]))
+    plan, _ = build_plan(20261130,
+        prior_exposure_inputs=result["unique_prior_probe_inputs"],
+        prior_exposure_source_manifest=result["source_manifest"])
+    assert validate_prior_exposure_inventory(plan, require_supplied=True) == [
+        100, 200, 300]
+    planned = {probe for task in plan["tasks"]
+        for session in task["probe_inputs"].values()
+        for tier in session.values() for probe in tier}
+    assert not planned.intersection({100, 200, 300})
+
+
+def test_prior_exposure_inventory_preserves_artifact_only_scope_without_owner_data(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _stub_committed_artifact(monkeypatch, {
+        "task_family_id": collector.TASK_FAMILY_ID,
+        "probe_inputs": [100, 200],
+    })
+
+    result = collector.collect_inventory(tmp_path)
+
+    assert result["status"] == (
+        "committed_repository_artifacts_only_resident_history_not_scanned")
+    assert result["unique_prior_probe_inputs"] == [100, 200]
+    assert result["source_manifest"]["resident_history_inventory"]["status"] == (
+        "not_supplied")
+
+
+def test_prior_exposure_inventory_rejects_tampered_owner_digest(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _stub_committed_artifact(monkeypatch, {
+        "task_family_id": collector.TASK_FAMILY_ID,
+        "probe_inputs": [100],
+    })
+    inventory = _resident_inventory([300])
+    inventory["probe_inputs"] = [301]
+
+    with pytest.raises(ValueError, match="resident history probe inventory binding"):
+        collector.collect_inventory(tmp_path,
+            resident_history_inventory=copy.deepcopy(inventory))
