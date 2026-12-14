@@ -9,8 +9,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from sentientos.private_file_custody import (
     PrivateFileCustodyError,
@@ -20,6 +21,43 @@ from sentientos.private_file_custody import (
 
 class StrategyPreflightPairError(ValueError):
     """A preflight artifact could not be published or admitted."""
+
+
+@contextmanager
+def reserve_fresh_private_destination(path: Path) -> Iterator[None]:
+    """Reserve one output name before expensive capture work begins.
+
+    The reservation is a sibling marker created exclusively. Publication still
+    goes through ``publish_fresh_private_bytes``, which independently rejects
+    any output-path collision at commit time.
+    """
+    if not isinstance(path, Path):
+        raise StrategyPreflightPairError("preflight_publication_input_invalid")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    marker = path.with_name("." + path.name + ".capture-reservation")
+    if path.exists() or path.is_symlink():
+        raise StrategyPreflightPairError("preflight_output_path_already_exists")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(marker, flags, 0o600)
+    except FileExistsError as exc:
+        raise StrategyPreflightPairError(
+            "preflight_output_destination_reserved") from exc
+    marker_identity = os.fstat(descriptor)
+    try:
+        if path.exists() or path.is_symlink():
+            raise StrategyPreflightPairError(
+                "preflight_output_path_already_exists")
+        yield
+    finally:
+        os.close(descriptor)
+        try:
+            current = marker.stat(follow_symlinks=False)
+        except FileNotFoundError:
+            current = None
+        if (current is not None and current.st_dev == marker_identity.st_dev
+                and current.st_ino == marker_identity.st_ino):
+            marker.unlink()
 
 
 def publish_fresh_private_bytes(path: Path, data: bytes, *,

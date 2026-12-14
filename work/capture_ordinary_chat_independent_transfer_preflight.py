@@ -30,6 +30,10 @@ from work.preflight_ordinary_chat_retention import (
 from work.ordinary_chat_transfer_source_precommit import (
     verify_plan_source_precommit,
 )
+from work.strategy_preflight_publication import (
+    StrategyPreflightPairError, publish_fresh_private_bytes,
+    reserve_fresh_private_destination,
+)
 from scripts.preflight_resident_strategy_inclusion_pair import _read_receipt
 
 
@@ -40,6 +44,7 @@ CAPTURE_SOURCE_FILES = (
     "work/collect_ordinary_chat_transfer_support_claims.py",
     "work/build_ordinary_chat_independent_transfer_plan.py",
     "work/bind_ordinary_chat_independent_transfer_preflight.py",
+    "work/strategy_preflight_publication.py",
     "work/preflight_ordinary_chat_retention.py",
     "work/preflight_sibling_chat_histories.py",
     "scripts/preflight_resident_strategy_inclusion_pair.py",
@@ -328,15 +333,17 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("cycles", nargs=3, type=Path)
     args = parser.parse_args()
-    result = capture_preflight(_read_json(args.plan), args.cycles, args.scratch,
-        model_identity=_read_json(args.model_identity),
-        model_identity_bridge_audit_path=(
-            args.model_identity_bridge_audit.expanduser()),
-        generation_config=_read_json(args.generation),
-        context_window_tokens=args.context_window_tokens,
-        prompt_char_limit=args.prompt_char_limit)
-    args.output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n",
-        encoding="utf-8")
+    with reserve_fresh_private_destination(args.output):
+        result = capture_preflight(_read_json(args.plan), args.cycles,
+            args.scratch,
+            model_identity=_read_json(args.model_identity),
+            model_identity_bridge_audit_path=(
+                args.model_identity_bridge_audit.expanduser()),
+            generation_config=_read_json(args.generation),
+            context_window_tokens=args.context_window_tokens,
+            prompt_char_limit=args.prompt_char_limit)
+        raw = (json.dumps(result, sort_keys=True, indent=2) + "\n").encode("utf-8")
+        publish_fresh_private_bytes(args.output, raw, max_bytes=4_000_000)
 
 
 if __name__ == "__main__":
