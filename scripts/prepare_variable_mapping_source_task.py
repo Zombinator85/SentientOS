@@ -36,6 +36,7 @@ from sentientos.resident_developmental_cognition import (
     MAX_RESIDENT_COGNITION_TIMEOUT_SECONDS,
 )
 from sentientos.rootless_experimental_ollama_epistemic_session import (
+    ROOTLESS_DEVELOPMENTAL_MAX_NEW_TOKENS,
     ROOTLESS_EXPERIMENTAL_OLLAMA_BACKEND_SEED,
     _rootless_ollama_model_options,
 )
@@ -67,7 +68,9 @@ def active_model_configuration_digest(*, model_name: str, manifest_path: Path,
     candidate = ModelCandidate(manifest_path, "ollama", model_name, options)
     model_config = ModelConfig([candidate], default_engine="ollama",
         max_context_tokens=8192,
-        generation=GenerationConfig(max_new_tokens=512, temperature=0, top_p=1))
+        generation=GenerationConfig(
+            max_new_tokens=ROOTLESS_DEVELOPMENTAL_MAX_NEW_TOKENS,
+            temperature=0, top_p=1))
     payload = candidate_configuration_payload(candidate, model_config, "ollama")
     return candidate_configuration_digest_from_payload(payload)
 
