@@ -87,6 +87,124 @@ def test_independent_scorer_validates_factor_state_without_coordinator() -> None
             **factor_state, "applicability_proof_included": 1})
 
 
+def test_factor_state_survives_independent_score_and_exact_owner_comparison(
+        monkeypatch) -> None:
+    arms = independent_scorer.ARMS
+    task_digest = _digest({"task": "factor-state-parity"})
+    family = "fixture-factor-family"
+    probes = [5, 8]
+    task_spec = {
+        "schema_version": "sentientos.affine_prediction_task_family_suite:v3",
+        "multiplier": 2, "offset": 1, "probe_inputs": probes,
+        "task_family_id": family, "requires_task_family_history": True,
+        "oracle_scope": "deterministic_fixture_not_physical_measurement",
+    }
+    plan_base = {
+        "schema_version": "sentientos.historical_examples_private_task_plan:v3",
+        "task_digest": task_digest, "task_specification": task_spec,
+        "task_commitment_nonce": "a" * 64, "authority": False,
+        "response_schema_version": (
+            "sentientos.integer_prediction_response_with_inferred_relation:v2"),
+    }
+    plan_digest = _digest(plan_base)
+    plan_with_digest = {**plan_base, "task_plan_digest": plan_digest}
+    task_plan = {**plan_with_digest,
+        "journal_record_digest": _digest(plan_with_digest)}
+    bindings = _probe_bindings(task_digest, probes)
+    history_ids, history_digests = ["record-1"], [_digest({"record": 1})]
+    factor_state = {
+        "schema_version": "sentientos.strategy_projection_factor_state:v1",
+        "applicability_proof_included": True,
+        "per_probe_action_guidance_included": False,
+    }
+    protocol = {
+        "schema_version": independent_scorer.PROTOCOL_SCHEMA_V6,
+        "conditions": list(arms),
+        "intervention": "remove_only_top_level_accumulated_candidate_strategy",
+        "changed_context_fields": ["task_family_accumulated_candidate_strategy"],
+        "exact_pair_verified": True,
+        "owner_prompt_pair_composition_verified": True,
+        "inference_performed": False, "learning_established": False,
+        "authority": False,
+        "invocation_prompt_digests": {arm: _digest({"prompt": arm})
+            for arm in arms},
+        "preview_request_digests": {arm: _digest({"request": arm})
+            for arm in arms},
+        "probe_binding_digests": bindings,
+        "task_digest": task_digest, "task_family_id": family,
+        "target_model_identity_digest": _digest({"model": 1}),
+        "generation_config_digest": _digest({"generation": 1}),
+        "generation_budget_digest": _digest({"budget": 1}),
+        "snapshot_id": "fixture-snapshot",
+        "snapshot_digest": _digest({"snapshot": 1}),
+        "strategy_digest": _digest({"strategy": 1}),
+        "history_record_ids": history_ids,
+        "history_record_digests": history_digests,
+        "history_set_digest": _digest({"record_ids": history_ids,
+            "record_digests": history_digests}),
+        "baseline_context_digest": _digest({"context": "included"}),
+        "strategy_omitted_context_digest": _digest({"context": "omitted"}),
+        "baseline_context_serialization_digest": _digest(
+            {"context": "included"}),
+        "strategy_omitted_context_serialization_digest": _digest(
+            {"context": "omitted"}),
+        "owner_prompt_pair_preview_digest": _digest({"preview": 1}),
+        "owner_execution_tick_ids": {arm: "tick-" + arm for arm in arms},
+        "private_task_plan_digest": plan_digest,
+        "answer_key_digest": _digest({binding: 2 * probe + 1
+            for binding, probe in zip(bindings, probes)}),
+        "strategy_projection_factor_state": factor_state,
+    }
+    protocol["protocol_digest"] = _digest(protocol)
+    answer_key = {binding: 2 * probe + 1
+        for binding, probe in zip(bindings, probes)}
+    predictions = {
+        "strategy_included": {bindings[0]: 11, bindings[1]: None},
+        "strategy_omitted": {bindings[0]: 10, bindings[1]: 17},
+    }
+    receipt_bindings = {arm: {
+        "receipt_id": "receipt-" + arm,
+        "receipt_digest": _digest({"receipt": arm}),
+        "request_id": "request-" + arm,
+        "request_digest": _digest({"request": arm}),
+        "preview_request_digest": protocol["preview_request_digests"][arm],
+        "output_digest": _digest({"output": arm}),
+        "prompt_digest": protocol["invocation_prompt_digests"][arm],
+    } for arm in arms}
+
+    monkeypatch.setattr(strategy_intervention,
+        "validate_strategy_inclusion_protocol", lambda *, protocol: None)
+    owner_base = strategy_intervention.score_strategy_inclusion_pair(
+        protocol=protocol, answer_key=answer_key, predictions=predictions)
+    owner_semantic = {key: value for key, value in owner_base.items()
+        if key != "score_digest"}
+    owner_semantic.update({
+        "invocation_receipt_bindings": receipt_bindings,
+        "owner_prompt_pair_preview_digest":
+            protocol["owner_prompt_pair_preview_digest"],
+        "owner_prompt_pair_composition_verified": True,
+        "exact_cycle_prompt_reconstructed": True,
+        "paired_delivery_verified": True,
+        "learning_established": False,
+        "confidence_output_status_by_arm": {
+            arm: "not_requested" for arm in arms},
+    })
+    owner_score = {**owner_semantic, "score_digest": _digest(owner_semantic)}
+
+    def read_receipt(_receipt, *, arm, protocol, probes):
+        return (list(predictions[arm].values()), None,
+            receipt_bindings[arm], "not_requested")
+
+    monkeypatch.setattr(independent_scorer, "_read_receipt_output", read_receipt)
+    report = independent_scorer.score_pair(protocol=protocol,
+        task_plan=task_plan, receipts_by_arm={arm: {} for arm in arms},
+        expected_protocol_digest=protocol["protocol_digest"],
+        owner_score=owner_score)
+
+    assert report["owner_score_exact_match"] is True
+    assert report["recomputed_owner_score_digest"] == owner_score["score_digest"]
+
+
 def test_v7_execution_rebinding_keeps_prompt_and_migration_bound() -> None:
     preview = {
         "protocol_digest": "sha256:" + "1" * 64,
