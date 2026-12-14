@@ -5446,6 +5446,64 @@ def test_task_family_progression_is_receipt_bound_bounded_and_restart_read_only(
         restarted.verified_objective_task_family_progression(request_refs=(requests[0], requests[0]))
 
 
+def test_task_family_progression_keeps_model_outcomes_separate_by_family(
+        tmp_path: Path) -> None:
+    """Historical model outcome counts never pool distinct task families."""
+    from scripts.stage_resident_objective_intervention import stage_request
+
+    fake = SessionBoundFakeInvoker()
+    fake.active_model_identity = {"provider": "fixture", "model": "shared-model"}
+    fake.objective_plan_root = tmp_path / "state" / "developmental_experiments" / "protocols"
+    cognition, _ = owner(tmp_path, comparison=True, invoker=fake,
+        allowed_source_kinds=("capability_registry", "embodiment"), max_selected_facts=16)
+    acquisition = cognition.run_tick(snapshot=snapshot(), tick_id="family-outcomes-history-seed")
+    assert acquisition.written_record_id
+    config_path = tmp_path / "family-outcomes-config.json"
+    config_path.write_text(json.dumps({"schema": CONFIG_SCHEMA, "enabled": True,
+        "history_root": str(tmp_path / "history"), "state_root": str(tmp_path / "state"),
+        "allowed_source_kinds": ["capability_registry", "embodiment"],
+        "max_selected_facts": 16, "max_retrieved_records": 4,
+        "comparison_enabled": True}), encoding="utf-8")
+
+    family_tasks = (
+        ("integer_affine_prediction", 3, 2, ((7, 8, 9), (10, 11, 12))),
+        ("rootless_integer_affine_transfer_secondary_mapping_v1", 3, -2,
+            ((3, 4, 5), (6, 7, 8))),
+    )
+    request_refs: list[tuple[str, str]] = []
+    for family_id, multiplier, offset, probe_sets in family_tasks:
+        for index, probes in enumerate(probe_sets, start=1):
+            request_id = f"{family_id}-episode-{index}"
+            task = ObjectivePredictionTask(multiplier, offset, probes[0], probes[1:],
+                task_family_id=family_id)
+            stage_request(config_path=config_path, request_id=request_id, task=task)
+            request = load_objective_request(tmp_path / "state")
+            assert request is not None
+            result = cognition.run_objective_intervention_once(snapshot=snapshot(),
+                tick_id=f"{family_id}-tick-{index}",
+                objective_task=objective_task_for_request(request),
+                request_id=request["request_id"], request_digest=request["request_digest"])
+            assert result.changed_cognition_measurement_id
+            request_refs.append((request_id, request["request_digest"]))
+
+    progression = cognition.verified_objective_task_family_progression(
+        request_refs=tuple(request_refs))
+    assert progression["status"] == "descriptive_episodes_not_comparable"
+    assert progression["task_family_id"] is None
+    assert progression["learning_established"] is False
+    assert progression["performance_improvement_established"] is False
+    summaries = progression["target_model_outcome_summaries"]
+    assert len(summaries) == 2
+    assert {item["task_family_id"] for item in summaries} == {
+        "integer_affine_prediction",
+        "rootless_integer_affine_transfer_secondary_mapping_v1",
+    }
+    assert len({item["target_model_identity_digest"] for item in summaries}) == 1
+    assert all(item["episode_count"] == 2 for item in summaries)
+    assert all(item["task_suite_count"] == 2 for item in summaries)
+    assert all(item["learning_established"] is False for item in summaries)
+
+
 @pytest.mark.parametrize("mode,delta,stable,assessment", [
     ("derive_from_history", 1, True, "single_preregistered_task_scored"),
     ("no_difference", 0, True, "single_preregistered_task_scored"),
