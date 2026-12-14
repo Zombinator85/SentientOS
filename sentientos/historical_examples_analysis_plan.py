@@ -22,8 +22,9 @@ def freeze_analysis_plan(cohort: Mapping[str, Any], *,
         require_independent_scorer: bool = True) -> dict[str, Any]:
     """Derive a score-free analysis plan; independent scoring is the default."""
     if (not isinstance(cohort, Mapping)
-            or cohort.get("schema_version") !=
-                "sentientos.historical_examples_preflight_cohort_audit:v1"
+            or cohort.get("schema_version") not in {
+                "sentientos.historical_examples_preflight_cohort_audit:v1",
+                "sentientos.historical_examples_preflight_cohort_audit:v2"}
             or cohort.get("model_loaded") is not False
             or cohort.get("model_invoked") is not False
             or cohort.get("learning_established") is not False
@@ -36,9 +37,15 @@ def freeze_analysis_plan(cohort: Mapping[str, Any], *,
             semantic_cohort):
         raise ValueError("historical_examples_analysis_cohort_digest_invalid")
     trials = cohort.get("trials")
+    pilot = (cohort.get("schema_version") ==
+            "sentientos.historical_examples_preflight_cohort_audit:v2"
+        and cohort.get("cohort_posture") == "single_pair_exploratory_pilot")
     probe_counts = ({row.get("probe_count") for row in trials
         if isinstance(row, Mapping)} if isinstance(trials, list) else set())
-    if (not isinstance(trials, list) or len(trials) < 2
+    if (not isinstance(trials, list)
+            or (len(trials) != 1 if pilot else len(trials) < 2)
+            or (not pilot and cohort.get("schema_version") !=
+                "sentientos.historical_examples_preflight_cohort_audit:v1")
             or cohort.get("trial_count") != len(trials)
             or len({row.get("task_digest") for row in trials
                 if isinstance(row, Mapping)}) != len(trials)
@@ -51,21 +58,25 @@ def freeze_analysis_plan(cohort: Mapping[str, Any], *,
         raise ValueError("historical_examples_analysis_trial_set_invalid")
 
     semantic = {
-        "schema_version": ("sentientos.historical_examples_pair_cohort_analysis_plan:v2"
+        "schema_version": ("sentientos.historical_examples_pair_cohort_analysis_plan:v3"
+            if pilot else
+            "sentientos.historical_examples_pair_cohort_analysis_plan:v2"
             if require_independent_scorer else
             "sentientos.historical_examples_pair_cohort_analysis_plan:v1"),
         "cohort_digest": cohort_digest,
         "trial_count": len(trials),
         "unique_probe_input_count": cohort["unique_probe_input_count"],
         "analysis_timing": "after_cohort_freeze_before_any_model_inference",
-        "analysis_unit": "task_seed_pair_not_individual_probe",
+        "analysis_unit": ("single_task_seed_pair_exploratory_pilot"
+            if pilot else "task_seed_pair_not_individual_probe"),
         "primary_outcome": {
             "name": "per_task_accuracy_difference",
             "condition_difference": "examples_included_minus_examples_omitted",
             "per_task_formula":
                 "correct_count / probe_count per arm; subtract omitted accuracy from included accuracy",
-            "cohort_summary":
-                "unweighted arithmetic mean of per_task_accuracy_difference",
+            "cohort_summary": ("single exploratory pair result; no cross-task mean"
+                if pilot else
+                "unweighted arithmetic mean of per_task_accuracy_difference"),
             "requires_all_frozen_pairs_complete": True,
         },
         "required_reporting": [
@@ -90,6 +101,9 @@ def freeze_analysis_plan(cohort: Mapping[str, Any], *,
             if require_independent_scorer else
             "same_process_answer_key_and_arm_labeled_receipts; independent scorer not attested"),
         "claim_limits": {
+            **({"exploratory_pilot_only": True,
+                "independent_source_run_replication_established": False}
+                if pilot else {}),
             "immediate_response_difference_only": True,
             "durable_learning_established": False,
             "model_attention_established": False,
@@ -119,11 +133,13 @@ def verify_analysis_plan(*, cohort: Mapping[str, Any],
     version = plan.get("schema_version")
     if version not in {
             "sentientos.historical_examples_pair_cohort_analysis_plan:v1",
-            "sentientos.historical_examples_pair_cohort_analysis_plan:v2"}:
+            "sentientos.historical_examples_pair_cohort_analysis_plan:v2",
+            "sentientos.historical_examples_pair_cohort_analysis_plan:v3"}:
         raise ValueError("historical_examples_analysis_plan_schema_invalid")
     expected = freeze_analysis_plan(cohort,
-        require_independent_scorer=(version ==
-            "sentientos.historical_examples_pair_cohort_analysis_plan:v2"))
+        require_independent_scorer=(version in {
+            "sentientos.historical_examples_pair_cohort_analysis_plan:v2",
+            "sentientos.historical_examples_pair_cohort_analysis_plan:v3"}))
     if dict(plan) != expected:
         raise ValueError(
             "historical_examples_analysis_plan_reconstruction_mismatch")

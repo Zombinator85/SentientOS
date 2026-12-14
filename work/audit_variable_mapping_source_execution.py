@@ -26,7 +26,7 @@ from work.rootless_history_boundary_campaign import (
 from work.variable_mapping_source_execution_schedule import build as build_schedule
 
 
-SCHEMA = "sentientos.variable_mapping_source_execution_audit:v1"
+SCHEMA = "sentientos.variable_mapping_source_execution_audit:v2"
 MAX_LEDGER_BYTES = 4 * 1024 * 1024
 
 
@@ -86,7 +86,9 @@ def audit(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
     recorded_schedule = _json_object(schedule_raw,
         "variable_mapping_execution_schedule_invalid")
     rebuilt_schedule = build_schedule(cohort_plan_path=cohort_plan_path,
-        roster_path=roster_path, key_path=key_path)
+        roster_path=roster_path, key_path=key_path,
+        focused_pair_id=recorded_schedule.get("focused_pair_id"),
+        focused_source_run_index=recorded_schedule.get("source_run_index"))
     if recorded_schedule != rebuilt_schedule:
         raise ValueError("variable_mapping_execution_schedule_mismatch")
 
@@ -104,8 +106,9 @@ def audit(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
             slots.append(dict(slot))
             batch_slot_positions[(batch_index, str(slot.get("run_id")),
                 batch_slot_index)] = len(slots)
-    if (len(slots) != cohort.get("source_slot_count")
-            or recorded_schedule.get("source_slot_count") != len(slots)):
+    if (len(slots) != recorded_schedule.get("source_slot_count")
+            or recorded_schedule.get("cohort_pair_count", recorded_schedule.get(
+                "pair_count")) != cohort.get("pair_count")):
         raise ValueError("variable_mapping_execution_schedule_slot_count_invalid")
 
     ledger_raw = _read_private_file(ledger_path, max_bytes=MAX_LEDGER_BYTES)
@@ -204,6 +207,15 @@ def audit(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
 
     status_counts = {status: statuses.count(status)
         for status in ("completed", "terminal_failure", "unallocated")}
+    scheduled_task_digests = [slot["task_digest"] for slot in slots]
+    completed_task_digests = [slot["task_digest"]
+        for slot, status in zip(slots, statuses, strict=True)
+        if status == "completed"]
+    if (any(not isinstance(value, str)
+                or not value.startswith("sha256:") or len(value) != 71
+            for value in (*scheduled_task_digests, *completed_task_digests))
+            or len(set(scheduled_task_digests)) != len(scheduled_task_digests)):
+        raise ValueError("variable_mapping_execution_schedule_task_digests_invalid")
     body = {
         "schema_version": SCHEMA,
         "cohort_plan_digest": cohort["cohort_plan_digest"],
@@ -213,8 +225,10 @@ def audit(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
         "model_configuration_digest": digest(cohort["model_configuration"]),
         "schedule_digest": recorded_schedule["schedule_digest"],
         "ledger_digest": "sha256:" + hashlib.sha256(ledger_raw).hexdigest(),
-        "pair_count": cohort["pair_count"],
+        "pair_count": recorded_schedule["pair_count"],
         "source_task_count": len(slots),
+        "scheduled_source_task_digests": scheduled_task_digests,
+        "completed_source_task_digests": completed_task_digests,
         "slot_status_counts": status_counts,
         "started_slot_count": started,
         "answer_values_retained": False,

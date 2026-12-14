@@ -31,6 +31,7 @@ from scripts.preflight_resident_historical_examples_pair import (
     _read_private_variable_mapping_roster,
 )
 from sentientos.developmental_model_replacement_experiment import (
+    _objective_expected_answers,
     verify_variable_mapping_application_roster,
 )
 from sentientos.governed_local_model_invocation import validate_receipt
@@ -95,15 +96,23 @@ def _read_json(path: Path) -> dict[str, Any]:
 
 def _verified_feedback_pairs(*, feedback: Mapping[str, Any],
         experience: Mapping[str, Any], score_examples: list[Any],
-        task_digest: str, score_digest: str) -> list[tuple[int, int]]:
+        task_digest: str, score_digest: str,
+        expected_source_context: Mapping[str, Any] | None = None,
+        expected_source_feedback_pairs: tuple[tuple[int, int], ...] | None = None
+        ) -> list[tuple[int, int]]:
     """Reconcile retained feedback with the canonical source score projection."""
     semantic = {key: value for key, value in feedback.items()
         if key != "feedback_digest"}
     rows = feedback.get("rows")
     retained = experience.get("source_feedback_examples")
     feedback_digest = feedback.get("feedback_digest")
-    if (feedback.get("schema_version") !=
-            "sentientos.objective_source_evaluator_feedback:v1"
+    schema_version = feedback.get("schema_version")
+    invalid_response = (schema_version ==
+        "sentientos.objective_source_evaluator_feedback:v2"
+        and feedback.get("model_response_status") == "invalid_answer")
+    if (schema_version not in {
+            "sentientos.objective_source_evaluator_feedback:v1",
+            "sentientos.objective_source_evaluator_feedback:v2"}
             or feedback.get("task_digest") != task_digest
             or feedback.get("source_score_digest") != score_digest
             or feedback.get("feedback_digest") != digest(semantic)
@@ -113,19 +122,87 @@ def _verified_feedback_pairs(*, feedback: Mapping[str, Any],
             or not isinstance(feedback_digest, str)
             or not isinstance(rows, list) or not rows
             or not isinstance(retained, list) or len(retained) != len(rows)
-            or len(rows) != len(score_examples)):
+            or (invalid_response and (score_examples
+                or not isinstance(expected_source_feedback_pairs, tuple)
+                or not expected_source_feedback_pairs
+                or len(rows) != len(expected_source_feedback_pairs)))
+            or (not invalid_response and len(rows) != len(score_examples))
+            or (schema_version ==
+                "sentientos.objective_source_evaluator_feedback:v2"
+                and (not isinstance(expected_source_feedback_pairs, tuple)
+                    or len(rows) != len(expected_source_feedback_pairs)))):
         raise ValueError("variable_mapping_candidate_source_feedback_binding_invalid")
+    if schema_version == "sentientos.objective_source_evaluator_feedback:v2":
+        expected_v2_fields = {
+            "schema_version", "model_response_status", "task_role",
+            "task_family_id", "task_digest", "source_plan_digest",
+            "source_score_digest", "evaluator", "disclosure_rule",
+            "feedback_observation_count", "additional_model_calls",
+            "labels_are_source_only", "authority", "rows",
+            "feedback_digest", "source_protocol_id",
+            "source_protocol_digest", "source_condition_id",
+            "source_observation_id", "source_observation_digest",
+            "source_inference_receipt_id", "source_inference_receipt_digest",
+            "source_current_projection_id", "source_current_projection_digest",
+            "source_run_binding_posture",
+        }
+        if (set(feedback) != expected_v2_fields
+                or not isinstance(expected_source_context, Mapping)
+                or any(value is None
+                    for value in expected_source_context.values())
+                or not isinstance(feedback.get("source_plan_digest"), str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                    feedback["source_plan_digest"]) is None
+                or any(feedback.get(key) != value
+                    for key, value in expected_source_context.items())):
+            raise ValueError(
+                "variable_mapping_candidate_source_feedback_context_invalid")
     pairs: list[tuple[int, int]] = []
-    for row, retained_row, scored in zip(rows, retained, score_examples,
-            strict=True):
+    scored_rows: list[Any] = ([None] * len(rows) if invalid_response
+        else score_examples)
+    for index, (row, retained_row, scored) in enumerate(zip(
+            rows, retained, scored_rows, strict=True)):
+        if invalid_response:
+            expected_pair = (expected_source_feedback_pairs[index]
+                if expected_source_feedback_pairs is not None else None)
+            outcome_matches = (isinstance(row, Mapping)
+                and expected_pair is not None
+                and (row.get("probe_input"),
+                    row.get("source_feedback_answer")) == expected_pair
+                and row.get("model_prediction") is None
+                and row.get("model_evaluator_correct") is None
+                and row.get("model_abstained") is False)
+            feedback_row_shape_matches = (isinstance(row, Mapping)
+                and set(row) == {"probe_input", "model_prediction",
+                    "model_evaluator_correct", "model_abstained",
+                    "source_feedback_answer"})
+        else:
+            outcome_matches = (isinstance(row, Mapping)
+                and isinstance(scored, Mapping)
+                and row.get("probe_input") == scored.get("probe_input")
+                and row.get("model_prediction") == scored.get("observed_answer")
+                and row.get("model_evaluator_correct")
+                    is scored.get("evaluator_correct")
+                and (schema_version !=
+                    "sentientos.objective_source_evaluator_feedback:v2"
+                    or (expected_source_feedback_pairs is not None
+                        and (row.get("probe_input"),
+                            row.get("source_feedback_answer"))
+                            == expected_source_feedback_pairs[index]))
+                and (schema_version !=
+                    "sentientos.objective_source_evaluator_feedback:v2"
+                    or (set(row) == {"probe_input", "model_prediction",
+                        "model_evaluator_correct", "model_abstained",
+                        "source_feedback_answer"}
+                        and type(row.get("model_abstained")) is bool
+                        and row.get("model_abstained") is (
+                            scored.get("observed_answer") is None))))
+            feedback_row_shape_matches = True
         if (not isinstance(row, Mapping)
                 or not isinstance(retained_row, Mapping)
-                or not isinstance(scored, Mapping)
+                or not feedback_row_shape_matches
+                or not outcome_matches
                 or type(row.get("probe_input")) is not int
-                or row.get("probe_input") != scored.get("probe_input")
-                or row.get("model_prediction") != scored.get("observed_answer")
-                or row.get("model_evaluator_correct")
-                    is not scored.get("evaluator_correct")
                 or type(row.get("source_feedback_answer")) is not int
                 or retained_row != {
                     "probe_input": row["probe_input"],
@@ -461,10 +538,77 @@ def _verify_score(score: Mapping[str, Any], *, plan: Mapping[str, Any],
     canonical_feedback = (history_wrapper.get(
         "objective_source_evaluator_feedback")
         if isinstance(history_wrapper, Mapping) else None)
+    feedback_context: dict[str, Any] | None = None
+    expected_source_feedback_pairs: tuple[tuple[int, int], ...] | None = None
+    if (isinstance(canonical_feedback, Mapping)
+            and canonical_feedback.get("schema_version") ==
+                "sentientos.objective_source_evaluator_feedback:v2"):
+        source_protocol = objective_run.get("protocol")
+        source_conditions = objective_run.get("conditions")
+        source_condition = (next((row for row in source_conditions
+            if isinstance(row, Mapping)
+            and row.get("condition_id") == "history_present"), None)
+            if isinstance(source_conditions, list) else None)
+        source_task = plan.get("task")
+        source_probes = (source_task.get("probe_inputs")
+            if isinstance(source_task, Mapping) else None)
+        source_answers = (_objective_expected_answers(source_task)
+            if isinstance(source_task, Mapping) else None)
+        if (not isinstance(source_probes, list)
+                or not isinstance(source_answers, list)
+                or len(source_probes) != len(source_answers)
+                or any(type(probe) is not int for probe in source_probes)
+                or any(type(answer) is not int for answer in source_answers)):
+            raise ValueError(
+                "variable_mapping_candidate_source_feedback_oracle_invalid")
+        expected_source_feedback_pairs = tuple(zip(
+            source_probes, source_answers, strict=True))
+        feedback_context = {
+            "model_response_status": (history_wrapper.get("score", {}).get(
+                "status") if isinstance(history_wrapper.get("score"), Mapping)
+                else None),
+            "task_role": "source_task_not_history_required",
+            "task_family_id": (source_task.get("task_family_id")
+                if isinstance(source_task, Mapping) else None),
+            "evaluator": source_history_score.get("evaluator"),
+            "disclosure_rule":
+                "deterministic_source_evaluator_after_attempt:v1",
+            "feedback_observation_count": len(expected_source_feedback_pairs),
+            "additional_model_calls": 0,
+            "labels_are_source_only": True,
+            "authority": False,
+            "source_protocol_id": (source_protocol.get("protocol_id")
+                if isinstance(source_protocol, Mapping) else None),
+            "source_protocol_digest": (source_protocol.get("protocol_digest")
+                if isinstance(source_protocol, Mapping) else None),
+            "source_condition_id": (source_condition.get("condition_id")
+                if isinstance(source_condition, Mapping) else None),
+            "source_observation_id": (source_condition.get("observation_id")
+                if isinstance(source_condition, Mapping) else None),
+            "source_observation_digest": (source_condition.get(
+                "observation_digest") if isinstance(source_condition, Mapping)
+                else None),
+            "source_inference_receipt_id": (source_condition.get(
+                "inference_receipt_id") if isinstance(source_condition, Mapping)
+                else None),
+            "source_inference_receipt_digest": (source_condition.get(
+                "inference_receipt_digest") if isinstance(source_condition, Mapping)
+                else None),
+            "source_current_projection_id": (source_condition.get(
+                "current_projection_id") if isinstance(source_condition, Mapping)
+                else None),
+            "source_current_projection_digest": (source_condition.get(
+                "current_projection_digest") if isinstance(source_condition, Mapping)
+                else None),
+            "source_run_binding_posture":
+                "enclosing_canonical_run_digest_binds_feedback_record:v1",
+        }
     feedback_pairs = (_verified_feedback_pairs(
         feedback=canonical_feedback, experience=experience,
         score_examples=score_examples, task_digest=score["task_digest"],
-        score_digest=source_history_score["score_digest"])
+        score_digest=source_history_score["score_digest"],
+        expected_source_context=feedback_context,
+        expected_source_feedback_pairs=expected_source_feedback_pairs)
         if isinstance(canonical_feedback, Mapping) else [])
     return {"record_digest": record_digest,
         "writeback_receipt_id": admission_receipt.receipt_id,
@@ -503,7 +647,8 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
         cohort_plan_path: Path,
         plan_paths: list[Path], score_paths: list[Path],
         run_roots: list[Path],
-        evidence_regime: str = "score_bound_correct_model_predictions") -> dict[str, Any]:
+        evidence_regime: str = "score_bound_correct_model_predictions",
+        focused_pair_id: str | None = None) -> dict[str, Any]:
     if evidence_regime not in {"score_bound_correct_model_predictions",
             "verified_source_evaluator_feedback"}:
         raise ValueError("variable_mapping_candidate_evidence_regime_invalid")
@@ -516,8 +661,16 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
             or checked.get("roster_digest") != roster.get("roster_digest")
             or not isinstance(pairs, list) or len(pairs) != PAIR_COUNT):
         raise ValueError("variable_mapping_candidate_roster_invalid")
+    roster_by_id = {item.get("pair_id"): item for item in pairs
+        if isinstance(item, Mapping)}
+    if len(roster_by_id) != PAIR_COUNT:
+        raise ValueError("variable_mapping_candidate_roster_pair_ids_invalid")
+    if focused_pair_id is not None and focused_pair_id not in roster_by_id:
+        raise ValueError("variable_mapping_candidate_focus_pair_invalid")
+    analysed_pair_ids = ({focused_pair_id} if focused_pair_id is not None
+        else set(roster_by_id))
     source_runs_per_pair = len(pairs[0].get("support_inputs_by_run", []))
-    source_slot_count = PAIR_COUNT * source_runs_per_pair
+    source_slot_count = len(analysed_pair_ids) * source_runs_per_pair
     if (source_runs_per_pair < 2
             or len(plan_paths) != source_slot_count
             or len(score_paths) != source_slot_count
@@ -528,14 +681,10 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
         roster_path=roster_path, key_path=key_path)
     expected_plan_paths = {
         (cohort_plan_path.parent / slot["plan_path"]).resolve(strict=True)
-        for slot in cohort["source_slots"]}
+        for slot in cohort["source_slots"]
+        if focused_pair_id is None or slot.get("pair_id") == focused_pair_id}
     if expected_plan_paths != {path.resolve(strict=True) for path in plan_paths}:
         raise ValueError("variable_mapping_candidate_plan_set_mismatch")
-    roster_by_id = {item.get("pair_id"): item for item in pairs
-        if isinstance(item, Mapping)}
-    if len(roster_by_id) != PAIR_COUNT:
-        raise ValueError("variable_mapping_candidate_roster_pair_ids_invalid")
-
     observations: dict[str, list[tuple[int, int]]] = {
         pair_id: [] for pair_id in roster_by_id}
     feedback_observations: dict[str, list[tuple[int, int]]] = {
@@ -591,7 +740,7 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
         pair_id for pair_id, rows in slot_digests.items()
         if any(row.get("history_projection_posture")
             == "owner_score_unusable" for row in rows)}
-    for pair_id in sorted(roster_by_id):
+    for pair_id in sorted(analysed_pair_ids):
         mapping = roster_by_id[pair_id]
         if pair_id in unscorable_pairs:
             candidate = None
@@ -640,29 +789,37 @@ def audit(*, roster_path: Path, key_path: Path, roster_seed: int,
             "private_mapping_retained": False,
         })
     body = {
-        "schema_version": ("sentientos.variable_mapping_history_candidate_audit:v6"
+        "schema_version": ("sentientos.variable_mapping_history_candidate_audit:v7"
+            if focused_pair_id is not None else
+            "sentientos.variable_mapping_history_candidate_audit:v6"
             if evidence_regime == "verified_source_evaluator_feedback" else
             "sentientos.variable_mapping_history_candidate_audit:v5"),
         **({"evidence_regime": evidence_regime}
             if evidence_regime == "verified_source_evaluator_feedback" else {}),
+        **({"focused_pair_id": focused_pair_id,
+            "cohort_pair_count": PAIR_COUNT,
+            "analysis_scope": "preselected_pair_source_feedback_only:v1"}
+            if focused_pair_id is not None else {}),
         "cohort_plan_digest": next(iter(cohort_plan_digests)),
         "source_provenance_digest": next(iter(source_provenance_digests)),
         "source_repository_revision": next(iter(source_revisions)),
         "roster_digest": roster["roster_digest"],
         "roster_key_file_sha256": key_file_sha256,
-        "pair_count": PAIR_COUNT,
+        "pair_count": len(analysed_pair_ids),
         "source_task_count": source_slot_count,
         "source_runs_per_pair": source_runs_per_pair,
         "unusable_source_score_count": sum(
             row.get("history_projection_posture") == "owner_score_unusable"
             for rows in slot_digests.values() for row in rows),
         "candidate_available_count": available,
-        "candidate_unavailable_count": PAIR_COUNT - available,
+        "candidate_unavailable_count": len(analysed_pair_ids) - available,
         "unscorable_pair_count": len(unscorable_pairs),
         "candidate_match_count": correct,
         "candidate_mismatch_count": available - correct,
-        "candidate_availability_over_all_pairs": available / PAIR_COUNT,
-        "candidate_match_fraction_over_all_pairs": correct / PAIR_COUNT,
+        "candidate_availability_over_all_pairs": (
+            available / len(analysed_pair_ids)),
+        "candidate_match_fraction_over_all_pairs": (
+            correct / len(analysed_pair_ids)),
         "candidate_accuracy_among_available": (
             correct / available if available else None),
         "status_counts": {name: statuses[name] for name in STATUS_NAMES},
@@ -694,6 +851,8 @@ def main() -> int:
         "score_bound_correct_model_predictions",
         "verified_source_evaluator_feedback"),
         default="score_bound_correct_model_predictions")
+    parser.add_argument("--focused-pair-id",
+        help="audit exactly one preselected mapping's complete source-run set")
     args = parser.parse_args()
     inputs = [args.roster, args.roster_key, args.cohort_plan,
         *args.source_plans,
@@ -709,7 +868,8 @@ def main() -> int:
         plan_paths=[path.resolve(strict=True) for path in args.source_plans],
         score_paths=[path.resolve(strict=True) for path in args.source_scores],
         run_roots=[path.resolve(strict=True) for path in args.source_run_roots],
-        evidence_regime=args.evidence_regime)
+        evidence_regime=args.evidence_regime,
+        focused_pair_id=args.focused_pair_id)
     print(_persist_or_verify(report, args.output,
         verify_existing=args.verify_existing))
     return 0

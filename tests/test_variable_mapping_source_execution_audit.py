@@ -28,10 +28,12 @@ def _fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     schedule = {
         "schedule_digest": "sha256:" + "a" * 64,
+        "pair_count": 1,
         "source_slot_count": 1,
         "planned_model_invocation_count": 3,
         "batches": [{"batch_index": 1, "slots": [{
             "run_id": "source-run-1", "plan_digest": "sha256:" + "b" * 64,
+            "task_digest": "sha256:" + "c" * 64,
             "source_run_index": 1,
         }]}],
     }
@@ -180,13 +182,18 @@ def test_schedule_runner_stops_after_first_failed_slot(tmp_path: Path,
     schedule = {
         "schedule_digest": "sha256:" + "a" * 64,
         "cohort_plan_digest": "sha256:" + "e" * 64,
+        "pair_count": 1,
         "source_slot_count": 2,
         "planned_model_invocation_count": 6,
         "batches": [{"batch_index": 1, "slots": [
             {"run_id": "run-1", "plan_path": "source-task-plans/one.json",
-             "plan_digest": "sha256:" + "b" * 64, "source_run_index": 1},
+                 "plan_digest": "sha256:" + "b" * 64,
+                 "task_digest": "sha256:" + "7" * 64,
+                 "source_run_index": 1},
             {"run_id": "run-2", "plan_path": "source-task-plans/two.json",
-             "plan_digest": "sha256:" + "c" * 64, "source_run_index": 1},
+                 "plan_digest": "sha256:" + "c" * 64,
+                 "task_digest": "sha256:" + "8" * 64,
+                 "source_run_index": 1},
         ]}],
         "source_history_boundary_digest": "sha256:" + "d" * 64,
     }

@@ -3890,6 +3890,10 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
                     "source_feedback_digest") if has_source_feedback else None),
                 "source_feedback_observation_count": (len(feedback_example_rows)
                     if has_source_feedback else 0),
+                "source_recurrence_context_id": experience.get(
+                    "source_recurrence_context_id") if has_source_feedback else None,
+                "source_recurrence_context_status": experience.get(
+                    "source_recurrence_context_status") if has_source_feedback else None,
                 "evidence_regime": ("verified_source_evaluator_feedback"
                     if has_source_feedback else "score_bound_correct_model_predictions"),
                 "controlled_task_effect_posture": effect.get("posture"),
@@ -3908,6 +3912,21 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
                     probe_input)
     run_ids = {run_id for run_id, _ in runs}
     run_digests = {run_digest for _, run_digest in runs}
+    single_run_feedback_contexts = {
+        (item.get("source_recurrence_context_id"),
+            item.get("source_recurrence_context_status"))
+        for item in source_refs.values()
+        if item.get("evidence_regime") == "verified_source_evaluator_feedback"
+    }
+    single_run_feedback_candidate = (
+        len(run_digests) == 1
+        and len(answers_by_input) >= 14
+        and all(item.get("evidence_regime") ==
+            "verified_source_evaluator_feedback"
+            for item in source_refs.values())
+        and len(single_run_feedback_contexts) == 1
+        and next(iter(single_run_feedback_contexts))[0] is not None
+        and next(iter(single_run_feedback_contexts))[1] == "stable")
     independent_input_anchor_pair: tuple[str, str] | None = None
     best_anchor_rank: tuple[int, int, int] | None = None
     ordered_run_digests = sorted(inputs_by_run)
@@ -3926,11 +3945,13 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
                 best_anchor_rank = rank
                 independent_input_anchor_pair = (
                     left_run_digest, right_run_digest)
-    if (len(answers_by_input) < 3 or len(run_digests) < 2
+    if (len(answers_by_input) < 3
+            or (len(run_digests) < 2 and not single_run_feedback_candidate)
             or len(run_ids) != len(runs)
             or len(run_digests) != len(runs)
             or len(target_model_digests) != 1
-            or independent_input_anchor_pair is None):
+            or (independent_input_anchor_pair is None
+                and not single_run_feedback_candidate)):
         return None
     source_run_relation_counts = {
         "same_active_model_identity": 0,
@@ -3946,7 +3967,7 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
     if sum(source_run_relation_counts.values()) != len(run_digests):
         return None
     independent_input_anchor_run_digests = list(
-        independent_input_anchor_pair)
+        independent_input_anchor_pair or ())
     ordered_pairs = sorted(answers_by_input.items())
     first_input, first_output = ordered_pairs[0]
     second_input, second_output = ordered_pairs[1]
@@ -3974,7 +3995,7 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
     run_input_counts = [{"source_run_digest": run_digest,
         "distinct_input_count": len(inputs_by_run[run_digest]),
         "independent_input_anchor": run_digest in
-            independent_input_anchor_pair}
+            independent_input_anchor_run_digests}
         for run_digest in sorted(run_digests)]
     model_run_counts: dict[str, int] = {}
     unbound_model_run_count = 0
@@ -4023,7 +4044,7 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
             source_run_relation_counts),
         "supporting_unbound_model_run_count": unbound_model_run_count,
         "independent_input_anchor_run_count": len(
-            independent_input_anchor_pair),
+            independent_input_anchor_run_digests),
         "supporting_source_count": len(ordered_sources),
         "supporting_evidence_regime": (
             "verified_source_evaluator_feedback" if any(item.get(
@@ -4039,10 +4060,16 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
                 == "comparison_unavailable" for item in ordered_sources),
         "omitted_supporting_source_count": len(omitted_sources),
         "omitted_supporting_source_refs_digest": _digest(omitted_sources),
-        "posture": ("provisional_relation_fit_to_source_evaluator_feedback_accumulated_across_runs"
+        "posture": ("provisional_single_run_relation_fit_to_verified_source_feedback"
+            if single_run_feedback_candidate else
+            "provisional_relation_fit_to_source_evaluator_feedback_accumulated_across_runs"
             if any(item.get("evidence_regime") ==
                 "verified_source_evaluator_feedback" for item in ordered_sources)
             else "provisional_relation_fit_to_score_bound_examples_accumulated_across_runs"),
+        **({"single_run_source_feedback_posture":
+            "provisional_candidate_from_at_least_14_distinct_labels_in_one_stable_recurrence_context_attempt",
+            "independent_run_replication_required": True}
+            if single_run_feedback_candidate else {}),
         "scope": ("explicit_task_family_source_feedback_for_target_family"
             if not registered_fixed_family else
             "explicit_registered_same_mapping_source_families_for_target_family"),
@@ -4111,6 +4138,10 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
                     "source_feedback_observation_count"),
                 "independent_input_anchor_run_count": strategy.get(
                     "independent_input_anchor_run_count"),
+                "single_run_source_feedback_posture": strategy.get(
+                    "single_run_source_feedback_posture"),
+                "independent_run_replication_required": strategy.get(
+                    "independent_run_replication_required"),
                 "strategy_digest": strategy.get("strategy_digest"),
             },
             "prescriptive_use_policy": {
@@ -4122,6 +4153,8 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
                     "current_task_contains_explicit_mapping_evidence_conflicting_with_relation",
                     "the_relation_cannot_be_computed_for_a_probe"],
                 "uncertainty": (
+                    "single_attempt_candidate_requires_independent_run_replication_and_held_out_transfer_evaluation"
+                    if strategy.get("single_run_source_feedback_posture") else
                     "held_out_accuracy_and_transfer_performance_are_not_yet_established"),
                 "claim_boundary": (
                     "prediction_is_not_proof_of_transfer_learning_truth_authority_or_cross_model_performance"),
@@ -4172,6 +4205,10 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
                     "source_feedback_observation_count"),
                 "independent_input_anchor_run_count": strategy.get(
                     "independent_input_anchor_run_count"),
+                "single_run_source_feedback_posture": strategy.get(
+                    "single_run_source_feedback_posture"),
+                "independent_run_replication_required": strategy.get(
+                    "independent_run_replication_required"),
                 "strategy_digest": strategy.get("strategy_digest"),
             },
             "applicability_verification": {
@@ -4234,6 +4271,10 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
                     "source_feedback_observation_count"),
                 "independent_input_anchor_run_count": strategy.get(
                     "independent_input_anchor_run_count"),
+                "single_run_source_feedback_posture": strategy.get(
+                    "single_run_source_feedback_posture"),
+                "independent_run_replication_required": strategy.get(
+                    "independent_run_replication_required"),
                 "strategy_digest": strategy.get("strategy_digest"),
             },
             "prescriptive_use_policy": {
@@ -4274,6 +4315,8 @@ def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
             "supporting_distinct_input_count", "supporting_run_count",
             "supporting_evidence_regime", "source_feedback_observation_count",
             "independent_input_anchor_run_count",
+            "single_run_source_feedback_posture",
+            "independent_run_replication_required",
             "cross_run_probe_overlap_count", "supporting_model_identity_count",
             "source_run_model_identity_relation_counts", "supporting_source_count",
             "comparison_unavailable_source_count",
@@ -10928,6 +10971,21 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                     candidate["task_family_accumulated_candidate_strategy"] = (
                         _compact_accumulated_strategy_for_prompt(
                             accumulated_strategy))
+                    if accumulated_strategy.get(
+                            "single_run_source_feedback_posture"):
+                        instruction = candidate_context.get("instruction")
+                        if not isinstance(instruction, str):
+                            raise ResidentDevelopmentalCognitionError(
+                                "developmental_history_instruction_invalid")
+                        candidate_context["instruction"] = instruction + (
+                            " This task-family candidate comes from one source "
+                            "attempt with at least fourteen distinct, evaluator-"
+                            "verified feedback labels in a stable recurrence "
+                            "context. It is provisional until independent source-"
+                            "run replication and held-out transfer are evaluated. "
+                            "Check the current task for conflicts and keep every "
+                            "prediction fallible.")
+                        candidate["instruction"] = candidate_context["instruction"]
                 if self_model_selection is not None:
                     omitted_conflicts = self_model_selection.get(
                         "omitted_conflict_groups", ())
@@ -26508,7 +26566,8 @@ class ResidentDevelopmentalCognitionOwner:
             expected_source_feedback_examples_by_run: tuple[
                 tuple[tuple[int, int], ...], ...
             ] | None = None,
-            expected_support_source_task_digests: tuple[str, ...] | None = None
+            expected_support_source_task_digests: tuple[str, ...] | None = None,
+            allow_single_run_source_feedback_pilot: bool = False
             ) -> dict[str, Any]:
         """Build both owner requests and verify the selected history or instruction ablation."""
         if (not self.config.enabled or not self.config.comparison_enabled
@@ -26528,6 +26587,22 @@ class ResidentDevelopmentalCognitionOwner:
                 or descriptor.get("task_family_id") != specification.get(
                     "task_family_id")
                 or type(require_candidate_relation_matches_task) is not bool
+                or type(allow_single_run_source_feedback_pilot) is not bool
+                or (allow_single_run_source_feedback_pilot and (
+                    not require_candidate_relation_matches_task
+                    or ablation_target != "raw_examples"
+                    or specification.get("task_family_id") !=
+                        "integer_affine_prediction"
+                    or expected_correct_support_examples_by_run is not None
+                    or not isinstance(expected_source_feedback_examples_by_run,
+                        tuple)
+                    or len(expected_source_feedback_examples_by_run) != 1
+                    or len(expected_source_feedback_examples_by_run[0]) != 14
+                    or not isinstance(expected_support_source_task_digests,
+                        tuple)
+                    or len(expected_support_source_task_digests) != 1
+                    or not isinstance(history_record_allowlist, tuple)
+                    or len(history_record_allowlist) != 1))
                 or (require_candidate_relation_matches_task and (
                     (ablation_target != "correct_subset_application_instruction"
                         and expected_source_feedback_examples_by_run is None)
@@ -26547,7 +26622,8 @@ class ResidentDevelopmentalCognitionOwner:
                 or (expected_source_feedback_examples_by_run is not None and (
                     expected_correct_support_examples_by_run is not None
                     or type(expected_source_feedback_examples_by_run) is not tuple
-                    or len(expected_source_feedback_examples_by_run) < 2
+                    or len(expected_source_feedback_examples_by_run) < (
+                        1 if allow_single_run_source_feedback_pilot else 2)
                     or any(type(run_examples) is not tuple
                         or not run_examples
                         or any(type(pair) is not tuple or len(pair) != 2
@@ -26557,7 +26633,8 @@ class ResidentDevelopmentalCognitionOwner:
                             expected_source_feedback_examples_by_run)))
                 or (expected_support_source_task_digests is not None and (
                     type(expected_support_source_task_digests) is not tuple
-                    or len(expected_support_source_task_digests) < 2
+                    or len(expected_support_source_task_digests) < (
+                        1 if allow_single_run_source_feedback_pilot else 2)
                     or any(not isinstance(value, str)
                         or re.fullmatch(r"sha256:[0-9a-f]{64}", value) is None
                         for value in expected_support_source_task_digests)
@@ -27041,6 +27118,8 @@ class ResidentDevelopmentalCognitionOwner:
         omitted_evidence = {}
         if ablation_target == "raw_examples":
             omitted_evidence = {"withheld_example_count": ablation["withheld_example_count"],
+                "withheld_source_feedback_example_count": ablation.get(
+                    "withheld_source_feedback_example_count", 0),
                 "withheld_examples_digest": ablation["withheld_examples_digest"]}
         elif ablation_target == "negative_guidance":
             omitted_evidence = {"removed_negative_example_count": ablation["removed_example_count"],

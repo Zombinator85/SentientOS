@@ -15,6 +15,7 @@ from sentientos.developmental_history_intervention_experiment import (
     DevelopmentalExperimentStore, MAX_EXPERIMENT_ARTIFACT_BYTES,
 )
 from scripts.preflight_resident_historical_examples_pair import (
+    verify_variable_mapping_application_preflight,
     _read_private_task_commitment_key,
     verify_preflight_report,
 )
@@ -73,14 +74,30 @@ def audit_preflight_cohort(*, report_paths: list[Path],
         cycle_index: int = 0,
         history_record_allowlist_paths: list[Path] | None = None,
         task_commitment_key_path: Path | None = None,
-        allow_recomputed_identity_recipe: bool = False
+        allow_recomputed_identity_recipe: bool = False,
+        single_pair_exploratory_pilot: bool = False,
+        variable_mapping_roster_path: Path | None = None,
+        variable_mapping_roster_seed: int | None = None,
+        variable_mapping_pair_id: str | None = None,
+        source_feedback_run_index: int | None = None
         ) -> dict[str, Any]:
-    if (len(report_paths) < 2 or len(report_paths) > 256
+    pilot = single_pair_exploratory_pilot
+    if (type(pilot) is not bool
+            or (len(report_paths) != 1 if pilot else
+                not 2 <= len(report_paths) <= 256)
             or len(verification_paths) != len(report_paths)):
         raise ValueError("historical_examples_preflight_cohort_too_small")
     if (history_record_allowlist_paths is not None
             and len(history_record_allowlist_paths) != len(report_paths)):
         raise ValueError("historical_examples_cohort_allowlist_roster_invalid")
+    if (pilot and (history_record_allowlist_paths is None
+            or variable_mapping_roster_path is None
+            or type(variable_mapping_roster_seed) is not int
+            or not isinstance(variable_mapping_pair_id, str)
+            or type(source_feedback_run_index) is not int
+            or not 1 <= source_feedback_run_index <= 3
+            or task_commitment_key_path is None)):
+        raise ValueError("historical_examples_single_pair_pilot_binding_required")
     task_commitment_key: str | None = None
     task_commitment_key_digest: str | None = None
     if task_commitment_key_path is not None:
@@ -107,7 +124,8 @@ def audit_preflight_cohort(*, report_paths: list[Path],
                     "sentientos.resident_historical_examples_cpu_preflight:v7",
                     "sentientos.resident_historical_examples_cpu_preflight:v8",
                     "sentientos.resident_historical_examples_cpu_preflight:v9",
-                    "sentientos.resident_historical_examples_cpu_preflight:v10"}
+                    "sentientos.resident_historical_examples_cpu_preflight:v10",
+                    "sentientos.resident_historical_examples_cpu_preflight:v11"}
                 or report.get("model_loaded") is not False
                 or report.get("model_invoked") is not False
                 or report.get("learning_established") is not False
@@ -150,19 +168,49 @@ def audit_preflight_cohort(*, report_paths: list[Path],
                 or task_commitment_key_digest is None):
             raise ValueError(
                 "historical_examples_cohort_identity_neutral_inputs_required")
-        task_nonces = (derive_rootless_task_commitment_nonces(
+        task_nonces = (None if pilot else derive_rootless_task_commitment_nonces(
                 task_commitment_key, seed=seed,
                 task_family_id=report.get("task_family_id"))
             if task_commitment_key is not None else None)
-        reconstructed = verify_preflight_report(cycle_root=cycle_root,
-            journal_root=journal_root, report_path=report_path, seed=seed,
-            plan_path=plan_path, cycle_index=cycle_index,
-            history_record_allowlist_file=allowlist_path,
-            task_commitment_nonces=task_nonces,
-            task_commitment_key_file_sha256=task_commitment_key_digest,
-            history_prompt_identity_policy=identity_policy,
-            allow_recomputed_campaign_source_pin_mismatch=(
-                allow_recomputed_identity_recipe))
+        if pilot:
+            if (variable_mapping_roster_path is None
+                    or task_commitment_key_path is None
+                    or variable_mapping_roster_seed is None
+                    or variable_mapping_pair_id is None
+                    or allowlist_path is None):
+                raise ValueError(
+                    "historical_examples_single_pair_pilot_inputs_required")
+            protocol_for_pilot = report.get("historical_examples_protocol")
+            if (report.get("task_family_id") != "integer_affine_prediction"
+                    or report.get("source_evidence_regime") !=
+                        "verified_source_evaluator_feedback"
+                    or report.get("source_feedback_examples_match_roster") is not True
+                    or not isinstance(protocol_for_pilot, Mapping)
+                    or protocol_for_pilot.get(
+                        "withheld_source_feedback_example_count") != 14):
+                raise ValueError(
+                    "historical_examples_single_pair_pilot_source_evidence_invalid")
+            reconstructed = verify_variable_mapping_application_preflight(
+                cycle_root=cycle_root, journal_root=journal_root,
+                report_path=report_path, seed=seed,
+                roster_file=variable_mapping_roster_path,
+                task_commitment_key_file=task_commitment_key_path,
+                roster_seed=variable_mapping_roster_seed,
+                pair_id=variable_mapping_pair_id,
+                history_record_allowlist_file=allowlist_path,
+                plan_path=plan_path, cycle_index=cycle_index,
+                source_evaluator_feedback=True,
+                source_feedback_run_index=source_feedback_run_index)
+        else:
+            reconstructed = verify_preflight_report(cycle_root=cycle_root,
+                journal_root=journal_root, report_path=report_path, seed=seed,
+                plan_path=plan_path, cycle_index=cycle_index,
+                history_record_allowlist_file=allowlist_path,
+                task_commitment_nonces=task_nonces,
+                task_commitment_key_file_sha256=task_commitment_key_digest,
+                history_prompt_identity_policy=identity_policy,
+                allow_recomputed_campaign_source_pin_mismatch=(
+                    allow_recomputed_identity_recipe))
         if dict(verification) != reconstructed:
             raise ValueError(
                 "historical_examples_cohort_verification_reconstruction_mismatch")
@@ -244,12 +292,16 @@ def audit_preflight_cohort(*, report_paths: list[Path],
         task_digests.add(task_digest)
 
     trials.sort(key=lambda row: row["task_generation_seed"])
-    semantic = {"schema_version":
-            "sentientos.historical_examples_preflight_cohort_audit:v1",
+    semantic = {"schema_version": (
+            "sentientos.historical_examples_preflight_cohort_audit:v2"
+            if pilot else
+            "sentientos.historical_examples_preflight_cohort_audit:v1"),
         "trial_count": len(trials), "unique_probe_input_count": len(probe_inputs),
         "shared_boundary": shared, "trials": trials,
         "model_loaded": False, "model_invoked": False,
         "learning_established": False, "authority": False}
+    if pilot:
+        semantic["cohort_posture"] = "single_pair_exploratory_pilot"
     return {**semantic, "cohort_digest": _digest(semantic)}
 
 
@@ -264,6 +316,11 @@ def main() -> int:
     parser.add_argument("--history-record-allowlist-files", type=Path, nargs="+")
     parser.add_argument("--shared-task-commitment-key-file", type=Path)
     parser.add_argument("--allow-recomputed-identity-recipe", action="store_true")
+    parser.add_argument("--single-pair-exploratory-pilot", action="store_true")
+    parser.add_argument("--variable-mapping-roster-file", type=Path)
+    parser.add_argument("--variable-mapping-roster-seed", type=int)
+    parser.add_argument("--variable-mapping-pair-id")
+    parser.add_argument("--source-feedback-run-index", type=int, choices=(1, 2, 3))
     parser.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args()
     result = audit_preflight_cohort(report_paths=args.reports,
@@ -272,7 +329,12 @@ def main() -> int:
         plan_path=args.plan, cycle_index=args.cycle_index,
         history_record_allowlist_paths=args.history_record_allowlist_files,
         task_commitment_key_path=args.shared_task_commitment_key_file,
-        allow_recomputed_identity_recipe=args.allow_recomputed_identity_recipe)
+        allow_recomputed_identity_recipe=args.allow_recomputed_identity_recipe,
+        single_pair_exploratory_pilot=args.single_pair_exploratory_pilot,
+        variable_mapping_roster_path=args.variable_mapping_roster_file,
+        variable_mapping_roster_seed=args.variable_mapping_roster_seed,
+        variable_mapping_pair_id=args.variable_mapping_pair_id,
+        source_feedback_run_index=args.source_feedback_run_index)
     encoded = json.dumps(result, sort_keys=True, indent=2) + "\n"
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8", newline="\n") as stream:

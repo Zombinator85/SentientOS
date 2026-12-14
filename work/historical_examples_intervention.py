@@ -813,11 +813,17 @@ def _validate_preview(preview: Mapping[str, Any], *,
             or preview.get("per_record_strategies_unchanged") is not True
             or preview.get("accumulated_strategy_unchanged") is not True
             or type(preview.get("withheld_example_count")) is not int
-            or preview.get("withheld_example_count", 0) <= 0
+            or preview.get("withheld_example_count", -1) < 0
+            or type(preview.get(
+                "withheld_source_feedback_example_count", 0)) is not int
+            or preview.get("withheld_source_feedback_example_count", 0) < 0
+            or preview.get("withheld_example_count", 0)
+                + preview.get("withheld_source_feedback_example_count", 0) <= 0
             or type(preview.get("retained_per_record_strategy_count")) is not int
             or preview.get("retained_per_record_strategy_count", -1) < 0
-            or preview.get("intervention") !=
-                "remove_examples_arrays_from_selected_history_experiences"
+            or preview.get("intervention") not in {
+                "remove_examples_arrays_from_selected_history_experiences",
+                "remove_examples_and_source_feedback_arrays_from_selected_history_experiences"}
             or preview.get("target_model_identity_digest") !=
                 target_model_identity_digest
             or preview.get("task_digest") != task_digest):
@@ -849,8 +855,7 @@ def _validate_preview(preview: Mapping[str, Any], *,
     if (not isinstance(ablation, Mapping)
             or ablation.get("schema_version") !=
                 "sentientos.objective_historical_examples_prompt_ablation:v1"
-            or ablation.get("intervention") !=
-                "remove_examples_arrays_from_selected_history_experiences"
+            or ablation.get("intervention") != preview.get("intervention")
             or ablation.get("changed_context_fields") != ["developmental_history"]
             or ablation.get("baseline_prompt_digest") !=
                 preview.get("baseline_prompt_digest")
@@ -860,6 +865,8 @@ def _validate_preview(preview: Mapping[str, Any], *,
                 preview.get("withheld_examples_digest")
             or ablation.get("withheld_example_count") !=
                 preview.get("withheld_example_count")
+            or ablation.get("withheld_source_feedback_example_count", 0) !=
+                preview.get("withheld_source_feedback_example_count", 0)
             or ablation.get("per_record_strategies_unchanged") is not True
             or ablation.get("accumulated_strategy_unchanged") is not True
             or ablation.get("inference_performed") is not False
@@ -1106,6 +1113,8 @@ def prepare_historical_examples_pair(*, target_model_identity_digest: str,
         "probe_binding_digests": list(preview["probe_binding_digests"]),
         "answer_key_digest": _digest(dict(answer_key)),
         "withheld_example_count": preview["withheld_example_count"],
+        "withheld_source_feedback_example_count": preview.get(
+            "withheld_source_feedback_example_count", 0),
         "withheld_examples_digest": preview["withheld_examples_digest"],
         "historical_examples_prompt_ablation": dict(
             preview["historical_examples_prompt_ablation"]),
@@ -1175,7 +1184,12 @@ def validate_historical_examples_protocol(*, protocol: Mapping[str, Any],
         _require_digest(protocol.get(field),
             "historical_examples_protocol_binding_invalid")
     if (type(protocol.get("withheld_example_count")) is not int
-            or protocol["withheld_example_count"] <= 0
+            or protocol["withheld_example_count"] < 0
+            or type(protocol.get("withheld_source_feedback_example_count", 0))
+                is not int
+            or protocol.get("withheld_source_feedback_example_count", 0) < 0
+            or protocol["withheld_example_count"]
+                + protocol.get("withheld_source_feedback_example_count", 0) <= 0
             or type(protocol.get("retained_per_record_strategy_count")) is not int
             or protocol["retained_per_record_strategy_count"] < 0):
         raise HistoricalExamplesInterventionError(
@@ -1275,6 +1289,8 @@ def validate_historical_examples_protocol(*, protocol: Mapping[str, Any],
                 protocol.get("withheld_examples_digest")
             or ablation.get("withheld_example_count") !=
                 protocol.get("withheld_example_count")
+            or ablation.get("withheld_source_feedback_example_count", 0) !=
+                protocol.get("withheld_source_feedback_example_count", 0)
             or ablation.get("changed_context_fields") != ["developmental_history"]
             or ablation.get("per_record_strategies_unchanged") is not True
             or ablation.get("accumulated_strategy_unchanged") is not True
@@ -1547,8 +1563,11 @@ def score_verified_historical_examples_pair(*, protocol: Mapping[str, Any],
                 task_family_projection.items() if key != "projection_digest"}
                 if isinstance(task_family_projection, Mapping) else {})
             if (not isinstance(task_family_projection, Mapping)
-                    or task_family_projection.get("schema_version") !=
-                        "sentientos.task_family_history_prompt_projection:v36"
+                    or task_family_projection.get("schema_version") not in {
+                        "sentientos.task_family_history_prompt_projection:v36",
+                        "sentientos.task_family_history_prompt_projection:v37",
+                        "sentientos.task_family_history_prompt_projection:v38",
+                        "sentientos.task_family_history_prompt_projection:v39"}
                     or task_family_projection.get(
                         "governed_request_prompt_digest")
                             != request.get("prompt_digest")
@@ -2074,9 +2093,14 @@ def make_historical_examples_pair_execution_plan(*, cohort: Mapping[str, Any],
         analysis_plan: Mapping[str, Any], runner_cycle_ids: Sequence[str],
         backend_seed: int) -> dict[str, Any]:
     """Freeze pair-level execution identity without claiming full-cycle status."""
+    pilot = (isinstance(cohort, Mapping)
+        and cohort.get("schema_version") ==
+            "sentientos.historical_examples_preflight_cohort_audit:v2"
+        and cohort.get("cohort_posture") == "single_pair_exploratory_pilot")
     if (not isinstance(cohort, Mapping)
-            or cohort.get("schema_version") !=
-                "sentientos.historical_examples_preflight_cohort_audit:v1"
+            or cohort.get("schema_version") not in {
+                "sentientos.historical_examples_preflight_cohort_audit:v1",
+                "sentientos.historical_examples_preflight_cohort_audit:v2"}
             or cohort.get("model_loaded") is not False
             or cohort.get("model_invoked") is not False
             or cohort.get("learning_established") is not False
@@ -2091,7 +2115,8 @@ def make_historical_examples_pair_execution_plan(*, cohort: Mapping[str, Any],
     if (not isinstance(analysis_plan, Mapping)
             or analysis_plan.get("schema_version") not in {
                 "sentientos.historical_examples_pair_cohort_analysis_plan:v1",
-                "sentientos.historical_examples_pair_cohort_analysis_plan:v2"}
+                "sentientos.historical_examples_pair_cohort_analysis_plan:v2",
+                "sentientos.historical_examples_pair_cohort_analysis_plan:v3"}
             or analysis_plan.get("cohort_digest") != cohort["cohort_digest"]
             or analysis_plan.get("model_loaded") is not False
             or analysis_plan.get("model_invoked") is not False
@@ -2113,7 +2138,10 @@ def make_historical_examples_pair_execution_plan(*, cohort: Mapping[str, Any],
             "historical_examples_pair_execution_analysis_digest_mismatch")
     trials = cohort.get("trials")
     shared = cohort.get("shared_boundary")
-    if (not isinstance(trials, list) or len(trials) < 2
+    if (not isinstance(trials, list)
+            or (len(trials) != 1 if pilot else len(trials) < 2)
+            or (not pilot and cohort.get("schema_version") !=
+                "sentientos.historical_examples_preflight_cohort_audit:v1")
             or len(trials) > 32 or cohort.get("trial_count") != len(trials)
             or not isinstance(shared, Mapping)
             or set(shared) not in ({"cycle_root_id", "generation_budget_digest",
@@ -2191,6 +2219,8 @@ def make_historical_examples_pair_execution_plan(*, cohort: Mapping[str, Any],
             "runner_cycle_id": runner_cycle_ids[index],
             "backend_seed": backend_seed})
     semantic = {"schema_version": _PAIR_EXECUTION_PLAN_SCHEMA,
+        **({"cohort_posture": "single_pair_exploratory_pilot"}
+            if pilot else {}),
         "cohort_digest": cohort["cohort_digest"],
         "analysis_plan_digest": analysis_plan["analysis_plan_digest"],
         "source_cycle_root_id": shared["cycle_root_id"],

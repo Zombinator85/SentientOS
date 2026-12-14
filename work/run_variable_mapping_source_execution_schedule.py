@@ -138,7 +138,9 @@ def execute(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
     schedule = _json_object(schedule_raw,
         "variable_mapping_execution_schedule_invalid")
     rebuilt = build_schedule(cohort_plan_path=cohort_plan_path,
-        roster_path=roster_path, key_path=key_path)
+        roster_path=roster_path, key_path=key_path,
+        focused_pair_id=schedule.get("focused_pair_id"),
+        focused_source_run_index=schedule.get("source_run_index"))
     if schedule != rebuilt:
         raise ValueError("variable_mapping_execution_schedule_mismatch")
     if (schedule.get("cohort_plan_digest") != cohort.get("cohort_plan_digest")

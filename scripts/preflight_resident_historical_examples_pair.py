@@ -236,9 +236,105 @@ def _read_history_record_allowlist(path: Path
             "verified_single_source_candidate_record"
         and isinstance(value.get("source_candidate_binding_digest"), str)
         and re.fullmatch(r"sha256:[0-9a-f]{64}", value[
-            "source_candidate_binding_digest"]) is not None)
+            "source_candidate_binding_digest"]) is not None) or (
+        schema == "sentientos.historical_examples_record_allowlist:v3"
+        and value.get("basis") ==
+            "single_verified_source_feedback_record_for_pilot:v1"
+        and isinstance(value.get("source_feedback_binding"), Mapping)
+        and value["source_feedback_binding"].get("schema_version") ==
+            "sentientos.single_source_feedback_transfer_binding:v1"
+        and isinstance(value.get("source_feedback_binding_digest"), str)
+        and value["source_feedback_binding_digest"] == _digest(dict(
+            value["source_feedback_binding"]))
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", value[
+            "source_feedback_binding_digest"]) is not None) or (
+        schema == "sentientos.historical_examples_record_allowlist:v4"
+        and value.get("basis") ==
+            "verified_multi_run_source_evaluator_feedback:v1"
+        and isinstance(value.get("source_feedback_binding"), Mapping)
+        and value["source_feedback_binding"].get("schema_version") ==
+            "sentientos.multi_run_source_feedback_transfer_binding:v1"
+        and isinstance(value.get("source_feedback_binding_digest"), str)
+        and value["source_feedback_binding_digest"] == _digest(dict(
+            value["source_feedback_binding"]))
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", value[
+            "source_feedback_binding_digest"]) is not None)
+    if (schema == "sentientos.historical_examples_record_allowlist:v3"
+            and valid_basis):
+        if not isinstance(ids, list) or not isinstance(digests, dict):
+            raise ValueError(
+                "historical_examples_source_feedback_allowlist_binding_invalid")
+        binding_value = value.get("source_feedback_binding")
+        if not isinstance(binding_value, Mapping):
+            raise ValueError(
+                "historical_examples_source_feedback_allowlist_binding_invalid")
+        binding = binding_value
+        if (len(ids) != 1
+                or binding.get("source_record_id") != ids[0]
+                or not isinstance(binding.get("source_record_digest"), str)
+                or digests.get(ids[0]) !=
+                    binding.get("source_record_digest")
+                or type(binding.get("source_feedback_example_count")) is not int
+                or binding.get("source_feedback_example_count", 0) <= 0
+                or not isinstance(binding.get("source_feedback_digest"), str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                    binding["source_feedback_digest"]) is None
+                or value.get("source_feedback_binding_digest") != _digest(
+                    dict(binding))):
+            raise ValueError(
+                "historical_examples_source_feedback_allowlist_binding_invalid")
+    if (schema == "sentientos.historical_examples_record_allowlist:v4"
+            and valid_basis):
+        binding = value["source_feedback_binding"]
+        source_run_ids = binding.get("source_run_ids")
+        source_task_digests = binding.get("source_task_digests")
+        source_record_ids = binding.get("source_record_ids")
+        source_record_digests = binding.get("source_record_digests")
+        source_score_digests = binding.get("source_score_digests")
+        writeback_digests = binding.get("writeback_receipt_digests")
+        digest_fields = ("source_candidate_audit_digest",
+            "cohort_plan_digest", "roster_digest")
+        if (not isinstance(binding.get("pair_id"), str)
+                or re.fullmatch(r"variable-mapping-[0-9]{2}",
+                    binding["pair_id"]) is None
+                or any(not isinstance(binding.get(field), str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                        binding[field]) is None for field in digest_fields)
+                or not isinstance(source_run_ids, list)
+                or len(source_run_ids) != 3
+                or any(not isinstance(item, str)
+                    or re.fullmatch(r"rootless-cognition-cycle-[0-9a-f]{20}",
+                        item) is None for item in source_run_ids)
+                or len(set(source_run_ids)) != 3
+                or not isinstance(source_task_digests, list)
+                or len(source_task_digests) != 3
+                or any(not isinstance(item, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}", item) is None
+                    for item in source_task_digests)
+                or len(set(source_task_digests)) != 3
+                or not isinstance(source_record_ids, list)
+                or source_record_ids != ids
+                or not isinstance(source_record_digests, dict)
+                or source_record_digests != digests
+                or not isinstance(source_score_digests, list)
+                or len(source_score_digests) != 3
+                or any(not isinstance(item, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}", item) is None
+                    for item in source_score_digests)
+                or len(set(source_score_digests)) != 3
+                or not isinstance(writeback_digests, list)
+                or len(writeback_digests) != 3
+                or any(not isinstance(item, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}", item) is None
+                    for item in writeback_digests)
+                or len(set(writeback_digests)) != 3
+                or binding.get("source_feedback_example_count") != 42
+                or binding.get("source_feedback_distinct_input_count") != 42
+                or binding.get("candidate_matches_private_task") is not True):
+            raise ValueError(
+                "historical_examples_source_feedback_allowlist_binding_invalid")
     if (not valid_basis
-            or not isinstance(ids, list) or not ids
+            or not isinstance(ids, list) or not 1 <= len(ids) <= 8
             or any(not isinstance(item, str) or not item.startswith("devrec-")
                 for item in ids)
             or len(ids) != len(set(ids))
@@ -549,6 +645,7 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
         expected_source_feedback_examples_by_run: tuple[
             tuple[tuple[int, int], ...], ...
         ] | None = None,
+        source_feedback_run_indices: tuple[int, ...] | None = None,
         expected_support_source_task_digests: tuple[str, ...] | None = None,
         variable_mapping_roster_digest: str | None = None,
         variable_mapping_pair_id: str | None = None,
@@ -589,7 +686,17 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                 expected_correct_support_examples_by_run is not None
                 or candidate_bound_raw_example_task
                 or not isinstance(expected_source_feedback_examples_by_run, tuple)
-                or len(expected_source_feedback_examples_by_run) != 3
+                or not 1 <= len(expected_source_feedback_examples_by_run) <= 3
+                or any(type(run_examples) is not tuple or not run_examples
+                    for run_examples in
+                        expected_source_feedback_examples_by_run)
+                or not isinstance(source_feedback_run_indices, tuple)
+                or len(source_feedback_run_indices) != len(
+                    expected_source_feedback_examples_by_run)
+                or any(type(index) is not int or not 1 <= index <= 3
+                    for index in source_feedback_run_indices)
+                or len(set(source_feedback_run_indices)) !=
+                    len(source_feedback_run_indices)
                 or not isinstance(expected_support_source_task_digests, tuple)
                 or len(expected_support_source_task_digests) != len(
                     expected_source_feedback_examples_by_run)))
@@ -930,7 +1037,11 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                 "source_feedback_roster_digest": _digest({
                     "roster_digest": variable_mapping_roster_digest,
                     "source_task_digests": list(
-                        expected_support_source_task_digests or ())})}
+                        expected_support_source_task_digests or ()),
+                    **({"source_run_indices": list(
+                        source_feedback_run_indices)}
+                        if source_feedback_run_indices is not None
+                            and len(source_feedback_run_indices) < 3 else {})})}
                 if feedback_source_application else {}),
             **({"variable_mapping_roster_digest":
                 variable_mapping_roster_digest}
@@ -950,6 +1061,9 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                 / "sentientos/resident_developmental_cognition.py"),
             "task_commitment_nonce_pair_digest": _digest({
                 "schema_version": (
+                    "sentientos.variable_mapping_task_commitment_set:v3"
+                    if variable_mapping_task
+                        and len(task_commitment_nonces) == 2 else
                     "sentientos.variable_mapping_task_commitment_set:v2"
                     if variable_mapping_task
                         and len(task_commitment_nonces) == 4 else
@@ -958,7 +1072,13 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
                     "sentientos.matched_task_commitment_pair:v1"),
                 "task_generation_seed": seed,
                 "task_family_id": task_family_id,
-                **({"support_run_nonces": list(task_commitment_nonces[:-1]),
+                **({"source_run_indices": list(
+                        source_feedback_run_indices or ()),
+                    "support_run_nonces": list(task_commitment_nonces[:-1]),
+                    "held_out_nonce": task_commitment_nonces[-1]}
+                    if variable_mapping_task
+                        and len(task_commitment_nonces) == 2 else
+                    {"support_run_nonces": list(task_commitment_nonces[:-1]),
                     "held_out_nonce": task_commitment_nonces[-1]}
                     if variable_mapping_task
                         and len(task_commitment_nonces) == 4 else
@@ -1003,7 +1123,10 @@ def build_preflight(*, cycle_root: Path, seed: int, journal_root: Path,
             expected_support_source_task_digests=(
                 expected_support_source_task_digests
                 if variable_mapping_task and not candidate_bound_raw_example_task
-                else None))
+                else None),
+            allow_single_run_source_feedback_pilot=(
+                feedback_source_application
+                and len(expected_source_feedback_examples_by_run or ()) == 1))
         if history_allowlist is not None:
             ablation = preview.get({"raw_examples": "historical_examples_prompt_ablation",
                 "negative_guidance": "historical_negative_guidance_ablation",
@@ -1385,6 +1508,7 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
         expected_source_feedback_examples_by_run: tuple[
             tuple[tuple[int, int], ...], ...
         ] | None = None,
+        source_feedback_run_indices: tuple[int, ...] | None = None,
         expected_support_source_task_digests: tuple[str, ...] | None = None,
         variable_mapping_roster_digest: str | None = None,
         variable_mapping_pair_id: str | None = None,
@@ -1553,6 +1677,7 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
                 expected_correct_support_examples_by_run),
             expected_source_feedback_examples_by_run=(
                 expected_source_feedback_examples_by_run),
+        source_feedback_run_indices=source_feedback_run_indices,
             expected_support_source_task_digests=(
                 expected_support_source_task_digests),
             variable_mapping_roster_digest=variable_mapping_roster_digest,
@@ -1805,15 +1930,20 @@ def verify_preflight_report(*, cycle_root: Path, journal_root: Path,
         expected_correct_support_examples_by_run=reconstructed_support,
         expected_source_feedback_examples_by_run=(
             reconstructed_source_feedback),
+        source_feedback_run_indices=source_feedback_run_indices,
         expected_support_source_task_digests=(
             reconstructed_source_task_digests),
+        variable_mapping_roster_digest=variable_mapping_roster_digest,
+        variable_mapping_pair_id=variable_mapping_pair_id,
         candidate_source_binding=(dict(candidate_source_binding)
             if isinstance(candidate_source_binding, Mapping) else None),
         history_prompt_identity_policy=history_prompt_identity_policy,
         authority_map_observed_at=saved.get("authority_map_observed_at"),
         allow_recomputed_campaign_source_pin_mismatch=
             allow_recomputed_campaign_source_pin_mismatch,
-        arm_order_seed=arm_order_seed)
+        arm_order_seed=arm_order_seed,
+        ablation_target=("raw_examples" if reconstructed_source_feedback
+            is not None else "correct_subset_application_instruction"))
     if rebuilt != dict(saved):
         raise ValueError("historical_examples_preflight_reconstruction_mismatch")
     return {"schema_version":
@@ -1871,10 +2001,11 @@ def _read_private_variable_mapping_key(path: Path) -> tuple[str, str]:
 def _variable_mapping_task_bindings(*, master_key: str,
         roster: Mapping[str, Any], roster_seed: int, pair_id: str,
         response_contract_version: int,
-        source_evaluator_feedback: bool = False
+        source_evaluator_feedback: bool = False,
+        source_feedback_run_index: int | None = None
         ) -> tuple[ObjectivePredictionTask,
             tuple[tuple[tuple[int, int], ...], ...],
-            tuple[str, ...], str, tuple[str, ...]]:
+            tuple[str, ...], str, tuple[str, ...], tuple[int, ...]]:
     if roster.get("schema_version") not in {
             "sentientos.variable_mapping_application_roster:v2",
             "sentientos.variable_mapping_application_roster:v3"}:
@@ -1901,8 +2032,23 @@ def _variable_mapping_task_bindings(*, master_key: str,
     support_inputs_by_run = tuple(tuple(values)
         for values in raw_support_inputs)
     commitment_nonces = tuple(raw_nonces)
-    protocol_version = (3 if roster.get("schema_version") ==
-        "sentientos.variable_mapping_application_roster:v3" else 2)
+    selected_run_indices = tuple(range(1, len(support_inputs_by_run) + 1))
+    if source_feedback_run_index is not None:
+        if (not source_evaluator_feedback
+                or type(source_feedback_run_index) is not int
+                or not 1 <= source_feedback_run_index
+                    <= len(support_inputs_by_run)):
+            raise ValueError("variable_mapping_source_feedback_run_index_invalid")
+        selected_run_indices = (source_feedback_run_index,)
+        support_inputs_by_run = (
+            support_inputs_by_run[source_feedback_run_index - 1],)
+        commitment_nonces = (
+            tuple(raw_nonces)[source_feedback_run_index - 1],
+            tuple(raw_nonces)[-1])
+        protocol_version = 4
+    else:
+        protocol_version = (3 if roster.get("schema_version") ==
+            "sentientos.variable_mapping_application_roster:v3" else 2)
     recurrence_context_id = None
     family_contract_version = 5
     if source_evaluator_feedback:
@@ -1925,14 +2071,14 @@ def _variable_mapping_task_bindings(*, master_key: str,
         source_evaluator_feedback=source_evaluator_feedback)
     expected_support_examples_by_run = tuple(
         tuple((probe_input, answer) for probe_input, answer in zip(
-            source_inputs, source_outputs, strict=True))
-        for source_inputs, source_outputs in zip(
-            raw_support_inputs, raw_support_outputs, strict=True))
+            raw_support_inputs[index - 1], raw_support_outputs[index - 1],
+            strict=True))
+        for index in selected_run_indices)
     support_task_digests = tuple(task.public_descriptor()["task_digest"]
         for task in tasks[:-1])
     return (tasks[-1], expected_support_examples_by_run,
         commitment_nonces, verification["roster_digest"],
-        support_task_digests)
+        support_task_digests, selected_run_indices)
 
 
 def build_variable_mapping_application_preflight(*, cycle_root: Path,
@@ -1942,6 +2088,7 @@ def build_variable_mapping_application_preflight(*, cycle_root: Path,
         history_record_allowlist_file: Path,
         arm_order_seed: str | None = None,
         response_contract_version: int = 1,
+        source_feedback_run_index: int | None = None,
         plan_path: Path | None = None, cycle_index: int = 0,
         model_identity_backend_seed: int | None = None,
         owner_prompt_char_budget: int | None = None,
@@ -1954,11 +2101,13 @@ def build_variable_mapping_application_preflight(*, cycle_root: Path,
     master_key, task_commitment_key_file_sha256 = (
         _read_private_variable_mapping_key(task_commitment_key_file))
     roster = _read_private_variable_mapping_roster(roster_file)
-    task, expected_support, nonces, roster_digest, support_task_digests = (
+    task, expected_support, nonces, roster_digest, support_task_digests, \
+        selected_run_indices = (
         _variable_mapping_task_bindings(master_key=master_key,
             roster=roster, roster_seed=roster_seed, pair_id=pair_id,
             response_contract_version=response_contract_version,
-            source_evaluator_feedback=source_evaluator_feedback))
+            source_evaluator_feedback=source_evaluator_feedback,
+            source_feedback_run_index=source_feedback_run_index))
     return build_preflight(cycle_root=cycle_root, seed=seed,
         journal_root=journal_root, plan_path=plan_path, cycle_index=cycle_index,
         task_family_id=VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
@@ -1976,6 +2125,8 @@ def build_variable_mapping_application_preflight(*, cycle_root: Path,
         expected_support_source_task_digests=support_task_digests,
         variable_mapping_roster_digest=roster_digest,
         variable_mapping_pair_id=pair_id,
+        source_feedback_run_indices=(selected_run_indices
+            if source_evaluator_feedback else None),
         allow_recomputed_campaign_source_pin_mismatch=
             allow_recomputed_campaign_source_pin_mismatch,
         arm_order_seed=arm_order_seed,
@@ -1992,6 +2143,7 @@ def verify_variable_mapping_application_preflight(*, cycle_root: Path,
         history_record_allowlist_file: Path,
         response_contract_version: int = 1,
         plan_path: Path | None = None, cycle_index: int = 0,
+        source_feedback_run_index: int | None = None,
         model_identity_backend_seed: int | None = None,
         owner_prompt_char_budget: int | None = None,
         allow_recomputed_campaign_source_pin_mismatch: bool = False,
@@ -2001,11 +2153,13 @@ def verify_variable_mapping_application_preflight(*, cycle_root: Path,
     master_key, task_commitment_key_file_sha256 = (
         _read_private_variable_mapping_key(task_commitment_key_file))
     roster = _read_private_variable_mapping_roster(roster_file)
-    _, expected_support, nonces, roster_digest, support_task_digests = (
+    _, expected_support, nonces, roster_digest, support_task_digests, \
+        selected_run_indices = (
         _variable_mapping_task_bindings(master_key=master_key,
             roster=roster, roster_seed=roster_seed, pair_id=pair_id,
             response_contract_version=response_contract_version,
-            source_evaluator_feedback=source_evaluator_feedback))
+            source_evaluator_feedback=source_evaluator_feedback,
+            source_feedback_run_index=source_feedback_run_index))
     return verify_preflight_report(cycle_root=cycle_root,
         journal_root=journal_root, report_path=report_path, seed=seed,
         plan_path=plan_path, cycle_index=cycle_index,
@@ -2023,6 +2177,8 @@ def verify_variable_mapping_application_preflight(*, cycle_root: Path,
         expected_support_source_task_digests=support_task_digests,
         variable_mapping_roster_digest=roster_digest,
         variable_mapping_pair_id=pair_id,
+        source_feedback_run_indices=(selected_run_indices
+            if source_evaluator_feedback else None),
         transfer_response_contract_version=response_contract_version,
         allow_recomputed_campaign_source_pin_mismatch=
             allow_recomputed_campaign_source_pin_mismatch)
@@ -2049,7 +2205,10 @@ def main() -> int:
     parser.add_argument("--variable-mapping-pair-id",
         help="pair identifier within the private variable-mapping roster")
     parser.add_argument("--source-evaluator-feedback", action="store_true",
-        help="preflight v3 source tasks using verified evaluator feedback")
+        help="preflight source tasks using verified evaluator feedback")
+    parser.add_argument("--source-feedback-run-index", type=int,
+        choices=(1, 2, 3),
+        help="bind transfer to one preregistered source attempt")
     parser.add_argument("--transfer-probe-count", type=int,
         help="number of held-out probes per task (1 to 16; defaults to 3)")
     parser.add_argument("--transfer-response-contract-version", type=int,
@@ -2094,6 +2253,8 @@ def main() -> int:
                 or args.ablation_target !=
                     ("raw_examples" if args.source_evaluator_feedback else
                         "correct_subset_application_instruction")
+                or (args.source_feedback_run_index is not None
+                    and not args.source_evaluator_feedback)
                 or args.history_prompt_identity_policy is not None
                 or args.authority_map_observed_at is not None
                 or args.prompt_preview_only !=
@@ -2114,6 +2275,7 @@ def main() -> int:
                     args.history_record_allowlist_file,
                 response_contract_version=response_version,
                 plan_path=args.plan, cycle_index=args.cycle_index,
+                source_feedback_run_index=args.source_feedback_run_index,
                 model_identity_backend_seed=args.model_identity_backend_seed,
                 owner_prompt_char_budget=args.owner_prompt_char_budget,
                 source_evaluator_feedback=args.source_evaluator_feedback,
@@ -2141,6 +2303,7 @@ def main() -> int:
                 args.history_record_allowlist_file,
             arm_order_seed=args.arm_order_seed,
             response_contract_version=response_version,
+            source_feedback_run_index=args.source_feedback_run_index,
             plan_path=args.plan, cycle_index=args.cycle_index,
             model_identity_backend_seed=args.model_identity_backend_seed,
             owner_prompt_char_budget=args.owner_prompt_char_budget,

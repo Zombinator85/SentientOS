@@ -157,7 +157,7 @@ def test_preflight_rebuilds_feedback_sources_under_stable_context(
     }
     monkeypatch.setattr(preflight, "verify_variable_mapping_application_roster",
         lambda *_args, **_kwargs: {"roster_digest": "sha256:" + "b" * 64})
-    task, feedback, _nonces, _roster_digest, source_digests = (
+    task, feedback, _nonces, _roster_digest, source_digests, _run_indices = (
         preflight._variable_mapping_task_bindings(master_key=key,
             roster=roster, roster_seed=17,
             pair_id="variable-mapping-01", response_contract_version=1,
