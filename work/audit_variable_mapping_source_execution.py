@@ -87,7 +87,8 @@ def audit(*, cohort_plan_path: Path, roster_path: Path, key_path: Path,
         "variable_mapping_execution_schedule_invalid")
     rebuilt_schedule = build_schedule(cohort_plan_path=cohort_plan_path,
         roster_path=roster_path, key_path=key_path,
-        focused_pair_id=recorded_schedule.get("focused_pair_id"))
+        focused_pair_id=recorded_schedule.get("focused_pair_id"),
+        focused_source_run_index=recorded_schedule.get("source_run_index"))
     if recorded_schedule != rebuilt_schedule:
         raise ValueError("variable_mapping_execution_schedule_mismatch")
 
