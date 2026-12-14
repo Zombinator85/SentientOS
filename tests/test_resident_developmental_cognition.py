@@ -21,7 +21,8 @@ from sentientos.developmental_history_intervention_experiment import (
     DevelopmentalHistoryInterventionError,
 )
 from sentientos.developmental_model_replacement_experiment import (
-    OBJECTIVE_SOURCE_FEEDBACK_POLICY, ObjectivePredictionTask,
+    OBJECTIVE_SOURCE_FEEDBACK_POLICY, VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY,
+    ObjectivePredictionTask, variable_mapping_application_task_set,
 )
 from sentientos.objective_task_family_registry import (
     ROOTLESS_INTEGER_AFFINE_SECOND_RULE_TASK_FAMILY,
@@ -1769,6 +1770,90 @@ print(json.dumps({"context_id": context["context_id"],
         ("family-continued-transfer", continued_request["request_digest"])])
     assert child_progression == progression
     assert len(fake.requests) == invocation_count_before_reconstruction
+
+
+def test_historical_pair_preview_accepts_feedback_from_wholly_wrong_sources(
+        tmp_path: Path) -> None:
+    from sentientos.resident_developmental_cognition import (
+        _task_family_history_examples,
+    )
+
+    fake = SessionBoundFakeInvoker()
+    fake.active_model_identity = {"provider": "fixture", "model": "feedback-preview"}
+    fake.objective_mode = "degrade"
+    fake.objective_plan_root = tmp_path / "state" / "developmental_experiments" / "protocols"
+    recurrence_context_id = "ctx_" + "a" * 64
+    cognition, _ = owner(tmp_path, comparison=True, invoker=fake,
+        allowed_source_kinds=("capability_registry", "embodiment"),
+        max_selected_facts=16, max_retrieved_records=8)
+    assert cognition.run_tick(snapshot=snapshot(),
+        tick_id="feedback-preview-seed").written_record_id
+    source_tasks = variable_mapping_application_task_set(
+        multiplier=2, offset=1,
+        support_inputs_by_run=(tuple(range(1, 15)), tuple(range(15, 29)),
+            tuple(range(29, 43))),
+        probe_inputs=tuple(range(100, 112)),
+        commitment_nonces=tuple(f"{value:064x}" for value in range(1, 5)),
+        protocol_version=3, family_contract_version=7,
+        recurrence_context_id=recurrence_context_id,
+        recurrence_context_status="stable", source_evaluator_feedback=True)
+
+    retained_records = []
+    expected_feedback = []
+    source_task_digests = []
+    for index, source_task in enumerate(source_tasks[:-1], start=1):
+        stage_objective_request(tmp_path / "state",
+            request_id=f"feedback-preview-source-{index}", task=source_task)
+        request = load_objective_request(tmp_path / "state")
+        assert request is not None
+        result = cognition.run_objective_intervention_once(snapshot=snapshot(),
+            tick_id=f"feedback-preview-source-run-{index}",
+            objective_task=source_task, request_id=request["request_id"],
+            request_digest=request["request_digest"])
+        assert isinstance(result.changed_cognition_measurement_id, str)
+        run = cognition.experiments.load_run(
+            result.changed_cognition_measurement_id)
+        score = next(row["score"] for row in run["objective_scores"]
+            if row["condition_id"] == "history_present")
+        assert all(row["correct"] is False for row in score["probe_results"])
+        world_records = cognition.experiments.world_state_records(run_refs=((
+            run["run_id"], run["run_digest"]),))
+        written = cognition.run_tick(snapshot=WorldStateBoardBuilder().build(
+            world_records), tick_id=f"feedback-preview-writeback-{index}")
+        assert written.written_record_id
+        record = cognition.writeback.store.get(written.written_record_id)
+        retained_records.append(record)
+        [experience] = _task_family_history_examples(record.candidate,
+            task_family_id=VARIABLE_MAPPING_OBJECTIVE_TASK_FAMILY)
+        expected_feedback.append(tuple((row["probe_input"],
+            row["source_feedback_answer"])
+            for row in experience["source_feedback_examples"]))
+        source_task_digests.append(experience["source_task_digest"])
+
+    target_task = source_tasks[-1]
+    assert target_task.requires_task_family_history is True
+    source_snapshot = WorldStateBoardBuilder().build([])
+    try:
+        preview = cognition.preview_objective_historical_examples_pair(
+            snapshot=source_snapshot, tick_id="feedback-preview-owner-check",
+            objective_task=target_task,
+            ablation_target="raw_examples",
+            history_record_allowlist=tuple(record.record_id
+                for record in retained_records),
+            require_candidate_relation_matches_task=True,
+            expected_source_feedback_examples_by_run=tuple(expected_feedback),
+            expected_support_source_task_digests=tuple(source_task_digests))
+    except Exception as exc:
+        pytest.fail(f"feedback owner preview rejected the roster: {exc!r} "
+            f"{getattr(exc, 'diagnostic', None)!r}")
+    assert preview["inference_performed"] is False
+    ablation = preview["historical_examples_prompt_ablation"]
+    assert set(ablation["selected_record_ids"]) == {
+        record.record_id for record in retained_records}
+    assert len(ablation["selected_record_ids"]) == 3
+    assert ablation["withheld_source_feedback_example_count"] == 42
+    assert ablation["intervention"] == \
+        "remove_examples_and_source_feedback_arrays_from_selected_history_experiences"
 
 
 @pytest.mark.parametrize("family,multiplier,offset", [
