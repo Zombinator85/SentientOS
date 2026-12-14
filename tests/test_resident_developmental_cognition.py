@@ -165,6 +165,32 @@ def test_factorial_strategy_projection_separates_applicability_proof_and_action_
     assert len({json.dumps({key: value for key, value in evidence.items()
         if key not in {"projection_digest", "governed_request_prompt_digest"}},
         sort_keys=True) for evidence in prompt_evidence.values()}) == 1
+    score_bound_projections = (
+        _compact_accumulated_integer_affine_strategy(strategy,
+            include_prescriptive_use_policy=True),
+        _compact_accumulated_integer_affine_strategy(strategy,
+            include_lean_prescriptive_projection=True),
+    )
+    feedback_strategy = {**strategy,
+        "supporting_evidence_regime": "verified_source_evaluator_feedback",
+        "source_feedback_observation_count": 6}
+    feedback_projections = (
+        _compact_accumulated_integer_affine_strategy(feedback_strategy,
+            include_prescriptive_use_policy=True),
+        _compact_accumulated_integer_affine_strategy(feedback_strategy,
+            include_lean_prescriptive_projection=True),
+    )
+    for projection in score_bound_projections:
+        policy = projection["prescriptive_use_policy"]
+        assert policy["apply_when"][2] == (
+            "score_bound_examples_agree_with_relation")
+        assert policy["abstain_when"][1] == "score_bound_example_conflict"
+    for projection in feedback_projections:
+        policy = projection["prescriptive_use_policy"]
+        assert policy["apply_when"][2] == (
+            "verified_source_feedback_supports_relation")
+        assert policy["abstain_when"][1] == (
+            "verified_source_feedback_conflicts_with_relation")
     monkeypatch.delenv("SENTIENTOS_CANDIDATE_APPLICABILITY_PROJECTION")
     assert _compact_accumulated_strategy_for_prompt(strategy) == (
         _compact_accumulated_integer_affine_strategy(strategy,
