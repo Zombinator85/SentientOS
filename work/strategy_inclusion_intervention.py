@@ -30,11 +30,30 @@ _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ARMS = ("strategy_included", "strategy_omitted")
 _OWNER_PREVIEW_V2 = "sentientos.objective_strategy_inclusion_prompt_pair_preview:v2"
 _OWNER_PREVIEW_V3 = "sentientos.objective_strategy_inclusion_prompt_pair_preview:v3"
+STRATEGY_PROJECTION_FACTOR_STATE_SCHEMA = (
+    "sentientos.strategy_projection_factor_state:v1")
 MAX_ARM_RECOVERY_CANDIDATES = 256
 
 
 class StrategyInclusionInterventionError(ValueError):
     """Invalid pair binding or score evidence."""
+
+
+def _validate_strategy_projection_factor_state(value: Any
+        ) -> dict[str, Any] | None:
+    """Validate optional proof/action factor metadata emitted by the owner."""
+    if value is None:
+        return None
+    fields = {"schema_version", "applicability_proof_included",
+        "per_probe_action_guidance_included"}
+    if (not isinstance(value, Mapping) or set(value) != fields
+            or value.get("schema_version") !=
+                STRATEGY_PROJECTION_FACTOR_STATE_SCHEMA
+            or type(value.get("applicability_proof_included")) is not bool
+            or type(value.get("per_probe_action_guidance_included")) is not bool):
+        raise StrategyInclusionInterventionError(
+            "strategy_intervention_projection_factor_state_invalid")
+    return dict(value)
 
 
 def _canonical(value: Any) -> bytes:
@@ -254,7 +273,8 @@ def _require_digest(value: Any, code: str) -> str:
 
 def _verify_owner_prompt_pair_preview(preview: Mapping[str, Any], *,
         target_model_identity_digest: str, task_digest: str
-        ) -> tuple[str, dict[str, str], dict[str, str], list[str]]:
+        ) -> tuple[str, dict[str, str], dict[str, str], list[str],
+            dict[str, Any] | None]:
     """Verify an exact, pre-inference prompt pair returned by the resident owner."""
     preview_schema = preview.get("schema_version")
     if (preview_schema not in {_OWNER_PREVIEW_V2, _OWNER_PREVIEW_V3}
@@ -277,6 +297,8 @@ def _verify_owner_prompt_pair_preview(preview: Mapping[str, Any], *,
     if claimed != _digest(semantic):
         raise StrategyInclusionInterventionError(
             "strategy_intervention_owner_prompt_pair_digest_mismatch")
+    factor_state = _validate_strategy_projection_factor_state(
+        preview.get("strategy_projection_factor_state"))
     request_semantics = preview.get("request_semantics_by_arm")
     if request_semantics is not None:
         request_digests = preview.get("preview_request_digests")
@@ -416,7 +438,8 @@ def _verify_owner_prompt_pair_preview(preview: Mapping[str, Any], *,
     for value in probes:
         _require_digest(value,
             "strategy_intervention_owner_prompt_pair_probe_digest_invalid")
-    return claimed, normalized_prompts, normalized_requests, list(probes)
+    return (claimed, normalized_prompts, normalized_requests, list(probes),
+        factor_state)
 
 
 def prepare_strategy_inclusion_pair(*, target_model_identity_digest: str,
@@ -460,7 +483,7 @@ def prepare_strategy_inclusion_pair(*, target_model_identity_digest: str,
         raise StrategyInclusionInterventionError(
             "strategy_intervention_owner_prompt_pair_invalid")
     (owner_prompt_pair_digest, invocation_prompt_digests,
-        preview_request_digests, probe_binding_digests) = (
+        preview_request_digests, probe_binding_digests, factor_state) = (
         _verify_owner_prompt_pair_preview(owner_prompt_pair_preview,
             target_model_identity_digest=target_model_identity_digest,
             task_digest=task_digest))
@@ -521,6 +544,8 @@ def prepare_strategy_inclusion_pair(*, target_model_identity_digest: str,
         semantic["source_model_identity_digest"] = source_model_identity_digest
         semantic["source_identity_migration_digest"] = (
             source_identity_migration_digest)
+    if factor_state is not None:
+        semantic["strategy_projection_factor_state"] = factor_state
     if owner_prompt_pair_preview["schema_version"] == _OWNER_PREVIEW_V3:
         evidence_summary = dict(owner_prompt_pair_preview[
             "strategy_evidence_summary"])
@@ -557,6 +582,9 @@ def validate_strategy_inclusion_protocol(*, protocol: Mapping[str, Any],
             or not _protocol_preview_binding_valid(protocol)
             or protocol.get("owner_prompt_pair_composition_verified") is not True):
         raise StrategyInclusionInterventionError("strategy_intervention_protocol_invalid")
+    if "strategy_projection_factor_state" in protocol:
+        _validate_strategy_projection_factor_state(
+            protocol["strategy_projection_factor_state"])
     semantic = {key: value for key, value in protocol.items()
         if key != "protocol_digest"}
     protocol_digest = _require_digest(protocol.get("protocol_digest"),
@@ -741,6 +769,9 @@ def score_strategy_inclusion_pair(*, protocol: Mapping[str, Any],
         "learning_established": False,
         "authority": False,
     }
+    if "strategy_projection_factor_state" in protocol:
+        score_semantic["strategy_projection_factor_state"] = dict(
+            protocol["strategy_projection_factor_state"])
     return {**score_semantic, "score_digest": _digest(score_semantic)}
 
 

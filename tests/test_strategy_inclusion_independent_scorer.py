@@ -73,6 +73,20 @@ def test_receipt_output_digest_matches_governed_receipt_encoding() -> None:
     assert not digest.startswith("sha256:")
 
 
+def test_independent_scorer_validates_factor_state_without_coordinator() -> None:
+    factor_state = {
+        "schema_version": "sentientos.strategy_projection_factor_state:v1",
+        "applicability_proof_included": True,
+        "per_probe_action_guidance_included": False,
+    }
+
+    independent_scorer._validate_strategy_projection_factor_state(factor_state)
+    with pytest.raises(IndependentScoreError,
+            match="strategy_projection_factor_state_invalid"):
+        independent_scorer._validate_strategy_projection_factor_state({
+            **factor_state, "applicability_proof_included": 1})
+
+
 def test_v7_execution_rebinding_keeps_prompt_and_migration_bound() -> None:
     preview = {
         "protocol_digest": "sha256:" + "1" * 64,

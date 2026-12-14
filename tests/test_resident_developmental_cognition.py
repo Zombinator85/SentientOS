@@ -1899,6 +1899,8 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
         "factorial_v9_proof_on_action_on": (True, True),
     }
     previews = {}
+    from work import strategy_inclusion_intervention as strategy_intervention
+
     for index, (mode, (proof, action)) in enumerate(factor_modes.items()):
         monkeypatch.setenv("SENTIENTOS_CANDIDATE_APPLICABILITY_PROJECTION", mode)
         fake.valid_authority_digests_for_strategy_preview = True
@@ -1917,6 +1919,53 @@ def test_wrong_source_prediction_keeps_distinct_score_bound_evaluator_feedback(
         assert preview["changed_context_fields"] == [
             "task_family_accumulated_candidate_strategy"]
         previews[mode] = preview
+        # This source fixture is intentionally too small to qualify the v3
+        # evidence summary. Exercise the additive factor-state protocol binding
+        # through the supported v2 preview shape, independently of that gate.
+        protocol_preview = dict(preview)
+        protocol_preview["schema_version"] = (
+            "sentientos.objective_strategy_inclusion_prompt_pair_preview:v2")
+        protocol_preview.pop("strategy_evidence_summary", None)
+        protocol_preview["pair_preview_digest"] = "sha256:" + digest_payload({
+            key: value for key, value in protocol_preview.items()
+            if key != "pair_preview_digest"})
+        protocol = strategy_intervention.prepare_strategy_inclusion_pair(
+            target_model_identity_digest=preview[
+                "target_model_identity_digest"],
+            task_digest=preview["task_digest"],
+            generation_config_digest="sha256:" + "9" * 64,
+            owner_prompt_pair_preview=protocol_preview)["protocol"]
+        expected_factor_state = {
+            "schema_version": "sentientos.strategy_projection_factor_state:v1",
+            "applicability_proof_included": proof,
+            "per_probe_action_guidance_included": action,
+        }
+        assert protocol["strategy_projection_factor_state"] == (
+            expected_factor_state)
+        strategy_intervention.validate_strategy_inclusion_protocol(
+            protocol=protocol,
+            target_model_identity_digest=preview[
+                "target_model_identity_digest"],
+            task_digest=preview["task_digest"])
+        probe_ids = protocol["probe_binding_digests"]
+        score = strategy_intervention.score_strategy_inclusion_pair(
+            protocol=protocol,
+            answer_key={probe_id: 0 for probe_id in probe_ids},
+            predictions={arm: {probe_id: None for probe_id in probe_ids}
+                for arm in ("strategy_included", "strategy_omitted")})
+        assert score["strategy_projection_factor_state"] == (
+            expected_factor_state)
+
+        tampered_protocol = dict(protocol)
+        tampered_protocol["strategy_projection_factor_state"] = {
+            **expected_factor_state, "applicability_proof_included": 1}
+        tampered_protocol["protocol_digest"] = strategy_intervention._digest({
+            key: value for key, value in tampered_protocol.items()
+            if key != "protocol_digest"})
+        with pytest.raises(strategy_intervention.StrategyInclusionInterventionError,
+                match="strategy_intervention_projection_factor_state_invalid"):
+            strategy_intervention.validate_strategy_inclusion_protocol(
+                protocol=tampered_protocol)
     assert len({preview["history_set_digest"] for preview in previews.values()}) == 1
     assert len({preview["invocation_prompt_digests"]["strategy_included"]
         for preview in previews.values()}) == 4
