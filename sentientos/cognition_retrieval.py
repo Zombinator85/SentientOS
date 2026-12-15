@@ -455,12 +455,14 @@ def cognition_tokens(text: str) -> tuple[str, ...]:
             continue
         if current:
             token = "".join(current)
-            if len(token) >= 3 or token in COGNITION_SHORT_ANCHORS:
+            if (len(token) >= 3 or token in COGNITION_SHORT_ANCHORS
+                    or any(character.isdigit() for character in token)):
                 raw_tokens.append(token)
         current.clear()
     if current:
         token = "".join(current)
-        if len(token) >= 3 or token in COGNITION_SHORT_ANCHORS:
+        if (len(token) >= 3 or token in COGNITION_SHORT_ANCHORS
+                or any(character.isdigit() for character in token)):
             raw_tokens.append(token)
     return tuple(normalize_cognition_term(token) for token in raw_tokens)
 

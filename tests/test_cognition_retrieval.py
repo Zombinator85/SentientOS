@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from sentientos.cognition_retrieval import (
+    cognition_tokens,
     derive_ordinary_chat_integer_affine_hypothesis,
     derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
     derive_ordinary_chat_integer_affine_negative_control,
@@ -14,6 +15,10 @@ from sentientos.cognition_retrieval import (
 pytestmark = pytest.mark.no_legacy_skip
 
 TASK_FAMILY = "rootless_integer_affine_transfer_source_near_v9"
+
+
+def test_cognition_tokens_preserve_short_numeric_anchors() -> None:
+    assert cognition_tokens("room 7, build v2") == ("room", "7", "build", "v2")
 
 
 def _examples() -> list[dict[str, object]]:

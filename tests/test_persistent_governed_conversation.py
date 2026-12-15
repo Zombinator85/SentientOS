@@ -4397,6 +4397,21 @@ def test_canonical_memory_retrieval_shares_inflection_normalization(
     assert unrelated_query["memories"] == []
 
 
+def test_canonical_memory_retrieval_preserves_short_numeric_anchors(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    retained = {"id": "memory-room-seven", "text": "The package is in room 7.",
+        "timestamp": "2026-01-01T00:00:00+00:00"}
+    unrelated = {"id": "memory-room-eight", "text": "The package is in room 8.",
+        "timestamp": "2026-01-02T00:00:00+00:00"}
+    store = CanonicalMemoryStore.__new__(CanonicalMemoryStore)
+    monkeypatch.setattr(store, "_records", lambda: ([retained, unrelated], "complete"))
+    monkeypatch.setattr(store, "_legacy_sidecar_posture", lambda: "missing")
+
+    result = store.retrieve("7")
+
+    assert [row["id"] for row in result["memories"]] == ["memory-room-seven"]
+
+
 def test_canonical_memory_source_validation_precedes_bounded_selection(
         monkeypatch: pytest.MonkeyPatch) -> None:
     verified = {"id": "memory-verified",
