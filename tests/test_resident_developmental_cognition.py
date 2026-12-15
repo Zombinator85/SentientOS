@@ -2273,9 +2273,9 @@ def test_distinct_source_feedback_lessons_reconstruct_separately_from_mixed_hist
             ROOTLESS_INTEGER_AFFINE_SECOND_RULE_TASK_FAMILY)) is None
 
 
-def test_two_source_feedback_lessons_remain_family_scoped_after_resident_restart(
+def test_two_same_family_source_feedback_lessons_remain_context_scoped_after_restart(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Admitted feedback for two rules is independently projected after restart."""
+    """Same-family lessons with different contexts stay separate after restart."""
     fake = SessionBoundFakeInvoker()
     fake.active_model_identity = {"provider": "fixture", "model": "two-rules"}
     fake.objective_mode = "degrade"
@@ -2286,16 +2286,18 @@ def test_two_source_feedback_lessons_remain_family_scoped_after_resident_restart
     assert cognition.run_tick(snapshot=snapshot(),
         tick_id="two-rules-source-seed").written_record_id
 
-    families = (
-        (ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY, 2, 1, (2, 5), 100),
-        (ROOTLESS_INTEGER_AFFINE_SECOND_RULE_TASK_FAMILY, 3, -2, (3, 6), 200),
+    lessons = (
+        (ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY, 2, 1,
+            (2, 5), 100),
+        (ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY, 2, 1,
+            (3, 6), 200),
     )
-    retained_refs = {family: [] for family, *_rest in families}
-    context_ids = {family: "ctx_" + f"{index + 1:064x}"
-        for index, (family, *_rest) in enumerate(families)}
-    for family_index, (family, multiplier, offset, starts, target_start) in enumerate(
-            families):
-        recurrence_context_id = context_ids[family]
+    retained_refs = [[] for _ in lessons]
+    context_ids = ["ctx_" + f"{index + 1:064x}"
+        for index in range(len(lessons))]
+    for lesson_index, (family, multiplier, offset, starts, target_start) in enumerate(
+            lessons):
+        recurrence_context_id = context_ids[lesson_index]
         for run_index, start in enumerate(starts):
             task = ObjectivePredictionTask(multiplier, offset, start,
                 (start + 1, start + 2), task_family_id=family,
@@ -2303,7 +2305,7 @@ def test_two_source_feedback_lessons_remain_family_scoped_after_resident_restart
                 recurrence_context_id=recurrence_context_id,
                 recurrence_context_status="stable",
                 source_evaluator_feedback_policy=OBJECTIVE_SOURCE_FEEDBACK_POLICY)
-            request_id = f"two-rules-source-{family_index}-{run_index}"
+            request_id = f"two-rules-source-{lesson_index}-{run_index}"
             stage_objective_request(tmp_path / "state", request_id=request_id,
                 task=task)
             request = load_objective_request(tmp_path / "state")
@@ -2325,7 +2327,7 @@ def test_two_source_feedback_lessons_remain_family_scoped_after_resident_restart
                 source_records), tick_id=request_id + "-writeback")
             assert tick.written_record_id
             retained = cognition.writeback.store.get(tick.written_record_id)
-            retained_refs[family].append((retained.record_id,
+            retained_refs[lesson_index].append((retained.record_id,
                 retained.record_digest))
 
     restarted, _ = owner(tmp_path, comparison=True, invoker=fake,
@@ -2348,12 +2350,12 @@ def test_two_source_feedback_lessons_remain_family_scoped_after_resident_restart
 
     monkeypatch.setattr(restarted, "_run_tick", capture_prompt_preview)
 
-    for family_index, (family, multiplier, offset, _starts, target_start) in enumerate(
-            families):
+    for lesson_index, (family, multiplier, offset, _starts, target_start) in enumerate(
+            lessons):
         child_candidate = _reconstruct_feedback_candidate_in_child(tmp_path,
-            retained_refs[family], receipts=fake.receipts,
+            retained_refs[lesson_index], receipts=fake.receipts,
             active_model_identity=fake.active_model_identity,
-            task_family_id=family, recurrence_context_id=context_ids[family],
+            task_family_id=family, recurrence_context_id=context_ids[lesson_index],
             target_probe_start=target_start)
         expected_relation = (
             f"output = {multiplier} * input "
@@ -2366,7 +2368,7 @@ def test_two_source_feedback_lessons_remain_family_scoped_after_resident_restart
             (target_start + 1, target_start + 2), task_family_id=family,
             requires_task_family_history=True, family_contract_version=7,
             response_contract_version=1,
-            recurrence_context_id=context_ids[family],
+            recurrence_context_id=context_ids[lesson_index],
             recurrence_context_status="stable")
         preview = restarted.preview_objective_strategy_inclusion_pair(
             snapshot=empty_snapshot, tick_id=f"two-rules-preview-{target_start}",
