@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from sentientos.cognition_retrieval import (
+    cognition_numeric_literals,
     cognition_tokens,
     derive_ordinary_chat_integer_affine_hypothesis,
     derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
@@ -19,6 +20,65 @@ TASK_FAMILY = "rootless_integer_affine_transfer_source_near_v9"
 
 def test_cognition_tokens_preserve_short_numeric_anchors() -> None:
     assert cognition_tokens("room 7, build v2") == ("room", "7", "build", "v2")
+
+
+def test_cognition_numeric_literals_preserve_signed_decimal_and_slash_values() -> None:
+    anchors = set(cognition_numeric_literals("−٤٢, +3.50 and 8 / 12."))
+
+    assert "num:-42" in anchors
+    assert "num:3.50" in anchors
+    assert "slash:8/12" in anchors
+    assert "num:42" not in anchors
+    assert "num:3" not in anchors
+    assert "num:8" not in anchors
+    assert "num:12" not in anchors
+
+
+def test_cognition_numeric_literals_normalize_written_and_numeric_dates() -> None:
+    written = set(cognition_numeric_literals("February 29th, 2024"))
+    iso = set(cognition_numeric_literals("2024-02-29T08:30:00Z"))
+    ambiguous = set(cognition_numeric_literals("03/04/2024"))
+    invalid = set(cognition_numeric_literals("February 30th, 2024"))
+
+    assert "date:2024-02-29" in written
+    assert "date:2024-02-29" in iso
+    assert "time:08:30" in iso
+    assert "time:08:30:00" in iso
+    assert "num:30" not in iso
+    assert "num:2024" not in iso
+    assert "date:2024-03-04" in ambiguous
+    assert "date:2024-04-03" in ambiguous
+    assert not any(anchor.startswith("date:") for anchor in invalid)
+
+
+def test_cognition_numeric_literals_normalize_clock_times() -> None:
+    afternoon = set(cognition_numeric_literals("8:30 p.m."))
+    twenty_four_hour = set(cognition_numeric_literals("20:30"))
+    invalid = set(cognition_numeric_literals("25:61"))
+
+    assert "time:20:30" in afternoon
+    assert "time:20:30" in twenty_four_hour
+    assert not any(anchor.startswith("time:") for anchor in invalid)
+
+
+def test_memory_retrieval_uses_exact_literals_and_versions_policy() -> None:
+    from sentientos.canonical_memory import (
+        CANONICAL_MEMORY_RETRIEVAL_POLICY_ID,
+        LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS,
+        _memory_retrieval_terms,
+    )
+
+    terms = _memory_retrieval_terms(
+        "Remember −42.5 at 8:30 p.m. on February 29, 2024.")
+
+    assert "num:-42.5" in terms
+    assert "time:20:30" in terms
+    assert "date:2024-02-29" in terms
+    assert "num:30" not in terms
+    assert CANONICAL_MEMORY_RETRIEVAL_POLICY_ID.endswith(
+        "complete_numeric_date_time_anchors:v51")
+    assert any(policy.endswith("_anchors_and_token_preflight:v50")
+        for policy in LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS)
 
 
 def _examples() -> list[dict[str, object]]:
