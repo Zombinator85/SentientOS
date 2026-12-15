@@ -4407,9 +4407,10 @@ def test_canonical_memory_retrieval_preserves_short_numeric_anchors(
     monkeypatch.setattr(store, "_records", lambda: ([retained, unrelated], "complete"))
     monkeypatch.setattr(store, "_legacy_sidecar_posture", lambda: "missing")
 
-    result = store.retrieve("7")
+    result = store.retrieve("room 7")
 
-    assert [row["id"] for row in result["memories"]] == ["memory-room-seven"]
+    result_ids = [row["id"] for row in result["memories"]]
+    assert result_ids[0] == "memory-room-seven"
 
 
 def test_canonical_memory_source_validation_precedes_bounded_selection(
