@@ -177,11 +177,36 @@ def _validate_strategy_evidence_summary(value: Any, *,
         "relation_withheld", "supporting_answer_values_withheld"}
     fields_v3 = fields_v2 | {
         "supporting_evidence_regime", "source_feedback_observation_count"}
+    fields_v4 = fields_v3 | {
+        "single_run_source_feedback_posture",
+        "independent_run_replication_required"}
     schema = value.get("schema_version") if isinstance(value, Mapping) else None
     expected_fields = (fields_v2 if schema ==
         "sentientos.accumulated_strategy_evidence_summary:v2" else
         fields_v3 if schema ==
-        "sentientos.accumulated_strategy_evidence_summary:v3" else None)
+        "sentientos.accumulated_strategy_evidence_summary:v3" else
+        fields_v4 if schema ==
+        "sentientos.accumulated_strategy_evidence_summary:v4" else None)
+    single_run_feedback_candidate = (
+        schema == "sentientos.accumulated_strategy_evidence_summary:v4"
+        and value.get("supporting_evidence_regime") ==
+            "verified_source_evaluator_feedback"
+        and value.get("posture") ==
+            "provisional_single_run_relation_fit_to_verified_source_feedback"
+        and value.get("single_run_source_feedback_posture") ==
+            "provisional_candidate_from_at_least_14_distinct_labels_in_one_stable_recurrence_context_attempt"
+        and value.get("independent_run_replication_required") is True
+        and type(value.get("supporting_distinct_input_count")) is int
+        and value["supporting_distinct_input_count"] >= 14
+        and type(value.get("supporting_run_count")) is int
+        and value["supporting_run_count"] == 1
+        and type(value.get("supporting_source_count")) is int
+        and value["supporting_source_count"] == 1
+        and type(value.get("independent_input_anchor_run_count")) is int
+        and value["independent_input_anchor_run_count"] == 0
+        and type(value.get("source_feedback_observation_count")) is int
+        and value["source_feedback_observation_count"] >=
+            value["supporting_distinct_input_count"])
     if (not isinstance(value, Mapping) or expected_fields is None
             or set(value) != expected_fields
             or value.get("strategy_digest") != strategy_digest
@@ -196,9 +221,12 @@ def _validate_strategy_evidence_summary(value: Any, *,
             or type(value.get("supporting_distinct_input_count")) is not int
             or value["supporting_distinct_input_count"] < 3
             or type(value.get("supporting_run_count")) is not int
-            or value["supporting_run_count"] < 2
+            or value["supporting_run_count"] < 1
+            or (value["supporting_run_count"] < 2
+                and not single_run_feedback_candidate)
             or type(value.get("independent_input_anchor_run_count")) is not int
-            or value["independent_input_anchor_run_count"] != 2
+            or (value["independent_input_anchor_run_count"] != 2
+                and not single_run_feedback_candidate)
             or not isinstance(value.get(
                 "source_run_model_identity_relation_counts"), Mapping)
             or set(value["source_run_model_identity_relation_counts"]) != {
@@ -212,13 +240,16 @@ def _validate_strategy_evidence_summary(value: Any, *,
                 for field in ("cross_run_probe_overlap_count",
                     "supporting_model_identity_count", "supporting_source_count",
                     "comparison_unavailable_source_count"))
-            or value["supporting_source_count"] < 2
+            or value["supporting_source_count"] < 1
+            or (value["supporting_source_count"] < 2
+                and not single_run_feedback_candidate)
             or value["comparison_unavailable_source_count"] >
                 value["supporting_source_count"]
             or (schema == "sentientos.accumulated_strategy_evidence_summary:v2"
                 and value.get("posture") !=
                     "provisional_relation_fit_to_score_bound_examples_accumulated_across_runs")
-            or (schema == "sentientos.accumulated_strategy_evidence_summary:v3"
+            or (schema in {"sentientos.accumulated_strategy_evidence_summary:v3",
+                    "sentientos.accumulated_strategy_evidence_summary:v4"}
                 and not (
                     value.get("supporting_evidence_regime") ==
                         "score_bound_correct_model_predictions"
@@ -231,7 +262,8 @@ def _validate_strategy_evidence_summary(value: Any, *,
                     and value.get("posture") ==
                         "provisional_relation_fit_to_source_evaluator_feedback_accumulated_across_runs"
                     and type(value.get("source_feedback_observation_count")) is int
-                    and value["source_feedback_observation_count"] > 0))
+                    and value["source_feedback_observation_count"] > 0
+                    or single_run_feedback_candidate))
             or value.get("performance_transfer_established") is not False
             or value.get("learning_established") is not False
             or value.get("historical_only") is not True

@@ -71,11 +71,36 @@ def _validate_strategy_evidence_summary(value: Any, *,
         "relation_withheld", "supporting_answer_values_withheld"}
     fields_v3 = fields_v2 | {
         "supporting_evidence_regime", "source_feedback_observation_count"}
+    fields_v4 = fields_v3 | {
+        "single_run_source_feedback_posture",
+        "independent_run_replication_required"}
     schema = value.get("schema_version") if isinstance(value, Mapping) else None
     expected_fields = (fields_v2 if schema ==
         "sentientos.accumulated_strategy_evidence_summary:v2" else
         fields_v3 if schema ==
-        "sentientos.accumulated_strategy_evidence_summary:v3" else None)
+        "sentientos.accumulated_strategy_evidence_summary:v3" else
+        fields_v4 if schema ==
+        "sentientos.accumulated_strategy_evidence_summary:v4" else None)
+    single_run_feedback_candidate = (
+        schema == "sentientos.accumulated_strategy_evidence_summary:v4"
+        and value.get("supporting_evidence_regime") ==
+            "verified_source_evaluator_feedback"
+        and value.get("posture") ==
+            "provisional_single_run_relation_fit_to_verified_source_feedback"
+        and value.get("single_run_source_feedback_posture") ==
+            "provisional_candidate_from_at_least_14_distinct_labels_in_one_stable_recurrence_context_attempt"
+        and value.get("independent_run_replication_required") is True
+        and type(value.get("supporting_distinct_input_count")) is int
+        and value["supporting_distinct_input_count"] >= 14
+        and type(value.get("supporting_run_count")) is int
+        and value["supporting_run_count"] == 1
+        and type(value.get("supporting_source_count")) is int
+        and value["supporting_source_count"] == 1
+        and type(value.get("independent_input_anchor_run_count")) is int
+        and value["independent_input_anchor_run_count"] == 0
+        and type(value.get("source_feedback_observation_count")) is int
+        and value["source_feedback_observation_count"] >=
+            value["supporting_distinct_input_count"])
     relations = (value.get("source_run_model_identity_relation_counts")
         if isinstance(value, Mapping) else None)
     if (not isinstance(value, Mapping) or expected_fields is None
@@ -92,9 +117,12 @@ def _validate_strategy_evidence_summary(value: Any, *,
             or type(value.get("supporting_distinct_input_count")) is not int
             or value["supporting_distinct_input_count"] < 3
             or type(value.get("supporting_run_count")) is not int
-            or value["supporting_run_count"] < 2
-            or value.get("independent_input_anchor_run_count") != 2
+            or value["supporting_run_count"] < 1
+            or (value["supporting_run_count"] < 2
+                and not single_run_feedback_candidate)
             or type(value.get("independent_input_anchor_run_count")) is not int
+            or (value["independent_input_anchor_run_count"] != 2
+                and not single_run_feedback_candidate)
             or type(value.get("cross_run_probe_overlap_count")) is not int
             or value["cross_run_probe_overlap_count"] < 0
             or type(value.get("supporting_model_identity_count")) is not int
@@ -106,7 +134,9 @@ def _validate_strategy_evidence_summary(value: Any, *,
                 for item in relations.values())
             or sum(relations.values()) != value["supporting_run_count"]
             or type(value.get("supporting_source_count")) is not int
-            or value["supporting_source_count"] < 2
+            or value["supporting_source_count"] < 1
+            or (value["supporting_source_count"] < 2
+                and not single_run_feedback_candidate)
             or type(value.get("comparison_unavailable_source_count")) is not int
             or value["comparison_unavailable_source_count"] < 0
             or value["comparison_unavailable_source_count"] >
@@ -134,7 +164,8 @@ def _validate_strategy_evidence_summary(value: Any, *,
             and value.get("posture") ==
                 "provisional_relation_fit_to_source_evaluator_feedback_accumulated_across_runs"
             and type(feedback_count) is int
-            and feedback_count > 0)
+            and feedback_count > 0
+            or single_run_feedback_candidate)
     if not valid_regime:
         raise IndependentScoreError("strategy_evidence_summary_invalid")
 
