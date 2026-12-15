@@ -28,6 +28,10 @@ from sentientos.private_file_custody import (
 PLAN_SCHEMA = "sentientos.strategy_inclusion_six_lesson_analysis_plan:v1"
 SCORE_SCHEMA = "sentientos.strategy_inclusion_intervention_independent_score:v3"
 OUTPUT_SCHEMA = "sentientos.strategy_inclusion_six_lesson_cohort_summary:v1"
+FROZEN_ANALYSIS_PLAN_DIGEST = (
+    "sha256:1ee143edb94ae56192aa94805e57d0900ede2751d3ea07cbd99b97ffcfa9c807")
+FROZEN_ANALYSIS_PLAN_FILE_SHA256 = (
+    "f411edbeb48936875d29b55c368fcabf962b3af86a187f4925fe92c62e95232b")
 ARMS = ("strategy_included", "strategy_omitted")
 OUTCOMES = ("correct", "incorrect", "abstained")
 MAX_INPUT_BYTES = 16 * 1024 * 1024
@@ -109,6 +113,7 @@ def _validate_plan(plan: dict[str, Any]) -> tuple[list[dict[str, Any]], str]:
                 != "descriptive only; do not treat 72 probes as independent or claim a population treatment effect"
             or not isinstance(pairs, list) or len(pairs) != 6
             or not isinstance(plan_digest, str) or _SHA256.fullmatch(plan_digest) is None
+            or plan_digest != FROZEN_ANALYSIS_PLAN_DIGEST
             or _digest(body) != plan_digest):
         raise CohortReductionError("frozen_six_lesson_analysis_plan_invalid")
     normalized: list[dict[str, Any]] = []
@@ -185,7 +190,10 @@ def _validate_score(score: dict[str, Any], *, pair: dict[str, Any],
         seen_bindings = set(bindings)
         counts = Counter(row["outcome"] for row in rows)
         answered = counts["correct"] + counts["incorrect"]
-        if (summary.get("correct") != counts["correct"]
+        if (type(summary.get("correct")) is not int
+                or type(summary.get("answered")) is not int
+                or type(summary.get("abstained")) is not int
+                or summary.get("correct") != counts["correct"]
                 or summary.get("answered") != answered
                 or summary.get("abstained") != counts["abstained"]):
             raise CohortReductionError("independent_pair_arm_count_mismatch")
@@ -313,6 +321,7 @@ def reduce(plan: dict[str, Any], score_rows: list[dict[str, Any]], *,
         "status": "complete_cohort" if not missing_ids else "incomplete_cohort",
         "cohort_id": plan["cohort_id"],
         "analysis_plan_digest": plan_digest,
+        "analysis_plan_file_sha256": FROZEN_ANALYSIS_PLAN_FILE_SHA256,
         "expected_pair_count": len(pairs),
         "scored_pair_count": len(ordered),
         "scored_lesson_ids": scored_ids,
@@ -374,7 +383,9 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:
-        plan, _ = _read_private_json(args.analysis_plan)
+        plan, plan_raw = _read_private_json(args.analysis_plan)
+        if hashlib.sha256(plan_raw).hexdigest() != FROZEN_ANALYSIS_PLAN_FILE_SHA256:
+            raise CohortReductionError("frozen_analysis_plan_file_sha256_mismatch")
         score_rows: list[dict[str, Any]] = []
         score_file_sha256: list[str] = []
         for path in args.score:
