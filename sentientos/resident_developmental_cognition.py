@@ -26104,7 +26104,7 @@ class ResidentDevelopmentalCognitionOwner:
                     model_identity_digest) is None):
             raise ResidentDevelopmentalCognitionError(
                 "objective_strategy_prompt_preview_model_identity_invalid")
-        evidence_fields = (
+        evidence_fields: tuple[str, ...] = (
             "task_family_id", "history_task_family_ids",
             "supporting_distinct_input_count", "supporting_run_count",
             "independent_input_anchor_run_count",
