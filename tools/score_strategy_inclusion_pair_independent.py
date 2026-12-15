@@ -26,6 +26,7 @@ SCHEMA = "sentientos.strategy_inclusion_intervention_independent_score:v3"
 ARMS = ("strategy_included", "strategy_omitted")
 PROTOCOL_SCHEMA_V6 = "sentientos.strategy_inclusion_intervention_protocol:v6"
 PROTOCOL_SCHEMA_V7 = "sentientos.strategy_inclusion_intervention_protocol:v7"
+TASK_FAMILY_SCHEMA_V7 = "sentientos.affine_prediction_task_family_suite:v7"
 STRATEGY_PROJECTION_FACTOR_STATE_SCHEMA = (
     "sentientos.strategy_projection_factor_state:v1")
 TASK_PLAN_SCHEMAS = {
@@ -429,6 +430,50 @@ def _task_answer_key(task_plan: Mapping[str, Any], protocol: Mapping[str, Any]
         for binding, probe_input in probe_inputs.items()}
 
 
+def _validate_task_specification(task_specification: Any, *,
+        protocol: Mapping[str, Any]) -> None:
+    """Validate the public task shape without importing task-owner code."""
+    if (not isinstance(task_specification, Mapping)
+            or task_specification.get("task_family_id") !=
+                protocol.get("task_family_id")
+            or task_specification.get("requires_task_family_history") is not True
+            or task_specification.get("oracle_scope") !=
+                "deterministic_fixture_not_physical_measurement"):
+        raise IndependentScoreError("private_task_descriptor_mismatch")
+    task_schema = task_specification.get("schema_version")
+    task_fields = {"schema_version", "multiplier", "offset", "oracle_scope"}
+    if task_schema == "sentientos.affine_prediction_task:v1":
+        task_fields.add("probe_input")
+    elif task_schema == "sentientos.affine_prediction_task_suite:v2":
+        task_fields.add("probe_inputs")
+    elif task_schema in {
+            "sentientos.affine_prediction_task_family_suite:v3",
+            "sentientos.affine_prediction_task_family_suite:v4",
+            "sentientos.affine_prediction_task_family_suite:v5",
+            "sentientos.affine_prediction_task_family_suite:v6"}:
+        task_fields.update({"probe_inputs", "task_family_id",
+            "requires_task_family_history"})
+        if task_schema == "sentientos.affine_prediction_task_family_suite:v6":
+            task_fields.add("history_task_family_ids")
+    elif task_schema == TASK_FAMILY_SCHEMA_V7:
+        task_fields.update({"probe_inputs", "task_family_id",
+            "requires_task_family_history", "recurrence_context_id",
+            "recurrence_context_status"})
+        recurrence_context_id = task_specification.get(
+            "recurrence_context_id")
+        if (not isinstance(recurrence_context_id, str)
+                or re.fullmatch(r"ctx_[0-9a-f]{64}",
+                    recurrence_context_id) is None
+                or task_specification.get("recurrence_context_status") not in {
+                    "stable", "changed"}):
+            raise IndependentScoreError(
+                "private_task_recurrence_context_invalid")
+    else:
+        raise IndependentScoreError("private_task_schema_unsupported")
+    if set(task_specification) != task_fields:
+        raise IndependentScoreError("private_task_specification_shape_invalid")
+
+
 def _outcome_row(*, probe: str, answer: int | None,
         answer_key: Mapping[str, int], probe_inputs: Mapping[str, int]
         ) -> dict[str, Any]:
@@ -584,31 +629,7 @@ def score_pair(*, protocol: Mapping[str, Any], task_plan: Mapping[str, Any],
             or claimed_plan_digest != protocol.get("private_task_plan_digest")):
         raise IndependentScoreError("private_task_plan_digest_mismatch")
     task_specification = task_plan.get("task_specification")
-    if (not isinstance(task_specification, Mapping)
-            or task_specification.get("task_family_id") != protocol.get("task_family_id")
-            or task_specification.get("requires_task_family_history") is not True
-            or task_specification.get("oracle_scope") !=
-                "deterministic_fixture_not_physical_measurement"):
-        raise IndependentScoreError("private_task_descriptor_mismatch")
-    task_schema = task_specification.get("schema_version")
-    task_fields = {"schema_version", "multiplier", "offset", "oracle_scope"}
-    if task_schema == "sentientos.affine_prediction_task:v1":
-        task_fields.add("probe_input")
-    elif task_schema == "sentientos.affine_prediction_task_suite:v2":
-        task_fields.add("probe_inputs")
-    elif task_schema in {
-            "sentientos.affine_prediction_task_family_suite:v3",
-            "sentientos.affine_prediction_task_family_suite:v4",
-            "sentientos.affine_prediction_task_family_suite:v5",
-            "sentientos.affine_prediction_task_family_suite:v6"}:
-        task_fields.update({"probe_inputs", "task_family_id",
-            "requires_task_family_history"})
-        if task_schema == "sentientos.affine_prediction_task_family_suite:v6":
-            task_fields.add("history_task_family_ids")
-    else:
-        raise IndependentScoreError("private_task_schema_unsupported")
-    if set(task_specification) != task_fields:
-        raise IndependentScoreError("private_task_specification_shape_invalid")
+    _validate_task_specification(task_specification, protocol=protocol)
     answer_key = _task_answer_key(task_plan, protocol)
     probe_inputs = _task_probe_inputs(task_plan, protocol)
     if _digest(answer_key) != protocol.get("answer_key_digest"):
