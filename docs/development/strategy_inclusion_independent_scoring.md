@@ -4,7 +4,7 @@
 path for the resident accumulated-strategy pair. It does not import the pair
 coordinator or its score function and does not invoke a model.
 
-The scorer accepts the frozen v6 intervention protocol, its private
+The scorer accepts frozen v6 and v7 intervention protocols, their private
 `HistoricalExamplesPairJournal` task-plan record, the two governed invocation
 receipts, and optionally the owner score. It requires the protocol digest from
 the preregistered source outside those artifacts. It checks the protocol and
@@ -38,3 +38,24 @@ protocol, task-plan, answer-key, output parsing, and score aggregation are
 implemented separately. An exact owner-score match establishes agreement for
 these saved artifacts, not model attention, learning, improvement, transfer,
 or authority.
+
+## Source-feedback strategy inclusion
+
+The evidence summary in a strategy-inclusion protocol can use schema v4 for a
+candidate derived from one source attempt. The validator admits this posture
+only when the source is verified evaluator feedback, one run and one source
+contributed the candidate, at least 14 distinct inputs are represented, the
+feedback observation count covers those inputs, there are no independent-run
+anchors, and independent-run replication remains required. Such a summary
+still says learning, transfer, current truth, and authority are unestablished.
+Existing multi-run summaries retain schema v3.
+
+Six CPU preflights now prepare one candidate-included versus candidate-omitted
+pair for each of six distinct feedback lessons, using six disjoint held-out
+tasks. Their prompts differ only in the accumulated candidate-strategy field;
+the selected verified history record and all other task context are held
+constant. These preflights and their independent verifications did not load or
+invoke a model. The separate six-pair raw-example-ablation cohort remains
+unstarted and has a different estimand; the two protocols must not both be
+executed on the same held-out tasks. No answer improvement has yet been
+measured for the source-feedback candidates.
