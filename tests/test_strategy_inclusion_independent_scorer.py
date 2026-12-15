@@ -7,6 +7,7 @@ from tools.score_strategy_inclusion_pair_independent import (
     _digest,
     _outcome_row,
     _task_probe_inputs,
+    _validate_task_specification,
 )
 from tools import score_strategy_inclusion_pair_independent as independent_scorer
 from work import strategy_inclusion_intervention as strategy_intervention
@@ -46,6 +47,59 @@ def test_task_probe_inputs_rejects_probe_binding_substitution() -> None:
     with pytest.raises(IndependentScoreError,
             match="private_task_probe_commitment_mismatch"):
         _task_probe_inputs(task_plan, protocol)
+
+
+def test_recurrence_bound_family_v7_task_specification_is_scoreable() -> None:
+    task_digest = _digest({"task": "recurrence-bound-v7"})
+    probes = [101, 104]
+    task_specification = {
+        "schema_version": independent_scorer.TASK_FAMILY_SCHEMA_V7,
+        "multiplier": 2,
+        "offset": 1,
+        "probe_inputs": probes,
+        "task_family_id": "fixture-recurrence-family",
+        "requires_task_family_history": True,
+        "recurrence_context_id": "ctx_" + "c" * 64,
+        "recurrence_context_status": "stable",
+        "oracle_scope": "deterministic_fixture_not_physical_measurement",
+    }
+
+    _validate_task_specification(task_specification,
+        protocol={"task_family_id": "fixture-recurrence-family"})
+    bindings = _probe_bindings(task_digest, probes)
+    protocol = {"task_digest": task_digest,
+        "probe_binding_digests": bindings}
+    plan = {"task_specification": task_specification}
+
+    assert _task_probe_inputs(plan, protocol) == dict(zip(bindings, probes))
+    assert independent_scorer._task_answer_key(plan, protocol) == {
+        binding: 2 * probe + 1
+        for binding, probe in zip(bindings, probes)}
+
+
+def test_recurrence_bound_family_v7_rejects_invalid_context_and_extra_fields() -> None:
+    task_specification = {
+        "schema_version": independent_scorer.TASK_FAMILY_SCHEMA_V7,
+        "multiplier": 2,
+        "offset": 1,
+        "probe_inputs": [101, 104],
+        "task_family_id": "fixture-recurrence-family",
+        "requires_task_family_history": True,
+        "recurrence_context_id": "ctx_" + "c" * 64,
+        "recurrence_context_status": "unseen",
+        "oracle_scope": "deterministic_fixture_not_physical_measurement",
+    }
+    protocol = {"task_family_id": "fixture-recurrence-family"}
+
+    with pytest.raises(IndependentScoreError,
+            match="private_task_recurrence_context_invalid"):
+        _validate_task_specification(task_specification, protocol=protocol)
+
+    valid = {**task_specification, "recurrence_context_status": "stable",
+        "history_task_family_ids": ["fixture-recurrence-family"]}
+    with pytest.raises(IndependentScoreError,
+            match="private_task_specification_shape_invalid"):
+        _validate_task_specification(valid, protocol=protocol)
 
 
 def test_wrong_input_copy_diagnostic_separates_wrong_copy_from_other_outcomes() -> None:
@@ -144,24 +198,37 @@ def test_evidence_summary_binds_feedback_and_legacy_prediction_regimes() -> None
         }, strategy_digest=strategy_digest)
 
 
+@pytest.mark.parametrize(("task_schema", "plan_schema", "response_schema",
+        "task_extra"), [
+    ("sentientos.affine_prediction_task_family_suite:v3",
+        "sentientos.historical_examples_private_task_plan:v3",
+        "sentientos.integer_prediction_response_with_inferred_relation:v2", {}),
+    (independent_scorer.TASK_FAMILY_SCHEMA_V7,
+        "sentientos.historical_examples_private_task_plan:v1", None, {
+            "recurrence_context_id": "ctx_" + "c" * 64,
+            "recurrence_context_status": "stable",
+        }),
+])
 def test_factor_state_survives_independent_score_and_exact_owner_comparison(
-        monkeypatch) -> None:
+        monkeypatch, task_schema, plan_schema, response_schema,
+        task_extra) -> None:
     arms = independent_scorer.ARMS
     task_digest = _digest({"task": "factor-state-parity"})
     family = "fixture-factor-family"
     probes = [5, 8]
     task_spec = {
-        "schema_version": "sentientos.affine_prediction_task_family_suite:v3",
+        "schema_version": task_schema,
         "multiplier": 2, "offset": 1, "probe_inputs": probes,
         "task_family_id": family, "requires_task_family_history": True,
         "oracle_scope": "deterministic_fixture_not_physical_measurement",
+        **task_extra,
     }
     plan_base = {
-        "schema_version": "sentientos.historical_examples_private_task_plan:v3",
+        "schema_version": plan_schema,
         "task_digest": task_digest, "task_specification": task_spec,
         "task_commitment_nonce": "a" * 64, "authority": False,
-        "response_schema_version": (
-            "sentientos.integer_prediction_response_with_inferred_relation:v2"),
+        **({"response_schema_version": response_schema}
+            if response_schema is not None else {}),
     }
     plan_digest = _digest(plan_base)
     plan_with_digest = {**plan_base, "task_plan_digest": plan_digest}

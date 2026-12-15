@@ -4,9 +4,12 @@
 path for the resident accumulated-strategy pair. It does not import the pair
 coordinator or its score function and does not invoke a model.
 
-The scorer accepts frozen v6 and v7 intervention protocols, their private
-`HistoricalExamplesPairJournal` task-plan record, the two governed invocation
-receipts, and optionally the owner score. It requires the protocol digest from
+The scorer accepts frozen v6 and v7 intervention protocols, private
+`HistoricalExamplesPairJournal` task-plan records (v1 through v3), affine task
+specifications through family schema v7, the two governed invocation receipts,
+and optionally the owner score. Family schema v7 binds the recurring-context
+identifier and its stable/changed status while keeping the existing exact field
+allowlist. It requires the protocol digest from
 the preregistered source outside those artifacts. It checks the protocol and
 journal-record digests, reconstructs the answer key from the private affine
 task plan, binds both receipt outputs to their planned prompts and request
