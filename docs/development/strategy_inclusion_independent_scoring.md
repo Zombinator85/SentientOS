@@ -34,13 +34,15 @@ python -m tools.score_strategy_inclusion_pair_independent \
   --output <private-output.json>
 ```
 
-This is source implementation only. No qualifying pair result has been scored
-with this tool, and no dedicated proof test has been added or run. Receipt
-structure verification uses the shared generic governed-invocation validator;
-protocol, task-plan, answer-key, output parsing, and score aggregation are
-implemented separately. An exact owner-score match establishes agreement for
-these saved artifacts, not model attention, learning, improvement, transfer,
-or authority.
+Focused proof tests now cover recurrence-bound family-v7 task validation,
+rejection of malformed context metadata, and independent-score parity against
+the owner score for both legacy and v7 task plans. No qualifying result from
+the frozen six-pair source-feedback cohort has been scored with this tool yet.
+Receipt structure verification uses the shared generic governed-invocation
+validator; protocol, task-plan, answer-key, output parsing, and score
+aggregation are implemented separately. An exact owner-score match establishes
+agreement for these saved artifacts, not model attention, learning,
+improvement, transfer, or authority.
 
 ## Source-feedback strategy inclusion
 
