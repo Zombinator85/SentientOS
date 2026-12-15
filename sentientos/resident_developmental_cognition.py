@@ -26112,14 +26112,20 @@ class ResidentDevelopmentalCognitionOwner:
             "source_run_model_identity_relation_counts",
             "supporting_source_count", "comparison_unavailable_source_count",
             "supporting_evidence_regime", "source_feedback_observation_count",
-            "single_run_source_feedback_posture",
-            "independent_run_replication_required",
             "posture", "performance_transfer_established",
             "learning_established", "historical_only", "current_truth",
             "authority", "strategy_digest")
+        single_run_feedback_evidence = bool(
+            strategy.get("single_run_source_feedback_posture"))
+        if single_run_feedback_evidence:
+            evidence_fields = (*evidence_fields,
+                "single_run_source_feedback_posture",
+                "independent_run_replication_required")
         strategy_evidence = {
             "schema_version": (
-                "sentientos.accumulated_strategy_evidence_summary:v4"),
+                "sentientos.accumulated_strategy_evidence_summary:v4"
+                if single_run_feedback_evidence else
+                "sentientos.accumulated_strategy_evidence_summary:v3"),
             **{key: strategy.get(key) for key in evidence_fields},
             "relation_withheld": True,
             "supporting_answer_values_withheld": True,
