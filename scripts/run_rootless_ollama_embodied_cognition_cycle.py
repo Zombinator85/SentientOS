@@ -1802,7 +1802,7 @@ def _load_strategy_inclusion_execution_context() -> dict[str, Any] | None:
             "strategy_inclusion_preview_report_invalid")
     cycle_root_id = report.get("cycle_root_id")
     if (not isinstance(cycle_root_id, str)
-            or re.fullmatch(r"rootless-cognition-cycle-[0-9]{20}",
+            or re.fullmatch(r"rootless-cognition-cycle-[0-9a-f]{20}",
                 cycle_root_id, flags=re.ASCII) is None):
         raise RootlessExperimentalError(
             "strategy_inclusion_source_cycle_invalid")
