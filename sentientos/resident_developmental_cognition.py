@@ -10971,21 +10971,6 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                     candidate["task_family_accumulated_candidate_strategy"] = (
                         _compact_accumulated_strategy_for_prompt(
                             accumulated_strategy))
-                    if accumulated_strategy.get(
-                            "single_run_source_feedback_posture"):
-                        instruction = candidate_context.get("instruction")
-                        if not isinstance(instruction, str):
-                            raise ResidentDevelopmentalCognitionError(
-                                "developmental_history_instruction_invalid")
-                        candidate_context["instruction"] = instruction + (
-                            " This task-family candidate comes from one source "
-                            "attempt with at least fourteen distinct, evaluator-"
-                            "verified feedback labels in a stable recurrence "
-                            "context. It is provisional until independent source-"
-                            "run replication and held-out transfer are evaluated. "
-                            "Check the current task for conflicts and keep every "
-                            "prediction fallible.")
-                        candidate["instruction"] = candidate_context["instruction"]
                 if self_model_selection is not None:
                     omitted_conflicts = self_model_selection.get(
                         "omitted_conflict_groups", ())
@@ -11149,7 +11134,9 @@ def _bind_history_and_epistemic_context(*, context: Mapping[str, Any],
                         "supporting_source_count",
                         "comparison_unavailable_source_count",
                         "supporting_evidence_regime",
-                        "source_feedback_observation_count", "posture",
+                        "source_feedback_observation_count",
+                        "single_run_source_feedback_posture",
+                        "independent_run_replication_required", "posture",
                         "performance_transfer_established",
                         "learning_established", "historical_only",
                         "current_truth", "authority", "strategy_digest")
@@ -26117,7 +26104,7 @@ class ResidentDevelopmentalCognitionOwner:
                     model_identity_digest) is None):
             raise ResidentDevelopmentalCognitionError(
                 "objective_strategy_prompt_preview_model_identity_invalid")
-        evidence_fields = (
+        evidence_fields: tuple[str, ...] = (
             "task_family_id", "history_task_family_ids",
             "supporting_distinct_input_count", "supporting_run_count",
             "independent_input_anchor_run_count",
@@ -26128,13 +26115,40 @@ class ResidentDevelopmentalCognitionOwner:
             "posture", "performance_transfer_established",
             "learning_established", "historical_only", "current_truth",
             "authority", "strategy_digest")
+        single_run_feedback_evidence = bool(
+            strategy.get("single_run_source_feedback_posture"))
+        if single_run_feedback_evidence:
+            evidence_fields = (*evidence_fields,
+                "single_run_source_feedback_posture",
+                "independent_run_replication_required")
         strategy_evidence = {
             "schema_version": (
+                "sentientos.accumulated_strategy_evidence_summary:v4"
+                if single_run_feedback_evidence else
                 "sentientos.accumulated_strategy_evidence_summary:v3"),
             **{key: strategy.get(key) for key in evidence_fields},
             "relation_withheld": True,
             "supporting_answer_values_withheld": True,
         }
+        single_run_feedback_candidate = (
+            strategy_evidence["supporting_evidence_regime"] ==
+                "verified_source_evaluator_feedback"
+            and strategy_evidence["posture"] ==
+                "provisional_single_run_relation_fit_to_verified_source_feedback"
+            and strategy_evidence["single_run_source_feedback_posture"] ==
+                "provisional_candidate_from_at_least_14_distinct_labels_in_one_stable_recurrence_context_attempt"
+            and strategy_evidence["independent_run_replication_required"] is True
+            and strategy_evidence["supporting_run_count"] == 1
+            and strategy_evidence["supporting_source_count"] == 1
+            and strategy_evidence["independent_input_anchor_run_count"] == 0
+            and type(strategy_evidence[
+                "supporting_distinct_input_count"]) is int
+            and strategy_evidence["supporting_distinct_input_count"] >= 14
+            and type(strategy_evidence[
+                "source_feedback_observation_count"]) is int
+            and strategy_evidence["source_feedback_observation_count"] >= 14
+            and strategy_evidence["source_feedback_observation_count"] >=
+                strategy_evidence["supporting_distinct_input_count"])
         if (not isinstance(strategy_evidence["strategy_digest"], str)
                 or re.fullmatch(r"sha256:[0-9a-f]{64}",
                     strategy_evidence["strategy_digest"]) is None
@@ -26152,10 +26166,13 @@ class ResidentDevelopmentalCognitionOwner:
                     is not int
                 or strategy_evidence["supporting_distinct_input_count"] < 3
                 or type(strategy_evidence["supporting_run_count"]) is not int
-                or strategy_evidence["supporting_run_count"] < 2
+                or strategy_evidence["supporting_run_count"] < 1
+                or (strategy_evidence["supporting_run_count"] < 2
+                    and not single_run_feedback_candidate)
                 or type(strategy_evidence[
                     "independent_input_anchor_run_count"]) is not int
-                or strategy_evidence["independent_input_anchor_run_count"] != 2
+                or (strategy_evidence["independent_input_anchor_run_count"] != 2
+                    and not single_run_feedback_candidate)
                 or type(strategy_evidence["cross_run_probe_overlap_count"])
                     is not int
                 or strategy_evidence["cross_run_probe_overlap_count"] < 0
@@ -26176,7 +26193,9 @@ class ResidentDevelopmentalCognitionOwner:
                     "source_run_model_identity_relation_counts"].values()) !=
                         strategy_evidence["supporting_run_count"]
                 or type(strategy_evidence["supporting_source_count"]) is not int
-                or strategy_evidence["supporting_source_count"] < 2
+                or strategy_evidence["supporting_source_count"] < 1
+                or (strategy_evidence["supporting_source_count"] < 2
+                    and not single_run_feedback_candidate)
                 or type(strategy_evidence[
                     "comparison_unavailable_source_count"]) is not int
                 or strategy_evidence[
@@ -26197,7 +26216,8 @@ class ResidentDevelopmentalCognitionOwner:
                     and type(strategy_evidence[
                         "source_feedback_observation_count"]) is int
                     and strategy_evidence["source_feedback_observation_count"] >=
-                        strategy_evidence["supporting_distinct_input_count"])
+                        strategy_evidence["supporting_distinct_input_count"]
+                    or single_run_feedback_candidate)
                 or strategy_evidence["performance_transfer_established"] is not False
                 or strategy_evidence["learning_established"] is not False
                 or strategy_evidence["historical_only"] is not True
