@@ -8480,10 +8480,12 @@ def test_semantic_history_samples_older_lexically_disjoint_experience(
     selected = None
     embedded_texts = ()
     for variant in range(64):
+        variant_label = (chr(ord("a") + variant // 26)
+            + chr(ord("a") + variant % 26))
         selected = ResidentDevelopmentalCognitionOwner._prior_projection(
-            fake_owner, state, f"later-monsoon-query-{variant}",
+            fake_owner, state, f"later-monsoon-query-{variant_label}",
             relevance_query=("Where is the refuge during the monsoon? "
-                f"paraphrase {variant}."))
+                f"paraphrase {variant_label}."))
         embedded_texts = observed["texts"][1:]
         if any("basalt outpost" in text for text in embedded_texts):
             break
