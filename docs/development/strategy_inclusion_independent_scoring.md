@@ -64,3 +64,27 @@ invoke a model. The separate six-pair raw-example-ablation cohort remains
 unstarted and has a different estimand; the two protocols must not both be
 executed on the same held-out tasks. No answer improvement has yet been
 measured for the source-feedback candidates.
+
+## Six-lesson cohort reduction
+
+After independently scoring each available pair, reduce only those
+answer-free reports with `tools/reduce_strategy_inclusion_six_lesson_cohort.py`:
+
+```text
+python -m tools.reduce_strategy_inclusion_six_lesson_cohort \
+  --analysis-plan <private-six-lesson-analysis-plan.json> \
+  --score <private-pair-independent-score.json> \
+  --score <another-private-pair-independent-score.json> \
+  --output <private-cohort-summary.json>
+```
+
+Repeat `--score` for each scored pair; an incomplete cohort is summarized
+without replacing missing pairs. The reducer accepts only the frozen analysis
+plan (semantic digest `sha256:1ee143edb94ae56192aa94805e57d0900ede2751d3ea07cbd99b97ffcfa9c807`,
+file SHA-256 `f411edbeb48936875d29b55c368fcabf962b3af86a187f4925fe92c62e95232b`)
+and pair reports from one scorer source revision. It reads no task plans,
+answer keys, prompts, or inference receipts. Run it in the Ubuntu/WSL custody
+environment; it fails closed where POSIX private-file custody is unavailable.
+The immutable private summary preserves the six pair-level primary outcomes,
+descriptive matched transitions, the reviewer-unblinding disclosure, and
+score-file hashes. It makes no population or learning claim.
