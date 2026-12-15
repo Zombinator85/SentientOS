@@ -5600,6 +5600,12 @@ def _bounded_failure_code(exc: BaseException) -> str | None:
         prefix = message.partition(":")[0]
         if re.fullmatch(r"[a-z0-9_]{1,120}", prefix):
             return prefix
+    if isinstance(exc, HistoricalExamplesInterventionError):
+        match = re.fullmatch(
+            r"(historical_examples_pair_arm_outcome_ambiguous):"
+            r"(examples_included|examples_omitted)", message)
+        if match is not None:
+            return match.group(1)
     return None
 
 

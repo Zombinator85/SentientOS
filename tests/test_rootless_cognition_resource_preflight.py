@@ -1647,6 +1647,15 @@ def test_failure_code_keeps_only_bounded_non_output_diagnostics(runner):
         "resident_response_schema_invalid")
     assert runner._failure_code(ValueError(
         "raw model text: requested_pose=reach")) == "ValueError"
+    from work.historical_examples_intervention import (
+        HistoricalExamplesInterventionError,
+    )
+    assert runner._failure_code(HistoricalExamplesInterventionError(
+        "historical_examples_pair_arm_outcome_ambiguous:examples_included")) == (
+            "historical_examples_pair_arm_outcome_ambiguous")
+    assert runner._failure_code(HistoricalExamplesInterventionError(
+        "historical_examples_pair_arm_outcome_ambiguous:private detail")) == (
+            "HistoricalExamplesInterventionError")
 
 
 def test_failure_cause_code_keeps_only_bounded_machine_reason(runner):
