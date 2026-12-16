@@ -4397,6 +4397,46 @@ def test_canonical_memory_retrieval_shares_inflection_normalization(
     assert unrelated_query["memories"] == []
 
 
+def test_canonical_memory_retrieval_preserves_short_numeric_anchors(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    retained = {"id": "memory-room-seven", "text": "The package is in room 7.",
+        "timestamp": "2026-01-01T00:00:00+00:00"}
+    unrelated = {"id": "memory-room-eight", "text": "The package is in room 8.",
+        "timestamp": "2026-01-02T00:00:00+00:00"}
+    store = CanonicalMemoryStore.__new__(CanonicalMemoryStore)
+    monkeypatch.setattr(store, "_records", lambda: ([retained, unrelated], "complete"))
+    monkeypatch.setattr(store, "_legacy_sidecar_posture", lambda: "missing")
+
+    result = store.retrieve("room 7")
+
+    result_ids = [row["id"] for row in result["memories"]]
+    assert result_ids[0] == "memory-room-seven"
+
+
+def test_canonical_memory_retrieval_matches_exact_datetime_anchors(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    evening = {"id": "memory-evening-pickup",
+        "text": "The package pickup is at 8:30 p.m. on February 29, 2024.",
+        "timestamp": "2026-01-01T00:00:00+00:00"}
+    morning = {"id": "memory-morning-pickup",
+        "text": "The package pickup is at 8:30 a.m. on February 29, 2024.",
+        "timestamp": "2026-01-02T00:00:00+00:00"}
+    prior_day = {"id": "memory-prior-day-pickup",
+        "text": "The package pickup is at 8:30 p.m. on February 28, 2024.",
+        "timestamp": "2026-01-03T00:00:00+00:00"}
+    store = CanonicalMemoryStore.__new__(CanonicalMemoryStore)
+    monkeypatch.setattr(store, "_records", lambda: (
+        [morning, prior_day, evening], "complete"))
+    monkeypatch.setattr(store, "_legacy_sidecar_posture", lambda: "missing")
+
+    result = store.retrieve(
+        "When is the package pickup on February 29, 2024 at 8:30 p.m.?",
+        limit=3)
+
+    assert [row["id"] for row in result["memories"]][0] == (
+        "memory-evening-pickup")
+
+
 def test_canonical_memory_source_validation_precedes_bounded_selection(
         monkeypatch: pytest.MonkeyPatch) -> None:
     verified = {"id": "memory-verified",

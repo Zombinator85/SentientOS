@@ -10,6 +10,7 @@ from .cognition_retrieval import (
     COGNITION_SEMANTIC_QUERY_VIEW_CHARS,
     COGNITION_SEMANTIC_QUERY_VIEW_OVERLAP_CHARS,
     COGNITION_SHORT_ANCHORS,
+    cognition_numeric_literals,
     cognition_tokens,
     query_anchor_text_view,
 )
@@ -50,8 +51,32 @@ CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "present_perfect_message_question_filter_"
     "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
     "preserve_query_punctuation_filter_event_questions_"
-    "query_anchored_long_query_and_long_record_semantic_views_query_view_aligned_correction_candidate_anchors_and_token_preflight:v50")
+    "query_anchored_long_query_and_long_record_semantic_views_query_view_aligned_correction_candidate_anchors_and_token_preflight_complete_numeric_date_time_anchors_ambiguous_date_locale_isolation:v52")
 LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_query_and_long_record_semantic_views_query_view_aligned_correction_candidate_anchors_and_token_preflight_complete_numeric_date_time_anchors:v51",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_query_and_long_record_semantic_views_query_view_aligned_correction_candidate_anchors_and_token_preflight:v50",
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
     "collective_subject_past_questions_prior_message_recall_verb_forms_"
@@ -551,13 +576,16 @@ class ExplicitRetentionAdmissionGate:
         body={"decision":decision,"candidate_digest":cd,"request_id":str(candidate.get("request_id") or ""),"authority":"explicit_retention_admission_gate"}
         return RetentionAdmission(decision,cd,body["request_id"],digest(body),None if valid else "invalid_explicit_user_candidate")
 def _memory_retrieval_terms(text: str) -> set[str]:
-    """Use content anchors so common chat phrasing cannot dominate memory matches."""
+    """Use content anchors and complete numeric literals for memory matches."""
     terms: set[str] = set()
     for token in cognition_tokens(text):
-        if ((len(token) <= 2 and token not in COGNITION_SHORT_ANCHORS)
+        if (token.isdecimal()
+                or (len(token) <= 2 and token not in COGNITION_SHORT_ANCHORS
+                    and not any(character.isdigit() for character in token))
                 or token in _MEMORY_RETRIEVAL_STOP_WORDS):
             continue
         terms.add(token)
+    terms.update(cognition_numeric_literals(text))
     return terms
 
 

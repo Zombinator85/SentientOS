@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import date
 from fractions import Fraction
 from typing import Any, Callable, Iterable, Mapping
 
@@ -253,6 +254,61 @@ _ELLIPTICAL_FOLLOW_UP_CUES = frozenset((
     "again", "else", "next", "same", "there", "then"))
 COGNITION_SHORT_ANCHORS = frozenset(("ai", "ar", "ml", "os", "vr"))
 
+_NUMERIC_DATE_LITERAL_PATTERN = re.compile(
+    r"(?<![\w.+\u2212-])(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|"
+    r"\d{1,2}[-/]\d{1,2}[-/]\d{4})"
+    r"(?=(?:t|[^\w.]|$|\.(?:\s|$)))", re.UNICODE)
+_NUMERIC_LITERAL_PATTERN = re.compile(
+    r"(?<![\w.+-])[+\-\u2212]?\d+(?:[.,]\d+)*"
+    r"(?:(?![\w.])|(?=\.(?:\s|$)))",
+    re.UNICODE)
+_SLASHED_NUMERIC_VALUE_PATTERN = re.compile(
+    r"(?<![\w.+/\-])[+\-\u2212]?\d+(?:[.,]\d+)*"
+    r"\s*/\s*[+\-\u2212]?\d+(?:[.,]\d+)*"
+    r"(?:(?![\w./])|(?=\.(?:\s|$)))",
+    re.UNICODE)
+_CLOCK_TIME_PATTERN = re.compile(
+    r"(?<![\w.+\-])(?P<hour>\d{1,2}):(?P<minute>\d{2})"
+    r"(?::(?P<second>\d{2}))?"
+    r"(?:\s*(?P<meridiem>a\.?m\.?|p\.?m\.?))?"
+    r"(?:(?![\w.])|(?=\.(?:\s|$)))",
+    re.UNICODE)
+_ISO_TIMESTAMP_CLOCK_TIME_PATTERN = re.compile(
+    r"(?<=\d{4}-\d{2}-\d{2}t)(?P<hour>\d{2}):(?P<minute>\d{2})"
+    r"(?::(?P<second>\d{2}))?(?:z|[+-]\d{2}:?\d{2})?"
+    r"(?:(?![\w.])|(?=\.(?:\s|$)))",
+    re.UNICODE)
+
+
+def _normalize_unicode_decimal_digits(value: str) -> str:
+    """Normalize Unicode decimal digits inside exact numeric anchors."""
+    return "".join(str(unicodedata.decimal(character))
+        if unicodedata.category(character) == "Nd" else character
+        for character in value)
+
+
+_COGNITION_MONTH_NUMBERS = {
+    "january": 1, "jan": 1, "february": 2, "feb": 2,
+    "march": 3, "mar": 3, "april": 4, "apr": 4,
+    "may": 5, "june": 6, "jun": 6, "july": 7, "jul": 7,
+    "august": 8, "aug": 8, "september": 9, "sep": 9, "sept": 9,
+    "october": 10, "oct": 10, "november": 11, "nov": 11,
+    "december": 12, "dec": 12,
+}
+_COGNITION_MONTH_PATTERN = "|".join(sorted(
+    (re.escape(month) for month in _COGNITION_MONTH_NUMBERS),
+    key=len, reverse=True))
+_MONTH_FIRST_DATE_PATTERN = re.compile(
+    rf"(?<!\w)(?P<month>{_COGNITION_MONTH_PATTERN})\.?\s+"
+    r"(?P<day>\d{1,2})(?P<suffix>st|nd|rd|th)?"
+    r"(?:,?\s+(?P<year>\d{4}))?(?!\w)",
+    re.IGNORECASE | re.UNICODE)
+_DAY_FIRST_DATE_PATTERN = re.compile(
+    rf"(?<!\w)(?P<day>\d{{1,2}})(?P<suffix>st|nd|rd|th)?\s+"
+    rf"(?P<month>{_COGNITION_MONTH_PATTERN})\.?"
+    r"(?:,?\s+(?P<year>\d{4}))?(?!\w)",
+    re.IGNORECASE | re.UNICODE)
+
 _NONVERB_ING_WORDS = frozenset((
     "anything", "ceiling", "evening", "everything", "morning", "nothing",
     "something"))
@@ -455,14 +511,134 @@ def cognition_tokens(text: str) -> tuple[str, ...]:
             continue
         if current:
             token = "".join(current)
-            if len(token) >= 3 or token in COGNITION_SHORT_ANCHORS:
+            if (len(token) >= 3 or token in COGNITION_SHORT_ANCHORS
+                    or any(character.isdigit() for character in token)):
                 raw_tokens.append(token)
         current.clear()
     if current:
         token = "".join(current)
-        if len(token) >= 3 or token in COGNITION_SHORT_ANCHORS:
+        if (len(token) >= 3 or token in COGNITION_SHORT_ANCHORS
+                or any(character.isdigit() for character in token)):
             raw_tokens.append(token)
     return tuple(normalize_cognition_term(token) for token in raw_tokens)
+
+
+def cognition_ordinal_suffix_matches(day: int, suffix: str | None) -> bool:
+    """Validate an optional English ordinal suffix for a calendar day."""
+    if suffix is None:
+        return True
+    expected = ("th" if 10 <= day % 100 <= 20 else
+        {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th"))
+    return suffix.casefold() == expected
+
+
+def cognition_numeric_literals(text: str) -> tuple[str, ...]:
+    """Return exact numeric literals and normalized date/time anchors."""
+    normalized_text = unicodedata.normalize("NFC", text.casefold()).replace(
+        "\u2212", "-")
+    values: list[str] = []
+    masked_text = list(normalized_text)
+    for pattern in (_MONTH_FIRST_DATE_PATTERN, _DAY_FIRST_DATE_PATTERN):
+        for match in pattern.finditer(normalized_text):
+            month = _COGNITION_MONTH_NUMBERS[match.group("month").rstrip(".")]
+            day = int(match.group("day"))
+            if not cognition_ordinal_suffix_matches(day, match.group("suffix")):
+                continue
+            year_text = match.group("year")
+            year = int(year_text) if year_text is not None else 2000
+            try:
+                date(year, month, day)
+            except ValueError:
+                continue
+            values.append(f"date:{year:04d}-{month:02d}-{day:02d}"
+                if year_text is not None else f"date:--{month:02d}-{day:02d}")
+            masked_text[match.start():match.end()] = [" "] * len(match.group())
+
+    for match in _NUMERIC_DATE_LITERAL_PATTERN.finditer(normalized_text):
+        literal = match.group()
+        year_first = re.fullmatch(
+            r"(?P<year>\d{4})[-/](?P<month>\d{1,2})[-/](?P<day>\d{1,2})",
+            literal)
+        if year_first is not None:
+            year, month, day = (int(year_first.group(name))
+                for name in ("year", "month", "day"))
+            try:
+                date(year, month, day)
+            except ValueError:
+                continue
+            values.append(f"date:{year:04d}-{month:02d}-{day:02d}")
+        else:
+            parts = re.fullmatch(
+                r"(?P<first>\d{1,2})[-/](?P<second>\d{1,2})[-/]"
+                r"(?P<year>\d{4})", literal)
+            if parts is None:
+                continue
+            first, second, year = (int(parts.group(name))
+                for name in ("first", "second", "year"))
+            date_anchors = set()
+            for month, day in ((first, second), (second, first)):
+                try:
+                    date(year, month, day)
+                except ValueError:
+                    continue
+                date_anchors.add(f"date:{year:04d}-{month:02d}-{day:02d}")
+            if not date_anchors:
+                continue
+            if len(date_anchors) == 1:
+                values.extend(date_anchors)
+            else:
+                # A valid date in both month/day orders has no safe
+                # locale-independent calendar interpretation. Keep only its
+                # exact written form so swapped dates cannot collide.
+                values.append("date-literal:" +
+                    _normalize_unicode_decimal_digits(literal))
+        masked_text[match.start():match.end()] = [" "] * len(literal)
+
+    def clock_time_anchors(match: re.Match[str]) -> tuple[str, ...] | None:
+        hour, minute = int(match.group("hour")), int(match.group("minute"))
+        second_text = match.group("second")
+        second = int(second_text) if second_text is not None else None
+        meridiem = match.groupdict().get("meridiem")
+        if minute > 59 or (second is not None and second > 59):
+            return None
+        if meridiem is not None:
+            meridiem = meridiem.replace(".", "")
+            if not 1 <= hour <= 12:
+                return None
+            hour = hour % 12 + (12 if meridiem == "pm" else 0)
+        elif hour > 23:
+            return None
+        minute_anchor = f"time:{hour:02d}:{minute:02d}"
+        if second is None:
+            return (minute_anchor,)
+        return (minute_anchor, f"{minute_anchor}:{second:02d}")
+
+    for match in _ISO_TIMESTAMP_CLOCK_TIME_PATTERN.finditer(normalized_text):
+        anchors = clock_time_anchors(match)
+        if anchors is not None:
+            values.extend(anchors)
+            masked_text[match.start():match.end()] = [" "] * len(match.group())
+    searchable_text = "".join(masked_text)
+    for match in _CLOCK_TIME_PATTERN.finditer(searchable_text):
+        anchors = clock_time_anchors(match)
+        if anchors is not None:
+            values.extend(anchors)
+            masked_text[match.start():match.end()] = [" "] * len(match.group())
+
+    searchable_text = "".join(masked_text)
+    for match in _SLASHED_NUMERIC_VALUE_PATTERN.finditer(searchable_text):
+        value = _normalize_unicode_decimal_digits(
+            match.group().replace("\u2212", "-"))
+        normalized_value = re.sub(r"\s*/\s*", "/", value)
+        normalized_value = re.sub(r"^\+|(?<=/)\+", "", normalized_value)
+        values.append("slash:" + normalized_value)
+        masked_text[match.start():match.end()] = [" "] * len(match.group())
+    searchable_text = "".join(masked_text)
+    for match in _NUMERIC_LITERAL_PATTERN.finditer(searchable_text):
+        token = _normalize_unicode_decimal_digits(
+            match.group().replace("\u2212", "-"))
+        values.append("num:" + (token[1:] if token.startswith("+") else token))
+    return tuple(values)
 
 
 def cognition_negation_terms(text: str) -> frozenset[str]:
