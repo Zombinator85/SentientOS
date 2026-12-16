@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from sentientos.cognition_retrieval import (
@@ -83,6 +85,23 @@ def test_memory_retrieval_uses_exact_literals_and_versions_policy() -> None:
         "complete_numeric_date_time_anchors:v51")
     assert any(policy.endswith("_anchors_and_token_preflight:v50")
         for policy in LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS)
+
+
+def test_canonical_memory_retrieval_distinguishes_short_versions(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from sentientos.canonical_memory import CanonicalMemoryStore
+
+    store = CanonicalMemoryStore(tmp_path / "unused-memory")
+    records = [
+        {"id": "memory-v2", "text": "Build v2 is ready.",
+            "timestamp": "2026-01-01T00:00:00Z"},
+        {"id": "memory-v3", "text": "Build v3 is ready.",
+            "timestamp": "2026-01-02T00:00:00Z"},
+    ]
+    monkeypatch.setattr(store, "_records", lambda: (records, "complete"))
+
+    assert [record["id"] for record in store.retrieve("v2")["memories"]] == [
+        "memory-v2"]
 
 
 def _examples() -> list[dict[str, object]]:
