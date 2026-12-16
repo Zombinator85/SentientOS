@@ -584,8 +584,14 @@ def cognition_numeric_literals(text: str) -> tuple[str, ...]:
                 date_anchors.add(f"date:{year:04d}-{month:02d}-{day:02d}")
             if not date_anchors:
                 continue
-            values.extend(sorted(date_anchors))
-            values.append("date-literal:" + _normalize_unicode_decimal_digits(literal))
+            if len(date_anchors) == 1:
+                values.extend(date_anchors)
+            else:
+                # A valid date in both month/day orders has no safe
+                # locale-independent calendar interpretation. Keep only its
+                # exact written form so swapped dates cannot collide.
+                values.append("date-literal:" +
+                    _normalize_unicode_decimal_digits(literal))
         masked_text[match.start():match.end()] = [" "] * len(literal)
 
     def clock_time_anchors(match: re.Match[str]) -> tuple[str, ...] | None:

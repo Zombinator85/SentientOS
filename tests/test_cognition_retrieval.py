@@ -40,6 +40,8 @@ def test_cognition_numeric_literals_normalize_written_and_numeric_dates() -> Non
     written = set(cognition_numeric_literals("February 29th, 2024"))
     iso = set(cognition_numeric_literals("2024-02-29T08:30:00Z"))
     ambiguous = set(cognition_numeric_literals("03/04/2024"))
+    swapped_ambiguous = set(cognition_numeric_literals("04/03/2024"))
+    unambiguous = set(cognition_numeric_literals("13/04/2024"))
     invalid = set(cognition_numeric_literals("February 30th, 2024"))
 
     assert "date:2024-02-29" in written
@@ -48,8 +50,10 @@ def test_cognition_numeric_literals_normalize_written_and_numeric_dates() -> Non
     assert "time:08:30:00" in iso
     assert "num:30" not in iso
     assert "num:2024" not in iso
-    assert "date:2024-03-04" in ambiguous
-    assert "date:2024-04-03" in ambiguous
+    assert ambiguous == {"date-literal:03/04/2024"}
+    assert swapped_ambiguous == {"date-literal:04/03/2024"}
+    assert not ambiguous & swapped_ambiguous
+    assert "date:2024-04-13" in unambiguous
     assert not any(anchor.startswith("date:") for anchor in invalid)
 
 
@@ -82,7 +86,9 @@ def test_memory_retrieval_uses_exact_literals_and_versions_policy() -> None:
     assert "num:2" not in version_terms
     assert "num:2" in _memory_retrieval_terms("Use build 2 for this policy.")
     assert CANONICAL_MEMORY_RETRIEVAL_POLICY_ID.endswith(
-        "complete_numeric_date_time_anchors:v51")
+        "complete_numeric_date_time_anchors_ambiguous_date_locale_isolation:v52")
+    assert any(policy.endswith("complete_numeric_date_time_anchors:v51")
+        for policy in LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS)
     assert any(policy.endswith("_anchors_and_token_preflight:v50")
         for policy in LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS)
 
