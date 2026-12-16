@@ -75,6 +75,10 @@ def test_memory_retrieval_uses_exact_literals_and_versions_policy() -> None:
     assert "time:20:30" in terms
     assert "date:2024-02-29" in terms
     assert "num:30" not in terms
+    version_terms = _memory_retrieval_terms("Use build v2 for this policy.")
+    assert "v2" in version_terms
+    assert "num:2" not in version_terms
+    assert "num:2" in _memory_retrieval_terms("Use build 2 for this policy.")
     assert CANONICAL_MEMORY_RETRIEVAL_POLICY_ID.endswith(
         "complete_numeric_date_time_anchors:v51")
     assert any(policy.endswith("_anchors_and_token_preflight:v50")
