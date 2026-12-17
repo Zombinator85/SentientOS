@@ -2570,33 +2570,39 @@ class DurableDevelopmentalLearningProtocolStore:
             protocol=protocol, plan=plan)
         if expected != checked:
             raise ValueError("durable_learning_efficiency_plan_mismatch")
-        plan_path = self._store.runs / f"{checked['plan_id']}.json"
-        if plan_path.exists():
+        with _durable_learning_v11_gate_lock(self._store):
+            plan_path = self._store.runs / f"{checked['plan_id']}.json"
+            if plan_path.exists():
+                persisted = self._store._read_json(plan_path)
+                verify_durable_learning_acquisition_efficiency_plan(
+                    protocol=protocol, plan=persisted)
+                if persisted != checked:
+                    raise ValueError(
+                        "durable_learning_efficiency_plan_collision")
+                return checked["plan_id"]
+            acquisition_attempts = [attempt for key, attempt in
+                self._validated_invocation_attempts(protocol).items()
+                if key[0] == "acquisition"]
+            if (acquisition_attempts
+                    or self.load_outcomes(protocol, phase="acquisition")):
+                raise ValueError(
+                    "durable_learning_efficiency_plan_persisted_late")
+            for existing_path in self._store.runs.glob(
+                    "devexp-durable-learning-efficiency-plan-*.json"):
+                existing = self._store._read_json(existing_path)
+                if (isinstance(existing, Mapping)
+                        and existing.get("protocol_id") ==
+                            protocol["protocol_id"]):
+                    raise ValueError(
+                        "durable_learning_efficiency_plan_already_frozen")
+            self._store._write_immutable(plan_path, checked)
             persisted = self._store._read_json(plan_path)
             verify_durable_learning_acquisition_efficiency_plan(
                 protocol=protocol, plan=persisted)
             if persisted != checked:
-                raise ValueError("durable_learning_efficiency_plan_collision")
+                raise ValueError(
+                    "durable_learning_efficiency_plan_persistence_mismatch")
             return checked["plan_id"]
-        acquisition_attempts = [attempt for key, attempt in
-            self._validated_invocation_attempts(protocol).items()
-            if key[0] == "acquisition"]
-        if (acquisition_attempts
-                or self.load_outcomes(protocol, phase="acquisition")):
-            raise ValueError("durable_learning_efficiency_plan_persisted_late")
-        for existing_path in self._store.runs.glob(
-                "devexp-durable-learning-efficiency-plan-*.json"):
-            existing = self._store._read_json(existing_path)
-            if (isinstance(existing, Mapping)
-                    and existing.get("protocol_id") == protocol["protocol_id"]):
-                raise ValueError("durable_learning_efficiency_plan_already_frozen")
-        self._store._write_immutable(plan_path, checked)
-        persisted = self._store._read_json(plan_path)
-        verify_durable_learning_acquisition_efficiency_plan(
-            protocol=protocol, plan=persisted)
-        if persisted != checked:
-            raise ValueError("durable_learning_efficiency_plan_persistence_mismatch")
-        return checked["plan_id"]
 
     def load_acquisition_efficiency_plan(self, *, protocol: Mapping[str, Any],
             plan_id: str) -> dict[str, Any]:
