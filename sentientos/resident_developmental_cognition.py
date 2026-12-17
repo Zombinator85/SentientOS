@@ -19911,7 +19911,8 @@ class ResidentDevelopmentalCognitionOwner:
                 retrieval_metadata[
                     "task_family_recurrence_context_invalidation"] = {
                     "schema_version": (
-                        "sentientos.task_family_recurrence_context_invalidation:v1"),
+                        "sentientos.task_family_recurrence_context_invalidation:v2"),
+                    "target_context_id": target_recurrence_context_id,
                     "target_context_status": target_recurrence_context_status,
                     "change_boundary_observed": (
                         context_change_boundary_observed),
