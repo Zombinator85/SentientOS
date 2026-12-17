@@ -2620,6 +2620,90 @@ class DurableDevelopmentalLearningProtocolStore:
             raise ValueError("durable_learning_efficiency_plan_identity_mismatch")
         return checked
 
+    def persist_acquisition_efficiency_terminal_decision(self, *,
+            protocol: Mapping[str, Any], plan_id: str,
+            decision: Mapping[str, Any],
+            acquisition_outcomes: Sequence[Mapping[str, Any]]) -> str:
+        """Freeze one terminal adaptive endpoint after resolving all attempts."""
+        plan = self.load_acquisition_efficiency_plan(protocol=protocol,
+            plan_id=plan_id)
+        persisted_outcomes = self.load_outcomes(protocol, phase="acquisition")
+        if (not isinstance(acquisition_outcomes, Sequence)
+                or isinstance(acquisition_outcomes, (str, bytes))
+                or {row.get("outcome_id") for row in acquisition_outcomes} !=
+                    {row.get("outcome_id") for row in persisted_outcomes}
+                or len(acquisition_outcomes) != len(persisted_outcomes)):
+            raise ValueError("durable_learning_efficiency_persisted_outcomes_mismatch")
+        verified = verify_durable_learning_acquisition_efficiency_terminal_decision(
+            protocol=protocol, plan=plan, outcomes=persisted_outcomes,
+            decision=decision,
+            invocation_receipt_verifier=self._receipt_verifier)
+        completed_prompts = {(row["condition"], row["task_digest"]):
+            row["prompt_digest"] for row in persisted_outcomes}
+        self.verify_no_unresolved_attempts(protocol, phase="acquisition",
+            completed_prompt_digests=completed_prompts)
+        with _durable_learning_v11_gate_lock(self._store):
+            self.verify_no_unresolved_attempts(protocol, phase="acquisition",
+                completed_prompt_digests=completed_prompts)
+            path = self._store.runs / f"{decision['decision_id']}.json"
+            if path.exists():
+                stored = self._store._read_json(path)
+                stored_verification = (
+                    verify_durable_learning_acquisition_efficiency_terminal_decision(
+                        protocol=protocol, plan=plan, outcomes=persisted_outcomes,
+                        decision=stored,
+                        invocation_receipt_verifier=self._receipt_verifier))
+                if stored != dict(decision) or stored_verification != verified:
+                    raise ValueError(
+                        "durable_learning_efficiency_decision_collision")
+                return decision["decision_id"]
+            for existing_path in self._store.runs.glob(
+                    "devexp-durable-learning-efficiency-decision-*.json"):
+                existing = self._store._read_json(existing_path)
+                if (isinstance(existing, Mapping)
+                        and existing.get("protocol_id") ==
+                            protocol["protocol_id"]):
+                    raise ValueError(
+                        "durable_learning_efficiency_decision_already_frozen")
+            self._store._write_immutable(path, decision)
+            stored = self._store._read_json(path)
+            verify_durable_learning_acquisition_efficiency_terminal_decision(
+                protocol=protocol, plan=plan, outcomes=persisted_outcomes,
+                decision=stored,
+                invocation_receipt_verifier=self._receipt_verifier)
+            if stored != dict(decision):
+                raise ValueError(
+                    "durable_learning_efficiency_decision_persistence_mismatch")
+            return decision["decision_id"]
+
+    def load_acquisition_efficiency_terminal_decision(self, *,
+            protocol: Mapping[str, Any], plan_id: str,
+            decision_id: str | None = None) -> dict[str, Any]:
+        """Reload and reverify the unique frozen terminal acquisition endpoint."""
+        plan = self.load_acquisition_efficiency_plan(protocol=protocol,
+            plan_id=plan_id)
+        paths = sorted(self._store.runs.glob(
+            "devexp-durable-learning-efficiency-decision-*.json"))
+        matches = []
+        for path in paths:
+            raw = self._store._read_json(path)
+            if (isinstance(raw, Mapping)
+                    and raw.get("protocol_id") == protocol["protocol_id"]):
+                matches.append((path, raw))
+        if len(matches) != 1:
+            raise ValueError("durable_learning_efficiency_terminal_decision_missing_or_ambiguous")
+        path, decision = matches[0]
+        if (path.name != f"{decision.get('decision_id')}.json"
+                or (decision_id is not None and
+                    decision.get("decision_id") != decision_id)):
+            raise ValueError("durable_learning_efficiency_decision_identity_mismatch")
+        outcomes = self.load_outcomes(protocol, phase="acquisition")
+        verify_durable_learning_acquisition_efficiency_terminal_decision(
+            protocol=protocol, plan=plan, outcomes=outcomes,
+            decision=decision,
+            invocation_receipt_verifier=self._receipt_verifier)
+        return dict(decision)
+
     def _require_protocol_persisted(self,
             protocol: Mapping[str, Any]) -> None:
         stored = self.load(protocol["protocol_id"])
@@ -6940,8 +7024,19 @@ class DurableDevelopmentalLearningProtocolStore:
             phase: str, condition: str, task_digest: str,
             prompt_digest: str) -> str:
         """Durably journal intent before a model effect; never overwrite it."""
-        if (protocol.get("schema_version") in _V11_PLUS_PROTOCOL_SCHEMAS
-                and phase == "delayed_probe"):
+        efficiency_plan_exists = False
+        if phase == "acquisition":
+            for plan_path in self._store.runs.glob(
+                    "devexp-durable-learning-efficiency-plan-*.json"):
+                plan = self._store._read_json(plan_path)
+                if (isinstance(plan, Mapping)
+                        and plan.get("protocol_id") ==
+                            protocol.get("protocol_id")):
+                    efficiency_plan_exists = True
+                    break
+        if ((protocol.get("schema_version") in _V11_PLUS_PROTOCOL_SCHEMAS
+                    and phase == "delayed_probe")
+                or efficiency_plan_exists):
             with _durable_learning_v11_gate_lock(self._store):
                 return self._begin_invocation_attempt_unlocked(protocol,
                     phase=phase, condition=condition, task_digest=task_digest,
@@ -6961,6 +7056,15 @@ class DurableDevelopmentalLearningProtocolStore:
                 or not isinstance(prompt_digest, str)
                 or _HEX_DIGEST.fullmatch(prompt_digest) is None):
             raise ValueError("durable_learning_attempt_binding_invalid")
+        if phase == "acquisition":
+            for decision_path in self._store.runs.glob(
+                    "devexp-durable-learning-efficiency-decision-*.json"):
+                decision = self._store._read_json(decision_path)
+                if (isinstance(decision, Mapping)
+                        and decision.get("protocol_id") ==
+                            protocol.get("protocol_id")):
+                    raise ValueError(
+                        "durable_learning_acquisition_after_efficiency_terminal_decision")
         competence = None
         if (protocol.get("schema_version") in _V11_PLUS_PROTOCOL_SCHEMAS
                 and phase == "delayed_probe"):
@@ -12169,6 +12273,39 @@ def evaluate_durable_learning_acquisition_efficiency_prefix(*,
         "decision_id": "devexp-durable-learning-efficiency-decision-"
             + decision_digest[:24],
         "decision_digest": decision_digest}
+
+
+def verify_durable_learning_acquisition_efficiency_terminal_decision(*,
+        protocol: Mapping[str, Any], plan: Mapping[str, Any],
+        outcomes: Sequence[Mapping[str, Any]],
+        decision: Mapping[str, Any],
+        invocation_receipt_verifier: Callable[..., Mapping[str, Any]]) -> dict[str, Any]:
+    """Rebuild and require a terminal, receipt-bound adaptive stop decision.
+
+    This seals the acquisition endpoint for later versioned transfer work. It
+    does not open a delayed-probe gate or establish learning.
+    """
+    expected = evaluate_durable_learning_acquisition_efficiency_prefix(
+        protocol=protocol, plan=plan, outcomes=outcomes,
+        invocation_receipt_verifier=invocation_receipt_verifier)
+    if not isinstance(decision, Mapping) or dict(decision) != expected:
+        raise ValueError("durable_learning_efficiency_decision_mismatch")
+    dispositions = [row.get("disposition") for row in
+        expected["condition_decisions"].values()]
+    if (len(dispositions) != len(_CONDITIONS)
+            or any(value not in {"stop_mastery_threshold",
+                "stop_maximum_budget"} for value in dispositions)):
+        raise ValueError("durable_learning_efficiency_decision_not_terminal")
+    return {"schema_version":
+            "sentientos.durable_learning_acquisition_efficiency_terminal_verification:v1",
+        "decision_id": expected["decision_id"],
+        "decision_digest": expected["decision_digest"],
+        "condition_dispositions": expected["condition_decisions"],
+        "outcomes_receipt_verified": True,
+        "terminal": True,
+        "delayed_probes_authorized": False,
+        "learning_established": False,
+        "authority": False}
 
 
 class DurableLearningPromptGuard:
@@ -17737,8 +17874,21 @@ class DurableDevelopmentalLearningRunner:
                 protocol=protocol, plan=checked_plan,
                 outcomes=current_outcomes,
                 invocation_receipt_verifier=self._receipt_verifier)
+            terminal_verification = None
+            if all(row["disposition"] != "continue" for row in
+                    decision["condition_decisions"].values()):
+                self._store.persist_acquisition_efficiency_terminal_decision(
+                    protocol=protocol, plan_id=checked_plan["plan_id"],
+                    decision=decision, acquisition_outcomes=current_outcomes)
+                terminal_verification = (
+                    verify_durable_learning_acquisition_efficiency_terminal_decision(
+                        protocol=protocol, plan=checked_plan,
+                        outcomes=current_outcomes, decision=decision,
+                        invocation_receipt_verifier=self._receipt_verifier))
             return {"outcomes": [dict(row) for row in current_outcomes],
-                "decision": decision, "newly_verified_outcomes": 0,
+                "decision": decision,
+                "terminal_verification": terminal_verification,
+                "newly_verified_outcomes": 0,
                 "authority": False}
         selected_tasks = [task_digest for task_digest in all_task_digests
             if any(task_digest in current_schedule[condition]
@@ -17752,7 +17902,19 @@ class DurableDevelopmentalLearningRunner:
         decision = evaluate_durable_learning_acquisition_efficiency_prefix(
             protocol=protocol, plan=checked_plan, outcomes=updated_outcomes,
             invocation_receipt_verifier=self._receipt_verifier)
+        terminal_verification = None
+        if all(row["disposition"] != "continue" for row in
+                decision["condition_decisions"].values()):
+            self._store.persist_acquisition_efficiency_terminal_decision(
+                protocol=protocol, plan_id=checked_plan["plan_id"],
+                decision=decision, acquisition_outcomes=updated_outcomes)
+            terminal_verification = (
+                verify_durable_learning_acquisition_efficiency_terminal_decision(
+                    protocol=protocol, plan=checked_plan,
+                    outcomes=updated_outcomes, decision=decision,
+                    invocation_receipt_verifier=self._receipt_verifier))
         return {"outcomes": updated_outcomes, "decision": decision,
+            "terminal_verification": terminal_verification,
             "newly_verified_outcomes": len(updated_outcomes) -
                 len(current_outcomes),
             "authority": False}
