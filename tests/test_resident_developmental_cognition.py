@@ -15461,6 +15461,9 @@ def test_per_call_objective_task_controls_recurrence_context_projection(
         retrieval_metadata=retrieval_metadata, use_semantic_retrieval=False)
 
     context = retrieval_metadata["task_family_recurrence_context_invalidation"]
+    assert context["schema_version"] == (
+        "sentientos.task_family_recurrence_context_invalidation:v2")
+    assert context["target_context_id"] == "ctx_" + "b" * 64
     assert context["target_context_status"] == "stable"
     assert context["selection_posture"] == (
         "no_change_marker_observed_in_accessible_history")
