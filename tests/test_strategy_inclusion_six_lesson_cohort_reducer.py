@@ -111,6 +111,12 @@ def test_reducer_keeps_equal_weight_pair_level_summary(monkeypatch) -> None:
         "favor_inclusion": 6, "tie": 0, "favor_omission": 0}
     assert report["scored_pair_count"] == 6
     assert report["missing_lesson_ids"] == []
+    assert report["pair_results"][0]["outcomes_by_arm"] == {
+        "strategy_included": {"correct": 3, "incorrect": 3,
+            "abstained": 6, "answered": 6},
+        "strategy_omitted": {"correct": 2, "incorrect": 4,
+            "abstained": 6, "answered": 6},
+    }
 
 
 def test_reducer_reports_incomplete_cohort_without_replacement(monkeypatch) -> None:
