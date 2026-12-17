@@ -18812,6 +18812,7 @@ class ResidentDevelopmentalCognitionOwner:
         _replace_cognition_state(self.state_path, {**semantic, "state_digest": _digest(semantic)})
 
     def _prior_projection(self, state: Mapping[str, Any], tick_id: str, *,
+            objective_task: Any | None = None,
             task_family_id: str | None = None,
             task_family_history_ids: tuple[str, ...] | None = None,
             task_probe_inputs: tuple[int, ...] = (),
@@ -18861,12 +18862,14 @@ class ResidentDevelopmentalCognitionOwner:
         if (relevance_context is not None
                 and (not isinstance(relevance_context, str) or len(relevance_context) > 4000)):
             raise ResidentDevelopmentalCognitionError("history_relevance_context_invalid")
-        family = task_family_id or (self.objective_task.public_descriptor().get("task_family_id")
-            if self.objective_task is not None else None)
-        current_task_descriptor = (self.objective_task.public_descriptor()
-            if self.objective_task is not None else {})
+        descriptor_source = (objective_task if objective_task is not None
+            else self.objective_task)
+        current_task_descriptor = (descriptor_source.public_descriptor()
+            if callable(getattr(descriptor_source, "public_descriptor", None))
+            else {})
+        family = task_family_id or current_task_descriptor.get("task_family_id")
         family_descriptor = (current_task_descriptor
-            if self.objective_task is not None and isinstance(family, str)
+            if descriptor_source is not None and isinstance(family, str)
                 and current_task_descriptor.get("task_family_id") == family
             else {})
         target_recurrence_context_id = current_task_descriptor.get(
@@ -28358,7 +28361,8 @@ class ResidentDevelopmentalCognitionOwner:
             companion_intervention_record_allowlist
             if companion_intervention_question is not None
             else durable_learning_history_record_allowlist)
-        prior = self._prior_projection(state, tick_id, task_family_id=family_id,
+        prior = self._prior_projection(state, tick_id,
+            objective_task=objective_task, task_family_id=family_id,
             task_family_history_ids=task_family_history_ids,
             relevance_query=current_relevance_query,
             task_probe_inputs=task_probe_inputs,
