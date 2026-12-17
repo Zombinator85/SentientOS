@@ -15433,6 +15433,39 @@ def test_task_family_retrieval_prioritizes_bound_current_model_before_probe_over
         "evaluator_correct"] is False
 
 
+def test_per_call_objective_task_controls_recurrence_context_projection(
+        tmp_path: Path) -> None:
+    class DescriptorTask:
+        def __init__(self, context_id: str, context_status: str) -> None:
+            self.descriptor = {
+                "task_family_id": "integer_affine_prediction",
+                "recurrence_context_id": context_id,
+                "recurrence_context_status": context_status,
+                "history_task_family_ids": [],
+            }
+
+        def public_descriptor(self) -> Mapping[str, Any]:
+            return dict(self.descriptor)
+
+        def specification(self) -> Mapping[str, Any]:
+            return {"task_family_id": self.descriptor["task_family_id"],
+                "requires_task_family_history": True}
+
+    owner_task = DescriptorTask("ctx_" + "a" * 64, "changed")
+    call_task = DescriptorTask("ctx_" + "b" * 64, "stable")
+    cognition, _ = owner(tmp_path, comparison=True, objective_task=owner_task)
+    retrieval_metadata: dict[str, Any] = {}
+
+    cognition._prior_projection({"completed_ticks": []}, "per-call-task-context",
+        objective_task=call_task, task_family_id="integer_affine_prediction",
+        retrieval_metadata=retrieval_metadata, use_semantic_retrieval=False)
+
+    context = retrieval_metadata["task_family_recurrence_context_invalidation"]
+    assert context["target_context_status"] == "stable"
+    assert context["selection_posture"] == (
+        "no_change_marker_observed_in_accessible_history")
+
+
 def test_task_family_retrieval_prefers_probe_overlap_to_example_volume(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """An exact probe match survives the cap over larger same-model histories."""
