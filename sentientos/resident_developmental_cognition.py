@@ -18865,7 +18865,8 @@ class ResidentDevelopmentalCognitionOwner:
         descriptor_source = (objective_task if objective_task is not None
             else self.objective_task)
         current_task_descriptor = (descriptor_source.public_descriptor()
-            if callable(getattr(descriptor_source, "public_descriptor", None))
+            if (descriptor_source is not None
+                and callable(getattr(descriptor_source, "public_descriptor", None)))
             else {})
         family = task_family_id or current_task_descriptor.get("task_family_id")
         family_descriptor = (current_task_descriptor
