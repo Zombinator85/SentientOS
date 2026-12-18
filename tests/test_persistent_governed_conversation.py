@@ -4397,6 +4397,40 @@ def test_canonical_memory_retrieval_shares_inflection_normalization(
     assert unrelated_query["memories"] == []
 
 
+def test_canonical_memory_retrieval_preserves_short_numeric_anchors(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    retained = {"id": "memory-room-seven", "text": "The package is in room 7.",
+        "timestamp": "2026-01-01T00:00:00+00:00"}
+    unrelated = {"id": "memory-room-eight", "text": "The package is in room 8.",
+        "timestamp": "2026-01-02T00:00:00+00:00"}
+    store = CanonicalMemoryStore.__new__(CanonicalMemoryStore)
+    monkeypatch.setattr(store, "_records", lambda: ([retained, unrelated], "complete"))
+    monkeypatch.setattr(store, "_legacy_sidecar_posture", lambda: "missing")
+
+    result = store.retrieve("room 7")
+
+    result_ids = [row["id"] for row in result["memories"]]
+    assert result_ids[0] == "memory-room-seven"
+
+
+def test_canonical_memory_retrieval_prefers_matching_timestamp_precision(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    exact = {"id": "memory-time-exact",
+        "text": "The appointment was at 12:34:56.",
+        "timestamp": "2026-01-01T00:00:00+00:00"}
+    conflicting = {"id": "memory-time-conflicting",
+        "text": "The appointment was at 12:34:57.",
+        "timestamp": "2026-01-02T00:00:00+00:00"}
+    store = CanonicalMemoryStore.__new__(CanonicalMemoryStore)
+    monkeypatch.setattr(store, "_records", lambda: (
+        [exact, conflicting], "complete"))
+    monkeypatch.setattr(store, "_legacy_sidecar_posture", lambda: "missing")
+
+    result = store.retrieve("appointment at 12:34:56", limit=1)
+
+    assert [row["id"] for row in result["memories"]] == [exact["id"]]
+
+
 def test_canonical_memory_source_validation_precedes_bounded_selection(
         monkeypatch: pytest.MonkeyPatch) -> None:
     verified = {"id": "memory-verified",

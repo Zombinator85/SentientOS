@@ -10,6 +10,7 @@ from .cognition_retrieval import (
     COGNITION_SEMANTIC_QUERY_VIEW_CHARS,
     COGNITION_SEMANTIC_QUERY_VIEW_OVERLAP_CHARS,
     COGNITION_SHORT_ANCHORS,
+    cognition_numeric_literals,
     cognition_tokens,
     query_anchor_text_view,
 )
@@ -50,8 +51,80 @@ CANONICAL_MEMORY_RETRIEVAL_POLICY_ID = (
     "present_perfect_message_question_filter_"
     "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
     "preserve_query_punctuation_filter_event_questions_"
-    "query_anchored_long_query_and_long_record_semantic_views_query_view_aligned_correction_candidate_anchors_and_token_preflight:v50")
+    "query_anchored_long_query_and_long_record_semantic_views_query_view_aligned_correction_candidate_anchors_and_token_preflight_complete_numeric_date_time_anchors_ambiguous_date_locale_isolation_time_precision_conflict_filter_timezone_aware_timestamp_anchors_utc_identity_mask_lexical_timestamp_fragments:v56")
 LEGACY_CANONICAL_MEMORY_RETRIEVAL_POLICY_IDS = frozenset({
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_query_and_long_record_semantic_views_query_view_aligned_correction_candidate_anchors_and_token_preflight_complete_numeric_date_time_anchors_ambiguous_date_locale_isolation_time_precision_conflict_filter_timezone_aware_timestamp_anchors_utc_identity:v55",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_query_and_long_record_semantic_views_query_view_aligned_correction_candidate_anchors_and_token_preflight_complete_numeric_date_time_anchors_ambiguous_date_locale_isolation_time_precision_conflict_filter_timezone_aware_timestamp_anchors:v54",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_query_and_long_record_semantic_views_query_view_aligned_correction_candidate_anchors_and_token_preflight_complete_numeric_date_time_anchors_ambiguous_date_locale_isolation_time_precision_conflict_filter:v53",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_query_and_long_record_semantic_views_query_view_aligned_correction_candidate_anchors_and_token_preflight_complete_numeric_date_time_anchors_ambiguous_date_locale_isolation:v52",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_query_and_long_record_semantic_views_query_view_aligned_correction_candidate_anchors_and_token_preflight_complete_numeric_date_time_anchors:v51",
+    "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
+    "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
+    "collective_subject_past_questions_prior_message_recall_verb_forms_"
+    "article_optional_message_questions_"
+    "irregular_s_anchor_exceptions_"
+    "stopword_preserving_ie_plural_exceptions_ves_plural_exceptions_"
+    "current_old_comparison_before_past_event_grammar_"
+    "standalone_past_event_recall_present_perfect_event_recall_"
+    "present_perfect_message_question_filter_"
+    "present_perfect_progressive_recall_yes_no_past_auxiliary_question_forms_"
+    "preserve_query_punctuation_filter_event_questions_"
+    "query_anchored_long_query_and_long_record_semantic_views_query_view_aligned_correction_candidate_anchors_and_token_preflight:v50",
     "weighted_lexical_semantic_correction_alias_refinement_short_anchors_"
     "invariant_s_and_is_nouns_relative_past_cues_retrospective_comparison_"
     "collective_subject_past_questions_prior_message_recall_verb_forms_"
@@ -550,15 +623,97 @@ class ExplicitRetentionAdmissionGate:
         cd=digest(candidate); decision="retention_admitted" if valid else "retention_denied"
         body={"decision":decision,"candidate_digest":cd,"request_id":str(candidate.get("request_id") or ""),"authority":"explicit_retention_admission_gate"}
         return RetentionAdmission(decision,cd,body["request_id"],digest(body),None if valid else "invalid_explicit_user_candidate")
+_MEMORY_TIMESTAMP_TEXT = re.compile(
+    r"(?<![\w.+-])\d{4}-\d{2}-\d{2}t\d{2}:\d{2}"
+    r"(?::\d{2}(?:\.\d+)?)?(?:z|[+-]\d{2}:?\d{2})?"
+    r"(?:(?![\w.])|(?=\.(?:\s|$)))",
+    re.IGNORECASE | re.UNICODE)
+
+
 def _memory_retrieval_terms(text: str) -> set[str]:
-    """Use content anchors so common chat phrasing cannot dominate memory matches."""
+    """Use content anchors and complete numeric literals for memory matches."""
     terms: set[str] = set()
-    for token in cognition_tokens(text):
-        if ((len(token) <= 2 and token not in COGNITION_SHORT_ANCHORS)
+    lexical_text = _MEMORY_TIMESTAMP_TEXT.sub(" ", text)
+    for token in cognition_tokens(lexical_text):
+        if (token.isdecimal()
+                or (len(token) <= 2 and token not in COGNITION_SHORT_ANCHORS
+                    and not any(character.isdigit() for character in token))
                 or token in _MEMORY_RETRIEVAL_STOP_WORDS):
             continue
         terms.add(token)
+    terms.update(cognition_numeric_literals(text))
     return terms
+
+
+_MEMORY_TIME_ANCHOR = re.compile(
+    r"time:(?P<hour>\d{2}):(?P<minute>\d{2})"
+    r"(?::(?P<second>\d{2})(?:\.(?P<fraction>\d+))?)?\Z")
+_MEMORY_TIMESTAMP_ANCHOR = re.compile(
+    r"timestamp-local:(?P<wall>(?P<date>\d{4}-\d{2}-\d{2})t"
+    r"(?P<hour>\d{2}):(?P<minute>\d{2}):(?P<second>\d{2})"
+    r"(?P<fraction>\.\d+)?)\|(?P<zone>local|[+-]\d{2}:\d{2})\Z")
+
+
+def _memory_retrieval_overlap(query_terms: set[str],
+        candidate_terms: set[str]) -> set[str]:
+    """Avoid coarse timestamp matches when both sides disagree at finer precision."""
+    overlap = query_terms & candidate_terms
+    query_timestamps: dict[str, set[str]] = {}
+    candidate_timestamps: dict[str, set[str]] = {}
+    for terms, grouped in ((query_terms, query_timestamps),
+            (candidate_terms, candidate_timestamps)):
+        for term in terms:
+            match = _MEMORY_TIMESTAMP_ANCHOR.fullmatch(term)
+            if match is not None:
+                grouped.setdefault(match["wall"], set()).add(match["zone"])
+    for wall in query_timestamps.keys() & candidate_timestamps.keys():
+        if query_timestamps[wall] & candidate_timestamps[wall]:
+            continue
+        match = _MEMORY_TIMESTAMP_ANCHOR.fullmatch(
+            "timestamp-local:" + wall + "|local")
+        if match is None:
+            continue
+        overlap.discard("date:" + match["date"])
+        minute = f"time:{match['hour']}:{match['minute']}"
+        overlap.discard(minute)
+        second = f"{minute}:{match['second']}"
+        overlap.discard(second)
+        if match["fraction"] is not None:
+            overlap.discard(second + match["fraction"])
+    query_times: dict[str, list[tuple[str | None, str | None]]] = {}
+    candidate_times: dict[str, list[tuple[str | None, str | None]]] = {}
+    for terms, time_grouped in ((query_terms, query_times),
+            (candidate_terms, candidate_times)):
+        for term in terms:
+            match = _MEMORY_TIME_ANCHOR.fullmatch(term)
+            if match is None:
+                continue
+            minute = f"time:{match['hour']}:{match['minute']}"
+            time_grouped.setdefault(minute, []).append((
+                match['second'], match['fraction']))
+
+    for minute in query_times.keys() & candidate_times.keys():
+        query_seconds = {second for second, _ in query_times[minute]
+            if second is not None}
+        candidate_seconds = {second for second, _ in candidate_times[minute]
+            if second is not None}
+        if query_seconds and candidate_seconds:
+            shared_seconds = query_seconds & candidate_seconds
+            if not shared_seconds:
+                overlap.discard(minute)
+                continue
+            for second in shared_seconds:
+                query_fractions = {fraction for found_second, fraction
+                    in query_times[minute]
+                    if found_second == second and fraction is not None}
+                candidate_fractions = {fraction for found_second, fraction
+                    in candidate_times[minute]
+                    if found_second == second and fraction is not None}
+                if (query_fractions and candidate_fractions
+                        and not query_fractions & candidate_fractions):
+                    overlap.discard(minute)
+                    overlap.discard(f"{minute}:{second}")
+    return overlap
 
 
 def _semantic_memory_text_view(text: str, query_terms: set[str], *,
@@ -615,7 +770,8 @@ def _semantic_memory_scores(query: str, records: Sequence[Mapping[str, Any]], *,
         return {}, None, None, _SEMANTIC_MEMORY_POSTURE_UNAVAILABLE
     semantic_query_terms = _memory_retrieval_terms(semantic_query_text)
     lexical_older = [pair for pair in older
-        if query_terms & _memory_retrieval_terms(pair[1])][
+        if _memory_retrieval_overlap(query_terms,
+            _memory_retrieval_terms(pair[1]))][
             :MAX_SEMANTIC_MEMORY_LEXICAL_OLDER_CANDIDATES]
     lexical_older_ids = {str(record.get("id", ""))
         for record, _ in lexical_older}
@@ -1174,7 +1330,8 @@ class CanonicalMemoryStore:
         def add_correction_alias(candidate_id: str, alias_text: str,
                 source_id: str) -> None:
             alias = alias_text[:MAX_SEMANTIC_MEMORY_CORRECTION_ALIAS_CHARS]
-            priority = (-len(record_terms_by_id[source_id] & terms),
+            priority = (-len(_memory_retrieval_overlap(terms,
+                record_terms_by_id[source_id])),
                 -_memory_record_timestamp(by_id[source_id]), source_id)
             aliases = correction_alias_texts.setdefault(candidate_id, {})
             previous = aliases.get(alias)
@@ -1198,7 +1355,8 @@ class CanonicalMemoryStore:
                     visited.add(correction_id)
                     descendant_ids.add(correction_id)
                     correction_alias_terms.setdefault(target_id, set()).update(
-                        record_terms_by_id[correction_id] & terms)
+                        _memory_retrieval_overlap(terms,
+                            record_terms_by_id[correction_id]))
                     pending.extend(sorted((next_id for next_id, _ in
                         superseded.get(correction_id, ())), reverse=True))
                 lineage = {target_id, *descendant_ids}
@@ -1210,7 +1368,8 @@ class CanonicalMemoryStore:
                     historical_incomplete_lineage_ids.update(
                         lineage & eligible_ids)
                 preferred_alias_ids = sorted(descendant_ids, key=lambda record_id: (
-                    -len(record_terms_by_id[record_id] & terms),
+                    -len(_memory_retrieval_overlap(terms,
+                        record_terms_by_id[record_id])),
                     -_memory_record_timestamp(by_id[record_id]), record_id))[
                         :MAX_MEMORY_CORRECTION_RETRIEVAL_ALIASES]
                 for record_id in preferred_alias_ids:
@@ -1291,7 +1450,7 @@ class CanonicalMemoryStore:
         for record, candidate_terms in zip(eligible, document_terms):
             # Corpus rarity lets a distinctive anchor outweigh several common
             # words, while relevance remains lexical and does not imply truth.
-            overlap = terms & candidate_terms
+            overlap = _memory_retrieval_overlap(terms, candidate_terms)
             score = sum(term_weights[term] for term in overlap)
             coverage = (sum(term_weights[term] for term in overlap)
                 / total_query_weight if total_query_weight else 0.0)
