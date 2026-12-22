@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+import hashlib
+
+import pytest
+
+from sentientos.experimental_procedural_skill import (
+    build_experimental_procedure,
+    build_target_validated_procedure_from_skill,
+    validate_experimental_procedure,
+)
+from sentientos.experimental_procedural_skill_archive import (
+    build_experimental_procedure_archive,
+)
+from work.acquisition_strategy_history_ablation import (
+    build_acquisition_strategy_outcome_record,
+)
+from work.history_guided_bounded_composition import (
+    build_composition_pair_strategy_inventory,
+    reverify_history_guided_composition_search,
+    search_compositions_with_strategy_history,
+)
+
+pytestmark = pytest.mark.no_legacy_skip
+
+_CONTEXT = "ctx_" + "a" * 64
+_PROFILE = "sha256:" + "c" * 64
+_ARCHIVE_SOURCE = "sha256:" + "d" * 64
+_HISTORY_INVENTORY = {
+    "evidence_id": "history-pair-inventory-v1",
+    "evidence_digest": "sha256:" + "e" * 64,
+    "evidence_type": "frozen_strategy_outcome_inventory",
+}
+
+
+def _proof(*, evidence_ref, expected_bindings):
+    return {"evidence_id": evidence_ref["evidence_id"],
+        "evidence_digest": evidence_ref["evidence_digest"],
+        "verified": True, "bindings": expected_bindings}
+
+
+def _qualified_affine(skill_id: str, multiplier: int,
+        offset: int) -> dict:
+    skill = build_experimental_procedure(
+        skill_id=skill_id, task_family_id="affine-pair-family",
+        input_type="integer", output_type="integer",
+        program=[{"op": "integer_affine", "multiplier": multiplier,
+            "offset": offset}],
+        source_bindings=[{"source_id": "source-" + skill_id,
+            "source_digest": "sha256:" + "f" * 64}],
+        recurrence_context_id=_CONTEXT)
+    acquisition = [{"input": 1, "expected_output": multiplier + offset,
+        "recurrence_context_id": _CONTEXT}]
+    validation = [{"input": value,
+        "expected_output": multiplier * value + offset,
+        "recurrence_context_id": _CONTEXT} for value in (2, 3)]
+    receipt = validate_experimental_procedure(skill=skill,
+        acquisition_examples=acquisition,
+        validation_examples=validation)
+    return build_target_validated_procedure_from_skill(skill=skill,
+        validation_receipt=receipt, skill_id=skill_id + "-qualified")
+
+
+def _archive() -> dict:
+    return build_experimental_procedure_archive(
+        archive_id="history-guided-pair-test",
+        procedures=[_qualified_affine("source-a", 2, 1),
+            _qualified_affine("source-b", 3, 1),
+            _qualified_affine("source-c", 5, 2)],
+        source_protocol_digest=_ARCHIVE_SOURCE)
+
+
+def _inventory(archive: dict) -> dict:
+    return build_composition_pair_strategy_inventory(archive=archive,
+        task_profile_digest=_PROFILE,
+        input_type="integer", output_type="integer")
+
+
+def _complete_pair_history(archive: dict, inventory: dict,
+        successful_pair: tuple[str, str]) -> list[dict]:
+    records = []
+    for strategy in inventory["pair_strategies"]:
+        succeeds = (strategy["first_skill_id"],
+            strategy["second_skill_id"]) == successful_pair
+        for observation in range(2):
+            evidence_ref = {"evidence_id":
+                f"pair-outcome-{len(records)}-{observation}",
+                "evidence_digest": "sha256:" + hashlib.sha256(
+                    f"{strategy['strategy_id']}|{observation}".encode()
+                    ).hexdigest(),
+                "evidence_type": "independently_scored_strategy_outcome"}
+            records.append(build_acquisition_strategy_outcome_record(
+                record_id=f"pair-record-{len(records)}",
+                strategy_id=strategy["strategy_id"],
+                strategy_revision_digest=strategy[
+                    "strategy_revision_digest"],
+                source_task_digest="sha256:" + hashlib.sha256(
+                    f"task-{len(records)}".encode()).hexdigest(),
+                task_profile_digest=_PROFILE,
+                procedure_archive_digest=archive["archive_digest"],
+                termination_status="qualified" if succeeds else "failed",
+                pair_evaluations=1, candidate_example_evaluations=2,
+                feedback_label_count=2, selection_work_units=1,
+                elapsed_ns=100, peak_memory_bytes=512,
+                evidence_ref=evidence_ref,
+                evidence_verifier=lambda *, evidence_ref,
+                    expected_bindings: _proof(evidence_ref=evidence_ref,
+                        expected_bindings=expected_bindings)))
+    return records
+
+
+def _search(archive: dict, inventory: dict,
+        history: list[dict]) -> dict:
+    return search_compositions_with_strategy_history(
+        archive=archive, pair_inventory=inventory,
+        context_transfer_protocols=[], max_pair_evaluations=100,
+        history_records=history,
+        history_inventory_evidence_ref=_HISTORY_INVENTORY,
+        history_inventory_verifier=lambda *, evidence_ref,
+            expected_bindings: _proof(evidence_ref=evidence_ref,
+                expected_bindings=expected_bindings),
+        outcome_evidence_verifier=lambda *, evidence_ref,
+            expected_bindings: _proof(evidence_ref=evidence_ref,
+                expected_bindings=expected_bindings))
+
+
+def test_complete_history_selects_pair_before_bounded_composition_search() -> None:
+    archive = _archive()
+    inventory = _inventory(archive)
+    records = _complete_pair_history(archive, inventory,
+        ("source-a-qualified", "source-b-qualified"))
+
+    warm = _search(archive, inventory, records)
+    cold = _search(archive, inventory, [])
+
+    assert warm["search_mode"] == "history_guided_pair"
+    assert warm["history_complete_for_pair_inventory"] is True
+    assert warm["ordered_pair_evaluations"] == 4
+    assert warm["selected_pair"]["first_skill_id"] == "source-a-qualified"
+    assert warm["selected_pair"]["second_skill_id"] == "source-b-qualified"
+    assert len(warm["selected_candidates"]) == 1
+    assert warm["history_records_scanned"] == len(records)
+    assert warm["selection_work_units"] > 0
+    assert cold["search_mode"] == "exhaustive_without_complete_history"
+    assert cold["ordered_pair_evaluations"] == 9
+    assert len(cold["selected_candidates"]) == len(cold["candidates"])
+    assert warm["heldout_answers_accessed"] is False
+    assert warm["candidate_qualification_performed"] is False
+    assert reverify_history_guided_composition_search(
+        search_plan=warm, archive=archive, pair_inventory=inventory,
+        context_transfer_protocols=[], max_pair_evaluations=100,
+        history_records=records,
+        history_inventory_evidence_ref=_HISTORY_INVENTORY,
+        history_inventory_verifier=lambda *, evidence_ref,
+            expected_bindings: _proof(evidence_ref=evidence_ref,
+                expected_bindings=expected_bindings),
+        outcome_evidence_verifier=lambda *, evidence_ref,
+            expected_bindings: _proof(evidence_ref=evidence_ref,
+                expected_bindings=expected_bindings))["candidate_lineage_preserved"] is True
+
+
+def test_partial_history_cannot_narrow_the_candidate_pair_inventory() -> None:
+    archive = _archive()
+    inventory = _inventory(archive)
+    all_records = _complete_pair_history(archive, inventory,
+        ("source-a-qualified", "source-b-qualified"))
+    one_strategy = inventory["pair_strategies"][0]["strategy_id"]
+    partial = [row for row in all_records
+        if row["strategy_id"] == one_strategy]
+
+    result = _search(archive, inventory, partial)
+
+    assert result["search_mode"] == "exhaustive_without_complete_history"
+    assert result["history_complete_for_pair_inventory"] is False
+    assert result["ordered_pair_evaluations"] == 9
+
+
+def test_tampered_pair_inventory_is_rebuilt_and_rejected() -> None:
+    archive = _archive()
+    inventory = _inventory(archive)
+    tampered = {**inventory, "inventory_work_units": 0}
+    semantic = {key: value for key, value in tampered.items()
+        if key != "inventory_digest"}
+    tampered["inventory_digest"] = "sha256:" + hashlib.sha256(
+        __import__("json").dumps(semantic, ensure_ascii=False,
+            sort_keys=True, separators=(",", ":"), allow_nan=False
+            ).encode()).hexdigest()
+
+    with pytest.raises(ValueError,
+            match="composition_pair_history_inventory_replay_mismatch"):
+        _search(archive, tampered, [])
