@@ -267,17 +267,20 @@ def select_experiment_acquisition_strategy(*,
         raise ValueError(
             "acquisition_strategy_history_profile_scope_includes_target")
 
-    checked = []
+    inventory_rows = []
     seen_ids: set[str] = set()
     for record in history_records:
-        verify_acquisition_strategy_outcome_record(record=record,
-            evidence_verifier=outcome_evidence_verifier)
+        if (not isinstance(record, Mapping)
+                or not isinstance(record.get("record_id"), str)
+                or _IDENTIFIER.fullmatch(record["record_id"]) is None
+                or not _valid_digest(record.get("record_digest"))):
+            raise ValueError("acquisition_strategy_outcome_invalid")
         if record["record_id"] in seen_ids:
             raise ValueError("acquisition_strategy_history_duplicate_record")
         seen_ids.add(record["record_id"])
-        checked.append(record)
-    inventory_rows = sorted(({"record_id": row["record_id"],
-        "record_digest": row["record_digest"]} for row in checked),
+        inventory_rows.append({"record_id": record["record_id"],
+            "record_digest": record["record_digest"]})
+    inventory_rows.sort(
         key=lambda row: row["record_id"])
     inventory_bindings = {
         "history_inventory_digest": _digest(inventory_rows),
@@ -296,11 +299,24 @@ def select_experiment_acquisition_strategy(*,
             history_inventory_evidence_ref, inventory_bindings):
         raise ValueError("acquisition_strategy_history_inventory_unverified")
 
+    checked = []
+    for record in history_records:
+        verify_acquisition_strategy_outcome_record(record=record,
+            evidence_verifier=outcome_evidence_verifier)
+        checked.append(record)
+
     matching = [row for row in checked
         if row["task_profile_digest"] in profile_scope
         and row["procedure_archive_digest"] == procedure_archive_digest
         and strategy_revision_digests.get(row["strategy_id"])
             == row["strategy_revision_digest"]]
+    observed_strategy_tasks: set[tuple[str, str]] = set()
+    for row in matching:
+        strategy_task = (row["strategy_id"], row["source_task_digest"])
+        if strategy_task in observed_strategy_tasks:
+            raise ValueError(
+                "acquisition_strategy_history_duplicate_strategy_task")
+        observed_strategy_tasks.add(strategy_task)
     by_strategy: dict[str, list[Mapping[str, Any]]] = {
         strategy_id: [] for strategy_id in strategy_revision_digests}
     for row in matching:

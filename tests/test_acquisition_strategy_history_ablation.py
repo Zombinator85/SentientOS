@@ -168,6 +168,19 @@ def test_history_keeps_failures_in_qualification_rate(matching_records):
     assert indexed["qualification_rate_denominator"] == 2
 
 
+def test_repeated_strategy_outcome_for_same_task_is_rejected(matching_records):
+    duplicate = _outcome("legacy", "l1-repeat", qualified=False, work=1,
+        task_profile=_digest({"profile": "small-text"}),
+        archive=_digest({"archive": "frozen"}))
+    duplicate["source_task_digest"] = matching_records[0]["source_task_digest"]
+    duplicate["record_digest"] = _digest({key: value
+        for key, value in duplicate.items() if key != "record_digest"})
+
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_history_duplicate_strategy_task"):
+        _select([*matching_records, duplicate])
+
+
 def test_exact_strategy_tie_prefers_frozen_default():
     profile = _digest({"profile": "small-text"})
     archive = _digest({"archive": "frozen"})
@@ -260,6 +273,32 @@ def test_unverified_complete_inventory_fails_closed(matching_records):
     with pytest.raises(ValueError,
             match="acquisition_strategy_history_inventory_unverified"):
         _select(matching_records, inventory_ok=False)
+
+
+def test_unverified_history_inventory_prevents_outcome_receipt_reads(
+        matching_records):
+    receipt_checks = []
+
+    def reject_inventory(*, evidence_ref, expected_bindings):
+        proof = _proof(evidence_ref=evidence_ref,
+            expected_bindings=expected_bindings)
+        proof["bindings"] = {**expected_bindings,
+            "history_record_count": expected_bindings[
+                "history_record_count"] + 1}
+        return proof
+
+    def record_receipt_check(*, evidence_ref, expected_bindings):
+        receipt_checks.append(evidence_ref["evidence_id"])
+        return _proof(evidence_ref=evidence_ref,
+            expected_bindings=expected_bindings)
+
+    inputs = _selection_inputs(matching_records, reject_inventory)
+    inputs["outcome_evidence_verifier"] = record_receipt_check
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_history_inventory_unverified"):
+        select_experiment_acquisition_strategy(**inputs)
+
+    assert receipt_checks == []
 
 
 def test_tampered_or_answer_bearing_outcome_is_rejected(matching_records):
