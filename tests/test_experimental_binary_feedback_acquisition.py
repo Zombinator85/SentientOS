@@ -177,6 +177,51 @@ def test_binary_feedback_rejects_non_boolean_and_tampered_query() -> None:
             target_output_matches_prediction=True)
 
 
+def test_binary_feedback_replay_rejects_redigested_suboptimal_query() -> None:
+    specifications = [(1, 9), (2, 8), (3, 17), (4, 16)]
+
+    def integer_skill(skill_id: str, multiplier: int,
+            offset: int) -> dict:
+        return build_experimental_procedure(
+            skill_id=skill_id,
+            task_family_id="binary_feedback_replay_fixture",
+            input_type="integer", output_type="integer",
+            program=[{"op": "integer_affine", "multiplier": multiplier,
+                "offset": offset}],
+            source_bindings=[{"source_id": skill_id,
+                "source_digest": "sha256:" + "2" * 64}],
+            recurrence_context_id="ctx_" + "b" * 64)
+
+    identity = integer_skill("identity", 1, 0)
+    candidates = [compose_experimental_procedures(
+        first=integer_skill(f"line-{index}", multiplier, offset),
+        second=identity, candidate_id=f"line-candidate-{index}")
+        for index, (multiplier, offset) in enumerate(specifications)]
+    probes = [{"probe_id": "zero", "input": 0},
+        {"probe_id": "one", "input": 1}]
+
+    optimal = select_binary_output_match_query(candidates=candidates,
+        probe_pool=probes)
+    assert (optimal["selected_probe_id"], optimal["match_program_count"],
+        optimal["nonmatch_program_count"]) == ("one", 2, 2)
+
+    semantic = {key: value for key, value in optimal.items()
+        if key != "query_digest"}
+    semantic.update({"selected_probe_id": "zero",
+        "selected_probe_input_digest": _digest(0),
+        "representative_candidate_digest": candidates[0]["candidate_digest"],
+        "predicted_output_digest": _digest(9),
+        "match_program_count": 1, "nonmatch_program_count": 3,
+        "binary_entropy_bits_micros": 811_278})
+    suboptimal = {**semantic, "query_digest": _digest(semantic)}
+
+    with pytest.raises(ValueError,
+            match="binary_feedback_query_replay_mismatch"):
+        reverify_binary_output_match_feedback(update={}, query=suboptimal,
+            candidates=candidates, probe_pool=probes,
+            target_output_matches_prediction=True)
+
+
 def test_verified_binary_sequence_binds_each_response_and_stops_at_unique() -> None:
     candidates, target = _candidates()
     probes = [{"probe_id": "probe-short", "input": "x"},
