@@ -36,13 +36,13 @@ python -m tools.score_strategy_inclusion_pair_independent \
 
 Focused proof tests now cover recurrence-bound family-v7 task validation,
 rejection of malformed context metadata, and independent-score parity against
-the owner score for both legacy and v7 task plans. No qualifying result from
-the frozen six-pair source-feedback cohort has been scored with this tool yet.
-Receipt structure verification uses the shared generic governed-invocation
-validator; protocol, task-plan, answer-key, output parsing, and score
-aggregation are implemented separately. An exact owner-score match establishes
-agreement for these saved artifacts, not model attention, learning,
-improvement, transfer, or authority.
+the owner score for both legacy and v7 task plans. The frozen six-pair
+source-feedback cohort has since been independently scored; its descriptive
+result is summarized below. Receipt structure verification uses the shared
+generic governed-invocation validator; protocol, task-plan, answer-key, output
+parsing, and score aggregation are implemented separately. An exact owner-score
+match establishes agreement for those saved artifacts, not model attention,
+learning, improvement, transfer, or authority.
 
 ## Source-feedback strategy inclusion
 
@@ -55,15 +55,14 @@ anchors, and independent-run replication remains required. Such a summary
 still says learning, transfer, current truth, and authority are unestablished.
 Existing multi-run summaries retain schema v3.
 
-Six CPU preflights now prepare one candidate-included versus candidate-omitted
-pair for each of six distinct feedback lessons, using six disjoint held-out
-tasks. Their prompts differ only in the accumulated candidate-strategy field;
-the selected verified history record and all other task context are held
-constant. These preflights and their independent verifications did not load or
-invoke a model. The separate six-pair raw-example-ablation cohort remains
-unstarted and has a different estimand; the two protocols must not both be
-executed on the same held-out tasks. No answer improvement has yet been
-measured for the source-feedback candidates.
+Six preflights prepared one candidate-included versus candidate-omitted pair
+for each of six distinct feedback lessons, using six disjoint held-out tasks.
+Their prompts differ only in the accumulated candidate-strategy field; the
+selected verified history record and all other task context are held constant.
+The preflights and their independent verifications did not load or invoke a
+model. The separate six-pair raw-example-ablation cohort remains unstarted and
+has a different estimand; the two protocols must not both be executed on the
+same held-out tasks.
 
 ## Six-lesson cohort reduction
 
@@ -88,3 +87,31 @@ environment; it fails closed where POSIX private-file custody is unavailable.
 The immutable private summary preserves the six pair-level primary outcomes,
 descriptive matched transitions, the reviewer-unblinding disclosure, and
 score-file hashes. It makes no population or learning claim.
+
+### Saved six-lesson result
+
+The six frozen pairs have now been independently scored from saved invocation
+receipts. The frozen scorer revision is bound by the source precommit, and all
+six score-file hashes match the reduction inputs. A replay with the corrected
+reducer matched the saved corrected reduction exactly; no source attempt was
+rerun for this verification. The corrected reduction digest is
+`sha256:affcb3b3b6cb0607d2a6daf31d4687f458586f8eacf714149913286e5f67c1f7`.
+
+| Pair-level result | Count |
+| --- | ---: |
+| Candidate-included condition had more correct outputs | 3/6 |
+| Candidate-omitted condition had more correct outputs | 0/6 |
+| Tie | 3/6 |
+| Mean correct-count difference, included minus omitted | +4.5 of 12 |
+| Median correct-count difference, included minus omitted | +3.5 of 12 |
+
+The reduction is descriptive, with each candidate-lesson / held-out-task pair
+as one equally weighted unit. It makes no population-effect claim. The saved
+reduction discloses that a reviewer inspected aggregate key-structure fields
+from the six held-out task plans before inference. It reports no raw answer
+values exposed and no established model exposure; this partial unblinding
+limits interpretation and should accompany any summary of the result.
+
+This comparison measures a prompt-time inclusion effect for the six tested
+feedback lessons. It does not establish durable learning, generalization to
+new lessons or task families, transfer, model attention, or authority.
