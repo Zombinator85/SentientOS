@@ -272,7 +272,8 @@ def reduce(plan: dict[str, Any], score_rows: list[dict[str, Any]], *,
                 included_correct - omitted_correct),
             "outcomes_by_arm": {arm: {
                 "correct": summaries[arm]["correct"],
-                "incorrect": plan_probe_count - summaries[arm]["answered"],
+                "incorrect": (summaries[arm]["answered"]
+                    - summaries[arm]["correct"]),
                 "abstained": summaries[arm]["abstained"],
                 "answered": summaries[arm]["answered"],
             } for arm in ARMS},
