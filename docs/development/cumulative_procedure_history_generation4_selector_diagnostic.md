@@ -73,9 +73,18 @@ from both tasks on the same fresh evaluation task. This directly tests whether
 crossing the threshold changes the choice and qualification outcome; count
 the cost of acquiring both history tasks in the lifecycle total.
 
+The existing Gen 4 transfer corpus is not a source of fresh evaluation
+contexts. Its independently replayed score contains 4,680 transfer rows across
+60 recurrence contexts, with 78 source procedures evaluated in every context.
+Forty-five of those contexts are outside the Gen 4 evaluation roster, but they
+have still been exposed to the transfer procedures and must be excluded from a
+fresh confirmatory evaluation. The next cohort needs new recurrence contexts
+whose IDs and task packets pass answer-free overlap checks against all prior
+history, evaluation, and transfer cohorts.
+
 Before freezing, bind the exact implementation bytes in private custody,
 precommit task and recurrence-context rosters, and keep qualification and
 held-out answers sealed for independent scoring. Do not reuse Gen 4 evaluation
-tasks or weaken the observation threshold. A positive result would support
-history-guided selection in this task family, not recursive learning or
-general transfer.
+tasks, any Gen 4 transfer contexts, or weaken the observation threshold. A
+positive result would support history-guided selection in this task family,
+not recursive learning or general transfer.
