@@ -23,6 +23,46 @@ schedule, and candidate-search budget. Randomize target assignment before
 execution. Seal all qualification and held-out answers until the independent
 scorer is authorized to open them.
 
+### Primary history-only ablation
+
+The first causal comparison should hold the available procedure knowledge
+constant and vary access to records of earlier acquisition outcomes. Both arms
+receive the same frozen procedure archive, exact candidate inventory,
+permission inventory, learner and executor digests, task schedule, support and
+qualification feedback schedule, and search budget. The archive digest and
+candidate roster must match at every target. Keep this baseline archive fixed
+through the diagnostic block; newly qualified target procedures do not enter
+either arm's candidate library during that block.
+
+The paired arms are:
+
+1. **History enabled:** the selector can inspect independently scored records
+   from earlier acquisitions in this block, after verifying their task-profile,
+   archive, procedure, and evidence bindings.
+2. **History withheld:** the same selector receives the identical procedure
+   and permission inventories but cannot inspect any earlier outcome records;
+   it uses the preregistered default strategy.
+
+The intervention is access to verified acquisition outcomes. The test asks
+whether those records help the system qualify procedures on fresh tasks from
+the same declared family, without changing the procedure library or code.
+Each arm records its own acquisition outcomes, but only the enabled arm may
+reuse earlier records during later selections. The independent scorer receives
+the complete sealed records only after execution. In particular, the control
+must not receive a treatment-selected procedure, and the treatment must not
+receive future task labels or keys.
+
+Count history scans, receipt rechecks, selection work, candidate-example
+executions, feedback labels, qualification examples, retries, and abstentions
+for every target. Compare both accuracy and the full cost vector. A result
+where history improves qualification but increases total measured cost is an
+accuracy benefit, not acquisition-efficiency evidence. A result with lower
+target-stage cost but higher source or history-construction cost is not a
+whole-lifecycle saving. This ablation isolates the effect of accumulated
+outcome records; it does not test the benefit of growing the procedure
+archive. The sequential retention, sham-archive, correction, and transfer
+conditions below remain separate lifecycle questions.
+
 1. **Retained composition:** acquire and independently qualify source
    procedures, retain them across process restarts, select eligible procedures
    using the frozen selector, and search bounded typed compositions for later
