@@ -59,7 +59,8 @@ def _outcome(*, source: str, index: int, qualified: bool,
 
 
 def _inputs(*, sources: list[str], records: list[dict],
-        permission_digest: str, profile: str, archive: str):
+        permission_digest: str, profile: str, archive: str,
+        history_task_profile_digests: list[str] | None = None):
     permission_bindings = {
         "permission_inventory_digest": permission_digest,
         "eligible_source_candidate_digests": sorted(sources),
@@ -68,7 +69,7 @@ def _inputs(*, sources: list[str], records: list[dict],
         "authority": False,
         "execution_authority": False,
     }
-    return {
+    result = {
         "eligible_source_candidate_digests": sources,
         "permission_inventory_digest": permission_digest,
         "permission_inventory_evidence_ref": {
@@ -87,6 +88,9 @@ def _inputs(*, sources: list[str], records: list[dict],
         "history_inventory_verifier": _proof,
         "outcome_evidence_verifier": _proof,
     }
+    if history_task_profile_digests is not None:
+        result["history_task_profile_digests"] = history_task_profile_digests
+    return result
 
 
 def test_same_permission_inventory_with_history_changes_selected_source():
@@ -162,6 +166,29 @@ def test_selection_rejects_history_for_different_archive_or_profile():
     assert archive_scoped["selected_source_candidate_digest"] == source_a
     assert archive_scoped["history_selection_record"]["fallback_reason"] == (
         "insufficient_matching_history")
+
+
+def test_explicit_profile_scope_uses_history_from_prior_profile():
+    source_a = _digest({"qualified_source": "default"})
+    source_b = _digest({"qualified_source": "successful-history"})
+    training_profile = _digest({"task_profile": "prior-profile"})
+    target_profile = _digest({"task_profile": "new-profile"})
+    archive = _digest({"archive": "same-frozen-procedure-library"})
+    records = [_outcome(source=source_b, index=index, qualified=True,
+        pair_evaluations=20, profile=training_profile, archive=archive)
+        for index in (1, 2)]
+
+    selection = select_qualified_procedure_by_acquisition_history(**_inputs(
+        sources=[source_a, source_b], records=records,
+        permission_digest=_digest({"permission": "frozen"}),
+        profile=target_profile, archive=archive,
+        history_task_profile_digests=[training_profile]))
+
+    assert selection["selected_source_candidate_digest"] == source_b
+    assert selection["history_selection_record"][
+        "history_task_profile_digests"] == [training_profile]
+    assert selection["history_selection_record"][
+        "matching_history_record_count"] == 2
 
 
 def test_permission_inventory_is_bound_to_replay():

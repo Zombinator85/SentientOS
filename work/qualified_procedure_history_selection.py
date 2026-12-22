@@ -68,6 +68,7 @@ def select_qualified_procedure_by_acquisition_history(*,
         history_inventory_evidence_ref: Mapping[str, Any],
         history_inventory_verifier: Any,
         outcome_evidence_verifier: Any,
+        history_task_profile_digests: Sequence[str] | None = None,
         minimum_observations_per_source: int = 2) -> dict[str, Any]:
     """Choose one pre-authorized source using independently scored history.
 
@@ -133,6 +134,7 @@ def select_qualified_procedure_by_acquisition_history(*,
         history_inventory_evidence_ref=history_inventory_evidence_ref,
         history_inventory_verifier=history_inventory_verifier,
         outcome_evidence_verifier=outcome_evidence_verifier,
+        history_task_profile_digests=history_task_profile_digests,
         minimum_observations_per_strategy=minimum_observations_per_source,
     )
     selected = base_selection["selected_strategy_id"]
@@ -183,6 +185,7 @@ def reverify_qualified_procedure_history_selection(*,
         history_inventory_evidence_ref: Mapping[str, Any],
         history_inventory_verifier: Any,
         outcome_evidence_verifier: Any,
+        history_task_profile_digests: Sequence[str] | None = None,
         minimum_observations_per_source: int = 2) -> dict[str, Any]:
     """Replay one source choice against the exact eligible set and history."""
     expected = select_qualified_procedure_by_acquisition_history(
@@ -197,6 +200,7 @@ def reverify_qualified_procedure_history_selection(*,
         history_inventory_evidence_ref=history_inventory_evidence_ref,
         history_inventory_verifier=history_inventory_verifier,
         outcome_evidence_verifier=outcome_evidence_verifier,
+        history_task_profile_digests=history_task_profile_digests,
         minimum_observations_per_source=minimum_observations_per_source,
     )
     if (isinstance(selection_record, Mapping)
@@ -219,6 +223,7 @@ def reverify_qualified_procedure_history_selection(*,
         history_inventory_evidence_ref=history_inventory_evidence_ref,
         history_inventory_verifier=history_inventory_verifier,
         outcome_evidence_verifier=outcome_evidence_verifier,
+        history_task_profile_digests=history_task_profile_digests,
         minimum_observations_per_strategy=minimum_observations_per_source,
     )
     additional_rechecks = (expected["history_records_scanned"] + 1)
