@@ -112,17 +112,21 @@ def build_durable_learning_lifecycle_cost_ledger(*, experiment_id: str,
             "evidence_digest", "coverage"}
         if not isinstance(raw_observation, Mapping) or set(raw_observation) != fields:
             raise ValueError("durable_learning_cost_ledger_observation_invalid")
-        condition_id = raw_observation.get("condition_id")
-        stage_id = raw_observation.get("stage_id")
+        observation_condition_id = raw_observation.get("condition_id")
+        observation_stage_id = raw_observation.get("stage_id")
         dimension = raw_observation.get("dimension")
         amount = raw_observation.get("amount")
         evidence_digest = raw_observation.get("evidence_digest")
         coverage = raw_observation.get("coverage")
-        if (not _valid_id(condition_id, maximum=64)
-                or not _valid_id(stage_id, maximum=128)
+        if (not isinstance(observation_condition_id, str)
+                or not _valid_id(observation_condition_id, maximum=64)
+                or not isinstance(observation_stage_id, str)
+                or not _valid_id(observation_stage_id, maximum=128)
                 or not isinstance(dimension, str)
                 or dimension not in _COST_UNITS):
             raise ValueError("durable_learning_cost_ledger_observation_invalid")
+        condition_id = observation_condition_id
+        stage_id = observation_stage_id
         cell = (condition_id, stage_id, dimension)
         if (cell not in expected_cells
                 or type(amount) is not int or amount < 0
