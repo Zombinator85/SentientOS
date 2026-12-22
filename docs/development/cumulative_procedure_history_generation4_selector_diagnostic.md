@@ -82,6 +82,13 @@ fresh confirmatory evaluation. The next cohort needs new recurrence contexts
 whose IDs and task packets pass answer-free overlap checks against all prior
 history, evaluation, and transfer cohorts.
 
+Each new context also needs source-transfer evidence bound to that context;
+the existing Gen 4 transfer score does not certify a new context. With 15
+profiles and three contexts per profile, revalidating all 78 archived
+procedures would produce 3,510 source-procedure/context transfer rows. Replay
+and count this work in the experiment cost. If a smaller source roster is
+used, predeclare it and bind the same roster to every arm.
+
 Before freezing, bind the exact implementation bytes in private custody,
 precommit task and recurrence-context rosters, and keep qualification and
 held-out answers sealed for independent scoring. Do not reuse Gen 4 evaluation
