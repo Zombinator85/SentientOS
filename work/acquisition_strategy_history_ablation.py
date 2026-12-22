@@ -190,8 +190,9 @@ def verify_acquisition_strategy_outcome_record(*, record: Mapping[str, Any],
     if record.get("record_digest") != _digest(semantic):
         raise ValueError("acquisition_strategy_outcome_digest_mismatch")
     ref = record.get("evidence_ref")
-    if not _valid_ref(ref, _OUTCOME_EVIDENCE_TYPE) or not callable(
-            evidence_verifier):
+    if (not isinstance(ref, Mapping)
+            or not _valid_ref(ref, _OUTCOME_EVIDENCE_TYPE)
+            or not callable(evidence_verifier)):
         raise ValueError("acquisition_strategy_outcome_evidence_invalid")
     bindings = {key: record[key] for key in (
         "record_id", "strategy_id", "strategy_revision_digest",

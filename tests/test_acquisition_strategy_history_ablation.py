@@ -217,3 +217,12 @@ def test_tampered_or_answer_bearing_outcome_is_rejected(matching_records):
     answer_bearing["heldout_output"] = "hidden"
     with pytest.raises(ValueError, match="acquisition_strategy_outcome_invalid"):
         _select([answer_bearing, *matching_records[1:]])
+
+    missing_receipt = dict(matching_records[0])
+    missing_receipt["evidence_ref"] = None
+    missing_receipt["record_digest"] = _digest({
+        key: value for key, value in missing_receipt.items()
+        if key != "record_digest"})
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_outcome_evidence_invalid"):
+        _select([missing_receipt, *matching_records[1:]])
