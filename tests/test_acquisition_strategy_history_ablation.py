@@ -168,6 +168,19 @@ def test_history_keeps_failures_in_qualification_rate(matching_records):
     assert indexed["qualification_rate_denominator"] == 2
 
 
+def test_repeated_strategy_outcome_for_same_task_is_rejected(matching_records):
+    duplicate = _outcome("legacy", "l1-repeat", qualified=False, work=1,
+        task_profile=_digest({"profile": "small-text"}),
+        archive=_digest({"archive": "frozen"}))
+    duplicate["source_task_digest"] = matching_records[0]["source_task_digest"]
+    duplicate["record_digest"] = _digest({key: value
+        for key, value in duplicate.items() if key != "record_digest"})
+
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_history_duplicate_strategy_task"):
+        _select([*matching_records, duplicate])
+
+
 def test_exact_strategy_tie_prefers_frozen_default():
     profile = _digest({"profile": "small-text"})
     archive = _digest({"archive": "frozen"})

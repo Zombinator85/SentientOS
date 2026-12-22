@@ -301,6 +301,13 @@ def select_experiment_acquisition_strategy(*,
         and row["procedure_archive_digest"] == procedure_archive_digest
         and strategy_revision_digests.get(row["strategy_id"])
             == row["strategy_revision_digest"]]
+    observed_strategy_tasks: set[tuple[str, str]] = set()
+    for row in matching:
+        strategy_task = (row["strategy_id"], row["source_task_digest"])
+        if strategy_task in observed_strategy_tasks:
+            raise ValueError(
+                "acquisition_strategy_history_duplicate_strategy_task")
+        observed_strategy_tasks.add(strategy_task)
     by_strategy: dict[str, list[Mapping[str, Any]]] = {
         strategy_id: [] for strategy_id in strategy_revision_digests}
     for row in matching:
