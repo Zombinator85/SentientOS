@@ -26,14 +26,18 @@ and feedback labels; its own history scan and estimation work are counted in
 revision scope, one strategy may contribute at most one outcome per source
 task digest. Repeated attempts on the same task are rejected instead of
 inflating the observation count; they do not provide independent evidence of
-strategy performance.
+strategy performance. The selector verifies the supplied record roster against
+its frozen inventory receipt before invoking any individual outcome-receipt
+verifier, so an incomplete or unverified inventory cannot trigger reads of
+those outcome receipts.
 
 ## Evidence boundary
 
 The CPU fixture tests exercise permission-inventory verification, rejection of
 a changed eligible set, exact-profile isolation, explicit cross-profile scope,
 duplicate strategy/task rejection, default fallback, and replay against the
-exact eligible set. They do not show
+exact history inventory. They also prove that an unverified history inventory
+prevents outcome-receipt verification. They do not show
 that retained history improves acquisition, transfers to genuinely novel
 profiles, or lowers whole-lifecycle cost. The mechanism does not write resident
 memory or grant execution authority.
