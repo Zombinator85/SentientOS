@@ -20,7 +20,7 @@ These counts describe the saved experiment's recorded outcomes. The feedback-lab
 
 ## Evidence handling
 
-The saved audit and implementation bindings passed 19 of 19 answer-free integrity checks. The checks covered recorded digests, cohort and stage bindings, pinned implementation revisions, checkpoint chains, process logs, and agreement between saved stage scores and the audit summary. The audit did not open the sealed answer key, rerun source attempts, or execute model inference. Integrity validation of saved evidence is not independent reproduction of the experiment.
+The original independent scoring audit read the sealed answer key to score held-out predictions. A separate read-only integration pass then checked the saved evidence without reopening that key. It passed 19 of 19 answer-free integrity checks covering recorded digests, cohort and stage bindings, pinned implementation revisions, checkpoint chains, process logs, and agreement between saved stage scores and the audit summary. Neither pass reran source attempts or executed model inference. Integrity validation of saved evidence is not independent reproduction of the experiment.
 
 ## Limits
 

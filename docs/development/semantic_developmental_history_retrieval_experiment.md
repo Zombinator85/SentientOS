@@ -7,6 +7,13 @@ selecting previously admitted developmental records. This changes retrieval
 availability; it does not show that semantic retrieval selects better records,
 that a model uses selected records, or that experience improves later behavior.
 
+The durable-memory term selector opts into preserving short tokens that contain
+a digit, such as `7` and `v2`, alongside its configured short anchors. The
+general cognition selector keeps its existing token policy for semantic-history
+candidate sampling. Retaining a compact identifier supports matching only; it
+does not infer numeric relations or establish that a retrieved record applies
+to a query.
+
 This experiment separates those questions. It first measures retrieval against
 independently labeled relevant records. Only if that gate passes should a
 separate response experiment test whether the selected history changes scored
