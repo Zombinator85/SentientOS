@@ -727,7 +727,9 @@ def search_experimental_procedure_compositions(
         if (not isinstance(pair, list) or len(pair) != 2
                 or pair[0] == pair[1]):
             raise ExperimentalProcedureArchiveError("composition_search_protocol_pair_invalid")
-        checked_pair = tuple(sorted(_check_context(item) for item in pair))
+        checked_contexts = sorted((
+            _check_context(pair[0]), _check_context(pair[1])))
+        checked_pair = (checked_contexts[0], checked_contexts[1])
         if checked_pair in protocols_by_pair:
             raise ExperimentalProcedureArchiveError("composition_search_protocol_pair_repeated")
         protocols_by_pair[checked_pair] = protocol
@@ -757,16 +759,16 @@ def search_experimental_procedure_compositions(
             if first["output_type"] != second["input_type"]:
                 continue
             type_compatible_pairs += 1
-            contexts = [first["recurrence_context_id"],
-                second["recurrence_context_id"]]
-            protocol = None
+            contexts: tuple[str, str] = (_check_context(first["recurrence_context_id"]),
+                _check_context(second["recurrence_context_id"]))
+            pair_protocol: Mapping[str, Any] | None = None
             if contexts[0] == contexts[1]:
                 if not allow_same_context_pairs:
                     skipped_same_context_pairs += 1
                     continue
             else:
-                protocol = protocols_by_pair.get(tuple(sorted(contexts)))
-                if protocol is None:
+                pair_protocol = protocols_by_pair.get((min(contexts), max(contexts)))
+                if pair_protocol is None:
                     skipped_context_pairs += 1
                     continue
             candidate_key = {
@@ -781,7 +783,7 @@ def search_experimental_procedure_compositions(
             try:
                 candidate = _compose_verified_archive_pair(
                     left=first, right=second, candidate_id=candidate_id,
-                    context_transfer_protocol=protocol,
+                    context_transfer_protocol=pair_protocol,
                     preserve_components=preserve_components,
                     size_cache=verified_size_cache,
                     skill_json_cache=verified_skill_json_cache)
@@ -791,11 +793,11 @@ def search_experimental_procedure_compositions(
             if (candidate["input_type"] != input_type
                     or candidate["output_type"] != output_type):
                 raise ExperimentalProcedureArchiveError("composition_search_type_invariant_failed")
-            if protocol is not None:
-                context_protocol_digests.add(protocol.get("protocol_digest", ""))
+            if pair_protocol is not None:
+                context_protocol_digests.add(pair_protocol.get("protocol_digest", ""))
             candidates.append(candidate)
 
-    candidates.sort(key=lambda item: item["candidate_id"])
+    candidates.sort(key=lambda item: str(item["candidate_id"]))
     filter_semantic = {
         "input_type": input_type,
         "output_type": output_type,

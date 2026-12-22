@@ -333,7 +333,8 @@ def verify_experimental_procedure(skill: Mapping[str, Any], *, _depth: int = 0,
         receipt = _verify_validation_receipt(receipt_rows[0])
         if (receipt["candidate_digest"] != source_candidate_digest
                 or receipt["validation_digest"] != receipt_digests[0]
-                or receipt["program_digest"] != _program_digest(skill.get("program"))
+                or not isinstance(skill.get("program"), list)
+                or receipt["program_digest"] != _program_digest(skill["program"])
                 or receipt["target_recurrence_context_id"]
                     != skill.get("recurrence_context_id")
                 or receipt["input_type"] != skill.get("input_type")

@@ -11,7 +11,7 @@ import json
 import re
 from itertools import combinations, product
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 from .experimental_procedural_skill import (
     COMPOSITION_SCHEMA_VERSION,
@@ -121,25 +121,25 @@ def search_learner_procedure_compositions(
             if first["output_type"] != second["input_type"]:
                 continue
             type_compatible_pairs += 1
-            contexts = [first["recurrence_context_id"],
-                second["recurrence_context_id"]]
-            protocol = None
+            contexts = (cast(str, first["recurrence_context_id"]),
+                cast(str, second["recurrence_context_id"]))
+            pair_protocol: Mapping[str, Any] | None = None
             if contexts[0] == contexts[1]:
                 if not allow_same_context_pairs:
                     skipped_same_context_pairs += 1
                     continue
             else:
-                protocol = protocols.get(tuple(sorted(contexts)))
-                if protocol is None:
+                pair_protocol = protocols.get((min(contexts), max(contexts)))
+                if pair_protocol is None:
                     skipped_context_pairs += 1
                     continue
                 try:
-                    verified_protocol = _verify_context_protocol(protocol, contexts)
+                    verified_protocol = _verify_context_protocol(pair_protocol, contexts)
                 except ExperimentalProcedureError as exc:
                     raise ExperimentalProcedureArchiveError(
                         "learner_search_protocol_binding_invalid") from exc
                 used_protocol_digests.add(verified_protocol["protocol_digest"])
-            key = {
+            candidate_identity_payload = {
                 "archive_digest": checked["archive_digest"],
                 "first_skill_id": first["skill_id"],
                 "first_skill_digest": first["skill_digest"],
@@ -147,7 +147,7 @@ def search_learner_procedure_compositions(
                 "second_skill_digest": second["skill_digest"],
             }
             candidate_id = "learner-archive-composition-" + hashlib.sha256(
-                _canonical(key)).hexdigest()
+                _canonical(candidate_identity_payload)).hexdigest()
             try:
                 candidate = compose_experimental_procedures(
                     first=first, second=second, candidate_id=candidate_id,
@@ -161,7 +161,7 @@ def search_learner_procedure_compositions(
                     "learner_search_type_invariant_failed")
             candidates.append(candidate)
 
-    candidates.sort(key=lambda item: item["candidate_id"])
+    candidates.sort(key=lambda item: str(item["candidate_id"]))
     filter_semantic = {
         "input_type": input_type,
         "output_type": output_type,
@@ -320,19 +320,19 @@ def search_learner_sequence_map_candidates(
     skipped_missing_protocol = 0
     used_protocol_digests = []
     for source in eligible:
-        protocol = protocols.get(source["skill_digest"])
-        if protocol is None:
+        transfer_protocol = protocols.get(source["skill_digest"])
+        if transfer_protocol is None:
             skipped_missing_protocol += 1
             continue
         operation = build_sequence_map_text_operation(source)
-        key = {
+        sequence_map_candidate_payload = {
             "archive_digest": checked["archive_digest"],
             "source_projection_digest": source["skill_digest"],
             "target_recurrence_context_id": target,
-            "transfer_protocol_digest": protocol["protocol_digest"],
+            "transfer_protocol_digest": transfer_protocol["protocol_digest"],
         }
         candidate_id = "learner-sequence-map-" + hashlib.sha256(
-            _canonical(key)).hexdigest()
+            _canonical(sequence_map_candidate_payload)).hexdigest()
         body = {
             "schema_version": COMPOSITION_SCHEMA_VERSION,
             "candidate_id": candidate_id,
@@ -550,7 +550,7 @@ def search_learner_procedure_sequences(
             normalized = _validate_program(program, input_type, output_type)
         except ExperimentalProcedureError:
             continue
-        key = {
+        sequence_candidate_payload = {
             "archive_digest": checked["archive_digest"],
             "ordered_component_digests": [
                 skill["skill_digest"] for skill in sequence],
@@ -558,7 +558,7 @@ def search_learner_procedure_sequences(
             "transfer_protocol_digests": used_protocols,
         }
         candidate_id = "learner-sequence-" + hashlib.sha256(
-            _canonical(key)).hexdigest()
+            _canonical(sequence_candidate_payload)).hexdigest()
         body = {
             "schema_version": COMPOSITION_SCHEMA_VERSION,
             "candidate_id": candidate_id,
@@ -586,7 +586,7 @@ def search_learner_procedure_sequences(
         }
         candidates.append({**body, "candidate_digest": _digest(body)})
 
-    candidates.sort(key=lambda item: item["candidate_id"])
+    candidates.sort(key=lambda item: str(item["candidate_id"]))
     filter_body = {
         "input_type": input_type,
         "output_type": output_type,
