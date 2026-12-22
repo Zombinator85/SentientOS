@@ -4,6 +4,7 @@ import pytest
 
 from sentientos.cognition_retrieval import (
     cognition_numeric_literals,
+    cognition_tokens,
     derive_ordinary_chat_integer_affine_hypothesis,
     derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
     derive_ordinary_chat_integer_affine_negative_control,
@@ -21,8 +22,12 @@ pytestmark = pytest.mark.no_legacy_skip
 TASK_FAMILY = "rootless_integer_affine_transfer_source_near_v9"
 
 
-def test_memory_retrieval_terms_preserve_short_numeric_anchors() -> None:
-    assert "num:7" in _memory_retrieval_terms("room 7, build v2")
+def test_memory_retrieval_preserves_short_numeric_and_version_anchors() -> None:
+    text = "room 7, build v2"
+    assert cognition_tokens(text) == ("room", "build")
+    assert cognition_tokens(text, retain_short_numeric_tokens=True) == (
+        "room", "7", "build", "v2")
+    assert {"num:7", "v2"} <= _memory_retrieval_terms(text)
 
 
 def test_ambiguous_numeric_dates_keep_only_their_written_locale_form() -> None:

@@ -502,11 +502,15 @@ def normalize_cognition_term(token: str) -> str:
     return _IRREGULAR_DECISION_FORMS.get(token, token)
 
 
-def cognition_tokens(text: str) -> tuple[str, ...]:
+def cognition_tokens(
+        text: str, *, retain_short_numeric_tokens: bool = False
+        ) -> tuple[str, ...]:
     """Return NFC-normalized Unicode word terms for retrieval selectors.
 
     Unicode combining marks stay attached to the preceding letter or digit;
     underscores and punctuation continue to delimit machine-authored terms.
+    Short tokens containing digits can be retained by callers that need exact
+    compact identifiers without changing the general cognition selector.
     """
     normalized_text = unicodedata.normalize("NFC", text.casefold())
     raw_tokens: list[str] = []
@@ -518,12 +522,16 @@ def cognition_tokens(text: str) -> tuple[str, ...]:
             continue
         if current:
             token = "".join(current)
-            if len(token) >= 3 or token in COGNITION_SHORT_ANCHORS:
+            if (len(token) >= 3 or token in COGNITION_SHORT_ANCHORS
+                    or (retain_short_numeric_tokens
+                        and any(character.isdigit() for character in token))):
                 raw_tokens.append(token)
         current.clear()
     if current:
         token = "".join(current)
-        if len(token) >= 3 or token in COGNITION_SHORT_ANCHORS:
+        if (len(token) >= 3 or token in COGNITION_SHORT_ANCHORS
+                or (retain_short_numeric_tokens
+                    and any(character.isdigit() for character in token))):
             raw_tokens.append(token)
     return tuple(normalize_cognition_term(token) for token in raw_tokens)
 
