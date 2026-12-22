@@ -15,6 +15,9 @@ eligibility, search replay, candidate lookup, and archive-membership passes
 represented by each record. Evidence-receipt rechecks count one unit per
 external verifier callback, including selection and mandatory replay checks;
 they do not measure the time or other resources consumed inside a verifier.
+Permission-inventory checks in history-guided selection are also reported as a
+named subtype of receipt checks, so those two dimensions overlap and should
+not be added together as unique callback counts.
 These measurements are not combined into a whole-lifecycle efficiency score.
 
 The focused tests use fixture evidence verifiers. They exercise validation,

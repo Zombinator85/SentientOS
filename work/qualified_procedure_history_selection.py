@@ -227,6 +227,7 @@ def reverify_qualified_procedure_history_selection(*,
             expected.get("evidence_receipt_rechecks",
                 expected["history_records_scanned"] + 2)
             + additional_rechecks),
+        "permission_inventory_verification_count": 1,
         "selection_digest": expected["selection_digest"],
         "history_selection_digest": generic["selection_digest"],
         "permission_inventory_digest": permission_inventory_digest,

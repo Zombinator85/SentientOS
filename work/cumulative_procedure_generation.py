@@ -72,6 +72,7 @@ _BASE_COST_OBSERVATION_KEYS = frozenset({
 _HISTORY_COST_OBSERVATION_KEYS = frozenset({
     "history_records_scanned",
     "history_selection_work_units",
+    "history_permission_inventory_verifications",
 })
 
 
@@ -305,7 +306,7 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
             source_acquisition_evidence_verifier,
     )
     semantic = {
-        "schema_version": ("sentientos.cumulative_procedure_generation:v11"
+        "schema_version": ("sentientos.cumulative_procedure_generation:v12"
             if history_selection_record is not None else
             "sentientos.cumulative_procedure_generation:v10"),
         "archive_id": archive["archive_id"],
@@ -366,6 +367,11 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
                 "history_records_scanned"],
             "history_selection_work_units": (
                 3 * history_selection_record["selection_work_units"] - 1),
+            "history_permission_inventory_verifications": (
+                history_selection_record[
+                    "permission_inventory_verification_count"]
+                + history_reverification[
+                    "permission_inventory_verification_count"]),
         })
     return {
         "generation_record": {**semantic,
@@ -562,7 +568,7 @@ def run_cumulative_procedure_generation_chain(*,
         archive = reloaded
 
     semantic = {
-        "schema_version": "sentientos.cumulative_procedure_generation_chain:v7",
+        "schema_version": "sentientos.cumulative_procedure_generation_chain:v8",
         "archive_id": archive["archive_id"],
         "initial_archive_digest": initial_digest,
         "generation_count": generation_count,
@@ -606,7 +612,7 @@ def reverify_cumulative_procedure_generation_chain(*,
     if (not isinstance(chain_record, Mapping)
             or set(chain_record) != expected_chain_keys
             or chain_record.get("schema_version")
-                != "sentientos.cumulative_procedure_generation_chain:v7"
+                != "sentientos.cumulative_procedure_generation_chain:v8"
             or type(chain_record.get("generation_count")) is not int
             or not 1 <= chain_record["generation_count"] <= 100
             or not isinstance(chain_record.get("stages"), list)

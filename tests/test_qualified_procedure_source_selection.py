@@ -867,6 +867,7 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
 
 
 def test_history_choice_is_replayed_and_bound_to_generation_lineage() -> None:
+    permission_verification_count = 0
     first, second = _qualified(31, multiplier=3, offset=4), _qualified(
         32, multiplier=2, offset=1)
     first_row, second_row = _row(first, 4, 31), _row(second, 5, 32)
@@ -919,8 +920,9 @@ def test_history_choice_is_replayed_and_bound_to_generation_lineage() -> None:
         return proof
 
     def counted_permission(*, evidence_ref, expected_bindings):
-        nonlocal verifier_call_count
+        nonlocal permission_verification_count, verifier_call_count
         verifier_call_count += 1
+        permission_verification_count += 1
         return verify_permission(evidence_ref=evidence_ref,
             expected_bindings=expected_bindings)
 
@@ -975,6 +977,7 @@ def test_history_choice_is_replayed_and_bound_to_generation_lineage() -> None:
     history_selection = select_qualified_procedure_by_acquisition_history(
         **history_inputs, **history_verifiers)
     assert history_selection["selected_source_candidate_digest"] == source_a
+    assert history_selection["permission_inventory_verification_count"] == 1
 
     target_digest = "sha256:" + "d" * 64
     candidates = [first_row]
@@ -1042,7 +1045,7 @@ def test_history_choice_is_replayed_and_bound_to_generation_lineage() -> None:
     generation = qualify_and_append_composition_generation(**generation_inputs)
 
     assert generation["generation_record"]["schema_version"] == (
-        "sentientos.cumulative_procedure_generation:v11")
+        "sentientos.cumulative_procedure_generation:v12")
     assert generation["generation_record"]["history_selection_digest"] == (
         history_selection["selection_digest"])
     assert generation["generation_record"]["cost_observations"][
@@ -1051,6 +1054,10 @@ def test_history_choice_is_replayed_and_bound_to_generation_lineage() -> None:
     assert generation["generation_record"]["cost_observations"][
         "history_selection_work_units"] == 3 * history_selection[
             "selection_work_units"] - 1
+    assert generation["generation_record"]["cost_observations"][
+        "history_permission_inventory_verifications"] == 2
+    assert permission_verification_count == generation["generation_record"][
+        "cost_observations"]["history_permission_inventory_verifications"]
     assert generation["generation_record"]["cost_observations"][
         "evidence_receipt_rechecks"] == (
             selection["evidence_receipt_rechecks"]
@@ -1238,7 +1245,7 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
 
     stages = result["chain_record"]["stages"]
     assert result["chain_record"]["schema_version"] == (
-        "sentientos.cumulative_procedure_generation_chain:v7")
+        "sentientos.cumulative_procedure_generation_chain:v8")
     assert len(stages) == 2
     assert observed_prior_digests[0] == archive["archive_digest"]
     assert observed_prior_digests[1] == stages[0]["resulting_archive_digest"]
