@@ -95,6 +95,7 @@ def select_support_fit_lineage_by_history(*, search_result: Mapping[str, Any],
         history_inventory_evidence_ref: Mapping[str, Any],
         history_inventory_verifier: Any,
         outcome_evidence_verifier: Any,
+        history_permission_inventory_verifier: Any,
         default_lineage_program_digest: str | None = None,
         minimum_observations_per_candidate: int = 2) -> dict[str, Any]:
     """Choose one exact support-fit lineage; history cannot add or authorize it."""
@@ -104,6 +105,7 @@ def select_support_fit_lineage_by_history(*, search_result: Mapping[str, Any],
                     permission_inventory_digest))
             or not isinstance(history_records, Sequence)
             or isinstance(history_records, (str, bytes))
+            or not callable(history_permission_inventory_verifier)
             or type(minimum_observations_per_candidate) is not int
             or minimum_observations_per_candidate < 2):
         raise ValueError("support_fit_history_selection_input_invalid")
@@ -121,6 +123,21 @@ def select_support_fit_lineage_by_history(*, search_result: Mapping[str, Any],
             or _DIGEST.fullmatch(record["candidate_selection_digest"]) is None
             for record in history_records):
         raise ValueError("support_fit_history_candidate_evidence_required")
+    for record in history_records:
+        candidate_selection_digest = record["candidate_selection_digest"]
+        expected_permission_binding = {
+            "record_digest": record.get("record_digest"),
+            "candidate_selection_digest": candidate_selection_digest,
+            "permission_inventory_digest": permission_inventory_digest,
+            "verified": True,
+        }
+        permission_proof = history_permission_inventory_verifier(
+            record=dict(record),
+            permission_inventory_digest=permission_inventory_digest)
+        if (not isinstance(permission_proof, Mapping)
+                or dict(permission_proof) != expected_permission_binding):
+            raise ValueError(
+                "support_fit_history_permission_inventory_unverified")
     default = default_lineage_program_digest or candidate_digests[0]
     if default not in candidate_digests:
         raise ValueError("support_fit_history_selection_default_out_of_inventory")
@@ -160,6 +177,8 @@ def select_support_fit_lineage_by_history(*, search_result: Mapping[str, Any],
         "history_selection_record": selected,
         "history_records_scanned": selected["history_records_scanned"],
         "selection_work_units": selected["selection_work_units"],
+        "history_permission_inventory_records_verified": True,
+        "history_permission_inventory_record_count": len(history_records),
         "heldout_answers_accessed": False,
         "answer_values_recorded": False,
         "permission_inventory_reverified": False,
@@ -201,6 +220,7 @@ def reverify_support_fit_lineage_history_selection(*,
         "history_selection_digest": generic["selection_digest"],
         "same_search_inventory_reverified": True,
         "history_reverified": True,
+        "history_permission_inventory_reverified": True,
         "authority": False}
 
 

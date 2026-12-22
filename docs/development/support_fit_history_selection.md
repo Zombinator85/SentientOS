@@ -9,9 +9,11 @@ qualification, and permission evidence stay distinct.
 
 The adapter binds selection to the verified search digest, support-filter
 digest, target recurrence context, task profile, procedure archive, and
-lineage inventory. A supplied default lineage makes the empty-history choice
-explicit. Selection itself does not qualify a program or grant transfer
-permission.
+lineage inventory. Before outcomes can influence selection, a required
+permission-inventory verifier must bind each outcome's candidate-selection
+receipt to the current permission inventory digest. A mismatch rejects the
+selection. A supplied default lineage makes the empty-history choice explicit.
+Selection itself does not qualify a program or grant transfer permission.
 
 `qualify_history_selected_support_fit` replays the search and history
 selection, then calls the existing exact-context qualification gate. The
@@ -24,7 +26,8 @@ qualified procedure.
 
 The focused CPU tests cover equivalent lineages, stable empty-history choice,
 history-based disambiguation, exact-context qualification, outcome-record
-creation and replay, and rejection of unbound or changed evidence. They use
-fixtures only. This workbench path has not demonstrated real-cohort selection
+creation and replay, rejection of unbound or changed evidence, and permission
+inventory mismatch rejection. They use fixtures only. This workbench path has
+not demonstrated real-cohort selection
 gains, lower acquisition cost, resident-memory writeback, cross-context
 transfer, or durable learning. No model inference is part of the adapter.

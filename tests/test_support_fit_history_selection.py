@@ -37,6 +37,13 @@ def _proof(*, evidence_ref, expected_bindings):
         "verified": True, "bindings": expected_bindings}
 
 
+def _permission_proof(*, record, permission_inventory_digest):
+    return {"record_digest": record["record_digest"],
+        "candidate_selection_digest": record["candidate_selection_digest"],
+        "permission_inventory_digest": permission_inventory_digest,
+        "verified": True}
+
+
 def _source_candidate(multiplier: int, offset: int, index: int) -> dict:
     return induce({
         "schema_version": "sentientos.executable_candidate_induction_request:v1",
@@ -89,7 +96,8 @@ def _inputs(search_result: dict, *, records: list[dict], profile: str,
             "evidence_digest": _digest({"history_inventory": 1}),
             "evidence_type": "frozen_strategy_outcome_inventory"},
         "history_inventory_verifier": _proof,
-        "outcome_evidence_verifier": _proof}
+        "outcome_evidence_verifier": _proof,
+        "history_permission_inventory_verifier": _permission_proof}
 
 
 def test_equivalent_lineages_share_history_but_keep_exact_selection():
@@ -267,6 +275,35 @@ def test_history_rejects_outcomes_without_candidate_selection_binding():
         archive=archive, permission=_digest({"permission": "legacy"}))
     with pytest.raises(ValueError,
             match="support_fit_history_candidate_evidence_required"):
+        select_support_fit_lineage_by_history(**inputs)
+
+
+def test_history_rejects_permission_inventory_mismatch():
+    result = search_compositions(
+        source_candidates=[_source_candidate(2, 3, 41),
+            _source_candidate(3, 2, 42)],
+        support_examples=[{"probe_input": 1, "observed_answer": 5}])
+    semantic = result["support_fit_lineage_programs"][0][
+        "program_semantic_digest"]
+    profile = _digest({"profile": "permission-isolation"})
+    archive = _digest({"archive": "permission-isolation"})
+    permission = _digest({"permission_inventory": "current"})
+    record = _outcome(candidate=semantic, index=43, qualified=True,
+        pair_evaluations=12, profile=profile, archive=archive)
+    inputs = _inputs(result, records=[record], profile=profile,
+        archive=archive, permission=permission)
+
+    def mismatched_permission_proof(*, record, permission_inventory_digest):
+        return {"record_digest": record["record_digest"],
+            "candidate_selection_digest": record[
+                "candidate_selection_digest"],
+            "permission_inventory_digest": _digest({"permission": "other"}),
+            "verified": True}
+
+    inputs["history_permission_inventory_verifier"] = (
+        mismatched_permission_proof)
+    with pytest.raises(ValueError,
+            match="support_fit_history_permission_inventory_unverified"):
         select_support_fit_lineage_by_history(**inputs)
 
 
