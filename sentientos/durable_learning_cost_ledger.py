@@ -20,6 +20,7 @@ _COST_UNITS = {
     "selection_work_units": "work_unit",
     "history_records_scanned": "record",
     "history_permission_inventory_verifications": "verification",
+    "evidence_receipt_rechecks": "verification",
     "model_invocations": "invocation",
     "prompt_tokens": "token",
     "completion_tokens": "token",
