@@ -7,6 +7,14 @@ verified outcomes, require separate target qualification, and persist a new
 archive through exclusive creation. Archive-to-archive generation replays
 source selection and composition before accepting a qualified result.
 
+The search can use an already qualified composition as a source for another
+bounded ordered composition. For exact integer-affine procedures, equivalent
+behavior is evaluated once while each distinct source lineage remains
+available for selection and qualification. The selection digest binds the
+chosen lineage; equivalence does not combine or transfer its evidence. Search
+records report semantic candidates, lineage candidates, candidate-example
+executions, and primitive-rule executions separately.
+
 Its cost records keep evaluator feedback, candidate-example executions,
 primitive-rule executions, and qualification examples as separate units. They
 are not combined into a whole-lifecycle efficiency score.

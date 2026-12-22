@@ -108,6 +108,30 @@ def test_affine_composition_order_preserves_actual_semantics() -> None:
     assert evaluate_program(h_after_f, 1) == 13
 
 
+def test_noncommuting_affine_pair_has_order_specific_result() -> None:
+    first = _candidate(2, 1, 31)  # 2x + 1
+    second = _candidate(3, 1, 32)  # 3x + 1
+    first_after_second = {"node": "compose",
+        "inner": {"node": "primitive",
+            "source_candidate_digest": second["candidate_digest"],
+            "rule": second["mechanism"]},
+        "outer": {"node": "primitive",
+            "source_candidate_digest": first["candidate_digest"],
+            "rule": first["mechanism"]}}
+    second_after_first = {"node": "compose",
+        "inner": {"node": "primitive",
+            "source_candidate_digest": first["candidate_digest"],
+            "rule": first["mechanism"]},
+        "outer": {"node": "primitive",
+            "source_candidate_digest": second["candidate_digest"],
+            "rule": second["mechanism"]}}
+
+    assert evaluate_program(first_after_second, 0) == 3  # 6x + 3
+    assert evaluate_program(first_after_second, 1) == 9
+    assert evaluate_program(second_after_first, 0) == 4  # 6x + 4
+    assert evaluate_program(second_after_first, 1) == 10
+
+
 def test_distinct_programs_that_fit_support_remain_ambiguous() -> None:
     result = search_compositions(
         source_candidates=[_candidate(2, 3, 3), _candidate(3, 2, 4)],
@@ -325,6 +349,13 @@ def test_independent_disjoint_exact_score_qualifies_exact_context_only() -> None
     with pytest.raises(ValueError,
             match="qualified_procedure_record_digest_mismatch"):
         verify_qualified_executable_procedure(tampered,
+            evidence_verifier=verify)
+
+    malformed_program = dict(qualified)
+    malformed_program["program"] = None
+    with pytest.raises(ValueError,
+            match="qualified_procedure_record_invalid"):
+        verify_qualified_executable_procedure(malformed_program,
             evidence_verifier=verify)
 
 
