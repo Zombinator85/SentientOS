@@ -68,6 +68,20 @@ inventory and follows the same selector's declared default. Both arms still
 receive the evaluator feedback required for current acquisition; only
 retention and use of earlier outcome records differ.
 
+To claim transfer of acquisition strategy to a new task profile, the frozen
+history-bank profile digests and the evaluation-profile digests must be
+disjoint. The history arm's `history_task_profile_digests` must equal the
+precommitted history-bank set; no evaluation profile may appear in that set.
+Do not add evaluation outcomes to the bank during the primary comparison.
+Otherwise a later target could benefit from earlier trials on its own profile,
+which tests profile-specific reuse rather than cross-profile transfer. Keep
+matched history-enabled and history-withheld outcomes paired within each
+held-out evaluation profile, and require independent fresh-context source
+qualification for every source/context combination in the shared eligible
+roster. A positive result under this design would show transfer across task
+profiles within the tested task family; it would not establish cross-family
+transfer.
+
 Use matched sibling tasks with distinct contexts and disjoint probe values.
 Complete both members of a pair before adding either outcome to later history.
 For sequential waves, only independently scored completed outcomes from prior
@@ -128,7 +142,10 @@ For every task, report at least:
 - Source-history records scanned, outcome receipts reverified, inventory
   verification, selection work units, selection elapsed time, and peak memory.
 - Archive and outcome-history preparation costs, reported separately and
-  included in any whole-lifecycle comparison.
+  included in any whole-lifecycle comparison. In the history arm, include the
+  cost of creating the prior-profile outcome bank; do not treat an externally
+  supplied history bank as free. State whether that cost is amortized and the
+  number of later tasks over which it is amortized.
 
 Do not treat `selection_work_units` as elapsed time. Keep counts, wall time,
 and memory as separate measures. Report failures and abstentions at the
