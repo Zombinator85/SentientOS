@@ -262,6 +262,10 @@ def select_experiment_acquisition_strategy(*,
             or type(minimum_observations_per_strategy) is not int
             or minimum_observations_per_strategy < 2):
         raise ValueError("acquisition_strategy_history_selection_input_invalid")
+    if (history_task_profile_digests is not None
+            and task_profile_digest in profile_scope):
+        raise ValueError(
+            "acquisition_strategy_history_profile_scope_includes_target")
 
     checked = []
     seen_ids: set[str] = set()

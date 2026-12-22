@@ -232,6 +232,16 @@ def test_default_profile_scope_keeps_cross_profile_history_isolated():
     assert selection["selected_strategy_id"] == "legacy"
 
 
+def test_explicit_profile_scope_rejects_evaluation_profile(matching_records):
+    target_profile = _digest({"profile": "small-text"})
+    inputs = _selection_inputs(matching_records, _proof,
+        history_task_profile_digests=[target_profile])
+
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_history_profile_scope_includes_target"):
+        select_experiment_acquisition_strategy(**inputs)
+
+
 def test_other_archive_or_profile_history_cannot_influence_choice():
     records = [_outcome(strategy, f"other-{strategy}-{index}",
         qualified=True, work=1,

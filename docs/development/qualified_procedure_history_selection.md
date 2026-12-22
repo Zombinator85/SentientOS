@@ -9,12 +9,14 @@ source set, task profile, and procedure archive. Outcome history is scoped to
 the same task profile and procedure archive by default. An explicit
 `history_task_profile_digests` scope can admit earlier task profiles against
 the same archive; that scope is included in the history-inventory receipt
-bindings and replay. This lets a frozen study test transfer of acquisition
-strategy across profiles while preserving the exact-profile default. It does
-not infer profile similarity or grant history records source eligibility. A
-source can be selected only if it is in the verified eligible set. Thin or
-empty history keeps the declared default. Permission-inventory verification is
-included in the source-selection work count; it grants no execution authority.
+bindings and replay, and the explicit scope is rejected if it contains the
+current evaluation profile. This lets a frozen study test transfer of
+acquisition strategy across profiles while preserving the exact-profile
+default. It does not infer profile similarity or grant history records source
+eligibility. A source can be selected only if it is in the verified eligible
+set. Thin or empty history keeps the declared default. Permission-inventory
+verification is included in the source-selection work count; it grants no
+execution authority.
 
 The outcome ledger retains qualification failures and records feedback labels,
 search work, elapsed time, and peak memory separately. The selector currently
