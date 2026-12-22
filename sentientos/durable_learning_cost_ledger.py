@@ -1,0 +1,275 @@
+"""Receipt-bound, unit-preserving lifecycle cost ledgers for cognition studies."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
+
+
+_COST_UNITS = {
+    "feedback_records": "record",
+    "qualification_examples": "example",
+    "heldout_validation_examples": "example",
+    "candidate_example_executions": "execution",
+    "model_invocations": "invocation",
+    "prompt_tokens": "token",
+    "completion_tokens": "token",
+    "backend_duration_ns": "nanosecond",
+    "cpu_time_ns": "nanosecond",
+    "gpu_time_ns": "nanosecond",
+    "wall_clock_runner_seconds": "second",
+    "archive_bytes_written": "byte",
+    "archive_bytes_restored": "byte",
+}
+_SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
+
+
+def _canonical(value: Any) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
+def _digest(value: Any) -> str:
+    return "sha256:" + hashlib.sha256(_canonical(value)).hexdigest()
+
+
+def _valid_id(value: Any, *, maximum: int) -> bool:
+    return (isinstance(value, str) and 1 <= len(value) <= maximum
+        and value.strip() == value and "\x00" not in value)
+
+
+def build_durable_learning_lifecycle_cost_ledger(*, experiment_id: str,
+        protocol_digest: str, freeze_digest: str,
+        stage_ids_by_condition: Mapping[str, Sequence[str]],
+        required_dimensions_by_stage: Mapping[str, Sequence[str]],
+        observations: Sequence[Mapping[str, Any]],
+        evidence_verifier: Callable[[Mapping[str, Any]], bool]) -> dict[str, Any]:
+    """Build an immutable cost vector and expose missing lifecycle evidence.
+
+    Each observation aggregates exactly one condition, stage, and cost unit.
+    The caller freezes the required stage inventory and dimensions before the
+    cohort runs. ``evidence_verifier`` must verify the referenced receipt or
+    audit artifact; merely supplying a digest does not make an observation
+    verified. Even a verified receipt must declare complete coverage for its
+    stage and dimension before it contributes to a complete lifecycle total.
+    Missing, partial, or unverified cells leave that total incomplete, and
+    different units are never added together.
+    """
+    if (not _valid_id(experiment_id, maximum=160)
+            or not isinstance(protocol_digest, str)
+            or _SHA256.fullmatch(protocol_digest) is None
+            or not isinstance(freeze_digest, str)
+            or _SHA256.fullmatch(freeze_digest) is None
+            or not isinstance(stage_ids_by_condition, Mapping)
+            or not stage_ids_by_condition
+            or not isinstance(required_dimensions_by_stage, Mapping)
+            or not callable(evidence_verifier)
+            or not isinstance(observations, Sequence)
+            or isinstance(observations, (str, bytes))):
+        raise ValueError("durable_learning_cost_ledger_input_invalid")
+
+    stages_by_condition: dict[str, list[str]] = {}
+    all_stages: set[str] = set()
+    for condition_id, raw_stage_ids in stage_ids_by_condition.items():
+        if (not _valid_id(condition_id, maximum=64)
+                or not isinstance(raw_stage_ids, Sequence)
+                or isinstance(raw_stage_ids, (str, bytes))
+                or not raw_stage_ids
+                or any(not _valid_id(stage_id, maximum=128)
+                    for stage_id in raw_stage_ids)
+                or len(set(raw_stage_ids)) != len(raw_stage_ids)):
+            raise ValueError("durable_learning_cost_ledger_stage_inventory_invalid")
+        stage_ids = list(raw_stage_ids)
+        stages_by_condition[condition_id] = stage_ids
+        all_stages.update(stage_ids)
+
+    if set(required_dimensions_by_stage) != all_stages:
+        raise ValueError("durable_learning_cost_ledger_stage_dimensions_invalid")
+    dimensions_by_stage: dict[str, list[str]] = {}
+    for stage_id, raw_dimensions in required_dimensions_by_stage.items():
+        if (not isinstance(raw_dimensions, Sequence)
+                or isinstance(raw_dimensions, (str, bytes))
+                or not raw_dimensions
+                or any(not isinstance(dimension, str)
+                    or dimension not in _COST_UNITS
+                    for dimension in raw_dimensions)
+                or len(set(raw_dimensions)) != len(raw_dimensions)):
+            raise ValueError("durable_learning_cost_ledger_dimensions_invalid")
+        dimensions_by_stage[stage_id] = list(raw_dimensions)
+
+    expected_cells = {
+        (condition_id, stage_id, dimension)
+        for condition_id, stage_ids in stages_by_condition.items()
+        for stage_id in stage_ids
+        for dimension in dimensions_by_stage[stage_id]
+    }
+    verified_observations: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for raw_observation in observations:
+        fields = {"condition_id", "stage_id", "dimension", "amount",
+            "evidence_digest", "coverage"}
+        if not isinstance(raw_observation, Mapping) or set(raw_observation) != fields:
+            raise ValueError("durable_learning_cost_ledger_observation_invalid")
+        observation_condition_id = raw_observation.get("condition_id")
+        observation_stage_id = raw_observation.get("stage_id")
+        dimension = raw_observation.get("dimension")
+        amount = raw_observation.get("amount")
+        evidence_digest = raw_observation.get("evidence_digest")
+        coverage = raw_observation.get("coverage")
+        if (not isinstance(observation_condition_id, str)
+                or not _valid_id(observation_condition_id, maximum=64)
+                or not isinstance(observation_stage_id, str)
+                or not _valid_id(observation_stage_id, maximum=128)
+                or not isinstance(dimension, str)
+                or dimension not in _COST_UNITS):
+            raise ValueError("durable_learning_cost_ledger_observation_invalid")
+        condition_id = observation_condition_id
+        stage_id = observation_stage_id
+        cell = (condition_id, stage_id, dimension)
+        if (cell not in expected_cells
+                or type(amount) is not int or amount < 0
+                or not isinstance(evidence_digest, str)
+                or _SHA256.fullmatch(evidence_digest) is None
+                or not isinstance(coverage, str)
+                or coverage not in {"complete", "partial"}
+                or cell in verified_observations):
+            raise ValueError("durable_learning_cost_ledger_observation_invalid")
+        verified = evidence_verifier(dict(raw_observation)) is True
+        verified_observations[cell] = {
+            **dict(raw_observation),
+            "unit": _COST_UNITS[dimension],
+            "evidence_verified": verified,
+        }
+
+    conditions: dict[str, dict[str, Any]] = {}
+    required_cell_count = 0
+    verified_cell_count = 0
+    complete_cell_count = 0
+    for condition_id in sorted(stages_by_condition):
+        stage_ids = stages_by_condition[condition_id]
+        by_dimension: dict[str, list[str]] = {}
+        for stage_id in stage_ids:
+            for dimension in dimensions_by_stage[stage_id]:
+                by_dimension.setdefault(dimension, []).append(stage_id)
+        dimension_totals: dict[str, dict[str, Any]] = {}
+        missing_cells: list[dict[str, str]] = []
+        unverified_cells: list[dict[str, str]] = []
+        partial_cells: list[dict[str, str]] = []
+        for dimension, required_stage_ids in sorted(by_dimension.items()):
+            observed_total = 0
+            verified_stage_ids = []
+            complete_stage_ids = []
+            partial_stage_ids = []
+            dimension_missing = []
+            dimension_unverified = []
+            dimension_partial = []
+            for stage_id in required_stage_ids:
+                cell = (condition_id, stage_id, dimension)
+                observation = verified_observations.get(cell)
+                if observation is None:
+                    dimension_missing.append(stage_id)
+                    missing_cells.append({"stage_id": stage_id,
+                        "dimension": dimension})
+                elif observation["evidence_verified"] is not True:
+                    dimension_unverified.append(stage_id)
+                    unverified_cells.append({"stage_id": stage_id,
+                        "dimension": dimension})
+                else:
+                    observed_total += observation["amount"]
+                    verified_stage_ids.append(stage_id)
+                    if observation["coverage"] == "complete":
+                        complete_stage_ids.append(stage_id)
+                    else:
+                        dimension_partial.append(stage_id)
+                        partial_stage_ids.append(stage_id)
+                        partial_cells.append({"stage_id": stage_id,
+                            "dimension": dimension})
+            required_cell_count += len(required_stage_ids)
+            verified_cell_count += len(verified_stage_ids)
+            complete_cell_count += len(complete_stage_ids)
+            complete = (not dimension_missing and not dimension_unverified
+                and not dimension_partial)
+            dimension_totals[dimension] = {
+                "unit": _COST_UNITS[dimension],
+                "status": "complete" if complete else "incomplete",
+                "total": observed_total if complete else None,
+                "observed_total": observed_total,
+                "required_stage_ids": list(required_stage_ids),
+                "verified_stage_ids": verified_stage_ids,
+                "complete_stage_ids": complete_stage_ids,
+                "partial_stage_ids": partial_stage_ids,
+                "missing_stage_ids": dimension_missing,
+                "unverified_stage_ids": dimension_unverified,
+                "partial_coverage_stage_ids": dimension_partial,
+            }
+        complete = not missing_cells and not unverified_cells and not partial_cells
+        conditions[condition_id] = {
+            "status": "complete" if complete else "incomplete",
+            "stage_ids": list(stage_ids),
+            "cost_by_dimension": dimension_totals,
+            "missing_cells": missing_cells,
+            "unverified_cells": unverified_cells,
+            "partial_cells": partial_cells,
+        }
+
+    semantic = {
+        "schema_version": "sentientos.durable_learning_lifecycle_cost_ledger:v1",
+        "experiment_id": experiment_id,
+        "protocol_digest": protocol_digest,
+        "freeze_digest": freeze_digest,
+        "conditions": conditions,
+        "observations": [verified_observations[key] for key in sorted(
+            verified_observations)],
+        "required_cell_count": required_cell_count,
+        "verified_cell_count": verified_cell_count,
+        "complete_cell_count": complete_cell_count,
+        "incomplete_cell_count": required_cell_count - complete_cell_count,
+        "different_units_combined": False,
+        "learning_established": False,
+        "authority": False,
+    }
+    ledger_digest = _digest(semantic)
+    return {**semantic,
+        "ledger_id": "devexp-durable-learning-cost-ledger-"
+            + ledger_digest.removeprefix("sha256:")[:24],
+        "ledger_digest": ledger_digest}
+
+
+def verify_durable_learning_lifecycle_cost_ledger(
+        ledger: Mapping[str, Any]) -> dict[str, Any]:
+    """Verify ledger integrity without re-opening its cited evidence sources."""
+    fields = {
+        "schema_version", "experiment_id", "protocol_digest", "freeze_digest",
+        "conditions", "observations", "required_cell_count",
+        "verified_cell_count", "complete_cell_count",
+        "incomplete_cell_count",
+        "different_units_combined", "learning_established", "authority",
+        "ledger_id", "ledger_digest",
+    }
+    if (not isinstance(ledger, Mapping) or set(ledger) != fields
+            or ledger.get("schema_version") !=
+                "sentientos.durable_learning_lifecycle_cost_ledger:v1"
+            or ledger.get("different_units_combined") is not False
+            or ledger.get("learning_established") is not False
+            or ledger.get("authority") is not False):
+        raise ValueError("durable_learning_cost_ledger_integrity_invalid")
+    semantic = {key: ledger[key] for key in fields
+        if key not in {"ledger_id", "ledger_digest"}}
+    expected_digest = _digest(semantic)
+    expected_id = "devexp-durable-learning-cost-ledger-" + (
+        expected_digest.removeprefix("sha256:")[:24])
+    if (ledger.get("ledger_digest") != expected_digest
+            or ledger.get("ledger_id") != expected_id):
+        raise ValueError("durable_learning_cost_ledger_digest_mismatch")
+    return {
+        "schema_version":
+            "sentientos.durable_learning_lifecycle_cost_ledger_verification:v1",
+        "ledger_id": expected_id,
+        "ledger_digest": expected_digest,
+        "ledger_integrity_verified": True,
+        "external_evidence_reverified": False,
+        "learning_established": False,
+        "authority": False,
+    }
