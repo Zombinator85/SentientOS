@@ -101,15 +101,17 @@ its reconstructed source-history score digest is
 
 For every task, report at least:
 
-- Evaluator labels, candidate-example executions, ordered-pair evaluations,
-  and primitive executions used for acquisition and qualification. Composition
-  search records bind `pair_evaluations` to the number of distinct valid
-  ordered source pairs included in a completed bounded search; it is zero when
-  the search exceeds its program budget or no valid pair is available. This
-  is search construction work and is reported separately from candidate
-  example executions. The cumulative generation record carries this count
-  alongside feedback, candidate-example, primitive, and qualification costs;
-  generation chains sum the pair counts across stages.
+- Evaluator labels, candidate-example executions, ordered-pair checks, and
+  primitive executions used for acquisition and qualification. Composition
+  search records bind `pair_evaluations` to the number of ordered pairs of
+  unique source semantics checked against the depth/node bounds. It includes
+  pairs rejected by those bounds and searches that later exceed their support
+  evaluation budget. Equivalent source lineages are grouped before this
+  check, so the count is zero only when there are no eligible semantic source
+  groups. Pair checks are separate from candidate-example executions. The
+  cumulative generation record carries the count alongside feedback,
+  candidate-example, primitive, and qualification costs; generation chains
+  sum pair checks across stages.
 - Qualification status and independently scored held-out exact accuracy.
 - Source-history records scanned, outcome receipts reverified, inventory
   verification, selection work units, selection elapsed time, and peak memory.

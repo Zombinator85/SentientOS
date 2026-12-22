@@ -802,7 +802,7 @@ def search_selected_qualified_procedure_compositions(*,
         "search_digest": _digest(search_semantic)}
     verify_composition_search_result(bounded_search_result)
     body = {
-        "schema_version": "sentientos.selected_qualified_procedure_composition_search:v4",
+        "schema_version": "sentientos.selected_qualified_procedure_composition_search:v5",
         "selection_digest": selection_record["selection_digest"],
         "target_task_digest": selection_record["target_task_digest"],
         "target_task_family_id": selection_record["target_task_family_id"],
@@ -821,8 +821,7 @@ def search_selected_qualified_procedure_compositions(*,
             if search_count > maximum_programs
             else sum(len(variants) for variants in programs.values())),
         "evaluated_program_count": len(programs),
-        "pair_evaluations": (len(pair_groups)
-            if search_count <= maximum_programs else 0),
+        "pair_evaluations": len(source_groups) ** 2,
         "candidate_example_executions": len(programs) * len(checked_support),
         "primitive_rule_executions": primitive_rule_executions,
         "support_input_digests": support_input_digests,
