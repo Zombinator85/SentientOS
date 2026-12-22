@@ -1,0 +1,219 @@
+from __future__ import annotations
+
+import hashlib
+import json
+
+import pytest
+
+from work.acquisition_strategy_history_ablation import (
+    build_acquisition_strategy_outcome_record,
+    reverify_experiment_acquisition_strategy_selection,
+    select_experiment_acquisition_strategy,
+)
+
+pytestmark = pytest.mark.no_legacy_skip
+
+
+def _digest(value: object) -> str:
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return "sha256:" + hashlib.sha256(payload).hexdigest()
+
+
+def _proof(*, evidence_ref, expected_bindings):
+    return {"evidence_id": evidence_ref["evidence_id"],
+        "evidence_digest": evidence_ref["evidence_digest"],
+        "verified": True, "bindings": expected_bindings}
+
+
+def _outcome(strategy_id: str, record_id: str, *, qualified: bool,
+        work: int, task_profile: str, archive: str) -> dict:
+    return build_acquisition_strategy_outcome_record(
+        record_id=record_id,
+        strategy_id=strategy_id,
+        strategy_revision_digest=_digest({"strategy": strategy_id}),
+        source_task_digest=_digest({"task": record_id}),
+        task_profile_digest=task_profile,
+        procedure_archive_digest=archive,
+        termination_status="qualified" if qualified else "timed_out",
+        pair_evaluations=work,
+        candidate_example_evaluations=work // 2,
+        feedback_label_count=2,
+        selection_work_units=1,
+        elapsed_ns=work * 100,
+        peak_memory_bytes=work * 8,
+        evidence_ref={"evidence_id": "score-" + record_id,
+            "evidence_digest": _digest({"score": record_id}),
+            "evidence_type": "independently_scored_strategy_outcome"},
+        evidence_verifier=_proof)
+
+
+def _select(records, *, inventory_ok=True):
+    revisions = {key: _digest({"strategy": key}) for key in ("legacy", "indexed")}
+
+    def inventory_verifier(*, evidence_ref, expected_bindings):
+        proof = _proof(evidence_ref=evidence_ref,
+            expected_bindings=expected_bindings)
+        if not inventory_ok:
+            proof["bindings"] = {**expected_bindings,
+                "history_record_count": expected_bindings[
+                    "history_record_count"] + 1}
+        return proof
+
+    inputs = _selection_inputs(records, inventory_verifier)
+    return select_experiment_acquisition_strategy(**inputs)
+
+
+def _selection_inputs(records, inventory_verifier):
+    revisions = {key: _digest({"strategy": key})
+        for key in ("legacy", "indexed")}
+    return dict(
+        strategy_revision_digests=revisions,
+        default_strategy_id="legacy",
+        task_profile_digest=_digest({"profile": "small-text"}),
+        procedure_archive_digest=_digest({"archive": "frozen"}),
+        history_records=records,
+        history_inventory_evidence_ref={"evidence_id": "inventory-1",
+            "evidence_digest": _digest({"inventory": 1}),
+            "evidence_type": "frozen_strategy_outcome_inventory"},
+        history_inventory_verifier=inventory_verifier,
+        outcome_evidence_verifier=_proof,
+    )
+
+
+@pytest.fixture
+def matching_records():
+    profile = _digest({"profile": "small-text"})
+    archive = _digest({"archive": "frozen"})
+    return [
+        _outcome("legacy", "l1", qualified=True, work=90,
+            task_profile=profile, archive=archive),
+        _outcome("legacy", "l2", qualified=True, work=100,
+            task_profile=profile, archive=archive),
+        _outcome("indexed", "i1", qualified=True, work=40,
+            task_profile=profile, archive=archive),
+        _outcome("indexed", "i2", qualified=True, work=50,
+            task_profile=profile, archive=archive),
+    ]
+
+
+def test_history_selects_lower_work_strategy_after_equal_success(
+        matching_records):
+    selection = _select(matching_records)
+
+    assert selection["selected_strategy_id"] == "indexed"
+    assert selection["fallback_reason"] is None
+    assert selection["selection_work_units"] == 6
+    assert selection["outcome_evidence_reverified"] is True
+    assert selection["history_inventory_reverified"] is True
+    assert selection["answer_values_recorded"] is False
+    assert selection["heldout_answers_accessed"] is False
+
+    replay = reverify_experiment_acquisition_strategy_selection(
+        selection_record=selection,
+        **_selection_inputs(matching_records, _proof))
+    assert replay["selection_digest"] == selection["selection_digest"]
+    tampered = {**selection, "selected_strategy_id": "legacy"}
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_history_selection_replay_mismatch"):
+        reverify_experiment_acquisition_strategy_selection(
+            selection_record=tampered,
+            **_selection_inputs(matching_records, _proof))
+
+
+def test_independent_score_receipt_binds_fields_without_digest_cycle():
+    observed = {}
+
+    def recording_proof(*, evidence_ref, expected_bindings):
+        observed.update(expected_bindings)
+        return _proof(evidence_ref=evidence_ref,
+            expected_bindings=expected_bindings)
+
+    record = build_acquisition_strategy_outcome_record(
+        record_id="record-cycle-check", strategy_id="legacy",
+        strategy_revision_digest=_digest({"strategy": "legacy"}),
+        source_task_digest=_digest({"task": "predecessor-1"}),
+        task_profile_digest=_digest({"profile": "text-text"}),
+        procedure_archive_digest=_digest({"archive": "frozen"}),
+        termination_status="qualified", pair_evaluations=12,
+        candidate_example_evaluations=8, feedback_label_count=2,
+        selection_work_units=0, elapsed_ns=100, peak_memory_bytes=512,
+        evidence_ref={"evidence_id": "score-cycle-check",
+            "evidence_digest": _digest({"score": "cycle-check"}),
+            "evidence_type": "independently_scored_strategy_outcome"},
+        evidence_verifier=recording_proof)
+
+    assert "record_digest" not in observed
+    assert observed["pair_evaluations"] == 12
+    assert record["record_digest"] == _digest({key: value
+        for key, value in record.items() if key != "record_digest"})
+
+
+def test_history_keeps_failures_in_qualification_rate(matching_records):
+    matching_records[2] = _outcome("indexed", "i1", qualified=False,
+        work=1, task_profile=_digest({"profile": "small-text"}),
+        archive=_digest({"archive": "frozen"}))
+    matching_records[3] = _outcome("indexed", "i2", qualified=False,
+        work=1, task_profile=_digest({"profile": "small-text"}),
+        archive=_digest({"archive": "frozen"}))
+
+    selection = _select(matching_records)
+
+    assert selection["selected_strategy_id"] == "legacy"
+    indexed = next(row for row in selection["strategy_estimates"]
+        if row["strategy_id"] == "indexed")
+    assert indexed["qualification_rate_numerator"] == 0
+    assert indexed["qualification_rate_denominator"] == 2
+
+
+def test_exact_strategy_tie_prefers_frozen_default():
+    profile = _digest({"profile": "small-text"})
+    archive = _digest({"archive": "frozen"})
+    records = [_outcome(strategy, f"tie-{strategy}-{index}",
+        qualified=True, work=20, task_profile=profile, archive=archive)
+        for strategy in ("legacy", "indexed") for index in range(2)]
+
+    selection = _select(records)
+
+    assert selection["selected_strategy_id"] == "legacy"
+    assert selection["selection_objective"][-2] == "default_strategy_first"
+
+
+def test_empty_or_thin_history_uses_default(matching_records):
+    selection = _select(matching_records[:1])
+
+    assert selection["selected_strategy_id"] == "legacy"
+    assert selection["fallback_reason"] == "insufficient_matching_history"
+
+
+def test_other_archive_or_profile_history_cannot_influence_choice():
+    records = [_outcome(strategy, f"other-{strategy}-{index}",
+        qualified=True, work=1,
+        task_profile=_digest({"profile": "different"}),
+        archive=_digest({"archive": "different"}))
+        for strategy in ("legacy", "indexed") for index in range(2)]
+
+    selection = _select(records)
+
+    assert selection["matching_history_record_count"] == 0
+    assert selection["selected_strategy_id"] == "legacy"
+    assert selection["fallback_reason"] == "insufficient_matching_history"
+
+
+def test_unverified_complete_inventory_fails_closed(matching_records):
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_history_inventory_unverified"):
+        _select(matching_records, inventory_ok=False)
+
+
+def test_tampered_or_answer_bearing_outcome_is_rejected(matching_records):
+    tampered = dict(matching_records[0])
+    tampered["pair_evaluations"] += 1
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_outcome_digest_mismatch"):
+        _select([tampered, *matching_records[1:]])
+
+    answer_bearing = dict(matching_records[0])
+    answer_bearing["heldout_output"] = "hidden"
+    with pytest.raises(ValueError, match="acquisition_strategy_outcome_invalid"):
+        _select([answer_bearing, *matching_records[1:]])
