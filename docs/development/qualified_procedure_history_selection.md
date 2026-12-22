@@ -1,0 +1,145 @@
+# Qualified procedure history selection
+
+## Mechanism
+
+The experimental selector uses independently scored prior acquisition outcomes
+to rank a frozen set of qualified procedure sources. Eligibility is bound to a
+permission inventory whose evidence verifier binds the exact sorted eligible
+source set, task profile, and procedure archive. Outcome history is scoped to
+the same task profile and procedure archive, and a source can be selected only
+if it is in the verified eligible set. Thin or empty history keeps the declared
+default. Permission-inventory verification is included in the source-selection
+work count; it grants no execution authority.
+
+The outcome ledger retains qualification failures and records feedback labels,
+search work, elapsed time, and peak memory separately. The selector currently
+ranks by qualification rate, pair evaluations, candidate-example evaluations,
+and feedback labels; its own history scan and estimation work are counted in
+`selection_work_units`.
+
+## Evidence boundary
+
+The CPU fixture tests exercise permission-inventory verification, rejection of
+a changed eligible set, history scoping, default fallback, and replay against
+the exact eligible set. They do not show that retained history improves
+acquisition or lowers whole-lifecycle cost. The mechanism does not write
+resident memory or grant execution authority.
+
+The cumulative generation path can optionally replay one history selection
+before accepting a generation. The history-selected digest must be the sole
+source in the generation's separately verified source-selection record and
+must appear in the composition search's source inventory. Generation replay
+checks the same permission inventory and outcome ledger, and records the
+history-selection digest, records scanned, and selection work units alongside
+acquisition/search costs. Qualification and transfer evidence remain required
+for the selected procedure. This is fixture-tested integration only; it does
+not establish that history improves source choice, acquisition efficiency, or
+transfer.
+
+A confirmatory acquisition-efficiency comparison needs identical code,
+procedure libraries, eligible sources, and fresh evaluation tasks in both arms.
+Only access to prior outcome records should differ. Independent scoring and
+strategy-selection cost must be included. This document reports implementation
+scope, not an empirical learning result.
+
+## Confirmatory comparison protocol (planned, not run)
+
+### Freeze and arms
+
+Freeze the acquisition and selector revisions, procedure archive digest, task
+profile digest, eligible source roster, permission inventory, task roster,
+budgets, and scoring code before either arm sees evaluation feedback. Each
+evaluation task must use a fresh recurrence context. Support, qualification,
+and held-out inputs must be disjoint, and held-out answers must remain with an
+independent scorer until acquisition and qualification decisions are complete.
+
+Both arms use the same frozen code, archive, source roster, task profile,
+feedback rules, search bounds, and qualification criteria. The history arm may
+read only earlier independently scored outcome records bound to that exact
+profile and archive. The no-history arm receives a verified empty history
+inventory and follows the same selector's declared default. Both arms still
+receive the evaluator feedback required for their current acquisition; only
+retention and use of earlier outcome records differ.
+
+Use matched sibling tasks with distinct contexts and disjoint probe values.
+Complete both members of a pair before adding either outcome to later history.
+For sequential waves, only independently scored completed outcomes from prior
+waves may enter the history arm. Keep failed, abstained, and timed-out attempts
+in the outcome inventory and denominator. Do not let one arm consume the
+other arm's labels or results.
+
+Before freezing, determine and publish the planned pair count and per-task
+label and search limits from answer-free feasibility checks. Do not inspect
+held-out answers or change sample size, budgets, source eligibility, or task
+assignments after evaluation starts. If fresh-context eligibility or independent
+custody cannot be established, preserve the preflight and do not run the
+cohort.
+
+An existing answer-free composition preflight is a sizing reference, not a
+frozen cohort. It reconstructed 24 qualified procedures, 120 candidate
+lineages, and 15 distinct four-operation profiles. Its illustrative schedule
+uses two history tasks and two evaluation tasks per profile (60 fresh contexts).
+Testing all 24 sources in all contexts would require 1,440 context-bound
+transfer rows. The stated design counts are 4,800 transfer-input executions,
+34,560 ordered-pair evaluations, and 4,980 feedback labels before held-out
+scoring: 4,800 transfer labels plus 180 support/qualification labels. The
+source-bank construction cost from the earlier v5 acquisition is another 126
+labels and 1,400 search-pair evaluations. Add archive preparation and selector
+verification/time/memory costs separately; these estimates are not observed
+costs and are not a locked sample-size decision.
+
+That preflight explicitly granted no new-context transfer permission. Every
+source must pass the independent fresh-context gate before it enters the
+shared eligible set. Do not infer transfer from profile similarity, source
+qualification, or the number of candidate lineages. The answer-free preflight
+digest is
+`sha256:6657bcde47dd2b9e57aa86f68eca5832066a2ab32626796d0c01970e3cedfa77`;
+its reconstructed source-history score digest is
+`sha256:a2502b4c14420aa17bbb435ea7e1568cff65a8006aeb1a470e77d18ae4aa8195`.
+
+### Measure selection and acquisition cost separately
+
+For every task, report at least:
+
+- Evaluator labels, candidate-example executions, ordered-pair checks, and
+  primitive executions used for acquisition and qualification. Composition
+  search records bind `pair_evaluations` to the number of ordered pairs of
+  unique source semantics checked against the depth/node bounds. It includes
+  pairs rejected by those bounds and searches that later exceed their support
+  evaluation budget. Equivalent source lineages are grouped before this
+  check, so the count is zero only when there are no eligible semantic source
+  groups. Pair checks are separate from candidate-example executions. The
+  cumulative generation record carries the count alongside feedback,
+  candidate-example, primitive, and qualification costs; generation chains
+  sum pair checks across stages. Per-generation search counts include the
+  caller's initial search and the one search replay performed before
+  qualification. When history selection is enabled, its scan and work-unit
+  counts likewise include initial selection and one replay. These counts do
+  not include source-inventory scans or external receipt-verifier calls;
+  those remain separate lifecycle-ledger costs.
+- Qualification status and independently scored held-out exact accuracy.
+- Source-history records scanned, outcome receipts reverified, inventory
+  verification, selection work units, selection elapsed time, and peak memory.
+- Archive and outcome-history preparation costs, reported separately and
+  included in any whole-lifecycle comparison.
+
+Do not treat `selection_work_units` as elapsed time. Keep counts, wall time,
+and memory as separate measures. Report failures and abstentions at the
+predeclared budget rather than excluding them from cost summaries.
+
+### Analysis and claim limits
+
+Report every matched pair's treatment-minus-control cost and held-out score,
+the per-arm qualification rates, and totals for each cost dimension. Treat
+uncompleted pairs as outcomes, not missing data. Any efficiency claim requires
+lower acquisition cost in the history arm while preserving independently
+scored qualification and held-out performance. State the observed cohort size
+and limitations; one synthetic task family cannot establish population-wide
+benefit or general cognition.
+
+This protocol is preparation only. No new cohort has been frozen or run, no
+independent score is reported here, and the fixture results above are not
+evidence that retained history improves acquisition.
+
+See the [qualified procedure workbench overview](qualified_procedure_workbench.md)
+for the surrounding experimental components.

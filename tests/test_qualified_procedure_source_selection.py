@@ -8,6 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from work.acquisition_strategy_history_ablation import (
+    build_acquisition_strategy_outcome_record,
+)
 from work.bounded_executable_procedure_composition import (
     MAX_PROGRAM_NODES,
     _semantic_program,
@@ -29,6 +32,9 @@ from work.qualified_procedure_archive import (
     persist_qualified_procedure_archive,
     qualified_procedure_archive_source_rows,
     verify_qualified_procedure_archive,
+)
+from work.qualified_procedure_history_selection import (
+    select_qualified_procedure_by_acquisition_history,
 )
 from work.qualified_procedure_source_selection import (
     reverify_qualified_procedure_source_selection,
@@ -139,18 +145,19 @@ def _select(candidates: list[dict], *, target_digest: str,
         transfer_verifier=_verify,
         inventory_ref: dict = _INVENTORY_REF,
         target_input_roster_digest: str | None = None,
-        transfer_disjointness_verifier=None) -> dict:
+        transfer_disjointness_verifier=None,
+        evidence_verifier=_verify) -> dict:
     return select_qualified_procedure_sources(
         candidates=candidates,
         target_task_digest=target_digest,
         target_task_family_id=AFFINE_FAMILY,
         target_recurrence_context_id=_CONTEXT,
         active_model_identity_digest=_MODEL,
-        source_qualification_verifier=_verify,
-        source_acquisition_evidence_verifier=_verify,
+        source_qualification_verifier=evidence_verifier,
+        source_acquisition_evidence_verifier=evidence_verifier,
         transfer_evidence_verifier=transfer_verifier,
         candidate_inventory_evidence_ref=inventory_ref,
-        candidate_inventory_verifier=_verify,
+        candidate_inventory_verifier=evidence_verifier,
         target_input_roster_digest=target_input_roster_digest,
         transfer_disjointness_evidence_verifier=(
             transfer_disjointness_verifier),
@@ -319,7 +326,8 @@ def test_prior_transfer_cohort_selects_and_replays_before_target_feedback() -> N
         transfer_disjointness_verifier=_verify)
 
     assert selection["schema_version"] == (
-        "sentientos.qualified_procedure_source_selection:v2")
+        "sentientos.qualified_procedure_source_selection:v6")
+    assert selection["source_candidate_records_scanned"] == 3 * len(rows)
     assert selection["selected_sources"][0]["applicability_evidence_kind"] == (
         "cross_scope_transfer_cohort")
     assert selection["target_task_digest"] == target_digest
@@ -368,6 +376,9 @@ def test_prior_transfer_cohort_selects_and_replays_before_target_feedback() -> N
     )
     assert search["status"] == "unique_support_fit"
     assert search["source_selection_reverified"] is True
+    assert search["source_candidate_records_scanned"] == 4 * len(rows)
+    assert search["evidence_receipt_rechecks"] == (
+        selection["evidence_receipt_rechecks"] + 1)
     qualified = qualify_selected_procedure_composition_search(
         search_record=search,
         selection_record=selection,
@@ -516,6 +527,7 @@ def test_selected_equivalent_sources_keep_distinct_fit_lineages() -> None:
     assert search["full_search_program_count"] == 5
     assert search["lineage_program_count"] == 6
     assert search["evaluated_program_count"] == 5
+    assert result["pair_evaluations"] == 4
     assert search["support_fit_count"] == 1
     assert len(search["support_fit_programs"]) == 1
     assert len(search["support_fit_lineage_programs"]) == 2
@@ -523,6 +535,58 @@ def test_selected_equivalent_sources_keep_distinct_fit_lineages() -> None:
         for row in search["support_fit_lineage_programs"]} == {
             first["source_candidate_digests"][0],
             second["source_candidate_digests"][0]}
+
+
+def test_pair_evaluations_count_unique_source_semantic_pairs() -> None:
+    first = _qualified(75, multiplier=2, offset=1)
+    second = _qualified(76, multiplier=2, offset=1)
+    rows = [_row(first, 2, 75), _row(second, 3, 76)]
+    selection = _select(rows, target_digest="sha256:" + "f" * 64)
+
+    result = search_selected_qualified_procedure_compositions(
+        selection_record=selection,
+        candidates=rows,
+        support_examples=[{"probe_input": 1, "observed_answer": 3}],
+        source_qualification_verifier=_verify,
+        source_acquisition_evidence_verifier=_verify,
+        transfer_evidence_verifier=_verify,
+        candidate_inventory_verifier=_verify,
+        support_disjointness_evidence_ref={
+            "evidence_id": "equivalent-source-pair-support-v1",
+            "evidence_digest": "sha256:" + "8" * 64,
+            "evidence_type": "target_support_disjointness",
+        },
+        support_disjointness_verifier=_verify,
+    )
+
+    assert len(result["selected_source_procedure_digests"]) == 2
+    assert result["pair_evaluations"] == 1
+
+
+def test_composition_search_budget_exceeded_still_counts_pair_checks() -> None:
+    rows = [
+        _row(_qualified(73, multiplier=2, offset=1), 2, 73),
+        _row(_qualified(74, multiplier=3, offset=2), 3, 74),
+    ]
+    result = search_selected_qualified_procedure_compositions(
+        selection_record=_select(rows, target_digest="sha256:" + "f" * 64),
+        candidates=rows,
+        support_examples=[{"probe_input": 1, "observed_answer": 11}],
+        source_qualification_verifier=_verify,
+        source_acquisition_evidence_verifier=_verify,
+        transfer_evidence_verifier=_verify,
+        candidate_inventory_verifier=_verify,
+        support_disjointness_evidence_ref={
+            "evidence_id": "budget-bound-support-v1",
+            "evidence_digest": "sha256:" + "8" * 64,
+            "evidence_type": "target_support_disjointness",
+        },
+        support_disjointness_verifier=_verify,
+        maximum_programs=1,
+    )
+
+    assert result["status"] == "search_budget_exceeded"
+    assert result["pair_evaluations"] == 4
 
 
 def test_selected_composition_qualification_persists_selection_lineage() -> None:
@@ -596,6 +660,14 @@ def test_selected_composition_qualification_persists_selection_lineage() -> None
 
 
 def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
+    verifier_call_count = 0
+
+    def counted_verify(*, evidence_ref, expected_bindings):
+        nonlocal verifier_call_count
+        verifier_call_count += 1
+        return _verify(evidence_ref=evidence_ref,
+            expected_bindings=expected_bindings)
+
     first = _qualified(21, multiplier=3, offset=4)
     second = _qualified(22, multiplier=2, offset=1)
     first_row, second_row = _row(first, 4, 21), _row(second, 5, 22)
@@ -613,7 +685,8 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
         )
     target_digest = "sha256:" + "f" * 64
     rows = qualified_procedure_archive_source_rows(archive)
-    selection = _select(rows, target_digest=target_digest)
+    selection = _select(rows, target_digest=target_digest,
+        transfer_verifier=counted_verify, evidence_verifier=counted_verify)
     support_examples = [
         {"probe_input": 10, "observed_answer": 69},
         {"probe_input": 11, "observed_answer": 75},
@@ -627,12 +700,12 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
         selection_record=selection,
         candidates=rows,
         support_examples=support_examples,
-        source_qualification_verifier=_verify,
-        source_acquisition_evidence_verifier=_verify,
-        transfer_evidence_verifier=_verify,
-        candidate_inventory_verifier=_verify,
+        source_qualification_verifier=counted_verify,
+        source_acquisition_evidence_verifier=counted_verify,
+        transfer_evidence_verifier=counted_verify,
+        candidate_inventory_verifier=counted_verify,
         support_disjointness_evidence_ref=support_ref,
-        support_disjointness_verifier=_verify,
+        support_disjointness_verifier=counted_verify,
     )
     qualified_ref = {
         "evidence_id": "generation-qualification-v1",
@@ -645,12 +718,12 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
         selection_record=selection,
         search_record=search_record,
         support_examples=support_examples,
-        source_qualification_verifier=_verify,
-        source_acquisition_evidence_verifier=_verify,
-        transfer_evidence_verifier=_verify,
-        candidate_inventory_verifier=_verify,
+        source_qualification_verifier=counted_verify,
+        source_acquisition_evidence_verifier=counted_verify,
+        transfer_evidence_verifier=counted_verify,
+        candidate_inventory_verifier=counted_verify,
         support_disjointness_evidence_ref=support_ref,
-        support_disjointness_verifier=_verify,
+        support_disjointness_verifier=counted_verify,
         target_task_digest=target_digest,
         target_task_family_id=AFFINE_FAMILY,
         target_recurrence_context_id=_CONTEXT,
@@ -669,24 +742,37 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
             "evidence_digest": "sha256:" + "a" * 64,
             "evidence_type": "source_acquisition_feedback_ledger",
         },
-        qualification_evidence_verifier=_verify,
+        qualification_evidence_verifier=counted_verify,
     )
     generation = qualify_and_append_composition_generation(**generation_inputs)
 
     assert len(archive["entries"]) == 2
+    assert generation["generation_record"]["schema_version"] == (
+        "sentientos.cumulative_procedure_generation:v10")
     assert generation["generation_record"]["generation"] == 3
     assert generation["generation_record"]["qualification_replayed"] is True
     assert generation["generation_record"][
         "source_inventory_restricted_to_prior_archive"] is True
     assert generation["generation_record"]["resident_writeback_performed"] is False
     assert generation["generation_record"]["cost_observations"] == {
+        "evidence_receipt_rechecks": (
+            selection["evidence_receipt_rechecks"]
+            + 2 * search_record["evidence_receipt_rechecks"]
+            + 6 * len(archive["entries"]) + 3),
         "target_feedback_labels": 7,
+        "pair_evaluations": 2 * search_record["pair_evaluations"],
+        "source_candidate_records_scanned": (
+            selection["source_candidate_records_scanned"]
+            + 2 * search_record["source_candidate_records_scanned"]
+            + len(generation_inputs["candidates"])),
         "candidate_example_executions": search_record[
-            "candidate_example_executions"],
+            "candidate_example_executions"] * 2,
         "primitive_rule_executions": search_record[
-            "primitive_rule_executions"],
+            "primitive_rule_executions"] * 2,
         "qualification_examples": 12,
     }
+    assert verifier_call_count == generation["generation_record"][
+        "cost_observations"]["evidence_receipt_rechecks"]
     assert len(generation["archive"]["entries"]) == 3
     assert generation["qualified_procedure"]["source_selection_digest"] == (
         selection["selection_digest"])
@@ -710,6 +796,7 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
             generation_record=tampered,
             generation_inputs=generation_inputs,
         )
+
 
     next_target_digest = "sha256:" + "d" * 64
     next_rows = qualified_procedure_archive_source_rows(generation["archive"])
@@ -777,6 +864,225 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
     assert evaluate_program(nested_program, 15) == 199
     assert second_generation["generation_record"]["generation"] == 4
     assert len(second_generation["archive"]["entries"]) == 4
+
+
+def test_history_choice_is_replayed_and_bound_to_generation_lineage() -> None:
+    permission_verification_count = 0
+    first, second = _qualified(31, multiplier=3, offset=4), _qualified(
+        32, multiplier=2, offset=1)
+    first_row, second_row = _row(first, 4, 31), _row(second, 5, 32)
+    archive = create_qualified_procedure_archive(
+        archive_id="history-guided-generation-v1")
+    for row in (first_row, second_row):
+        archive = append_qualified_procedure_archive(
+            archive=archive,
+            procedure=row["procedure"],
+            source_acquisition_feedback_count=(
+                row["source_acquisition_feedback_count"]),
+            source_acquisition_evidence_ref=(
+                row["source_acquisition_evidence_ref"]),
+            qualification_evidence_verifier=_verify,
+            source_acquisition_evidence_verifier=_verify,
+        )
+
+    source_a = first["qualified_procedure_digest"]
+    source_b = second["qualified_procedure_digest"]
+    source_digests = [source_a, source_b]
+    profile = _digest_document({"task_profile": "affine-history-test"})
+    permission_digest = _digest_document({"permission": "generation-v1"})
+    permission_bindings = {
+        "permission_inventory_digest": permission_digest,
+        "eligible_source_candidate_digests": sorted(source_digests),
+        "task_profile_digest": profile,
+        "procedure_archive_digest": archive["archive_digest"],
+        "authority": False,
+        "execution_authority": False,
+    }
+    permission_ref = {
+        "evidence_id": "history-generation-permission-v1",
+        "evidence_digest": _digest_document(permission_bindings),
+        "evidence_type": "qualified_procedure_permission_inventory",
+    }
+
+    verifier_call_count = 0
+
+    def counted_verify(*, evidence_ref, expected_bindings):
+        nonlocal verifier_call_count
+        verifier_call_count += 1
+        return _verify(evidence_ref=evidence_ref,
+            expected_bindings=expected_bindings)
+
+    def verify_permission(*, evidence_ref, expected_bindings):
+        proof = _verify(evidence_ref=evidence_ref,
+            expected_bindings=expected_bindings)
+        proof["verified"] = evidence_ref["evidence_digest"] == (
+            _digest_document(expected_bindings))
+        return proof
+
+    def counted_permission(*, evidence_ref, expected_bindings):
+        nonlocal permission_verification_count, verifier_call_count
+        verifier_call_count += 1
+        permission_verification_count += 1
+        return verify_permission(evidence_ref=evidence_ref,
+            expected_bindings=expected_bindings)
+
+    def history_outcome(source: str, index: int, qualified: bool) -> dict:
+        return build_acquisition_strategy_outcome_record(
+            record_id=f"history-generation-{index}",
+            strategy_id=source,
+            strategy_revision_digest=source,
+            source_task_digest=_digest_document({"source_task": index}),
+            task_profile_digest=profile,
+            procedure_archive_digest=archive["archive_digest"],
+            termination_status="qualified" if qualified else "failed",
+            pair_evaluations=20 + index,
+            candidate_example_evaluations=10 + index,
+            feedback_label_count=2,
+            selection_work_units=1,
+            elapsed_ns=1000 + index,
+            peak_memory_bytes=2048 + index,
+            evidence_ref={
+                "evidence_id": f"history-score-{index}",
+                "evidence_digest": _digest_document({"score": index}),
+                "evidence_type": "independently_scored_strategy_outcome",
+            },
+            evidence_verifier=_verify,
+        )
+
+    history_inputs = {
+        "eligible_source_candidate_digests": source_digests,
+        "permission_inventory_digest": permission_digest,
+        "permission_inventory_evidence_ref": permission_ref,
+        "default_source_candidate_digest": source_b,
+        "task_profile_digest": profile,
+        "procedure_archive_digest": archive["archive_digest"],
+        "history_records": [
+            history_outcome(source_a, 1, True),
+            history_outcome(source_a, 2, True),
+            history_outcome(source_b, 3, False),
+            history_outcome(source_b, 4, False),
+        ],
+        "history_inventory_evidence_ref": {
+            "evidence_id": "history-generation-ledger-v1",
+            "evidence_digest": "sha256:" + "b" * 64,
+            "evidence_type": "frozen_strategy_outcome_inventory",
+        },
+        "minimum_observations_per_source": 2,
+    }
+    history_verifiers = {
+        "permission_inventory_verifier": counted_permission,
+        "history_inventory_verifier": counted_verify,
+        "outcome_evidence_verifier": counted_verify,
+    }
+    history_selection = select_qualified_procedure_by_acquisition_history(
+        **history_inputs, **history_verifiers)
+    assert history_selection["selected_source_candidate_digest"] == source_a
+    assert history_selection["permission_inventory_verification_count"] == 1
+
+    target_digest = "sha256:" + "d" * 64
+    candidates = [first_row]
+    selection = _select(candidates, target_digest=target_digest,
+        evidence_verifier=counted_verify, transfer_verifier=counted_verify)
+    support_examples = [
+        {"probe_input": 10, "observed_answer": 106},
+        {"probe_input": 11, "observed_answer": 115},
+    ]
+    support_ref = {
+        "evidence_id": "history-generation-support-v1",
+        "evidence_digest": "sha256:" + "c" * 64,
+        "evidence_type": "target_support_disjointness",
+    }
+    search = search_selected_qualified_procedure_compositions(
+        selection_record=selection,
+        candidates=candidates,
+        support_examples=support_examples,
+        source_qualification_verifier=counted_verify,
+        source_acquisition_evidence_verifier=counted_verify,
+        transfer_evidence_verifier=counted_verify,
+        candidate_inventory_verifier=counted_verify,
+        support_disjointness_evidence_ref=support_ref,
+        support_disjointness_verifier=counted_verify,
+    )
+    generation_inputs = {
+        "archive": archive,
+        "candidates": candidates,
+        "selection_record": selection,
+        "search_record": search,
+        "support_examples": support_examples,
+        "source_qualification_verifier": counted_verify,
+        "source_acquisition_evidence_verifier": counted_verify,
+        "transfer_evidence_verifier": counted_verify,
+        "candidate_inventory_verifier": counted_verify,
+        "support_disjointness_evidence_ref": support_ref,
+        "support_disjointness_verifier": counted_verify,
+        "target_task_digest": target_digest,
+        "target_task_family_id": AFFINE_FAMILY,
+        "target_recurrence_context_id": _CONTEXT,
+        "target_recurrence_context_status": "stable",
+        "active_model_identity_digest": _MODEL,
+        "qualification_probe_inputs": list(range(850, 862)),
+        "prior_exposed_probe_input_digests": [
+            _digest_probe(value) for value in (10, 11, *range(500, 512))],
+        "correct_count": 12,
+        "wrong_count": 0,
+        "abstained_count": 0,
+        "qualification_evidence_ref": {
+            "evidence_id": "history-generation-qualification-v1",
+            "evidence_digest": "sha256:" + "a" * 64,
+            "evidence_type": "independent_procedure_qualification",
+        },
+        "source_acquisition_feedback_count": 7,
+        "source_acquisition_evidence_ref": {
+            "evidence_id": "history-generation-acquisition-v1",
+            "evidence_digest": "sha256:" + "9" * 64,
+            "evidence_type": "source_acquisition_feedback_ledger",
+        },
+        "qualification_evidence_verifier": counted_verify,
+        "history_selection_record": history_selection,
+        "history_selection_inputs": history_inputs,
+        "history_selection_verifiers": history_verifiers,
+    }
+    generation = qualify_and_append_composition_generation(**generation_inputs)
+
+    assert generation["generation_record"]["schema_version"] == (
+        "sentientos.cumulative_procedure_generation:v12")
+    assert generation["generation_record"]["history_selection_digest"] == (
+        history_selection["selection_digest"])
+    assert generation["generation_record"]["cost_observations"][
+        "history_records_scanned"] == 3 * history_selection[
+            "history_records_scanned"]
+    assert generation["generation_record"]["cost_observations"][
+        "history_selection_work_units"] == 3 * history_selection[
+            "selection_work_units"] - 1
+    assert generation["generation_record"]["cost_observations"][
+        "history_permission_inventory_verifications"] == 2
+    assert permission_verification_count == generation["generation_record"][
+        "cost_observations"]["history_permission_inventory_verifications"]
+    assert generation["generation_record"]["cost_observations"][
+        "evidence_receipt_rechecks"] == (
+            selection["evidence_receipt_rechecks"]
+            + 2 * search["evidence_receipt_rechecks"]
+            + 6 * len(archive["entries"]) + 3
+            + 3 * history_selection["history_records_scanned"] + 5)
+    assert verifier_call_count == generation["generation_record"][
+        "cost_observations"]["evidence_receipt_rechecks"]
+    assert source_a in search["selected_source_procedure_digests"]
+    replay = reverify_cumulative_procedure_generation(
+        generation_record=generation["generation_record"],
+        generation_inputs=generation_inputs,
+    )
+    assert replay["selection_and_search_replayed"] is True
+
+    changed_history_inputs = dict(history_inputs)
+    changed_history_inputs["permission_inventory_digest"] = (
+        _digest_document({"permission": "changed"}))
+    changed_generation_inputs = {
+        **generation_inputs,
+        "history_selection_inputs": changed_history_inputs,
+    }
+    with pytest.raises(ValueError,
+            match="qualified_procedure_history_permission_inventory_unverified"):
+        qualify_and_append_composition_generation(**changed_generation_inputs)
 
 
 def test_cumulative_generation_rejects_source_injection() -> None:
@@ -938,6 +1244,10 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
     )
 
     stages = result["chain_record"]["stages"]
+    assert result["chain_record"]["schema_version"] == (
+        "sentientos.cumulative_procedure_generation_chain:v9")
+    assert result["chain_record"][
+        "starting_archive_acquisition_feedback_labels"] == 9
     assert len(stages) == 2
     assert observed_prior_digests[0] == archive["archive_digest"]
     assert observed_prior_digests[1] == stages[0]["resulting_archive_digest"]
@@ -951,7 +1261,16 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
         result["archive"]["archive_digest"])
     assert len(result["archive"]["entries"]) == 4
     expected_costs = {
+        "evidence_receipt_rechecks": sum(
+            stage["generation_cost_observations"][
+                "evidence_receipt_rechecks"] for stage in stages),
         "target_feedback_labels": 13,
+        "source_candidate_records_scanned": sum(
+            stage["generation_cost_observations"][
+                "source_candidate_records_scanned"] for stage in stages),
+        "pair_evaluations": sum(
+            stage["generation_cost_observations"]["pair_evaluations"]
+            for stage in stages),
         "candidate_example_executions": sum(
             stage["generation_cost_observations"][
                 "candidate_example_executions"] for stage in stages),
@@ -997,6 +1316,23 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
             match="cumulative_generation_chain_cost_total_mismatch"):
         reverify_cumulative_procedure_generation_chain(
             chain_record=tampered_chain,
+            initial_archive=archive,
+            checkpoint_paths=checkpoint_paths,
+            stage_verifier_resolver=resolve_verifiers,
+            archive_qualification_evidence_verifier=_verify,
+            archive_source_acquisition_evidence_verifier=_verify,
+        )
+
+    tampered_seed_cost = dict(result["chain_record"])
+    tampered_seed_cost["starting_archive_acquisition_feedback_labels"] += 1
+    tampered_seed_semantic = {key: value for key, value in
+        tampered_seed_cost.items() if key != "chain_digest"}
+    tampered_seed_cost["chain_digest"] = _digest_document(
+        tampered_seed_semantic)
+    with pytest.raises(ValueError,
+            match="cumulative_generation_chain_initial_archive_mismatch"):
+        reverify_cumulative_procedure_generation_chain(
+            chain_record=tampered_seed_cost,
             initial_archive=archive,
             checkpoint_paths=checkpoint_paths,
             stage_verifier_resolver=resolve_verifiers,
@@ -1078,6 +1414,7 @@ def test_selected_composition_skips_pairs_over_ast_node_bound() -> None:
     assert MAX_PROGRAM_NODES == 255
     assert result["status"] == "unique_support_fit"
     assert result["full_search_program_count"] == 2
+    assert result["pair_evaluations"] == 4
     assert result["candidate_example_executions"] == 4
     assert result["primitive_rule_executions"] == 512
     assert result["support_fit_count"] == 1

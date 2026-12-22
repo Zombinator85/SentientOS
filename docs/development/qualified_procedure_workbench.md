@@ -7,16 +7,25 @@ verified outcomes, require separate target qualification, and persist a new
 archive through exclusive creation. Archive-to-archive generation replays
 source selection and composition before accepting a qualified result.
 
-Its cost records keep evaluator feedback, candidate-example executions,
-primitive-rule executions, and qualification examples as separate units. They
-are not combined into a whole-lifecycle efficiency score. The lifecycle cost
-ledger also keeps candidate-pair evaluations, candidate-example evaluations,
-source-candidate records scanned, history records scanned,
-permission-inventory receipt verifications, and selector work units, and
-evidence-receipt rechecks distinct. A future paired
-acquisition study can report these dimensions alongside evaluator feedback,
-qualification, and held-out validation without collapsing them into a single
-score.
+Its cost records keep evaluator feedback, candidate-pair evaluations,
+candidate-example evaluations, source-candidate row visits, history records
+scanned, permission-inventory receipt verifications, selector work units,
+external evidence-receipt verifier callbacks, candidate-example executions,
+primitive-rule executions, and qualification examples as separate units.
+Source-candidate row visits count the inventory guard, inventory digest,
+eligibility, search replay, candidate lookup, and archive-membership passes
+represented by each record. Receipt callbacks count one unit per external
+verifier invocation, including selection and mandatory replay checks; they do
+not measure the time or other resources consumed inside a verifier.
+Permission-inventory checks in history-guided selection are a named subtype of
+receipt callbacks, so those dimensions overlap and must not be added as unique
+callback counts. Generation-chain records separately bind acquisition feedback
+labels already represented by the starting archive; they do not fold those
+labels into new-generation target feedback counts or imply that other
+seed-stage lifecycle costs are known. These measurements are not combined into
+a whole-lifecycle efficiency score. A future paired acquisition study can
+report them alongside qualification and held-out validation without collapsing
+them into a single score.
 
 The focused tests use fixture evidence verifiers. They exercise validation,
 ranking, composition limits, archive integrity, and process restart behavior;
