@@ -44,8 +44,8 @@ Recorded evidence digests:
 
 The two-task-per-profile history phase produced 142 independently replayed
 candidate-outcome records, including 14 qualified records, from 126 feedback
-labels for the treatment's history bank. During evaluation, each arm used 126
-feedback labels. The 14 task searches performed 1,400 ordered-pair
+labels for the treatment's history bank. During evaluation, the paired arms
+shared the same 126 feedback labels. The 14 task searches performed 1,400 ordered-pair
 evaluations, shared by the paired arms. Source-transfer replay covered 280
 procedure-to-context rows and 672 input executions.
 
@@ -56,8 +56,8 @@ across fresh recurrence contexts in this fixed task family. The evaluator
 specified the target profiles and supplied the feedback labels; the system did
 not autonomously discover the source library or task family. The treatment
 used 284 history-record scans and 426 selector work units, and history
-construction consumed 126 feedback labels for the treatment bank. Each arm
-used 126 feedback labels during evaluation. The study therefore shows a
+construction consumed 126 feedback labels for the treatment bank. The paired
+arms shared the same 126 evaluation feedback labels. The study therefore shows a
 qualification and held-out execution advantage under the frozen design, not
 reduced evaluator information or lower total lifecycle cost.
 
