@@ -11,9 +11,14 @@ from typing import Any
 
 _COST_UNITS = {
     "feedback_records": "record",
+    "feedback_labels": "label",
     "qualification_examples": "example",
     "heldout_validation_examples": "example",
     "candidate_example_executions": "execution",
+    "pair_evaluations": "evaluation",
+    "candidate_example_evaluations": "evaluation",
+    "selection_work_units": "work_unit",
+    "history_records_scanned": "record",
     "model_invocations": "invocation",
     "prompt_tokens": "token",
     "completion_tokens": "token",
