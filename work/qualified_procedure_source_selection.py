@@ -771,12 +771,13 @@ def search_selected_qualified_procedure_compositions(*,
         for key in sorted(primitive_rules)]
     programs: dict[bytes, dict[bytes, dict[str, Any]]] = {}
     if search_count <= maximum_programs:
-        for semantic_key, variants in source_groups.items():
-            lineages = programs.setdefault(semantic_key, {})
-            for program in variants:
-                lineages[_canonical(program)] = program
-        for semantic_key, variants in pair_groups.items():
-            programs.setdefault(semantic_key, {}).update(variants)
+        for source_semantic_key, source_variants in source_groups.items():
+            source_lineages: dict[bytes, dict[str, Any]] = (
+                programs.setdefault(source_semantic_key, {}))
+            for source_program in source_variants:
+                source_lineages[_canonical(source_program)] = source_program
+        for pair_semantic_key, pair_lineages in pair_groups.items():
+            programs.setdefault(pair_semantic_key, {}).update(pair_lineages)
     fits: list[dict[str, Any]] = []
     primitive_rule_executions = 0
     if search_count <= maximum_programs:

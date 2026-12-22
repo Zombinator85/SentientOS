@@ -502,6 +502,8 @@ def qualify_composition_search_result(*, search_result: Mapping[str, Any],
                 or _SHA256.fullmatch(candidate_selection_digest) is None):
             raise ValueError("procedure_composition_history_selection_invalid")
         lineages = search_result.get("support_fit_lineage_programs")
+        if not isinstance(lineages, list):
+            raise ValueError("procedure_composition_search_record_invalid")
         selected = [row for row in lineages
             if row.get("program_digest") == selected_lineage_program_digest]
         if len(selected) != 1:
@@ -764,7 +766,10 @@ def verify_qualified_executable_procedure(record: Mapping[str, Any], *,
             or _SHA256.fullmatch(evidence_ref["evidence_digest"]) is None):
         raise ValueError("qualified_procedure_record_invalid")
 
-    program = _validate_program(record.get("program"))
+    program_value = record.get("program")
+    if not isinstance(program_value, Mapping):
+        raise ValueError("qualified_procedure_record_invalid")
+    program = _validate_program(program_value)
     program_digest = _digest(program)
     program_semantic_digest = _digest(_semantic_program(program))
     if (record.get("program_digest") != program_digest
