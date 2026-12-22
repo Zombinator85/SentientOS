@@ -18,6 +18,7 @@ _COST_UNITS = {
     "pair_evaluations": "evaluation",
     "candidate_example_evaluations": "evaluation",
     "selection_work_units": "work_unit",
+    "source_candidate_records_scanned": "record",
     "history_records_scanned": "record",
     "history_permission_inventory_verifications": "verification",
     "evidence_receipt_rechecks": "verification",

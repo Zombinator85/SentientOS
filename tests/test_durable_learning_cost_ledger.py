@@ -125,7 +125,7 @@ def test_lifecycle_cost_totals_keep_units_and_conditions_separate() -> None:
 def test_strategy_search_and_history_costs_keep_distinct_units() -> None:
     dimensions = ["feedback_labels", "pair_evaluations",
         "candidate_example_evaluations", "selection_work_units",
-        "history_records_scanned",
+        "source_candidate_records_scanned", "history_records_scanned",
         "history_permission_inventory_verifications",
         "evidence_receipt_rechecks"]
     observations = [
@@ -134,6 +134,8 @@ def test_strategy_search_and_history_costs_keep_distinct_units() -> None:
         _observation("retained", "selection",
             "candidate_example_evaluations", 872, "c"),
         _observation("retained", "selection", "selection_work_units", 36, "d"),
+        _observation("retained", "selection",
+            "source_candidate_records_scanned", 24, "1"),
         _observation("retained", "selection", "history_records_scanned", 32, "e"),
         _observation("retained", "selection",
             "history_permission_inventory_verifications", 32, "f"),
@@ -155,6 +157,7 @@ def test_strategy_search_and_history_costs_keep_distinct_units() -> None:
     assert costs["pair_evaluations"]["unit"] == "evaluation"
     assert costs["candidate_example_evaluations"]["unit"] == "evaluation"
     assert costs["selection_work_units"]["unit"] == "work_unit"
+    assert costs["source_candidate_records_scanned"]["unit"] == "record"
     assert costs["history_records_scanned"]["unit"] == "record"
     assert costs["history_permission_inventory_verifications"][
         "unit"] == "verification"
@@ -162,6 +165,7 @@ def test_strategy_search_and_history_costs_keep_distinct_units() -> None:
     assert costs["candidate_example_evaluations"]["total"] == 872
     assert costs["selection_work_units"]["total"] == 36
     assert costs["history_records_scanned"]["total"] == 32
+    assert costs["source_candidate_records_scanned"]["total"] == 24
     assert costs["history_permission_inventory_verifications"][
         "total"] == 32
     assert costs["evidence_receipt_rechecks"]["unit"] == "verification"

@@ -11,8 +11,9 @@ Its cost records keep evaluator feedback, candidate-example executions,
 primitive-rule executions, and qualification examples as separate units. They
 are not combined into a whole-lifecycle efficiency score. The lifecycle cost
 ledger also keeps candidate-pair evaluations, candidate-example evaluations,
-history records scanned, permission-inventory receipt verifications, and
-selector work units, and evidence-receipt rechecks distinct. A future paired
+source-candidate records scanned, history records scanned,
+permission-inventory receipt verifications, and selector work units, and
+evidence-receipt rechecks distinct. A future paired
 acquisition study can report these dimensions alongside evaluator feedback,
 qualification, and held-out validation without collapsing them into a single
 score.
