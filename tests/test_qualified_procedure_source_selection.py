@@ -325,7 +325,8 @@ def test_prior_transfer_cohort_selects_and_replays_before_target_feedback() -> N
         transfer_disjointness_verifier=_verify)
 
     assert selection["schema_version"] == (
-        "sentientos.qualified_procedure_source_selection:v2")
+        "sentientos.qualified_procedure_source_selection:v4")
+    assert selection["source_candidate_records_scanned"] == 3 * len(rows)
     assert selection["selected_sources"][0]["applicability_evidence_kind"] == (
         "cross_scope_transfer_cohort")
     assert selection["target_task_digest"] == target_digest
@@ -374,6 +375,7 @@ def test_prior_transfer_cohort_selects_and_replays_before_target_feedback() -> N
     )
     assert search["status"] == "unique_support_fit"
     assert search["source_selection_reverified"] is True
+    assert search["source_candidate_records_scanned"] == 4 * len(rows)
     qualified = qualify_selected_procedure_composition_search(
         search_record=search,
         selection_record=selection,
@@ -734,7 +736,7 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
 
     assert len(archive["entries"]) == 2
     assert generation["generation_record"]["schema_version"] == (
-        "sentientos.cumulative_procedure_generation:v6")
+        "sentientos.cumulative_procedure_generation:v8")
     assert generation["generation_record"]["generation"] == 3
     assert generation["generation_record"]["qualification_replayed"] is True
     assert generation["generation_record"][
@@ -743,6 +745,10 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
     assert generation["generation_record"]["cost_observations"] == {
         "target_feedback_labels": 7,
         "pair_evaluations": 2 * search_record["pair_evaluations"],
+        "source_candidate_records_scanned": (
+            selection["source_candidate_records_scanned"]
+            + 2 * search_record["source_candidate_records_scanned"]
+            + len(generation_inputs["candidates"])),
         "candidate_example_executions": search_record[
             "candidate_example_executions"] * 2,
         "primitive_rule_executions": search_record[
@@ -1003,7 +1009,7 @@ def test_history_choice_is_replayed_and_bound_to_generation_lineage() -> None:
     generation = qualify_and_append_composition_generation(**generation_inputs)
 
     assert generation["generation_record"]["schema_version"] == (
-        "sentientos.cumulative_procedure_generation:v7")
+        "sentientos.cumulative_procedure_generation:v9")
     assert generation["generation_record"]["history_selection_digest"] == (
         history_selection["selection_digest"])
     assert generation["generation_record"]["cost_observations"][
@@ -1190,7 +1196,7 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
 
     stages = result["chain_record"]["stages"]
     assert result["chain_record"]["schema_version"] == (
-        "sentientos.cumulative_procedure_generation_chain:v5")
+        "sentientos.cumulative_procedure_generation_chain:v6")
     assert len(stages) == 2
     assert observed_prior_digests[0] == archive["archive_digest"]
     assert observed_prior_digests[1] == stages[0]["resulting_archive_digest"]
@@ -1205,6 +1211,9 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
     assert len(result["archive"]["entries"]) == 4
     expected_costs = {
         "target_feedback_labels": 13,
+        "source_candidate_records_scanned": sum(
+            stage["generation_cost_observations"][
+                "source_candidate_records_scanned"] for stage in stages),
         "pair_evaluations": sum(
             stage["generation_cost_observations"]["pair_evaluations"]
             for stage in stages),

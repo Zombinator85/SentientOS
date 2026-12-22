@@ -33,6 +33,8 @@ _IDENTIFIER = re.compile(r"[A-Za-z0-9_.:-]{1,256}\Z")
 _CONTEXT = re.compile(r"ctx_[0-9a-f]{64}\Z")
 _SCHEMA = "sentientos.qualified_procedure_source_selection:v1"
 _SCHEMA_V2 = "sentientos.qualified_procedure_source_selection:v2"
+_SCHEMA_V3 = "sentientos.qualified_procedure_source_selection:v3"
+_SCHEMA_V4 = "sentientos.qualified_procedure_source_selection:v4"
 
 
 def _canonical(value: Any) -> bytes:
@@ -109,9 +111,13 @@ def verify_source_selection_record_integrity(
     }
     if schema == _SCHEMA_V2:
         expected.add("target_input_roster_digest")
+    if schema in {_SCHEMA_V3, _SCHEMA_V4}:
+        expected.add("source_candidate_records_scanned")
+    if schema in {_SCHEMA_V2, _SCHEMA_V4}:
+        expected.add("target_input_roster_digest")
     if (not isinstance(record, Mapping) or set(record) != expected
             or not isinstance(schema, str)
-            or schema not in {_SCHEMA, _SCHEMA_V2}
+            or schema not in {_SCHEMA, _SCHEMA_V2, _SCHEMA_V3, _SCHEMA_V4}
             or any(record.get(key) is not False for key in (
                 "answer_keys_accessed", "target_probes_executed",
                 "resident_writeback_performed", "execution_authority",
@@ -126,6 +132,9 @@ def verify_source_selection_record_integrity(
                 for key in ("candidate_count", "eligible_count", "rejected_count"))
             or record["candidate_count"] != record["eligible_count"]
                 + record["rejected_count"]
+            or (schema in {_SCHEMA_V3, _SCHEMA_V4}
+                and record.get("source_candidate_records_scanned")
+                    != 3 * record["candidate_count"])
             or type(record.get("maximum_sources")) is not int
             or not 1 <= record["maximum_sources"] <= 10
             or not isinstance(record.get("selected_sources"), list)
@@ -133,7 +142,7 @@ def verify_source_selection_record_integrity(
                 != min(record["eligible_count"], record["maximum_sources"])
             or not isinstance(record.get("candidate_inventory_digest"), str)
             or _DIGEST.fullmatch(record["candidate_inventory_digest"]) is None
-            or (schema == _SCHEMA_V2 and (
+            or (schema in {_SCHEMA_V2, _SCHEMA_V4} and (
                 not isinstance(record.get("target_input_roster_digest"), str)
                 or _DIGEST.fullmatch(record["target_input_roster_digest"])
                     is None))
@@ -509,13 +518,15 @@ def select_qualified_procedure_sources(*, candidates: Sequence[Mapping[str, Any]
     eligible.sort(key=rank_key)
     selected = eligible[:maximum_sources]
     semantic = {
-        "schema_version": (_SCHEMA if target_input_roster_digest is None
-            else _SCHEMA_V2),
+        "schema_version": (_SCHEMA_V3 if target_input_roster_digest is None
+            else _SCHEMA_V4),
         "target_task_digest": target_task_digest,
         "target_task_family_id": target_task_family_id,
         "target_recurrence_context_id": target_recurrence_context_id,
         "active_model_identity_digest": active_model_identity_digest,
         "candidate_count": len(candidates),
+        # Count the row-type guard, inventory-digest pass, and eligibility pass.
+        "source_candidate_records_scanned": 3 * len(candidates),
         "candidate_inventory_digest": inventory_digest,
         "candidate_inventory_evidence_ref":
             dict(candidate_inventory_evidence_ref),
@@ -567,13 +578,23 @@ def reverify_qualified_procedure_source_selection(*,
         transfer_disjointness_evidence_verifier=(
             transfer_disjointness_evidence_verifier),
     )
+    if record["schema_version"] in {_SCHEMA, _SCHEMA_V2}:
+        expected.pop("source_candidate_records_scanned")
+        expected["schema_version"] = record["schema_version"]
+        expected["selection_digest"] = _digest({
+            key: value for key, value in expected.items()
+            if key != "selection_digest"})
     if dict(record) != expected:
         raise ValueError("qualified_procedure_source_selection_replay_mismatch")
     return {
         "schema_version":
             ("sentientos.qualified_procedure_source_selection_reverification:v1"
                 if record["schema_version"] == _SCHEMA else
-                "sentientos.qualified_procedure_source_selection_reverification:v2"),
+                "sentientos.qualified_procedure_source_selection_reverification:v2"
+                if record["schema_version"] == _SCHEMA_V2 else
+                "sentientos.qualified_procedure_source_selection_reverification:v3"
+                if record["schema_version"] == _SCHEMA_V3 else
+                "sentientos.qualified_procedure_source_selection_reverification:v4"),
         "selection_digest": record["selection_digest"],
         "evidence_gates_replayed": True,
         "selection_reproduced_from_supplied_inventory": True,
@@ -680,7 +701,7 @@ def search_selected_qualified_procedure_compositions(*,
         "support_input_count": len(checked_support),
         "disjoint_from_all_source_exposures": True,
     }
-    if selection_record["schema_version"] == _SCHEMA_V2:
+    if selection_record["schema_version"] in {_SCHEMA_V2, _SCHEMA_V4}:
         support_bindings["target_input_roster_digest"] = selection_record[
             "target_input_roster_digest"]
     support_proof = support_disjointness_verifier(
@@ -802,7 +823,7 @@ def search_selected_qualified_procedure_compositions(*,
         "search_digest": _digest(search_semantic)}
     verify_composition_search_result(bounded_search_result)
     body = {
-        "schema_version": "sentientos.selected_qualified_procedure_composition_search:v5",
+        "schema_version": "sentientos.selected_qualified_procedure_composition_search:v6",
         "selection_digest": selection_record["selection_digest"],
         "target_task_digest": selection_record["target_task_digest"],
         "target_task_family_id": selection_record["target_task_family_id"],
@@ -822,6 +843,11 @@ def search_selected_qualified_procedure_compositions(*,
             else sum(len(variants) for variants in programs.values())),
         "evaluated_program_count": len(programs),
         "pair_evaluations": len(source_groups) ** 2,
+        # Reverification scans candidate rows twice during selection, then
+        # this search builds its digest-to-procedure lookup once.
+        "source_candidate_records_scanned": (
+            selection_record.get("source_candidate_records_scanned",
+                3 * len(candidates)) + len(candidates)),
         "candidate_example_executions": len(programs) * len(checked_support),
         "primitive_rule_executions": primitive_rule_executions,
         "support_input_digests": support_input_digests,

@@ -7,9 +7,13 @@ verified outcomes, require separate target qualification, and persist a new
 archive through exclusive creation. Archive-to-archive generation replays
 source selection and composition before accepting a qualified result.
 
-Its cost records keep evaluator feedback, candidate-example executions,
-primitive-rule executions, and qualification examples as separate units. They
-are not combined into a whole-lifecycle efficiency score.
+Its cost records keep evaluator feedback, source-candidate row visits,
+candidate-example executions, primitive-rule executions, and qualification
+examples as separate units. Source-candidate row visits count the inventory
+guard, inventory digest, eligibility, search replay, candidate lookup, and
+archive-membership passes represented by each record. External receipt
+verifier calls remain a separate lifecycle cost and are not included. These
+measurements are not combined into a whole-lifecycle efficiency score.
 
 The focused tests use fixture evidence verifiers. They exercise validation,
 ranking, composition limits, archive integrity, and process restart behavior;
