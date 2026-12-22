@@ -21,6 +21,7 @@ from work.acquisition_strategy_history_ablation import (
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 _SCHEMA = "sentientos.qualified_procedure_history_selection:v1"
+_SCHEMA_V2 = "sentientos.qualified_procedure_history_selection:v2"
 _PERMISSION_INVENTORY_EVIDENCE_TYPE = (
     "qualified_procedure_permission_inventory")
 
@@ -138,7 +139,7 @@ def select_qualified_procedure_by_acquisition_history(*,
     if selected not in revisions:
         raise ValueError("qualified_procedure_history_selection_out_of_inventory")
     semantic = {
-        "schema_version": _SCHEMA,
+        "schema_version": _SCHEMA_V2,
         "task_profile_digest": task_profile_digest,
         "procedure_archive_digest": procedure_archive_digest,
         "permission_inventory_digest": permission_inventory_digest,
@@ -160,6 +161,8 @@ def select_qualified_procedure_by_acquisition_history(*,
             "heldout_answers_accessed"],
         "answer_values_recorded": base_selection["answer_values_recorded"],
         "permission_inventory_verification_count": 1,
+        "evidence_receipt_rechecks": (
+            base_selection["history_records_scanned"] + 2),
         "selection_work_units": base_selection["selection_work_units"] + 1,
         "authority": False,
         "execution_authority": False,
@@ -196,6 +199,13 @@ def reverify_qualified_procedure_history_selection(*,
         outcome_evidence_verifier=outcome_evidence_verifier,
         minimum_observations_per_source=minimum_observations_per_source,
     )
+    if (isinstance(selection_record, Mapping)
+            and selection_record.get("schema_version") == _SCHEMA):
+        expected.pop("evidence_receipt_rechecks")
+        expected["schema_version"] = _SCHEMA
+        expected["selection_digest"] = _digest({
+            key: value for key, value in expected.items()
+            if key != "selection_digest"})
     if not isinstance(selection_record, Mapping) or dict(selection_record) != expected:
         raise ValueError("qualified_procedure_history_selection_replay_mismatch")
     generic = reverify_experiment_acquisition_strategy_selection(
@@ -211,7 +221,12 @@ def reverify_qualified_procedure_history_selection(*,
         outcome_evidence_verifier=outcome_evidence_verifier,
         minimum_observations_per_strategy=minimum_observations_per_source,
     )
+    additional_rechecks = (expected["history_records_scanned"] + 1)
     return {
+        "evidence_receipt_rechecks": (
+            expected.get("evidence_receipt_rechecks",
+                expected["history_records_scanned"] + 2)
+            + additional_rechecks),
         "selection_digest": expected["selection_digest"],
         "history_selection_digest": generic["selection_digest"],
         "permission_inventory_digest": permission_inventory_digest,
