@@ -707,6 +707,8 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
     generation = qualify_and_append_composition_generation(**generation_inputs)
 
     assert len(archive["entries"]) == 2
+    assert generation["generation_record"]["schema_version"] == (
+        "sentientos.cumulative_procedure_generation:v4")
     assert generation["generation_record"]["generation"] == 3
     assert generation["generation_record"]["qualification_replayed"] is True
     assert generation["generation_record"][
@@ -714,6 +716,7 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
     assert generation["generation_record"]["resident_writeback_performed"] is False
     assert generation["generation_record"]["cost_observations"] == {
         "target_feedback_labels": 7,
+        "pair_evaluations": search_record["pair_evaluations"],
         "candidate_example_executions": search_record[
             "candidate_example_executions"],
         "primitive_rule_executions": search_record[
@@ -974,7 +977,7 @@ def test_history_choice_is_replayed_and_bound_to_generation_lineage() -> None:
     generation = qualify_and_append_composition_generation(**generation_inputs)
 
     assert generation["generation_record"]["schema_version"] == (
-        "sentientos.cumulative_procedure_generation:v3")
+        "sentientos.cumulative_procedure_generation:v5")
     assert generation["generation_record"]["history_selection_digest"] == (
         history_selection["selection_digest"])
     assert generation["generation_record"]["cost_observations"][
@@ -1160,6 +1163,8 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
     )
 
     stages = result["chain_record"]["stages"]
+    assert result["chain_record"]["schema_version"] == (
+        "sentientos.cumulative_procedure_generation_chain:v4")
     assert len(stages) == 2
     assert observed_prior_digests[0] == archive["archive_digest"]
     assert observed_prior_digests[1] == stages[0]["resulting_archive_digest"]
@@ -1174,6 +1179,9 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
     assert len(result["archive"]["entries"]) == 4
     expected_costs = {
         "target_feedback_labels": 13,
+        "pair_evaluations": sum(
+            stage["generation_cost_observations"]["pair_evaluations"]
+            for stage in stages),
         "candidate_example_executions": sum(
             stage["generation_cost_observations"][
                 "candidate_example_executions"] for stage in stages),

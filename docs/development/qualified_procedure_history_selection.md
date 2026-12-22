@@ -107,7 +107,9 @@ For every task, report at least:
   ordered source pairs included in a completed bounded search; it is zero when
   the search exceeds its program budget or no valid pair is available. This
   is search construction work and is reported separately from candidate
-  example executions.
+  example executions. The cumulative generation record carries this count
+  alongside feedback, candidate-example, primitive, and qualification costs;
+  generation chains sum the pair counts across stages.
 - Qualification status and independently scored held-out exact accuracy.
 - Source-history records scanned, outcome receipts reverified, inventory
   verification, selection work units, selection elapsed time, and peak memory.
