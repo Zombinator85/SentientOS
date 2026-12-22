@@ -16,8 +16,9 @@ support and qualification examples, candidate library, and held-out inputs.
 Saved source-transfer scoring reports 3,040 independently replayed transfer
 rows, all passing. The history phase reports 1,480 candidate-outcome records
 and 40 qualified records from 120 feedback labels. Evaluation used another
-120 feedback labels across 40 paired tasks. Held-out labels were opened only
-after the complete evaluation run.
+120 feedback labels across 40 paired tasks; each task's labels were shared by
+the history-enabled and history-withheld arms. Held-out labels were opened
+only after the complete evaluation run.
 
 A read-only integration audit recomputed the protocol and freeze digests,
 verified all 13 implementation pins and saved private-key custody digests and
@@ -54,9 +55,10 @@ this fixed task family.
 ## Cost and limits
 
 History acquisition used 120 feedback labels, and evaluation used another
-120. The result does not show that experience reduced evaluator information
-or total lifecycle cost. The evaluator defined the target profiles and
-procedure family; the selector reused history for the same profiles. The
+120 labels shared across paired arms. The result does not show that experience
+reduced evaluator information or total lifecycle cost. The evaluator defined
+the target profiles and procedure family; the selector reused history for the
+same profiles. The
 saved scores do not provide a full wall-clock or memory comparison, and the
 paired result does not establish autonomous task discovery, model-weight
 learning, transfer beyond the tested family, persistent resident writeback,
