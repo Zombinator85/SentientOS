@@ -1,0 +1,141 @@
+# Cumulative procedure learning: full lifecycle cost protocol
+
+## Status
+
+Proposed CPU-only experiment design. This protocol has not been preregistered,
+frozen, or run. It reports no experiment result.
+
+## Research question
+
+Does retaining and composing independently qualified procedures reduce the full
+cost of acquiring later procedures while preserving exact performance on fresh
+held-out tasks after restart?
+
+A reduction in feedback required for a final target is not enough to answer
+this question. The comparison must include the cost of acquiring and qualifying
+the source procedures, selecting them, searching compositions, correcting
+obsolete procedures, and transferring to a later task.
+
+## Comparison conditions
+
+Use one fixed task stream, task order, learner and executor revision, evaluator
+schedule, and candidate-search budget. Randomize target assignment before
+execution. Seal all qualification and held-out answers until the independent
+scorer is authorized to open them.
+
+1. **Retained composition:** acquire and independently qualify source
+   procedures, retain them across process restarts, select eligible procedures
+   using the frozen selector, and search bounded typed compositions for later
+   tasks.
+2. **Matched no retention:** pay its own source-stage acquisition and
+   qualification costs, then withhold those source procedures from later
+   acquisition. Use the same primitive grammar and candidate-evaluation budget.
+3. **Matched sham archive:** retain a size-matched archive of incompatible or
+   independently qualified irrelevant procedures. Keep search limits and
+   feedback rules identical to the retained-composition condition.
+4. **Context withheld:** provide no prior procedure packet. Measure
+   inappropriate selection and abstention without supplying a source
+   candidate.
+
+Conditions must start from the same declared state. No-retention and sham
+conditions must not reuse treatment-selected programs. Source and target input
+rosters must be disjoint from each other and from all prior exposures.
+
+## Multi-generation sequence
+
+Keep the learning implementation, search bounds, qualification gates, stopping
+rules, and output rendering fixed across generations.
+
+1. Acquire source procedure A under a frozen feedback schedule. Qualify it on
+   disjoint sealed examples and retain it only after independent verification.
+2. Restart each condition from persisted state. Acquire procedure B. Only the
+   retained-composition condition may select and compose A.
+3. Restart again. Acquire procedure C. The retained condition may select A or
+   B using the frozen eligibility and ranking rules.
+4. Apply one preregistered correction to an obsolete procedure. Re-evaluate the
+   corrected procedure and unrelated retained procedures after restart.
+5. Score a fresh transfer cohort in a distinct recurrence context. Open the
+   answer key only after run receipts, digests, implementation pins, and
+   custody checks pass.
+
+Every stage uses fresh inputs. Investigators do not hand-pick source procedures
+after seeing target outcomes. A missing eligible source or exhausted search
+budget is recorded as a failure or abstention, not a forced selection.
+
+## Procedure and qualification controls
+
+Use a fixed, bounded integer-rule language and its reference interpreter as the
+only execution path. Freeze the procedure schema, integer bounds, overflow
+behavior, maximum composition depth, canonicalization rules, and interpreter
+revision before preparing target keys. A first cohort may cap composition depth
+at two and the search budget at 128 canonical candidates per stage; finalize
+these bounds during preregistration. Count a candidate only when the
+interpreter evaluates it against a disclosed acquisition example.
+
+Select sources only from a frozen, answer-free inventory. Each candidate digest
+and independent qualification receipt must verify. The frozen model identity
+and applicability scope must match. Reuse in a different recurrence context
+or task family requires separately scored, target-bound transfer evidence;
+source-acquisition success alone is not sufficient. Rank eligible candidates
+with a preregistered deterministic order. Search only among selected sources
+and the frozen primitive grammar. Never use held-out answers to break a tie.
+
+Qualification remains a separate gate after acquisition. A procedure enters
+the retained archive only after independent scoring on disjoint examples and
+verification of the bound receipt. Context transfer and source qualification
+must be recorded separately from target qualification.
+
+## Cost ledger
+
+Record measures by condition, generation, task, procedure, and evidence
+receipt. Keep the following dimensions separate:
+
+- Evaluator feedback labels for source and target acquisition.
+- Qualification and correction examples disclosed or executed.
+- Candidate count and candidate-example executions.
+- Model calls, prompt and completion tokens, and backend duration, if a model
+  arm is separately authorized.
+- Wall-clock runner time, separate from backend and CPU device time.
+- CPU/GPU device time and memory when directly measured.
+- Archive bytes written, restored, and replayed.
+- Selector scans, receipt rechecks, search operations, and failed or repeated
+  attempts.
+
+The retained condition includes the source acquisition and qualification costs
+needed to create every retained procedure. The no-retention condition includes
+its own source-stage costs. Report source-stage, target-stage, and total
+lifecycle values. If a source procedure serves multiple target cohorts, report
+its unamortized cost and use only a preregistered allocation for per-target
+figures.
+
+Do not combine labels, candidate executions, tokens, time, and storage into an
+unweighted scalar. If a scalar is needed, freeze its conversion weights and
+sensitivity analysis before the cohort runs. Missing measures leave the
+corresponding cost comparison incomplete.
+
+## Analysis and claim limits
+
+Predeclare sample size, budgets, exclusions, scoring procedure, matching, and
+analysis before any cohort is frozen. Report held-out accuracy, qualification
+rates, abstention, correction retention, each cost dimension, and matched
+condition differences. Include archive construction and selector costs in the
+lifecycle accounting.
+
+Equal held-out performance with lower final-target feedback but no lower
+whole-lifecycle cost supports only a target-stage reuse result. Claim improved
+acquisition efficiency only if the preregistered full-lifecycle measures are
+complete and show lower cost with preserved held-out performance. Transfer
+without acquisition evidence remains a transfer result. Fixture tests of
+selection, qualification, and archive replay are implementation checks, not
+empirical learning evidence.
+
+## Existing implementation boundary
+
+Current CPU workbench components provide bounded composition search, evidence
+gated source selection, append-only procedure archives, and receipt-bound cost
+vectors: [`bounded composition`](../../work/bounded_executable_procedure_composition.py),
+[`source selection`](../../work/qualified_procedure_source_selection.py),
+[`procedure archive`](../../work/qualified_procedure_archive.py), and
+[`cost ledger`](../../sentientos/durable_learning_cost_ledger.py). They remain
+workbench mechanisms. This protocol does not imply that a resident learning
+path or the proposed multi-generation comparison has been implemented.
