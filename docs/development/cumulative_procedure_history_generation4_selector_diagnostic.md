@@ -40,6 +40,24 @@ The full cohort also scored 0/180 held-out outputs in each arm. This bounded
 synthetic-family result is not evidence of general transfer, reduced
 acquisition cost, durable learning, or general cognition.
 
+## Generation 3 comparison
+
+The independently scored
+[Generation 3 result](cumulative_procedure_history_generation3_result.md)
+provides a relevant precedent. Each of its 20 profiles had two history tasks
+and two evaluation tasks, all in distinct recurrence contexts. It qualified
+40 history outcomes; the history-enabled arm passed 40/40 tasks, 80/80
+qualification outputs, and 480/480 held-out outputs. The history-withheld
+arm passed 1/40 tasks, 2/80 qualification outputs, and 12/480 held-out
+outputs.
+
+Generation 3 and 4 are not a controlled threshold comparison. Generation 4
+also doubled the source archive from 38 to 78 procedures, reduced the profile
+count from 20 to 15, and used one evaluation task per profile instead of two.
+The saved results support testing the two-observation floor with distinct
+history and evaluation contexts; they do not establish that the floor alone
+caused the Gen 4 collapse.
+
 ## Evidence and limits
 
 The protocol, freeze, history run and score, and evaluation run and score
