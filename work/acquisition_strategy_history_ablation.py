@@ -18,7 +18,7 @@ _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 _OUTCOME_SCHEMA = "sentientos.acquisition_strategy_outcome:v1"
 _OUTCOME_SCHEMA_V2 = "sentientos.acquisition_strategy_outcome:v2"
-_SELECTION_SCHEMA = "sentientos.acquisition_strategy_history_selection:v1"
+_SELECTION_SCHEMA = "sentientos.acquisition_strategy_history_selection:v2"
 _OUTCOME_EVIDENCE_TYPE = "independently_scored_strategy_outcome"
 _INVENTORY_EVIDENCE_TYPE = "frozen_strategy_outcome_inventory"
 _COST_KEYS = ("pair_evaluations", "candidate_example_evaluations",
@@ -190,8 +190,9 @@ def verify_acquisition_strategy_outcome_record(*, record: Mapping[str, Any],
     if record.get("record_digest") != _digest(semantic):
         raise ValueError("acquisition_strategy_outcome_digest_mismatch")
     ref = record.get("evidence_ref")
-    if not _valid_ref(ref, _OUTCOME_EVIDENCE_TYPE) or not callable(
-            evidence_verifier):
+    if (not isinstance(ref, Mapping)
+            or not _valid_ref(ref, _OUTCOME_EVIDENCE_TYPE)
+            or not callable(evidence_verifier)):
         raise ValueError("acquisition_strategy_outcome_evidence_invalid")
     bindings = {key: record[key] for key in (
         "record_id", "strategy_id", "strategy_revision_digest",
@@ -223,13 +224,21 @@ def select_experiment_acquisition_strategy(*,
         history_inventory_evidence_ref: Mapping[str, Any],
         history_inventory_verifier: Any,
         outcome_evidence_verifier: Any,
+        history_task_profile_digests: Sequence[str] | None = None,
         minimum_observations_per_strategy: int = 2) -> dict[str, Any]:
     """Choose by prior qualification rate then measured work, with safe fallback.
 
     The history inventory verifier must attest that the supplied record roster
-    is complete. Only exact task-profile and archive matches inform selection.
+    is complete. History is restricted to the explicitly declared profile set
+    (the current profile by default) and exact archive/strategy revisions.
     Failed and timed-out outcomes remain in the qualification-rate denominator.
     """
+    profile_scope = ([task_profile_digest]
+        if history_task_profile_digests is None
+        else list(history_task_profile_digests)
+        if isinstance(history_task_profile_digests, Sequence)
+            and not isinstance(history_task_profile_digests, (str, bytes))
+        else [])
     if (not isinstance(strategy_revision_digests, Mapping)
             or not strategy_revision_digests
             or any(not isinstance(key, str)
@@ -241,6 +250,9 @@ def select_experiment_acquisition_strategy(*,
             or default_strategy_id not in strategy_revision_digests
             or not _valid_digest(task_profile_digest)
             or not _valid_digest(procedure_archive_digest)
+            or not profile_scope
+            or any(not _valid_digest(value) for value in profile_scope)
+            or len(set(profile_scope)) != len(profile_scope)
             or not isinstance(history_records, Sequence)
             or isinstance(history_records, (str, bytes))
             or not _valid_ref(history_inventory_evidence_ref,
@@ -250,6 +262,10 @@ def select_experiment_acquisition_strategy(*,
             or type(minimum_observations_per_strategy) is not int
             or minimum_observations_per_strategy < 2):
         raise ValueError("acquisition_strategy_history_selection_input_invalid")
+    if (history_task_profile_digests is not None
+            and task_profile_digest in profile_scope):
+        raise ValueError(
+            "acquisition_strategy_history_profile_scope_includes_target")
 
     checked = []
     seen_ids: set[str] = set()
@@ -267,6 +283,7 @@ def select_experiment_acquisition_strategy(*,
         "history_inventory_digest": _digest(inventory_rows),
         "history_record_count": len(inventory_rows),
         "task_profile_digest": task_profile_digest,
+        "history_task_profile_digests": sorted(profile_scope),
         "procedure_archive_digest": procedure_archive_digest,
         "strategy_revision_digests": dict(strategy_revision_digests),
         "answer_values_recorded": False,
@@ -280,7 +297,7 @@ def select_experiment_acquisition_strategy(*,
         raise ValueError("acquisition_strategy_history_inventory_unverified")
 
     matching = [row for row in checked
-        if row["task_profile_digest"] == task_profile_digest
+        if row["task_profile_digest"] in profile_scope
         and row["procedure_archive_digest"] == procedure_archive_digest
         and strategy_revision_digests.get(row["strategy_id"])
             == row["strategy_revision_digest"]]
@@ -334,6 +351,7 @@ def select_experiment_acquisition_strategy(*,
     semantic = {
         "schema_version": _SELECTION_SCHEMA,
         "task_profile_digest": task_profile_digest,
+        "history_task_profile_digests": sorted(profile_scope),
         "procedure_archive_digest": procedure_archive_digest,
         "strategy_revision_digests": dict(strategy_revision_digests),
         "history_inventory_evidence_ref": dict(

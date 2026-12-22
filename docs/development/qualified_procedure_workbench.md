@@ -15,9 +15,25 @@ chosen lineage; equivalence does not combine or transfer its evidence. Search
 records report semantic candidates, lineage candidates, candidate-example
 executions, and primitive-rule executions separately.
 
-Its cost records keep evaluator feedback, candidate-example executions,
-primitive-rule executions, and qualification examples as separate units. They
-are not combined into a whole-lifecycle efficiency score.
+Its cost records keep evaluator feedback, candidate-pair evaluations,
+candidate-example evaluations, source-candidate row visits, history records
+scanned, permission-inventory receipt verifications, selector work units,
+external evidence-receipt verifier callbacks, candidate-example executions,
+primitive-rule executions, and qualification examples as separate units.
+Source-candidate row visits count the inventory guard, inventory digest,
+eligibility, search replay, candidate lookup, and archive-membership passes
+represented by each record. Receipt callbacks count one unit per external
+verifier invocation, including selection and mandatory replay checks; they do
+not measure the time or other resources consumed inside a verifier.
+Permission-inventory checks in history-guided selection are a named subtype of
+receipt callbacks, so those dimensions overlap and must not be added as unique
+callback counts. Generation-chain records separately bind acquisition feedback
+labels already represented by the starting archive; they do not fold those
+labels into new-generation target feedback counts or imply that other
+seed-stage lifecycle costs are known. These measurements are not combined into
+a whole-lifecycle efficiency score. A future paired acquisition study can
+report them alongside qualification and held-out validation without collapsing
+them into a single score.
 
 The focused tests use fixture evidence verifiers. They exercise validation,
 ranking, composition limits, archive integrity, and process restart behavior;

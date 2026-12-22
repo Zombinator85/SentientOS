@@ -48,7 +48,7 @@ def test_source_archive_binds_exact_roster_and_bytes(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(os.name != "posix" or not hasattr(os, "O_NOFOLLOW"),
     reason="source bundle custody requires POSIX no-follow opens")
-def test_source_bundle_file_verification_rejects_changed_bytes(
+def test_source_bundle_survives_source_removal_and_rejects_tampering(
         tmp_path: Path) -> None:
     repository = tmp_path / "repository"
     (repository / "work").mkdir(parents=True)
@@ -73,6 +73,9 @@ def test_source_bundle_file_verification_rejects_changed_bytes(
         "files": files,
         "manifest_digest": manifest_digest(files),
     }
+    source_path.unlink()
+    source_path.parent.rmdir()
+    repository.rmdir()
     verify_source_bundle_file(path=bundle_path, descriptor=descriptor,
         expected_hashes=expected, custody_root=custody,
         expected_parent=bundle_directory)

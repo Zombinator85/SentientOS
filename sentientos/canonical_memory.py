@@ -634,7 +634,8 @@ def _memory_retrieval_terms(text: str) -> set[str]:
     """Use content anchors and complete numeric literals for memory matches."""
     terms: set[str] = set()
     lexical_text = _MEMORY_TIMESTAMP_TEXT.sub(" ", text)
-    for token in cognition_tokens(lexical_text):
+    for token in cognition_tokens(
+            lexical_text, retain_short_numeric_tokens=True):
         if (token.isdecimal()
                 or (len(token) <= 2 and token not in COGNITION_SHORT_ANCHORS
                     and not any(character.isdigit() for character in token))

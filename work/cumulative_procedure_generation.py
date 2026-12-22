@@ -24,6 +24,9 @@ from work.qualified_procedure_archive import (
 from work.qualified_procedure_source_selection import (
     qualify_selected_procedure_composition_search,
 )
+from work.qualified_procedure_history_selection import (
+    reverify_qualified_procedure_history_selection,
+)
 
 
 _FRESH_PROCESS_READER = r'''
@@ -53,14 +56,23 @@ _REQUIRED_STAGE_VERIFIER_KEYS = frozenset({
 })
 _OPTIONAL_STAGE_VERIFIER_KEYS = frozenset({
     "transfer_disjointness_evidence_verifier",
+    "history_selection_verifiers",
 })
 _STAGE_VERIFIER_KEYS = (
     _REQUIRED_STAGE_VERIFIER_KEYS | _OPTIONAL_STAGE_VERIFIER_KEYS)
-_COST_OBSERVATION_KEYS = frozenset({
+_BASE_COST_OBSERVATION_KEYS = frozenset({
+    "evidence_receipt_rechecks",
     "target_feedback_labels",
+    "pair_evaluations",
+    "source_candidate_records_scanned",
     "candidate_example_executions",
     "primitive_rule_executions",
     "qualification_examples",
+})
+_HISTORY_COST_OBSERVATION_KEYS = frozenset({
+    "history_records_scanned",
+    "history_selection_work_units",
+    "history_permission_inventory_verifications",
 })
 
 
@@ -75,14 +87,25 @@ def _digest(value: Any) -> str:
 
 def _sum_generation_cost_observations(
         observations: Sequence[Mapping[str, Any]]) -> dict[str, int]:
-    totals = {key: 0 for key in sorted(_COST_OBSERVATION_KEYS)}
+    totals = {key: 0 for key in sorted(_BASE_COST_OBSERVATION_KEYS)}
+    has_history_cost = any(
+        isinstance(row, Mapping)
+        and bool(set(row) & _HISTORY_COST_OBSERVATION_KEYS)
+        for row in observations)
+    if has_history_cost:
+        totals.update({key: 0 for key in sorted(
+            _HISTORY_COST_OBSERVATION_KEYS)})
     for row in observations:
-        if (not isinstance(row, Mapping)
-                or set(row) != _COST_OBSERVATION_KEYS
+        expected = (_BASE_COST_OBSERVATION_KEYS
+            | (_HISTORY_COST_OBSERVATION_KEYS
+                if isinstance(row, Mapping)
+                and bool(set(row) & _HISTORY_COST_OBSERVATION_KEYS)
+                else frozenset()))
+        if (not isinstance(row, Mapping) or set(row) != expected
                 or any(type(row[key]) is not int or row[key] < 0
-                    for key in _COST_OBSERVATION_KEYS)):
+                    for key in expected)):
             raise ValueError("cumulative_generation_cost_observations_invalid")
-        for key in _COST_OBSERVATION_KEYS:
+        for key in expected:
             totals[key] += row[key]
     return totals
 
@@ -163,7 +186,11 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
         source_acquisition_evidence_ref: Mapping[str, Any],
         qualification_evidence_verifier: Any,
         maximum_programs: int = 128,
-        transfer_disjointness_evidence_verifier: Any = None) -> dict[str, Any]:
+        transfer_disjointness_evidence_verifier: Any = None,
+        history_selection_record: Mapping[str, Any] | None = None,
+        history_selection_inputs: Mapping[str, Any] | None = None,
+        history_selection_verifiers: Mapping[str, Any] | None = None
+        ) -> dict[str, Any]:
     """Qualify one selected composition and append it as the next generation.
 
     The supplied source inventory may be a frozen subset of the archive, but
@@ -183,6 +210,48 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
             or not candidates):
         raise ValueError("cumulative_generation_source_inventory_invalid")
     _verify_inventory_is_archived(archive=archive, candidates=candidates)
+
+    if history_selection_record is None:
+        if (history_selection_inputs is not None
+                or history_selection_verifiers is not None):
+            raise ValueError(
+                "cumulative_generation_history_selection_input_invalid")
+    else:
+        verifier_keys = {
+            "permission_inventory_verifier",
+            "history_inventory_verifier",
+            "outcome_evidence_verifier",
+        }
+        if (not isinstance(history_selection_record, Mapping)
+                or not isinstance(selection_record, Mapping)
+                or not isinstance(history_selection_inputs, Mapping)
+                or not isinstance(history_selection_verifiers, Mapping)
+                or set(history_selection_verifiers) != verifier_keys
+                or any(not callable(history_selection_verifiers[key])
+                    for key in verifier_keys)):
+            raise ValueError(
+                "cumulative_generation_history_selection_input_invalid")
+        history_reverification = reverify_qualified_procedure_history_selection(
+            selection_record=history_selection_record,
+            **dict(history_selection_inputs),
+            **dict(history_selection_verifiers),
+        )
+        selected_history_digest = history_selection_record.get(
+            "selected_source_candidate_digest")
+        selected_sources = selection_record.get("selected_sources")
+        candidate_digests = [row["procedure"][
+            "qualified_procedure_digest"] for row in candidates]
+        if (history_selection_inputs.get("procedure_archive_digest")
+                != archive.get("archive_digest")
+                or selected_history_digest not in
+                    history_selection_inputs.get(
+                        "eligible_source_candidate_digests", ())
+                or candidate_digests != [selected_history_digest]
+                or not isinstance(selected_sources, list)
+                or [row.get("qualified_procedure_digest")
+                    for row in selected_sources] != [selected_history_digest]):
+            raise ValueError(
+                "cumulative_generation_history_source_binding_mismatch")
 
     procedure = qualify_selected_procedure_composition_search(
         search_record=search_record,
@@ -220,6 +289,12 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
                 <= set(search_record["bounded_search_result"][
                     "unique_primitive_source_digests"])):
         raise ValueError("cumulative_generation_source_lineage_mismatch")
+    if (history_selection_record is not None
+            and history_selection_record["selected_source_candidate_digest"]
+                not in search_record.get(
+                    "selected_source_procedure_digests", ())):
+        raise ValueError(
+            "cumulative_generation_history_source_not_used")
 
     next_archive = append_qualified_procedure_archive(
         archive=archive,
@@ -231,7 +306,9 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
             source_acquisition_evidence_verifier,
     )
     semantic = {
-        "schema_version": "sentientos.cumulative_procedure_generation:v2",
+        "schema_version": ("sentientos.cumulative_procedure_generation:v12"
+            if history_selection_record is not None else
+            "sentientos.cumulative_procedure_generation:v10"),
         "archive_id": archive["archive_id"],
         "generation": len(next_archive["entries"]),
         "previous_archive_digest": archive["archive_digest"],
@@ -242,11 +319,35 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
         "resulting_archive_digest": next_archive["archive_digest"],
         "prior_archive_generation_count": prior_check["generation_count"],
         "cost_observations": {
+            # Include the caller's selection/search, mandatory search replay,
+            # archive receipt rechecks, and history replay when enabled.
+            "evidence_receipt_rechecks": (
+                selection_record.get("evidence_receipt_rechecks",
+                    search_record["evidence_receipt_rechecks"] - 1)
+                + 2 * search_record["evidence_receipt_rechecks"]
+                + 6 * prior_check["generation_count"] + 3
+                + (0 if history_selection_record is None else
+                    history_selection_record.get(
+                        "evidence_receipt_rechecks",
+                        history_selection_record["history_records_scanned"] + 2)
+                    + history_reverification[
+                        "evidence_receipt_rechecks"])),
             "target_feedback_labels": source_acquisition_feedback_count,
+            # The submitted search was run once by the caller and replayed
+            # once here before qualification; count both physical passes.
+            "pair_evaluations": 2 * search_record["pair_evaluations"],
+            # Includes the caller's selection and search, the mandatory
+            # search replay, and one archive-membership check of each row.
+            "source_candidate_records_scanned": (
+                selection_record.get("source_candidate_records_scanned",
+                    3 * len(candidates))
+                + 2 * search_record.get("source_candidate_records_scanned",
+                    4 * len(candidates))
+                + len(candidates)),
             "candidate_example_executions": search_record[
-                "candidate_example_executions"],
+                "candidate_example_executions"] * 2,
             "primitive_rule_executions": search_record[
-                "primitive_rule_executions"],
+                "primitive_rule_executions"] * 2,
             "qualification_examples": len(qualification_probe_inputs),
         },
         "qualification_replayed": True,
@@ -255,6 +356,23 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
         "execution_authority": False,
         "authority": False,
     }
+    if history_selection_record is not None:
+        semantic["history_selection_digest"] = history_selection_record[
+            "selection_digest"]
+        semantic["cost_observations"].update({
+            # The caller's selection and both passes in the mandatory replay
+            # are counted: replay first reselects, then the generic verifier
+            # independently replays the history selector once more.
+            "history_records_scanned": 3 * history_selection_record[
+                "history_records_scanned"],
+            "history_selection_work_units": (
+                3 * history_selection_record["selection_work_units"] - 1),
+            "history_permission_inventory_verifications": (
+                history_selection_record[
+                    "permission_inventory_verification_count"]
+                + history_reverification[
+                    "permission_inventory_verification_count"]),
+        })
     return {
         "generation_record": {**semantic,
             "generation_digest": _digest(semantic)},
@@ -371,6 +489,18 @@ def run_cumulative_procedure_generation_chain(*,
                     and not callable(stage_inputs[
                         "transfer_disjointness_evidence_verifier"]))):
             raise ValueError("cumulative_generation_chain_stage_verifiers_invalid")
+        if stage_inputs.get("history_selection_record") is not None:
+            history_verifiers = stage_inputs.get(
+                "history_selection_verifiers")
+            if (not isinstance(history_verifiers, Mapping)
+                    or set(history_verifiers) != {
+                        "permission_inventory_verifier",
+                        "history_inventory_verifier",
+                        "outcome_evidence_verifier"}
+                    or any(not callable(value)
+                        for value in history_verifiers.values())):
+                raise ValueError(
+                    "cumulative_generation_chain_stage_verifiers_invalid")
         stage_data = {key: value for key, value in stage_inputs.items()
             if key not in _STAGE_VERIFIER_KEYS}
         try:
@@ -438,11 +568,17 @@ def run_cumulative_procedure_generation_chain(*,
         archive = reloaded
 
     semantic = {
-        "schema_version": "sentientos.cumulative_procedure_generation_chain:v3",
+        "schema_version": "sentientos.cumulative_procedure_generation_chain:v9",
         "archive_id": archive["archive_id"],
         "initial_archive_digest": initial_digest,
         "generation_count": generation_count,
         "stages": stages,
+        # The chain starts from an already-built archive. Bind its acquisition
+        # feedback volume separately so target-generation totals do not omit
+        # the seed procedures or mislabel their feedback as target feedback.
+        "starting_archive_acquisition_feedback_labels": sum(
+            entry["source_acquisition_feedback_count"]
+            for entry in initial_archive["entries"]),
         "cumulative_cost_observations": _sum_generation_cost_observations(
             [stage["generation_cost_observations"] for stage in stages]),
         "final_archive_digest": archive["archive_digest"],
@@ -473,6 +609,7 @@ def reverify_cumulative_procedure_generation_chain(*,
     expected_chain_keys = {
         "schema_version", "archive_id", "initial_archive_digest",
         "generation_count", "stages", "cumulative_cost_observations",
+        "starting_archive_acquisition_feedback_labels",
         "final_archive_digest",
         "checkpoint_reload_verified_each_stage",
         "fresh_process_deserialization_verified_each_stage",
@@ -482,7 +619,7 @@ def reverify_cumulative_procedure_generation_chain(*,
     if (not isinstance(chain_record, Mapping)
             or set(chain_record) != expected_chain_keys
             or chain_record.get("schema_version")
-                != "sentientos.cumulative_procedure_generation_chain:v3"
+                != "sentientos.cumulative_procedure_generation_chain:v9"
             or type(chain_record.get("generation_count")) is not int
             or not 1 <= chain_record["generation_count"] <= 100
             or not isinstance(chain_record.get("stages"), list)
@@ -517,7 +654,10 @@ def reverify_cumulative_procedure_generation_chain(*,
     )
     if (chain_record["archive_id"] != initial_archive.get("archive_id")
             or chain_record["initial_archive_digest"]
-                != initial_archive.get("archive_digest")):
+                != initial_archive.get("archive_digest")
+            or chain_record["starting_archive_acquisition_feedback_labels"]
+                != sum(entry["source_acquisition_feedback_count"]
+                    for entry in initial_archive["entries"])):
         raise ValueError("cumulative_generation_chain_initial_archive_mismatch")
 
     parameters = inspect.signature(
