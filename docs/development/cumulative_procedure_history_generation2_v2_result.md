@@ -27,7 +27,7 @@ run receipts.
 Recorded evidence digests:
 
 - Protocol: `sha256:6e085ef5cfbda82c31bdca36a77ff11271a215b1a32c264e9ff822df290cbe56`
-- Freeze: `sha256:41ca073cf5898296ec8c982ea6ae4be2ff306de6b43deef5f9e68d85e7557e`
+- Freeze: `sha256:41ca073cf5898296ec8c982ea636ae4be2ff306de6b43deef5f9e68d85e7557e`
 - Independent evaluation score: `sha256:385d8294ec80823c394d3d44da26a2c5560982c64a1b0c145a23b7c9cfe57160`
 
 ## Paired evaluation
