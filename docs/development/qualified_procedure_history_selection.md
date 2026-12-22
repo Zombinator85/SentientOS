@@ -25,6 +25,17 @@ the exact eligible set. They do not show that retained history improves
 acquisition or lowers whole-lifecycle cost. The mechanism does not write
 resident memory or grant execution authority.
 
+The cumulative generation path can optionally replay one history selection
+before accepting a generation. The history-selected digest must be the sole
+source in the generation's separately verified source-selection record and
+must appear in the composition search's source inventory. Generation replay
+checks the same permission inventory and outcome ledger, and records the
+history-selection digest, records scanned, and selection work units alongside
+acquisition/search costs. Qualification and transfer evidence remain required
+for the selected procedure. This is fixture-tested integration only; it does
+not establish that history improves source choice, acquisition efficiency, or
+transfer.
+
 A confirmatory acquisition-efficiency comparison needs identical code,
 procedure libraries, eligible sources, and fresh evaluation tasks in both arms.
 Only access to prior outcome records should differ. Independent scoring and
