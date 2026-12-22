@@ -734,7 +734,7 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
 
     assert len(archive["entries"]) == 2
     assert generation["generation_record"]["schema_version"] == (
-        "sentientos.cumulative_procedure_generation:v4")
+        "sentientos.cumulative_procedure_generation:v6")
     assert generation["generation_record"]["generation"] == 3
     assert generation["generation_record"]["qualification_replayed"] is True
     assert generation["generation_record"][
@@ -742,11 +742,11 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
     assert generation["generation_record"]["resident_writeback_performed"] is False
     assert generation["generation_record"]["cost_observations"] == {
         "target_feedback_labels": 7,
-        "pair_evaluations": search_record["pair_evaluations"],
+        "pair_evaluations": 2 * search_record["pair_evaluations"],
         "candidate_example_executions": search_record[
-            "candidate_example_executions"],
+            "candidate_example_executions"] * 2,
         "primitive_rule_executions": search_record[
-            "primitive_rule_executions"],
+            "primitive_rule_executions"] * 2,
         "qualification_examples": 12,
     }
     assert len(generation["archive"]["entries"]) == 3
@@ -1003,13 +1003,13 @@ def test_history_choice_is_replayed_and_bound_to_generation_lineage() -> None:
     generation = qualify_and_append_composition_generation(**generation_inputs)
 
     assert generation["generation_record"]["schema_version"] == (
-        "sentientos.cumulative_procedure_generation:v5")
+        "sentientos.cumulative_procedure_generation:v7")
     assert generation["generation_record"]["history_selection_digest"] == (
         history_selection["selection_digest"])
     assert generation["generation_record"]["cost_observations"][
-        "history_records_scanned"] == 4
+        "history_records_scanned"] == 8
     assert generation["generation_record"]["cost_observations"][
-        "history_selection_work_units"] == history_selection[
+        "history_selection_work_units"] == 2 * history_selection[
             "selection_work_units"]
     assert source_a in search["selected_source_procedure_digests"]
     replay = reverify_cumulative_procedure_generation(
@@ -1190,7 +1190,7 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
 
     stages = result["chain_record"]["stages"]
     assert result["chain_record"]["schema_version"] == (
-        "sentientos.cumulative_procedure_generation_chain:v4")
+        "sentientos.cumulative_procedure_generation_chain:v5")
     assert len(stages) == 2
     assert observed_prior_digests[0] == archive["archive_digest"]
     assert observed_prior_digests[1] == stages[0]["resulting_archive_digest"]

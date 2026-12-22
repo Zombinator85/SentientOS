@@ -111,7 +111,12 @@ For every task, report at least:
   groups. Pair checks are separate from candidate-example executions. The
   cumulative generation record carries the count alongside feedback,
   candidate-example, primitive, and qualification costs; generation chains
-  sum pair checks across stages.
+  sum pair checks across stages. Per-generation search counts include the
+  caller's initial search and the one search replay performed before
+  qualification. When history selection is enabled, its scan and work-unit
+  counts likewise include initial selection and one replay. These counts do
+  not include source-inventory scans or external receipt-verifier calls;
+  those remain separate lifecycle-ledger costs.
 - Qualification status and independently scored held-out exact accuracy.
 - Source-history records scanned, outcome receipts reverified, inventory
   verification, selection work units, selection elapsed time, and peak memory.

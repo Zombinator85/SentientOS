@@ -303,9 +303,9 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
             source_acquisition_evidence_verifier,
     )
     semantic = {
-        "schema_version": ("sentientos.cumulative_procedure_generation:v5"
+        "schema_version": ("sentientos.cumulative_procedure_generation:v7"
             if history_selection_record is not None else
-            "sentientos.cumulative_procedure_generation:v4"),
+            "sentientos.cumulative_procedure_generation:v6"),
         "archive_id": archive["archive_id"],
         "generation": len(next_archive["entries"]),
         "previous_archive_digest": archive["archive_digest"],
@@ -317,11 +317,13 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
         "prior_archive_generation_count": prior_check["generation_count"],
         "cost_observations": {
             "target_feedback_labels": source_acquisition_feedback_count,
-            "pair_evaluations": search_record["pair_evaluations"],
+            # The submitted search was run once by the caller and replayed
+            # once here before qualification; count both physical passes.
+            "pair_evaluations": 2 * search_record["pair_evaluations"],
             "candidate_example_executions": search_record[
-                "candidate_example_executions"],
+                "candidate_example_executions"] * 2,
             "primitive_rule_executions": search_record[
-                "primitive_rule_executions"],
+                "primitive_rule_executions"] * 2,
             "qualification_examples": len(qualification_probe_inputs),
         },
         "qualification_replayed": True,
@@ -334,9 +336,11 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
         semantic["history_selection_digest"] = history_selection_record[
             "selection_digest"]
         semantic["cost_observations"].update({
-            "history_records_scanned": history_selection_record[
+            # The history selection was performed before this transition and
+            # replayed here; include both passes in the measured total.
+            "history_records_scanned": 2 * history_selection_record[
                 "history_records_scanned"],
-            "history_selection_work_units": history_selection_record[
+            "history_selection_work_units": 2 * history_selection_record[
                 "selection_work_units"],
         })
     return {
@@ -534,7 +538,7 @@ def run_cumulative_procedure_generation_chain(*,
         archive = reloaded
 
     semantic = {
-        "schema_version": "sentientos.cumulative_procedure_generation_chain:v4",
+        "schema_version": "sentientos.cumulative_procedure_generation_chain:v5",
         "archive_id": archive["archive_id"],
         "initial_archive_digest": initial_digest,
         "generation_count": generation_count,
@@ -578,7 +582,7 @@ def reverify_cumulative_procedure_generation_chain(*,
     if (not isinstance(chain_record, Mapping)
             or set(chain_record) != expected_chain_keys
             or chain_record.get("schema_version")
-                != "sentientos.cumulative_procedure_generation_chain:v4"
+                != "sentientos.cumulative_procedure_generation_chain:v5"
             or type(chain_record.get("generation_count")) is not int
             or not 1 <= chain_record["generation_count"] <= 100
             or not isinstance(chain_record.get("stages"), list)
