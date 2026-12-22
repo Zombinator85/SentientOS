@@ -6,10 +6,15 @@ The experimental selector uses independently scored prior acquisition outcomes
 to rank a frozen set of qualified procedure sources. Eligibility is bound to a
 permission inventory whose evidence verifier binds the exact sorted eligible
 source set, task profile, and procedure archive. Outcome history is scoped to
-the same task profile and procedure archive, and a source can be selected only
-if it is in the verified eligible set. Thin or empty history keeps the declared
-default. Permission-inventory verification is included in the source-selection
-work count; it grants no execution authority.
+the same task profile and procedure archive by default. An explicit
+`history_task_profile_digests` scope can admit earlier task profiles against
+the same archive; that scope is included in the history-inventory receipt
+bindings and replay. This lets a frozen study test transfer of acquisition
+strategy across profiles while preserving the exact-profile default. It does
+not infer profile similarity or grant history records source eligibility. A
+source can be selected only if it is in the verified eligible set. Thin or
+empty history keeps the declared default. Permission-inventory verification is
+included in the source-selection work count; it grants no execution authority.
 
 The outcome ledger retains qualification failures and records feedback labels,
 search work, elapsed time, and peak memory separately. The selector currently
@@ -20,10 +25,11 @@ and feedback labels; its own history scan and estimation work are counted in
 ## Evidence boundary
 
 The CPU fixture tests exercise permission-inventory verification, rejection of
-a changed eligible set, history scoping, default fallback, and replay against
-the exact eligible set. They do not show that retained history improves
-acquisition or lowers whole-lifecycle cost. The mechanism does not write
-resident memory or grant execution authority.
+a changed eligible set, exact-profile isolation, explicit cross-profile scope,
+default fallback, and replay against the exact eligible set. They do not show
+that retained history improves acquisition, transfers to genuinely novel
+profiles, or lowers whole-lifecycle cost. The mechanism does not write resident
+memory or grant execution authority.
 
 The cumulative generation path can optionally replay one history selection
 before accepting a generation. The history-selected digest must be the sole
@@ -53,12 +59,13 @@ evaluation task must use a fresh recurrence context. Support, qualification,
 and held-out inputs must be disjoint, and held-out answers must remain with an
 independent scorer until acquisition and qualification decisions are complete.
 
-Both arms use the same frozen code, archive, source roster, task profile,
-feedback rules, search bounds, and qualification criteria. The history arm may
-read only earlier independently scored outcome records bound to that exact
-profile and archive. The no-history arm receives a verified empty history
+Both arms use the same frozen code, archive, source roster, target task
+profiles, feedback rules, search bounds, and qualification criteria. The
+history arm's allowed prior-profile scope is frozen and receipt-bound before
+evaluation; its records must match those profiles, the archive, and exact
+strategy revisions. The no-history arm receives a verified empty history
 inventory and follows the same selector's declared default. Both arms still
-receive the evaluator feedback required for their current acquisition; only
+receive the evaluator feedback required for current acquisition; only
 retention and use of earlier outcome records differ.
 
 Use matched sibling tasks with distinct contexts and disjoint probe values.

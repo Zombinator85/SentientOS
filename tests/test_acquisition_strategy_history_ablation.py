@@ -64,7 +64,8 @@ def _select(records, *, inventory_ok=True):
     return select_experiment_acquisition_strategy(**inputs)
 
 
-def _selection_inputs(records, inventory_verifier):
+def _selection_inputs(records, inventory_verifier, *,
+        history_task_profile_digests=None):
     revisions = {key: _digest({"strategy": key})
         for key in ("legacy", "indexed")}
     return dict(
@@ -78,6 +79,7 @@ def _selection_inputs(records, inventory_verifier):
             "evidence_type": "frozen_strategy_outcome_inventory"},
         history_inventory_verifier=inventory_verifier,
         outcome_evidence_verifier=_proof,
+        history_task_profile_digests=history_task_profile_digests,
     )
 
 
@@ -184,6 +186,50 @@ def test_empty_or_thin_history_uses_default(matching_records):
 
     assert selection["selected_strategy_id"] == "legacy"
     assert selection["fallback_reason"] == "insufficient_matching_history"
+
+
+def test_explicit_profile_scope_transfers_strategy_history_to_new_profile():
+    training_profile = _digest({"profile": "training"})
+    archive = _digest({"archive": "frozen"})
+    records = [
+        _outcome("legacy", f"legacy-{index}", qualified=False, work=80,
+            task_profile=training_profile, archive=archive)
+        for index in range(2)
+    ] + [
+        _outcome("indexed", f"indexed-{index}", qualified=True, work=100,
+            task_profile=training_profile, archive=archive)
+        for index in range(2)
+    ]
+    inputs = _selection_inputs(records, _proof,
+        history_task_profile_digests=[training_profile])
+
+    selection = select_experiment_acquisition_strategy(**inputs)
+
+    assert selection["schema_version"] == (
+        "sentientos.acquisition_strategy_history_selection:v2")
+    assert selection["task_profile_digest"] == _digest(
+        {"profile": "small-text"})
+    assert selection["history_task_profile_digests"] == [training_profile]
+    assert selection["matching_history_record_count"] == 4
+    assert selection["selected_strategy_id"] == "indexed"
+    replay = reverify_experiment_acquisition_strategy_selection(
+        selection_record=selection, **inputs)
+    assert replay["selection_digest"] == selection["selection_digest"]
+
+
+def test_default_profile_scope_keeps_cross_profile_history_isolated():
+    training_profile = _digest({"profile": "training"})
+    archive = _digest({"archive": "frozen"})
+    records = [_outcome(strategy, f"cross-{strategy}-{index}",
+        qualified=True, work=1, task_profile=training_profile, archive=archive)
+        for strategy in ("legacy", "indexed") for index in range(2)]
+
+    selection = _select(records)
+
+    assert selection["history_task_profile_digests"] == [
+        _digest({"profile": "small-text"})]
+    assert selection["matching_history_record_count"] == 0
+    assert selection["selected_strategy_id"] == "legacy"
 
 
 def test_other_archive_or_profile_history_cannot_influence_choice():
