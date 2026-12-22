@@ -29,6 +29,15 @@ def _proof(*, evidence_ref, expected_bindings):
         "verified": True, "bindings": expected_bindings}
 
 
+def _permission_proof(*, evidence_ref, expected_bindings):
+    if evidence_ref["evidence_digest"] != _digest(expected_bindings):
+        return {"evidence_id": evidence_ref["evidence_id"],
+            "evidence_digest": evidence_ref["evidence_digest"],
+            "verified": False, "bindings": {}}
+    return _proof(evidence_ref=evidence_ref,
+        expected_bindings=expected_bindings)
+
+
 def _outcome(*, source: str, index: int, qualified: bool,
         pair_evaluations: int, profile: str, archive: str) -> dict:
     return build_acquisition_strategy_outcome_record(
@@ -51,9 +60,22 @@ def _outcome(*, source: str, index: int, qualified: bool,
 
 def _inputs(*, sources: list[str], records: list[dict],
         permission_digest: str, profile: str, archive: str):
+    permission_bindings = {
+        "permission_inventory_digest": permission_digest,
+        "eligible_source_candidate_digests": sorted(sources),
+        "task_profile_digest": profile,
+        "procedure_archive_digest": archive,
+        "authority": False,
+        "execution_authority": False,
+    }
     return {
         "eligible_source_candidate_digests": sources,
         "permission_inventory_digest": permission_digest,
+        "permission_inventory_evidence_ref": {
+            "evidence_id": "procedure-permission-inventory-v1",
+            "evidence_digest": _digest(permission_bindings),
+            "evidence_type": "qualified_procedure_permission_inventory"},
+        "permission_inventory_verifier": _permission_proof,
         "default_source_candidate_digest": sources[0],
         "task_profile_digest": profile,
         "procedure_archive_digest": archive,
@@ -96,6 +118,10 @@ def test_same_permission_inventory_with_history_changes_selected_source():
     assert control["selected_source_candidate_digest"] == source_a
     assert treatment["permission_inventory_digest"] == permission
     assert control["permission_inventory_digest"] == permission
+    assert treatment["permission_inventory_reverified"] is True
+    assert control["permission_inventory_reverified"] is True
+    assert treatment["permission_inventory_verification_count"] == 1
+    assert control["permission_inventory_verification_count"] == 1
     assert treatment["eligible_source_candidate_digests"] == (
         control["eligible_source_candidate_digests"])
     assert treatment["history_records_scanned"] == 4
@@ -152,6 +178,22 @@ def test_permission_inventory_is_bound_to_replay():
     changed["permission_inventory_digest"] = _digest({
         "permission": "changed"})
     with pytest.raises(ValueError,
-            match="qualified_procedure_history_selection_replay_mismatch"):
+            match="qualified_procedure_history_permission_inventory_unverified"):
         reverify_qualified_procedure_history_selection(
             selection_record=selection, **changed)
+
+
+def test_permission_evidence_binds_exact_candidate_roster():
+    source_a = _digest({"qualified_source": "a"})
+    source_b = _digest({"qualified_source": "b"})
+    profile = _digest({"task_profile": "same-typed-family"})
+    archive = _digest({"archive": "same-frozen-procedure-library"})
+    inputs = _inputs(sources=[source_a, source_b], records=[],
+        permission_digest=_digest({"permission": "frozen"}),
+        profile=profile, archive=archive)
+
+    changed = dict(inputs)
+    changed["eligible_source_candidate_digests"] = [source_a]
+    with pytest.raises(ValueError,
+            match="qualified_procedure_history_permission_inventory_unverified"):
+        select_qualified_procedure_by_acquisition_history(**changed)

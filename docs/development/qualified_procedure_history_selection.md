@@ -4,9 +4,12 @@
 
 The experimental selector uses independently scored prior acquisition outcomes
 to rank a frozen set of qualified procedure sources. Eligibility is bound to a
-permission inventory. Outcome history is scoped to the same task profile and
-procedure archive, and a source can be selected only if it is in the supplied
-eligible set. Thin or empty history keeps the declared default.
+permission inventory whose evidence verifier binds the exact sorted eligible
+source set, task profile, and procedure archive. Outcome history is scoped to
+the same task profile and procedure archive, and a source can be selected only
+if it is in the verified eligible set. Thin or empty history keeps the declared
+default. Permission-inventory verification is included in the source-selection
+work count; it grants no execution authority.
 
 The outcome ledger retains qualification failures and records feedback labels,
 search work, elapsed time, and peak memory separately. The selector currently
@@ -16,10 +19,11 @@ and feedback labels; its own history scan and estimation work are counted in
 
 ## Evidence boundary
 
-The CPU fixture tests exercise evidence binding, history scoping, default
-fallback, and replay against the exact eligible set. They do not show that
-retained history improves acquisition or lowers whole-lifecycle cost. The
-mechanism does not write resident memory or grant execution authority.
+The CPU fixture tests exercise permission-inventory verification, rejection of
+a changed eligible set, history scoping, default fallback, and replay against
+the exact eligible set. They do not show that retained history improves
+acquisition or lowers whole-lifecycle cost. The mechanism does not write
+resident memory or grant execution authority.
 
 A confirmatory acquisition-efficiency comparison needs identical code,
 procedure libraries, eligible sources, and fresh evaluation tasks in both arms.

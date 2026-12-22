@@ -21,6 +21,8 @@ from work.acquisition_strategy_history_ablation import (
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 _SCHEMA = "sentientos.qualified_procedure_history_selection:v1"
+_PERMISSION_INVENTORY_EVIDENCE_TYPE = (
+    "qualified_procedure_permission_inventory")
 
 
 def _canonical(value: Any) -> bytes:
@@ -32,9 +34,32 @@ def _digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(_canonical(value)).hexdigest()
 
 
+def _valid_permission_inventory_ref(value: Any) -> bool:
+    return (isinstance(value, Mapping)
+        and set(value) == {"evidence_id", "evidence_digest", "evidence_type"}
+        and isinstance(value.get("evidence_id"), str)
+        and _IDENTIFIER.fullmatch(value["evidence_id"]) is not None
+        and isinstance(value.get("evidence_digest"), str)
+        and _DIGEST.fullmatch(value["evidence_digest"]) is not None
+        and value.get("evidence_type") == _PERMISSION_INVENTORY_EVIDENCE_TYPE)
+
+
+def _permission_inventory_proof_matches(proof: Any,
+        evidence_ref: Mapping[str, Any], bindings: Mapping[str, Any]) -> bool:
+    return (isinstance(proof, Mapping)
+        and set(proof) == {"evidence_id", "evidence_digest", "verified",
+            "bindings"}
+        and proof.get("evidence_id") == evidence_ref.get("evidence_id")
+        and proof.get("evidence_digest") == evidence_ref.get("evidence_digest")
+        and proof.get("verified") is True
+        and proof.get("bindings") == dict(bindings))
+
+
 def select_qualified_procedure_by_acquisition_history(*,
         eligible_source_candidate_digests: Sequence[str],
         permission_inventory_digest: str,
+        permission_inventory_evidence_ref: Mapping[str, Any],
+        permission_inventory_verifier: Any,
         default_source_candidate_digest: str,
         task_profile_digest: str,
         procedure_archive_digest: str,
@@ -60,6 +85,9 @@ def select_qualified_procedure_by_acquisition_history(*,
                 != len(eligible_source_candidate_digests)
             or not isinstance(permission_inventory_digest, str)
             or _DIGEST.fullmatch(permission_inventory_digest) is None
+            or not _valid_permission_inventory_ref(
+                permission_inventory_evidence_ref)
+            or not callable(permission_inventory_verifier)
             or not isinstance(default_source_candidate_digest, str)
             or default_source_candidate_digest
                 not in eligible_source_candidate_digests
@@ -75,6 +103,23 @@ def select_qualified_procedure_by_acquisition_history(*,
             or type(minimum_observations_per_source) is not int
             or minimum_observations_per_source < 2):
         raise ValueError("qualified_procedure_history_selection_input_invalid")
+
+    permission_bindings = {
+        "permission_inventory_digest": permission_inventory_digest,
+        "eligible_source_candidate_digests": sorted(
+            eligible_source_candidate_digests),
+        "task_profile_digest": task_profile_digest,
+        "procedure_archive_digest": procedure_archive_digest,
+        "authority": False,
+        "execution_authority": False,
+    }
+    permission_proof = permission_inventory_verifier(
+        evidence_ref=dict(permission_inventory_evidence_ref),
+        expected_bindings=permission_bindings)
+    if not _permission_inventory_proof_matches(permission_proof,
+            permission_inventory_evidence_ref, permission_bindings):
+        raise ValueError(
+            "qualified_procedure_history_permission_inventory_unverified")
 
     revisions = {candidate: candidate
         for candidate in eligible_source_candidate_digests}
@@ -97,6 +142,9 @@ def select_qualified_procedure_by_acquisition_history(*,
         "task_profile_digest": task_profile_digest,
         "procedure_archive_digest": procedure_archive_digest,
         "permission_inventory_digest": permission_inventory_digest,
+        "permission_inventory_evidence_ref": dict(
+            permission_inventory_evidence_ref),
+        "permission_inventory_reverified": True,
         "eligible_source_candidate_digests": sorted(
             eligible_source_candidate_digests),
         "default_source_candidate_digest": default_source_candidate_digest,
@@ -111,7 +159,8 @@ def select_qualified_procedure_by_acquisition_history(*,
         "heldout_answers_accessed": base_selection[
             "heldout_answers_accessed"],
         "answer_values_recorded": base_selection["answer_values_recorded"],
-        "selection_work_units": base_selection["selection_work_units"],
+        "permission_inventory_verification_count": 1,
+        "selection_work_units": base_selection["selection_work_units"] + 1,
         "authority": False,
         "execution_authority": False,
     }
@@ -122,6 +171,8 @@ def reverify_qualified_procedure_history_selection(*,
         selection_record: Mapping[str, Any],
         eligible_source_candidate_digests: Sequence[str],
         permission_inventory_digest: str,
+        permission_inventory_evidence_ref: Mapping[str, Any],
+        permission_inventory_verifier: Any,
         default_source_candidate_digest: str,
         task_profile_digest: str,
         procedure_archive_digest: str,
@@ -134,6 +185,8 @@ def reverify_qualified_procedure_history_selection(*,
     expected = select_qualified_procedure_by_acquisition_history(
         eligible_source_candidate_digests=eligible_source_candidate_digests,
         permission_inventory_digest=permission_inventory_digest,
+        permission_inventory_evidence_ref=permission_inventory_evidence_ref,
+        permission_inventory_verifier=permission_inventory_verifier,
         default_source_candidate_digest=default_source_candidate_digest,
         task_profile_digest=task_profile_digest,
         procedure_archive_digest=procedure_archive_digest,
@@ -162,6 +215,7 @@ def reverify_qualified_procedure_history_selection(*,
         "selection_digest": expected["selection_digest"],
         "history_selection_digest": generic["selection_digest"],
         "permission_inventory_digest": permission_inventory_digest,
+        "permission_inventory_reverified": True,
         "same_eligible_source_set_reverified": True,
         "history_reverified": True,
         "authority": False,
