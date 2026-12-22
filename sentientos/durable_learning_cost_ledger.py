@@ -19,6 +19,7 @@ _COST_UNITS = {
     "candidate_example_evaluations": "evaluation",
     "selection_work_units": "work_unit",
     "history_records_scanned": "record",
+    "history_permission_inventory_verifications": "verification",
     "model_invocations": "invocation",
     "prompt_tokens": "token",
     "completion_tokens": "token",

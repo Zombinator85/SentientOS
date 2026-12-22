@@ -125,7 +125,8 @@ def test_lifecycle_cost_totals_keep_units_and_conditions_separate() -> None:
 def test_strategy_search_and_history_costs_keep_distinct_units() -> None:
     dimensions = ["feedback_labels", "pair_evaluations",
         "candidate_example_evaluations", "selection_work_units",
-        "history_records_scanned"]
+        "history_records_scanned",
+        "history_permission_inventory_verifications"]
     observations = [
         _observation("retained", "selection", "feedback_labels", 52, "a"),
         _observation("retained", "selection", "pair_evaluations", 880, "b"),
@@ -133,6 +134,8 @@ def test_strategy_search_and_history_costs_keep_distinct_units() -> None:
             "candidate_example_evaluations", 872, "c"),
         _observation("retained", "selection", "selection_work_units", 36, "d"),
         _observation("retained", "selection", "history_records_scanned", 32, "e"),
+        _observation("retained", "selection",
+            "history_permission_inventory_verifications", 32, "f"),
     ]
     ledger = build_durable_learning_lifecycle_cost_ledger(
         experiment_id="strategy-selection-cost-v1",
@@ -150,10 +153,14 @@ def test_strategy_search_and_history_costs_keep_distinct_units() -> None:
     assert costs["candidate_example_evaluations"]["unit"] == "evaluation"
     assert costs["selection_work_units"]["unit"] == "work_unit"
     assert costs["history_records_scanned"]["unit"] == "record"
+    assert costs["history_permission_inventory_verifications"][
+        "unit"] == "verification"
     assert costs["pair_evaluations"]["total"] == 880
     assert costs["candidate_example_evaluations"]["total"] == 872
     assert costs["selection_work_units"]["total"] == 36
     assert costs["history_records_scanned"]["total"] == 32
+    assert costs["history_permission_inventory_verifications"][
+        "total"] == 32
     assert ledger["different_units_combined"] is False
     assert ledger["learning_established"] is False
 
