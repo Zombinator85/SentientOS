@@ -1156,15 +1156,98 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
         observed_prior_digests.append(prior_archive["archive_digest"])
         target_digest = ("sha256:" + "f" * 64 if index == 1 else
             "sha256:" + "d" * 64)
+        target_profile = _digest_document({"task_profile": f"target-{index}"})
+        history_profile = _digest_document({"task_profile": "training-bank"})
         support_examples = ([
-            {"probe_input": 10, "observed_answer": 69},
-            {"probe_input": 11, "observed_answer": 75},
+            {"probe_input": 10, "observed_answer": 106},
+            {"probe_input": 11, "observed_answer": 115},
         ] if index == 1 else [
-            {"probe_input": 13, "observed_answer": 175},
-            {"probe_input": 14, "observed_answer": 187},
+            {"probe_input": 13, "observed_answer": 1213},
+            {"probe_input": 14, "observed_answer": 1294},
         ])
         rows = qualified_procedure_archive_source_rows(prior_archive)
-        selection = _select(rows, target_digest=target_digest,
+        chosen_row = rows[0] if index == 1 else rows[-1]
+        chosen_digest = chosen_row["procedure"][
+            "qualified_procedure_digest"]
+        permission_digest = _digest_document({"permission": index})
+        permission_bindings = {
+            "permission_inventory_digest": permission_digest,
+            "eligible_source_candidate_digests": sorted(
+                row["procedure"]["qualified_procedure_digest"]
+                for row in rows),
+            "task_profile_digest": target_profile,
+            "procedure_archive_digest": prior_archive["archive_digest"],
+            "authority": False,
+            "execution_authority": False,
+        }
+        history_records = []
+        for source_index, row in enumerate(rows):
+            source_digest = row["procedure"][
+                "qualified_procedure_digest"]
+            for repeat in (1, 2):
+                record_index = index * 100 + source_index * 2 + repeat
+                history_records.append(
+                    build_acquisition_strategy_outcome_record(
+                        record_id=f"chain-history-{record_index}",
+                        strategy_id=source_digest,
+                        strategy_revision_digest=source_digest,
+                        source_task_digest=_digest_document({
+                            "training_task": record_index}),
+                        task_profile_digest=history_profile,
+                        procedure_archive_digest=(
+                            prior_archive["archive_digest"]),
+                        termination_status=("qualified"
+                            if source_digest == chosen_digest else "failed"),
+                        pair_evaluations=20 + source_index,
+                        candidate_example_evaluations=10 + source_index,
+                        feedback_label_count=2,
+                        selection_work_units=1,
+                        elapsed_ns=1000 + record_index,
+                        peak_memory_bytes=2048 + record_index,
+                        evidence_ref={
+                            "evidence_id": f"chain-history-score-{record_index}",
+                            "evidence_digest": _digest_document({
+                                "history_score": record_index}),
+                            "evidence_type":
+                                "independently_scored_strategy_outcome",
+                        },
+                        evidence_verifier=_verify,
+                    ))
+        history_inputs = {
+            "eligible_source_candidate_digests": [
+                row["procedure"]["qualified_procedure_digest"]
+                for row in rows],
+            "permission_inventory_digest": permission_digest,
+            "permission_inventory_evidence_ref": {
+                "evidence_id": f"chain-permission-{index}",
+                "evidence_digest": _digest_document(permission_bindings),
+                "evidence_type": "qualified_procedure_permission_inventory",
+            },
+            "default_source_candidate_digest": rows[0]["procedure"][
+                "qualified_procedure_digest"],
+            "task_profile_digest": target_profile,
+            "history_task_profile_digests": [history_profile],
+            "procedure_archive_digest": prior_archive["archive_digest"],
+            "history_records": history_records,
+            "history_inventory_evidence_ref": {
+                "evidence_id": f"chain-history-inventory-{index}",
+                "evidence_digest": _digest_document({
+                    "history_inventory": index}),
+                "evidence_type": "frozen_strategy_outcome_inventory",
+            },
+            "minimum_observations_per_source": 2,
+        }
+        history_verifiers = {
+            "permission_inventory_verifier": _verify,
+            "history_inventory_verifier": _verify,
+            "outcome_evidence_verifier": _verify,
+        }
+        history_selection = select_qualified_procedure_by_acquisition_history(
+            **history_inputs, **history_verifiers)
+        assert history_selection["selected_source_candidate_digest"] == (
+            chosen_digest)
+        candidates = [chosen_row]
+        selection = _select(candidates, target_digest=target_digest,
             inventory_ref={
                 "evidence_id": f"chain-inventory-{index}",
                 "evidence_digest": "sha256:" + format(110 + index, "064x"),
@@ -1180,7 +1263,7 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
         }
         search = search_selected_qualified_procedure_compositions(
             selection_record=selection,
-            candidates=rows,
+            candidates=candidates,
             support_examples=support_examples,
             source_qualification_verifier=_verify,
             source_acquisition_evidence_verifier=_verify,
@@ -1200,7 +1283,7 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
             qualification_start = 900
             feedback = 6
         return {
-            "candidates": rows,
+            "candidates": candidates,
             "selection_record": selection,
             "search_record": search,
             "support_examples": support_examples,
@@ -1235,6 +1318,9 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
             },
             "qualification_evidence_verifier": _verify,
             "transfer_disjointness_evidence_verifier": _verify,
+            "history_selection_record": history_selection,
+            "history_selection_inputs": history_inputs,
+            "history_selection_verifiers": history_verifiers,
         }
 
     checkpoint_paths = [tmp_path / "generation-3.json",
@@ -1283,11 +1369,21 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
             stage["generation_cost_observations"][
                 "primitive_rule_executions"] for stage in stages),
         "qualification_examples": 24,
+        "history_records_scanned": sum(
+            stage["generation_cost_observations"][
+                "history_records_scanned"] for stage in stages),
+        "history_selection_work_units": sum(
+            stage["generation_cost_observations"][
+                "history_selection_work_units"] for stage in stages),
+        "history_permission_inventory_verifications": sum(
+            stage["generation_cost_observations"][
+                "history_permission_inventory_verifications"]
+            for stage in stages),
     }
     assert result["chain_record"]["cumulative_cost_observations"] == (
         expected_costs)
 
-    def resolve_verifiers(_index: int, _stage_inputs: dict) -> dict:
+    def resolve_verifiers(_index: int, stage_inputs: dict) -> dict:
         return {
             "source_qualification_verifier": _verify,
             "source_acquisition_evidence_verifier": _verify,
@@ -1296,6 +1392,11 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
             "support_disjointness_verifier": _verify,
             "qualification_evidence_verifier": _verify,
             "transfer_disjointness_evidence_verifier": _verify,
+            "history_selection_verifiers": {
+                "permission_inventory_verifier": _verify,
+                "history_inventory_verifier": _verify,
+                "outcome_evidence_verifier": _verify,
+            } if "history_selection_inputs" in stage_inputs else None,
         }
 
     checked = reverify_cumulative_procedure_generation_chain(
@@ -1310,6 +1411,14 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
     assert checked["fresh_process_checkpoints_reverified"] is True
     assert checked["cost_observations_replayed"] is True
     assert checked["source_attempts_rerun"] is False
+    for stage in stages:
+        history_inputs = stage["generation_inputs"][
+            "history_selection_inputs"]
+        assert history_inputs["history_task_profile_digests"] != [
+            history_inputs["task_profile_digest"]]
+        assert stage["generation_record"]["history_selection_digest"] == (
+            stage["generation_inputs"]["history_selection_record"][
+                "selection_digest"])
 
     tampered_chain = dict(result["chain_record"])
     tampered_chain["cumulative_cost_observations"] = {
