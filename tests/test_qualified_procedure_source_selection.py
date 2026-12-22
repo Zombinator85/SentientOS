@@ -522,6 +522,7 @@ def test_selected_equivalent_sources_keep_distinct_fit_lineages() -> None:
     assert search["full_search_program_count"] == 5
     assert search["lineage_program_count"] == 6
     assert search["evaluated_program_count"] == 5
+    assert result["pair_evaluations"] == 3
     assert search["support_fit_count"] == 1
     assert len(search["support_fit_programs"]) == 1
     assert len(search["support_fit_lineage_programs"]) == 2
@@ -529,6 +530,32 @@ def test_selected_equivalent_sources_keep_distinct_fit_lineages() -> None:
         for row in search["support_fit_lineage_programs"]} == {
             first["source_candidate_digests"][0],
             second["source_candidate_digests"][0]}
+
+
+def test_composition_search_budget_exceeded_reports_no_pair_evaluations() -> None:
+    rows = [
+        _row(_qualified(73, multiplier=2, offset=1), 2, 73),
+        _row(_qualified(74, multiplier=3, offset=2), 3, 74),
+    ]
+    result = search_selected_qualified_procedure_compositions(
+        selection_record=_select(rows, target_digest="sha256:" + "f" * 64),
+        candidates=rows,
+        support_examples=[{"probe_input": 1, "observed_answer": 11}],
+        source_qualification_verifier=_verify,
+        source_acquisition_evidence_verifier=_verify,
+        transfer_evidence_verifier=_verify,
+        candidate_inventory_verifier=_verify,
+        support_disjointness_evidence_ref={
+            "evidence_id": "budget-bound-support-v1",
+            "evidence_digest": "sha256:" + "8" * 64,
+            "evidence_type": "target_support_disjointness",
+        },
+        support_disjointness_verifier=_verify,
+        maximum_programs=1,
+    )
+
+    assert result["status"] == "search_budget_exceeded"
+    assert result["pair_evaluations"] == 0
 
 
 def test_selected_composition_qualification_persists_selection_lineage() -> None:
@@ -1273,6 +1300,7 @@ def test_selected_composition_skips_pairs_over_ast_node_bound() -> None:
     assert MAX_PROGRAM_NODES == 255
     assert result["status"] == "unique_support_fit"
     assert result["full_search_program_count"] == 2
+    assert result["pair_evaluations"] == 0
     assert result["candidate_example_executions"] == 4
     assert result["primitive_rule_executions"] == 512
     assert result["support_fit_count"] == 1

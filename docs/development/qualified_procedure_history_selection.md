@@ -101,8 +101,13 @@ its reconstructed source-history score digest is
 
 For every task, report at least:
 
-- Evaluator labels, candidate-example executions, pair evaluations, and
-  primitive executions used for acquisition and qualification.
+- Evaluator labels, candidate-example executions, ordered-pair evaluations,
+  and primitive executions used for acquisition and qualification. Composition
+  search records bind `pair_evaluations` to the number of distinct valid
+  ordered source pairs included in a completed bounded search; it is zero when
+  the search exceeds its program budget or no valid pair is available. This
+  is search construction work and is reported separately from candidate
+  example executions.
 - Qualification status and independently scored held-out exact accuracy.
 - Source-history records scanned, outcome receipts reverified, inventory
   verification, selection work units, selection elapsed time, and peak memory.
