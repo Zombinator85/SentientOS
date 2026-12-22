@@ -122,6 +122,58 @@ def test_lifecycle_cost_totals_keep_units_and_conditions_separate() -> None:
     assert ledger["authority"] is False
 
 
+def test_strategy_search_and_history_costs_keep_distinct_units() -> None:
+    dimensions = ["feedback_labels", "pair_evaluations",
+        "candidate_example_evaluations", "selection_work_units",
+        "source_candidate_records_scanned", "history_records_scanned",
+        "history_permission_inventory_verifications",
+        "evidence_receipt_rechecks"]
+    observations = [
+        _observation("retained", "selection", "feedback_labels", 52, "a"),
+        _observation("retained", "selection", "pair_evaluations", 880, "b"),
+        _observation("retained", "selection",
+            "candidate_example_evaluations", 872, "c"),
+        _observation("retained", "selection", "selection_work_units", 36, "d"),
+        _observation("retained", "selection",
+            "source_candidate_records_scanned", 24, "1"),
+        _observation("retained", "selection", "history_records_scanned", 32, "e"),
+        _observation("retained", "selection",
+            "history_permission_inventory_verifications", 32, "f"),
+        _observation("retained", "selection", "evidence_receipt_rechecks",
+            64, "0"),
+    ]
+    ledger = build_durable_learning_lifecycle_cost_ledger(
+        experiment_id="strategy-selection-cost-v1",
+        protocol_digest=_PROTOCOL_DIGEST,
+        freeze_digest=_FREEZE_DIGEST,
+        stage_ids_by_condition={"retained": ["selection"]},
+        required_dimensions_by_stage={"selection": dimensions},
+        observations=observations,
+        evidence_verifier=lambda _row: True)
+
+    costs = ledger["conditions"]["retained"]["cost_by_dimension"]
+    assert costs["feedback_labels"]["unit"] == "label"
+    assert costs["feedback_labels"]["total"] == 52
+    assert costs["pair_evaluations"]["unit"] == "evaluation"
+    assert costs["candidate_example_evaluations"]["unit"] == "evaluation"
+    assert costs["selection_work_units"]["unit"] == "work_unit"
+    assert costs["source_candidate_records_scanned"]["unit"] == "record"
+    assert costs["history_records_scanned"]["unit"] == "record"
+    assert costs["history_permission_inventory_verifications"][
+        "unit"] == "verification"
+    assert costs["pair_evaluations"]["total"] == 880
+    assert costs["candidate_example_evaluations"]["total"] == 872
+    assert costs["selection_work_units"]["total"] == 36
+    assert costs["history_records_scanned"]["total"] == 32
+    assert costs["source_candidate_records_scanned"]["total"] == 24
+    assert costs["history_permission_inventory_verifications"][
+        "total"] == 32
+    assert costs["evidence_receipt_rechecks"]["unit"] == "verification"
+    assert costs["evidence_receipt_rechecks"]["total"] == 64
+    assert ledger["different_units_combined"] is False
+    assert ledger["learning_established"] is False
+
+
 def test_missing_source_cost_makes_lifecycle_total_incomplete() -> None:
     observations = [item for item in _observations()
         if not (item["condition_id"] == "retained"
