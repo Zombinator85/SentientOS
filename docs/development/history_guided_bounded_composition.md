@@ -33,3 +33,13 @@ an independently verified identity mapping and complete pair coverage; the
 existing public result does not establish either. Until those conditions are
 met, the generation-three result supports only its reported selection result,
 not reduced work from this pre-search mechanism.
+
+The public multi-target generation-five result reports 142 independently
+replayed candidate-outcome records in its history phase and 1,400 ordered-pair
+evaluations shared by its paired evaluation arms. It does not publish or bind a
+complete ordered source-pair identity roster for this selector, and its search
+is shared rather than a comparison of pre-search enumeration strategies. It
+therefore does not validate reduced pre-search enumeration here. This path
+remains fixture-verified infrastructure until a result binds complete pair
+coverage and measures the full inventory and history-bank costs against an
+appropriate control.
