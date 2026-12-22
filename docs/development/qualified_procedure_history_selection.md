@@ -61,6 +61,14 @@ evaluation task must use a fresh recurrence context. Support, qualification,
 and held-out inputs must be disjoint, and held-out answers must remain with an
 independent scorer until acquisition and qualification decisions are complete.
 
+Retain the exact implementation bytes in private cohort custody as a
+content-addressed source bundle, with a frozen member roster and per-file
+digests. Reuse the repository's `work/context_bound_history_v8_source_bundle.py`
+builder and verifier rather than storing only paths and hashes: a hash can
+detect a changed file but cannot recover a missing historical implementation.
+Verify the stored bundle and exact member roster after restart and before
+independent scoring. Keep the bundle private and exclude it from Git.
+
 Both arms use the same frozen code, archive, source roster, target task
 profiles, feedback rules, search bounds, and qualification criteria. The
 history arm's allowed prior-profile scope is frozen and receipt-bound before
