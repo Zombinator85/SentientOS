@@ -113,11 +113,12 @@ unweighted scalar. If a scalar is needed, freeze its conversion weights and
 sensitivity analysis before the cohort runs. Missing measures leave the
 corresponding cost comparison incomplete.
 
-The current receipt-bound ledger schema does not define typed dimensions for
-source-selection scans, receipt rechecks, or ordered-pair search evaluations.
-Add these as separate versioned dimensions or a companion receipt-bound
-ledger before freezing a cohort. Do not fold them into candidate-example
-executions or omit them from lifecycle accounting.
+Represent source-selection scans, evidence-receipt rechecks, and ordered-pair
+search evaluations as separate typed dimensions in receipt-bound cost records
+before a cohort is frozen. Keep receipt rechecks separate from the selector's
+general work count. If the current ledger schema cannot express them, add a
+versioned extension or companion ledger rather than folding them into
+candidate-example executions or omitting them from lifecycle accounting.
 
 ## Analysis and claim limits
 
