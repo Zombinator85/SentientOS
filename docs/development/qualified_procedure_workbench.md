@@ -19,6 +19,11 @@ Permission-inventory checks in history-guided selection are also reported as a
 named subtype of receipt checks, so those two dimensions overlap and should
 not be added together as unique callback counts.
 These measurements are not combined into a whole-lifecycle efficiency score.
+Generation-chain records separately bind the total acquisition feedback labels
+already represented by the starting archive. They do not fold this starting
+archive total into the new-generation target feedback count. This captures
+seed acquisition labels without implying that other seed-stage lifecycle costs
+are known or complete.
 
 The focused tests use fixture evidence verifiers. They exercise validation,
 ranking, composition limits, archive integrity, and process restart behavior;

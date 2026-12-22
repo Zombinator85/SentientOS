@@ -568,11 +568,17 @@ def run_cumulative_procedure_generation_chain(*,
         archive = reloaded
 
     semantic = {
-        "schema_version": "sentientos.cumulative_procedure_generation_chain:v8",
+        "schema_version": "sentientos.cumulative_procedure_generation_chain:v9",
         "archive_id": archive["archive_id"],
         "initial_archive_digest": initial_digest,
         "generation_count": generation_count,
         "stages": stages,
+        # The chain starts from an already-built archive. Bind its acquisition
+        # feedback volume separately so target-generation totals do not omit
+        # the seed procedures or mislabel their feedback as target feedback.
+        "starting_archive_acquisition_feedback_labels": sum(
+            entry["source_acquisition_feedback_count"]
+            for entry in initial_archive["entries"]),
         "cumulative_cost_observations": _sum_generation_cost_observations(
             [stage["generation_cost_observations"] for stage in stages]),
         "final_archive_digest": archive["archive_digest"],
@@ -603,6 +609,7 @@ def reverify_cumulative_procedure_generation_chain(*,
     expected_chain_keys = {
         "schema_version", "archive_id", "initial_archive_digest",
         "generation_count", "stages", "cumulative_cost_observations",
+        "starting_archive_acquisition_feedback_labels",
         "final_archive_digest",
         "checkpoint_reload_verified_each_stage",
         "fresh_process_deserialization_verified_each_stage",
@@ -612,7 +619,7 @@ def reverify_cumulative_procedure_generation_chain(*,
     if (not isinstance(chain_record, Mapping)
             or set(chain_record) != expected_chain_keys
             or chain_record.get("schema_version")
-                != "sentientos.cumulative_procedure_generation_chain:v8"
+                != "sentientos.cumulative_procedure_generation_chain:v9"
             or type(chain_record.get("generation_count")) is not int
             or not 1 <= chain_record["generation_count"] <= 100
             or not isinstance(chain_record.get("stages"), list)
@@ -647,7 +654,10 @@ def reverify_cumulative_procedure_generation_chain(*,
     )
     if (chain_record["archive_id"] != initial_archive.get("archive_id")
             or chain_record["initial_archive_digest"]
-                != initial_archive.get("archive_digest")):
+                != initial_archive.get("archive_digest")
+            or chain_record["starting_archive_acquisition_feedback_labels"]
+                != sum(entry["source_acquisition_feedback_count"]
+                    for entry in initial_archive["entries"])):
         raise ValueError("cumulative_generation_chain_initial_archive_mismatch")
 
     parameters = inspect.signature(

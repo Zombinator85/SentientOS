@@ -1245,7 +1245,9 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
 
     stages = result["chain_record"]["stages"]
     assert result["chain_record"]["schema_version"] == (
-        "sentientos.cumulative_procedure_generation_chain:v8")
+        "sentientos.cumulative_procedure_generation_chain:v9")
+    assert result["chain_record"][
+        "starting_archive_acquisition_feedback_labels"] == 9
     assert len(stages) == 2
     assert observed_prior_digests[0] == archive["archive_digest"]
     assert observed_prior_digests[1] == stages[0]["resulting_archive_digest"]
@@ -1314,6 +1316,23 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
             match="cumulative_generation_chain_cost_total_mismatch"):
         reverify_cumulative_procedure_generation_chain(
             chain_record=tampered_chain,
+            initial_archive=archive,
+            checkpoint_paths=checkpoint_paths,
+            stage_verifier_resolver=resolve_verifiers,
+            archive_qualification_evidence_verifier=_verify,
+            archive_source_acquisition_evidence_verifier=_verify,
+        )
+
+    tampered_seed_cost = dict(result["chain_record"])
+    tampered_seed_cost["starting_archive_acquisition_feedback_labels"] += 1
+    tampered_seed_semantic = {key: value for key, value in
+        tampered_seed_cost.items() if key != "chain_digest"}
+    tampered_seed_cost["chain_digest"] = _digest_document(
+        tampered_seed_semantic)
+    with pytest.raises(ValueError,
+            match="cumulative_generation_chain_initial_archive_mismatch"):
+        reverify_cumulative_procedure_generation_chain(
+            chain_record=tampered_seed_cost,
             initial_archive=archive,
             checkpoint_paths=checkpoint_paths,
             stage_verifier_resolver=resolve_verifiers,
