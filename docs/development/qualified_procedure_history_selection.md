@@ -118,6 +118,22 @@ digest is
 its reconstructed source-history score digest is
 `sha256:a2502b4c14420aa17bbb435ea7e1568cff65a8006aeb1a470e77d18ae4aa8195`.
 
+An illustrative disjoint split of that 15-profile sizing reference would use
+10 profiles for the history bank and five held-out profiles for evaluation,
+with two contexts per profile in each phase. That gives 20 history contexts
+and 10 evaluation contexts. If all 24 archive procedures are checked in every
+context, linear scaling from the earlier all-profile estimate gives 720
+source-to-context rows, approximately 2,400 transfer-input executions, 17,280
+ordered-pair evaluations, and 2,490 feedback labels before held-out scoring.
+These are arithmetic estimates only, not observed costs or a selected sample
+size. They assume the same per-context work as the earlier sizing reference.
+Before freezing, verify that every candidate strategy has at least two
+independently scored outcomes from the 10 history profiles and independently
+qualify every source against the five held-out profiles' fresh contexts. The
+existing preflight establishes neither condition and grants no new transfer
+permission. If either condition fails, retain the disjoint split and revise
+the answer-free design before freezing.
+
 ### Measure selection and acquisition cost separately
 
 For every task, report at least:
