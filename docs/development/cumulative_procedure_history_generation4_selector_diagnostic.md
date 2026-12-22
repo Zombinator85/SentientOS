@@ -104,8 +104,10 @@ Each new context also needs source-transfer evidence bound to that context;
 the existing Gen 4 transfer score does not certify a new context. With 15
 profiles and three contexts per profile, revalidating all 78 archived
 procedures would produce 3,510 source-procedure/context transfer rows. Replay
-and count this work in the experiment cost. If a smaller source roster is
-used, predeclare it and bind the same roster to every arm.
+the Gen 4 receipts also show 624 transfer-input executions per context, so the
+same screening would estimate 28,080 input executions. Verify the new counts
+from its own receipts and include this work in experiment cost. If a smaller
+source roster is used, predeclare it and bind the same roster to every arm.
 
 Before freezing, bind the exact implementation bytes in private custody,
 precommit task and recurrence-context rosters, and keep qualification and
