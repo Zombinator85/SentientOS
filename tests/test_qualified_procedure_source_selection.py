@@ -889,6 +889,8 @@ def test_history_choice_is_replayed_and_bound_to_generation_lineage() -> None:
     source_b = second["qualified_procedure_digest"]
     source_digests = [source_a, source_b]
     profile = _digest_document({"task_profile": "affine-history-test"})
+    history_profile = _digest_document({
+        "task_profile": "affine-history-training-profile"})
     permission_digest = _digest_document({"permission": "generation-v1"})
     permission_bindings = {
         "permission_inventory_digest": permission_digest,
@@ -932,7 +934,7 @@ def test_history_choice_is_replayed_and_bound_to_generation_lineage() -> None:
             strategy_id=source,
             strategy_revision_digest=source,
             source_task_digest=_digest_document({"source_task": index}),
-            task_profile_digest=profile,
+            task_profile_digest=history_profile,
             procedure_archive_digest=archive["archive_digest"],
             termination_status="qualified" if qualified else "failed",
             pair_evaluations=20 + index,
@@ -955,6 +957,7 @@ def test_history_choice_is_replayed_and_bound_to_generation_lineage() -> None:
         "permission_inventory_evidence_ref": permission_ref,
         "default_source_candidate_digest": source_b,
         "task_profile_digest": profile,
+        "history_task_profile_digests": [history_profile],
         "procedure_archive_digest": archive["archive_digest"],
         "history_records": [
             history_outcome(source_a, 1, True),
@@ -978,6 +981,8 @@ def test_history_choice_is_replayed_and_bound_to_generation_lineage() -> None:
         **history_inputs, **history_verifiers)
     assert history_selection["selected_source_candidate_digest"] == source_a
     assert history_selection["permission_inventory_verification_count"] == 1
+    assert history_selection["history_selection_record"][
+        "history_task_profile_digests"] == [history_profile]
 
     target_digest = "sha256:" + "d" * 64
     candidates = [first_row]
