@@ -3,17 +3,62 @@ from __future__ import annotations
 import pytest
 
 from sentientos.cognition_retrieval import (
+    cognition_numeric_literals,
     derive_ordinary_chat_integer_affine_hypothesis,
     derive_ordinary_chat_integer_affine_hypothesis_from_correct_rows,
     derive_ordinary_chat_integer_affine_negative_control,
     derive_ordinary_chat_integer_affine_negative_control_from_correct_rows,
     render_ordinary_chat_integer_examples,
 )
+from sentientos.canonical_memory import (
+    _memory_retrieval_overlap,
+    _memory_retrieval_terms,
+)
 
 
 pytestmark = pytest.mark.no_legacy_skip
 
 TASK_FAMILY = "rootless_integer_affine_transfer_source_near_v9"
+
+
+def test_memory_retrieval_terms_preserve_short_numeric_anchors() -> None:
+    assert "num:7" in _memory_retrieval_terms("room 7, build v2")
+
+
+def test_ambiguous_numeric_dates_keep_only_their_written_locale_form() -> None:
+    month_first = set(cognition_numeric_literals("1/2/2026"))
+    day_first = set(cognition_numeric_literals("2/1/2026"))
+
+    assert month_first == {"date-literal:1/2/2026"}
+    assert day_first == {"date-literal:2/1/2026"}
+    assert not _memory_retrieval_overlap(
+        _memory_retrieval_terms("1/2/2026"),
+        _memory_retrieval_terms("2/1/2026"))
+
+
+def test_timestamp_anchors_normalize_equivalent_offsets_and_reject_conflicts() -> None:
+    eastern = _memory_retrieval_terms("2026-12-15T12:34:56.123-05:00")
+    utc_same_instant = _memory_retrieval_terms("2026-12-15T17:34:56.123Z")
+    eastern_different_offset = _memory_retrieval_terms(
+        "2026-12-15T12:34:56.123-04:00")
+
+    assert any(term.startswith("timestamp:") for term in
+        _memory_retrieval_overlap(eastern, utc_same_instant))
+    assert "15t12" not in eastern
+    conflicting = _memory_retrieval_overlap(eastern, eastern_different_offset)
+    assert not any(term.startswith(("date:", "time:", "timestamp:"))
+        for term in conflicting)
+
+
+def test_timestamp_overlap_respects_query_precision() -> None:
+    minute_query = _memory_retrieval_terms("12:34")
+    seconds_record = _memory_retrieval_terms("12:34:56")
+    exact_seconds = _memory_retrieval_terms("12:34:56.123")
+    different_fraction = _memory_retrieval_terms("12:34:56.124")
+
+    assert "time:12:34" in _memory_retrieval_overlap(
+        minute_query, seconds_record)
+    assert not _memory_retrieval_overlap(exact_seconds, different_fraction)
 
 
 def _examples() -> list[dict[str, object]]:
