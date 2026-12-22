@@ -18,7 +18,8 @@ _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 _OUTCOME_SCHEMA = "sentientos.acquisition_strategy_outcome:v1"
 _OUTCOME_SCHEMA_V2 = "sentientos.acquisition_strategy_outcome:v2"
-_SELECTION_SCHEMA = "sentientos.acquisition_strategy_history_selection:v2"
+_SELECTION_SCHEMA_V2 = "sentientos.acquisition_strategy_history_selection:v2"
+_SELECTION_SCHEMA = "sentientos.acquisition_strategy_history_selection:v3"
 _OUTCOME_EVIDENCE_TYPE = "independently_scored_strategy_outcome"
 _INVENTORY_EVIDENCE_TYPE = "frozen_strategy_outcome_inventory"
 _COST_KEYS = ("pair_evaluations", "candidate_example_evaluations",
@@ -321,6 +322,9 @@ def select_experiment_acquisition_strategy(*,
         strategy_id: [] for strategy_id in strategy_revision_digests}
     for row in matching:
         by_strategy[row["strategy_id"]].append(row)
+    strategy_observation_counts = {
+        strategy_id: len(rows)
+        for strategy_id, rows in sorted(by_strategy.items())}
     estimates: list[dict[str, Any]] = []
     for strategy_id in sorted(by_strategy):
         rows = by_strategy[strategy_id]
@@ -376,6 +380,9 @@ def select_experiment_acquisition_strategy(*,
             "history_inventory_digest"],
         "history_record_count": len(checked),
         "matching_history_record_count": len(matching),
+        "minimum_observations_per_strategy":
+            minimum_observations_per_strategy,
+        "strategy_observation_counts": strategy_observation_counts,
         "strategy_estimates": estimates,
         "selection_objective": ["qualification_rate_desc",
             "mean_pair_evaluations_asc",
@@ -400,12 +407,23 @@ def reverify_experiment_acquisition_strategy_selection(*,
         selection_record: Mapping[str, Any], **selection_inputs: Any) -> dict[str, Any]:
     """Replay a strategy choice against the exact supplied history inventory."""
     expected = select_experiment_acquisition_strategy(**selection_inputs)
-    if (not isinstance(selection_record, Mapping)
-            or dict(selection_record) != expected):
+    replay_matches = (isinstance(selection_record, Mapping)
+        and dict(selection_record) == expected)
+    if (not replay_matches
+            and isinstance(selection_record, Mapping)
+            and selection_record.get("schema_version") == _SELECTION_SCHEMA_V2):
+        legacy_semantic = {key: value for key, value in expected.items()
+            if key not in {"minimum_observations_per_strategy",
+                "strategy_observation_counts", "selection_digest"}}
+        legacy_semantic["schema_version"] = _SELECTION_SCHEMA_V2
+        legacy_expected = {**legacy_semantic,
+            "selection_digest": _digest(legacy_semantic)}
+        replay_matches = dict(selection_record) == legacy_expected
+    if not replay_matches:
         raise ValueError("acquisition_strategy_history_selection_replay_mismatch")
     return {"schema_version":
         "sentientos.acquisition_strategy_history_selection_verification:v1",
-        "selection_digest": expected["selection_digest"],
+        "selection_digest": selection_record["selection_digest"],
         "outcome_receipts_reverified": True,
         "history_inventory_reverified": True,
         "authority": False}

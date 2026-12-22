@@ -105,6 +105,9 @@ def test_history_selects_lower_work_strategy_after_equal_success(
 
     assert selection["selected_strategy_id"] == "indexed"
     assert selection["fallback_reason"] is None
+    assert selection["minimum_observations_per_strategy"] == 2
+    assert selection["strategy_observation_counts"] == {
+        "indexed": 2, "legacy": 2}
     assert selection["selection_work_units"] == 6
     assert selection["outcome_evidence_reverified"] is True
     assert selection["history_inventory_reverified"] is True
@@ -121,6 +124,23 @@ def test_history_selects_lower_work_strategy_after_equal_success(
         reverify_experiment_acquisition_strategy_selection(
             selection_record=tampered,
             **_selection_inputs(matching_records, _proof))
+
+
+def test_selection_replay_preserves_v2_receipt_compatibility(
+        matching_records):
+    selection = _select(matching_records)
+    legacy_semantic = {key: value for key, value in selection.items()
+        if key not in {"minimum_observations_per_strategy",
+            "strategy_observation_counts", "selection_digest"}}
+    legacy_semantic["schema_version"] = (
+        "sentientos.acquisition_strategy_history_selection:v2")
+    legacy = {**legacy_semantic, "selection_digest": _digest(legacy_semantic)}
+
+    replay = reverify_experiment_acquisition_strategy_selection(
+        selection_record=legacy,
+        **_selection_inputs(matching_records, _proof))
+
+    assert replay["selection_digest"] == legacy["selection_digest"]
 
 
 def test_independent_score_receipt_binds_fields_without_digest_cycle():
@@ -199,6 +219,24 @@ def test_empty_or_thin_history_uses_default(matching_records):
 
     assert selection["selected_strategy_id"] == "legacy"
     assert selection["fallback_reason"] == "insufficient_matching_history"
+    assert selection["minimum_observations_per_strategy"] == 2
+    assert selection["strategy_observation_counts"] == {
+        "indexed": 0, "legacy": 1}
+
+
+def test_no_matching_history_reports_zero_observations_for_each_strategy():
+    records = [_outcome(strategy, f"other-profile-{strategy}-{index}",
+        qualified=True, work=10,
+        task_profile=_digest({"profile": "different"}),
+        archive=_digest({"archive": "frozen"}))
+        for strategy in ("legacy", "indexed") for index in range(2)]
+
+    selection = _select(records)
+
+    assert selection["matching_history_record_count"] == 0
+    assert selection["fallback_reason"] == "insufficient_matching_history"
+    assert selection["strategy_observation_counts"] == {
+        "indexed": 0, "legacy": 0}
 
 
 def test_explicit_profile_scope_transfers_strategy_history_to_new_profile():
@@ -219,7 +257,7 @@ def test_explicit_profile_scope_transfers_strategy_history_to_new_profile():
     selection = select_experiment_acquisition_strategy(**inputs)
 
     assert selection["schema_version"] == (
-        "sentientos.acquisition_strategy_history_selection:v2")
+        "sentientos.acquisition_strategy_history_selection:v3")
     assert selection["task_profile_digest"] == _digest(
         {"profile": "small-text"})
     assert selection["history_task_profile_digests"] == [training_profile]

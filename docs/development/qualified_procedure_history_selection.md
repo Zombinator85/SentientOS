@@ -18,6 +18,12 @@ set. Thin or empty history keeps the declared default. Permission-inventory
 verification is included in the source-selection work count; it grants no
 execution authority.
 
+The selection receipt records the minimum observations required per strategy
+and the number of matching observations for each strategy after profile,
+archive, and revision filtering. This distinguishes an empty or out-of-scope
+history inventory from relevant evidence that remains below the selection
+threshold, without changing the threshold or making thin evidence eligible.
+
 The outcome ledger retains qualification failures and records feedback labels,
 search work, elapsed time, and peak memory separately. The selector currently
 ranks by qualification rate, pair evaluations, candidate-example evaluations,
