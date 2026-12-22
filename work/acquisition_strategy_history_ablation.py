@@ -1,0 +1,377 @@
+"""Experiment-only selector for a matched acquisition-history ablation.
+
+This adapter compares existing acquisition strategies using verified,
+answer-free outcomes from prior tasks. It does not execute a strategy,
+qualify a procedure, persist resident memory, or grant authority.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Mapping, Sequence
+from fractions import Fraction
+from typing import Any
+
+
+_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
+_OUTCOME_SCHEMA = "sentientos.acquisition_strategy_outcome:v1"
+_OUTCOME_SCHEMA_V2 = "sentientos.acquisition_strategy_outcome:v2"
+_SELECTION_SCHEMA = "sentientos.acquisition_strategy_history_selection:v1"
+_OUTCOME_EVIDENCE_TYPE = "independently_scored_strategy_outcome"
+_INVENTORY_EVIDENCE_TYPE = "frozen_strategy_outcome_inventory"
+_COST_KEYS = ("pair_evaluations", "candidate_example_evaluations",
+    "feedback_label_count", "selection_work_units", "elapsed_ns",
+    "peak_memory_bytes")
+
+
+def _canonical(value: Any) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
+def _digest(value: Any) -> str:
+    return "sha256:" + hashlib.sha256(_canonical(value)).hexdigest()
+
+
+def _valid_digest(value: Any) -> bool:
+    return isinstance(value, str) and _DIGEST.fullmatch(value) is not None
+
+
+def _valid_ref(value: Any, evidence_type: str) -> bool:
+    return (isinstance(value, Mapping)
+        and set(value) == {"evidence_id", "evidence_digest", "evidence_type"}
+        and value.get("evidence_type") == evidence_type
+        and isinstance(value.get("evidence_id"), str)
+        and _IDENTIFIER.fullmatch(value["evidence_id"]) is not None
+        and _valid_digest(value.get("evidence_digest")))
+
+
+def _proof_matches(proof: Any, evidence_ref: Mapping[str, Any],
+        bindings: Mapping[str, Any]) -> bool:
+    return (isinstance(proof, Mapping)
+        and set(proof) == {"evidence_id", "evidence_digest", "verified", "bindings"}
+        and proof.get("evidence_id") == evidence_ref.get("evidence_id")
+        and proof.get("evidence_digest") == evidence_ref.get("evidence_digest")
+        and proof.get("verified") is True
+        and proof.get("bindings") == dict(bindings))
+
+
+def build_acquisition_strategy_outcome_record(*, record_id: str,
+        strategy_id: str, strategy_revision_digest: str,
+        source_task_digest: str, task_profile_digest: str,
+        procedure_archive_digest: str, termination_status: str,
+        pair_evaluations: int, candidate_example_evaluations: int,
+        feedback_label_count: int, selection_work_units: int,
+        elapsed_ns: int, peak_memory_bytes: int,
+        evidence_ref: Mapping[str, Any],
+        evidence_verifier: Any,
+        candidate_selection_digest: str | None = None,
+        qualified_procedure_digest: str | None = None) -> dict[str, Any]:
+    """Bind one prior strategy result to its scorer receipt and cost fields."""
+    if (not isinstance(record_id, str)
+            or _IDENTIFIER.fullmatch(record_id) is None
+            or not isinstance(strategy_id, str)
+            or _IDENTIFIER.fullmatch(strategy_id) is None
+            or not _valid_digest(strategy_revision_digest)
+            or not _valid_digest(source_task_digest)
+            or not _valid_digest(task_profile_digest)
+            or not _valid_digest(procedure_archive_digest)
+            or not isinstance(termination_status, str)
+            or termination_status not in {"qualified", "abstained", "failed",
+                "timed_out", "invalid"}
+            or any(type(value) is not int or value < 0 for value in (
+                pair_evaluations, candidate_example_evaluations,
+                feedback_label_count, selection_work_units, elapsed_ns,
+                peak_memory_bytes))
+            or (candidate_selection_digest is not None
+                and not _valid_digest(candidate_selection_digest))
+            or (qualified_procedure_digest is not None
+                and not _valid_digest(qualified_procedure_digest))
+            or (qualified_procedure_digest is not None
+                and termination_status != "qualified")
+            or (candidate_selection_digest is not None
+                and termination_status == "qualified"
+                and qualified_procedure_digest is None)
+            or not _valid_ref(evidence_ref, _OUTCOME_EVIDENCE_TYPE)
+            or not callable(evidence_verifier)):
+        raise ValueError("acquisition_strategy_outcome_input_invalid")
+    semantic = {
+        "schema_version": (_OUTCOME_SCHEMA_V2
+            if candidate_selection_digest is not None
+                or qualified_procedure_digest is not None
+            else _OUTCOME_SCHEMA),
+        "record_id": record_id,
+        "strategy_id": strategy_id,
+        "strategy_revision_digest": strategy_revision_digest,
+        "source_task_digest": source_task_digest,
+        "task_profile_digest": task_profile_digest,
+        "procedure_archive_digest": procedure_archive_digest,
+        "termination_status": termination_status,
+        "pair_evaluations": pair_evaluations,
+        "candidate_example_evaluations": candidate_example_evaluations,
+        "feedback_label_count": feedback_label_count,
+        "selection_work_units": selection_work_units,
+        "elapsed_ns": elapsed_ns,
+        "peak_memory_bytes": peak_memory_bytes,
+        "evidence_ref": dict(evidence_ref),
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    if semantic["schema_version"] == _OUTCOME_SCHEMA_V2:
+        semantic["candidate_selection_digest"] = candidate_selection_digest
+        semantic["qualified_procedure_digest"] = qualified_procedure_digest
+    record = {**semantic, "record_digest": _digest(semantic)}
+    bindings = {key: record[key] for key in (
+        "record_id", "strategy_id", "strategy_revision_digest",
+        "source_task_digest", "task_profile_digest",
+        "procedure_archive_digest", "termination_status", *_COST_KEYS,
+    )}
+    if record["schema_version"] == _OUTCOME_SCHEMA_V2:
+        bindings["candidate_selection_digest"] = candidate_selection_digest
+        bindings["qualified_procedure_digest"] = qualified_procedure_digest
+    proof = evidence_verifier(evidence_ref=dict(evidence_ref),
+        expected_bindings=bindings)
+    if not _proof_matches(proof, evidence_ref, bindings):
+        raise ValueError("acquisition_strategy_outcome_unverified")
+    return record
+
+
+def verify_acquisition_strategy_outcome_record(*, record: Mapping[str, Any],
+        evidence_verifier: Any) -> dict[str, Any]:
+    """Reverify the scorer binding and exact semantic digest of one outcome."""
+    if not isinstance(record, Mapping):
+        raise ValueError("acquisition_strategy_outcome_invalid")
+    expected_keys = {"schema_version", "record_id", "strategy_id",
+        "strategy_revision_digest", "source_task_digest",
+        "task_profile_digest", "procedure_archive_digest",
+        "termination_status", *_COST_KEYS, "evidence_ref",
+        "answer_values_recorded", "heldout_answers_accessed", "authority",
+        "record_digest"}
+    schema = record.get("schema_version")
+    if schema == _OUTCOME_SCHEMA_V2:
+        expected_keys.update({"candidate_selection_digest",
+            "qualified_procedure_digest"})
+    if (set(record) != expected_keys
+            or schema not in {_OUTCOME_SCHEMA, _OUTCOME_SCHEMA_V2}
+            or record.get("answer_values_recorded") is not False
+            or record.get("heldout_answers_accessed") is not False
+            or record.get("authority") is not False
+            or not isinstance(record.get("record_id"), str)
+            or _IDENTIFIER.fullmatch(record["record_id"]) is None
+            or not isinstance(record.get("strategy_id"), str)
+            or _IDENTIFIER.fullmatch(record["strategy_id"]) is None
+            or any(not _valid_digest(record.get(key)) for key in (
+                "strategy_revision_digest", "source_task_digest",
+                "task_profile_digest", "procedure_archive_digest"))
+            or not isinstance(record.get("termination_status"), str)
+            or record["termination_status"] not in {"qualified",
+                "abstained", "failed", "timed_out", "invalid"}
+            or any(type(record.get(key)) is not int or record[key] < 0
+                for key in _COST_KEYS)):
+        raise ValueError("acquisition_strategy_outcome_invalid")
+    if schema == _OUTCOME_SCHEMA_V2:
+        selection_digest = record.get("candidate_selection_digest")
+        qualified_digest = record.get("qualified_procedure_digest")
+        if ((selection_digest is not None
+                and not _valid_digest(selection_digest))
+                or (qualified_digest is not None
+                    and not _valid_digest(qualified_digest))
+                or (qualified_digest is not None
+                    and record["termination_status"] != "qualified")
+                or (selection_digest is not None
+                    and record["termination_status"] == "qualified"
+                    and qualified_digest is None)):
+            raise ValueError("acquisition_strategy_outcome_invalid")
+    semantic = {key: value for key, value in record.items()
+        if key != "record_digest"}
+    if record.get("record_digest") != _digest(semantic):
+        raise ValueError("acquisition_strategy_outcome_digest_mismatch")
+    ref = record.get("evidence_ref")
+    if not _valid_ref(ref, _OUTCOME_EVIDENCE_TYPE) or not callable(
+            evidence_verifier):
+        raise ValueError("acquisition_strategy_outcome_evidence_invalid")
+    bindings = {key: record[key] for key in (
+        "record_id", "strategy_id", "strategy_revision_digest",
+        "source_task_digest", "task_profile_digest",
+        "procedure_archive_digest", "termination_status", *_COST_KEYS,
+    )}
+    if schema == _OUTCOME_SCHEMA_V2:
+        bindings["candidate_selection_digest"] = record[
+            "candidate_selection_digest"]
+        bindings["qualified_procedure_digest"] = record[
+            "qualified_procedure_digest"]
+    proof = evidence_verifier(evidence_ref=dict(ref),
+        expected_bindings=bindings)
+    if not _proof_matches(proof, ref, bindings):
+        raise ValueError("acquisition_strategy_outcome_unverified")
+    return {"schema_version":
+        "sentientos.acquisition_strategy_outcome_verification:v1",
+        "record_digest": record["record_digest"],
+        "scorer_receipt_reverified": True,
+        "answer_values_recorded": False,
+        "authority": False}
+
+
+def select_experiment_acquisition_strategy(*,
+        strategy_revision_digests: Mapping[str, str],
+        default_strategy_id: str, task_profile_digest: str,
+        procedure_archive_digest: str,
+        history_records: Sequence[Mapping[str, Any]],
+        history_inventory_evidence_ref: Mapping[str, Any],
+        history_inventory_verifier: Any,
+        outcome_evidence_verifier: Any,
+        minimum_observations_per_strategy: int = 2) -> dict[str, Any]:
+    """Choose by prior qualification rate then measured work, with safe fallback.
+
+    The history inventory verifier must attest that the supplied record roster
+    is complete. Only exact task-profile and archive matches inform selection.
+    Failed and timed-out outcomes remain in the qualification-rate denominator.
+    """
+    if (not isinstance(strategy_revision_digests, Mapping)
+            or not strategy_revision_digests
+            or any(not isinstance(key, str)
+                or _IDENTIFIER.fullmatch(key) is None
+                or not _valid_digest(value)
+                for key, value in strategy_revision_digests.items())
+            or not isinstance(default_strategy_id, str)
+            or _IDENTIFIER.fullmatch(default_strategy_id) is None
+            or default_strategy_id not in strategy_revision_digests
+            or not _valid_digest(task_profile_digest)
+            or not _valid_digest(procedure_archive_digest)
+            or not isinstance(history_records, Sequence)
+            or isinstance(history_records, (str, bytes))
+            or not _valid_ref(history_inventory_evidence_ref,
+                _INVENTORY_EVIDENCE_TYPE)
+            or not callable(history_inventory_verifier)
+            or not callable(outcome_evidence_verifier)
+            or type(minimum_observations_per_strategy) is not int
+            or minimum_observations_per_strategy < 2):
+        raise ValueError("acquisition_strategy_history_selection_input_invalid")
+
+    checked = []
+    seen_ids: set[str] = set()
+    for record in history_records:
+        verify_acquisition_strategy_outcome_record(record=record,
+            evidence_verifier=outcome_evidence_verifier)
+        if record["record_id"] in seen_ids:
+            raise ValueError("acquisition_strategy_history_duplicate_record")
+        seen_ids.add(record["record_id"])
+        checked.append(record)
+    inventory_rows = sorted(({"record_id": row["record_id"],
+        "record_digest": row["record_digest"]} for row in checked),
+        key=lambda row: row["record_id"])
+    inventory_bindings = {
+        "history_inventory_digest": _digest(inventory_rows),
+        "history_record_count": len(inventory_rows),
+        "task_profile_digest": task_profile_digest,
+        "procedure_archive_digest": procedure_archive_digest,
+        "strategy_revision_digests": dict(strategy_revision_digests),
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+    }
+    inventory_proof = history_inventory_verifier(
+        evidence_ref=dict(history_inventory_evidence_ref),
+        expected_bindings=inventory_bindings)
+    if not _proof_matches(inventory_proof,
+            history_inventory_evidence_ref, inventory_bindings):
+        raise ValueError("acquisition_strategy_history_inventory_unverified")
+
+    matching = [row for row in checked
+        if row["task_profile_digest"] == task_profile_digest
+        and row["procedure_archive_digest"] == procedure_archive_digest
+        and strategy_revision_digests.get(row["strategy_id"])
+            == row["strategy_revision_digest"]]
+    by_strategy: dict[str, list[Mapping[str, Any]]] = {
+        strategy_id: [] for strategy_id in strategy_revision_digests}
+    for row in matching:
+        by_strategy[row["strategy_id"]].append(row)
+    estimates: list[dict[str, Any]] = []
+    for strategy_id in sorted(by_strategy):
+        rows = by_strategy[strategy_id]
+        if len(rows) < minimum_observations_per_strategy:
+            continue
+        success_count = sum(row["termination_status"] == "qualified"
+            for row in rows)
+        mean_pairs = Fraction(sum(row["pair_evaluations"] for row in rows),
+            len(rows))
+        mean_candidate_examples = Fraction(sum(row[
+            "candidate_example_evaluations"] for row in rows), len(rows))
+        mean_feedback = Fraction(sum(row["feedback_label_count"]
+            for row in rows), len(rows))
+        estimates.append({"strategy_id": strategy_id,
+            "observation_count": len(rows),
+            "qualified_count": success_count,
+            "qualification_rate_numerator": success_count,
+            "qualification_rate_denominator": len(rows),
+            "mean_pair_evaluations_numerator": mean_pairs.numerator,
+            "mean_pair_evaluations_denominator": mean_pairs.denominator,
+            "mean_candidate_example_evaluations_numerator":
+                mean_candidate_examples.numerator,
+            "mean_candidate_example_evaluations_denominator":
+                mean_candidate_examples.denominator,
+            "mean_feedback_numerator": mean_feedback.numerator,
+            "mean_feedback_denominator": mean_feedback.denominator})
+    if estimates:
+        selected = min(estimates, key=lambda row: (
+            -Fraction(row["qualified_count"], row["observation_count"]),
+            Fraction(row["mean_pair_evaluations_numerator"],
+                row["mean_pair_evaluations_denominator"]),
+            Fraction(row[
+                "mean_candidate_example_evaluations_numerator"],
+                row["mean_candidate_example_evaluations_denominator"]),
+            Fraction(row["mean_feedback_numerator"],
+                row["mean_feedback_denominator"]),
+            row["strategy_id"] != default_strategy_id, row["strategy_id"]))
+        selected_id = selected["strategy_id"]
+        fallback_reason = None
+    else:
+        selected_id = default_strategy_id
+        fallback_reason = "insufficient_matching_history"
+        selected = None
+    semantic = {
+        "schema_version": _SELECTION_SCHEMA,
+        "task_profile_digest": task_profile_digest,
+        "procedure_archive_digest": procedure_archive_digest,
+        "strategy_revision_digests": dict(strategy_revision_digests),
+        "history_inventory_evidence_ref": dict(
+            history_inventory_evidence_ref),
+        "history_inventory_digest": inventory_bindings[
+            "history_inventory_digest"],
+        "history_record_count": len(checked),
+        "matching_history_record_count": len(matching),
+        "strategy_estimates": estimates,
+        "selection_objective": ["qualification_rate_desc",
+            "mean_pair_evaluations_asc",
+            "mean_candidate_example_evaluations_asc",
+            "mean_feedback_labels_asc", "default_strategy_first",
+            "strategy_id_asc"],
+        "default_strategy_id": default_strategy_id,
+        "selected_strategy_id": selected_id,
+        "fallback_reason": fallback_reason,
+        "history_records_scanned": len(checked),
+        "selection_work_units": len(checked) + len(estimates),
+        "outcome_evidence_reverified": True,
+        "history_inventory_reverified": True,
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    return {**semantic, "selection_digest": _digest(semantic)}
+
+
+def reverify_experiment_acquisition_strategy_selection(*,
+        selection_record: Mapping[str, Any], **selection_inputs: Any) -> dict[str, Any]:
+    """Replay a strategy choice against the exact supplied history inventory."""
+    expected = select_experiment_acquisition_strategy(**selection_inputs)
+    if (not isinstance(selection_record, Mapping)
+            or dict(selection_record) != expected):
+        raise ValueError("acquisition_strategy_history_selection_replay_mismatch")
+    return {"schema_version":
+        "sentientos.acquisition_strategy_history_selection_verification:v1",
+        "selection_digest": expected["selection_digest"],
+        "outcome_receipts_reverified": True,
+        "history_inventory_reverified": True,
+        "authority": False}
