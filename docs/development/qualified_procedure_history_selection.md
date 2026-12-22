@@ -60,6 +60,28 @@ assignments after evaluation starts. If fresh-context eligibility or independent
 custody cannot be established, preserve the preflight and do not run the
 cohort.
 
+An existing answer-free composition preflight is a sizing reference, not a
+frozen cohort. It reconstructed 24 qualified procedures, 120 candidate
+lineages, and 15 distinct four-operation profiles. Its illustrative schedule
+uses two history tasks and two evaluation tasks per profile (60 fresh contexts).
+Testing all 24 sources in all contexts would require 1,440 context-bound
+transfer rows. The stated design counts are 4,800 transfer-input executions,
+34,560 ordered-pair evaluations, and 4,980 feedback labels before held-out
+scoring: 4,800 transfer labels plus 180 support/qualification labels. The
+source-bank construction cost from the earlier v5 acquisition is another 126
+labels and 1,400 search-pair evaluations. Add archive preparation and selector
+verification/time/memory costs separately; these estimates are not observed
+costs and are not a locked sample-size decision.
+
+That preflight explicitly granted no new-context transfer permission. Every
+source must pass the independent fresh-context gate before it enters the
+shared eligible set. Do not infer transfer from profile similarity, source
+qualification, or the number of candidate lineages. The answer-free preflight
+digest is
+`sha256:6657bcde47dd2b9e57aa86f68eca5832066a2ab32626796d0c01970e3cedfa77`;
+its reconstructed source-history score digest is
+`sha256:a2502b4c14420aa17bbb435ea7e1568cff65a8006aeb1a470e77d18ae4aa8195`.
+
 ### Measure selection and acquisition cost separately
 
 For every task, report at least:
