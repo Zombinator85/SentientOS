@@ -49,3 +49,11 @@ execution. They do not score a cohort, establish transfer performance, or
 demonstrate durable learning. The preflight does not measure candidate
 selection cost; that remains a measurement requirement for a future
 confirmatory experiment.
+
+`work/score_cross_family_feedback_transfer.py` provides a separate
+standard-library-only scorer for a future result bundle. It verifies the
+preflight digest, exact matched prompt bindings, output digests, and a separately
+custodied target key, and reports counts without publishing individual answers.
+It does not authenticate invocation receipts, independently reverify the source
+proof, or establish causal transfer. Its synthetic fixtures verify scoring
+behavior only; they are not experiment results.
