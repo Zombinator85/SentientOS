@@ -23,7 +23,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Mapping
+from typing import Any, Mapping, NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -115,23 +115,21 @@ class _NoInferenceInvoker:
     def observed_current_model_identity(self) -> Mapping[str, Any]:
         return dict(self._identity)
 
-    def build_request(self, *, purpose: str, prompt: str, caller: str,
-            correlation_id: str, lifecycle_phase: str = "runtime",
-            expected_output_format: str = "text",
-            budget: LocalModelInvocationBudget | None = None,
-            upstream_evidence: Mapping[str, Any] | None = None,
-            linkage: Mapping[str, Any] | None = None,
-            structured_output_schema: Mapping[str, Any] | None = None
-            ) -> LocalModelInvocationRequest:
+    def build_request(self, **kwargs: Any) -> LocalModelInvocationRequest:
         if self._request_builder is not None:
-            request = self._request_builder.build_request(
-                purpose=purpose, prompt=prompt, caller=caller,
-                correlation_id=correlation_id, lifecycle_phase=lifecycle_phase,
-                expected_output_format=expected_output_format, budget=budget,
-                upstream_evidence=upstream_evidence, linkage=linkage,
-                structured_output_schema=structured_output_schema)
+            request = self._request_builder.build_request(**kwargs)
             self.requests.append(request)
             return request
+        purpose = kwargs["purpose"]
+        prompt = kwargs["prompt"]
+        caller = kwargs["caller"]
+        correlation_id = kwargs["correlation_id"]
+        lifecycle_phase = kwargs.get("lifecycle_phase", "runtime")
+        expected_output_format = kwargs.get("expected_output_format", "text")
+        budget = kwargs.get("budget")
+        upstream_evidence = kwargs.get("upstream_evidence")
+        linkage = kwargs.get("linkage")
+        structured_output_schema = kwargs.get("structured_output_schema")
         if (not isinstance(self._model_id, str) or not self._model_id
                 or not isinstance(self.authority_map.map_digest, str)
                 or not self.authority_map.map_digest):
@@ -153,7 +151,7 @@ class _NoInferenceInvoker:
         self.requests.append(request)
         return request
 
-    def invoke(self, *args: Any, **kwargs: Any) -> None:
+    def invoke(self, *args: Any, **kwargs: Any) -> NoReturn:
         raise RuntimeError("cpu_strategy_preflight_forbids_model_inference")
 
 
@@ -646,7 +644,7 @@ def build_preflight(*, cycle_root: Path, seed: int,
     split_history_mode = (actionability_out_of_context_cycle_root is not None
         or actionability_out_of_context_task_journal_root is not None)
     out_of_context_cycle_root = None
-    out_of_context_receipt = None
+    out_of_context_receipt: Mapping[str, Any] = {}
     out_of_context_request = None
     if split_history_mode:
         if (actionability_out_of_context_cycle_root is None
@@ -656,7 +654,11 @@ def build_preflight(*, cycle_root: Path, seed: int,
             raise ValueError("actionability_split_history_sources_incomplete")
         out_of_context_cycle_root = (
             actionability_out_of_context_cycle_root.resolve(strict=True))
-        _, out_of_context_receipt = _read_receipt(out_of_context_cycle_root)
+        _, loaded_out_of_context_receipt = _read_receipt(
+            out_of_context_cycle_root)
+        if not isinstance(loaded_out_of_context_receipt, Mapping):
+            raise ValueError("actionability_split_history_receipt_invalid")
+        out_of_context_receipt = loaded_out_of_context_receipt
         out_of_context_request = out_of_context_receipt.get("request")
     plan_binding: dict[str, Any] | None = None
     request_builder = None
@@ -813,6 +815,9 @@ def build_preflight(*, cycle_root: Path, seed: int,
             out_state_root = out_copied_root / "state"
             out_generation_config = out_of_context_receipt.get(
                 "generation_config")
+            if not isinstance(out_generation_config, Mapping):
+                raise ValueError(
+                    "actionability_split_history_generation_config_invalid")
             out_timeout_seconds = out_generation_config.get("timeout_seconds")
             out_max_input_chars = out_generation_config.get("max_input_chars")
             if (type(out_timeout_seconds) is not int
@@ -848,20 +853,34 @@ def build_preflight(*, cycle_root: Path, seed: int,
                 invocation_receipt_verifier=_LocalReceiptVerifier(
                     out_of_context_cycle_root))
         out_of_context_task = None
-        if actionability_mode and (source_task_journal_root is None
-                or journal_root is None
-                or actionability_out_of_context_task_digest is None
-                or actionability_out_of_context_task_plan_digest is None
-                or actionability_context_selection_manifest is None
-                or split_history_mode and (
-                    actionability_out_of_context_task_journal_root is None
-                    or out_of_context_cycle_root is None)):
-            raise ValueError("actionability_preflight_private_task_pair_incomplete")
         if actionability_mode:
+            if source_task_journal_root is None:
+                raise ValueError(
+                    "actionability_preflight_source_task_journal_missing")
+            if journal_root is None:
+                raise ValueError("actionability_preflight_output_journal_missing")
+            if source_task_digest is None or source_task_plan_digest is None:
+                raise ValueError(
+                    "actionability_preflight_source_task_binding_missing")
+            if actionability_out_of_context_task_digest is None:
+                raise ValueError(
+                    "actionability_preflight_out_of_context_task_digest_missing")
+            if actionability_out_of_context_task_plan_digest is None:
+                raise ValueError(
+                    "actionability_preflight_out_of_context_plan_digest_missing")
+            if actionability_context_selection_manifest is None:
+                raise ValueError(
+                    "actionability_preflight_context_selection_manifest_missing")
             source_journal_path = source_task_journal_root.resolve(strict=True)
             output_journal_path = journal_root.resolve(strict=False)
             protected_roots = [source_journal_path, cycle_root]
             if split_history_mode:
+                if actionability_out_of_context_task_journal_root is None:
+                    raise ValueError(
+                        "actionability_preflight_out_of_context_journal_missing")
+                if out_of_context_cycle_root is None:
+                    raise ValueError(
+                        "actionability_preflight_out_of_context_cycle_missing")
                 protected_roots.extend((
                     actionability_out_of_context_task_journal_root.resolve(
                         strict=True),
@@ -886,6 +905,9 @@ def build_preflight(*, cycle_root: Path, seed: int,
                 out_source_root = (
                     actionability_out_of_context_task_journal_root
                     if split_history_mode else source_task_journal_root)
+                if out_source_root is None:
+                    raise ValueError(
+                        "actionability_preflight_out_of_context_journal_missing")
                 out_source_store = DevelopmentalExperimentStore(
                     out_source_root)
                 out_of_context_task = HistoricalExamplesPairJournal(
@@ -893,12 +915,17 @@ def build_preflight(*, cycle_root: Path, seed: int,
                         task_digest=actionability_out_of_context_task_digest,
                         task_plan_digest=(
                             actionability_out_of_context_task_plan_digest))
+                if out_of_context_task is None:
+                    raise ValueError(
+                        "actionability_preflight_out_of_context_task_missing")
             loaded_task_family = task.public_descriptor().get("task_family_id")
             if actionability_mode:
+                out_context_family = (
+                    out_of_context_task.public_descriptor().get("task_family_id")
+                    if out_of_context_task is not None else None)
                 if (not isinstance(loaded_task_family, str)
                         or not loaded_task_family
-                        or out_of_context_task.public_descriptor().get(
-                            "task_family_id") != loaded_task_family):
+                        or out_context_family != loaded_task_family):
                     raise ValueError(
                         "actionability_preflight_task_family_mismatch")
                 task_family_id = loaded_task_family
@@ -1146,6 +1173,12 @@ def build_preflight(*, cycle_root: Path, seed: int,
         if actionability_mode:
             if out_of_context_task is None or out_of_context_preview is None:
                 raise ValueError("actionability_preflight_preview_pair_missing")
+            if source_task_plan_digest is None:
+                raise ValueError(
+                    "actionability_preflight_source_plan_digest_missing")
+            if actionability_out_of_context_task_plan_digest is None:
+                raise ValueError(
+                    "actionability_preflight_out_of_context_plan_digest_missing")
             from work.actionability_diagnostic_scoring import (
                 build_actionability_diagnostic_cases,
                 build_actionability_diagnostic_execution_plan,
@@ -1248,6 +1281,23 @@ def build_preflight(*, cycle_root: Path, seed: int,
                 implementation_source_bundle=implementation_source_bundle)
             actionability_packet = journal_store.persist_actionability_execution_packet(
                 plan=actionability_plan, contexts=actionability_contexts)
+        actionability_split_history_bindings: dict[str, Any] = {}
+        if actionability_packet is not None and split_history_mode:
+            if out_of_context_cycle_root is None:
+                raise ValueError(
+                    "actionability_preflight_out_of_context_cycle_missing")
+            if not isinstance(out_of_context_receipt, Mapping):
+                raise ValueError(
+                    "actionability_preflight_out_of_context_receipt_missing")
+            actionability_split_history_bindings = {
+                "actionability_owner_cycle_root_ids": {
+                    first_context_id: cycle_root.name,
+                    second_context_id: out_of_context_cycle_root.name},
+                "actionability_out_of_context_source_receipt_id": (
+                    out_of_context_receipt.get("receipt_id")),
+                "actionability_out_of_context_source_receipt_digest": (
+                    out_of_context_receipt.get("receipt_digest")),
+            }
         if any(value is True for value in (
                 preview.get("inference_performed"),
                 protocol.get("inference_performed"),
@@ -1304,15 +1354,7 @@ def build_preflight(*, cycle_root: Path, seed: int,
                     actionability_packet["plan"]["execution_plan_digest"],
                 "actionability_execution_packet_persisted": True,
                 "actionability_execution_packet_inference_performed": False,
-                **({
-                    "actionability_owner_cycle_root_ids": {
-                        first_context_id: cycle_root.name,
-                        second_context_id: out_of_context_cycle_root.name},
-                    "actionability_out_of_context_source_receipt_id": (
-                        out_of_context_receipt.get("receipt_id")),
-                    "actionability_out_of_context_source_receipt_digest": (
-                        out_of_context_receipt.get("receipt_digest")),
-                } if split_history_mode else {}),
+                **actionability_split_history_bindings,
             } if actionability_packet is not None else {}),
             "source_history_mutated": False,
             "model_loaded": False,
@@ -1421,7 +1463,7 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except (OSError, TypeError, ValueError, RuntimeError) as exc:
-        failure = {"failure_code": str(exc)}
+        failure: dict[str, Any] = {"failure_code": str(exc)}
         diagnostic = getattr(exc, "diagnostic", None)
         if isinstance(diagnostic, Mapping):
             failure["diagnostic"] = dict(diagnostic)

@@ -4842,9 +4842,12 @@ def summarize_objective_cohort(store: DevelopmentalExperimentStore,
                 raise DevelopmentalHistoryInterventionError("objective_cohort_probe_binding_invalid")
             aggregate = per_probe[probe_index]
             answerability_by_condition = outcome.get("answerability_by_condition")
-            if include_answerability and not isinstance(answerability_by_condition, Mapping):
-                raise DevelopmentalHistoryInterventionError(
-                    "objective_cohort_answerability_missing")
+            if include_answerability:
+                if not isinstance(answerability_by_condition, Mapping):
+                    raise DevelopmentalHistoryInterventionError(
+                        "objective_cohort_answerability_missing")
+            else:
+                answerability_by_condition = {}
             for condition in CONDITION_ORDER:
                 correct = outcome["correctness_by_condition"].get(condition)
                 abstained = outcome["abstention_by_condition"].get(condition)
