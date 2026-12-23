@@ -17,10 +17,11 @@ scored only after the complete evaluation run.
 
 The 30-task history phase produced 1,192 candidate-outcome records and 30
 qualified records from 90 history feedback labels. The evaluation used 45
-feedback labels. The source archive contained 78 qualified procedures and was
-bound to a separately scored transfer cohort with 45 contexts, 3,510
-procedure-to-context rows, and 28,080 executions. Source attempts were not
-rerun.
+feedback labels: one support example per task (15 labels) plus two
+qualification examples per task (30 labels). The source archive contained 78
+qualified procedures and was bound to a separately scored transfer cohort
+with 45 contexts, 3,510 procedure-to-context rows, and 28,080 executions.
+Source attempts were not rerun.
 
 The frozen evaluation scorer had an assignment-order defect: it checked the
 history inventory before assigning it. The independent replay used a reviewed
