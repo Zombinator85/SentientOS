@@ -11,6 +11,14 @@ returns candidates from the matching or nonmatching partition. A verified
 feedback sequence binds each query, response, and distinct evidence receipt
 before replaying the sequence.
 
+Verified sequence replay computes one output digest per distinct candidate
+program and probe, then reuses that in-memory index for later query and
+feedback checks. The index is bound to the probe-pool digest, is not included
+in the returned receipt, and is discarded when replay returns. The receipt
+reports the initial program/probe executions and the repeated executions this
+cache avoided; these are implementation-cost counts, not model-call or
+evaluator-feedback counts.
+
 The implementation caps candidate, probe, and program-evaluation counts. It
 does not qualify candidate procedures, read target-output values, persist
 procedures, write resident memory, or grant execution authority. Candidate
