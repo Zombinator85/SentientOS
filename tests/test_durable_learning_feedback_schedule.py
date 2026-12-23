@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from types import SimpleNamespace
 from typing import Any
 
@@ -166,3 +167,87 @@ def test_runner_preflights_and_recovers_with_the_task_specific_schedule(
         "task-a", "task-b"]
     assert [len(call["feedback_refs"]) for call in verifier_calls] == [1, 2]
     assert recovered["feedback_records"] == feedback_by_task
+
+
+def test_runner_prompts_receive_only_their_task_feedback(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    verifier_calls: list[dict[str, Any]] = []
+    receipt_verifier = _verifier(verifier_calls)
+    feedback_by_task = {
+        "task-a": [_record("source-a")],
+        "task-b": [_record("source-b", label="accepted")],
+    }
+    task_digests = list(feedback_by_task)
+    protocol = {
+        "acquisition_task_digests": task_digests,
+        "acquisition_tasks": [{"task_digest": digest,
+            "descriptor": {"task_marker": digest}}
+            for digest in task_digests],
+        "acquisition_experience_digests": [],
+        "feedback_policy_digest": "a" * 64,
+        "condition_contract": {"acquisition_order_by_task": {
+            digest: list(durable_learning._CONDITIONS)
+            for digest in task_digests}},
+    }
+    observed_prompts: dict[str, list[str]] = {}
+    persisted: list[dict[str, Any]] = []
+
+    def build_prompt(*, task_descriptor: Mapping[str, Any],
+            feedback_records: Sequence[Mapping[str, Any]], **_kwargs: Any) -> str:
+        marker = task_descriptor["task_marker"]
+        sources = [row["feedback_source_id"] for row in feedback_records]
+        observed_prompts.setdefault(marker, sources)
+        return f"{marker}:{','.join(sources)}"
+
+    class FakePromptGuard:
+        def __init__(self, *, prompt: str, **_kwargs: Any) -> None:
+            self.prompt_digest = f"prompt-digest:{prompt}"
+            self.invocation_attempt_id = "devexp-durable-learning-attempt-" + "a" * 24
+            self.evidence: dict[str, Any] | None = None
+
+        def __call__(self) -> dict[str, Any]:
+            self.evidence = {"retained_state_digest": "state-digest"}
+            return self.evidence
+
+    monkeypatch.setattr(durable_learning, "build_durable_learning_prompt",
+        build_prompt)
+    monkeypatch.setattr(durable_learning, "DurableLearningPromptGuard",
+        FakePromptGuard)
+    monkeypatch.setattr(durable_learning,
+        "make_durable_learning_outcome",
+        lambda **kwargs: {"condition": kwargs["condition"],
+            "task_digest": kwargs["task_digest"],
+            "phase": "acquisition"})
+    monkeypatch.setattr(durable_learning,
+        "verify_durable_learning_acquisition_outcomes",
+        lambda *_args, **_kwargs: {})
+
+    runner = object.__new__(DurableDevelopmentalLearningRunner)
+    runner._require_retention_eligible_protocol = lambda _protocol: None
+    runner._verify_condition_branch_bindings = lambda *_args, **_kwargs: None
+    runner._verify_protocol_is_persisted = lambda _protocol: None
+    runner._existing_outcomes = lambda *_args, **_kwargs: {}
+    runner._receipt_verifier = receipt_verifier
+    runner._recover_interrupted_attempts = lambda **_kwargs: []
+    runner._store = SimpleNamespace(
+        verify_no_unresolved_attempts=lambda *_args, **_kwargs: None,
+        persist_outcome=lambda _protocol, outcome: persisted.append(outcome))
+    runner._experience_source_for = lambda _condition: SimpleNamespace(
+        records_for_prompt=lambda **_kwargs: [])
+    runner._snapshot_resolver_for = lambda _condition: lambda: {}
+
+    def invoke(*, pre_effect_guard: Any, **_kwargs: Any) -> dict[str, str]:
+        pre_effect_guard()
+        return {"output": "candidate", "invocation_receipt_id": "receipt",
+            "invocation_receipt_digest": "receipt-digest"}
+
+    runner._invoke = invoke
+    runner._score = lambda *_args, **_kwargs: (0, {"scored": True})
+
+    outcomes = runner.run_acquisition(protocol=protocol,
+        feedback_records_by_task=feedback_by_task)
+
+    assert observed_prompts == {"task-a": ["source-a"],
+        "task-b": ["source-b"]}
+    assert len(persisted) == len(durable_learning._CONDITIONS) * len(task_digests)
+    assert len(outcomes) == len(persisted)
