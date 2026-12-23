@@ -168,6 +168,29 @@ rates, abstention, correction retention, each cost dimension, and matched
 condition differences. Include archive construction and selector costs in the
 lifecycle accounting.
 
+For every target, the independent scorer should also decompose acquisition
+failures after the run, without returning these diagnostics to either arm:
+
+1. **Candidate coverage:** whether the frozen candidate inventory contains at
+   least one candidate that satisfies the sealed qualification examples.
+2. **Selection:** when qualifying candidates exist, whether the procedure
+   selected by the arm is among them, and how many frozen candidates were
+   considered before the selection budget ended.
+3. **Qualification generalization:** whether a selected candidate that passes
+   qualification also passes the disjoint held-out inputs.
+4. **Search exhaustion or abstention:** whether a candidate was not selected
+   because the fixed search budget was exhausted or the selector abstained.
+
+Bind this analysis to the exact frozen candidate-inventory digest, target
+input-roster digests, selection receipt, and scorer implementation. The scorer
+may inspect sealed qualification answers only after both arms have completed
+selection and recorded their runs. Held-out answers remain unopened until
+selection and qualification records are complete. Report the candidate counts
+and all four outcomes separately; do not use an oracle candidate, rank, or
+answer to alter a run or grant qualification. This distinguishes a missing
+candidate from poor selection and from a candidate that overfits qualification
+examples, including when both paired arms have zero accuracy.
+
 Equal held-out performance with lower final-target feedback but no lower
 whole-lifecycle cost supports only a target-stage reuse result. Claim improved
 acquisition efficiency only if the preregistered full-lifecycle measures are
