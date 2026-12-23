@@ -6,6 +6,7 @@ import pytest
 
 from sentientos.resident_developmental_cognition import (
     _cross_family_feedback_applicability_proof,
+    _cross_family_feedback_applicability_prompt_projection,
     _candidate_integer_affine_strategy_from_history,
     _execute_cross_family_feedback_applicability_proof,
     _verify_cross_family_feedback_applicability_proof,
@@ -127,6 +128,24 @@ def test_cross_family_feedback_proof_binds_owner_sources_and_exact_registry_mapp
             "rootless_integer_affine_transfer_low_range_v6", "a"),
         proof=proof,
     ) == proof
+    projection = _cross_family_feedback_applicability_prompt_projection(
+        history=packets,
+        target_task_descriptor=_target(
+            "rootless_integer_affine_transfer_low_range_v6", "a"),
+        proof=proof,
+    )
+    assert projection is not None
+    assert projection["relation"] == "output = 2 * input + 1"
+    assert projection["target_task_digest"] == "a" * 64
+    assert projection["proof_digest"] == proof["proof_digest"]
+    assert projection["use_policy"] == (
+        "caller_must_bind_target_probes_before_fallible_relation_application")
+    assert projection["raw_source_answers_included"] is False
+    assert projection["target_answers_inspected"] is False
+    assert projection["held_out_transfer_evaluated"] is False
+    assert projection["learning_established"] is False
+    assert projection["authority"] is False
+    assert "source_feedback_answer" not in str(projection)
     assert _execute_cross_family_feedback_applicability_proof(
         history=packets,
         target_task_descriptor=_target(
@@ -144,6 +163,12 @@ def test_cross_family_feedback_proof_binds_owner_sources_and_exact_registry_mapp
 
     tampered_proof = {**proof, "relation": "output = 3 * input - 2"}
     assert _verify_cross_family_feedback_applicability_proof(
+        history=packets,
+        target_task_descriptor=_target(
+            "rootless_integer_affine_transfer_low_range_v6", "b"),
+        proof=tampered_proof,
+    ) is None
+    assert _cross_family_feedback_applicability_prompt_projection(
         history=packets,
         target_task_descriptor=_target(
             "rootless_integer_affine_transfer_low_range_v6", "b"),
