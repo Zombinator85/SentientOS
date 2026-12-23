@@ -73,6 +73,24 @@ def test_task_specific_feedback_schedule_rejects_missing_and_extra_tasks() -> No
     assert calls == []
 
 
+def test_partial_feedback_preflight_requires_explicit_ordered_task_scope() -> None:
+    calls: list[dict[str, Any]] = []
+    verifier = _verifier(calls)
+    protocol = {"acquisition_task_digests": ["task-a", "task-b"],
+        "feedback_policy_digest": "a" * 64}
+    records = {"task-a": [_record("source-a")]}
+
+    assert not verifier.verify_feedback_batch(protocol=protocol,
+        feedback_records=records)
+    assert verifier.verify_feedback_batch(protocol=protocol,
+        feedback_records=records, expected_task_digests=["task-a"])
+    assert not verifier.verify_feedback_batch(protocol=protocol,
+        feedback_records=records, expected_task_digests=["task-b"])
+    assert not verifier.verify_feedback_batch(protocol=protocol,
+        feedback_records=records, expected_task_digests=["task-b", "task-a"])
+    assert [call["task_digest"] for call in calls] == ["task-a"]
+
+
 def test_task_specific_feedback_schedule_rejects_duplicate_or_tampered_records() -> None:
     calls: list[dict[str, Any]] = []
     verifier = _verifier(calls)

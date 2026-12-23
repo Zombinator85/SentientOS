@@ -87,6 +87,7 @@ def publish_immutable_replay_bytes(
         r"appcontainer-profile-pair|attempt|branch|"
         r"branch-preflight(?:-v[2-6])?|competence-assessment|"
         r"competence-authorization|evaluation|exclusion-attestation|"
+        r"efficiency-(?:plan|decision)|"
         r"outcome|probe-gate|profile-data-inventory|"
         r"profile-inventory-baseline|profile-registry-inventory|"
         r"registry-inventory-baseline|runtime-access-attempt|"

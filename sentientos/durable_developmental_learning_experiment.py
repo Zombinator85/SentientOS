@@ -11410,22 +11410,39 @@ class LocalModelDurableLearningReceiptVerifier:
 
     def verify_feedback_batch(self, *, protocol: Mapping[str, Any],
             feedback_records: Sequence[Mapping[str, Any]] | Mapping[
-                str, Sequence[Mapping[str, Any]]]) -> bool:
+                str, Sequence[Mapping[str, Any]]],
+            expected_task_digests: Sequence[str] | None = None) -> bool:
         """Preflight the bound feedback schedule before acquisition calls."""
         if (not callable(self._feedback_policy_verifier)
                 or not isinstance(protocol.get("acquisition_task_digests"), Sequence)
                 or isinstance(protocol.get("acquisition_task_digests"), (str, bytes))):
             return False
-        task_digests = list(protocol["acquisition_task_digests"])
-        if not task_digests or any(not isinstance(item, str) or not item
-                for item in task_digests) or len(set(task_digests)) != len(task_digests):
+        protocol_task_digests = list(protocol["acquisition_task_digests"])
+        if (not protocol_task_digests
+                or any(not isinstance(item, str) or not item
+                    for item in protocol_task_digests)
+                or len(set(protocol_task_digests)) !=
+                    len(protocol_task_digests)):
             return False
+        if expected_task_digests is None:
+            task_digests = protocol_task_digests
+        elif (not isinstance(expected_task_digests, Sequence)
+                or isinstance(expected_task_digests, (str, bytes))):
+            return False
+        else:
+            task_digests = list(expected_task_digests)
+            selected = set(task_digests)
+            if (not task_digests
+                    or len(selected) != len(task_digests)
+                    or not selected.issubset(protocol_task_digests)
+                    or [task for task in protocol_task_digests
+                        if task in selected] != task_digests):
+                return False
         if isinstance(feedback_records, Mapping):
-            if (not feedback_records
-                    or not set(feedback_records).issubset(task_digests)):
+            if set(feedback_records) != set(task_digests):
                 return False
             records_by_task = {digest: feedback_records[digest]
-                for digest in task_digests if digest in feedback_records}
+                for digest in task_digests}
         elif (isinstance(feedback_records, Sequence)
                 and not isinstance(feedback_records, (str, bytes))):
             records_by_task = {digest: feedback_records
@@ -12020,8 +12037,8 @@ def make_durable_learning_acquisition_efficiency_plan(*, protocol: Mapping[str, 
         mastery_accuracy_basis_points: int, minimum_task_count: int,
         maximum_task_count: int) -> dict[str, Any]:
     """Bind a CPU-only mastery stop rule to a durable-learning protocol."""
-    checked = verify_durable_learning_protocol(protocol)
-    task_digests = list(checked["acquisition_task_digests"])
+    verify_durable_learning_protocol(protocol)
+    task_digests = list(protocol["acquisition_task_digests"])
     if (not callable(feedback_policy_preflight)
             or not isinstance(feedback_records_by_task, Mapping)
             or set(feedback_records_by_task) != set(task_digests)
@@ -12038,27 +12055,27 @@ def make_durable_learning_acquisition_efficiency_plan(*, protocol: Mapping[str, 
                 or isinstance(records, (str, bytes))
                 or any(not isinstance(row, Mapping)
                     or row.get("feedback_digest") != _feedback_record_digest(row)
-                    or row.get("feedback_policy_digest") != checked.get(
+                    or row.get("feedback_policy_digest") != protocol.get(
                         "feedback_policy_digest")
                     or not isinstance(row.get("feedback_source_id"), str)
                     or not row.get("feedback_source_id")
                     for row in records)
                 or len({row["feedback_source_id"] for row in records}) !=
                     len(records)
-                or (checked.get("feedback_policy_digest") ==
+                or (protocol.get("feedback_policy_digest") ==
                         NO_FEEDBACK_POLICY_DIGEST and records)
-                or (checked.get("feedback_policy_digest") !=
+                or (protocol.get("feedback_policy_digest") !=
                         NO_FEEDBACK_POLICY_DIGEST and not records)):
             raise ValueError("durable_learning_efficiency_feedback_schedule_invalid")
         feedback_schedule[task_digest] = [row["feedback_digest"]
             for row in records]
-    if feedback_policy_preflight(protocol=dict(checked),
+    if feedback_policy_preflight(protocol=dict(protocol),
             feedback_records=feedback_records_by_task) is not True:
         raise ValueError("durable_learning_efficiency_feedback_preflight_failed")
     semantic = {"schema_version":
             "sentientos.durable_learning_acquisition_efficiency_plan:v1",
-        "protocol_id": checked["protocol_id"],
-        "protocol_digest": checked["protocol_digest"],
+        "protocol_id": protocol["protocol_id"],
+        "protocol_digest": protocol["protocol_digest"],
         "task_digests": task_digests,
         "feedback_digests_by_task": feedback_schedule,
         "mastery_accuracy_basis_points": mastery_accuracy_basis_points,
@@ -12076,18 +12093,18 @@ def make_durable_learning_acquisition_efficiency_plan(*, protocol: Mapping[str, 
 def verify_durable_learning_acquisition_efficiency_plan(*,
         protocol: Mapping[str, Any], plan: Mapping[str, Any]) -> dict[str, Any]:
     """Verify an immutable mastery plan against one persisted protocol."""
-    checked = verify_durable_learning_protocol(protocol)
+    verify_durable_learning_protocol(protocol)
     fields = {"schema_version", "protocol_id", "protocol_digest",
         "task_digests", "feedback_digests_by_task",
         "mastery_accuracy_basis_points", "minimum_task_count",
         "maximum_task_count", "condition_ids", "authority", "plan_id",
         "plan_digest"}
-    task_digests = checked["acquisition_task_digests"]
+    task_digests = protocol["acquisition_task_digests"]
     if (not isinstance(plan, Mapping) or set(plan) != fields
             or plan.get("schema_version") !=
                 "sentientos.durable_learning_acquisition_efficiency_plan:v1"
-            or plan.get("protocol_id") != checked.get("protocol_id")
-            or plan.get("protocol_digest") != checked.get("protocol_digest")
+            or plan.get("protocol_id") != protocol.get("protocol_id")
+            or plan.get("protocol_digest") != protocol.get("protocol_digest")
             or plan.get("task_digests") != task_digests
             or plan.get("condition_ids") != list(_CONDITIONS)
             or plan.get("authority") is not False):
@@ -12109,7 +12126,7 @@ def verify_durable_learning_acquisition_efficiency_plan(*,
             or not 1 <= plan["minimum_task_count"] <=
                 plan["maximum_task_count"] <= len(task_digests)):
         raise ValueError("durable_learning_efficiency_plan_invalid")
-    no_feedback = (checked.get("feedback_policy_digest") ==
+    no_feedback = (protocol.get("feedback_policy_digest") ==
         NO_FEEDBACK_POLICY_DIGEST)
     if any(not isinstance(schedule[task_digest], list)
             or any(not isinstance(value, str)
@@ -12163,9 +12180,9 @@ def evaluate_durable_learning_acquisition_efficiency_prefix(*,
         outcomes: Sequence[Mapping[str, Any]],
         invocation_receipt_verifier: Callable[..., Mapping[str, Any]]) -> dict[str, Any]:
     """Apply the frozen mastery rule to verified branch prefixes."""
-    checked = verify_durable_learning_protocol(protocol)
+    verify_durable_learning_protocol(protocol)
     plan = verify_durable_learning_acquisition_efficiency_plan(
-        protocol=checked, plan=plan)
+        protocol=protocol, plan=plan)
     plan_digest = plan["plan_digest"]
     task_digests = list(plan["task_digests"])
     feedback_schedule = plan["feedback_digests_by_task"]
@@ -12190,7 +12207,7 @@ def evaluate_durable_learning_acquisition_efficiency_prefix(*,
             raise ValueError("durable_learning_efficiency_outcome_prefix_invalid")
         schedule[condition] = prefix
     prefix_verification = verify_durable_learning_acquisition_prefix_outcomes(
-        checked, outcomes, task_digests_by_condition=schedule,
+        protocol, outcomes, task_digests_by_condition=schedule,
         invocation_receipt_verifier=invocation_receipt_verifier)
     for outcome in outcomes:
         if outcome.get("preceding_feedback_digests") != feedback_schedule[
@@ -12230,7 +12247,7 @@ def evaluate_durable_learning_acquisition_efficiency_prefix(*,
         next_task_digest = (task_digests[task_count]
             if disposition == "continue" else None)
         receipt_costs = [_durable_learning_outcome_cost_observation(
-            protocol=checked, outcome=row,
+            protocol=protocol, outcome=row,
             invocation_receipt_verifier=invocation_receipt_verifier)
             for row in rows]
         def measured_total(key: str) -> dict[str, Any]:
@@ -12260,8 +12277,8 @@ def evaluate_durable_learning_acquisition_efficiency_prefix(*,
     semantic = {"schema_version":
             "sentientos.durable_learning_acquisition_efficiency_decision:v1",
         "plan_id": plan["plan_id"], "plan_digest": plan_digest,
-        "protocol_id": checked["protocol_id"],
-        "protocol_digest": checked["protocol_digest"],
+        "protocol_id": protocol["protocol_id"],
+        "protocol_digest": protocol["protocol_digest"],
         "prefix_verification": prefix_verification,
         "condition_decisions": decisions,
         "source_history_acquisition_cost": {
@@ -17684,7 +17701,8 @@ class DurableDevelopmentalLearningRunner:
         preflight = getattr(self._receipt_verifier,
             "verify_feedback_batch", None)
         if not callable(preflight) or preflight(protocol=dict(protocol),
-                feedback_records=preflight_feedback_records) is not True:
+                feedback_records=preflight_feedback_records,
+                expected_task_digests=selected_task_digests) is not True:
             raise ValueError("durable_learning_feedback_batch_preflight_failed")
         recovered = self._recover_interrupted_attempts(protocol=protocol,
             phase="acquisition", completed_outcomes=existing,
