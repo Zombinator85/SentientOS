@@ -468,25 +468,31 @@ def make_durable_learning_cross_context_transfer_candidate_packet(
         raise ValueError("cross_context_transfer_candidate_projection_invalid")
     projection_digest = "sha256:" + hashlib.sha256(projection_bytes).hexdigest()
 
+    transfer_ref = preflight.get("source_to_target_transfer_ref")
+    prompt_ref = preflight.get("prompt_projection_ref")
+    revision_digest = preflight.get("implementation_revision_digest")
+    revision_ref = preflight.get("implementation_revision_ref")
+    if (
+        (transfer_ref is not None and not isinstance(transfer_ref, Mapping))
+        or not isinstance(prompt_ref, Mapping)
+        or not isinstance(revision_digest, str)
+        or not isinstance(revision_ref, Mapping)
+    ):
+        raise ValueError("cross_context_transfer_candidate_projection_invalid")
+
     verified_preflight = verify_durable_learning_cross_context_transfer_preflight(
         preflight=preflight,
         source_record=source_record,
         target_task=target_task,
         source_qualification_refs=source_qualification_refs,
-        source_to_target_transfer_ref=preflight.get(
-            "source_to_target_transfer_ref"
-        ),
+        source_to_target_transfer_ref=transfer_ref,
         model_identity_ref=model_identity_ref,
         target_probe_set=target_probe_set,
         prior_probe_exposure=prior_probe_exposure,
         prompt_projection_digest=projection_digest,
-        prompt_projection_ref=preflight.get("prompt_projection_ref"),
-        implementation_revision_digest=preflight.get(
-            "implementation_revision_digest"
-        ),
-        implementation_revision_ref=preflight.get(
-            "implementation_revision_ref"
-        ),
+        prompt_projection_ref=prompt_ref,
+        implementation_revision_digest=revision_digest,
+        implementation_revision_ref=revision_ref,
         evidence_verifier=evidence_verifier,
     )
 
@@ -563,6 +569,13 @@ def verify_durable_learning_cross_context_transfer_candidate_packet(
     """Rebuild and verify a candidate packet against its preflight inputs."""
     if not isinstance(packet, Mapping):
         raise ValueError("cross_context_transfer_candidate_packet_invalid")
+    candidate_projection = packet.get("candidate_projection")
+    candidate_projection_ref = packet.get("candidate_projection_ref")
+    if (
+        not isinstance(candidate_projection, Mapping)
+        or not isinstance(candidate_projection_ref, Mapping)
+    ):
+        raise ValueError("cross_context_transfer_candidate_packet_invalid")
     expected = make_durable_learning_cross_context_transfer_candidate_packet(
         preflight=preflight,
         source_record=source_record,
@@ -571,8 +584,8 @@ def verify_durable_learning_cross_context_transfer_candidate_packet(
         model_identity_ref=model_identity_ref,
         target_probe_set=target_probe_set,
         prior_probe_exposure=prior_probe_exposure,
-        candidate_projection=packet.get("candidate_projection"),
-        candidate_projection_ref=packet.get("candidate_projection_ref"),
+        candidate_projection=candidate_projection,
+        candidate_projection_ref=candidate_projection_ref,
         evidence_verifier=evidence_verifier,
     )
     if dict(packet) != expected:
