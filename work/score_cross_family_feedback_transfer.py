@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 
-_PREFLIGHT_SCHEMA = "sentientos.cross_family_feedback_transfer_preflight:v1"
+_PREFLIGHT_SCHEMA = "sentientos.cross_family_feedback_transfer_preflight:v2"
 _RESULT_SCHEMA = "sentientos.cross_family_feedback_transfer_run_result:v1"
 _KEY_SCHEMA = "sentientos.cross_family_feedback_transfer_private_key:v1"
 
@@ -81,6 +81,7 @@ def _validate_preflight(preflight: Mapping[str, Any]) -> tuple[
         "target_probe_inputs", "target_probe_set_digest", "source_proof_digest",
         "source_record_bindings_digest", "source_record_count",
         "source_feedback_observation_count", "supporting_distinct_input_count",
+        "candidate_selection_work", "candidate_selection_work_digest",
         "source_target_probe_overlap_count", "prompt_pair",
         "source_answers_included", "target_answers_included",
         "held_out_transfer_evaluated", "model_inference_performed",
@@ -94,6 +95,13 @@ def _validate_preflight(preflight: Mapping[str, Any]) -> tuple[
     digest = _digest(body)
     probes = preflight.get("target_probe_inputs")
     pair = preflight.get("prompt_pair")
+    selection_work = preflight.get("candidate_selection_work")
+    selection_work_fields = {
+        "schema_version", "history_packet_scans", "task_experience_scans",
+        "source_feedback_observations_fit", "candidate_relation_fit_attempts",
+        "candidate_example_checks", "candidate_target_mapping_checks",
+        "wall_clock_cost_measured", "complete_lifecycle_cost",
+    }
     if (preflight.get("preflight_digest") != digest
             or not isinstance(probes, list) or not probes
             or any(type(value) is not int for value in probes)
@@ -104,7 +112,34 @@ def _validate_preflight(preflight: Mapping[str, Any]) -> tuple[
             or preflight.get("model_inference_performed") is not False
             or preflight.get("learning_established") is not False
             or preflight.get("authority") is not False
-            or preflight.get("source_target_probe_overlap_count") != 0):
+            or preflight.get("source_target_probe_overlap_count") != 0
+            or preflight.get("candidate_selection_cost_status")
+                != "bounded_deterministic_counts_recorded"
+            or not isinstance(selection_work, Mapping)
+            or set(selection_work) != selection_work_fields
+            or selection_work.get("schema_version") !=
+                "sentientos.cross_family_candidate_selection_work:v1"
+            or preflight.get("candidate_selection_work_digest")
+                != _digest(dict(selection_work))
+            or type(preflight.get("source_feedback_observation_count")) is not int
+            or preflight["source_feedback_observation_count"] < 0
+            or type(preflight.get("supporting_distinct_input_count")) is not int
+            or preflight["supporting_distinct_input_count"] < 1
+            or any(type(selection_work.get(key)) is not int
+                or selection_work[key] < 0
+                for key in ("history_packet_scans", "task_experience_scans",
+                    "source_feedback_observations_fit",
+                    "candidate_relation_fit_attempts",
+                    "candidate_example_checks",
+                    "candidate_target_mapping_checks"))
+            or selection_work.get("candidate_relation_fit_attempts") != 1
+            or selection_work.get("candidate_example_checks")
+                != preflight.get("supporting_distinct_input_count")
+            or selection_work.get("source_feedback_observations_fit")
+                < preflight.get("supporting_distinct_input_count")
+            or selection_work.get("candidate_target_mapping_checks") != 1
+            or selection_work.get("wall_clock_cost_measured") is not False
+            or selection_work.get("complete_lifecycle_cost") is not False):
         raise ValueError("cross_family_score_preflight_invalid")
     present, withheld = pair
     if (not isinstance(present, Mapping) or not isinstance(withheld, Mapping)

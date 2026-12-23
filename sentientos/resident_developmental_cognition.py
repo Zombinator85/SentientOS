@@ -3651,8 +3651,18 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
         task_family_id: str,
         history_task_family_ids: tuple[str, ...] | None = None,
         unsettled_outcome_groups: set[tuple[str, str]] | frozenset[tuple[str, str]]
-        = frozenset()) -> dict[str, Any] | None:
+        = frozenset(),
+        selection_work: dict[str, int] | None = None) -> dict[str, Any] | None:
     """Fit a provisional relation only within an explicitly fixed family."""
+    if selection_work is not None:
+        selection_work.clear()
+        selection_work.update({
+            "history_packet_scans": 0,
+            "task_experience_scans": 0,
+            "source_feedback_observations_fit": 0,
+            "candidate_relation_fit_attempts": 0,
+            "candidate_example_checks": 0,
+        })
     if (isinstance(task_family_id, str)
             and task_family_id in QUARANTINED_VARIABLE_MAPPING_TASK_FAMILIES):
         return None
@@ -3700,6 +3710,8 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
     target_model_digests: set[str | None] = set()
     source_model_relations: dict[str, str] = {}
     for packet in packets:
+        if selection_work is not None:
+            selection_work["history_packet_scans"] += 1
         if not isinstance(packet, Mapping):
             continue
         record_id, record_digest = packet.get("record_id"), packet.get("record_digest")
@@ -3707,6 +3719,8 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
         if not isinstance(experiences, (list, tuple)):
             continue
         for experience in experiences:
+            if selection_work is not None:
+                selection_work["task_experience_scans"] += 1
             source_family_id = (experience.get("task_family_id")
                 if isinstance(experience, Mapping) else None)
             if (not isinstance(experience, Mapping)
@@ -3841,6 +3855,8 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
                             invalid_source_examples = True
                             break
                         source_pairs.append((probe, row["source_feedback_answer"]))
+                        if selection_work is not None:
+                            selection_work["source_feedback_observations_fit"] += 1
             else:
                 for example in examples:
                     if (not isinstance(example, Mapping)
@@ -3975,13 +3991,17 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
     delta_output = second_output - first_output
     if delta_input == 0 or delta_output % delta_input:
         return None
+    if selection_work is not None:
+        selection_work["candidate_relation_fit_attempts"] += 1
     multiplier = delta_output // delta_input
     offset = first_output - multiplier * first_input
-    if ((fixed_mapping is not None
-            and (multiplier, offset) != fixed_mapping)
-            or any(output != multiplier * probe_input + offset
-                for probe_input, output in ordered_pairs)):
+    if fixed_mapping is not None and (multiplier, offset) != fixed_mapping:
         return None
+    for probe_input, output in ordered_pairs:
+        if selection_work is not None:
+            selection_work["candidate_example_checks"] += 1
+        if output != multiplier * probe_input + offset:
+            return None
     evidence = [{"probe_input": probe_input, "observed_answer": output}
         for probe_input, output in ordered_pairs]
     cross_run_probe_overlap = [{
@@ -4122,8 +4142,11 @@ def _cross_family_feedback_applicability_proof(*, history: object,
             or not 1 <= len(source_record_bindings) <= 16):
         return None
 
+    selection_work: dict[str, int] = {}
     candidate = _candidate_integer_affine_strategy_from_history(
-        history, task_family_id="integer_affine_prediction")
+        history, task_family_id="integer_affine_prediction",
+        selection_work=selection_work)
+    selection_work["candidate_target_mapping_checks"] = 1
     if (not isinstance(candidate, Mapping)
             or candidate.get("supporting_evidence_regime") !=
                 "verified_source_evaluator_feedback"
@@ -4195,7 +4218,7 @@ def _cross_family_feedback_applicability_proof(*, history: object,
         "multiplier": target_mapping[0], "offset": target_mapping[1]}
     source_refs_digest = _digest(expected_bindings)
     body = {
-        "schema_version": "sentientos.cross_family_feedback_applicability_proof:v1",
+        "schema_version": "sentientos.cross_family_feedback_applicability_proof:v2",
         "target_task_family_id": target_task_family_id,
         "target_task_digest": target_task_digest,
         "target_registry_mapping_digest": _digest(mapping_body),
@@ -4210,6 +4233,12 @@ def _cross_family_feedback_applicability_proof(*, history: object,
             "supporting_distinct_input_count"],
         "supporting_examples_digest": candidate["supporting_examples_digest"],
         "derived_candidate_digest": candidate["strategy_digest"],
+        "candidate_selection_work": {
+            "schema_version": "sentientos.cross_family_candidate_selection_work:v1",
+            **selection_work,
+            "wall_clock_cost_measured": False,
+            "complete_lifecycle_cost": False,
+        },
         "raw_source_answers_included": False,
         "target_answers_inspected": False,
         "held_out_transfer_evaluated": False,
@@ -4225,7 +4254,7 @@ def _verify_cross_family_feedback_applicability_proof(*, history: object,
     """Re-resolve every source packet and reconstruct a cross-family proof."""
     if (not isinstance(proof, Mapping)
             or proof.get("schema_version") !=
-                "sentientos.cross_family_feedback_applicability_proof:v1"
+                "sentientos.cross_family_feedback_applicability_proof:v2"
             or not isinstance(proof.get("source_record_bindings"), (list, tuple))):
         return None
     rebuilt = _cross_family_feedback_applicability_proof(

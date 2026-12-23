@@ -118,6 +118,17 @@ def test_cross_family_feedback_proof_binds_owner_sources_and_exact_registry_mapp
 
     assert proof is not None
     assert proof["relation"] == "output = 2 * input + 1"
+    assert proof["candidate_selection_work"] == {
+        "schema_version": "sentientos.cross_family_candidate_selection_work:v1",
+        "history_packet_scans": 2,
+        "task_experience_scans": 2,
+        "source_feedback_observations_fit": 6,
+        "candidate_relation_fit_attempts": 1,
+        "candidate_example_checks": 6,
+        "candidate_target_mapping_checks": 1,
+        "wall_clock_cost_measured": False,
+        "complete_lifecycle_cost": False,
+    }
     assert proof["source_task_family_id"] == "integer_affine_prediction"
     assert proof["source_record_count"] == 2
     assert proof["source_feedback_observation_count"] == 6
@@ -242,7 +253,10 @@ def test_cross_family_preflight_freezes_answer_free_present_withheld_prompt_pair
     assert preflight["held_out_transfer_evaluated"] is False
     assert preflight["model_inference_performed"] is False
     assert preflight["learning_established"] is False
-    assert preflight["candidate_selection_cost_status"] == "not_measured_by_preflight"
+    assert preflight["candidate_selection_cost_status"] == (
+        "bounded_deterministic_counts_recorded")
+    assert preflight["candidate_selection_work"] == proof[
+        "candidate_selection_work"]
     present, withheld = preflight["prompt_pair"]
     assert present["condition_id"] == "cross_family_feedback_present"
     assert withheld["condition_id"] == "cross_family_feedback_withheld"

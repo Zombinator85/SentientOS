@@ -20,7 +20,7 @@ from sentientos.resident_developmental_cognition import (
 )
 
 
-_SCHEMA = "sentientos.cross_family_feedback_transfer_preflight:v1"
+_SCHEMA = "sentientos.cross_family_feedback_transfer_preflight:v2"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _REVISION = re.compile(r"[0-9a-f]{40}\Z")
 _CONTEXT_ID = re.compile(r"ctx_[0-9a-f]{64}\Z")
@@ -167,7 +167,9 @@ def make_cross_family_feedback_transfer_preflight(*, history: object,
     prompt_withheld = _canonical({**common,
         "candidate_applicability": None}).decode("utf-8")
     source_bindings = proof.get("source_record_bindings")
-    if not isinstance(source_bindings, list):
+    candidate_selection_work = proof.get("candidate_selection_work")
+    if (not isinstance(source_bindings, list)
+            or not isinstance(candidate_selection_work, Mapping)):
         raise ValueError("cross_family_preflight_source_bindings_invalid")
     prompt_pair = [
         {"condition_id": "cross_family_feedback_present",
@@ -196,13 +198,16 @@ def make_cross_family_feedback_transfer_preflight(*, history: object,
             "source_feedback_observation_count"),
         "supporting_distinct_input_count": proof.get(
             "supporting_distinct_input_count"),
+        "candidate_selection_work": dict(candidate_selection_work),
+        "candidate_selection_work_digest": _digest(
+            dict(candidate_selection_work)),
         "source_target_probe_overlap_count": 0,
         "prompt_pair": prompt_pair,
         "source_answers_included": False,
         "target_answers_included": False,
         "held_out_transfer_evaluated": False,
         "model_inference_performed": False,
-        "candidate_selection_cost_status": "not_measured_by_preflight",
+        "candidate_selection_cost_status": "bounded_deterministic_counts_recorded",
         "learning_established": False,
         "authority": False,
     }

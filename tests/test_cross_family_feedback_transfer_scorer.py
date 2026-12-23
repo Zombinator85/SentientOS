@@ -47,8 +47,19 @@ def _bundle():
             "prompt": withheld_prompt, "prompt_digest": _sha_text(withheld_prompt),
             "candidate_projection_digest": None},
     ]
+    selection_work = {
+        "schema_version": "sentientos.cross_family_candidate_selection_work:v1",
+        "history_packet_scans": 2,
+        "task_experience_scans": 2,
+        "source_feedback_observations_fit": 6,
+        "candidate_relation_fit_attempts": 1,
+        "candidate_example_checks": 6,
+        "candidate_target_mapping_checks": 1,
+        "wall_clock_cost_measured": False,
+        "complete_lifecycle_cost": False,
+    }
     body = {
-        "schema_version": "sentientos.cross_family_feedback_transfer_preflight:v1",
+        "schema_version": "sentientos.cross_family_feedback_transfer_preflight:v2",
         "protocol_id": "protocol-01", "protocol_digest": "sha256:" + "c" * 64,
         "implementation_revision": "d" * 40,
         "implementation_source_digest": "sha256:" + "e" * 64,
@@ -62,11 +73,13 @@ def _bundle():
         "source_record_bindings_digest": "sha256:" + "1" * 64,
         "source_record_count": 2, "source_feedback_observation_count": 6,
         "supporting_distinct_input_count": 6,
+        "candidate_selection_work": selection_work,
+        "candidate_selection_work_digest": _digest(selection_work),
         "source_target_probe_overlap_count": 0,
         "prompt_pair": pair,
         "source_answers_included": False, "target_answers_included": False,
         "held_out_transfer_evaluated": False, "model_inference_performed": False,
-        "candidate_selection_cost_status": "not_measured_by_preflight",
+        "candidate_selection_cost_status": "bounded_deterministic_counts_recorded",
         "learning_established": False, "authority": False,
     }
     preflight = {**body, "preflight_digest": _digest(body)}
