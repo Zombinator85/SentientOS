@@ -8,6 +8,8 @@ import pytest
 
 pytestmark = pytest.mark.no_legacy_skip
 
+import sentientos.experimental_binary_feedback_acquisition as binary_feedback
+
 from sentientos.experimental_binary_feedback_acquisition import (
     apply_binary_output_match_feedback,
     apply_verified_binary_feedback_sequence,
@@ -222,7 +224,8 @@ def test_binary_feedback_replay_rejects_redigested_suboptimal_query() -> None:
             target_output_matches_prediction=True)
 
 
-def test_verified_binary_sequence_binds_each_response_and_stops_at_unique() -> None:
+def test_verified_binary_sequence_binds_each_response_and_stops_at_unique(
+        monkeypatch) -> None:
     candidates, target = _candidates()
     probes = [{"probe_id": "probe-short", "input": "x"},
         {"probe_id": "probe-long", "input": "x y z"}]
@@ -258,6 +261,17 @@ def test_verified_binary_sequence_binds_each_response_and_stops_at_unique() -> N
             "evidence_digest": evidence_ref["evidence_digest"],
             "verified": True, "bindings": dict(expected_bindings)}
 
+    procedure_executions = 0
+    original_execute = binary_feedback.execute_experimental_candidate
+
+    def count_execution(candidate, input_value):
+        nonlocal procedure_executions
+        procedure_executions += 1
+        return original_execute(candidate, input_value)
+
+    monkeypatch.setattr(binary_feedback, "execute_experimental_candidate",
+        count_execution)
+
     result = apply_verified_binary_feedback_sequence(candidates=candidates,
         probe_pool=probes, feedback_records=records,
         feedback_evidence_verifier=verify)
@@ -267,6 +281,9 @@ def test_verified_binary_sequence_binds_each_response_and_stops_at_unique() -> N
     assert result["receipt"]["distinct_program_count_final"] == 1
     assert result["receipt"]["query_selection_program_probe_evaluations"] > 0
     assert result["receipt"]["feedback_filter_program_evaluations"] > 0
+    assert procedure_executions == (result["receipt"][
+        "candidate_prediction_cache_program_probe_executions"])
+    assert result["receipt"]["procedure_executions_avoided_by_cache"] > 0
     assert target["candidate_digest"] in {
         row["candidate_digest"] for row in result["survivor_candidates"]}
     assert result["receipt"]["qualification_performed"] is False
