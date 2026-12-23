@@ -22,6 +22,7 @@ _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 _SCHEMA = "sentientos.qualified_procedure_history_selection:v1"
 _SCHEMA_V2 = "sentientos.qualified_procedure_history_selection:v2"
+_SCHEMA_V3 = "sentientos.qualified_procedure_history_selection:v3"
 _PERMISSION_INVENTORY_EVIDENCE_TYPE = (
     "qualified_procedure_permission_inventory")
 
@@ -141,7 +142,7 @@ def select_qualified_procedure_by_acquisition_history(*,
     if selected not in revisions:
         raise ValueError("qualified_procedure_history_selection_out_of_inventory")
     semantic = {
-        "schema_version": _SCHEMA_V2,
+        "schema_version": _SCHEMA_V3,
         "task_profile_digest": task_profile_digest,
         "procedure_archive_digest": procedure_archive_digest,
         "permission_inventory_digest": permission_inventory_digest,
@@ -155,6 +156,11 @@ def select_qualified_procedure_by_acquisition_history(*,
         "history_selection_record": base_selection,
         "history_selection_digest": base_selection["selection_digest"],
         "history_records_scanned": base_selection["history_records_scanned"],
+        "outcome_receipt_rechecks": base_selection[
+            "outcome_receipt_rechecks"],
+        "history_inventory_receipt_rechecks": base_selection[
+            "history_inventory_receipt_rechecks"],
+        "permission_inventory_receipt_rechecks": 1,
         "outcome_evidence_reverified": base_selection[
             "outcome_evidence_reverified"],
         "history_inventory_reverified": base_selection[
@@ -164,7 +170,8 @@ def select_qualified_procedure_by_acquisition_history(*,
         "answer_values_recorded": base_selection["answer_values_recorded"],
         "permission_inventory_verification_count": 1,
         "evidence_receipt_rechecks": (
-            base_selection["history_records_scanned"] + 2),
+            base_selection["outcome_receipt_rechecks"]
+            + base_selection["history_inventory_receipt_rechecks"] + 1),
         "selection_work_units": base_selection["selection_work_units"] + 1,
         "authority": False,
         "execution_authority": False,
@@ -203,14 +210,42 @@ def reverify_qualified_procedure_history_selection(*,
         history_task_profile_digests=history_task_profile_digests,
         minimum_observations_per_source=minimum_observations_per_source,
     )
-    if (isinstance(selection_record, Mapping)
-            and selection_record.get("schema_version") == _SCHEMA):
-        expected.pop("evidence_receipt_rechecks")
-        expected["schema_version"] = _SCHEMA
-        expected["selection_digest"] = _digest({
-            key: value for key, value in expected.items()
-            if key != "selection_digest"})
-    if not isinstance(selection_record, Mapping) or dict(selection_record) != expected:
+    replay_matches = (isinstance(selection_record, Mapping)
+        and dict(selection_record) == expected)
+    if (not replay_matches and isinstance(selection_record, Mapping)
+            and selection_record.get("schema_version") in {
+                _SCHEMA, _SCHEMA_V2}):
+        schema = selection_record["schema_version"]
+        for generic_schema in (
+                "sentientos.acquisition_strategy_history_selection:v3",
+                "sentientos.acquisition_strategy_history_selection:v2"):
+            generic = expected["history_selection_record"]
+            legacy_history = {key: value for key, value in generic.items()
+                if key not in {"outcome_receipt_rechecks",
+                    "history_inventory_receipt_rechecks", "selection_digest"}}
+            if generic_schema.endswith(":v2"):
+                legacy_history.pop("minimum_observations_per_strategy", None)
+                legacy_history.pop("strategy_observation_counts", None)
+            legacy_history["schema_version"] = generic_schema
+            legacy_history["selection_digest"] = _digest(legacy_history)
+            legacy = dict(expected)
+            legacy["history_selection_record"] = legacy_history
+            legacy["history_selection_digest"] = legacy_history[
+                "selection_digest"]
+            for key in ("outcome_receipt_rechecks",
+                    "history_inventory_receipt_rechecks",
+                    "permission_inventory_receipt_rechecks"):
+                legacy.pop(key, None)
+            legacy["schema_version"] = schema
+            if schema == _SCHEMA:
+                legacy.pop("evidence_receipt_rechecks", None)
+            legacy["selection_digest"] = _digest({
+                key: value for key, value in legacy.items()
+                if key != "selection_digest"})
+            if dict(selection_record) == legacy:
+                replay_matches = True
+                break
+    if not replay_matches:
         raise ValueError("qualified_procedure_history_selection_replay_mismatch")
     generic = reverify_experiment_acquisition_strategy_selection(
         selection_record=selection_record["history_selection_record"],
@@ -226,15 +261,28 @@ def reverify_qualified_procedure_history_selection(*,
         history_task_profile_digests=history_task_profile_digests,
         minimum_observations_per_strategy=minimum_observations_per_source,
     )
-    additional_rechecks = (expected["history_records_scanned"] + 1)
+    outcome_rechecks = (expected["outcome_receipt_rechecks"]
+        + generic["outcome_receipt_rechecks"])
+    history_inventory_rechecks = (
+        expected["history_inventory_receipt_rechecks"]
+        + generic["history_inventory_receipt_rechecks"])
+    permission_inventory_rechecks = expected[
+        "permission_inventory_receipt_rechecks"]
     return {
+        "schema_version":
+            "sentientos.qualified_procedure_history_selection_verification:v2",
         "evidence_receipt_rechecks": (
-            expected.get("evidence_receipt_rechecks",
-                expected["history_records_scanned"] + 2)
-            + additional_rechecks),
+            outcome_rechecks + history_inventory_rechecks
+            + permission_inventory_rechecks),
+        "outcome_receipt_rechecks": outcome_rechecks,
+        "history_inventory_receipt_rechecks": history_inventory_rechecks,
+        "permission_inventory_receipt_rechecks": permission_inventory_rechecks,
         "permission_inventory_verification_count": 1,
-        "selection_digest": expected["selection_digest"],
-        "history_selection_digest": generic["selection_digest"],
+        "selection_work_units": (expected["selection_work_units"]
+            + generic["selection_work_units"]),
+        "selection_digest": selection_record["selection_digest"],
+        "history_selection_digest": selection_record[
+            "history_selection_digest"],
         "permission_inventory_digest": permission_inventory_digest,
         "permission_inventory_reverified": True,
         "same_eligible_source_set_reverified": True,

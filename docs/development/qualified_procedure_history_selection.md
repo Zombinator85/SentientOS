@@ -18,11 +18,28 @@ set. Thin or empty history keeps the declared default. Permission-inventory
 verification is included in the source-selection work count; it grants no
 execution authority.
 
+The selection receipt records the minimum observations required per strategy
+and the number of matching observations for each strategy after profile,
+archive, and revision filtering. This distinguishes an empty or out-of-scope
+history inventory from relevant evidence that remains below the selection
+threshold, without changing the threshold or making thin evidence eligible.
+Schema v4 also records `outcome_receipt_rechecks` and
+`history_inventory_receipt_rechecks` as separate dimensions. A successful
+selection rechecks every supplied outcome receipt once, including records that
+are later excluded by profile, archive, or revision scope, and rechecks the
+frozen inventory receipt once. These counts are not folded into
+`selection_work_units`. A selection replay repeats those checks and returns its
+own counts so a runner can include both passes in lifecycle accounting. The
+qualified-procedure adapter also reports permission-inventory receipt checks
+separately, and its verification receipt totals each receipt type across the
+initial selection and replay.
+
 The outcome ledger retains qualification failures and records feedback labels,
 search work, elapsed time, and peak memory separately. The selector currently
 ranks by qualification rate, pair evaluations, candidate-example evaluations,
 and feedback labels; its own history scan and estimation work are counted in
-`selection_work_units`. Within the selected profile, archive, and strategy
+`selection_work_units`, while outcome and inventory receipt checks are
+reported separately. Within the selected profile, archive, and strategy
 revision scope, one strategy may contribute at most one outcome per source
 task digest. Repeated attempts on the same task are rejected instead of
 inflating the observation count; they do not provide independent evidence of
@@ -169,13 +186,16 @@ For every task, report at least:
   candidate-example, primitive, and qualification costs; generation chains
   sum pair checks across stages. Per-generation search counts include the
   caller's initial search and the one search replay performed before
-  qualification. When history selection is enabled, its scan and work-unit
-  counts likewise include initial selection and one replay. These counts do
-  not include source-inventory scans or external receipt-verifier calls;
-  those remain separate lifecycle-ledger costs.
+qualification. When history selection is enabled, its scan and work-unit
+  counts likewise include initial selection and one replay. The v4 receipt
+recheck counts cover the supplied outcome records and frozen history inventory
+for each pass. They do not include source-inventory scans or external
+verification of source-qualification receipts; those remain separate
+lifecycle-ledger costs.
 - Qualification status and independently scored held-out exact accuracy.
-- Source-history records scanned, outcome receipts reverified, inventory
-  verification, selection work units, selection elapsed time, and peak memory.
+- Source-history records scanned, outcome receipts rechecked, inventory
+  receipts rechecked, selection work units, selection elapsed time, and peak
+  memory. Count the initial selection and replay receipt checks separately.
 - Archive and outcome-history preparation costs, reported separately and
   included in any whole-lifecycle comparison. In the history arm, include the
   cost of creating the prior-profile outcome bank; do not treat an externally
