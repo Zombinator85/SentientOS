@@ -70,6 +70,14 @@ not an all-in lifecycle-cost reduction. The evaluation roster used an
 experimenter-selected pair inventory, so autonomous source ranking was not
 tested. The result is limited to this synthetic typed composition family.
 
+This cohort is distinct from the [Gen 4 paired history-enabled versus
+history-withheld evaluation](cumulative_procedure_history_generation4_history_stage_score.md),
+which found 0/15 qualified targets in both arms. The cohorts test different
+conditions: the result here concerns access to a previously acquired procedure
+archive during composition search, while the Gen 4 paired evaluation isolates
+access to prior outcome records. The positive archive-reuse result does not
+override that null history-only result.
+
 The separate [full lifecycle cost protocol](cumulative_procedure_full_lifecycle_cost_protocol.md)
 defines a stricter history-only ablation in which both arms receive the same
 frozen procedure and candidate inventories and differ only in access to prior
