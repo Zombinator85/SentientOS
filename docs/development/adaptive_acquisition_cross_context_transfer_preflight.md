@@ -59,6 +59,16 @@ the invocation receipt. The control arm receives no candidate packet. Ordinary
 owner retrieval and its context filter remain unchanged, and a candidate packet
 must not be written into retained memory.
 
+The preflight module now provides a packet builder for preparing that
+experiment input. It first revalidates the complete preflight, then requires a
+separate projection receipt bound to the exact source record, source context,
+target task, target context, model identity, and projection digest. It rejects
+common answer and held-out-result fields in the projection. The resulting
+packet is only a data artifact: this function does not place it in a resident
+prompt, invoke a model, qualify transfer, or write memory. A future runner must
+still be separately reviewed and must preserve the control-arm and custody
+rules above.
+
 ## Evidence and claim limits
 
 The artifact verifies only that the source and target bindings, receipt
@@ -74,6 +84,11 @@ fresh held-out evaluation after restart.
 Keep source acquisition cost separate from target-stage cost. Report the
 source cost in any lifecycle comparison; a lower marginal target cost alone
 does not establish lower total acquisition cost or recursive improvement.
+
+The packet builder's fixture tests verify digest and receipt binding, projection
+drift rejection, and answer-field rejection. They do not establish that a model
+receives or uses the packet, that a procedure transfers, or that acquisition
+cost falls.
 
 ## Implementation references
 
