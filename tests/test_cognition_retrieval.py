@@ -144,9 +144,25 @@ def test_correct_row_fit_ignores_wrong_answers_but_rejects_malformed_rows() -> N
             "abstained": False}]) is None
 
 
-def test_correct_row_negative_control_cannot_match_any_scored_answer() -> None:
+def test_correct_row_negative_control_tries_alternate_safe_offset() -> None:
     examples = [*_examples(),
         {"probe_input": 13, "observed_answer": 28,
+            "evaluator_correct": False, "abstained": False}]
+
+    control = derive_ordinary_chat_integer_affine_negative_control_from_correct_rows(
+        TASK_FAMILY, examples)
+    assert control == {
+        "multiplier": 2, "offset": 0,
+        "support_input_range": [10, 12]}
+    assert all(control["multiplier"] * row["probe_input"]
+        + control["offset"] != row["observed_answer"] for row in examples)
+
+
+def test_correct_row_negative_control_rejects_when_both_offsets_match_answers() -> None:
+    examples = [*_examples(),
+        {"probe_input": 13, "observed_answer": 28,
+            "evaluator_correct": False, "abstained": False},
+        {"probe_input": 14, "observed_answer": 28,
             "evaluator_correct": False, "abstained": False}]
 
     assert derive_ordinary_chat_integer_affine_negative_control_from_correct_rows(
