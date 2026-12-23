@@ -11218,19 +11218,35 @@ class LocalModelDurableLearningReceiptVerifier:
         self._feedback_policy_verifier = feedback_policy_verifier
 
     def verify_feedback_batch(self, *, protocol: Mapping[str, Any],
-            feedback_records: Sequence[Mapping[str, Any]]) -> bool:
-        """Preflight all task-family bindings before the first acquisition call."""
+            feedback_records: Sequence[Mapping[str, Any]] | Mapping[
+                str, Sequence[Mapping[str, Any]]]) -> bool:
+        """Preflight the bound feedback schedule before acquisition calls."""
         if (not callable(self._feedback_policy_verifier)
-                or not isinstance(feedback_records, Sequence)
-                or isinstance(feedback_records, (str, bytes))):
+                or not isinstance(protocol.get("acquisition_task_digests"), Sequence)
+                or isinstance(protocol.get("acquisition_task_digests"), (str, bytes))):
+            return False
+        task_digests = list(protocol["acquisition_task_digests"])
+        if not task_digests or any(not isinstance(item, str) or not item
+                for item in task_digests) or len(set(task_digests)) != len(task_digests):
+            return False
+        if isinstance(feedback_records, Mapping):
+            if set(feedback_records) != set(task_digests):
+                return False
+            records_by_task = {digest: feedback_records[digest]
+                for digest in task_digests}
+        elif (isinstance(feedback_records, Sequence)
+                and not isinstance(feedback_records, (str, bytes))):
+            records_by_task = {digest: feedback_records
+                for digest in task_digests}
+        else:
+            return False
+        if any(not isinstance(records, Sequence)
+                or isinstance(records, (str, bytes))
+                or any(not isinstance(row, Mapping) for row in records)
+                for records in records_by_task.values()):
             return False
         if protocol.get("feedback_policy_digest") == NO_FEEDBACK_POLICY_DIGEST:
-            if feedback_records:
-                return False
-            task_digests = protocol.get("acquisition_task_digests")
-            if (not isinstance(task_digests, Sequence)
-                    or isinstance(task_digests, (str, bytes))
-                    or not task_digests):
+            if any(records for records in records_by_task.values()):
                 return False
             refs: list[dict[str, str]] = []
             digests: list[str] = []
@@ -11242,23 +11258,24 @@ class LocalModelDurableLearningReceiptVerifier:
                 expected_feedback_digests=digests,
                 feedback_records_digest=records_digest) is True
                 for task_digest in task_digests)
-        if (not feedback_records
-                or any(not isinstance(row, Mapping)
-                    or row.get("feedback_policy_digest") !=
+        for task_digest, task_records in records_by_task.items():
+            if (not task_records
+                    or any(row.get("feedback_policy_digest") !=
                         protocol.get("feedback_policy_digest")
-                    or row.get("feedback_digest") !=
-                        _feedback_record_digest(row)
-                    for row in feedback_records)
-                or len({row.get("feedback_source_id") for row in feedback_records})
-                    != len(feedback_records)):
-            return False
-        digests = [row["feedback_digest"] for row in feedback_records]
-        refs = [{"source_id": row["feedback_source_id"],
-            "feedback_digest": row["feedback_digest"]}
-            for row in feedback_records]
-        records_digest = digest_payload({"feedback_records": [dict(row)
-            for row in feedback_records]})
-        for task_digest in protocol.get("acquisition_task_digests", ()):
+                        or row.get("feedback_digest") !=
+                            _feedback_record_digest(row)
+                        or not isinstance(row.get("feedback_source_id"), str)
+                        or not row.get("feedback_source_id")
+                        for row in task_records)
+                    or len({row.get("feedback_source_id") for row in task_records})
+                        != len(task_records)):
+                return False
+            digests = [row["feedback_digest"] for row in task_records]
+            refs = [{"source_id": row["feedback_source_id"],
+                "feedback_digest": row["feedback_digest"]}
+                for row in task_records]
+            records_digest = digest_payload({"feedback_records": [dict(row)
+                for row in task_records]})
             if self._feedback_policy_verifier(protocol=dict(protocol),
                     task_digest=task_digest,
                     feedback_policy_digest=protocol["feedback_policy_digest"],
@@ -16904,7 +16921,8 @@ class DurableDevelopmentalLearningRunner:
     def _recover_interrupted_attempts(self, *, protocol: Mapping[str, Any],
             phase: str, completed_outcomes: Mapping[tuple[str, str],
                 Mapping[str, Any]],
-            feedback_records: Sequence[Mapping[str, Any]] = (),
+            feedback_records: Sequence[Mapping[str, Any]] | Mapping[
+                str, Sequence[Mapping[str, Any]]] = (),
             acquisition_outcomes: Sequence[Mapping[str, Any]] = ()
             ) -> list[dict[str, Any]]:
         attempts = self._store.unresolved_invocation_attempts(protocol,
@@ -16916,13 +16934,16 @@ class DurableDevelopmentalLearningRunner:
             "recover_completed_invocation", None)
         if not callable(recover):
             raise ValueError("durable_learning_attempt_unresolved")
-        feedback_digests = [row.get("feedback_digest")
-            for row in feedback_records]
         recovered_outcomes = []
         for attempt in attempts:
             condition = attempt["condition"]
             task_digest = attempt["task_digest"]
             if phase == "acquisition":
+                task_feedback_records = (list(feedback_records.get(
+                    task_digest, ())) if isinstance(feedback_records, Mapping)
+                    else list(feedback_records))
+                feedback_digests = [row.get("feedback_digest")
+                    for row in task_feedback_records]
                 experiences = (self._experience_source_for(condition).records_for_prompt(
                     protocol=protocol, task_digest=task_digest)
                     if condition == _CONDITIONS[0] else [])
@@ -16930,7 +16951,7 @@ class DurableDevelopmentalLearningRunner:
                     task_descriptor=_task_row(protocol, task_digest,
                         phase)["descriptor"], phase=phase,
                     condition=condition, experience_records=experiences,
-                    feedback_records=feedback_records)
+                    feedback_records=task_feedback_records)
                 available_experience_digests = (
                     list(protocol["acquisition_experience_digests"])
                     if condition == _CONDITIONS[0] else [])
@@ -16992,7 +17013,9 @@ class DurableDevelopmentalLearningRunner:
         return recovered_outcomes
 
     def run_acquisition(self, *, protocol: Mapping[str, Any],
-            feedback_records: Sequence[Mapping[str, Any]],
+            feedback_records: Sequence[Mapping[str, Any]] = (),
+            feedback_records_by_task: Mapping[str,
+                Sequence[Mapping[str, Any]]] | None = None,
             existing_outcomes: Sequence[Mapping[str, Any]] = ()
             ) -> list[dict[str, Any]]:
         """Run any missing paired acquisition calls and persist their outcomes."""
@@ -17005,18 +17028,55 @@ class DurableDevelopmentalLearningRunner:
             for task_digest in protocol["acquisition_task_digests"]}
         if not set(existing).issubset(expected):
             raise ValueError("durable_learning_existing_acquisition_unbound")
-        feedback_digests = [row.get("feedback_digest")
-            for row in feedback_records if isinstance(row, Mapping)]
-        if len(feedback_digests) != len(feedback_records):
+        task_digests = list(protocol["acquisition_task_digests"])
+        if (not task_digests
+                or any(not isinstance(item, str) or not item
+                    for item in task_digests)
+                or len(set(task_digests)) != len(task_digests)):
+            raise ValueError("durable_learning_acquisition_task_schedule_invalid")
+        if feedback_records_by_task is not None:
+            if feedback_records:
+                raise ValueError("durable_learning_feedback_schedule_ambiguous")
+            if (not isinstance(feedback_records_by_task, Mapping)
+                    or set(feedback_records_by_task) != set(task_digests)):
+                raise ValueError("durable_learning_feedback_task_set_invalid")
+            feedback_by_task = {digest: list(feedback_records_by_task[digest])
+                if isinstance(feedback_records_by_task[digest], Sequence)
+                    and not isinstance(feedback_records_by_task[digest], (str, bytes))
+                else [] for digest in task_digests}
+            if any(not isinstance(feedback_records_by_task[digest], Sequence)
+                    or isinstance(feedback_records_by_task[digest], (str, bytes))
+                    for digest in task_digests):
+                raise ValueError("durable_learning_feedback_record_invalid")
+        elif (isinstance(feedback_records, Sequence)
+                and not isinstance(feedback_records, (str, bytes))):
+            shared_feedback = list(feedback_records)
+            feedback_by_task = {digest: list(shared_feedback)
+                for digest in task_digests}
+        else:
             raise ValueError("durable_learning_feedback_record_invalid")
+        if any(any(not isinstance(row, Mapping)
+                    or row.get("feedback_digest") != _feedback_record_digest(row)
+                    or not isinstance(row.get("feedback_source_id"), str)
+                    or not row.get("feedback_source_id")
+                    for row in records)
+                or len({row.get("feedback_source_id") for row in records})
+                    != len(records)
+                for records in feedback_by_task.values()):
+            raise ValueError("durable_learning_feedback_record_invalid")
+        shared_batches = (len({digest_payload({"feedback_records": records})
+            for records in feedback_by_task.values()}) <= 1)
+        preflight_feedback_records = (
+            feedback_by_task[task_digests[0]] if shared_batches
+            else feedback_by_task)
         preflight = getattr(self._receipt_verifier,
             "verify_feedback_batch", None)
         if not callable(preflight) or preflight(protocol=dict(protocol),
-                feedback_records=feedback_records) is not True:
+                feedback_records=preflight_feedback_records) is not True:
             raise ValueError("durable_learning_feedback_batch_preflight_failed")
         recovered = self._recover_interrupted_attempts(protocol=protocol,
             phase="acquisition", completed_outcomes=existing,
-            feedback_records=feedback_records)
+            feedback_records=feedback_by_task)
         for outcome in recovered:
             existing[(outcome["condition"], outcome["task_digest"])] = outcome
         self._store.verify_no_unresolved_attempts(protocol, phase="acquisition",
@@ -17025,6 +17085,9 @@ class DurableDevelopmentalLearningRunner:
         prepared: dict[tuple[str, str], tuple[list[dict[str, Any]], str,
             DurableLearningPromptGuard]] = {}
         for task_digest in protocol["acquisition_task_digests"]:
+            # Each scheduled task receives only its precommitted feedback
+            # records; the prompt guard binds this exact per-task disclosure.
+            task_feedback_records = feedback_by_task[task_digest]
             for condition in protocol["condition_contract"][
                     "acquisition_order_by_task"][task_digest]:
                 key = (condition, task_digest)
@@ -17038,7 +17101,7 @@ class DurableDevelopmentalLearningRunner:
                         "acquisition")["descriptor"],
                     phase="acquisition", condition=condition,
                     experience_records=experiences,
-                    feedback_records=feedback_records)
+                    feedback_records=task_feedback_records)
                 attempt_prompt_digest = digest_payload({"prompt": prompt})
                 guard = DurableLearningPromptGuard(protocol=protocol,
                     phase="acquisition", condition=condition,
@@ -17046,7 +17109,7 @@ class DurableDevelopmentalLearningRunner:
                     retained_state_snapshot_resolver=(
                         self._snapshot_resolver_for(condition)),
                     experience_records=experiences,
-                    feedback_records=feedback_records,
+                    feedback_records=task_feedback_records,
                     on_pre_effect_evidence=lambda _evidence,
                         attempt_condition=condition,
                         attempt_task_digest=task_digest,
@@ -17074,6 +17137,8 @@ class DurableDevelopmentalLearningRunner:
                     raise ValueError("durable_learning_prompt_guard_not_invoked")
                 score, scorer_attestation = self._score(protocol, task_digest,
                     "acquisition", invocation["output"])
+                task_feedback_digests = [row["feedback_digest"]
+                    for row in feedback_by_task[task_digest]]
                 outcome = make_durable_learning_outcome(protocol=protocol,
                     phase="acquisition", condition=condition,
                     task_digest=task_digest, prompt_digest=guard.prompt_digest,
@@ -17087,7 +17152,7 @@ class DurableDevelopmentalLearningRunner:
                     available_experience_digests=(
                         list(protocol["acquisition_experience_digests"])
                         if condition == _CONDITIONS[0] else []),
-                    preceding_feedback_digests=feedback_digests,
+                    preceding_feedback_digests=task_feedback_digests,
                     output=invocation["output"])
                 self._store.persist_outcome(protocol, outcome)
                 results[key] = outcome
