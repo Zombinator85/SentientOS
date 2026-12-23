@@ -27,13 +27,17 @@ out-of-range probe.
 ## Integration boundary
 
 The generic-family exclusion remains the default. The proof helper does not
-change task schemas or ordinary prompt construction. A future experiment
-preflight must bind the proof to its frozen target task and arm protocol, use
-only the proof's answer-free projection in the target prompt, and keep the
-source records available to the owner for re-verification. The helper alone
-does not establish that such a prompt was constructed or delivered.
+change task schemas or ordinary prompt construction. An opt-in prompt
+projection now re-verifies the proof against the owner-resolved source packets
+and target descriptor, then returns only the relation, target binding, proof
+digest, aggregate counts, and non-authority limits. It omits source record IDs
+and raw answers. This primitive still is not wired into a frozen experiment
+preflight or ordinary resident prompt path; a caller must bind it to the frozen
+target task and arm protocol and record exactly what was delivered. The helper
+and projection alone do not establish transfer performance or learning.
 
 The focused CPU tests use synthetic owner-packet fixtures to check exact
 binding, registry mismatch rejection, recurrence-context rejection, proof
-tampering rejection, and bounded deterministic execution. They do not score a
-cohort, establish transfer performance, or demonstrate durable learning.
+tampering rejection, the answer-free projection, and bounded deterministic
+execution. They do not score a cohort, establish transfer performance, or
+demonstrate durable learning.

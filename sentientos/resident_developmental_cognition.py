@@ -4261,6 +4261,41 @@ def _execute_cross_family_feedback_applicability_proof(*, history: object,
     return [mapping[0] * value + mapping[1] for value in probe_inputs]
 
 
+def _cross_family_feedback_applicability_prompt_projection(*, history: object,
+        target_task_descriptor: object, proof: object) -> dict[str, Any] | None:
+    """Reverify a proof and expose only its answer-free target prompt fields.
+
+    This is an explicit caller primitive. It is not enabled by the ordinary
+    candidate projection setting and does not itself establish transfer.
+    """
+    verified = _verify_cross_family_feedback_applicability_proof(
+        history=history, target_task_descriptor=target_task_descriptor,
+        proof=proof)
+    if verified is None:
+        return None
+    return {
+        "schema_version": (
+            "sentientos.cross_family_feedback_applicability_prompt_projection:v1"),
+        "target_task_family_id": verified["target_task_family_id"],
+        "target_task_digest": verified["target_task_digest"],
+        "relation": verified["relation"],
+        "target_registry_mapping_digest": verified[
+            "target_registry_mapping_digest"],
+        "proof_digest": verified["proof_digest"],
+        "source_record_count": verified["source_record_count"],
+        "source_feedback_observation_count": verified[
+            "source_feedback_observation_count"],
+        "supporting_distinct_input_count": verified[
+            "supporting_distinct_input_count"],
+        "use_policy": "caller_must_bind_target_probes_before_fallible_relation_application",
+        "raw_source_answers_included": False,
+        "target_answers_inspected": False,
+        "held_out_transfer_evaluated": False,
+        "learning_established": False,
+        "authority": False,
+    }
+
+
 def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
         include_registered_scope: bool = False,
         include_prescriptive_use_policy: bool = False,
