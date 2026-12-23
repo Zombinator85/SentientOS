@@ -278,6 +278,27 @@ def test_governed_receipt_preserves_only_allowlisted_backend_diagnostic(
     assert validate_receipt(receipt.to_dict())[0]
 
 
+def test_governed_receipt_preserves_allowlisted_transport_diagnostic(
+        tmp_path: Path) -> None:
+    _, inv = _invoker(tmp_path)
+
+    class DiagnosticFailureModel(FakeModel):
+        def generate(self, prompt: str, **kwargs: object) -> str:
+            self.calls += 1
+            raise ModelLoadError("ollama_local_generation_failed",
+                diagnostic_code="ollama_transport_timeout")
+
+    inv.model = DiagnosticFailureModel()
+    request = inv.build_request(purpose="local_user_chat", prompt="hello",
+        caller="test", correlation_id="backend-transport-diagnostic")
+
+    receipt = inv.invoke(request)
+
+    assert receipt.status == "backend_failure"
+    assert receipt.reason_codes == ("backend_failure:ollama_transport_timeout",)
+    assert validate_receipt(receipt.to_dict())[0]
+
+
 def test_admitted_chat_receipt_is_digest_bound(tmp_path: Path) -> None:
     fake, inv = _invoker(tmp_path, "hello")
     req = inv.build_request(purpose="local_user_chat", prompt="hi", caller="test", correlation_id="c1")
