@@ -7,6 +7,7 @@ import json
 import ipaddress
 import stat
 import http.client
+import socket
 import threading
 import time
 import urllib.parse
@@ -224,6 +225,17 @@ class ModelLoadError(RuntimeError):
     def __init__(self, message: str, *, diagnostic_code: str | None = None) -> None:
         super().__init__(message)
         self.diagnostic_code = diagnostic_code
+
+
+def _ollama_transport_error_diagnostic(exc: Exception) -> str:
+    """Map transport exceptions to bounded codes without retaining their text."""
+    if isinstance(exc, (TimeoutError, socket.timeout)):
+        return "ollama_transport_timeout"
+    if isinstance(exc, ConnectionError):
+        return "ollama_transport_connection_failure"
+    if isinstance(exc, http.client.HTTPException):
+        return "ollama_transport_protocol_failure"
+    return "ollama_transport_other"
 
 
 def _ollama_server_error_diagnostic(message: str) -> str:
@@ -585,7 +597,8 @@ class _OllamaBackend(_ModelBackend):
         except ModelLoadError:
             raise
         except Exception as exc:
-            raise ModelLoadError("ollama_local_generation_failed") from exc
+            raise ModelLoadError("ollama_local_generation_failed",
+                diagnostic_code=_ollama_transport_error_diagnostic(exc)) from exc
         finally:
             connection.close()
             with self._active_request_lock:

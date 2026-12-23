@@ -62,6 +62,10 @@ OLLAMA_BACKEND_DIAGNOSTICS = frozenset({
     "ollama_server_worker_failure",
     "ollama_server_request_rejected",
     "ollama_server_other",
+    "ollama_transport_timeout",
+    "ollama_transport_connection_failure",
+    "ollama_transport_protocol_failure",
+    "ollama_transport_other",
 })
 
 
