@@ -202,21 +202,21 @@ def derive_ordinary_chat_integer_affine_negative_control_from_correct_rows(
     if hypothesis is None:
         return None
     offset = hypothesis["offset"]
-    control_offset = next((value for value in (offset + 1, offset - 1)
-        if len(str(value)) == len(str(offset))), None)
-    if control_offset is None:
-        return None
-    control = {"multiplier": hypothesis["multiplier"],
-        "offset": control_offset,
-        "support_input_range": list(hypothesis["support_input_range"])}
-    if any(isinstance(row, Mapping)
-            and type(row.get("probe_input")) is int
-            and type(row.get("observed_answer")) is int
-            and control["multiplier"] * row["probe_input"]
-                + control["offset"] == row["observed_answer"]
-            for row in examples):
-        return None
-    return control
+    for control_offset in (offset + 1, offset - 1):
+        if len(str(control_offset)) != len(str(offset)):
+            continue
+        control = {"multiplier": hypothesis["multiplier"],
+            "offset": control_offset,
+            "support_input_range": list(hypothesis["support_input_range"])}
+        if any(isinstance(row, Mapping)
+                and type(row.get("probe_input")) is int
+                and type(row.get("observed_answer")) is int
+                and control["multiplier"] * row["probe_input"]
+                    + control["offset"] == row["observed_answer"]
+                for row in examples):
+            continue
+        return control
+    return None
 
 
 _QUERY_NEGATION_WORD_PATTERN = re.compile(
