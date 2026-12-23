@@ -26,7 +26,7 @@ Review recomputed the canonical protocol, freeze, score, and independent-audit d
 - Selector source: `sentientos/affine_skill_composition.py`, SHA-256 `cb0abb568ae8ca62dc4994e3179803444e1dc98ad798c5d44a61767308c2293a`.
 - Focused test: `tests/test_affine_skill_composition.py`, SHA-256 `f3c887f70bf330b0bcbc616f162d977ef15b250f6409e301785f9b508426bd75`.
 
-The selector implementation matching the frozen source hash is now available for public review in [PR #3938](https://github.com/Zombinator85/SentientOS/pull/3938). The frozen test-file hash identifies the historical test snapshot; the current test file in #3938 has since changed. The private source procedure records and cohort remain unavailable in this repository, so the experiment is not independently reproducible from this report. No private answer key, raw treatment receipt, or frozen cohort is included.
+The selector snapshot matching the frozen source hash is preserved at commit [`56206c1`](https://github.com/Zombinator85/SentientOS/blob/56206c1ad253bd70becf087cd6d3264f2a9ad268/sentientos/affine_skill_composition.py). [PR #3938](https://github.com/Zombinator85/SentientOS/pull/3938) merged that implementation with a later context-isolation correction, so the current `main` source differs from the frozen snapshot. The frozen test-file hash identifies its historical test snapshot; the current test file also differs. The private source procedure records and cohort remain unavailable in this repository, so the experiment is not independently reproducible from this report. No private answer key, raw treatment receipt, or frozen cohort is included.
 
 ## Limits
 
