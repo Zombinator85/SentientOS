@@ -129,6 +129,10 @@ def test_same_permission_inventory_with_history_changes_selected_source():
     assert treatment["eligible_source_candidate_digests"] == (
         control["eligible_source_candidate_digests"])
     assert treatment["history_records_scanned"] == 4
+    assert treatment["outcome_receipt_rechecks"] == 4
+    assert treatment["history_inventory_receipt_rechecks"] == 1
+    assert treatment["permission_inventory_receipt_rechecks"] == 1
+    assert treatment["evidence_receipt_rechecks"] == 6
     assert control["history_records_scanned"] == 0
     replay = reverify_qualified_procedure_history_selection(
         selection_record=treatment,
@@ -136,6 +140,60 @@ def test_same_permission_inventory_with_history_changes_selected_source():
             permission_digest=permission, profile=profile, archive=archive))
     assert replay["same_eligible_source_set_reverified"] is True
     assert replay["history_reverified"] is True
+    assert replay["outcome_receipt_rechecks"] == 8
+    assert replay["history_inventory_receipt_rechecks"] == 2
+    assert replay["permission_inventory_receipt_rechecks"] == 1
+    assert replay["evidence_receipt_rechecks"] == 11
+    assert replay["selection_work_units"] == 13
+
+
+def test_legacy_history_selection_receipts_replay():
+    source_a = _digest({"qualified_source": "a"})
+    source_b = _digest({"qualified_source": "b"})
+    profile = _digest({"task_profile": "same-typed-family"})
+    archive = _digest({"archive": "same-frozen-procedure-library"})
+    permission = _digest({"permission_inventory": [source_a, source_b]})
+    records = [_outcome(source=source_b, index=index, qualified=True,
+        pair_evaluations=20, profile=profile, archive=archive)
+        for index in (1, 2)]
+    inputs = _inputs(sources=[source_a, source_b], records=records,
+        permission_digest=permission, profile=profile, archive=archive)
+    current = select_qualified_procedure_by_acquisition_history(**inputs)
+
+    legacy_records = []
+    for outer_schema, inner_schema in (
+            ("sentientos.qualified_procedure_history_selection:v2",
+                "sentientos.acquisition_strategy_history_selection:v3"),
+            ("sentientos.qualified_procedure_history_selection:v1",
+                "sentientos.acquisition_strategy_history_selection:v2")):
+        inner = {key: value for key, value
+            in current["history_selection_record"].items()
+            if key not in {"outcome_receipt_rechecks",
+                "history_inventory_receipt_rechecks", "selection_digest"}}
+        if inner_schema.endswith(":v2"):
+            inner.pop("minimum_observations_per_strategy", None)
+            inner.pop("strategy_observation_counts", None)
+        inner["schema_version"] = inner_schema
+        inner["selection_digest"] = _digest(inner)
+        outer = dict(current)
+        outer["schema_version"] = outer_schema
+        outer["history_selection_record"] = inner
+        outer["history_selection_digest"] = inner["selection_digest"]
+        for key in ("outcome_receipt_rechecks",
+                "history_inventory_receipt_rechecks",
+                "permission_inventory_receipt_rechecks"):
+            outer.pop(key, None)
+        if outer_schema.endswith(":v1"):
+            outer.pop("evidence_receipt_rechecks")
+        outer["selection_digest"] = _digest({
+            key: value for key, value in outer.items()
+            if key != "selection_digest"})
+        legacy_records.append(outer)
+
+    for legacy in legacy_records:
+        replay = reverify_qualified_procedure_history_selection(
+            selection_record=legacy, **inputs)
+        assert replay["selection_digest"] == legacy["selection_digest"]
 
 
 def test_selection_rejects_history_for_different_archive_or_profile():

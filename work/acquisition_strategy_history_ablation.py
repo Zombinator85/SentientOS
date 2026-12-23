@@ -19,7 +19,8 @@ _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 _OUTCOME_SCHEMA = "sentientos.acquisition_strategy_outcome:v1"
 _OUTCOME_SCHEMA_V2 = "sentientos.acquisition_strategy_outcome:v2"
 _SELECTION_SCHEMA_V2 = "sentientos.acquisition_strategy_history_selection:v2"
-_SELECTION_SCHEMA = "sentientos.acquisition_strategy_history_selection:v3"
+_SELECTION_SCHEMA_V3 = "sentientos.acquisition_strategy_history_selection:v3"
+_SELECTION_SCHEMA = "sentientos.acquisition_strategy_history_selection:v4"
 _OUTCOME_EVIDENCE_TYPE = "independently_scored_strategy_outcome"
 _INVENTORY_EVIDENCE_TYPE = "frozen_strategy_outcome_inventory"
 _COST_KEYS = ("pair_evaluations", "candidate_example_evaluations",
@@ -393,6 +394,8 @@ def select_experiment_acquisition_strategy(*,
         "selected_strategy_id": selected_id,
         "fallback_reason": fallback_reason,
         "history_records_scanned": len(checked),
+        "outcome_receipt_rechecks": len(checked),
+        "history_inventory_receipt_rechecks": 1,
         "selection_work_units": len(checked) + len(estimates),
         "outcome_evidence_reverified": True,
         "history_inventory_reverified": True,
@@ -411,10 +414,21 @@ def reverify_experiment_acquisition_strategy_selection(*,
         and dict(selection_record) == expected)
     if (not replay_matches
             and isinstance(selection_record, Mapping)
+            and selection_record.get("schema_version") == _SELECTION_SCHEMA_V3):
+        legacy_semantic = {key: value for key, value in expected.items()
+            if key not in {"outcome_receipt_rechecks",
+                "history_inventory_receipt_rechecks", "selection_digest"}}
+        legacy_semantic["schema_version"] = _SELECTION_SCHEMA_V3
+        legacy_expected = {**legacy_semantic,
+            "selection_digest": _digest(legacy_semantic)}
+        replay_matches = dict(selection_record) == legacy_expected
+    if (not replay_matches
+            and isinstance(selection_record, Mapping)
             and selection_record.get("schema_version") == _SELECTION_SCHEMA_V2):
         legacy_semantic = {key: value for key, value in expected.items()
             if key not in {"minimum_observations_per_strategy",
-                "strategy_observation_counts", "selection_digest"}}
+                "strategy_observation_counts", "outcome_receipt_rechecks",
+                "history_inventory_receipt_rechecks", "selection_digest"}}
         legacy_semantic["schema_version"] = _SELECTION_SCHEMA_V2
         legacy_expected = {**legacy_semantic,
             "selection_digest": _digest(legacy_semantic)}
@@ -422,8 +436,12 @@ def reverify_experiment_acquisition_strategy_selection(*,
     if not replay_matches:
         raise ValueError("acquisition_strategy_history_selection_replay_mismatch")
     return {"schema_version":
-        "sentientos.acquisition_strategy_history_selection_verification:v1",
+        "sentientos.acquisition_strategy_history_selection_verification:v2",
         "selection_digest": selection_record["selection_digest"],
+        "selection_work_units": expected["selection_work_units"],
         "outcome_receipts_reverified": True,
+        "outcome_receipt_rechecks": expected["outcome_receipt_rechecks"],
+        "history_inventory_receipt_rechecks": expected[
+            "history_inventory_receipt_rechecks"],
         "history_inventory_reverified": True,
         "authority": False}
