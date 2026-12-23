@@ -4082,6 +4082,185 @@ def _candidate_integer_affine_strategy_from_history(packets: object, *,
     return {**body, "strategy_digest": _digest(body)}
 
 
+def _cross_family_feedback_applicability_proof(*, history: object,
+        target_task_descriptor: object,
+        source_record_bindings: object) -> dict[str, Any] | None:
+    """Bind generic-family evaluator feedback to one exact registered target.
+
+    ``history`` must be the canonical, owner-resolved packet set. The generic
+    source family remains unchanged: this proof is a separate applicability
+    claim and never promotes generic history into same-family history. Raw
+    feedback answers are used only to rederive the candidate and are omitted
+    from the returned proof.
+    """
+    target_task_family_id = (target_task_descriptor.get("task_family_id")
+        if isinstance(target_task_descriptor, Mapping) else None)
+    target_task_digest = (target_task_descriptor.get("task_digest")
+        if isinstance(target_task_descriptor, Mapping) else None)
+    target_mapping = FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(
+        target_task_family_id) if isinstance(target_task_family_id, str) else None
+    if (not isinstance(target_task_descriptor, Mapping)
+            or not is_registered_fixed_affine_transfer_family(target_task_family_id)
+            or target_mapping is None
+            or not isinstance(target_task_digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", target_task_digest) is None
+            or target_task_descriptor.get("task_digest_posture")
+                not in SAFE_OBJECTIVE_TASK_COMMITMENT_POSTURES
+            or target_task_descriptor.get("family_posture") !=
+                "operator_declared_protocol_bound"
+            or target_task_descriptor.get("requires_task_family_history") is not True
+            or not isinstance(target_task_descriptor.get(
+                "history_task_family_ids", ()), (list, tuple))
+            or "integer_affine_prediction" in target_task_descriptor.get(
+                "history_task_family_ids", ())
+            or any(not isinstance(family_id, str)
+                or FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS.get(family_id) !=
+                    target_mapping
+                for family_id in target_task_descriptor.get(
+                    "history_task_family_ids", ()))
+            or not isinstance(source_record_bindings, (list, tuple))
+            or not 1 <= len(source_record_bindings) <= 16):
+        return None
+
+    candidate = _candidate_integer_affine_strategy_from_history(
+        history, task_family_id="integer_affine_prediction")
+    if (not isinstance(candidate, Mapping)
+            or candidate.get("supporting_evidence_regime") !=
+                "verified_source_evaluator_feedback"
+            or candidate.get("relation") is None
+            or (candidate.get("multiplier"), candidate.get("offset")) !=
+                target_mapping):
+        return None
+
+    binding_fields = (
+        "record_id", "record_digest", "source_fact_id", "source_run_id",
+        "source_run_digest", "source_task_digest", "source_score_digest",
+        "source_feedback_digest", "source_feedback_observation_count",
+        "source_recurrence_context_id", "source_recurrence_context_status")
+    normalized_bindings: list[dict[str, Any]] = []
+    for binding in source_record_bindings:
+        if (not isinstance(binding, Mapping)
+                or set(binding) != set(binding_fields)
+                or not isinstance(binding.get("record_id"), str)
+                or not binding["record_id"]
+                or not isinstance(binding.get("source_fact_id"), str)
+                or not binding["source_fact_id"]
+                or not isinstance(binding.get("source_run_id"), str)
+                or not binding["source_run_id"]
+                or any(not isinstance(binding.get(key), str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                        binding[key]) is None
+                    for key in ("record_digest", "source_run_digest",
+                        "source_task_digest", "source_score_digest",
+                        "source_feedback_digest"))
+                or type(binding.get("source_feedback_observation_count")) is not int
+                or binding["source_feedback_observation_count"] < 3
+                or not isinstance(binding.get(
+                    "source_recurrence_context_id"), str)
+                or re.fullmatch(r"ctx_[0-9a-f]{64}", binding[
+                    "source_recurrence_context_id"]) is None
+                or binding.get("source_recurrence_context_status") != "stable"):
+            return None
+        normalized_bindings.append({key: binding[key] for key in binding_fields})
+    if len({(item["record_id"], item["source_fact_id"])
+            for item in normalized_bindings}) != len(normalized_bindings):
+        return None
+
+    refs = candidate.get("supporting_source_refs")
+    if (not isinstance(refs, (list, tuple))
+            or len(refs) != len(normalized_bindings)
+            or candidate.get("omitted_supporting_source_count") != 0):
+        return None
+    ref_fields = (
+        "record_id", "record_digest", "source_fact_id", "source_run_id",
+        "source_run_digest", "source_task_digest", "source_score_digest",
+        "source_feedback_digest", "source_feedback_observation_count",
+        "source_recurrence_context_id", "source_recurrence_context_status")
+    candidate_bindings = []
+    for ref in refs:
+        if (not isinstance(ref, Mapping)
+                or ref.get("source_task_family_id") !=
+                    "integer_affine_prediction"
+                or ref.get("evidence_regime") !=
+                    "verified_source_evaluator_feedback"
+                or ref.get("source_recurrence_context_status") != "stable"):
+            return None
+        candidate_bindings.append({key: ref.get(key) for key in ref_fields})
+    order_key = lambda item: (item["record_id"], item["source_fact_id"])
+    expected_bindings = sorted(normalized_bindings, key=order_key)
+    if sorted(candidate_bindings, key=order_key) != expected_bindings:
+        return None
+
+    mapping_body = {"target_task_family_id": target_task_family_id,
+        "multiplier": target_mapping[0], "offset": target_mapping[1]}
+    source_refs_digest = _digest(expected_bindings)
+    body = {
+        "schema_version": "sentientos.cross_family_feedback_applicability_proof:v1",
+        "target_task_family_id": target_task_family_id,
+        "target_task_digest": target_task_digest,
+        "target_registry_mapping_digest": _digest(mapping_body),
+        "relation": candidate["relation"],
+        "source_task_family_id": "integer_affine_prediction",
+        "source_record_count": len(expected_bindings),
+        "source_record_bindings": expected_bindings,
+        "source_record_bindings_digest": source_refs_digest,
+        "source_feedback_observation_count": candidate[
+            "source_feedback_observation_count"],
+        "supporting_distinct_input_count": candidate[
+            "supporting_distinct_input_count"],
+        "supporting_examples_digest": candidate["supporting_examples_digest"],
+        "derived_candidate_digest": candidate["strategy_digest"],
+        "raw_source_answers_included": False,
+        "target_answers_inspected": False,
+        "held_out_transfer_evaluated": False,
+        "learning_established": False,
+        "authority": False,
+    }
+    return {**body, "proof_digest": _digest(body)}
+
+
+def _verify_cross_family_feedback_applicability_proof(*, history: object,
+        target_task_descriptor: object,
+        proof: object) -> dict[str, Any] | None:
+    """Re-resolve every source packet and reconstruct a cross-family proof."""
+    if (not isinstance(proof, Mapping)
+            or proof.get("schema_version") !=
+                "sentientos.cross_family_feedback_applicability_proof:v1"
+            or not isinstance(proof.get("source_record_bindings"), (list, tuple))):
+        return None
+    rebuilt = _cross_family_feedback_applicability_proof(
+        history=history, target_task_descriptor=target_task_descriptor,
+        source_record_bindings=proof["source_record_bindings"])
+    if rebuilt != dict(proof):
+        return None
+    return rebuilt
+
+
+def _execute_cross_family_feedback_applicability_proof(*, history: object,
+        target_task_descriptor: object,
+        proof: object, probe_inputs: object) -> list[int] | None:
+    """Reverify the proof and deterministically execute its bounded mapping."""
+    verified = _verify_cross_family_feedback_applicability_proof(
+        history=history, target_task_descriptor=target_task_descriptor,
+        proof=proof)
+    if (verified is None or not isinstance(probe_inputs, (list, tuple))
+            or not probe_inputs or len(probe_inputs) > 16
+            or any(type(value) is not int for value in probe_inputs)
+            or len(set(probe_inputs)) != len(probe_inputs)):
+        return None
+    target_task_family_id = (target_task_descriptor.get("task_family_id")
+        if isinstance(target_task_descriptor, Mapping) else None)
+    if not isinstance(target_task_family_id, str):
+        return None
+    allowed_ranges = FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES.get(
+        target_task_family_id, ())
+    if (not allowed_ranges or any(not any(low <= value <= high
+                for low, high in allowed_ranges) for value in probe_inputs)):
+        return None
+    mapping = FIXED_OBJECTIVE_TASK_FAMILY_MAPPINGS[target_task_family_id]
+    return [mapping[0] * value + mapping[1] for value in probe_inputs]
+
+
 def _compact_accumulated_integer_affine_strategy(strategy: Mapping[str, Any], *,
         include_registered_scope: bool = False,
         include_prescriptive_use_policy: bool = False,
