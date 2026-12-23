@@ -24,9 +24,11 @@ rerun.
 
 The frozen evaluation scorer had an assignment-order defect: it checked the
 history inventory before assigning it. The independent replay used a reviewed
-in-memory correction that moved the existing inventory lookup and existence check before using that inventory. The correction changed no selector or scoring
-logic. The pinned scorer file remained unchanged and matched its frozen digest.
-The scorer opened the held-out key only after the complete evaluation run.
+in-memory correction that moved the existing inventory lookup and existence
+check before using that inventory. The correction changed no selector or
+scoring logic. The pinned scorer file remained unchanged and matched its frozen
+digest. The scorer opened the held-out key only after the complete evaluation
+run.
 
 Evidence bindings:
 
@@ -51,25 +53,34 @@ cohorts, raw receipts, and machine-specific paths remain outside Git.
 | Held-out predictions correct | 24/180 | 24/180 | 180/180 |
 | Candidate-example evaluations | 30 | 30 | 30 |
 | History records scanned | 0 | 596 | 1,192 |
+| History-construction feedback labels | 0 | 45 | 90 |
+| Shared evaluation feedback labels | 45 | 45 | 45 |
+| Amortized feedback labels per qualified task | 22.5 | 45 | 9 |
 | Selector work units | 0 | 596 | 1,788 |
 
 The two-history arm qualified every task and correctly executed every held-out
 example. The one-history and history-withheld arms had equal outcomes. This
 supports a contribution from the second retained record within this fixed task
-family, rather than a benefit from the first record alone.
+family, rather than a benefit from the first record alone. The 45 evaluation
+feedback labels were requested once and shared across the arm analyses; the
+feedback accounting below allocates that shared set to each arm.
 
 ## Scope and limits
 
 This is evidence that accumulated procedural history improved history-guided
 selection and qualification across the tested fresh recurrence contexts. It is
 not evidence that the language model learned, that knowledge was written into
-resident memory, or that the acquisition process became cheaper. The two-history
-arm used three times the selector work of the one-history arm. Evaluators
-specified the task family and supplied feedback; the system did not
-autonomously discover the procedures or tasks.
+resident memory, or that every cost dimension decreased. After amortizing each
+history bank's construction labels and the shared evaluation labels across the
+qualified tasks, the two-history arm used 9 feedback labels per qualified task,
+compared with 45 for one history and 22.5 with history withheld. It also used
+three times the selector work of the one-history arm. These are separate cost
+dimensions; the report does not combine feedback labels and selector work into
+one total. Evaluators specified the task family and supplied feedback; the
+system did not autonomously discover the procedures or tasks.
 
 The result is bounded to 15 target profiles in one synthetic text-rewrite
 family. It does not establish transfer to a different task family, reduced
-evaluator information, persistent resident writeback, weight updates, or
-general developmental cognition. The corrected scorer replay and its
+evaluator information per task, persistent resident writeback, weight updates,
+or general developmental cognition. The corrected scorer replay and its
 assignment-order fix should be considered when reproducing this score.
