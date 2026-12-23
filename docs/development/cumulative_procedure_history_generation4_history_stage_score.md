@@ -1,5 +1,9 @@
 # Generation 4 history and evaluation score
 
+A separate [post-run candidate-coverage analysis](cumulative_procedure_history_generation4_posthoc_candidate_coverage.md)
+decomposes the zero/zero paired result. It is exploratory, was not
+preregistered, and does not change this independent score.
+
 ## Result
 
 The frozen CPU generation-four study completed its history phase and paired evaluation. The history phase independently scored 596 candidate strategy-outcome records across 15 tasks and 15 profiles. Fifteen records qualified after two qualification examples each, using 45 history-feedback labels.
