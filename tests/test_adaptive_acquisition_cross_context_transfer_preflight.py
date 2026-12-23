@@ -6,7 +6,9 @@ import pytest
 
 from sentientos.adaptive_acquisition_cross_context_transfer_preflight import (
     make_durable_learning_cross_context_transfer_preflight,
+    make_durable_learning_cross_context_transfer_candidate_packet,
     verify_durable_learning_cross_context_transfer_preflight,
+    verify_durable_learning_cross_context_transfer_candidate_packet,
 )
 
 pytestmark = pytest.mark.no_legacy_skip
@@ -224,4 +226,148 @@ def test_mutated_preflight_is_rejected():
     with pytest.raises(ValueError, match="preflight_mismatch"):
         verify_durable_learning_cross_context_transfer_preflight(
             preflight=preflight, **args
+        )
+
+
+def _candidate_packet_case():
+    args = _fixture()
+    projection = {
+        "schema_version": (
+            "sentientos.durable_learning_cross_context_transfer_candidate_projection:v1"
+        ),
+        "source_record_digest": args["source_record"]["record_digest"],
+        "source_task_digest": args["source_record"]["source_task_digest"],
+        "source_task_family_id": args["source_record"]["task_family_id"],
+        "source_recurrence_context_id": (
+            args["source_record"]["recurrence_context_id"]
+        ),
+        "candidate_content": {
+            "procedure": {"kind": "integer_affine", "multiplier": 7, "offset": 3}
+        },
+    }
+    args["prompt_projection_digest"] = _digest(projection)
+    preflight = make_durable_learning_cross_context_transfer_preflight(**args)
+    projection_ref = _ref(
+        "transfer_candidate_projection", "candidate-projection-01"
+    )
+    packet = make_durable_learning_cross_context_transfer_candidate_packet(
+        preflight=preflight,
+        source_record=args["source_record"],
+        target_task=args["target_task"],
+        source_qualification_refs=args["source_qualification_refs"],
+        model_identity_ref=args["model_identity_ref"],
+        target_probe_set=args["target_probe_set"],
+        prior_probe_exposure=args["prior_probe_exposure"],
+        candidate_projection=projection,
+        candidate_projection_ref=projection_ref,
+        evidence_verifier=args["evidence_verifier"],
+    )
+    return args, preflight, projection, projection_ref, packet
+
+
+def test_transfer_candidate_packet_is_bound_and_non_authoritative():
+    args, preflight, _, _, packet = _candidate_packet_case()
+    verification = verify_durable_learning_cross_context_transfer_candidate_packet(
+        packet=packet,
+        preflight=preflight,
+        source_record=args["source_record"],
+        target_task=args["target_task"],
+        source_qualification_refs=args["source_qualification_refs"],
+        model_identity_ref=args["model_identity_ref"],
+        target_probe_set=args["target_probe_set"],
+        prior_probe_exposure=args["prior_probe_exposure"],
+        evidence_verifier=args["evidence_verifier"],
+    )
+
+    assert verification["external_evidence_reverified"] is True
+    assert packet["preflight_digest"] == preflight["preflight_digest"]
+    assert packet["source_record_digest"] == args["source_record"]["record_digest"]
+    assert packet["target_task_digest"] == args["target_task"]["task_digest"]
+    assert packet["source_recurrence_context_id"] != (
+        packet["target_recurrence_context_id"]
+    )
+    assert packet["candidate_only"] is True
+    assert packet["does_not_qualify_transfer"] is True
+    assert packet["current_truth"] is False
+    assert packet["authority"] is False
+    assert packet["model_invocation_performed"] is False
+    assert packet["ordinary_memory_writeback_performed"] is False
+    assert packet["answer_values_included"] is False
+
+    tampered = copy.deepcopy(packet)
+    tampered["authority"] = True
+    with pytest.raises(ValueError, match="candidate_packet_mismatch"):
+        verify_durable_learning_cross_context_transfer_candidate_packet(
+            packet=tampered,
+            preflight=preflight,
+            source_record=args["source_record"],
+            target_task=args["target_task"],
+            source_qualification_refs=args["source_qualification_refs"],
+            model_identity_ref=args["model_identity_ref"],
+            target_probe_set=args["target_probe_set"],
+            prior_probe_exposure=args["prior_probe_exposure"],
+            evidence_verifier=args["evidence_verifier"],
+        )
+
+
+def test_candidate_packet_rejects_projection_drift_and_answer_fields():
+    args, preflight, projection, projection_ref, _ = _candidate_packet_case()
+    changed_projection = copy.deepcopy(projection)
+    changed_projection["candidate_content"]["procedure"]["offset"] = 4
+    with pytest.raises(ValueError, match="preflight_mismatch"):
+        make_durable_learning_cross_context_transfer_candidate_packet(
+            preflight=preflight,
+            source_record=args["source_record"],
+            target_task=args["target_task"],
+            source_qualification_refs=args["source_qualification_refs"],
+            model_identity_ref=args["model_identity_ref"],
+            target_probe_set=args["target_probe_set"],
+            prior_probe_exposure=args["prior_probe_exposure"],
+            candidate_projection=changed_projection,
+            candidate_projection_ref=projection_ref,
+            evidence_verifier=args["evidence_verifier"],
+        )
+
+    answer_projection = copy.deepcopy(projection)
+    answer_projection["candidate_content"]["heldOutAnswer"] = 9
+    with pytest.raises(ValueError, match="candidate_projection_invalid"):
+        make_durable_learning_cross_context_transfer_candidate_packet(
+            preflight=preflight,
+            source_record=args["source_record"],
+            target_task=args["target_task"],
+            source_qualification_refs=args["source_qualification_refs"],
+            model_identity_ref=args["model_identity_ref"],
+            target_probe_set=args["target_probe_set"],
+            prior_probe_exposure=args["prior_probe_exposure"],
+            candidate_projection=answer_projection,
+            candidate_projection_ref=projection_ref,
+            evidence_verifier=args["evidence_verifier"],
+        )
+
+
+def test_candidate_packet_requires_independent_projection_binding():
+    args, preflight, projection, _, _ = _candidate_packet_case()
+
+    def reject_projection(*, evidence_ref, expected_bindings):
+        proof = args["evidence_verifier"](
+            evidence_ref=evidence_ref, expected_bindings=expected_bindings
+        )
+        if evidence_ref["evidence_type"] == "transfer_candidate_projection":
+            proof["verified"] = False
+        return proof
+
+    with pytest.raises(ValueError, match="evidence_unverified"):
+        make_durable_learning_cross_context_transfer_candidate_packet(
+            preflight=preflight,
+            source_record=args["source_record"],
+            target_task=args["target_task"],
+            source_qualification_refs=args["source_qualification_refs"],
+            model_identity_ref=args["model_identity_ref"],
+            target_probe_set=args["target_probe_set"],
+            prior_probe_exposure=args["prior_probe_exposure"],
+            candidate_projection=projection,
+            candidate_projection_ref=_ref(
+                "transfer_candidate_projection", "candidate-projection-02"
+            ),
+            evidence_verifier=reject_projection,
         )

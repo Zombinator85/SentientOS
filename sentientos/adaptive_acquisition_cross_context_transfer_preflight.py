@@ -10,6 +10,12 @@ from typing import Any
 
 
 _SCHEMA = "sentientos.durable_learning_cross_context_transfer_preflight:v1"
+_CANDIDATE_PACKET_SCHEMA = (
+    "sentientos.durable_learning_cross_context_transfer_candidate_packet:v1"
+)
+_CANDIDATE_PROJECTION_SCHEMA = (
+    "sentientos.durable_learning_cross_context_transfer_candidate_projection:v1"
+)
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _CONTEXT_ID = re.compile(r"ctx_[0-9a-f]{64}\Z")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
@@ -23,7 +29,15 @@ _EVIDENCE_TYPES = {
     "prompt_projection",
     "implementation_revision",
     "source_to_target_transfer",
+    "transfer_candidate_projection",
 }
+
+_FORBIDDEN_PROJECTION_FIELDS = frozenset({
+    "answerkey", "answervalues", "targetanswer", "targetanswers",
+    "targetoutput", "targetoutputs", "expectedoutput", "heldoutanswer",
+    "heldoutanswers", "heldoutoutput", "heldoutoutputs", "rawresponse",
+    "rawcompletion",
+})
 
 
 def _canonical(value: Any) -> bytes:
@@ -365,6 +379,223 @@ def verify_durable_learning_cross_context_transfer_preflight(
         "schema_version": (
             "sentientos.durable_learning_cross_context_transfer_preflight_verification:v1"
         ),
+        "preflight_id": expected["preflight_id"],
+        "preflight_digest": expected["preflight_digest"],
+        "external_evidence_reverified": True,
+        "model_invocation_performed": False,
+        "ordinary_memory_writeback_performed": False,
+        "answer_key_accessed": False,
+        "authority": False,
+    }
+
+
+def _contains_forbidden_projection_field(value: Any) -> bool:
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            if (
+                isinstance(key, str)
+                and "".join(character for character in key.casefold()
+                    if character.isalnum()) in _FORBIDDEN_PROJECTION_FIELDS
+            ) or _contains_forbidden_projection_field(item):
+                return True
+    elif isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+        return any(_contains_forbidden_projection_field(item) for item in value)
+    return False
+
+
+def make_durable_learning_cross_context_transfer_candidate_packet(
+    *,
+    preflight: Mapping[str, Any],
+    source_record: Mapping[str, Any],
+    target_task: Mapping[str, Any],
+    source_qualification_refs: Sequence[Mapping[str, Any]],
+    model_identity_ref: Mapping[str, Any],
+    target_probe_set: Mapping[str, Any],
+    prior_probe_exposure: Mapping[str, Any],
+    candidate_projection: Mapping[str, Any],
+    candidate_projection_ref: Mapping[str, Any],
+    evidence_verifier: Callable[..., Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Build a non-authoritative packet for a separately reviewed transfer trial.
+
+    The source projection must be bound to the exact source record and target
+    by a distinct evidence receipt. This creates data only: it does not expose
+    the packet through ordinary retrieval, invoke a model, qualify transfer,
+    persist memory, or grant execution authority.
+    """
+    projection_fields = {
+        "schema_version",
+        "source_record_digest",
+        "source_task_digest",
+        "source_task_family_id",
+        "source_recurrence_context_id",
+        "candidate_content",
+    }
+    if (
+        not isinstance(preflight, Mapping)
+        or not isinstance(source_record, Mapping)
+        or not isinstance(target_task, Mapping)
+        or not isinstance(candidate_projection, Mapping)
+        or set(candidate_projection) != projection_fields
+        or candidate_projection.get("schema_version")
+        != _CANDIDATE_PROJECTION_SCHEMA
+    ):
+        raise ValueError("cross_context_transfer_candidate_projection_invalid")
+
+    projection = dict(candidate_projection)
+    content = projection["candidate_content"]
+    if (
+        projection["source_record_digest"] != source_record.get("record_digest")
+        or projection["source_task_digest"] != source_record.get("source_task_digest")
+        or projection["source_task_family_id"] != source_record.get("task_family_id")
+        or projection["source_recurrence_context_id"]
+        != source_record.get("recurrence_context_id")
+        or not isinstance(content, (Mapping, str))
+    ):
+        raise ValueError("cross_context_transfer_candidate_projection_invalid")
+
+    try:
+        projection_bytes = _canonical(projection)
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise ValueError(
+            "cross_context_transfer_candidate_projection_invalid"
+        ) from exc
+    if (
+        not projection_bytes
+        or len(projection_bytes) > 32_768
+        or _contains_forbidden_projection_field(content)
+    ):
+        raise ValueError("cross_context_transfer_candidate_projection_invalid")
+    projection_digest = "sha256:" + hashlib.sha256(projection_bytes).hexdigest()
+
+    transfer_ref = preflight.get("source_to_target_transfer_ref")
+    prompt_ref = preflight.get("prompt_projection_ref")
+    revision_digest = preflight.get("implementation_revision_digest")
+    revision_ref = preflight.get("implementation_revision_ref")
+    if (
+        (transfer_ref is not None and not isinstance(transfer_ref, Mapping))
+        or not isinstance(prompt_ref, Mapping)
+        or not isinstance(revision_digest, str)
+        or not isinstance(revision_ref, Mapping)
+    ):
+        raise ValueError("cross_context_transfer_candidate_projection_invalid")
+
+    verified_preflight = verify_durable_learning_cross_context_transfer_preflight(
+        preflight=preflight,
+        source_record=source_record,
+        target_task=target_task,
+        source_qualification_refs=source_qualification_refs,
+        source_to_target_transfer_ref=transfer_ref,
+        model_identity_ref=model_identity_ref,
+        target_probe_set=target_probe_set,
+        prior_probe_exposure=prior_probe_exposure,
+        prompt_projection_digest=projection_digest,
+        prompt_projection_ref=prompt_ref,
+        implementation_revision_digest=revision_digest,
+        implementation_revision_ref=revision_ref,
+        evidence_verifier=evidence_verifier,
+    )
+
+    target_digest = target_task.get("task_digest")
+    target_family = target_task.get("task_family_id")
+    target_context = target_task.get("recurrence_context_id")
+    model_digest = source_record.get("active_model_identity_digest")
+    projection_ref = _verify_ref(
+        candidate_projection_ref,
+        expected_type="transfer_candidate_projection",
+        expected_bindings={
+            "projection_digest": projection_digest,
+            "source_record_digest": source_record["record_digest"],
+            "source_task_digest": source_record["source_task_digest"],
+            "source_task_family_id": source_record["task_family_id"],
+            "source_recurrence_context_id": source_record[
+                "recurrence_context_id"
+            ],
+            "target_task_digest": target_digest,
+            "target_task_family_id": target_family,
+            "target_recurrence_context_id": target_context,
+            "active_model_identity_digest": model_digest,
+            "source_projection_verified": True,
+            "answer_values_included": False,
+        },
+        evidence_verifier=evidence_verifier,
+    )
+
+    semantic = {
+        "schema_version": _CANDIDATE_PACKET_SCHEMA,
+        "preflight_id": verified_preflight["preflight_id"],
+        "preflight_digest": verified_preflight["preflight_digest"],
+        "candidate_projection_ref": projection_ref,
+        "candidate_projection": projection,
+        "source_record_digest": source_record["record_digest"],
+        "source_task_digest": source_record["source_task_digest"],
+        "source_task_family_id": source_record["task_family_id"],
+        "source_recurrence_context_id": source_record[
+            "recurrence_context_id"
+        ],
+        "target_task_digest": target_digest,
+        "target_task_family_id": target_family,
+        "target_recurrence_context_id": target_context,
+        "active_model_identity_digest": model_digest,
+        "candidate_only": True,
+        "does_not_qualify_transfer": True,
+        "current_truth": False,
+        "authority": False,
+        "model_invocation_performed": False,
+        "ordinary_memory_writeback_performed": False,
+        "answer_values_included": False,
+    }
+    packet_digest = _digest(semantic)
+    packet_id = "devexp-transfer-candidate-packet-" + packet_digest[7:31]
+    return {
+        **semantic,
+        "packet_id": packet_id,
+        "packet_digest": packet_digest,
+    }
+
+
+def verify_durable_learning_cross_context_transfer_candidate_packet(
+    *,
+    packet: Mapping[str, Any],
+    preflight: Mapping[str, Any],
+    source_record: Mapping[str, Any],
+    target_task: Mapping[str, Any],
+    source_qualification_refs: Sequence[Mapping[str, Any]],
+    model_identity_ref: Mapping[str, Any],
+    target_probe_set: Mapping[str, Any],
+    prior_probe_exposure: Mapping[str, Any],
+    evidence_verifier: Callable[..., Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Rebuild and verify a candidate packet against its preflight inputs."""
+    if not isinstance(packet, Mapping):
+        raise ValueError("cross_context_transfer_candidate_packet_invalid")
+    candidate_projection = packet.get("candidate_projection")
+    candidate_projection_ref = packet.get("candidate_projection_ref")
+    if (
+        not isinstance(candidate_projection, Mapping)
+        or not isinstance(candidate_projection_ref, Mapping)
+    ):
+        raise ValueError("cross_context_transfer_candidate_packet_invalid")
+    expected = make_durable_learning_cross_context_transfer_candidate_packet(
+        preflight=preflight,
+        source_record=source_record,
+        target_task=target_task,
+        source_qualification_refs=source_qualification_refs,
+        model_identity_ref=model_identity_ref,
+        target_probe_set=target_probe_set,
+        prior_probe_exposure=prior_probe_exposure,
+        candidate_projection=candidate_projection,
+        candidate_projection_ref=candidate_projection_ref,
+        evidence_verifier=evidence_verifier,
+    )
+    if dict(packet) != expected:
+        raise ValueError("cross_context_transfer_candidate_packet_mismatch")
+    return {
+        "schema_version": (
+            "sentientos.durable_learning_cross_context_transfer_candidate_packet_verification:v1"
+        ),
+        "packet_id": expected["packet_id"],
+        "packet_digest": expected["packet_digest"],
         "preflight_id": expected["preflight_id"],
         "preflight_digest": expected["preflight_digest"],
         "external_evidence_reverified": True,
