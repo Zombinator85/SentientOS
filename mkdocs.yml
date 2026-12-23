@@ -16,4 +16,6 @@ nav:
   - Governance: GOVERNANCE_DOCTRINE.md
   - Audit Chain: AUDIT_LOG.md
   - Error Resolution: ERROR_RESOLUTION_GUIDE.md
+  - Developmental Cognition:
+      - Typed-composition acquisition-history replication: development/typed_composition_acquisition_history_v5_confirmatory_result.md
 theme: readthedocs
