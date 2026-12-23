@@ -227,6 +227,48 @@ def test_cross_context_skills_are_blocked_without_explicit_protocol() -> None:
     assert enumerate_ordered_compositions(skills) == []
 
 
+def test_feedback_cannot_select_composition_from_another_source_context() -> None:
+    context_a, context_b = "ctx_" + "a" * 64, "ctx_" + "b" * 64
+    skills = [
+        _skill("A1", 2, 1, "1", context_a),
+        _skill("A2", 3, 2, "2", context_a),
+        _skill("B1", 5, 1, "3", context_b),
+        _skill("B2", 7, 3, "4", context_b),
+    ]
+
+    selected = select_composed_relation(skills=skills,
+        evaluator_feedback=[{
+            "probe_input": 0,
+            "source_feedback_answer": 10,
+            "recurrence_context_id": context_a,
+        }])
+
+    assert selected["status"] == "no_composed_candidate_matches_support"
+    assert selected["relation"] is None
+    assert selected["candidate_count"] == 2
+    assert selected["matched_compositions"] == []
+
+
+def test_unprotocolled_selection_rejects_mixed_feedback_contexts() -> None:
+    context_a, context_b = "ctx_" + "a" * 64, "ctx_" + "b" * 64
+    skills = [
+        _skill("A1", 2, 1, "1", context_a),
+        _skill("A2", 3, 2, "2", context_a),
+        _skill("B1", 5, 1, "3", context_b),
+        _skill("B2", 7, 3, "4", context_b),
+    ]
+
+    with pytest.raises(AffineSkillCompositionError,
+            match="affine_skill_feedback_context_mismatch"):
+        select_composed_relation(skills=skills,
+            evaluator_feedback=[
+                {"probe_input": 0, "source_feedback_answer": 5,
+                    "recurrence_context_id": context_a},
+                {"probe_input": 1, "source_feedback_answer": 11,
+                    "recurrence_context_id": context_b},
+            ])
+
+
 def test_frozen_cross_context_protocol_scopes_composition_and_feedback() -> None:
     context_a, context_b, target_context = (
         "ctx_" + "a" * 64, "ctx_" + "b" * 64, "ctx_" + "c" * 64)

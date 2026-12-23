@@ -388,13 +388,17 @@ def select_composed_relation(*, skills: Sequence[Mapping[str, Any]],
         target_context = protocol["target_recurrence_context_id"]
         if any(row["recurrence_context_id"] != target_context for row in rows):
             raise AffineSkillCompositionError("affine_skill_feedback_context_mismatch")
-    elif any(row["recurrence_context_id"] is None
-            or row["recurrence_context_id"] not in source_contexts for row in rows):
-        raise AffineSkillCompositionError("affine_skill_feedback_context_mismatch")
-    elif len(source_contexts) == 1 and any(
-            row["recurrence_context_id"] != next(iter(source_contexts))
-            for row in rows):
-        raise AffineSkillCompositionError("affine_skill_feedback_context_mismatch")
+    else:
+        feedback_contexts = {
+            row["recurrence_context_id"] for row in rows}
+        if (len(feedback_contexts) != 1
+                or None in feedback_contexts
+                or not feedback_contexts <= source_contexts):
+            raise AffineSkillCompositionError(
+                "affine_skill_feedback_context_mismatch")
+        feedback_context = next(iter(feedback_contexts))
+        candidates = [candidate for candidate in candidates
+            if candidate["target_recurrence_context_id"] == feedback_context]
     matches = []
     for candidate in candidates:
         relation = candidate["relation"]
