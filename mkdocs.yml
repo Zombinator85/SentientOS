@@ -6,6 +6,7 @@ nav:
   - Current-System Atlas: architecture/system_atlas_index.md
   - Whole-System Maturity: architecture/whole_system_maturity_report.md
   - Roadmap and Research Trajectory: architecture/sentientos_trajectory_and_missing_organs.md
+  - Cross-domain Composition Acquisition Result: development/cross_domain_composition_acquisition_efficiency_result.md
   - Reviewer Readiness: architecture/reviewer_release_readiness_index.md
   - Federation Health publication: federation_health_publication.md
   - Historical Surface Dispositions: architecture/historical_surface_disposition_registry.md
