@@ -4250,9 +4250,10 @@ def _execute_cross_family_feedback_applicability_proof(*, history: object,
         return None
     target_task_family_id = (target_task_descriptor.get("task_family_id")
         if isinstance(target_task_descriptor, Mapping) else None)
-    allowed_ranges = (FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES.get(
-        target_task_family_id, ()) if isinstance(target_task_family_id, str)
-        else ())
+    if not isinstance(target_task_family_id, str):
+        return None
+    allowed_ranges = FIXED_OBJECTIVE_TASK_FAMILY_PROBE_RANGES.get(
+        target_task_family_id, ())
     if (not allowed_ranges or any(not any(low <= value <= high
                 for low, high in allowed_ranges) for value in probe_inputs)):
         return None
