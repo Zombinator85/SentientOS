@@ -2555,19 +2555,16 @@ class DurableDevelopmentalLearningProtocolStore:
             "verify_feedback_batch", None)
         if not callable(preflight):
             raise ValueError("durable_learning_efficiency_feedback_preflight_required")
+        checked = verify_durable_learning_acquisition_efficiency_plan(
+            protocol=protocol, plan=plan)
         expected = make_durable_learning_acquisition_efficiency_plan(
             protocol=protocol,
             feedback_records_by_task=feedback_records_by_task,
             feedback_policy_preflight=preflight,
-            mastery_accuracy_basis_points=plan.get(
-                "mastery_accuracy_basis_points")
-                if isinstance(plan, Mapping) else None,
-            minimum_task_count=plan.get("minimum_task_count")
-                if isinstance(plan, Mapping) else None,
-            maximum_task_count=plan.get("maximum_task_count")
-                if isinstance(plan, Mapping) else None)
-        checked = verify_durable_learning_acquisition_efficiency_plan(
-            protocol=protocol, plan=plan)
+            mastery_accuracy_basis_points=checked[
+                "mastery_accuracy_basis_points"],
+            minimum_task_count=checked["minimum_task_count"],
+            maximum_task_count=checked["maximum_task_count"])
         if expected != checked:
             raise ValueError("durable_learning_efficiency_plan_mismatch")
         with _durable_learning_v11_gate_lock(self._store):
@@ -17819,17 +17816,16 @@ class DurableDevelopmentalLearningRunner:
             "verify_feedback_batch", None)
         if not callable(preflight):
             raise ValueError("durable_learning_efficiency_feedback_preflight_required")
+        checked_plan = verify_durable_learning_acquisition_efficiency_plan(
+            protocol=protocol, plan=plan)
         checked_plan = make_durable_learning_acquisition_efficiency_plan(
             protocol=protocol,
             feedback_records_by_task=feedback_records_by_task,
             feedback_policy_preflight=preflight,
-            mastery_accuracy_basis_points=plan.get(
-                "mastery_accuracy_basis_points")
-                if isinstance(plan, Mapping) else None,
-            minimum_task_count=plan.get("minimum_task_count")
-                if isinstance(plan, Mapping) else None,
-            maximum_task_count=plan.get("maximum_task_count")
-                if isinstance(plan, Mapping) else None)
+            mastery_accuracy_basis_points=checked_plan[
+                "mastery_accuracy_basis_points"],
+            minimum_task_count=checked_plan["minimum_task_count"],
+            maximum_task_count=checked_plan["maximum_task_count"])
         if checked_plan != dict(plan):
             raise ValueError("durable_learning_efficiency_plan_mismatch")
         self._require_retention_eligible_protocol(protocol)
