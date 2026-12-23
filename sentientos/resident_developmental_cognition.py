@@ -1259,9 +1259,93 @@ class _EpistemicRevisionProbePromptPreview(Exception):
 class _ObjectiveStrategyPromptPreview(Exception):
     """Internal control flow returning one owner-composed objective prompt."""
 
-    def __init__(self, request: Any) -> None:
+    def __init__(self, request: Any, *,
+            source_feedback_evidence: Mapping[str, Any] | None = None) -> None:
         super().__init__("objective_strategy_prompt_preview")
         self.request = request
+        self.source_feedback_evidence = source_feedback_evidence
+
+
+def _actionability_source_feedback_evidence_from_history(packets: object, *,
+        task_family_id: str, recurrence_context_id: str | None
+        ) -> dict[str, Any] | None:
+    """Extract control-training rows from owner-selected retained records only."""
+    if (not isinstance(packets, (list, tuple))
+            or not isinstance(task_family_id, str)
+            or not isinstance(recurrence_context_id, str)):
+        return None
+    rows: list[dict[str, Any]] = []
+    bindings: list[dict[str, Any]] = []
+    for packet in packets:
+        if not isinstance(packet, Mapping):
+            return None
+        experiences = packet.get("task_relevant_experience", ())
+        if not isinstance(experiences, (list, tuple)):
+            return None
+        for experience in experiences:
+            if (not isinstance(experience, Mapping)
+                    or experience.get("task_family_id") != task_family_id
+                    or experience.get("source_feedback_policy") !=
+                        "deterministic_source_evaluator_feedback_after_attempt:v1"
+                    or experience.get("source_recurrence_context_id") !=
+                        recurrence_context_id
+                    or experience.get("source_recurrence_context_status") != "stable"
+                    or experience.get("source_recurrence_context_posture") !=
+                        "salted_objective_task_commitment_bound:v1"):
+                continue
+            feedback_digest = experience.get("source_feedback_digest")
+            examples = experience.get("source_feedback_examples")
+            record_id, record_digest = packet.get("record_id"), packet.get(
+                "record_digest")
+            if (not isinstance(feedback_digest, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}", feedback_digest) is None
+                    or not isinstance(examples, (list, tuple)) or not examples
+                    or not isinstance(record_id, str) or not record_id
+                    or not isinstance(record_digest, str)
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}", record_digest) is None
+                    or not isinstance(experience.get("source_fact_id"), str)
+                    or not isinstance(experience.get("source_task_digest"), str)
+                    or not isinstance(experience.get("source_run_digest"), str)
+                    or not isinstance(experience.get("source_score_digest"), str)):
+                return None
+            bindings.append({
+                "record_id": record_id,
+                "record_digest": record_digest,
+                "source_fact_id": experience["source_fact_id"],
+                "source_task_digest": experience["source_task_digest"],
+                "source_run_digest": experience["source_run_digest"],
+                "source_score_digest": experience["source_score_digest"],
+                "source_feedback_digest": feedback_digest,
+                "task_family_id": task_family_id,
+                "source_recurrence_context_id": recurrence_context_id,
+                "source_recurrence_context_status": "stable",
+            })
+            for example in examples:
+                if (not isinstance(example, Mapping)
+                        or type(example.get("probe_input")) is not int
+                        or type(example.get("source_feedback_answer")) is not int
+                        or example.get("source_feedback_digest") != feedback_digest):
+                    return None
+                rows.append({
+                    "probe_input": example["probe_input"],
+                    "observed_answer": example["source_feedback_answer"],
+                    "evaluator_correct": True,
+                    "abstained": False,
+                    "source_feedback_digest": feedback_digest,
+                })
+    if not rows or not bindings:
+        return None
+    rows_by_input: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        prior = rows_by_input.get(row["probe_input"])
+        if prior is not None and prior["observed_answer"] != row["observed_answer"]:
+            return None
+        rows_by_input[row["probe_input"]] = row
+    return {
+        "schema_version": "sentientos.owner_actionability_source_feedback:v1",
+        "rows": [rows_by_input[key] for key in sorted(rows_by_input)],
+        "source_record_bindings": bindings,
+    }
 
 
 def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -3268,8 +3352,9 @@ def _compact_task_family_confidence_summaries(
                     experience.get("source_active_model_identity_digest")
                 and calibration.get("target_model_identity_relation") ==
                     experience.get("model_identity_relation")
-                and calibration.get("source_score_schema_version") ==
-                    "sentientos.objective_task_score:v6"
+                and calibration.get("source_score_schema_version") in {
+                    "sentientos.objective_task_score:v6",
+                    "sentientos.objective_task_score:v7"}
                 and calibration.get("metric") ==
                     "brier_squared_error_sum_basis_points_squared"
                 and type(squared_error) is int and squared_error >= 0
@@ -5262,7 +5347,8 @@ def _controlled_task_history_effect(condition_outcomes: object, *,
         and (by_id[condition].get("score_status") != "selective"
             or by_id[condition].get("score_schema_version") in {
                 "sentientos.objective_task_score:v5",
-                "sentientos.objective_task_score:v6"}
+                "sentientos.objective_task_score:v6",
+                "sentientos.objective_task_score:v7"}
             and type(by_id[condition].get("answered_count")) is int
             and type(by_id[condition].get("abstained_count")) is int
             and by_id[condition]["answered_count"]
@@ -5577,7 +5663,8 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                     "sentientos.objective_task_score:v3",
                     "sentientos.objective_task_score:v4",
                     "sentientos.objective_task_score:v5",
-                    "sentientos.objective_task_score:v6"}
+                    "sentientos.objective_task_score:v6",
+                    "sentientos.objective_task_score:v7"}
                 and "projection_schema_version" not in score_semantic)
         active_model_identity = payload.get("active_model_identity")
         active_model_identity_digest = payload.get("active_model_identity_digest")
@@ -5596,7 +5683,8 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                     "sentientos.objective_task_score:v3",
                     "sentientos.objective_task_score:v4",
                     "sentientos.objective_task_score:v5",
-                    "sentientos.objective_task_score:v6"}
+                    "sentientos.objective_task_score:v6",
+                    "sentientos.objective_task_score:v7"}
                 or score.get("task_digest") != descriptor.get("task_digest")
                 or score.get("evaluator") != "deterministic_exact_integer_suite_oracle_v2"
                 or not isinstance(score.get("score_digest"), str)
@@ -5720,9 +5808,11 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
         selective_score = score.get("schema_version") in {
             "sentientos.objective_task_score:v4",
             "sentientos.objective_task_score:v5",
-            "sentientos.objective_task_score:v6"}
-        calibrated_score = score.get("schema_version") == (
-            "sentientos.objective_task_score:v6")
+            "sentientos.objective_task_score:v6",
+            "sentientos.objective_task_score:v7"}
+        calibrated_score = score.get("schema_version") in {
+            "sentientos.objective_task_score:v6",
+            "sentientos.objective_task_score:v7"}
         base_result_fields = {"probe_input", "observed_answer", "correct"}
         allowed_result_fields = ({frozenset(base_result_fields
                     | {"confidence_basis_points"}),
@@ -5815,7 +5905,8 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
             "sentientos.objective_task_score:v4")
         selective_status_score = score.get("schema_version") in {
             "sentientos.objective_task_score:v5",
-            "sentientos.objective_task_score:v6"}
+            "sentientos.objective_task_score:v6",
+            "sentientos.objective_task_score:v7"}
         expected_status = ("invalid_answer" if invalid_response_score else
             "incorrect" if legacy_selective_score and observed_abstained_count else
             "selective" if selective_status_score and observed_abstained_count else
@@ -5868,7 +5959,8 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                 and score.get("schema_version") in {
                     "sentientos.objective_task_score:v4",
                     "sentientos.objective_task_score:v5",
-                    "sentientos.objective_task_score:v6"}
+                    "sentientos.objective_task_score:v6",
+                    "sentientos.objective_task_score:v7"}
                 and example.get("observed_answer") is None
                 and example.get("evaluator_correct") is None
                 and not invalid_response_score)
@@ -5903,7 +5995,8 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
             if score.get("schema_version") in {
                     "sentientos.objective_task_score:v4",
                     "sentientos.objective_task_score:v5",
-                    "sentientos.objective_task_score:v6"}:
+                    "sentientos.objective_task_score:v6",
+                    "sentientos.objective_task_score:v7"}:
                 row["abstained"] = abstained
                 if invalid_example:
                     row["response_status"] = "invalid_answer"
@@ -6096,7 +6189,8 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                             not in {"sentientos.objective_task_score:v3",
                                 "sentientos.objective_task_score:v4",
                                 "sentientos.objective_task_score:v5",
-                                "sentientos.objective_task_score:v6"}
+                                "sentientos.objective_task_score:v6",
+                                "sentientos.objective_task_score:v7"}
                         or score_row.get("task_digest")
                             != descriptor.get("task_digest")
                         or score_row.get("evaluator")
@@ -6112,7 +6206,8 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                         or score_row.get("schema_version") in {
                             "sentientos.objective_task_score:v4",
                             "sentientos.objective_task_score:v5",
-                            "sentientos.objective_task_score:v6"}
+                            "sentientos.objective_task_score:v6",
+                            "sentientos.objective_task_score:v7"}
                             and (type(score_row.get("answered_count")) is not int
                                 or type(score_row.get("abstained_count")) is not int
                                 or score_row["answered_count"] + score_row["abstained_count"]
@@ -6481,8 +6576,9 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
                 "calibration_established": False,
                 "historical_only": True, "current_truth": False,
                 "authority": False,
-            }} if score.get("schema_version") ==
-                "sentientos.objective_task_score:v6"
+            }} if score.get("schema_version") in {
+                "sentientos.objective_task_score:v6",
+                "sentientos.objective_task_score:v7"}
                 and score.get("brier_scored_answer_count", 0) > 0 else {}),
             "resource_context": resource_context,
             "condition_outcomes": condition_outcomes,
@@ -6500,8 +6596,9 @@ def _project_task_family_history_examples(candidate: Mapping[str, Any], *,
         if (isinstance(evaluation, Mapping)
                 and isinstance(score_projection_rows, (list, tuple))
                 and len(score_projection_rows) == 3
-                and score.get("schema_version") ==
-                    "sentientos.objective_task_score:v6"):
+                and score.get("schema_version") in {
+                    "sentientos.objective_task_score:v6",
+                    "sentientos.objective_task_score:v7"}):
             score_digests = [item.get("score_digest")
                 if isinstance(item, Mapping) else None
                 for item in score_projection_rows]
@@ -7505,7 +7602,8 @@ def _historical_embodiment_evidence_context(candidate: Mapping[str, Any], *,
                             "sentientos.objective_task_score:v3",
                             "sentientos.objective_task_score:v4",
                             "sentientos.objective_task_score:v5",
-                            "sentientos.objective_task_score:v6"}
+                            "sentientos.objective_task_score:v6",
+                            "sentientos.objective_task_score:v7"}
                         and score_contract_semantic.get("evaluator") in {
                             "deterministic_exact_integer_oracle_v1",
                             "deterministic_exact_integer_suite_oracle_v2"}
@@ -12113,8 +12211,9 @@ def _task_family_history_prompt_projection(context: Mapping[str, Any], *,
                             != "sentientos.task_family_confidence_calibration:v3"
                         or calibration.get("source_score_digest")
                             != experience.get("source_score_digest")
-                        or calibration.get("source_score_schema_version")
-                            != "sentientos.objective_task_score:v6"
+                        or calibration.get("source_score_schema_version") not in {
+                            "sentientos.objective_task_score:v6",
+                            "sentientos.objective_task_score:v7"}
                         or calibration.get("source_active_model_identity_digest")
                             != experience.get("source_active_model_identity_digest")
                         or calibration.get("target_model_identity_relation")
@@ -23195,12 +23294,15 @@ class ResidentDevelopmentalCognitionOwner:
             objective_response_schema = objective_plan.get(
                 "task_descriptor", {}).get("response_schema_version")
             objective_response_contract_version = (
-                3 if objective_response_schema == (
+                4 if objective_response_schema == (
+                    "sentientos.integer_prediction_response_actionability_diagnostic:v4")
+                else 3 if objective_response_schema == (
                     "sentientos.integer_prediction_response_per_probe_confidence:v3")
                 else None)
             objective_include_inferred_relation = objective_response_schema in {
                 "sentientos.integer_prediction_response_with_inferred_relation:v2",
-                "sentientos.integer_prediction_response_per_probe_confidence:v3"}
+                "sentientos.integer_prediction_response_per_probe_confidence:v3",
+                "sentientos.integer_prediction_response_actionability_diagnostic:v4"}
             objective_answer_schema = resident_objective_task_answer_output_schema(
                 task_shape=response_shape, probe_count=probe_count,
                 allow_abstention=objective_family_abstention,
@@ -23216,6 +23318,9 @@ class ResidentDevelopmentalCognitionOwner:
                 "objective_task_probe_count": probe_count,
                 "objective_task_allow_abstention": objective_family_abstention,
                 "objective_task_include_confidence": objective_family_confidence,
+                **({"objective_task_response_contract_version":
+                    objective_response_contract_version}
+                    if objective_response_contract_version is not None else {}),
                 **({"objective_task_include_inferred_relation": True}
                     if objective_include_inferred_relation else {})})
             task_family_id = objective_plan["task_descriptor"].get("task_family_id")
@@ -24174,7 +24279,19 @@ class ResidentDevelopmentalCognitionOwner:
                         "raw_prompt_or_model_output_included": False})
         if (objective_strategy_prompt_preview
                 or objective_invocation_prompt_preview):
-            raise _ObjectiveStrategyPromptPreview(request)
+            task_descriptor = (objective_plan.get("task_descriptor")
+                if isinstance(objective_plan, Mapping) else None)
+            source_feedback_evidence = None
+            if objective_strategy_prompt_preview and isinstance(
+                    task_descriptor, Mapping):
+                source_feedback_evidence = (
+                    _actionability_source_feedback_evidence_from_history(
+                        context.get("developmental_history", ()),
+                        task_family_id=str(task_descriptor.get("task_family_id", "")),
+                        recurrence_context_id=task_descriptor.get(
+                            "recurrence_context_id")))
+            raise _ObjectiveStrategyPromptPreview(request,
+                source_feedback_evidence=source_feedback_evidence)
         invocation_options: dict[str, Any] = {
             "persist": True,
             # Bounded research probes may retain delivered text when explicitly
@@ -26224,15 +26341,31 @@ class ResidentDevelopmentalCognitionOwner:
     def preview_objective_strategy_inclusion_pair(self, *,
             snapshot: WorldStateSnapshot, tick_id: str,
             objective_task: Any,
-            include_request_semantics: bool = False) -> dict[str, Any]:
-        """Build both exact owner prompts before invocation or cognition capture."""
+            include_request_semantics: bool = False,
+            actionability_candidate_projections: Mapping[
+                str, Mapping[str, Any] | None] | None = None,
+            actionability_candidate_bindings: Mapping[
+                str, Mapping[str, Any]] | None = None,
+            actionability_out_of_context_owner_pair_preview: Mapping[
+                str, Any] | None = None) -> dict[str, Any]:
+        """Build owner prompts and optionally freeze an actionability diagnostic.
+
+        Supplying only the out-of-context owner preview derives all four
+        diagnostic candidate variants from these owner prompts and the live
+        source-feedback evidence. Explicit candidate inputs remain available
+        for independently prepared, owner-verified workflows.
+        """
         if (not self.config.enabled or not self.config.comparison_enabled
                 or not isinstance(tick_id, str) or not tick_id
                 or len(tick_id) > 190
                 or not validate_snapshot(snapshot).valid
                 or not callable(getattr(objective_task, "specification", None))
                 or not callable(getattr(objective_task, "public_descriptor", None))
-                or type(include_request_semantics) is not bool):
+                or type(include_request_semantics) is not bool
+                or ((actionability_candidate_projections is None) !=
+                    (actionability_candidate_bindings is None))
+                or (actionability_candidate_projections is not None
+                    and actionability_out_of_context_owner_pair_preview is None)):
             raise ResidentDevelopmentalCognitionError(
                 "objective_strategy_prompt_preview_configuration_invalid")
         specification = objective_task.specification()
@@ -26479,6 +26612,10 @@ class ResidentDevelopmentalCognitionOwner:
             "condition_id": "history_present",
             "task_digest": descriptor["task_digest"],
             "task_family_id": descriptor["task_family_id"],
+            "recurrence_context_id": specification.get(
+                "recurrence_context_id"),
+            "recurrence_context_status": specification.get(
+                "recurrence_context_status"),
             "snapshot_id": included_protocol["snapshot_id"],
             "snapshot_digest": (
                 "sha256:" + included_protocol["snapshot_digest"]
@@ -26552,7 +26689,92 @@ class ResidentDevelopmentalCognitionOwner:
                         "ephemeral_prompt_handling"}}
                 for arm, mode in (("strategy_included", "included"),
                     ("strategy_omitted", "omitted"))}
-        return {**semantic, "pair_preview_digest": _digest(semantic)}
+        pair_preview = {**semantic, "pair_preview_digest": _digest(semantic)}
+        if include_request_semantics:
+            # A second owner preview can serve as the independently composed
+            # out-of-context condition. Its prompts stay outside model
+            # invocation and are digest-bound by the pair semantic above.
+            pair_preview.update({
+                "response_schema_version": descriptor.get(
+                    "response_schema_version"),
+                "target_recurrence_context_id": specification.get(
+                    "recurrence_context_id"),
+                "included_prompt": included["prompt"],
+                "omitted_prompt": omitted["prompt"],
+            })
+            pair_preview["pair_preview_digest"] = _digest({
+                key: value for key, value in pair_preview.items()
+                if key != "pair_preview_digest"})
+        if (actionability_candidate_projections is None
+                and actionability_out_of_context_owner_pair_preview is None):
+            return pair_preview
+        if (descriptor.get("response_schema_version") !=
+                "sentientos.integer_prediction_response_actionability_diagnostic:v4"
+                or specification.get("recurrence_context_status") != "stable"
+                or not isinstance(specification.get("recurrence_context_id"), str)):
+            raise ResidentDevelopmentalCognitionError(
+                "actionability_preview_requires_stable_v4_task")
+        try:
+            from work.actionability_diagnostic_scoring import (
+                ActionabilityScoringError,
+                derive_actionability_candidate_inputs,
+                prepare_actionability_candidate_previews)
+
+            owner_pair_for_actionability = {
+                **pair_preview,
+                "response_schema_version": descriptor.get(
+                    "response_schema_version"),
+                "target_recurrence_context_id": specification.get(
+                    "recurrence_context_id"),
+                "included_prompt": included["prompt"],
+                "omitted_prompt": omitted["prompt"],
+                "request_semantics_by_arm": {
+                    arm: {key: value for key, value in previews[mode][
+                        "request"].items() if key not in {
+                            "request_id", "request_digest", "raw_prompt_stored",
+                            "ephemeral_prompt_handling"}}
+                    for arm, mode in (("strategy_included", "included"),
+                        ("strategy_omitted", "omitted"))},
+            }
+            if actionability_candidate_projections is None:
+                (actionability_candidate_projections,
+                    actionability_candidate_bindings) = (
+                        derive_actionability_candidate_inputs(
+                            owner_pair_preview=owner_pair_for_actionability,
+                            out_of_context_owner_pair_preview=(
+                                actionability_out_of_context_owner_pair_preview),
+                            source_feedback_evidence=included.get(
+                                "owner_source_feedback_evidence")))
+
+            def build_diagnostic_request(**kwargs: Any) -> Any:
+                request_args = dict(kwargs)
+                budget_values = request_args.pop("budget")
+                return self.invoker.build_request(
+                    **request_args,
+                    budget=LocalModelInvocationBudget(**budget_values))
+
+            actionability_preparation = prepare_actionability_candidate_previews(
+                owner_pair_preview=owner_pair_for_actionability,
+                out_of_context_owner_pair_preview=(
+                    actionability_out_of_context_owner_pair_preview),
+                wrong_candidate_source_feedback_evidence=(
+                    included.get("owner_source_feedback_evidence")),
+                condition_candidates=actionability_candidate_projections,
+                condition_bindings=actionability_candidate_bindings,
+                request_builder=build_diagnostic_request)
+        except ActionabilityScoringError as exc:
+            raise ResidentDevelopmentalCognitionError(
+                "actionability_preview_preparation_invalid",
+                diagnostic={"actionability_error_code": str(exc)}) from exc
+        if (actionability_preparation.get(
+                "target_recurrence_context_id") != specification.get(
+                    "recurrence_context_id")
+                or actionability_preparation.get("task_digest") !=
+                    descriptor.get("task_digest")):
+            raise ResidentDevelopmentalCognitionError(
+                "actionability_preview_task_binding_mismatch")
+        return {**pair_preview,
+            "actionability_diagnostic_preparation": actionability_preparation}
 
     def preview_objective_strategy_record_omission_pair(self, *,
             snapshot: WorldStateSnapshot, tick_id: str,
@@ -29118,6 +29340,10 @@ class ResidentDevelopmentalCognitionOwner:
                             "learning_established": False,
                             "authority": False,
                         }
+                        if preview.source_feedback_evidence is not None:
+                            preview_payload[
+                                "owner_source_feedback_evidence"] = (
+                                    preview.source_feedback_evidence)
                         if (objective_history_conditions_prompt_preview
                                 or companion_history_intervention_prompt_preview):
                             condition_prompt_previews[condition_id] = (

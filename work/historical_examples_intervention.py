@@ -242,24 +242,30 @@ class HistoricalExamplesPairJournal:
                 "historical_examples_task_plan_invalid")
         from sentientos.developmental_model_replacement_experiment import (
             TASK_RESPONSE_CONTRACT_EVIDENCE_V2,
-            TASK_RESPONSE_CONTRACT_EVIDENCE_V3)
+            TASK_RESPONSE_CONTRACT_EVIDENCE_V3,
+            TASK_RESPONSE_CONTRACT_ACTIONABILITY_V4)
         response_contract_version = getattr(objective_task,
             "response_contract_version", 1)
         response_schema = (descriptor.get("response_schema_version")
             if isinstance(descriptor, Mapping) else None)
         if (type(response_contract_version) is not int
-                or response_contract_version not in {1, 2, 3}
+                or response_contract_version not in {1, 2, 3, 4}
                 or (response_contract_version == 1
                     and response_schema is not None)
                 or (response_contract_version == 2
                     and response_schema != TASK_RESPONSE_CONTRACT_EVIDENCE_V2)
                 or (response_contract_version == 3
-                    and response_schema != TASK_RESPONSE_CONTRACT_EVIDENCE_V3)):
+                    and response_schema != TASK_RESPONSE_CONTRACT_EVIDENCE_V3)
+                or (response_contract_version == 4
+                    and response_schema != TASK_RESPONSE_CONTRACT_ACTIONABILITY_V4)):
             raise HistoricalExamplesInterventionError(
                 "historical_examples_task_response_contract_invalid")
         response_v2 = response_contract_version == 2
         response_v3 = response_contract_version == 3
+        response_v4 = response_contract_version == 4
         semantic = {"schema_version":
+                "sentientos.historical_examples_private_task_plan:v5"
+                    if response_v4 else
                 "sentientos.historical_examples_private_task_plan:v4"
                     if response_v3 else
                 "sentientos.historical_examples_private_task_plan:v3"
@@ -275,7 +281,9 @@ class HistoricalExamplesPairJournal:
             **({"response_schema_version": TASK_RESPONSE_CONTRACT_EVIDENCE_V2}
                 if response_v2 else
                 {"response_schema_version": TASK_RESPONSE_CONTRACT_EVIDENCE_V3}
-                    if response_v3 else {}),
+                    if response_v3 else
+                {"response_schema_version": TASK_RESPONSE_CONTRACT_ACTIONABILITY_V4}
+                    if response_v4 else {}),
             "authority": False}
         task_plan_digest = _digest(semantic)
         record = {**semantic, "task_plan_digest": task_plan_digest}
@@ -305,17 +313,20 @@ class HistoricalExamplesPairJournal:
         policy_enabled = (schema_version in {
             "sentientos.historical_examples_private_task_plan:v2",
             "sentientos.historical_examples_private_task_plan:v3",
-            "sentientos.historical_examples_private_task_plan:v4"}
+            "sentientos.historical_examples_private_task_plan:v4",
+            "sentientos.historical_examples_private_task_plan:v5"}
             and semantic.get("history_prompt_identity_policy") is not None)
         response_v2 = (schema_version ==
             "sentientos.historical_examples_private_task_plan:v3")
         response_v3 = (schema_version ==
             "sentientos.historical_examples_private_task_plan:v4")
+        response_v4 = (schema_version ==
+            "sentientos.historical_examples_private_task_plan:v5")
         semantic_keys = {"schema_version", "task_digest", "task_specification",
             "task_commitment_nonce", "authority"}
         if policy_enabled:
             semantic_keys.add("history_prompt_identity_policy")
-        if response_v2 or response_v3:
+        if response_v2 or response_v3 or response_v4:
             semantic_keys.add("response_schema_version")
         if (set(value) != semantic_keys | {"task_plan_digest",
                 "journal_record_digest"}
@@ -323,7 +334,8 @@ class HistoricalExamplesPairJournal:
                     "sentientos.historical_examples_private_task_plan:v1",
                     "sentientos.historical_examples_private_task_plan:v2",
                     "sentientos.historical_examples_private_task_plan:v3",
-                    "sentientos.historical_examples_private_task_plan:v4"}
+                    "sentientos.historical_examples_private_task_plan:v4",
+                    "sentientos.historical_examples_private_task_plan:v5"}
                 or semantic.get("task_digest") != task_digest
                 or semantic.get("authority") is not False
                 or policy_enabled and semantic.get(
@@ -333,6 +345,8 @@ class HistoricalExamplesPairJournal:
                     "sentientos.integer_prediction_response_with_inferred_relation:v2"
                 or response_v3 and semantic.get("response_schema_version") !=
                     "sentientos.integer_prediction_response_per_probe_confidence:v3"
+                or response_v4 and semantic.get("response_schema_version") !=
+                    "sentientos.integer_prediction_response_actionability_diagnostic:v4"
                 or semantic.get("task_plan_digest") != task_plan_digest):
             raise HistoricalExamplesInterventionError(
                 "historical_examples_private_task_plan_binding_invalid")
@@ -384,10 +398,10 @@ class HistoricalExamplesPairJournal:
             recurrence_context_id=specification.get("recurrence_context_id"),
             recurrence_context_status=specification.get(
                 "recurrence_context_status"),
-            response_contract_version=(
+                response_contract_version=(
                 _response_contract_version_from_descriptor({
                     "response_schema_version": semantic["response_schema_version"]})
-                if response_v2 or response_v3 else 1))
+                if response_v2 or response_v3 or response_v4 else 1))
         if (objective_task.specification() != dict(specification)
                 or objective_task.public_descriptor().get("task_digest")
                     != task_digest):

@@ -345,8 +345,13 @@ def _verify_owner_prompt_pair_preview(preview: Mapping[str, Any], *,
             "strategy_intervention_owner_prompt_pair_invalid")
     claimed = _require_digest(preview.get("pair_preview_digest"),
         "strategy_intervention_owner_prompt_pair_digest_invalid")
+    # The owner digest covers the composed inclusion/omission preview. The
+    # actionability preparation is derived from that preview and has its own
+    # digest; excluding that attached artifact avoids a circular binding while
+    # leaving the owner-authored prompt pair fully covered.
     semantic = {key: value for key, value in preview.items()
-        if key != "pair_preview_digest"}
+        if key not in {"pair_preview_digest",
+            "actionability_diagnostic_preparation"}}
     if claimed != _digest(semantic):
         raise StrategyInclusionInterventionError(
             "strategy_intervention_owner_prompt_pair_digest_mismatch")

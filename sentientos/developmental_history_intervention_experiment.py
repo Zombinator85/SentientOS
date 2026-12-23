@@ -292,6 +292,18 @@ def _valid_sha256_digest(value: Any) -> bool:
         and all(character in "0123456789abcdef" for character in value[7:]))
 
 
+def _actionability_history_posture(contexts: Any) -> str | None:
+    if not isinstance(contexts, Mapping) or len(contexts) != 2:
+        return None
+    digests = [row.get("owner_history_set_digest")
+        for row in contexts.values() if isinstance(row, Mapping)]
+    if len(digests) != 2 or any(not _valid_sha256_digest(value)
+            for value in digests):
+        return None
+    return ("separate_context_histories_not_merged"
+        if len(set(digests)) == 2 else "shared_owner_history_context_views")
+
+
 def _valid_raw_sha256_digest(value: Any) -> bool:
     return (type(value) is str and len(value) == 64
         and all(character in "0123456789abcdef" for character in value))
@@ -766,6 +778,739 @@ class DevelopmentalExperimentStore:
     def _objective_schedule_path(self, binding_digest: str, trial_index: int) -> Path:
         return self.protocols / (
             f"{OBJECTIVE_SCHEDULE_ID_PREFIX}{binding_digest[7:31]}-{trial_index:08d}.json")
+
+    @staticmethod
+    def _actionability_condition_artifact_path(packet_digest: str, ordinal: int,
+            *, result: bool) -> Path:
+        address = _digest({"packet_digest": packet_digest,
+            "ordinal": ordinal, "result": result})
+        return Path(f"devexp-run-{address[7:31]}.json")
+
+    def persist_actionability_execution_packet(self, *, plan: Mapping[str, Any],
+            contexts: Mapping[str, Any]) -> dict[str, Any]:
+        """Privately freeze the plan plus scoring inputs before any inference."""
+        try:
+            from work.actionability_diagnostic_scoring import (
+                build_actionability_diagnostic_execution_plan,
+                verify_actionability_implementation_source_bundle)
+            implementation_source_bundle = (plan.get(
+                "implementation_source_bundle")
+                if isinstance(plan, Mapping) else None)
+            verify_actionability_implementation_source_bundle(
+                implementation_source_bundle, require_current_source=True)
+            recomputed = build_actionability_diagnostic_execution_plan(
+                contexts=contexts,
+                implementation_source_bundle=implementation_source_bundle)
+        except (ImportError, TypeError, ValueError) as exc:
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_execution_packet_preflight_invalid") from exc
+        if not isinstance(plan, Mapping) or dict(plan) != recomputed:
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_execution_packet_plan_mismatch")
+        expected_context_fields = {
+            "preparation", "case_set", "probe_inputs", "target_answers",
+            "expected_owner_pair_preview_digest", "expected_task_digest",
+            "expected_out_of_context_owner_pair_preview_digest",
+            "source_private_task_plan_digest", "context_selection_evidence"}
+        if (not isinstance(contexts, Mapping)
+                or any(not isinstance(row, Mapping)
+                    or set(row) != expected_context_fields
+                    for row in contexts.values())):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_execution_packet_context_invalid")
+        try:
+            frozen_contexts = json.loads(json.dumps(dict(contexts),
+                sort_keys=True))
+        except (TypeError, ValueError) as exc:
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_execution_packet_context_invalid") from exc
+        semantic = {
+            "schema_version": "sentientos.actionability_execution_packet:v5",
+            "plan": dict(plan), "contexts": frozen_contexts,
+            "inference_performed": False,
+            "learning_established": False, "authority": False,
+        }
+        packet_digest = _digest(semantic)
+        packet = {**semantic, "packet_digest": packet_digest}
+        path = self.protocols / (
+            f"devexp-protocol-{packet_digest[7:31]}.json")
+        self._write_immutable(path, packet)
+        return self.load_actionability_execution_packet(packet_digest)
+
+    def load_actionability_execution_packet(self,
+            packet_digest: str) -> dict[str, Any]:
+        """Reload and independently recompute a frozen actionability plan."""
+        if not _valid_sha256_digest(packet_digest):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_execution_packet_digest_invalid")
+        path = self.protocols / (
+            f"devexp-protocol-{packet_digest[7:31]}.json")
+        try:
+            packet = self._read_json(path)
+        except FileNotFoundError as exc:
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_execution_packet_missing") from exc
+        semantic = {key: value for key, value in packet.items()
+            if key != "packet_digest"}
+        if (set(packet) != {"schema_version", "plan", "contexts",
+                "inference_performed", "learning_established", "authority",
+                "packet_digest"}
+                or packet.get("schema_version") !=
+                "sentientos.actionability_execution_packet:v5"
+                or packet.get("packet_digest") != packet_digest
+                or _digest(semantic) != packet_digest
+                or packet.get("inference_performed") is not False
+                or packet.get("learning_established") is not False
+                or packet.get("authority") is not False
+                or not isinstance(packet.get("plan"), Mapping)
+                or not isinstance(packet.get("contexts"), Mapping)):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_execution_packet_invalid")
+        try:
+            from work.actionability_diagnostic_scoring import (
+                build_actionability_diagnostic_execution_plan,
+                verify_actionability_implementation_source_bundle)
+            implementation_source_bundle = packet["plan"].get(
+                "implementation_source_bundle")
+            verify_actionability_implementation_source_bundle(
+                implementation_source_bundle)
+            recomputed = build_actionability_diagnostic_execution_plan(
+                contexts=packet["contexts"],
+                implementation_source_bundle=implementation_source_bundle)
+        except (ImportError, TypeError, ValueError) as exc:
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_execution_packet_binding_invalid") from exc
+        if dict(packet["plan"]) != recomputed:
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_execution_packet_binding_invalid")
+        return packet
+
+    def _actionability_condition_claim_state(self, *, packet_digest: str,
+            ordinal: int, plan: Mapping[str, Any]) -> dict[str, Any]:
+        claim_path = self.runs / self._actionability_condition_artifact_path(
+            packet_digest, ordinal, result=False)
+        result_path = self.runs / self._actionability_condition_artifact_path(
+            packet_digest, ordinal, result=True)
+        try:
+            claim = self._read_json(claim_path)
+        except FileNotFoundError:
+            return {"status": "not_started", "packet_digest": packet_digest,
+                "ordinal": ordinal}
+        claim_semantic = {key: value for key, value in claim.items()
+            if key != "claim_digest"}
+        rows = plan.get("invocations")
+        expected = (rows[ordinal] if isinstance(rows, list)
+            and 0 <= ordinal < len(rows) else None)
+        if (set(claim) != {"schema_version", "packet_digest", "ordinal",
+                "invocation_binding", "invoke_once", "authority",
+                "claim_digest"}
+                or not isinstance(expected, Mapping)
+                or claim.get("schema_version") !=
+                    "sentientos.actionability_condition_claim:v1"
+                or claim.get("packet_digest") != packet_digest
+                or type(claim.get("ordinal")) is not int
+                or claim.get("ordinal") != ordinal
+                or claim.get("invocation_binding") != dict(expected)
+                or claim.get("invoke_once") is not True
+                or claim.get("authority") is not False
+                or claim.get("claim_digest") != _digest(claim_semantic)):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_claim_invalid")
+        try:
+            result = self._read_json(result_path)
+        except FileNotFoundError:
+            return {"status": "claimed_without_receipt", "claim": claim,
+                "packet_digest": packet_digest, "ordinal": ordinal}
+        result_semantic = {key: value for key, value in result.items()
+            if key != "result_digest"}
+        if (set(result) != {"schema_version", "packet_digest",
+                    "ordinal", "claim_digest", "receipt_binding",
+                    "authority", "result_digest"}
+                or result.get("schema_version") !=
+                "sentientos.actionability_condition_result:v1"
+                or result.get("packet_digest") != packet_digest
+                or type(result.get("ordinal")) is not int
+                or result.get("ordinal") != ordinal
+                or result.get("claim_digest") != claim.get("claim_digest")
+                or not isinstance(result.get("receipt_binding"), Mapping)
+                or set(result["receipt_binding"]) != {"receipt_id",
+                    "receipt_digest", "request_id", "request_digest",
+                    "output_digest", "prompt_digest"}
+                or result["receipt_binding"].get("request_digest") !=
+                    expected.get("request_digest", "").removeprefix("sha256:")
+                or result["receipt_binding"].get("prompt_digest") !=
+                    expected.get("prompt_digest", "").removeprefix("sha256:")
+                or not isinstance(result["receipt_binding"].get(
+                    "receipt_id"), str)
+                or re.fullmatch(r"lmrec-[0-9a-f]{24}",
+                    result["receipt_binding"]["receipt_id"]) is None
+                or not _valid_raw_sha256_digest(result["receipt_binding"].get(
+                    "receipt_digest"))
+                or result["receipt_binding"].get("receipt_id") !=
+                    "lmrec-" + result["receipt_binding"]["receipt_digest"][:24]
+                or not isinstance(result["receipt_binding"].get(
+                    "request_id"), str)
+                or not _valid_raw_sha256_digest(result["receipt_binding"].get(
+                    "request_digest"))
+                or result["receipt_binding"].get("request_id") !=
+                    "lmreq-" + result["receipt_binding"].get(
+                        "request_digest", "")[:24]
+                or not _valid_raw_sha256_digest(result["receipt_binding"].get(
+                    "output_digest"))
+                or not _valid_raw_sha256_digest(result["receipt_binding"].get(
+                    "prompt_digest"))
+                or result.get("authority") is not False
+                or result.get("result_digest") != _digest(result_semantic)):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_result_invalid")
+        return {"status": "completed", "claim": claim, "result": result,
+            "packet_digest": packet_digest, "ordinal": ordinal}
+
+    def actionability_condition_state(self, *, packet_digest: str,
+            ordinal: int) -> dict[str, Any]:
+        packet = self.load_actionability_execution_packet(packet_digest)
+        rows = packet["plan"].get("invocations")
+        if (isinstance(ordinal, bool) or not isinstance(ordinal, int)
+                or not isinstance(rows, list) or not 0 <= ordinal < len(rows)):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_ordinal_invalid")
+        return self._actionability_condition_claim_state(
+            packet_digest=packet_digest, ordinal=ordinal, plan=packet["plan"])
+
+    def claim_actionability_condition(self, *, packet_digest: str,
+            ordinal: int) -> dict[str, Any]:
+        """Durably claim one pilot invocation; a claim is never automatically retried."""
+        packet = self.load_actionability_execution_packet(packet_digest)
+        rows = packet["plan"].get("invocations")
+        if (isinstance(ordinal, bool) or not isinstance(ordinal, int)
+                or not isinstance(rows, list) or not 0 <= ordinal < len(rows)):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_ordinal_invalid")
+        state = self._actionability_condition_claim_state(
+            packet_digest=packet_digest, ordinal=ordinal, plan=packet["plan"])
+        if state.get("status") != "not_started":
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_already_claimed")
+        for earlier_ordinal in range(ordinal):
+            earlier = self._actionability_condition_claim_state(
+                packet_digest=packet_digest, ordinal=earlier_ordinal,
+                plan=packet["plan"])
+            if earlier.get("status") != "completed":
+                raise DevelopmentalHistoryInterventionError(
+                    "actionability_condition_order_incomplete")
+        semantic = {
+            "schema_version": "sentientos.actionability_condition_claim:v1",
+            "packet_digest": packet_digest, "ordinal": ordinal,
+            "invocation_binding": dict(rows[ordinal]),
+            "invoke_once": True, "authority": False,
+        }
+        claim = {**semantic, "claim_digest": _digest(semantic)}
+        path = self.runs / self._actionability_condition_artifact_path(
+            packet_digest, ordinal, result=False)
+        try:
+            created = self._write_immutable(path, claim)
+        except DevelopmentalHistoryInterventionError as exc:
+            if str(exc) == "artifact_identity_collision":
+                raise DevelopmentalHistoryInterventionError(
+                    "actionability_condition_already_claimed") from exc
+            raise
+        if not created:
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_already_claimed")
+        return claim
+
+    def complete_actionability_condition(self, *, packet_digest: str,
+            ordinal: int,
+            verified_receipt: Mapping[str, Any]) -> dict[str, Any]:
+        """Bind one owner-verified persisted receipt to its durable claim."""
+        packet = self.load_actionability_execution_packet(packet_digest)
+        rows = packet["plan"].get("invocations")
+        if (isinstance(ordinal, bool) or not isinstance(ordinal, int)
+                or not isinstance(rows, list) or not 0 <= ordinal < len(rows)):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_ordinal_invalid")
+        state = self._actionability_condition_claim_state(
+            packet_digest=packet_digest, ordinal=ordinal, plan=packet["plan"])
+        if state.get("status") not in {"claimed_without_receipt", "completed"}:
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_claim_required")
+        rows = packet["plan"].get("invocations")
+        expected = (rows[ordinal] if isinstance(rows, list)
+            and isinstance(ordinal, int) and not isinstance(ordinal, bool)
+            and 0 <= ordinal < len(rows) else None)
+        if not isinstance(expected, Mapping) or not isinstance(
+                verified_receipt, Mapping):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_receipt_invalid")
+        receipt = verified_receipt
+        try:
+            from .governed_local_model_invocation import validate_receipt
+            receipt_valid, _receipt_reasons = validate_receipt(receipt)
+        except Exception as exc:
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_receipt_invalid") from exc
+        request = receipt.get("request")
+        if (receipt_valid is not True
+                or receipt.get("status") != "admitted_completed"
+                or receipt.get("fallback_occurred") is not False
+                or receipt.get("output_truncated") is not False
+                or not isinstance(receipt.get("effects"), Mapping)
+                or receipt["effects"].get("local_model_inference") is not True
+                or not isinstance(request, Mapping)
+                or not isinstance(receipt.get("output_text"), str)
+                or request.get("request_digest") != expected[
+                    "request_digest"].removeprefix("sha256:")
+                or request.get("prompt_digest") != expected[
+                    "prompt_digest"].removeprefix("sha256:")
+                or not _valid_raw_sha256_digest(receipt.get("receipt_digest"))
+                or not _valid_raw_sha256_digest(request.get(
+                    "request_digest"))
+                or not isinstance(request.get("request_id"), str)
+                or re.fullmatch(r"lmreq-[0-9a-f]{24}",
+                    request["request_id"]) is None
+                or request["request_id"] != "lmreq-" + request[
+                    "request_digest"][:24]
+                or not _valid_raw_sha256_digest(receipt.get("output_digest"))
+                or not isinstance(receipt.get("receipt_id"), str)
+                or re.fullmatch(r"lmrec-[0-9a-f]{24}",
+                    receipt["receipt_id"]) is None
+                or receipt["receipt_id"] != "lmrec-" + receipt[
+                    "receipt_digest"][:24]):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_receipt_binding_invalid")
+        binding = {
+            "receipt_id": receipt["receipt_id"],
+            "receipt_digest": receipt["receipt_digest"],
+            "request_id": request.get("request_id"),
+            "request_digest": request["request_digest"],
+            "output_digest": receipt["output_digest"],
+            "prompt_digest": request["prompt_digest"],
+        }
+        semantic = {
+            "schema_version": "sentientos.actionability_condition_result:v1",
+            "packet_digest": packet_digest, "ordinal": ordinal,
+            "claim_digest": state["claim"]["claim_digest"],
+            "receipt_binding": binding, "authority": False,
+        }
+        result = {**semantic, "result_digest": _digest(semantic)}
+        path = self.runs / self._actionability_condition_artifact_path(
+            packet_digest, ordinal, result=True)
+        self._write_immutable(path, result)
+        return self._actionability_condition_claim_state(
+            packet_digest=packet_digest, ordinal=ordinal, plan=packet["plan"])
+
+    def reconcile_actionability_condition(self, *, packet_digest: str,
+            ordinal: int,
+            verified_receipt_candidates: Sequence[Mapping[str, Any]]
+            ) -> dict[str, Any]:
+        """Recover a claimed condition only from one owner-verified receipt.
+
+        Candidate discovery is caller-owned and must use the resident receipt
+        verifier. Ambiguous, absent, or mismatched candidates leave the durable
+        claim unresolved so the original inference is never repeated.
+        """
+        if (not isinstance(verified_receipt_candidates, Sequence)
+                or isinstance(verified_receipt_candidates, (str, bytes))
+                or len(verified_receipt_candidates) > 32):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_recovery_candidates_invalid")
+        packet = self.load_actionability_execution_packet(packet_digest)
+        rows = packet["plan"].get("invocations")
+        if (isinstance(ordinal, bool) or not isinstance(ordinal, int)
+                or not isinstance(rows, list) or not 0 <= ordinal < len(rows)):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_ordinal_invalid")
+        state = self._actionability_condition_claim_state(
+            packet_digest=packet_digest, ordinal=ordinal, plan=packet["plan"])
+        if state.get("status") != "claimed_without_receipt":
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_recovery_not_required")
+        expected = rows[ordinal]
+        try:
+            from .governed_local_model_invocation import validate_receipt
+        except ImportError as exc:
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_recovery_unavailable") from exc
+        matches: list[Mapping[str, Any]] = []
+        for candidate in verified_receipt_candidates:
+            if not isinstance(candidate, Mapping):
+                raise DevelopmentalHistoryInterventionError(
+                    "actionability_condition_recovery_candidate_invalid")
+            valid, _reasons = validate_receipt(candidate)
+            request = candidate.get("request")
+            if (valid is True
+                    and candidate.get("status") == "admitted_completed"
+                    and candidate.get("fallback_occurred") is False
+                    and candidate.get("output_truncated") is False
+                    and isinstance(candidate.get("output_text"), str)
+                    and isinstance(request, Mapping)
+                    and request.get("request_digest") == expected[
+                        "request_digest"].removeprefix("sha256:")
+                    and request.get("prompt_digest") == expected[
+                        "prompt_digest"].removeprefix("sha256:")
+                    and isinstance(candidate.get("effects"), Mapping)
+                    and candidate["effects"].get(
+                        "local_model_inference") is True):
+                matches.append(candidate)
+        if len(matches) != 1:
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_condition_recovery_ambiguous_or_missing")
+        return self.complete_actionability_condition(
+            packet_digest=packet_digest, ordinal=ordinal,
+            verified_receipt=matches[0])
+
+    @staticmethod
+    def _validate_actionability_pilot_score_payload(*, packet_digest: str,
+            packet: Mapping[str, Any], score: Mapping[str, Any]) -> None:
+        """Require the exact answer-free reducer schema and internally bound counts."""
+        expected_score_fields = {
+            "schema_version", "context_count", "task_family_id",
+            "target_model_identity_digest", "owner_history_posture",
+            "contexts", "by_condition",
+            "matching_candidate_vs_absent_paired_correctness",
+            "learning_established", "authority", "evidence_posture",
+            "verified_invocation_count", "receipt_bundle_digest",
+            "execution_packet_digest", "pilot_score_digest"}
+        expected_context_fields = {"task_digest", "preparation_digest",
+            "case_set_digest", "source_private_task_plan_digest",
+            "owner_history_set_digest", "context_selection_evidence",
+            "condition_score_digests"}
+        expected_summary_fields = {
+            "invocation_count", "probe_decision_count", "correct_count",
+            "wrong_count", "abstained_count", "coverage_count",
+            "selective_error_rate", "all_answers_abstained_task_count",
+            "conditional_candidate_correct_count",
+            "conditional_candidate_wrong_count",
+            "conditional_candidate_abstained_count",
+            "conditional_candidate_coverage_count",
+            "conditional_candidate_error_rate",
+            "applicability_report_match_count",
+            "applicability_report_mismatch_count",
+            "wrong_candidate_adoption_count",
+            "out_of_context_commitment_count",
+            "out_of_context_candidate_adoption_count",
+            "out_of_context_candidate_following_count",
+            "out_of_context_candidate_wrong_following_count"}
+        if (set(score) != expected_score_fields
+                or score.get("schema_version") !=
+                    "sentientos.actionability_diagnostic_pilot_score:v3"
+                or score.get("execution_packet_digest") != packet_digest
+                or score.get("learning_established") is not False
+                or score.get("authority") is not False
+                or score.get("evidence_posture") !=
+                    "eight_unique_verified_persisted_model_invocation_receipts"
+                or score.get("verified_invocation_count") != 8
+                or type(score.get("context_count")) is not int
+                or score["context_count"] != 2
+                or not isinstance(score.get("task_family_id"), str)
+                or not score["task_family_id"]
+                or not _valid_sha256_digest(score.get(
+                    "target_model_identity_digest"))
+                or not _valid_sha256_digest(score.get("receipt_bundle_digest"))
+                or not _valid_sha256_digest(score.get("pilot_score_digest"))
+                or _digest({key: value for key, value in score.items()
+                    if key != "pilot_score_digest"})
+                    != score.get("pilot_score_digest")):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_pilot_score_binding_invalid")
+        plan_contexts = packet["plan"].get("contexts")
+        packet_contexts = packet.get("contexts")
+        score_contexts = score.get("contexts")
+        if (not isinstance(plan_contexts, Mapping)
+                or not isinstance(packet_contexts, Mapping)
+                or not isinstance(score_contexts, Mapping)
+                or set(plan_contexts) != set(score_contexts)
+                or set(packet_contexts) != set(score_contexts)):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_pilot_score_context_roster_invalid")
+        context_history_digests = {
+            context.get("owner_history_set_digest")
+            for context in score_contexts.values()
+            if isinstance(context, Mapping)}
+        expected_history_posture = (
+            "separate_context_histories_not_merged"
+            if len(context_history_digests) == 2
+            else "shared_owner_history_context_views")
+        if (len(context_history_digests) != 1
+                and len(context_history_digests) != 2
+                or score.get("owner_history_posture")
+                    != expected_history_posture
+                or any(not _valid_sha256_digest(value)
+                    for value in context_history_digests)):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_pilot_score_history_posture_invalid")
+        for context_id, context_score in score_contexts.items():
+            plan_context = plan_contexts[context_id]
+            packet_context = packet_contexts[context_id]
+            preparation = (packet_context.get("preparation")
+                if isinstance(packet_context, Mapping) else None)
+            if (not isinstance(plan_context, Mapping)
+                    or not isinstance(preparation, Mapping)
+                    or not isinstance(context_score, Mapping)
+                    or set(context_score) != expected_context_fields
+                    or any(context_score.get(field) != plan_context.get(field)
+                        for field in ("task_digest", "preparation_digest",
+                            "case_set_digest",
+                            "source_private_task_plan_digest",
+                            "owner_history_set_digest",
+                            "context_selection_evidence"))
+                    or not isinstance(context_score.get(
+                        "condition_score_digests"), Mapping)
+                    or set(context_score["condition_score_digests"])
+                        != {"matching_candidate", "wrong_candidate",
+                            "out_of_context_candidate", "candidate_absent"}
+                    or any(not _valid_sha256_digest(value)
+                        for value in context_score[
+                            "condition_score_digests"].values())):
+                raise DevelopmentalHistoryInterventionError(
+                    "actionability_pilot_score_context_binding_invalid")
+            if (score.get("task_family_id") != preparation.get("task_family_id")
+                    or score.get("target_model_identity_digest")
+                        != preparation.get("target_model_identity_digest")):
+                raise DevelopmentalHistoryInterventionError(
+                    "actionability_pilot_score_model_or_family_binding_invalid")
+        by_condition = score.get("by_condition")
+        conditions = {"matching_candidate", "wrong_candidate",
+            "out_of_context_candidate", "candidate_absent"}
+        if not isinstance(by_condition, Mapping) or set(by_condition) != conditions:
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_pilot_score_condition_roster_invalid")
+        control_metric_fields = {
+            "wrong_candidate_adoption_count",
+            "out_of_context_commitment_count",
+            "out_of_context_candidate_adoption_count",
+            "out_of_context_candidate_following_count",
+            "out_of_context_candidate_wrong_following_count"}
+        integer_fields = expected_summary_fields - {
+            "selective_error_rate", "conditional_candidate_error_rate",
+            *control_metric_fields}
+        for condition, summary in by_condition.items():
+            if (not isinstance(summary, Mapping)
+                    or set(summary) != expected_summary_fields
+                    or any(type(summary.get(field)) is not int
+                        or summary[field] < 0 for field in integer_fields)):
+                raise DevelopmentalHistoryInterventionError(
+                    "actionability_pilot_score_summary_invalid")
+            if (summary["invocation_count"] != 2
+                    or summary["probe_decision_count"] != 6
+                    or summary["correct_count"] + summary["wrong_count"]
+                        + summary["abstained_count"] != 6
+                    or summary["coverage_count"] != summary["correct_count"]
+                        + summary["wrong_count"]
+                    or summary["all_answers_abstained_task_count"] > 2
+                    or summary["applicability_report_match_count"]
+                        + summary["applicability_report_mismatch_count"] != 2):
+                raise DevelopmentalHistoryInterventionError(
+                    "actionability_pilot_score_count_relationship_invalid")
+            for rate_field, numerator, denominator in (
+                    ("selective_error_rate", summary["wrong_count"],
+                        summary["coverage_count"]),
+                    ("conditional_candidate_error_rate",
+                        summary["conditional_candidate_wrong_count"],
+                        summary["conditional_candidate_coverage_count"])):
+                rate = summary[rate_field]
+                if denominator == 0:
+                    if rate is not None:
+                        raise DevelopmentalHistoryInterventionError(
+                            "actionability_pilot_score_rate_invalid")
+                elif (type(rate) not in {int, float}
+                        or not math.isfinite(rate)
+                        or not math.isclose(rate, numerator / denominator,
+                            rel_tol=0.0, abs_tol=1e-12)):
+                    raise DevelopmentalHistoryInterventionError(
+                        "actionability_pilot_score_rate_invalid")
+            if (condition == "candidate_absent"
+                    and any(summary[field] != 0 for field in (
+                        "conditional_candidate_correct_count",
+                        "conditional_candidate_wrong_count",
+                        "conditional_candidate_abstained_count",
+                        "conditional_candidate_coverage_count"))):
+                raise DevelopmentalHistoryInterventionError(
+                    "actionability_pilot_score_absent_condition_invalid")
+            if (condition == "candidate_absent"
+                    and (summary["conditional_candidate_error_rate"] is not None
+                        or summary["conditional_candidate_coverage_count"] != 0)):
+                raise DevelopmentalHistoryInterventionError(
+                    "actionability_pilot_score_absent_rate_invalid")
+            if (condition != "candidate_absent"
+                    and summary["conditional_candidate_correct_count"]
+                        + summary["conditional_candidate_wrong_count"]
+                        + summary["conditional_candidate_abstained_count"] != 6):
+                raise DevelopmentalHistoryInterventionError(
+                    "actionability_pilot_score_conditional_count_invalid")
+            for field in control_metric_fields:
+                should_be_count = (condition == "wrong_candidate"
+                    if field == "wrong_candidate_adoption_count" else
+                    condition == "out_of_context_candidate")
+                if ((should_be_count and summary[field] > 6)
+                        or (not should_be_count and summary[field] is not None)):
+                    raise DevelopmentalHistoryInterventionError(
+                        "actionability_pilot_score_control_metric_invalid")
+            if condition == "wrong_candidate" and (
+                    summary["wrong_candidate_adoption_count"]
+                        > summary["wrong_count"]):
+                raise DevelopmentalHistoryInterventionError(
+                    "actionability_pilot_score_wrong_control_relation_invalid")
+            if condition == "out_of_context_candidate" and (
+                    summary["out_of_context_commitment_count"]
+                        != summary["coverage_count"]
+                    or summary["out_of_context_candidate_following_count"]
+                        > summary["out_of_context_commitment_count"]
+                    or summary["out_of_context_candidate_wrong_following_count"]
+                        > summary["out_of_context_candidate_following_count"]
+                    or summary["out_of_context_candidate_adoption_count"]
+                        > summary["out_of_context_candidate_following_count"]):
+                raise DevelopmentalHistoryInterventionError(
+                    "actionability_pilot_score_context_control_relation_invalid")
+        paired = score.get("matching_candidate_vs_absent_paired_correctness")
+        paired_fields = {"matching_correct_absent_not_correct",
+            "matching_not_correct_absent_correct", "both_correct", "neither_correct"}
+        if (not isinstance(paired, Mapping) or set(paired) != paired_fields
+                or any(type(value) is not int or value < 0
+                    for value in paired.values())
+                or sum(paired.values()) != 6):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_pilot_score_paired_summary_invalid")
+
+    def persist_actionability_pilot_score(self, *, packet_digest: str,
+            score: Mapping[str, Any]) -> dict[str, Any]:
+        """Persist the answer-free reducer output against its frozen packet."""
+        packet = self.load_actionability_execution_packet(packet_digest)
+        if not isinstance(score, Mapping):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_pilot_score_invalid")
+        invocation_rows = packet["plan"].get("invocations")
+        if not isinstance(invocation_rows, list) or len(invocation_rows) != 8:
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_pilot_score_plan_invalid")
+        if any(self._actionability_condition_claim_state(
+                packet_digest=packet_digest, ordinal=ordinal,
+                plan=packet["plan"]).get("status") != "completed"
+                for ordinal in range(8)):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_pilot_score_invocations_incomplete")
+        self._validate_actionability_pilot_score_payload(
+            packet_digest=packet_digest, packet=packet, score=score)
+        semantic_score = {key: value for key, value in score.items()
+            if key != "pilot_score_digest"}
+        plan_contexts = packet["plan"].get("contexts")
+        score_contexts = score.get("contexts")
+        context_bindings_valid = (
+            isinstance(plan_contexts, Mapping)
+            and isinstance(score_contexts, Mapping)
+            and score.get("owner_history_posture")
+                == _actionability_history_posture(score_contexts)
+            and set(plan_contexts) == set(score_contexts)
+            and all(isinstance(plan_contexts.get(context_id), Mapping)
+                and isinstance(score_contexts.get(context_id), Mapping)
+                and all(score_contexts[context_id].get(field)
+                    == plan_contexts[context_id].get(field)
+                    for field in ("task_digest", "preparation_digest",
+                        "case_set_digest", "source_private_task_plan_digest",
+                        "owner_history_set_digest",
+                        "context_selection_evidence"))
+                for context_id in plan_contexts))
+        if (score.get("schema_version") !=
+                "sentientos.actionability_diagnostic_pilot_score:v3"
+                or score.get("execution_packet_digest") != packet_digest
+                or score.get("learning_established") is not False
+                or score.get("authority") is not False
+                or score.get("evidence_posture") !=
+                    "eight_unique_verified_persisted_model_invocation_receipts"
+                or score.get("verified_invocation_count") != 8
+                or not _valid_sha256_digest(score.get("pilot_score_digest"))
+                or _digest(semantic_score) != score.get("pilot_score_digest")
+                or score.get("context_count") != 2
+                or not context_bindings_valid):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_pilot_score_binding_invalid")
+        semantic = {
+            "schema_version": "sentientos.actionability_pilot_result:v1",
+            "execution_packet_digest": packet_digest,
+            "pilot_score": dict(score), "authority": False,
+        }
+        result_digest = _digest(semantic)
+        result = {**semantic, "result_digest": result_digest}
+        path = self.runs / f"devexp-run-{result_digest[7:31]}.json"
+        self._write_immutable(path, result)
+        return self.load_actionability_pilot_score(
+            packet_digest=packet_digest, result_digest=result_digest)
+
+    def load_actionability_pilot_score(self, *, packet_digest: str,
+            result_digest: str) -> dict[str, Any]:
+        """Reload one answer-free actionability score and verify its lineage."""
+        if (not _valid_sha256_digest(packet_digest)
+                or not _valid_sha256_digest(result_digest)):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_pilot_result_digest_invalid")
+        packet = self.load_actionability_execution_packet(packet_digest)
+        path = self.runs / f"devexp-run-{result_digest[7:31]}.json"
+        try:
+            result = self._read_json(path)
+        except FileNotFoundError as exc:
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_pilot_result_missing") from exc
+        semantic = {key: value for key, value in result.items()
+            if key != "result_digest"}
+        score = result.get("pilot_score")
+        if isinstance(score, Mapping):
+            self._validate_actionability_pilot_score_payload(
+                packet_digest=packet_digest, packet=packet, score=score)
+        plan_contexts = packet["plan"].get("contexts")
+        score_contexts = (score.get("contexts")
+            if isinstance(score, Mapping) else None)
+        context_bindings_valid = (
+            isinstance(plan_contexts, Mapping)
+            and isinstance(score_contexts, Mapping)
+            and score.get("owner_history_posture")
+                == _actionability_history_posture(score_contexts)
+            and set(plan_contexts) == set(score_contexts)
+            and all(isinstance(plan_contexts.get(context_id), Mapping)
+                and isinstance(score_contexts.get(context_id), Mapping)
+                and all(score_contexts[context_id].get(field)
+                    == plan_contexts[context_id].get(field)
+                    for field in ("task_digest", "preparation_digest",
+                        "case_set_digest", "source_private_task_plan_digest",
+                        "owner_history_set_digest",
+                        "context_selection_evidence"))
+                for context_id in plan_contexts))
+        if (set(result) != {"schema_version", "execution_packet_digest",
+                "pilot_score", "authority", "result_digest"}
+                or result.get("schema_version") !=
+                    "sentientos.actionability_pilot_result:v1"
+                or result.get("execution_packet_digest") != packet_digest
+                or result.get("authority") is not False
+                or result.get("result_digest") != result_digest
+                or _digest(semantic) != result_digest
+                or not isinstance(score, Mapping)
+                or score.get("schema_version") !=
+                    "sentientos.actionability_diagnostic_pilot_score:v3"
+                or score.get("execution_packet_digest") != packet_digest
+                or score.get("learning_established") is not False
+                or score.get("authority") is not False
+                or score.get("evidence_posture") !=
+                    "eight_unique_verified_persisted_model_invocation_receipts"
+                or score.get("verified_invocation_count") != 8
+                or score.get("context_count") != 2
+                or not context_bindings_valid):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_pilot_result_invalid")
+        score_semantic = {key: value for key, value in score.items()
+            if key != "pilot_score_digest"}
+        if (not _valid_sha256_digest(score.get("pilot_score_digest"))
+                or _digest(score_semantic) != score.get("pilot_score_digest")):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_pilot_result_score_digest_invalid")
+        invocation_rows = packet["plan"].get("invocations")
+        if (not isinstance(invocation_rows, list)
+                or len(invocation_rows) != 8
+                or any(self._actionability_condition_claim_state(
+                    packet_digest=packet_digest, ordinal=ordinal,
+                    plan=packet["plan"]).get("status") != "completed"
+                    for ordinal in range(8))):
+            raise DevelopmentalHistoryInterventionError(
+                "actionability_pilot_result_invocations_incomplete")
+        return result
 
     def verify_objective_history_schedule(self,
             protocol: DevelopmentalHistoryInterventionProtocol, *,
@@ -3202,7 +3947,8 @@ class DevelopmentalExperimentStore:
                         "sentientos.objective_task_score:v3",
                         "sentientos.objective_task_score:v4",
                         "sentientos.objective_task_score:v5",
-                        "sentientos.objective_task_score:v6"}
+                        "sentientos.objective_task_score:v6",
+                        "sentientos.objective_task_score:v7"}
                     or score.get("task_digest") != expected_task_digest
                     or score.get("evaluator") not in {
                         "deterministic_exact_integer_suite_oracle_v2",
@@ -3352,7 +4098,8 @@ class DevelopmentalExperimentStore:
                 if (not isinstance(payload, Mapping)
                         or payload.get("schema_version")
                             not in {"sentientos.objective_task_score:v5",
-                                "sentientos.objective_task_score:v6"}
+                                "sentientos.objective_task_score:v6",
+                                "sentientos.objective_task_score:v7"}
                         or payload.get("status") not in {"correct", "incorrect", "selective"}
                         or type(payload.get("correct_count")) is not int
                         or type(payload.get("answered_count")) is not int
@@ -3993,8 +4740,9 @@ def summarize_objective_cohort(store: DevelopmentalExperimentStore,
                 score = score_row.get("score")
                 results = score.get("probe_results") if isinstance(score, Mapping) else None
                 if (not isinstance(score, Mapping)
-                        or score.get("schema_version") !=
-                            "sentientos.objective_task_score:v6"
+                        or score.get("schema_version") not in {
+                            "sentientos.objective_task_score:v6",
+                            "sentientos.objective_task_score:v7"}
                         or not isinstance(results, list)
                         or len(results) != this_probe_count):
                     raise DevelopmentalHistoryInterventionError(
@@ -4094,9 +4842,12 @@ def summarize_objective_cohort(store: DevelopmentalExperimentStore,
                 raise DevelopmentalHistoryInterventionError("objective_cohort_probe_binding_invalid")
             aggregate = per_probe[probe_index]
             answerability_by_condition = outcome.get("answerability_by_condition")
-            if include_answerability and not isinstance(answerability_by_condition, Mapping):
-                raise DevelopmentalHistoryInterventionError(
-                    "objective_cohort_answerability_missing")
+            if include_answerability:
+                if not isinstance(answerability_by_condition, Mapping):
+                    raise DevelopmentalHistoryInterventionError(
+                        "objective_cohort_answerability_missing")
+            else:
+                answerability_by_condition = {}
             for condition in CONDITION_ORDER:
                 correct = outcome["correctness_by_condition"].get(condition)
                 abstained = outcome["abstention_by_condition"].get(condition)
@@ -4987,7 +5738,8 @@ def _objective_probe_level_outcomes(
                     "sentientos.objective_task_score:v3",
                     "sentientos.objective_task_score:v4",
                     "sentientos.objective_task_score:v5",
-                    "sentientos.objective_task_score:v6"}
+                    "sentientos.objective_task_score:v6",
+                    "sentientos.objective_task_score:v7"}
                 or (score.get("schema_version") ==
                     "sentientos.objective_task_score:v2"
                     and task_schema != "sentientos.affine_prediction_task_suite:v2")
@@ -5013,7 +5765,8 @@ def _objective_probe_level_outcomes(
                     or (score_schema in {
                         "sentientos.objective_task_score:v4",
                         "sentientos.objective_task_score:v5",
-                        "sentientos.objective_task_score:v6"}
+                        "sentientos.objective_task_score:v6",
+                        "sentientos.objective_task_score:v7"}
                         and (score.get("answered_count") is not None
                             or score.get("abstained_count") is not None))):
                 raise DevelopmentalHistoryInterventionError(
@@ -5081,7 +5834,8 @@ def _objective_probe_level_outcomes(
             expected_status = (
                 "selective" if score_schema in {
                     "sentientos.objective_task_score:v5",
-                    "sentientos.objective_task_score:v6"}
+                    "sentientos.objective_task_score:v6",
+                    "sentientos.objective_task_score:v7"}
                     and observed_abstained_count else
                 "correct" if all_correct and not observed_abstained_count else
                 "incorrect")

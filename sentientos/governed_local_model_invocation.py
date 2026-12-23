@@ -802,6 +802,41 @@ def resident_objective_task_answer_output_schema(*, task_shape: str,
                 "responses": {"type": "array", "minItems": probe_count,
                     "maxItems": probe_count, "items": response_item},
                 "inferred_relation": relation}}
+    if response_contract_version == 4:
+        if (task_shape != "suite" or type(probe_count) is not int
+                or not 2 <= probe_count <= 16 or not allow_abstention
+                or not include_confidence or not include_inferred_relation):
+            return None
+        relation = {"anyOf": [
+            {"type": "null"},
+            {"type": "object", "required": ["multiplier", "offset"],
+                "additionalProperties": False, "properties": {
+                    "multiplier": {"type": "integer", "minimum": -1_000_000,
+                        "maximum": 1_000_000},
+                    "offset": {"type": "integer", "minimum": -1_000_000,
+                        "maximum": 1_000_000}}},
+        ]}
+        vector = {"type": "array", "minItems": probe_count,
+            "maxItems": probe_count, "items": {"anyOf": [
+                {"type": "integer"}, {"type": "null"}]}}
+        return {"type": "object", "required": [
+                "candidate_applicability", "applicability_reason_code",
+                "candidate_conditional_predictions", "final_answers",
+                "confidence_basis_points", "inferred_relation"],
+            "additionalProperties": False, "properties": {
+                "candidate_applicability": {"type": "string", "enum": [
+                    "apply", "reject", "uncertain", "none"]},
+                "applicability_reason_code": {"type": "string", "enum": [
+                    "matching_context", "context_conflict",
+                    "insufficient_context", "candidate_absent", "other"]},
+                "candidate_conditional_predictions": vector,
+                "final_answers": vector,
+                "confidence_basis_points": {"type": "array",
+                    "minItems": probe_count, "maxItems": probe_count,
+                    "items": {"anyOf": [
+                        {"type": "integer", "minimum": 0, "maximum": 10000},
+                        {"type": "null"}]}},
+                "inferred_relation": relation}}
     if (response_contract_version is not None
             and (type(response_contract_version) is not int
                 or response_contract_version not in (1, 2))):
@@ -2028,6 +2063,8 @@ class GovernedLocalModelInvoker:
                     "objective_task_include_confidence", False)
                 include_inferred_relation = request_evidence.get(
                     "objective_task_include_inferred_relation", False)
+                response_contract_version = request_evidence.get(
+                    "objective_task_response_contract_version")
                 if (type(allow_abstention) is not bool
                         or type(include_confidence) is not bool
                         or type(include_inferred_relation) is not bool):
@@ -2036,7 +2073,8 @@ class GovernedLocalModelInvoker:
                     task_shape=task_shape, probe_count=probe_count,
                     allow_abstention=allow_abstention,
                     include_confidence=include_confidence,
-                    include_inferred_relation=include_inferred_relation)
+                    include_inferred_relation=include_inferred_relation,
+                    response_contract_version=response_contract_version)
                 if objective_schema is not None:
                     allowed_intervention_schemas.append(objective_schema)
                 elif "objective_task_response_shape" not in request_evidence:
@@ -2173,6 +2211,8 @@ class GovernedLocalModelInvoker:
                         "objective_task_include_confidence", False)
                     include_inferred_relation = request.upstream_evidence.get(
                         "objective_task_include_inferred_relation", False)
+                    response_contract_version = request.upstream_evidence.get(
+                        "objective_task_response_contract_version")
                     if (type(allow_abstention) is not bool
                             or type(include_confidence) is not bool
                             or type(include_inferred_relation) is not bool):
@@ -2180,11 +2220,13 @@ class GovernedLocalModelInvoker:
                         allow_abstention = False
                         include_confidence = False
                         include_inferred_relation = False
+                        response_contract_version = None
                     objective_schema = resident_objective_task_answer_output_schema(
                         task_shape=task_shape, probe_count=probe_count,
                         allow_abstention=allow_abstention,
                         include_confidence=include_confidence,
-                        include_inferred_relation=include_inferred_relation)
+                        include_inferred_relation=include_inferred_relation,
+                        response_contract_version=response_contract_version)
                     if objective_schema is not None:
                         allowed_intervention_schemas.append(objective_schema)
                     elif "objective_task_response_shape" not in request.upstream_evidence:
