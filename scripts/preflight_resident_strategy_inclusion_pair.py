@@ -4,13 +4,19 @@
 The owner runs against a private copy of one cycle's resident-cognition state.
 An invocation adapter reconstructs request metadata from an existing local
 receipt and fails closed if inference is attempted. The output contains only
-protocol bindings and digests, never prompts or model outputs.
+protocol bindings and digests, never prompts or model outputs. Optional
+actionability mode accepts two already-frozen v4 task plans, requires distinct
+stable recurrence contexts with candidates available in the same copied
+history. Contexts may use prior-score selection (manifest v1) or a prospective
+fresh-pair selection bound to both private task-plan digests (manifest v2).
+The preflight does not invoke a model or change the source task journal.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -27,6 +33,7 @@ from sentientos.codex_task_authority_admission import (
 )
 from sentientos.developmental_model_replacement_experiment import (
     ROOTLESS_INTEGER_AFFINE_WIDE_TRANSFER_TASK_FAMILY,
+    TASK_RESPONSE_CONTRACT_ACTIONABILITY_V4,
     rootless_integer_affine_transfer_task_pair,
 )
 from sentientos.developmental_history_intervention_experiment import (
@@ -615,10 +622,42 @@ def build_preflight(*, cycle_root: Path, seed: int,
         source_task_journal_root: Path | None = None,
         source_task_digest: str | None = None,
         source_task_plan_digest: str | None = None,
+        actionability_out_of_context_cycle_root: Path | None = None,
+        actionability_out_of_context_task_journal_root: Path | None = None,
+        actionability_out_of_context_task_digest: str | None = None,
+        actionability_out_of_context_task_plan_digest: str | None = None,
+        actionability_context_selection_manifest: Mapping[str, Any] | None = None,
         transfer_probe_count: int = 3) -> dict[str, Any]:
+    actionability_mode = (actionability_out_of_context_task_digest is not None
+        or actionability_out_of_context_task_plan_digest is not None
+        or actionability_context_selection_manifest is not None
+        or actionability_out_of_context_cycle_root is not None
+        or actionability_out_of_context_task_journal_root is not None)
+    implementation_source_bundle = None
+    if actionability_mode:
+        from work.actionability_diagnostic_scoring import (
+            capture_actionability_implementation_source,
+        )
+        implementation_source_bundle = (
+            capture_actionability_implementation_source())
     cycle_root = cycle_root.resolve(strict=True)
     receipt_path, receipt = _read_receipt(cycle_root)
     request = receipt["request"]
+    split_history_mode = (actionability_out_of_context_cycle_root is not None
+        or actionability_out_of_context_task_journal_root is not None)
+    out_of_context_cycle_root = None
+    out_of_context_receipt = None
+    out_of_context_request = None
+    if split_history_mode:
+        if (actionability_out_of_context_cycle_root is None
+                or actionability_out_of_context_task_journal_root is None
+                or actionability_out_of_context_cycle_root.resolve(strict=True)
+                    == cycle_root):
+            raise ValueError("actionability_split_history_sources_incomplete")
+        out_of_context_cycle_root = (
+            actionability_out_of_context_cycle_root.resolve(strict=True))
+        _, out_of_context_receipt = _read_receipt(out_of_context_cycle_root)
+        out_of_context_request = out_of_context_receipt.get("request")
     plan_binding: dict[str, Any] | None = None
     request_builder = None
     identity_override = None
@@ -693,6 +732,15 @@ def build_preflight(*, cycle_root: Path, seed: int,
                 source_receipt_digest=str(receipt.get("receipt_digest")),
                 source_manifest_path=source_manifest_path,
                 schema_version=RUNTIME_CONFIGURATION_MIGRATION_SCHEMA)
+    if split_history_mode:
+        if (plan_path is not None or migration is not None
+                or not isinstance(out_of_context_request, Mapping)
+                or out_of_context_request.get("active_model_identity") != identity
+                or request.get("active_model_identity") != identity
+                or out_of_context_receipt.get("generation_config")
+                    != receipt.get("generation_config")):
+            raise ValueError(
+                "actionability_split_history_model_binding_mismatch")
     generation_config = receipt.get("generation_config")
     if not isinstance(generation_config, Mapping):
         raise ValueError("source_receipt_generation_config_missing")
@@ -751,6 +799,79 @@ def build_preflight(*, cycle_root: Path, seed: int,
                 definitions=definitions, ledger=ledger),
             invoker=invoker, current_sequence=ledger.current_sequence,
             invocation_receipt_verifier=_LocalReceiptVerifier(cycle_root))
+        out_of_context_owner = None
+        if split_history_mode:
+            if (out_of_context_cycle_root is None
+                    or not isinstance(out_of_context_request, Mapping)):
+                raise ValueError(
+                    "actionability_split_history_owner_sources_invalid")
+            out_resident_root = (out_of_context_cycle_root
+                / "resident-cognition")
+            out_copied_root = Path(temp) / "out-of-context-resident-cognition"
+            _copy_without_symlinks(out_resident_root, out_copied_root)
+            out_history_root = out_copied_root / "history"
+            out_state_root = out_copied_root / "state"
+            out_generation_config = out_of_context_receipt.get(
+                "generation_config")
+            out_timeout_seconds = out_generation_config.get("timeout_seconds")
+            out_max_input_chars = out_generation_config.get("max_input_chars")
+            if (type(out_timeout_seconds) is not int
+                    or type(out_max_input_chars) is not int):
+                raise ValueError(
+                    "actionability_split_history_generation_bounds_invalid")
+            out_config = ResidentDevelopmentalCognitionConfig(
+                history_root=out_history_root, state_root=out_state_root,
+                allowed_source_kinds=_source_kinds_from_history(
+                    out_history_root), max_selected_facts=32,
+                max_retrieved_records=8, comparison_enabled=True, enabled=True,
+                max_inference_timeout_seconds=out_timeout_seconds,
+                max_inference_input_chars=out_max_input_chars)
+            out_ledger = AdmissionLedger(
+                out_state_root / "runtime_admissions.json")
+            out_writeback = ResidentDevelopmentalWritebackController(
+                history_root=out_history_root,
+                admission_verifier=RuntimeAdmissionVerifier(
+                    definitions=definitions, ledger=out_ledger),
+                current_sequence=out_ledger.current_sequence)
+            out_authority_policy_digest = (
+                _reconstruct_source_authority_policy_digest(
+                    out_of_context_cycle_root, identity,
+                    out_of_context_request))
+            out_invoker = _NoInferenceInvoker(out_of_context_request,
+                authority_policy_digest=out_authority_policy_digest)
+            out_of_context_owner = ResidentDevelopmentalCognitionOwner(
+                config=out_config, writeback=out_writeback,
+                admission_authority=RuntimeAdmissionAuthority(
+                    definitions=definitions, ledger=out_ledger),
+                invoker=out_invoker,
+                current_sequence=out_ledger.current_sequence,
+                invocation_receipt_verifier=_LocalReceiptVerifier(
+                    out_of_context_cycle_root))
+        out_of_context_task = None
+        if actionability_mode and (source_task_journal_root is None
+                or journal_root is None
+                or actionability_out_of_context_task_digest is None
+                or actionability_out_of_context_task_plan_digest is None
+                or actionability_context_selection_manifest is None
+                or split_history_mode and (
+                    actionability_out_of_context_task_journal_root is None
+                    or out_of_context_cycle_root is None)):
+            raise ValueError("actionability_preflight_private_task_pair_incomplete")
+        if actionability_mode:
+            source_journal_path = source_task_journal_root.resolve(strict=True)
+            output_journal_path = journal_root.resolve(strict=False)
+            protected_roots = [source_journal_path, cycle_root]
+            if split_history_mode:
+                protected_roots.extend((
+                    actionability_out_of_context_task_journal_root.resolve(
+                        strict=True),
+                    out_of_context_cycle_root))
+            if any(protected == output_journal_path
+                    or protected in output_journal_path.parents
+                    or output_journal_path in protected.parents
+                    for protected in protected_roots):
+                raise ValueError(
+                    "actionability_preflight_journal_custody_overlap")
         if source_task_journal_root is not None:
             if (source_task_digest is None
                     or source_task_plan_digest is None):
@@ -761,11 +882,35 @@ def build_preflight(*, cycle_root: Path, seed: int,
                 store=source_store).load_private_task_plan(
                     task_digest=source_task_digest,
                     task_plan_digest=source_task_plan_digest)
-            if (task.public_descriptor().get("task_family_id") !=
-                    task_family_id):
+            if actionability_mode:
+                out_source_root = (
+                    actionability_out_of_context_task_journal_root
+                    if split_history_mode else source_task_journal_root)
+                out_source_store = DevelopmentalExperimentStore(
+                    out_source_root)
+                out_of_context_task = HistoricalExamplesPairJournal(
+                    store=out_source_store).load_private_task_plan(
+                        task_digest=actionability_out_of_context_task_digest,
+                        task_plan_digest=(
+                            actionability_out_of_context_task_plan_digest))
+            loaded_task_family = task.public_descriptor().get("task_family_id")
+            if actionability_mode:
+                if (not isinstance(loaded_task_family, str)
+                        or not loaded_task_family
+                        or out_of_context_task.public_descriptor().get(
+                            "task_family_id") != loaded_task_family):
+                    raise ValueError(
+                        "actionability_preflight_task_family_mismatch")
+                task_family_id = loaded_task_family
+            elif loaded_task_family != task_family_id:
                 raise ValueError("source_private_task_family_mismatch")
+            if (out_of_context_task is not None
+                    and out_of_context_task.public_descriptor().get(
+                        "task_family_id") != task_family_id):
+                raise ValueError("actionability_out_of_context_task_family_mismatch")
         else:
-            if source_task_digest is not None or source_task_plan_digest is not None:
+            if (source_task_digest is not None or source_task_plan_digest is not None
+                    or actionability_mode):
                 raise ValueError("source_private_task_journal_missing")
             task_pair = rootless_integer_affine_transfer_task_pair(seed,
                 task_family_id=task_family_id,
@@ -776,14 +921,66 @@ def build_preflight(*, cycle_root: Path, seed: int,
                 manifest_id="resident-strategy-cpu-preflight")
         if not validate_snapshot(snapshot).valid:
             raise ValueError("synthetic_snapshot_invalid")
-        preview = owner.preview_objective_strategy_inclusion_pair(
-            snapshot=snapshot,
-            tick_id=f"strategy-cpu-preflight-{seed}",
-            objective_task=task)
+        out_of_context_preview = None
+        if out_of_context_task is None:
+            preview = owner.preview_objective_strategy_inclusion_pair(
+                snapshot=snapshot,
+                tick_id=f"strategy-cpu-preflight-{seed}",
+                objective_task=task)
+        else:
+            first_descriptor = task.public_descriptor()
+            second_descriptor = out_of_context_task.public_descriptor()
+            first_specification = task.specification()
+            second_specification = out_of_context_task.specification()
+            if (first_descriptor.get("response_schema_version") !=
+                    TASK_RESPONSE_CONTRACT_ACTIONABILITY_V4
+                    or second_descriptor.get("response_schema_version") !=
+                        TASK_RESPONSE_CONTRACT_ACTIONABILITY_V4
+                    or first_specification.get("recurrence_context_status") !=
+                        "stable"
+                    or second_specification.get("recurrence_context_status") !=
+                        "stable"
+                    or first_specification.get("recurrence_context_id") ==
+                        second_specification.get("recurrence_context_id")):
+                raise ValueError(
+                    "actionability_preflight_task_context_contract_invalid")
+            first_base = owner.preview_objective_strategy_inclusion_pair(
+                snapshot=snapshot,
+                tick_id=f"strategy-actionability-base-a-{seed}",
+                objective_task=task, include_request_semantics=True)
+            other_owner = (out_of_context_owner if split_history_mode
+                else owner)
+            if other_owner is None:
+                raise ValueError(
+                    "actionability_split_history_owner_unavailable")
+            second_base = other_owner.preview_objective_strategy_inclusion_pair(
+                snapshot=snapshot,
+                tick_id=f"strategy-actionability-base-b-{seed}",
+                objective_task=out_of_context_task,
+                include_request_semantics=True)
+            preview = owner.preview_objective_strategy_inclusion_pair(
+                snapshot=snapshot,
+                tick_id=f"strategy-actionability-final-a-{seed}",
+                objective_task=task, include_request_semantics=True,
+                actionability_out_of_context_owner_pair_preview=second_base)
+            out_of_context_preview = other_owner.preview_objective_strategy_inclusion_pair(
+                snapshot=snapshot,
+                tick_id=f"strategy-actionability-final-b-{seed}",
+                objective_task=out_of_context_task,
+                include_request_semantics=True,
+                actionability_out_of_context_owner_pair_preview=first_base)
         identity_digest = "sha256:" + digest_payload(dict(identity))
+        base_preview_request_digests = set(
+            preview.get("preview_request_digests", {}).values())
+        if len(base_preview_request_digests) != 2:
+            raise ValueError("preflight_owner_arm_request_binding_invalid")
+        def _base_arm_requests() -> list[LocalModelInvocationRequest]:
+            return [item for item in invoker.requests
+                if "objective_task_plan_digest" in item.upstream_evidence
+                and "sha256:" + item.request_digest
+                    in base_preview_request_digests]
         if request_builder is not None:
-            arm_requests = [item for item in invoker.requests
-                if "objective_task_plan_digest" in item.upstream_evidence]
+            arm_requests = _base_arm_requests()
             if len(arm_requests) != 2:
                 raise ValueError("planned_arm_requests_missing")
             record = request_builder.authority_map.record_for_active_identity(
@@ -850,28 +1047,41 @@ def build_preflight(*, cycle_root: Path, seed: int,
                 "governed_invoker_request_projection_without_resource_context")
         else:
             # A historical companion receipt has the same bounded generation
-            # budget but a different structured-output schema from this
-            # objective task. Bind the task owner's exact schema into that
-            # no-load configuration projection; receipt validation will still
-            # compare the full runtime generation config against this digest.
-            arm_requests = [item for item in invoker.requests
-                if "objective_task_plan_digest" in item.upstream_evidence]
-            schemas = [item.structured_output_schema for item in arm_requests]
-            if (len(arm_requests) != 2
-                    or any(not isinstance(value, Mapping) for value in schemas)
-                    or schemas[0] != schemas[1]):
+            # budget but may not retain the new task's request objects. The
+            # owner preview carries the exact per-arm request semantics, so use
+            # its schema projection rather than trying to recover transient
+            # requests from the receipt-backed invoker.
+            request_semantics = preview.get("request_semantics_by_arm")
+            expected_arm_names = {"strategy_included", "strategy_omitted"}
+            if (not isinstance(request_semantics, Mapping)
+                    or set(request_semantics) != expected_arm_names
+                    or any(not isinstance(request_semantics.get(arm), Mapping)
+                        for arm in expected_arm_names)):
                 raise ValueError(
-                    "objective_task_generation_schema_preflight_invalid")
+                    "objective_task_generation_request_semantics_invalid")
+            schemas = [request_semantics[arm].get(
+                "structured_output_schema")
+                for arm in ("strategy_included", "strategy_omitted")]
+            if (schemas[0] != schemas[1]
+                    or (schemas[0] is not None
+                        and not isinstance(schemas[0], Mapping))):
+                raise ValueError(
+                    "objective_task_generation_schema_pair_invalid:"
+                    + type(schemas[0]).__name__ + ":"
+                    + type(schemas[1]).__name__ + ":equal="
+                    + str(schemas[0] == schemas[1]))
             actual_parameters = generation_config.get(
                 "actual_generation_parameters")
             if not isinstance(actual_parameters, Mapping):
                 raise ValueError(
                     "historical_receipt_actual_generation_parameters_invalid")
             generation_config = dict(generation_config)
-            generation_config["actual_generation_parameters"] = {
-                **dict(actual_parameters),
-                "structured_output_schema": dict(schemas[0]),
-            }
+            exact_parameters = dict(actual_parameters)
+            if isinstance(schemas[0], Mapping):
+                exact_parameters["structured_output_schema"] = dict(schemas[0])
+            else:
+                exact_parameters.pop("structured_output_schema", None)
+            generation_config["actual_generation_parameters"] = exact_parameters
             generation_config_source = (
                 "historical_receipt_generation_config_with_objective_schema")
         generation_config_digest = "sha256:" + digest_payload(
@@ -932,6 +1142,112 @@ def build_preflight(*, cycle_root: Path, seed: int,
         validate_strategy_inclusion_protocol(protocol=protocol,
             target_model_identity_digest=identity_digest,
             task_digest=task.public_descriptor()["task_digest"])
+        actionability_packet = None
+        if actionability_mode:
+            if out_of_context_task is None or out_of_context_preview is None:
+                raise ValueError("actionability_preflight_preview_pair_missing")
+            from work.actionability_diagnostic_scoring import (
+                build_actionability_diagnostic_cases,
+                build_actionability_diagnostic_execution_plan,
+                validate_actionability_context_selection_manifest)
+
+            def _actionability_context(*, target_task: Any,
+                    target_preview: Mapping[str, Any],
+                    other_preview: Mapping[str, Any],
+                    source_private_task_plan_digest: str
+                    ) -> tuple[str, dict[str, Any]]:
+                preparation = target_preview.get(
+                    "actionability_diagnostic_preparation")
+                descriptor = target_task.public_descriptor()
+                specification = target_task.specification()
+                probes = descriptor.get("probe_inputs")
+                multiplier, offset = (specification.get("multiplier"),
+                    specification.get("offset"))
+                if (not isinstance(preparation, Mapping)
+                        or not isinstance(probes, (list, tuple))
+                        or len(probes) != 3
+                        or any(type(value) is not int for value in probes)
+                        or type(multiplier) is not int or type(offset) is not int
+                        or not isinstance(source_private_task_plan_digest, str)
+                        or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                            source_private_task_plan_digest) is None
+                        or descriptor.get("response_schema_version") !=
+                            TASK_RESPONSE_CONTRACT_ACTIONABILITY_V4):
+                    raise ValueError(
+                        "actionability_preflight_target_binding_invalid")
+                answers = [multiplier * value + offset for value in probes]
+                expected_preview_digest = target_preview.get(
+                    "pair_preview_digest")
+                expected_task_digest = descriptor.get("task_digest")
+                expected_other_preview_digest = other_preview.get(
+                    "pair_preview_digest")
+                case_set = build_actionability_diagnostic_cases(
+                    preparation=preparation, probe_inputs=probes,
+                    target_answers=answers,
+                    expected_owner_pair_preview_digest=(
+                        expected_preview_digest),
+                    expected_task_digest=expected_task_digest)
+                context_id = preparation.get("target_recurrence_context_id")
+                if (not isinstance(context_id, str)
+                        or expected_other_preview_digest != preparation.get(
+                            "out_of_context_owner_pair_preview_digest")):
+                    raise ValueError(
+                        "actionability_preflight_context_pair_binding_invalid")
+                return context_id, {
+                    "preparation": dict(preparation),
+                    "case_set": case_set,
+                    "probe_inputs": list(probes),
+                    "target_answers": answers,
+                    "expected_owner_pair_preview_digest":
+                        expected_preview_digest,
+                    "expected_task_digest": expected_task_digest,
+                    "expected_out_of_context_owner_pair_preview_digest":
+                        expected_other_preview_digest,
+                    "source_private_task_plan_digest":
+                        source_private_task_plan_digest,
+                }
+
+            first_context_id, first_context = _actionability_context(
+                target_task=task, target_preview=preview,
+                other_preview=(second_base if out_of_context_preview else {}),
+                source_private_task_plan_digest=source_task_plan_digest)
+            second_context_id, second_context = _actionability_context(
+                target_task=out_of_context_task,
+                target_preview=out_of_context_preview,
+                other_preview=(first_base if preview else {}),
+                source_private_task_plan_digest=(
+                    actionability_out_of_context_task_plan_digest))
+            if first_context_id == second_context_id:
+                raise ValueError(
+                    "actionability_preflight_contexts_not_distinct")
+            if (split_history_mode
+                    and first_context["preparation"].get(
+                        "base_owner_history_set_digest")
+                    == second_context["preparation"].get(
+                        "base_owner_history_set_digest")):
+                raise ValueError(
+                    "actionability_split_owner_history_digests_not_distinct")
+            selection_evidence = validate_actionability_context_selection_manifest(
+                actionability_context_selection_manifest,
+                expected_context_ids={first_context_id, second_context_id},
+                expected_context_plan_digests={
+                    first_context_id: first_context[
+                        "source_private_task_plan_digest"],
+                    second_context_id: second_context[
+                        "source_private_task_plan_digest"]})
+            first_context["context_selection_evidence"] = selection_evidence[
+                first_context_id]
+            second_context["context_selection_evidence"] = selection_evidence[
+                second_context_id]
+            actionability_contexts = {
+                first_context_id: first_context,
+                second_context_id: second_context,
+            }
+            actionability_plan = build_actionability_diagnostic_execution_plan(
+                contexts=actionability_contexts,
+                implementation_source_bundle=implementation_source_bundle)
+            actionability_packet = journal_store.persist_actionability_execution_packet(
+                plan=actionability_plan, contexts=actionability_contexts)
         if any(value is True for value in (
                 preview.get("inference_performed"),
                 protocol.get("inference_performed"),
@@ -940,7 +1256,9 @@ def build_preflight(*, cycle_root: Path, seed: int,
                 preview.get("authority"), protocol.get("authority"))):
             raise ValueError("cpu_preflight_claim_boundary_invalid")
         return {
-            "schema_version": ("sentientos.resident_strategy_inclusion_cpu_preflight:v3"
+            "schema_version": ("sentientos.resident_strategy_inclusion_cpu_preflight:v4"
+                if actionability_packet is not None else
+                "sentientos.resident_strategy_inclusion_cpu_preflight:v3"
                 if journal_root is not None else
                 "sentientos.resident_strategy_inclusion_cpu_preflight:v2"),
             "cycle_root_id": cycle_root.name,
@@ -979,6 +1297,23 @@ def build_preflight(*, cycle_root: Path, seed: int,
                 arm: dict(preview["owner_protocols"][arm]["protocol"])
                 for arm in ("strategy_included", "strategy_omitted")},
             "protocol_validation": "verified",
+            **({
+                "actionability_execution_packet_digest":
+                    actionability_packet["packet_digest"],
+                "actionability_execution_plan_digest":
+                    actionability_packet["plan"]["execution_plan_digest"],
+                "actionability_execution_packet_persisted": True,
+                "actionability_execution_packet_inference_performed": False,
+                **({
+                    "actionability_owner_cycle_root_ids": {
+                        first_context_id: cycle_root.name,
+                        second_context_id: out_of_context_cycle_root.name},
+                    "actionability_out_of_context_source_receipt_id": (
+                        out_of_context_receipt.get("receipt_id")),
+                    "actionability_out_of_context_source_receipt_digest": (
+                        out_of_context_receipt.get("receipt_digest")),
+                } if split_history_mode else {}),
+            } if actionability_packet is not None else {}),
             "source_history_mutated": False,
             "model_loaded": False,
             "model_invoked": False,
@@ -1004,15 +1339,77 @@ def main() -> int:
         help="read-only journal containing an already frozen private task plan")
     parser.add_argument("--source-task-digest")
     parser.add_argument("--source-task-plan-digest")
+    parser.add_argument("--actionability-out-of-context-cycle-root",
+        type=Path, help="second no-load resident owner cycle for a split-history diagnostic")
+    parser.add_argument("--actionability-out-of-context-task-journal-root",
+        type=Path, help="private journal containing the second context task plan")
+    parser.add_argument("--actionability-out-of-context-task-digest",
+        help="second frozen v4 task digest for a same-history context diagnostic")
+    parser.add_argument("--actionability-out-of-context-task-plan-digest",
+        help="private plan digest for the second actionability task")
+    parser.add_argument("--actionability-context-selection-manifest",
+        type=Path, help=("digest-bound prior-score references for two contexts, "
+            "or a prospective fresh-pair manifest bound to both task plans"))
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    actionability_mode = (
+        args.actionability_out_of_context_task_digest is not None
+        or args.actionability_out_of_context_task_plan_digest is not None
+        or args.actionability_context_selection_manifest is not None
+        or args.actionability_out_of_context_cycle_root is not None
+        or args.actionability_out_of_context_task_journal_root is not None)
+    if ((args.actionability_out_of_context_cycle_root is None)
+            != (args.actionability_out_of_context_task_journal_root is None)):
+        parser.error(
+            "split-history mode requires both the second cycle and task journal roots")
+    if actionability_mode:
+        if args.source_task_journal_root is None:
+            parser.error("actionability mode requires --source-task-journal-root")
+        protected_roots = [
+            args.source_task_journal_root.expanduser().resolve(strict=True),
+            args.cycle_root.expanduser().resolve(strict=True)]
+        if args.actionability_out_of_context_task_journal_root is not None:
+            protected_roots.append(
+                args.actionability_out_of_context_task_journal_root
+                    .expanduser().resolve(strict=True))
+        if args.actionability_out_of_context_cycle_root is not None:
+            protected_roots.append(
+                args.actionability_out_of_context_cycle_root
+                    .expanduser().resolve(strict=True))
+        output_path = args.output.expanduser().resolve(strict=False)
+        if any(root == output_path or root in output_path.parents
+                or output_path in root.parents for root in protected_roots):
+            parser.error(
+                "actionability output must stay outside frozen source journals and cycles")
     with reserve_fresh_private_destination(args.output):
+        selection_manifest = None
+        if args.actionability_context_selection_manifest is not None:
+            def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+                result: dict[str, Any] = {}
+                for key, value in pairs:
+                    if key in result:
+                        raise ValueError(
+                            "actionability_context_selection_manifest_duplicate_key")
+                    result[key] = value
+                return result
+            selection_manifest = json.loads(
+                args.actionability_context_selection_manifest.read_text(
+                    encoding="utf-8"), object_pairs_hook=unique_object)
         result = build_preflight(cycle_root=args.cycle_root, seed=args.seed,
             task_family_id=args.task_family_id, plan_path=args.plan,
             cycle_index=args.cycle_index, journal_root=args.journal_root,
             source_task_journal_root=args.source_task_journal_root,
             source_task_digest=args.source_task_digest,
             source_task_plan_digest=args.source_task_plan_digest,
+            actionability_out_of_context_cycle_root=(
+                args.actionability_out_of_context_cycle_root),
+            actionability_out_of_context_task_journal_root=(
+                args.actionability_out_of_context_task_journal_root),
+            actionability_out_of_context_task_digest=(
+                args.actionability_out_of_context_task_digest),
+            actionability_out_of_context_task_plan_digest=(
+                args.actionability_out_of_context_task_plan_digest),
+            actionability_context_selection_manifest=selection_manifest,
             transfer_probe_count=args.transfer_probe_count)
         raw = (json.dumps(result, sort_keys=True, indent=2) + "\n").encode("utf-8")
         publish_fresh_private_bytes(args.output, raw, max_bytes=1_000_000)
