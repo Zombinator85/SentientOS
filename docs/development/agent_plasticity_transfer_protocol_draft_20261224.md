@@ -120,19 +120,20 @@ and target-profile exclusion only. The saved source-selection transfer result
 is a separate procedure-selection study; it is not a test of transfer between
 the two query-policy methods.
 
-The remaining work is a frozen cohort and an independent four-arm runner/
-scorer that enforces family exclusion, identical initial archives, checkpoint
-restarts, and retention evaluation. It needs a frozen executor map from
-method-level query-policy IDs to the two current binary-query implementations,
-plus independently scored outcomes that do not reveal or identify the
-target-family procedure. These are experimental orchestration and custody
-requirements. The shared query-policy implementations do not justify a
-second selector subsystem.
+Two exploratory binary-query history studies now provide saved results. The
+history selector supports stable strategy IDs, the binary-query executor
+exposes two versioned policy IDs, and the consolidated history adapter is
+already on `main`. No additional production selector or executor registry is
+needed. A study manifest still needs to bind each history ID and revision
+digest to the exact query-policy call, plus the family roster, independent
+scoring, checkpoint restarts, retention evaluation, and custody rules. The
+existing exploratory cohorts are not to be rerun or treated as confirmatory
+evidence.
 
 ## Evidence state on current main
 
 This inventory was reconciled against `main` at
-`b07200eb5b846653e01cb305efb6c680a4064e79` on 2027-01-01.
+`14884dda8884962011583c4f481e4ddbdc7cbba5` on 2026-12-24.
 
 The following saved CPU results inform this protocol. Their protocols,
 families, treatments, and cost coverage differ, so do not pool them into one
@@ -157,6 +158,36 @@ learning curve:
   both history-enabled and withheld arms qualified 0/15 and scored 0/180
   held-out outputs. This is a null result for
   that frozen family, not evidence that history never helps.
+- **[Frequency-prior cross-context result](frequency_prior_exploratory_transfer_result_20261224.md):**
+  all three arms qualified 8/8 target tasks and scored 24/24 held-out items.
+  Relevant history changed the selected query policy on 2/8 tasks and used 24
+  feedback labels and 744 candidate-example evaluations, versus 26 and 740
+  with no history. The distribution-control arm matched the no-history counts.
+  Source and target recurrence contexts differed, but they shared the same
+  transformation family and procedure archive. Source acquisition costs and
+  history-selection work were not included in the target comparison; the
+  result therefore shows a narrow cross-context selection effect with mixed
+  target-stage cost, not a net-cost gain or family-held-out transfer. The
+  task structure was inspected during design, and scoring/custody used
+  separate processes under one operator.
+- **[Exploratory cross-family acquisition-method result](agent_plasticity_exploratory_transfer_result_20261224.md):**
+  two fixed binary query policies both qualified 4/4 source procedures. On
+  16 paired target tasks across two excluded profiles, no-history maximum
+  entropy and relevant-history selection both qualified 16/16. The
+  history-selected first-discriminating-split policy used 82 feedback labels
+  and 2,552 candidate-example evaluations, versus 60 and 1,616 for the
+  no-history policy: a negative target-stage cost result at equal observed
+  qualification. Shared source acquisition cost (28 labels and 1,284
+  candidate-example evaluations) was reported separately; selector wall time
+  was not measured. The source/target contrast was inspected during design,
+  and the audit used separate scoring and custody processes under the same
+  operator. There were no irrelevant-history or consolidated-history arms,
+  no later-generation retention test, and only one source family. This is
+  useful exploratory evidence of negative cost transfer under the tested
+  policy and task construction, not confirmatory or general plasticity
+  evidence. Do not pool its costs with the preceding same-family
+  cross-context result; the task families, archive configurations, and cost
+  scopes differ.
 - **[400-target result](cross_domain_composition_acquisition_efficiency_result.md):**
   retained procedures and no-history search each selected 400/400 targets and
   scored 2,400/2,400 held-out items;
@@ -188,11 +219,14 @@ learning curve:
   target-stage evidence.
 
 These results support several narrow system-level reuse effects and include
-clear null findings. They do not yet show that experience improves the
-acquisition process across fresh, family-excluded generations. The method-level
-four-arm study below remains necessary; its fixed library, family exclusion,
-fresh-process checkpoints, retention scoring, and complete cost vector address
-gaps that the existing results do not close.
+clear null and negative-transfer findings. The frequency-prior study shows
+that cross-context outcomes can change policy selection with mixed target
+costs inside one task family. The exploratory method-history pilot shows that
+a policy preferred on source tasks can cost more on excluded families. Neither
+establishes whether a broader, independently frozen history improves or harms
+acquisition across fresh generations. The four-arm study below must build on
+both results without reusing either target roster or tuning candidate
+policies to their observed costs.
 
 ## Design
 
@@ -216,12 +250,14 @@ Keep these objects distinct in every record:
 
 1. **Acquisition strategy:** a fixed, versioned candidate from a shared
    strategy library. Current `main` has two executable query-policy
-   candidates, but no independently verified method-history record contract
-   or frozen executor map for a family-held-out study. Existing history IDs
-   describe procedure candidates/pairs or their semantic outcomes, not stable
-   acquisition methods. A study cannot claim method transfer until candidate
-   methods are concretely implemented and their IDs are independent of
-   source-family winning solutions.
+   candidates, stable policy IDs accepted by the query executor, an
+   evidence-bound strategy-outcome record, and a fixture-tested consolidated
+   history adapter. For this study, bind each strategy ID and revision digest
+   to the corresponding `query_policy_id` and exact source commit in the
+   frozen manifest. The mapping is identity-based; it does not require a new
+   production registry. Candidate IDs must remain independent of
+   source-family winning procedures, and method-history evidence must be
+   independently scored on family-excluded target tasks.
 2. **Family procedure:** the executable knowledge acquired for one task
    family.
 3. **Outcome evidence:** independently verifiable qualification and held-out
@@ -257,37 +293,46 @@ do not emulate it by hand. First add only the smallest schema-bound adapter
 and its tests in a separate change; preserve identical selector code across
 the experiment arms.
 
-### Bounded CPU pilot candidate
+### Bounded CPU follow-up candidate
 
-The first method-level pilot can use eight fixed sequence-rotation hypotheses
-(`sequence_rotate_left` by amounts 0 through 7) with a common candidate pool.
-The maximum-entropy and first-discriminating-split policies already run over
-that same pool and a bound probe pool; target feedback remains one bit per
-query. Define two source profiles whose task realizations share the
-multi-length probe structure, and two excluded target families with distinct
-task/context identities and disjoint sequence alphabets. Add an irrelevant
-source profile whose single probe makes both query policies observationally
-equivalent. The profile-specific source outcomes must be independently scored
-and bound to the exact policy revision, archive digest, and costs before they
-can enter target selection.
+Two CPU exploratory pilots already tested binary query-policy history at
+different scopes. The frequency-prior study compared no history, relevant
+cross-context history, and distribution-control history within one
+transformation family. A second study used eight fixed sequence-rotation
+hypotheses (`sequence_rotate_left` by amounts 0 through 7) and compared
+no-history maximum entropy with relevant-history selection on excluded
+sequence-reversal tasks; target qualification tied while target-stage costs
+rose under relevant history. Do not rerun either frozen cohort, expose their
+private receipts, or call either inspected contrast confirmatory.
 
-Use three arms for this initial slice: fixed no-history fallback to
-`first_discriminating_split:v1`, verified raw history from the two relevant
-source profiles, and an equal-count verified history from the irrelevant
-profile. Hold the procedure library, candidate order, probe roster, selector,
-code, evaluator, and attempt limits fixed. Score a chosen rotation on a
-separate length-nine sequence roster that was never queried during acquisition.
-Record feedback labels, candidate/probe executions, qualification, held-out
-accuracy, elapsed time, and prior-family retention. This pilot omits the
-consolidated-history arm until its adapter is available on the experiment's
-pinned base; it cannot establish that consolidation adds value.
+The next bounded study should keep those two policy revisions unchanged and
+use a new, disjoint target roster. Include at least two predeclared source
+families that share the declared query-selection factor, two excluded target
+families, and a predeclared irrelevant source family. Freeze the identity
+mapping from each versioned policy ID and source revision to
+`select_binary_output_match_query(query_policy_id=...)` in the study manifest.
+Use the existing selector and all four arms: no history with the fixed
+maximum-entropy fallback, raw relevant source history, consolidated history
+derived from those exact records, and size-matched irrelevant history. The
+consolidated arm can use the adapter already on current `main`; charge it for
+record verification, summary construction, and reads. Keep procedure library,
+candidate order, evaluator, probe budget, attempt limit, and code identical.
 
-This candidate family is a bounded test of transfer of a query-selection
-method within one deterministic procedure domain. It does not test transfer
-to unrelated domains or model learning. Any final target roster must be
-generated after this design is fixed, independently scored, and disjoint from
-the source families. Design-time fixture simulations that inspect target
-answers are excluded from confirmatory evidence.
+Use fresh target tasks and answer-free overlap checks against every source
+family and the prior exploratory roster. Keep target answers sealed from
+acquisition and history construction. Score target qualification and held-out
+accuracy independently, and re-score prior-family retention after each fresh
+process checkpoint. Report feedback labels, candidate/probe executions,
+selector work, receipt checks, elapsed time, and all source, construction,
+qualification, failed-attempt, and retention costs separately. Freeze the
+sample size and paired analysis before source outcomes are examined. If a
+verified independent scoring and custody path or an overlap-safe fresh roster
+cannot be established, preserve the design as unrun rather than weakening the
+controls.
+
+This is still a bounded deterministic test of query-policy transfer, not
+transfer to unrelated domains or model learning. Design-time simulations that
+inspect target answers remain excluded from confirmatory evidence.
 
 ### Sequential checkpoints
 
