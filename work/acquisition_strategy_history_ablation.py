@@ -21,8 +21,13 @@ _OUTCOME_SCHEMA_V2 = "sentientos.acquisition_strategy_outcome:v2"
 _SELECTION_SCHEMA_V2 = "sentientos.acquisition_strategy_history_selection:v2"
 _SELECTION_SCHEMA_V3 = "sentientos.acquisition_strategy_history_selection:v3"
 _SELECTION_SCHEMA = "sentientos.acquisition_strategy_history_selection:v4"
+_CONSOLIDATED_HISTORY_SCHEMA = (
+    "sentientos.acquisition_strategy_consolidated_history:v1")
+_CONSOLIDATED_SELECTION_SCHEMA = (
+    "sentientos.acquisition_strategy_consolidated_selection:v1")
 _OUTCOME_EVIDENCE_TYPE = "independently_scored_strategy_outcome"
 _INVENTORY_EVIDENCE_TYPE = "frozen_strategy_outcome_inventory"
+_SELECTION_EVIDENCE_TYPE = "independently_verified_strategy_selection"
 _COST_KEYS = ("pair_evaluations", "candidate_example_evaluations",
     "feedback_label_count", "selection_work_units", "elapsed_ns",
     "peak_memory_bytes")
@@ -58,6 +63,23 @@ def _proof_matches(proof: Any, evidence_ref: Mapping[str, Any],
         and proof.get("evidence_digest") == evidence_ref.get("evidence_digest")
         and proof.get("verified") is True
         and proof.get("bindings") == dict(bindings))
+
+
+def _select_strategy_from_estimates(*, estimates: Sequence[Mapping[str, Any]],
+        default_strategy_id: str) -> tuple[str, str | None]:
+    if estimates:
+        selected = min(estimates, key=lambda row: (
+            -Fraction(row["qualified_count"], row["observation_count"]),
+            Fraction(row["mean_pair_evaluations_numerator"],
+                row["mean_pair_evaluations_denominator"]),
+            Fraction(row[
+                "mean_candidate_example_evaluations_numerator"],
+                row["mean_candidate_example_evaluations_denominator"]),
+            Fraction(row["mean_feedback_numerator"],
+                row["mean_feedback_denominator"]),
+            row["strategy_id"] != default_strategy_id, row["strategy_id"]))
+        return selected["strategy_id"], None
+    return default_strategy_id, "insufficient_matching_history"
 
 
 def build_acquisition_strategy_outcome_record(*, record_id: str,
@@ -352,23 +374,8 @@ def select_experiment_acquisition_strategy(*,
                 mean_candidate_examples.denominator,
             "mean_feedback_numerator": mean_feedback.numerator,
             "mean_feedback_denominator": mean_feedback.denominator})
-    if estimates:
-        selected = min(estimates, key=lambda row: (
-            -Fraction(row["qualified_count"], row["observation_count"]),
-            Fraction(row["mean_pair_evaluations_numerator"],
-                row["mean_pair_evaluations_denominator"]),
-            Fraction(row[
-                "mean_candidate_example_evaluations_numerator"],
-                row["mean_candidate_example_evaluations_denominator"]),
-            Fraction(row["mean_feedback_numerator"],
-                row["mean_feedback_denominator"]),
-            row["strategy_id"] != default_strategy_id, row["strategy_id"]))
-        selected_id = selected["strategy_id"]
-        fallback_reason = None
-    else:
-        selected_id = default_strategy_id
-        fallback_reason = "insufficient_matching_history"
-        selected = None
+    selected_id, fallback_reason = _select_strategy_from_estimates(
+        estimates=estimates, default_strategy_id=default_strategy_id)
     semantic = {
         "schema_version": _SELECTION_SCHEMA,
         "task_profile_digest": task_profile_digest,
@@ -445,3 +452,390 @@ def reverify_experiment_acquisition_strategy_selection(*,
             "history_inventory_receipt_rechecks"],
         "history_inventory_reverified": True,
         "authority": False}
+
+
+def _checked_selection_record_for_consolidation(
+        selection_record: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate the exact current selection shape before summarizing it."""
+    expected_keys = {
+        "schema_version", "task_profile_digest",
+        "history_task_profile_digests", "procedure_archive_digest",
+        "strategy_revision_digests", "history_inventory_evidence_ref",
+        "history_inventory_digest", "history_record_count",
+        "matching_history_record_count", "minimum_observations_per_strategy",
+        "strategy_observation_counts", "strategy_estimates",
+        "selection_objective", "default_strategy_id", "selected_strategy_id",
+        "fallback_reason", "history_records_scanned",
+        "outcome_receipt_rechecks", "history_inventory_receipt_rechecks",
+        "selection_work_units", "outcome_evidence_reverified",
+        "history_inventory_reverified", "answer_values_recorded",
+        "heldout_answers_accessed", "authority", "selection_digest",
+    }
+    if (not isinstance(selection_record, Mapping)
+            or set(selection_record) != expected_keys
+            or selection_record.get("schema_version") != _SELECTION_SCHEMA
+            or selection_record.get("answer_values_recorded") is not False
+            or selection_record.get("heldout_answers_accessed") is not False
+            or selection_record.get("authority") is not False
+            or selection_record.get("outcome_evidence_reverified") is not True
+            or selection_record.get("history_inventory_reverified") is not True):
+        raise ValueError("acquisition_strategy_history_selection_invalid")
+    semantic = {key: value for key, value in selection_record.items()
+        if key != "selection_digest"}
+    if selection_record.get("selection_digest") != _digest(semantic):
+        raise ValueError("acquisition_strategy_history_selection_digest_mismatch")
+    for key in ("task_profile_digest", "procedure_archive_digest",
+            "history_inventory_digest"):
+        if not _valid_digest(selection_record.get(key)):
+            raise ValueError("acquisition_strategy_history_selection_invalid")
+    profiles = selection_record.get("history_task_profile_digests")
+    revisions = selection_record.get("strategy_revision_digests")
+    counts = selection_record.get("strategy_observation_counts")
+    estimates = selection_record.get("strategy_estimates")
+    minimum = selection_record.get("minimum_observations_per_strategy")
+    if (not isinstance(profiles, list)
+            or any(not _valid_digest(item) for item in profiles)
+            or profiles != sorted(set(profiles))
+            or not isinstance(revisions, Mapping) or not revisions
+            or any(not isinstance(key, str)
+                or _IDENTIFIER.fullmatch(key) is None
+                or not _valid_digest(value)
+                for key, value in revisions.items())
+            or not isinstance(counts, Mapping)
+            or set(counts) != set(revisions)
+            or any(type(value) is not int or value < 0
+                for value in counts.values())
+            or not isinstance(estimates, list)
+            or type(minimum) is not int or minimum < 2):
+        raise ValueError("acquisition_strategy_history_selection_invalid")
+    estimate_keys = {
+        "strategy_id", "observation_count", "qualified_count",
+        "qualification_rate_numerator", "qualification_rate_denominator",
+        "mean_pair_evaluations_numerator",
+        "mean_pair_evaluations_denominator",
+        "mean_candidate_example_evaluations_numerator",
+        "mean_candidate_example_evaluations_denominator",
+        "mean_feedback_numerator", "mean_feedback_denominator",
+    }
+    seen: set[str] = set()
+    for estimate in estimates:
+        if (not isinstance(estimate, Mapping)
+                or set(estimate) != estimate_keys
+                or not isinstance(estimate.get("strategy_id"), str)
+                or estimate["strategy_id"] not in revisions
+                or estimate["strategy_id"] in seen
+                or type(estimate.get("observation_count")) is not int
+                or estimate["observation_count"] < minimum
+                or type(estimate.get("qualified_count")) is not int
+                or not 0 <= estimate["qualified_count"]
+                    <= estimate["observation_count"]
+                or any(type(estimate.get(key)) is not int
+                    or estimate[key] < 0 for key in (
+                        "mean_pair_evaluations_numerator",
+                        "mean_candidate_example_evaluations_numerator",
+                        "mean_feedback_numerator"))
+                or any(type(estimate.get(key)) is not int
+                    or estimate[key] <= 0 for key in (
+                        "qualification_rate_denominator",
+                        "mean_pair_evaluations_denominator",
+                        "mean_candidate_example_evaluations_denominator",
+                        "mean_feedback_denominator"))
+                or estimate["qualification_rate_numerator"]
+                    != estimate["qualified_count"]
+                or estimate["qualification_rate_denominator"]
+                    != estimate["observation_count"]
+                or counts[estimate["strategy_id"]]
+                    != estimate["observation_count"]):
+            raise ValueError("acquisition_strategy_history_selection_invalid")
+        seen.add(estimate["strategy_id"])
+    if (any(counts[strategy_id] >= minimum
+            and strategy_id not in seen for strategy_id in revisions)
+            or any(type(selection_record.get(key)) is not int
+                or selection_record[key] < 0 for key in (
+                    "history_record_count", "matching_history_record_count",
+                    "history_records_scanned", "outcome_receipt_rechecks",
+                    "history_inventory_receipt_rechecks",
+                    "selection_work_units"))):
+        raise ValueError("acquisition_strategy_history_selection_invalid")
+    return dict(selection_record)
+
+
+def _selection_evidence_bindings(*, selection_record: Mapping[str, Any],
+        target_task_profile_digest: str) -> dict[str, Any]:
+    return {
+        "source_selection_digest": selection_record["selection_digest"],
+        "source_selection_task_profile_digest": selection_record[
+            "task_profile_digest"],
+        "target_task_profile_digest": target_task_profile_digest,
+        "history_task_profile_digests": list(
+            selection_record["history_task_profile_digests"]),
+        "procedure_archive_digest": selection_record[
+            "procedure_archive_digest"],
+        "strategy_revision_digests": dict(
+            selection_record["strategy_revision_digests"]),
+        "history_inventory_digest": selection_record[
+            "history_inventory_digest"],
+        "history_record_count": selection_record["history_record_count"],
+        "strategy_estimates_digest": _digest(
+            selection_record["strategy_estimates"]),
+    }
+
+
+def build_consolidated_acquisition_strategy_history(*,
+        source_selection_record: Mapping[str, Any],
+        target_task_profile_digest: str,
+        source_selection_evidence_ref: Mapping[str, Any],
+        source_selection_evidence_verifier: Any) -> dict[str, Any]:
+    """Seal compact statistics from a verified source-profile selection.
+
+    The target profile is explicitly excluded from the source evidence scope.
+    The summary contains per-strategy aggregates only; it carries no task
+    answers or procedure bodies. The verifier must independently bind the
+    source selection digest and its outcome-history inventory.
+    """
+    source = _checked_selection_record_for_consolidation(
+        source_selection_record)
+    source_profiles = source["history_task_profile_digests"]
+    if (not _valid_digest(target_task_profile_digest)
+            or target_task_profile_digest == source["task_profile_digest"]
+            or target_task_profile_digest in source_profiles
+            or not _valid_ref(source_selection_evidence_ref,
+                _SELECTION_EVIDENCE_TYPE)
+            or not callable(source_selection_evidence_verifier)):
+        raise ValueError("acquisition_strategy_consolidated_history_input_invalid")
+    bindings = _selection_evidence_bindings(
+        selection_record=source,
+        target_task_profile_digest=target_task_profile_digest)
+    proof = source_selection_evidence_verifier(
+        evidence_ref=dict(source_selection_evidence_ref),
+        expected_bindings=bindings)
+    if not _proof_matches(proof, source_selection_evidence_ref, bindings):
+        raise ValueError(
+            "acquisition_strategy_consolidated_history_source_unverified")
+    semantic = {
+        "schema_version": _CONSOLIDATED_HISTORY_SCHEMA,
+        "target_task_profile_digest": target_task_profile_digest,
+        "source_selection_task_profile_digest": source[
+            "task_profile_digest"],
+        "history_task_profile_digests": list(source_profiles),
+        "procedure_archive_digest": source["procedure_archive_digest"],
+        "strategy_revision_digests": dict(
+            source["strategy_revision_digests"]),
+        "source_selection_evidence_ref": dict(
+            source_selection_evidence_ref),
+        "source_selection_digest": source["selection_digest"],
+        "history_inventory_digest": source["history_inventory_digest"],
+        "history_record_count": source["history_record_count"],
+        "matching_history_record_count": source[
+            "matching_history_record_count"],
+        "minimum_observations_per_strategy": source[
+            "minimum_observations_per_strategy"],
+        "strategy_observation_counts": dict(
+            source["strategy_observation_counts"]),
+        "strategy_estimates": [dict(row)
+            for row in source["strategy_estimates"]],
+        "selection_objective": list(source["selection_objective"]),
+        "source_history_records_scanned": source[
+            "history_records_scanned"],
+        "source_outcome_receipt_rechecks": source[
+            "outcome_receipt_rechecks"],
+        "source_inventory_receipt_rechecks": source[
+            "history_inventory_receipt_rechecks"],
+        "source_selection_work_units": source["selection_work_units"],
+        "consolidation_work_units": 1 + len(source["strategy_estimates"]),
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    return {**semantic, "summary_digest": _digest(semantic)}
+
+
+def verify_consolidated_acquisition_strategy_history(*,
+        summary: Mapping[str, Any],
+        source_selection_evidence_verifier: Any) -> dict[str, Any]:
+    """Verify a consolidated history's digest and independent source binding."""
+    expected_keys = {
+        "schema_version", "target_task_profile_digest",
+        "source_selection_task_profile_digest",
+        "history_task_profile_digests", "procedure_archive_digest",
+        "strategy_revision_digests", "source_selection_evidence_ref",
+        "source_selection_digest", "history_inventory_digest",
+        "history_record_count", "matching_history_record_count",
+        "minimum_observations_per_strategy", "strategy_observation_counts",
+        "strategy_estimates", "selection_objective",
+        "source_history_records_scanned", "source_outcome_receipt_rechecks",
+        "source_inventory_receipt_rechecks", "source_selection_work_units",
+        "consolidation_work_units", "answer_values_recorded",
+        "heldout_answers_accessed", "authority", "summary_digest",
+    }
+    if (not isinstance(summary, Mapping)
+            or set(summary) != expected_keys
+            or summary.get("schema_version") != _CONSOLIDATED_HISTORY_SCHEMA
+            or summary.get("answer_values_recorded") is not False
+            or summary.get("heldout_answers_accessed") is not False
+            or summary.get("authority") is not False):
+        raise ValueError("acquisition_strategy_consolidated_history_invalid")
+    semantic = {key: value for key, value in summary.items()
+        if key != "summary_digest"}
+    if summary.get("summary_digest") != _digest(semantic):
+        raise ValueError("acquisition_strategy_consolidated_history_digest_mismatch")
+    source_ref = summary.get("source_selection_evidence_ref")
+    if (not _valid_ref(source_ref, _SELECTION_EVIDENCE_TYPE)
+            or not callable(source_selection_evidence_verifier)):
+        raise ValueError("acquisition_strategy_consolidated_history_evidence_invalid")
+    if not isinstance(source_ref, Mapping):
+        raise ValueError("acquisition_strategy_consolidated_history_evidence_invalid")
+    source_profiles = summary.get("history_task_profile_digests")
+    revisions = summary.get("strategy_revision_digests")
+    counts = summary.get("strategy_observation_counts")
+    estimates = summary.get("strategy_estimates")
+    minimum = summary.get("minimum_observations_per_strategy")
+    if (not _valid_digest(summary.get("target_task_profile_digest"))
+            or not _valid_digest(summary.get(
+                "source_selection_task_profile_digest"))
+            or summary["target_task_profile_digest"]
+                == summary["source_selection_task_profile_digest"]
+            or not isinstance(source_profiles, list)
+            or source_profiles != sorted(set(source_profiles))
+            or any(not _valid_digest(item) for item in source_profiles)
+            or summary["target_task_profile_digest"] in source_profiles
+            or not isinstance(revisions, Mapping) or not revisions
+            or any(not isinstance(key, str)
+                or _IDENTIFIER.fullmatch(key) is None
+                or not _valid_digest(value)
+                for key, value in revisions.items())
+            or not isinstance(counts, Mapping)
+            or set(counts) != set(revisions)
+            or any(type(value) is not int or value < 0
+                for value in counts.values())
+            or type(minimum) is not int or minimum < 2
+            or not isinstance(estimates, list)
+            or not _valid_digest(summary.get("procedure_archive_digest"))
+            or not _valid_digest(summary.get("source_selection_digest"))
+            or not _valid_digest(summary.get("history_inventory_digest"))):
+        raise ValueError("acquisition_strategy_consolidated_history_invalid")
+    source_bindings = {
+        "source_selection_digest": summary["source_selection_digest"],
+        "source_selection_task_profile_digest": summary[
+            "source_selection_task_profile_digest"],
+        "target_task_profile_digest": summary["target_task_profile_digest"],
+        "history_task_profile_digests": list(source_profiles),
+        "procedure_archive_digest": summary["procedure_archive_digest"],
+        "strategy_revision_digests": dict(revisions),
+        "history_inventory_digest": summary["history_inventory_digest"],
+        "history_record_count": summary["history_record_count"],
+        "strategy_estimates_digest": _digest(estimates),
+    }
+    if (any(type(summary.get(key)) is not int or summary[key] < 0
+            for key in ("history_record_count", "matching_history_record_count",
+                "source_history_records_scanned",
+                "source_outcome_receipt_rechecks",
+                "source_inventory_receipt_rechecks",
+                "source_selection_work_units", "consolidation_work_units"))
+            or summary["consolidation_work_units"] != 1 + len(estimates)
+            or not _proof_matches(source_selection_evidence_verifier(
+                evidence_ref=dict(source_ref), expected_bindings=source_bindings),
+                source_ref, source_bindings)):
+        raise ValueError("acquisition_strategy_consolidated_history_unverified")
+    checked_selection = {
+        "schema_version": _SELECTION_SCHEMA,
+        "task_profile_digest": summary[
+            "source_selection_task_profile_digest"],
+        "history_task_profile_digests": list(source_profiles),
+        "procedure_archive_digest": summary["procedure_archive_digest"],
+        "strategy_revision_digests": dict(revisions),
+        "history_inventory_evidence_ref": {
+            "evidence_id": "summary-verified-inventory",
+            "evidence_digest": summary["history_inventory_digest"],
+            "evidence_type": _INVENTORY_EVIDENCE_TYPE},
+        "history_inventory_digest": summary["history_inventory_digest"],
+        "history_record_count": summary["history_record_count"],
+        "matching_history_record_count": summary[
+            "matching_history_record_count"],
+        "minimum_observations_per_strategy": minimum,
+        "strategy_observation_counts": dict(counts),
+        "strategy_estimates": [dict(row) for row in estimates],
+        "selection_objective": list(summary["selection_objective"]),
+        "default_strategy_id": next(iter(revisions)),
+        "selected_strategy_id": next(iter(revisions)),
+        "fallback_reason": None,
+        "history_records_scanned": summary["source_history_records_scanned"],
+        "outcome_receipt_rechecks": summary[
+            "source_outcome_receipt_rechecks"],
+        "history_inventory_receipt_rechecks": summary[
+            "source_inventory_receipt_rechecks"],
+        "selection_work_units": summary["source_selection_work_units"],
+        "outcome_evidence_reverified": True,
+        "history_inventory_reverified": True,
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    checked_selection["selection_digest"] = _digest(checked_selection)
+    _checked_selection_record_for_consolidation(checked_selection)
+    return {"schema_version":
+        "sentientos.acquisition_strategy_consolidated_history_verification:v1",
+        "summary_digest": summary["summary_digest"],
+        "source_selection_reverified": True,
+        "source_history_record_count": summary["history_record_count"],
+        "authority": False}
+
+
+def select_experiment_acquisition_strategy_from_consolidated_history(*,
+        summary: Mapping[str, Any], strategy_revision_digests: Mapping[str, str],
+        default_strategy_id: str, task_profile_digest: str,
+        procedure_archive_digest: str,
+        source_selection_evidence_verifier: Any) -> dict[str, Any]:
+    """Select with a compact, verified history summary and count its read cost."""
+    verify_consolidated_acquisition_strategy_history(summary=summary,
+        source_selection_evidence_verifier=source_selection_evidence_verifier)
+    if (not isinstance(strategy_revision_digests, Mapping)
+            or not strategy_revision_digests
+            or not isinstance(default_strategy_id, str)
+            or default_strategy_id not in strategy_revision_digests
+            or summary["target_task_profile_digest"] != task_profile_digest
+            or summary["procedure_archive_digest"] != procedure_archive_digest
+            or dict(summary["strategy_revision_digests"])
+                != dict(strategy_revision_digests)):
+        raise ValueError("acquisition_strategy_consolidated_history_scope_mismatch")
+    estimates = [dict(row) for row in summary["strategy_estimates"]]
+    selected_id, fallback_reason = _select_strategy_from_estimates(
+        estimates=estimates, default_strategy_id=default_strategy_id)
+    semantic = {
+        "schema_version": _CONSOLIDATED_SELECTION_SCHEMA,
+        "task_profile_digest": task_profile_digest,
+        "history_task_profile_digests": list(
+            summary["history_task_profile_digests"]),
+        "procedure_archive_digest": procedure_archive_digest,
+        "strategy_revision_digests": dict(strategy_revision_digests),
+        "consolidated_history_digest": summary["summary_digest"],
+        "source_selection_digest": summary["source_selection_digest"],
+        "history_inventory_digest": summary["history_inventory_digest"],
+        "history_record_count": summary["history_record_count"],
+        "matching_history_record_count": summary[
+            "matching_history_record_count"],
+        "minimum_observations_per_strategy": summary[
+            "minimum_observations_per_strategy"],
+        "strategy_observation_counts": dict(
+            summary["strategy_observation_counts"]),
+        "strategy_estimates": estimates,
+        "selected_strategy_id": selected_id,
+        "default_strategy_id": default_strategy_id,
+        "fallback_reason": fallback_reason,
+        "consolidated_history_records_scanned": 1,
+        "consolidated_history_receipt_rechecks": 1,
+        "selection_work_units": 1 + len(estimates),
+        "source_history_records_scanned": summary[
+            "source_history_records_scanned"],
+        "source_outcome_receipt_rechecks": summary[
+            "source_outcome_receipt_rechecks"],
+        "source_inventory_receipt_rechecks": summary[
+            "source_inventory_receipt_rechecks"],
+        "source_selection_work_units": summary[
+            "source_selection_work_units"],
+        "consolidation_work_units": summary["consolidation_work_units"],
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    return {**semantic, "selection_digest": _digest(semantic)}

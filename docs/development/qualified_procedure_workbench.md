@@ -35,6 +35,16 @@ a whole-lifecycle efficiency score. A future paired acquisition study can
 report them alongside qualification and held-out validation without collapsing
 them into a single score.
 
+The experiment-only acquisition-strategy selector can also seal compact
+per-strategy estimates from an independently verified prior selection. The
+summary binds the source selection, history inventory, strategy revisions,
+procedure archive, and an explicitly excluded target profile. Later selection
+reuses the same ranking rule while counting summary reads, source-history
+scans, source receipt checks, and consolidation work separately. It contains
+no task answers or procedure bodies. A raw-versus-consolidated history study
+must count the one-time source and consolidation costs; this adapter does not
+itself establish a competence benefit.
+
 The focused tests use fixture evidence verifiers. They exercise validation,
 ranking, composition limits, archive integrity, and process restart behavior;
 they do not establish private custodian receipt custody or real-world learning.
