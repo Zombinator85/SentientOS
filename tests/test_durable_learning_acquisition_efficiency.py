@@ -438,6 +438,100 @@ def test_procedural_strategy_bundle_persists_without_model_invocation(
             **arguments, "task_digest": wrong_task})
 
 
+def test_runner_entrypoint_captures_then_persists_strategy_attempt(
+        tmp_path: Any, monkeypatch: Any) -> None:
+    protocol = _protocol()
+    store = DurableDevelopmentalLearningProtocolStore(
+        tmp_path, invocation_receipt_verifier=lambda **_kwargs: {})
+    store.persist(protocol)
+    task_digest = protocol["acquisition_task_digests"][0]
+    attempt_result = {"source_task_digest": task_digest,
+        "event_capture_payload": {"captured_inside_runner": True}}
+    run_calls: dict[str, Any] = {}
+    persist_calls: dict[str, Any] = {}
+
+    def run_attempt(**kwargs: Any) -> dict[str, Any]:
+        run_calls.update(kwargs)
+        return attempt_result
+
+    def persist_attempt(**kwargs: Any) -> dict[str, Any]:
+        persist_calls.update(kwargs)
+        return {"persisted": True}
+
+    monkeypatch.setattr(support_fit_history_selection,
+        "run_history_selected_support_fit_attempt", run_attempt)
+    monkeypatch.setattr(store, "persist_procedural_strategy_attempt",
+        persist_attempt)
+    qualification_context = {"target_task_digest": task_digest}
+    search_inputs = {"frozen_search": "inputs"}
+    history_inputs = {"frozen_history": "inputs"}
+    qualification_evaluator = object()
+    qualification_evidence_verifier = object()
+    receipt_verifier = object()
+    evidence_ref = {"evidence_id": "captured-operation",
+        "evidence_digest": "sha256:" + "a" * 64,
+        "evidence_type": "verified_strategy_feedback_trace"}
+
+    result = store.run_and_persist_procedural_strategy_attempt(
+        protocol=protocol, condition=_CONDITIONS[0],
+        search_inputs=search_inputs,
+        history_selection_inputs=history_inputs,
+        qualification_context=qualification_context,
+        qualification_evaluator=qualification_evaluator,
+        qualification_evidence_verifier=qualification_evidence_verifier,
+        record_id="captured-support-fit-run-v1",
+        feedback_trace_evidence_ref=evidence_ref,
+        execution_evidence_ref=evidence_ref,
+        feedback_trace_evidence_verifier=receipt_verifier,
+        execution_evidence_verifier=receipt_verifier,
+        outcome_evidence_verifier=receipt_verifier,
+        maximum_events=32)
+
+    assert result == {"persisted": True}
+    assert run_calls == {"search_inputs": search_inputs,
+        "history_selection_inputs": history_inputs,
+        "qualification_context": qualification_context,
+        "qualification_evaluator": qualification_evaluator,
+        "qualification_evidence_verifier": qualification_evidence_verifier,
+        "maximum_events": 32}
+    assert persist_calls["attempt_result"] is attempt_result
+    assert persist_calls["history_selection_inputs"] is history_inputs
+    assert "feedback_counts" not in persist_calls
+    assert "candidate_evaluations" not in persist_calls
+
+
+def test_runner_entrypoint_rejects_unbound_task_before_attempt(
+        tmp_path: Any, monkeypatch: Any) -> None:
+    protocol = _protocol()
+    store = DurableDevelopmentalLearningProtocolStore(
+        tmp_path, invocation_receipt_verifier=lambda **_kwargs: {})
+    store.persist(protocol)
+    run_called = False
+
+    def run_attempt(**_kwargs: Any) -> dict[str, Any]:
+        nonlocal run_called
+        run_called = True
+        return {}
+
+    monkeypatch.setattr(support_fit_history_selection,
+        "run_history_selected_support_fit_attempt", run_attempt)
+    with pytest.raises(ValueError,
+            match="durable_learning_procedural_attempt_task_binding_invalid"):
+        store.run_and_persist_procedural_strategy_attempt(
+            protocol=protocol, condition=_CONDITIONS[0],
+            search_inputs={}, history_selection_inputs={},
+            qualification_context={
+                "target_task_digest": "sha256:" + "0" * 64},
+            qualification_evaluator=lambda **_kwargs: {},
+            qualification_evidence_verifier=lambda **_kwargs: True,
+            record_id="unbound-support-fit-run-v1",
+            feedback_trace_evidence_ref={}, execution_evidence_ref={},
+            feedback_trace_evidence_verifier=lambda **_kwargs: True,
+            execution_evidence_verifier=lambda **_kwargs: True,
+            outcome_evidence_verifier=lambda **_kwargs: True)
+    assert run_called is False
+
+
 def test_efficiency_plan_rejects_missing_tasks_and_invalid_feedback_digests() -> None:
     protocol = _protocol()
     feedback = _feedback_by_task(protocol)

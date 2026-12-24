@@ -6865,6 +6865,67 @@ class DurableDevelopmentalLearningProtocolStore:
                 "durable_learning_strategy_receipt_task_binding_mismatch")
         return dict(envelope)
 
+    def run_and_persist_procedural_strategy_attempt(self, *,
+            protocol: Mapping[str, Any], condition: str,
+            search_inputs: Mapping[str, Any],
+            history_selection_inputs: Mapping[str, Any],
+            qualification_context: Mapping[str, Any],
+            qualification_evaluator: Any,
+            qualification_evidence_verifier: Any, record_id: str,
+            feedback_trace_evidence_ref: Mapping[str, Any],
+            execution_evidence_ref: Mapping[str, Any],
+            feedback_trace_evidence_verifier: Any,
+            execution_evidence_verifier: Any,
+            outcome_evidence_verifier: Any,
+            maximum_events: int = 100_000) -> dict[str, Any]:
+        """Run and persist one captured support-fit acquisition attempt.
+
+        Feedback counts and execution measurements are produced inside the
+        bounded search/selection/qualification operation. This method does not
+        accept caller-supplied accounting or an attempt result. Evidence
+        verifiers remain the independent custody boundary.
+        """
+        self._require_protocol_persisted(protocol)
+        task_digest = (qualification_context.get("target_task_digest")
+            if isinstance(qualification_context, Mapping) else None)
+        if (condition not in _CONDITIONS
+                or condition not in protocol.get("condition_contract", {}).get(
+                    "acquisition", [])
+                or not isinstance(task_digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", task_digest) is None
+                or task_digest not in protocol.get(
+                    "acquisition_task_digests", [])):
+            raise ValueError(
+                "durable_learning_procedural_attempt_task_binding_invalid")
+        from work.support_fit_history_selection import (
+            run_history_selected_support_fit_attempt,
+        )
+        attempt_result = run_history_selected_support_fit_attempt(
+            search_inputs=search_inputs,
+            history_selection_inputs=history_selection_inputs,
+            qualification_context=qualification_context,
+            qualification_evaluator=qualification_evaluator,
+            qualification_evidence_verifier=(
+                qualification_evidence_verifier),
+            maximum_events=maximum_events)
+        if (not isinstance(attempt_result, Mapping)
+                or attempt_result.get("source_task_digest") != task_digest):
+            raise ValueError(
+                "durable_learning_procedural_attempt_task_binding_invalid")
+        return self.persist_procedural_strategy_attempt(
+            protocol=protocol, condition=condition,
+            attempt_result=attempt_result,
+            history_selection_inputs=history_selection_inputs,
+            record_id=record_id,
+            feedback_trace_evidence_ref=feedback_trace_evidence_ref,
+            execution_evidence_ref=execution_evidence_ref,
+            feedback_trace_evidence_verifier=(
+                feedback_trace_evidence_verifier),
+            execution_evidence_verifier=execution_evidence_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier,
+            qualification_evidence_verifier=(
+                qualification_evidence_verifier))
+
     def persist_procedural_strategy_attempt(self, *,
             protocol: Mapping[str, Any], condition: str,
             attempt_result: Mapping[str, Any],
