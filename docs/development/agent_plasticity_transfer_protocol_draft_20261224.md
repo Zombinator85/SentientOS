@@ -185,7 +185,9 @@ learning curve:
   no later-generation retention test, and only one source family. This is
   useful exploratory evidence of negative cost transfer under the tested
   policy and task construction, not confirmatory or general plasticity
-  evidence.
+  evidence. Do not pool its costs with the preceding same-family
+  cross-context result; the task families, archive configurations, and cost
+  scopes differ.
 - **[400-target result](cross_domain_composition_acquisition_efficiency_result.md):**
   retained procedures and no-history search each selected 400/400 targets and
   scored 2,400/2,400 held-out items;
