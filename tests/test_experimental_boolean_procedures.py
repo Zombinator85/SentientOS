@@ -154,6 +154,85 @@ def test_text_and_sequence_parity_and_membership_predicates():
     assert execute_experimental_procedure(odd_sequence, ["a", "b"]) is False
 
 
+def test_integer_predicates_qualify_and_compose_with_boolean_output():
+    equals = _skill(skill_id="integer-equals-five", input_type="integer",
+        program=[{"op": "integer_equals", "value": 5}],
+        examples=[(5, True), (6, False), (-5, False)])
+    greater = _skill(skill_id="integer-greater-than-five",
+        input_type="integer",
+        program=[{"op": "integer_greater_than", "value": 5}],
+        examples=[(6, True), (5, False), (9, True)])
+    multiple = _skill(skill_id="integer-multiple-of-three",
+        input_type="integer",
+        program=[{"op": "integer_multiple_of", "divisor": 3}],
+        examples=[(-6, True), (0, True), (4, False)])
+    bounded = _skill(skill_id="integer-in-closed-range",
+        input_type="integer",
+        program=[{"op": "integer_in_closed_range", "minimum": -2,
+            "maximum": 2}],
+        examples=[(-2, True), (2, True), (-3, False), (3, False)])
+    limit = _skill(skill_id="integer-equals-limit", input_type="integer",
+        program=[{"op": "integer_equals", "value": 1_000_000}],
+        examples=[(1_000_000, True), (999_999, False), (1_000_001, False)])
+
+    assert all(skill["qualification_status"] == "target_validated"
+        for skill in (equals, greater, multiple, bounded, limit))
+    assert execute_experimental_procedure(equals, 5) is True
+    assert execute_experimental_procedure(greater, 5) is False
+    assert execute_experimental_procedure(multiple, -9) is True
+    assert execute_experimental_procedure(bounded, 3) is False
+    assert execute_experimental_procedure(limit, 1_000_000) is True
+
+    inverted = _skill(skill_id="not-greater-than-five",
+        input_type="integer", program=[
+            {"op": "integer_greater_than", "value": 5},
+            {"op": "boolean_not"}],
+        examples=[(5, True), (6, False), (-8, True)])
+    assert execute_experimental_procedure(inverted, 5) is True
+    assert execute_experimental_procedure(inverted, 6) is False
+
+    archive = build_experimental_procedure_archive(
+        archive_id="integer-boolean-archive",
+        procedures=[equals, greater, multiple, bounded],
+        source_protocol_digest="sha256:" + "8" * 64)
+    selected, _ = select_experimental_procedure_skills(
+        archive=archive, task_family_id="bounded-boolean-predicate",
+        input_type="integer", output_type="boolean")
+    assert {row["skill_id"] for row in selected} == {
+        "integer-equals-five-qualified", "integer-greater-than-five-qualified",
+        "integer-multiple-of-three-qualified", "integer-in-closed-range-qualified"}
+
+    with pytest.raises(ExperimentalProcedureError,
+            match="procedure_input_type_mismatch"):
+        execute_experimental_procedure(equals, True)
+
+
+def test_integer_boolean_operator_parameters_are_bounded_and_unambiguous():
+    invalid = (
+        ({"op": "integer_equals", "value": True}, "integer"),
+        ({"op": "integer_greater_than", "value": 1_000_001}, "integer"),
+        ({"op": "integer_multiple_of", "divisor": 0}, "integer"),
+        ({"op": "integer_multiple_of", "divisor": True}, "integer"),
+        ({"op": "integer_in_closed_range", "minimum": 4,
+            "maximum": 3}, "integer"),
+        ({"op": "integer_in_closed_range", "minimum": -1_000_001,
+            "maximum": 1}, "integer"),
+    )
+    for program, input_type in invalid:
+        with pytest.raises(ExperimentalProcedureError,
+                match="procedure_integer_boolean_operation_invalid"):
+            build_experimental_procedure(
+                skill_id="invalid-integer-boolean-operator",
+                task_family_id="bounded-boolean-predicate",
+                input_type=input_type, output_type="boolean", program=[program],
+                source_bindings=[{
+                    "source_id": "operator-test",
+                    "source_digest": "sha256:" + "9" * 64,
+                }],
+                recurrence_context_id="ctx_" + "d" * 64,
+            )
+
+
 def test_boolean_operator_parameters_reject_ambiguous_values():
     for program, input_type in (
         ([{"op": "text_length_parity", "parity": True}], "text"),

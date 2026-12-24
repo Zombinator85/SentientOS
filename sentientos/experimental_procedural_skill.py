@@ -196,6 +196,30 @@ def _validate_op(op: Any, *, depth: int = 0,
                 or any(char.isspace() for char in op["target_token"])):
             raise ExperimentalProcedureError("procedure_conditional_text_operation_invalid")
         return "text", "text", dict(op)
+    if name == "integer_equals":
+        if (set(op) != {"op", "value"} or type(op["value"]) is not int
+                or abs(op["value"]) > _MAX_INT):
+            raise ExperimentalProcedureError("procedure_integer_boolean_operation_invalid")
+        return "integer", "boolean", dict(op)
+    if name == "integer_greater_than":
+        if (set(op) != {"op", "value"} or type(op["value"]) is not int
+                or abs(op["value"]) > _MAX_INT):
+            raise ExperimentalProcedureError("procedure_integer_boolean_operation_invalid")
+        return "integer", "boolean", dict(op)
+    if name == "integer_multiple_of":
+        if (set(op) != {"op", "divisor"} or type(op["divisor"]) is not int
+                or not 1 <= op["divisor"] <= _MAX_INT):
+            raise ExperimentalProcedureError("procedure_integer_boolean_operation_invalid")
+        return "integer", "boolean", dict(op)
+    if name == "integer_in_closed_range":
+        if (set(op) != {"op", "minimum", "maximum"}
+                or type(op["minimum"]) is not int
+                or type(op["maximum"]) is not int
+                or abs(op["minimum"]) > _MAX_INT
+                or abs(op["maximum"]) > _MAX_INT
+                or op["minimum"] > op["maximum"]):
+            raise ExperimentalProcedureError("procedure_integer_boolean_operation_invalid")
+        return "integer", "boolean", dict(op)
     if name in {"text_contains_literal", "text_starts_with_literal",
             "text_ends_with_literal"}:
         if (set(op) != {"op", "value"}
@@ -457,6 +481,14 @@ def _apply_op(value: Any, op: Mapping[str, Any]) -> Any:
             cursor = match.end()
         parts.append(value[cursor:])
         return "".join(parts)
+    if name == "integer_equals":
+        return value == op["value"]
+    if name == "integer_greater_than":
+        return value > op["value"]
+    if name == "integer_multiple_of":
+        return value % op["divisor"] == 0
+    if name == "integer_in_closed_range":
+        return op["minimum"] <= value <= op["maximum"]
     if name == "text_contains_literal":
         return op["value"] in value
     if name == "text_starts_with_literal":
