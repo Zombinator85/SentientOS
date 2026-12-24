@@ -18,6 +18,7 @@ from work.strategy_feedback_trace_contract import (
     reverify_receipt_bound_strategy_selection,
     select_strategy_from_verified_receipt_bundles,
     verify_feedback_attributed_strategy_outcome_receipt,
+    verify_strategy_feedback_event_capture_payload,
     verify_strategy_feedback_trace_receipt,
     verify_strategy_outcome_receipt_bundle,
 )
@@ -51,6 +52,7 @@ def test_event_capture_accepts_only_answer_free_observer_details():
     assert "expected-output" not in json.dumps(payload)
     assert payload["payload_digest"] == _digest({key: value
         for key, value in payload.items() if key != "payload_digest"})
+    assert verify_strategy_feedback_event_capture_payload(payload) == payload
 
 
 def test_event_capture_rejects_raw_or_unrecognized_detail_fields():
@@ -61,6 +63,20 @@ def test_event_capture_rejects_raw_or_unrecognized_detail_fields():
             "first_skill_digest": _digest("left"),
             "second_skill_digest": _digest("right"),
             "answer": "raw answer must not be stored"})
+
+
+def test_event_capture_payload_verifier_rejects_tampered_details():
+    capture = StrategyFeedbackEventCapture()
+    capture("source_feedback_label", {"feedback_index": 0,
+        "input_digest": _digest("input"),
+        "expected_output_digest": _digest("expected-output"),
+        "recurrence_context_id": "ctx_" + "a" * 64})
+    tampered = copy.deepcopy(capture.evidence_payload())
+    tampered["event_records"][0]["details"]["input_digest"] = _digest(
+        "different-input")
+    with pytest.raises(ValueError,
+            match="strategy_feedback_event_capture_digest_mismatch"):
+        verify_strategy_feedback_event_capture_payload(tampered)
 
 
 def _digest(value: object) -> str:

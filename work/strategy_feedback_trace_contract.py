@@ -131,6 +131,40 @@ class StrategyFeedbackEventCapture:
         return {**semantic, "payload_digest": _digest(semantic)}
 
 
+def verify_strategy_feedback_event_capture_payload(
+        payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Recompute a persisted answer-free observer payload before custody use."""
+    expected_keys = {"schema_version", "event_records", "event_rows",
+        "event_rows_digest", "answer_values_recorded",
+        "heldout_answers_accessed", "payload_digest"}
+    if (not isinstance(payload, Mapping) or set(payload) != expected_keys
+            or payload.get("schema_version")
+                != "sentientos.strategy_feedback_observed_events:v1"
+            or not isinstance(payload.get("event_records"), list)
+            or not isinstance(payload.get("event_rows"), list)
+            or payload.get("answer_values_recorded") is not False
+            or payload.get("heldout_answers_accessed") is not False
+            or not _valid_digest(payload.get("event_rows_digest"))
+            or not _valid_digest(payload.get("payload_digest"))):
+        raise ValueError("strategy_feedback_event_capture_payload_invalid")
+    records = payload["event_records"]
+    replay = StrategyFeedbackEventCapture(maximum_events=max(1, len(records)))
+    for index, record in enumerate(records):
+        if (not isinstance(record, Mapping)
+                or set(record) != {"event_index", "event_kind", "details",
+                    "event_digest"}
+                or record.get("event_index") != index
+                or not _valid_digest(record.get("event_digest"))):
+            raise ValueError("strategy_feedback_event_capture_record_invalid")
+        replay(record["event_kind"], record["details"])
+        if replay._records[-1]["event_digest"] != record["event_digest"]:
+            raise ValueError("strategy_feedback_event_capture_digest_mismatch")
+    expected = replay.evidence_payload()
+    if dict(payload) != expected:
+        raise ValueError("strategy_feedback_event_capture_payload_mismatch")
+    return expected
+
+
 def _canonical(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"),
         ensure_ascii=False, allow_nan=False).encode("utf-8")
