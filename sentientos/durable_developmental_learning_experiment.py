@@ -19610,6 +19610,8 @@ class ConversationSessionDurableLearningContext:
         request_digest = digest_payload({"client_request_id": request_id})
         session = self._sessions.load(self._session_id)
         turns = session.get("turns") if isinstance(session, Mapping) else None
+        if not isinstance(turns, list):
+            raise ValueError("durable_learning_receipt_context_not_found")
         matches = [turn for turn in turns if isinstance(turn, Mapping)
             and turn.get("role") == "user"
             and isinstance(turn.get("linkage"), Mapping)
