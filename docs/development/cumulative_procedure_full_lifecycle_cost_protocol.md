@@ -63,6 +63,19 @@ outcome records; it does not test the benefit of growing the procedure
 archive. The sequential retention, sham-archive, correction, and transfer
 conditions below remain separate lifecycle questions.
 
+This two-arm ablation does not by itself separate structured history from
+ordinary exposure to earlier examples and feedback. If an acquisition arm uses
+a context-consuming proposer, preregister a third, matched **ordinary-context
+exposure** arm: keep the same frozen procedure archive, candidate inventory,
+selector code, and budget, but expose the proposer to a token-bounded packet of
+the same prior task and feedback material while withholding the verified
+strategy-record bundle from the selector. Bind the packet digest and its
+construction cost to the run. Do not include candidate identities or sealed
+target outcomes in the packet. If the acquisition path has no context-consuming
+proposer, mark this arm not applicable rather than treating fixture summaries
+as ordinary learning. This control is required before attributing an advantage
+over ordinary exposure to explicit history-guided selection.
+
 1. **Retained composition:** acquire and independently qualify source
    procedures, retain them across process restarts, select eligible procedures
    using the frozen selector, and search bounded typed compositions for later
@@ -86,6 +99,12 @@ rosters must be disjoint from each other and from all prior exposures.
 Keep the learning implementation, search bounds, qualification gates, stopping
 rules, and output rendering fixed across generations.
 
+Order target tiers by preregistered compositional difficulty, with fresh,
+disjoint inputs at each tier. Define difficulty before freezing the roster
+using observable task features such as required composition depth and eligible
+source-pair count. Do not reorder tasks after seeing outcomes. Report each tier
+separately, since an average can hide negative transfer on harder targets.
+
 1. Acquire source procedure A under a frozen feedback schedule. Qualify it on
    disjoint sealed examples and retain it only after independent verification.
 2. Restart each condition from persisted state. Acquire procedure B. Only the
@@ -102,6 +121,13 @@ Every stage uses fresh inputs. Investigators do not hand-pick source procedures
 after seeing target outcomes. A missing eligible source or exhausted search
 budget is recorded as a failure or abstention, not a forced selection.
 
+For the history-only comparison, keep the procedure archive and exact candidate
+roster fixed across the matched arms at each target. For the separate
+composition lifecycle comparison, allow archive growth only according to the
+same frozen qualification and correction rules in every condition that retains
+procedures. These contrasts answer different questions and must not be
+collapsed into one treatment effect.
+
 ## Procedure and qualification controls
 
 Use a fixed, bounded integer-rule language and its reference interpreter as the
@@ -111,6 +137,16 @@ revision before preparing target keys. A first cohort may cap composition depth
 at two and the search budget at 128 canonical candidates per stage; finalize
 these bounds during preregistration. Count a candidate only when the
 interpreter evaluates it against a disclosed acquisition example.
+
+Boolean-output predicates over integer inputs are an appropriate task family
+for this design when their implementation is merged and pinned before the
+cohort freeze. Keep each task family and input/output type explicit in the
+roster and analysis. Do not base a frozen cohort on an unmerged operator branch.
+The current Boolean-input-only domain has just two possible inputs, while the
+procedure validator requires two distinct held-out inputs in addition to an
+acquisition input. Exclude Boolean-input-only targets until qualification can
+support that finite domain; this restriction does not exclude text-,
+sequence-text-, or integer-input Boolean-output predicates.
 
 Select sources only from a frozen, answer-free inventory. Each candidate digest
 and independent qualification receipt must verify. The frozen model identity
@@ -140,6 +176,10 @@ receipt. Keep the following dimensions separate:
 - Archive bytes written, restored, and replayed.
 - Selector scans, receipt rechecks, search operations, and failed or repeated
   attempts.
+- Search breadth (ordered pairs and candidate-example evaluations) separately
+  from search depth (composition depth and any depth-specific expansions).
+- Context construction, prompt tokens, and proposer calls for an ordinary
+  exposure arm, if that arm is authorized and applicable.
 
 The retained condition includes the source acquisition and qualification costs
 needed to create every retained procedure. The no-retention condition includes
@@ -165,8 +205,14 @@ candidate-example executions or omitting them from lifecycle accounting.
 Predeclare sample size, budgets, exclusions, scoring procedure, matching, and
 analysis before any cohort is frozen. Report held-out accuracy, qualification
 rates, abstention, correction retention, each cost dimension, and matched
-condition differences. Include archive construction and selector costs in the
-lifecycle accounting.
+condition differences. Stratify outcomes and costs by the preregistered task
+difficulty tiers. Report negative transfer, inappropriate reuse, and fallback
+or abstention rates separately for harder targets. Include archive
+construction, history construction, context construction, and selector costs
+in the lifecycle accounting. Report search-breadth and search-depth effects
+separately; do not infer a learned abstraction from fewer candidate checks
+unless composition depth or the reusable library itself changes under the
+frozen protocol.
 
 For every target, the independent scorer should also decompose acquisition
 failures after the run, without returning these diagnostics to either arm:
