@@ -67,23 +67,30 @@ authority.
 
 The selector already accepts an explicit source-profile scope and rejects a
 scope containing the current target profile. Therefore relevant and
-irrelevant family histories can use the same selector and candidate
-strategies, while an empty, independently bound inventory can serve as the
-no-history arm. Its outcome schema records qualification status and several
-cost dimensions, not a general-purpose learned policy. The consolidated path
-is available in PR #3957 at commit
+irrelevant profile histories can use the same selector and pair inventory,
+while an empty, independently bound inventory can serve as the no-history
+arm. Its outcome schema records qualification status and several cost
+dimensions. In the bounded-composition wrapper, however, strategy IDs identify
+specific procedure pairs from one frozen archive. Cross-profile selection
+with this wrapper tests reuse of pair-outcome history; by itself it does not
+demonstrate transfer of an acquisition method to a new task family. The
+consolidated path is available in PR #3957 at commit
 `95a928a29a51164f829759ca3f16336a1ce73cbb`; bind that exact revision unless
 the PR has merged.
 
 This branch now exposes the existing selector's source-profile scope through
-the bounded-composition wrapper and tests that source-family records can
-select for an excluded target profile. That adapter is not in `main` until
-this branch is reviewed and merged.
+the bounded-composition wrapper and tests that records from one profile can
+select for a different target profile while the pair inventory is fixed. That
+adapter is not in `main` until this branch is reviewed and merged. The test
+uses fixture receipts and establishes only the scope-wiring behavior.
 
 The remaining work is a frozen cohort and an independent four-arm runner/
 scorer that enforces family exclusion, identical initial archives, checkpoint
-restarts, and retention evaluation. These are experimental orchestration and
-custody requirements. They do not justify a second selector subsystem.
+restarts, and retention evaluation. It also needs a small frozen executor map
+from abstract acquisition-strategy IDs to existing search methods, so
+source-family history describes method outcomes without revealing or
+identifying the target procedure pair. These are experimental orchestration
+and custody requirements. They do not justify a second selector subsystem.
 
 ## Design
 
