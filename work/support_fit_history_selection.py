@@ -24,6 +24,10 @@ from work.bounded_executable_procedure_composition import (
     verify_composition_search_result,
     verify_qualified_executable_procedure,
 )
+from work.strategy_feedback_trace_contract import (
+    build_strategy_outcome_receipt_bundle,
+    verify_strategy_feedback_trace_receipt,
+)
 
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -324,5 +328,74 @@ def build_support_fit_strategy_outcome_record(*, record_id: str,
         peak_memory_bytes=peak_memory_bytes,
         evidence_ref=outcome_evidence_ref,
         evidence_verifier=outcome_evidence_verifier,
+        candidate_selection_digest=selection_record["selection_digest"],
+        qualified_procedure_digest=qualified_digest)
+
+
+def build_support_fit_strategy_outcome_receipt_bundle(*,
+        selection_record: Mapping[str, Any],
+        selection_inputs: Mapping[str, Any], termination_status: str,
+        qualified_procedure: Mapping[str, Any] | None,
+        feedback_trace_receipt: Mapping[str, Any],
+        feedback_trace_evidence_verifier: Any,
+        execution_receipt: Mapping[str, Any],
+        execution_evidence_verifier: Any,
+        outcome_evidence_ref: Mapping[str, Any],
+        outcome_evidence_verifier: Any,
+        qualification_evidence_verifier: Any = None) -> dict[str, Any]:
+    """Build a support-fit outcome using receipt-derived cost dimensions.
+
+    Replays the exact search/strategy selection, verifies the event and
+    execution receipts, and binds qualification when present. No cost count,
+    elapsed time, or memory value is accepted from the caller.
+    """
+    reverify_support_fit_lineage_history_selection(
+        selection_record=selection_record, **dict(selection_inputs))
+    trace = verify_strategy_feedback_trace_receipt(
+        receipt=feedback_trace_receipt,
+        evidence_verifier=feedback_trace_evidence_verifier)
+    selected_strategy = selection_record["selected_program_semantic_digest"]
+    if (trace["strategy_id"] != selected_strategy
+            or trace["strategy_revision_digest"] != selected_strategy
+            or trace["task_profile_digest"]
+                != selection_record["task_profile_digest"]
+            or trace["procedure_archive_digest"]
+                != selection_record["procedure_archive_digest"]):
+        raise ValueError("support_fit_history_receipt_binding_mismatch")
+    if termination_status == "qualified":
+        if (not isinstance(qualified_procedure, Mapping)
+                or not callable(qualification_evidence_verifier)):
+            raise ValueError("support_fit_history_outcome_qualification_missing")
+        verify_qualified_executable_procedure(qualified_procedure,
+            evidence_verifier=qualification_evidence_verifier)
+        if (qualified_procedure.get("candidate_selection_digest")
+                != selection_record.get("selection_digest")
+                or qualified_procedure.get("search_digest")
+                    != selection_record.get("search_digest")
+                or qualified_procedure.get("program_semantic_digest")
+                    != selected_strategy
+                or qualified_procedure.get("program_digest")
+                    != selection_record.get(
+                        "selected_lineage_program_digest")
+                or qualified_procedure.get("target_task_digest")
+                    != trace["source_task_digest"]):
+            raise ValueError("support_fit_history_outcome_binding_mismatch")
+        qualified_digest = qualified_procedure[
+            "qualified_procedure_digest"]
+    elif termination_status in {"abstained", "failed", "timed_out", "invalid"}:
+        if qualified_procedure is not None:
+            raise ValueError(
+                "support_fit_history_outcome_unexpected_qualification")
+        qualified_digest = None
+    else:
+        raise ValueError("support_fit_history_outcome_status_invalid")
+    return build_strategy_outcome_receipt_bundle(
+        feedback_trace_receipt=trace,
+        feedback_trace_evidence_verifier=feedback_trace_evidence_verifier,
+        execution_receipt=execution_receipt,
+        execution_evidence_verifier=execution_evidence_verifier,
+        termination_status=termination_status,
+        outcome_evidence_ref=outcome_evidence_ref,
+        outcome_evidence_verifier=outcome_evidence_verifier,
         candidate_selection_digest=selection_record["selection_digest"],
         qualified_procedure_digest=qualified_digest)

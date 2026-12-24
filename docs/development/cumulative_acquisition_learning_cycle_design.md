@@ -1,0 +1,209 @@
+# Cumulative acquisition learning cycle: design and current gates
+
+## Purpose
+
+Test whether experience acquired by SentientOS improves later acquisition
+efficiency under fixed, independently measured resource budgets. The endpoint
+is a repeated developmental trajectory: each generation must acquire
+qualifiable knowledge, retain it across restart, use it on new tasks, and make
+the next generation cheaper to acquire without reducing accuracy. Prompt
+effects, larger archives, or perfect isolated held-out scores do not satisfy
+that endpoint.
+
+## Research implications
+
+- [ContinualSkillBench](https://arxiv.org/abs/2608.03874) reports that ordinary
+  retained context and feedback can perform similarly to explicit skill
+  maintenance on some benchmarks. It also finds selective skill benefits for
+  reusable procedures and precise outputs. A SentientOS study therefore needs
+  an exposure-only control alongside structured procedure and history arms.
+- [When Continual Learning Moves to Memory](https://arxiv.org/abs/2604.27003)
+  finds that external memory shifts rather than removes the stability-plasticity
+  problem. Abstract procedures transfer more reliably than detailed traces in
+  its tested settings, while negative transfer harms harder tasks. Report
+  difficulty-stratified interference and keep applicability checks in front
+  of reuse.
+- [Bayesian Program Learning by Decompiling Amortized Knowledge](https://proceedings.mlr.press/v235/palmarini24a.html)
+  separates search breadth reduction from search-depth reduction through
+  program abstractions. SentientOS should measure candidate evaluations,
+  composition depth, and qualification cost as separate quantities.
+- [DreamCoder](https://arxiv.org/abs/2006.08381) alternates library growth and
+  search guidance. This motivates testing whether verified procedure reuse
+  and acquisition-history guidance help each other; it does not justify
+  assuming recursive improvement in SentientOS.
+
+## Evidence already available
+
+- The existing [Agent Plasticity transfer protocol draft](agent_plasticity_transfer_protocol_draft_20261224.md)
+  already specifies a four-arm method-history comparison, sequential
+  checkpoints, retention checks, lifecycle cost dimensions, and custody gates.
+  Reuse its frozen-design structure and existing selector mechanisms. This
+  note adds the missing distinction between procedure availability,
+  history-guided search, and ordinary exposure; it does not replace that draft
+  or reuse its prior target rosters.
+- The saved sequential affine chain reports identical 78/78 held-out accuracy
+  across 13 stages, with 12 versus 24 evaluator labels over the 12 extensions.
+  Procedures were experimenter specified and the result excludes complete
+  source and lifecycle costs. It supports bounded sequential reuse, not
+  autonomous learning-to-learn.
+- The typed-composition history replication reports 4/4 versus 0/4 targets
+  qualified and 32/32 versus 0/32 held-out outputs. History scans and selector
+  work were extra costs; source acquisition and full lifecycle cost were not
+  included.
+- The three-generation strategy-history exploration found that cumulative
+  history made the same choices and scores as static seed history, while
+  consuming more work on every listed axis. It is direct evidence that merely
+  appending records does not establish cumulative improvement.
+- The exploratory cross-family acquisition-method result found equal target
+  qualification (16/16 in both arms) while relevant source history increased
+  target feedback from 60 to 82 labels and candidate-example evaluations from
+  1,616 to 2,552. The source policy ranking reversed on the excluded target
+  family. Source cost was reported separately, selector wall time was missing,
+  and the inspected pilot had no irrelevant-history control. Preserve this as
+  exploratory negative cost transfer and do not use its target roster again.
+- The existing cross-family applicability proof requires an exact registered
+  target mapping and verified source bindings. It does not provide a general
+  cross-family selector. Preserve failed or uncertain transfer candidates and
+  test fail-closed fallback as a separate control.
+
+These saved results are design inputs. Do not rerun their audits or cohorts
+without a material, documented reason.
+
+## Reuse current SentientOS mechanisms
+
+1. Use the existing qualified-procedure archive and restart verification for
+   retained procedural knowledge. Preserve correction lineage and invalidate
+   descendants when a source changes.
+2. Use `work/acquisition_strategy_history_ablation.py` for the existing
+   history selector and independently verified outcome records. The selector
+   already has explicit minimum-history fallback and exact task-profile,
+   archive, and strategy-revision binding.
+3. Use the existing composition search and qualification gates for procedural
+   acquisition. Measure breadth (pair and candidate evaluations) separately
+   from depth (composition length and reusable components).
+4. Use `sentientos.durable_learning_cost_ledger` to keep costs by lifecycle
+   stage and unit. Missing or partial evidence leaves a total incomplete.
+5. Use cross-context preflights and applicability proofs for transfer
+   candidates. They are candidate controls, not runtime permission.
+
+The new strategy receipt contract in
+[`strategy_feedback_trace_receipts.md`](strategy_feedback_trace_receipts.md)
+derives per-replay event counts and runtime measures from independently
+verified receipts. Fixture tests establish contract behavior only. A future
+runner must connect its actual execution and evaluator receipts to this
+contract; fixture verifiers are not study evidence.
+
+## Confirmatory cycle to prepare
+
+Use the existing Agent Plasticity protocol draft as the method-history base:
+its no-history, raw-relevant, consolidated-relevant, and irrelevant-history
+arms isolate relevance and representation while holding the procedure
+library and code fixed. Add a separately scored procedure-availability
+comparison rather than silently changing the estimand of those four arms.
+That matched comparison must distinguish no structured memory,
+ordinary-context exposure, retained procedures without strategy history,
+strategy history without prior procedures, and procedures with static versus
+cumulative history. The static and cumulative conditions share the same
+generation-zero history and procedure revision; only independently scored
+records from closed earlier generations may enter the cumulative arm.
+
+### Conditions
+
+Use matched fresh task blocks at each generation and hold the source archive,
+candidate search inventory, source permissions, acquisition code, and per-task
+budget fixed across conditions. Use a 2-by-3 comparison plus an exposure arm:
+
+| Earlier procedure library | Strategy history | Purpose |
+| --- | --- | --- |
+| withheld | none | no structured retained experience |
+| available | none | procedural reuse without history-guided search |
+| withheld | frozen seed history | history-guided acquisition without procedure reuse |
+| available | frozen seed history | procedural reuse plus static-history control |
+| withheld | cumulative history | effect of accumulated strategy outcomes without procedure reuse |
+| available | cumulative history | combined cumulative procedure and strategy-history system |
+
+The seventh arm retains the same earlier task and feedback exposure as ordinary
+context while withholding both the structured procedure library and explicit
+strategy-history records. Keep the generation-zero history identical in the
+static and cumulative-history conditions; only the cumulative condition may
+append independently scored records from later completed generations. This
+separates ordinary exposure, procedure reuse, history-guided search, and the
+marginal value of records accumulated after the seed. All arms use the same
+CPU-only execution path and fixed per-task resource caps.
+
+The primary contrast is cumulative versus static seed history at the same
+procedure-library setting. The no-history and withheld-library cells estimate
+procedure and history main effects and their interaction. The exposure arm
+tests whether structured retained experience adds value beyond ordinary
+context. A cumulative-history effect is not claimed if it merely reflects
+having a different procedure archive or candidate inventory.
+
+### Sequential difficulty
+
+Use at least three acquisition generations with preregistered increasing
+compositional difficulty: primitive predicates, two-step compositions, then
+deeper compositions. Generate fresh held-out tasks and unseen parameter/input
+instances for every generation. Freeze task relations, source and target
+contexts, roster digests, and non-overlap evidence before any target answer is
+available. Promote a generation's records only after independent scoring for
+that generation is complete. Restart between generations and verify the
+restored archive and selector inventory by digest.
+
+Use the existing Boolean and integer-to-Boolean procedure research only after
+its implementation PRs and custody prerequisites pass their review gates. The
+current implementation dependencies are PRs #3965 and #3969; #3969 is stacked
+on #3965. Do not base a frozen protocol on unmerged code or treat green CI as
+approval of study custody.
+
+### Outcomes and costs
+
+Primary outcome: later-generation qualification and exact held-out accuracy
+under the same frozen budget, paired with a complete per-condition cost
+vector. Report the number of examples, feedback labels, evaluator calls,
+candidate evaluations, pair evaluations, strategy-selection work units,
+composition depth, qualification work, wall time, memory, prompt/completion
+tokens if present, and failed candidate work separately.
+
+The lifecycle ledger must cover source acquisition, history construction,
+selection/retrieval, qualification, persistence and restore, correction and
+descendant invalidation, later acquisition, and held-out evaluation. Charge
+shared setup to the arms that require it; never report marginal target savings
+as total savings. If any required stage/dimension lacks complete verified
+coverage, report the lifecycle total as incomplete.
+
+Score correct, wrong, abstained, and invalid results separately, with
+input-copy errors and difficulty strata reported explicitly. Reserve an
+applicability-negative block where a transfer candidate is expected to fail
+the existing evidence gate; compare fallback with candidate withholding
+without bypassing the gate. Include a small correction block that revises an
+obsolete procedure, checks recursive invalidation, and verifies that unrelated
+acquired competence survives restart.
+
+## Freeze and custody gates
+
+- Pin every runner, selector, archive, scorer, and reducer source file by
+  digest before task generation.
+- Use an independent custodian for sealed held-out answers and a separate
+  scorer that does not import the acquisition runner or its score function.
+- Bind each per-task receipt bundle to the exact strategy, archive, context,
+  event trace, execution measurement, scorer receipt, and implementation
+  revision.
+- Keep private keys, raw receipts, frozen rosters, answer material, and
+  machine-specific paths outside Git.
+- Treat the Boolean/integer procedure PRs and any unverified historical source
+  pins as explicit prerequisites; resolve them through their existing review
+  and custody gates.
+- Preserve blocked cohorts unchanged. Continue unrelated preparation and
+  integration work instead of weakening the blockers or repeatedly rerunning
+  their audits.
+
+## Decision rule
+
+Evidence for developmental improvement requires the cumulative system to
+acquire at least one later, harder procedure with fewer total lifecycle
+resources than the matched exposure and procedure-reuse controls, while
+meeting the same qualification and fresh held-out accuracy criteria. The
+result must persist across restart, survive correction without unrelated
+forgetting, and show no unmitigated negative transfer. A null or negative
+result remains a useful outcome. Until these conditions are independently
+verified, SentientOS's broader cognition goal remains open.

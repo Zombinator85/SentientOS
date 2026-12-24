@@ -16,9 +16,14 @@ from work.bounded_executable_procedure_composition import (
 from work.executable_developmental_candidate import AFFINE_FAMILY, induce
 from work.support_fit_history_selection import (
     build_support_fit_strategy_outcome_record,
+    build_support_fit_strategy_outcome_receipt_bundle,
     qualify_history_selected_support_fit,
     reverify_support_fit_lineage_history_selection,
     select_support_fit_lineage_by_history,
+)
+from work.strategy_feedback_trace_contract import (
+    build_strategy_execution_receipt,
+    build_strategy_feedback_trace_receipt,
 )
 
 
@@ -206,6 +211,63 @@ def test_equivalent_lineages_share_history_but_keep_exact_selection():
     verified_outcome = verify_acquisition_strategy_outcome_record(
         record=outcome, evidence_verifier=_proof)
     assert verified_outcome["scorer_receipt_reverified"] is True
+    outcome_task_digest = qualification["qualified_procedure"][
+        "target_task_digest"]
+    event_kinds = (["pair_evaluation"] * 12
+        + ["candidate_example_evaluation"] * 24
+        + ["source_feedback_label"] * 2
+        + ["selection_work_unit"] * 6
+        + ["qualification"])
+    event_rows = [{"event_index": index,
+        "event_digest": _digest({"event": index}),
+        "event_kind": kind, "occurred": True}
+        for index, kind in enumerate(event_kinds)]
+    trace = build_strategy_feedback_trace_receipt(
+        record_id="next-history-qualified-receipt-1",
+        strategy_id=treatment["selected_program_semantic_digest"],
+        strategy_revision_digest=treatment[
+            "selected_program_semantic_digest"],
+        source_task_digest=outcome_task_digest,
+        task_profile_digest=profile,
+        procedure_archive_digest=archive,
+        event_rows=event_rows,
+        evidence_ref={"evidence_id": "trace-qualified-1",
+            "evidence_digest": _digest({"trace": 1}),
+            "evidence_type": "verified_strategy_feedback_trace"},
+        evidence_verifier=_proof)
+    execution = build_strategy_execution_receipt(
+        record_id=trace["record_id"], strategy_id=trace["strategy_id"],
+        strategy_revision_digest=trace["strategy_revision_digest"],
+        source_task_digest=trace["source_task_digest"],
+        task_profile_digest=trace["task_profile_digest"],
+        procedure_archive_digest=trace["procedure_archive_digest"],
+        event_rows_digest=trace["event_rows_digest"], elapsed_ns=1000,
+        peak_memory_bytes=4096,
+        evidence_ref={"evidence_id": "execution-qualified-1",
+            "evidence_digest": _digest({"execution": 1}),
+            "evidence_type": "verified_strategy_execution_receipt"},
+        evidence_verifier=_proof)
+    receipt_bundle = build_support_fit_strategy_outcome_receipt_bundle(
+        selection_record=treatment, selection_inputs=treatment_inputs,
+        termination_status="qualified",
+        qualified_procedure=qualification["qualified_procedure"],
+        feedback_trace_receipt=trace,
+        feedback_trace_evidence_verifier=_proof,
+        execution_receipt=execution, execution_evidence_verifier=_proof,
+        outcome_evidence_ref={"evidence_id": "outcome-bundle-1",
+            "evidence_digest": _digest({"outcome_bundle": 1}),
+            "evidence_type": "independently_scored_strategy_outcome"},
+        outcome_evidence_verifier=_proof,
+        qualification_evidence_verifier=_proof)
+    receipt_outcome = receipt_bundle["outcome_record"]
+    assert receipt_outcome["candidate_selection_digest"] == treatment[
+        "selection_digest"]
+    assert receipt_outcome["pair_evaluations"] == 12
+    assert receipt_outcome["candidate_example_evaluations"] == 24
+    assert receipt_outcome["feedback_label_count"] == 2
+    assert receipt_outcome["selection_work_units"] == 6
+    assert receipt_outcome["elapsed_ns"] == 1000
+    assert receipt_outcome["peak_memory_bytes"] == 4096
     failed_outcome = build_support_fit_strategy_outcome_record(
         record_id="next-history-failed-2",
         selection_record=treatment,
