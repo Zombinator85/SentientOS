@@ -19,6 +19,12 @@ from .experimental_procedural_skill import execute_experimental_candidate
 
 QUERY_SCHEMA = "sentientos.binary_feedback_candidate_query:v1"
 UPDATE_SCHEMA = "sentientos.binary_feedback_candidate_update:v1"
+QUERY_POLICY_MAX_ENTROPY = "maximum_entropy:v1"
+QUERY_POLICY_FIRST_SPLIT = "first_discriminating_split:v1"
+_QUERY_RANKING_MAX_ENTROPY = (
+    "maximum_binary_entropy_then_largest_minimum_partition_then_probe_id_then_output_digest_then_candidate_digest")
+_QUERY_RANKING_FIRST_SPLIT = (
+    "probe_id_then_output_digest_then_candidate_digest")
 _MAX_CANDIDATES = 4_096
 _MAX_PROBES = 256
 _MAX_PROGRAM_EVALUATIONS = 65_536
@@ -108,14 +114,21 @@ def _select_binary_output_match_query(*,
         candidates: Sequence[Mapping[str, Any]],
         probe_pool: Sequence[Mapping[str, Any]],
         max_program_evaluations: int = _MAX_PROGRAM_EVALUATIONS,
+        query_policy_id: str = QUERY_POLICY_MAX_ENTROPY,
         _cached_prediction_digests: Mapping[str, Any] | None = None
         ) -> dict[str, Any]:
-    """Choose a yes/no prediction-match query with maximum binary entropy.
+    """Choose one bounded binary query using a fixed, named query policy.
 
     The receipt names a representative candidate and probe by digest and
     exposes the output digest, never its value or a target answer. Duplicate
-    executable programs count as one hypothesis for partition ranking.
+    executable programs count as one hypothesis for partition ranking. The
+    first-split policy chooses the lexicographically first discriminating
+    probe/output pair; the maximum-entropy policy remains the default.
     """
+    if (not isinstance(query_policy_id, str)
+            or query_policy_id not in {QUERY_POLICY_MAX_ENTROPY,
+            QUERY_POLICY_FIRST_SPLIT}):
+        raise ValueError("binary_feedback_query_policy_invalid")
     by_program, _, candidate_digests = _validated_candidates(candidates)
     probes = _validated_probe_pool(probe_pool)
     if (type(max_program_evaluations) is not int
@@ -217,8 +230,14 @@ def _select_binary_output_match_query(*,
             "binary_entropy_bits_micros": 0}
         return {**semantic, "query_digest": _digest(semantic)}
 
-    entropy, _, probe_id, output_digest, representative_digest, match_count = (
-        min(ranked, key=lambda row: (-row[0], -row[1], row[2], row[3], row[4])))
+    if query_policy_id == QUERY_POLICY_MAX_ENTROPY:
+        chosen = min(ranked,
+            key=lambda row: (-row[0], -row[1], row[2], row[3], row[4]))
+        ranking = _QUERY_RANKING_MAX_ENTROPY
+    else:
+        chosen = min(ranked, key=lambda row: (row[2], row[3], row[4]))
+        ranking = _QUERY_RANKING_FIRST_SPLIT
+    entropy, _, probe_id, output_digest, representative_digest, match_count = chosen
     selected_probe = next(row for row in probes if row["probe_id"] == probe_id)
     semantic = {**base, "status": "query_selected",
         "selected_probe_id": probe_id,
@@ -228,17 +247,19 @@ def _select_binary_output_match_query(*,
         "match_program_count": match_count,
         "nonmatch_program_count": program_count - match_count,
         "binary_entropy_bits_micros": round(entropy * 1_000_000),
-        "ranking": "maximum_binary_entropy_then_largest_minimum_partition_then_probe_id_then_output_digest_then_candidate_digest"}
+        "ranking": ranking}
     return {**semantic, "query_digest": _digest(semantic)}
 
 
 def select_binary_output_match_query(*,
         candidates: Sequence[Mapping[str, Any]],
         probe_pool: Sequence[Mapping[str, Any]],
-        max_program_evaluations: int = _MAX_PROGRAM_EVALUATIONS) -> dict[str, Any]:
+        max_program_evaluations: int = _MAX_PROGRAM_EVALUATIONS,
+        query_policy_id: str = QUERY_POLICY_MAX_ENTROPY) -> dict[str, Any]:
     """Select a binary query without accepting externally supplied cache data."""
     return _select_binary_output_match_query(candidates=candidates,
-        probe_pool=probe_pool, max_program_evaluations=max_program_evaluations)
+        probe_pool=probe_pool, max_program_evaluations=max_program_evaluations,
+        query_policy_id=query_policy_id)
 
 
 def _verify_query_binding(*, query: Mapping[str, Any],
@@ -291,8 +312,8 @@ def _verify_query_binding(*, query: Mapping[str, Any],
             or query.get("qualification_performed") is not False
             or query.get("persistent_write_performed") is not False
             or query.get("authority") is not False
-            or query.get("ranking") != (
-                "maximum_binary_entropy_then_largest_minimum_partition_then_probe_id_then_output_digest_then_candidate_digest")
+            or query.get("ranking") not in {
+                _QUERY_RANKING_MAX_ENTROPY, _QUERY_RANKING_FIRST_SPLIT}
             or type(query.get("binary_entropy_bits_micros")) is not int
             or query["binary_entropy_bits_micros"] <= 0):
         raise ValueError("binary_feedback_query_binding_invalid")
@@ -423,8 +444,17 @@ def reverify_binary_output_match_feedback(*, update: Mapping[str, Any],
         probe_pool: Sequence[Mapping[str, Any]],
         target_output_matches_prediction: bool) -> dict[str, Any]:
     """Replay query choice and the exact candidate partition update."""
+    if not isinstance(query, Mapping):
+        raise ValueError("binary_feedback_query_replay_mismatch")
+    policy_id = (QUERY_POLICY_MAX_ENTROPY
+        if query.get("ranking") == _QUERY_RANKING_MAX_ENTROPY
+        else QUERY_POLICY_FIRST_SPLIT
+        if query.get("ranking") == _QUERY_RANKING_FIRST_SPLIT else None)
+    if policy_id is None:
+        raise ValueError("binary_feedback_query_replay_mismatch")
     expected_query = select_binary_output_match_query(
-        candidates=candidates, probe_pool=probe_pool)
+        candidates=candidates, probe_pool=probe_pool,
+        query_policy_id=policy_id)
     if not isinstance(query, Mapping) or dict(query) != expected_query:
         raise ValueError("binary_feedback_query_replay_mismatch")
     expected = apply_binary_output_match_feedback(
@@ -447,14 +477,18 @@ def reverify_binary_output_match_feedback(*, update: Mapping[str, Any],
 def apply_verified_binary_feedback_sequence(*, candidates: Sequence[
         Mapping[str, Any]], probe_pool: Sequence[Mapping[str, Any]],
         feedback_records: Sequence[Mapping[str, Any]],
-        feedback_evidence_verifier: Any) -> dict[str, Any]:
+        feedback_evidence_verifier: Any,
+        query_policy_id: str = QUERY_POLICY_MAX_ENTROPY) -> dict[str, Any]:
     """Replay a bounded binary-query ledger against verified evaluator proofs.
 
     Each record must bind the exact deterministic query, current candidate set,
     probe, and boolean response. The callback verifies that evidence reference
     outside this module; this function never receives a target output value.
     """
-    if (not isinstance(feedback_records, Sequence)
+    if (not isinstance(query_policy_id, str)
+            or query_policy_id not in {QUERY_POLICY_MAX_ENTROPY,
+            QUERY_POLICY_FIRST_SPLIT}
+            or not isinstance(feedback_records, Sequence)
             or isinstance(feedback_records, (str, bytes))
             or not 1 <= len(feedback_records) <= _MAX_CANDIDATES
             or not callable(feedback_evidence_verifier)):
@@ -483,6 +517,7 @@ def apply_verified_binary_feedback_sequence(*, candidates: Sequence[
         query = dict(record["query"])
         expected_query = _select_binary_output_match_query(
             candidates=current, probe_pool=probes,
+            query_policy_id=query_policy_id,
             _cached_prediction_digests=cached_prediction_digests)
         if expected_query.get("status") != "query_selected" or query != (
                 expected_query):
@@ -552,7 +587,8 @@ def apply_verified_binary_feedback_sequence(*, candidates: Sequence[
             break
     semantic = {
         "schema_version":
-            "sentientos.verified_binary_feedback_sequence:v1",
+            "sentientos.verified_binary_feedback_sequence:v2",
+        "query_policy_id": query_policy_id,
         "initial_candidate_count": len(candidates),
         "final_candidate_count": len(current),
         "initial_candidate_digest_set_digest": _digest(sorted(

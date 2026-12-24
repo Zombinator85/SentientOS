@@ -34,6 +34,8 @@ that model weights changed or that the system acquired general intelligence.
   skill granularity and representation affect transfer and that skills can
   hurt relative to no-memory controls. This motivates small qualified
   procedures, a no-history arm, and explicit negative-transfer measurement.
+  Its reported specificity/abstractness utility score is a candidate
+  pre-execution diagnostic, not a substitute for held-out transfer scoring.
 - [Learning How to Remember](https://aclanthology.org/2026.findings-acl.1535/)
   treats memory abstraction as a learnable capability and transfers it through
   a trained memory copilot. That is not evidence that SentientOS's current
@@ -43,6 +45,12 @@ that model weights changed or that the system acquired general intelligence.
 - [ContinualSkillBench](https://arxiv.org/abs/2608.03874) finds that retained
   context can rival maintained skills on some tasks. Raw-history and
   consolidated-history arms therefore both matter.
+- [AgentCL](https://arxiv.org/abs/2606.02461) distinguishes dependent,
+  conventional, and independent task streams. SentientOS should include a
+  dependent stream to test positive transfer, a stream with unknown
+  dependencies to test ordinary conditions, and independent tasks to expose
+  interference. Results from one stream type must not be generalized to the
+  others.
 - [VEL](https://arxiv.org/abs/2612.18128) motivates verifiable progress
   between episodes. [KEEL](https://arxiv.org/abs/2610.34043) motivates
   verification and correction of accumulated claims. [Learning to Evolve](https://arxiv.org/abs/2612.32082)
@@ -51,6 +59,17 @@ that model weights changed or that the system acquired general intelligence.
   CPU-only protocol.
 
 These papers inform the design; none establishes SentientOS performance.
+
+The [Agent Plasticity paper](https://arxiv.org/abs/2610.08902) and its
+[Berkeley summary](https://bairblog.github.io/2026/12/23/agent-plasticity/)
+use held-out gain divided by learning cost and also fit plasticity to a
+90%-of-fitted-rise saturation point. The saturation statistic depends on the
+curve fit and cost definition; it should not be the headline for a short,
+small CPU pilot. Report checkpoint curves and the full cost vector first.
+Also distinguish one lineage's repeated checkpoints from independent
+replications: a trajectory can show within-lineage cumulative progress but
+does not by itself establish cross-task transfer or between-lineage
+reproducibility.
 
 ## Existing SentientOS substrate
 
@@ -78,6 +97,30 @@ consolidated path is available in PR #3957 at commit
 `95a928a29a51164f829759ca3f16336a1ce73cbb`; bind that exact revision unless
 the PR has merged.
 
+An additional current-main callable audit found
+`sentientos.experimental_binary_feedback_acquisition`, which chooses a
+maximum-entropy binary candidate-output query, and composition search in
+`sentientos.experimental_procedural_skill_archive` and
+`sentientos.experimental_learner_composition_search`, which enumerate
+type-compatible ordered procedure pairs under different archive contracts.
+The binary routine is a candidate-acquisition method; the composition
+routines are candidate-generation methods. Their input pools, evaluator
+feedback, and cost units differ, so they are not a valid pair of strategy arms
+under one outcome ledger without a common frozen task and feedback contract.
+The current branch's second query policy uses the existing binary feedback
+contract instead of claiming that the composition routines form a method
+library.
+
+This branch now adds `first_discriminating_split:v1` beside the existing
+`maximum_entropy:v1` query policy in the binary-feedback module. Both policies
+operate over the same candidate/probe contract, one-bit evaluator response,
+and receipt-verification path. A CPU fixture verifies their query choices can
+differ and that both replay through the verified feedback sequence. This
+establishes a second executable query policy for future comparison; it does
+not establish that prior experience selects the better policy, improves
+qualification, or transfers across task families. Method-history records
+still need an independently scored, family-disjoint source/target study.
+
 This branch now exposes the existing selector's source-profile scope through
 the bounded-composition wrapper and tests that records from one profile can
 select for a different target profile while the pair inventory is fixed. That
@@ -86,19 +129,27 @@ uses fixture receipts and establishes only the scope-wiring behavior.
 
 The remaining work is a frozen cohort and an independent four-arm runner/
 scorer that enforces family exclusion, identical initial archives, checkpoint
-restarts, and retention evaluation. It also needs a small frozen executor map
-from abstract acquisition-strategy IDs to existing search methods, so
-source-family history describes method outcomes without revealing or
-identifying the target procedure pair. These are experimental orchestration
-and custody requirements. They do not justify a second selector subsystem.
+restarts, and retention evaluation. It needs a frozen executor map from
+method-level query-policy IDs to the two current binary-query implementations,
+plus independently scored outcomes that do not reveal or identify the
+target-family procedure. These are experimental orchestration and custody
+requirements. The shared query-policy implementations do not justify a
+second selector subsystem.
 
 ## Design
 
 ### Task stream and separation of knowledge
 
-Define a bounded set of source families and at least two target families
-before freezing the study. Each family must have task realizations that vary
-surface inputs while preserving a declared reusable acquisition factor.
+Define bounded dependent, conventional, and independent task streams, with
+at least two held-out target families in the dependent stream, before freezing
+the study. Each dependent family must have task realizations that vary surface
+inputs while preserving a declared reusable acquisition factor. Keep
+independent families in the campaign as negative-transfer controls; do not
+relabel a task as dependent after seeing outcomes. Within each family, prefer
+small composable subtasks and qualify their procedures separately before
+testing a composed whole-task procedure. Record specificity and abstractness
+as descriptive diagnostics, but do not use them to select or exclude skills
+after outcomes are known.
 Target family identities and all target answers remain absent from the source
 history. Use family construction and exclusion checks inspired by
 MetaExp, but do not reuse its model-training claim.
@@ -106,8 +157,12 @@ MetaExp, but do not reuse its model-training claim.
 Keep these objects distinct in every record:
 
 1. **Acquisition strategy:** a fixed, versioned candidate from a shared
-   strategy library (for example, indexed search or bounded exhaustive
-   search).
+   strategy library. No current-main method-level strategy library or
+   executor map has yet been verified. Existing history IDs describe
+   procedure candidates/pairs or their semantic outcomes, not stable
+   acquisition methods. A study cannot claim method transfer until candidate
+   methods are concretely implemented and their IDs are independent of
+   source-family winning solutions.
 2. **Family procedure:** the executable knowledge acquired for one task
    family.
 3. **Outcome evidence:** independently verifiable qualification and held-out
@@ -177,9 +232,12 @@ shown. Also report prior-family retention at every checkpoint.
 from checkpoint zero against cumulative learning expenditure. Present
 separate curves for candidate-example evaluations, evaluator feedback labels,
 elapsed time, and model calls/tokens if a future authorized model arm exists.
-Do not sum unlike units. A normalized area-under-curve or gain-per-cost
-summary may be added only when the resource axis and normalization are frozen
-in advance and always alongside raw curves.
+Do not sum unlike units. Report gain-per-cost separately for each frozen
+resource axis. Do not report a saturation score unless the checkpoint count
+and spacing support a predeclared curve fit; always show raw paired checkpoint
+scores, uncertainty, and unsaturated curves. A normalized area-under-curve
+may be added only if its resource axis and normalization are frozen in
+advance and it is shown alongside raw curves.
 
 **Acquisition-method transfer:** compare strategy choice, qualification rate,
 held-out competence, and cost for raw, consolidated, and irrelevant history
