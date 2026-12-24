@@ -306,7 +306,7 @@ def select_experimental_procedure_skills(
     task_family_id = _check_identity(task_family_id, "task_family_id")
     if input_type not in {"integer", "text", "sequence_text"}:
         raise ExperimentalProcedureArchiveError("archive_input_type_invalid")
-    if output_type not in {"integer", "text", "sequence_text"}:
+    if output_type not in {"integer", "text", "sequence_text", "boolean"}:
         raise ExperimentalProcedureArchiveError("archive_output_type_invalid")
     allowed_contexts = None
     if allowed_source_context_ids is not None:
@@ -509,7 +509,7 @@ def execute_context_bound_experimental_procedure(
             "integer", "text", "sequence_text"}:
         raise ExperimentalProcedureArchiveError("archive_input_type_invalid")
     if not isinstance(output_type, str) or output_type not in {
-            "integer", "text", "sequence_text"}:
+            "integer", "text", "sequence_text", "boolean"}:
         raise ExperimentalProcedureArchiveError("archive_output_type_invalid")
     _type_of(value, input_type)
     checked_archive = verify_experimental_procedure_archive(archive)
@@ -696,7 +696,7 @@ def search_experimental_procedure_compositions(
     verified = verify_experimental_procedure_archive(archive)
     if input_type not in {"integer", "text", "sequence_text"}:
         raise ExperimentalProcedureArchiveError("archive_input_type_invalid")
-    if output_type not in {"integer", "text", "sequence_text"}:
+    if output_type not in {"integer", "text", "sequence_text", "boolean"}:
         raise ExperimentalProcedureArchiveError("archive_output_type_invalid")
     if (type(max_pair_evaluations) is not int
             or not 1 <= max_pair_evaluations <= _MAX_COMPOSITION_PAIR_EVALUATIONS):
@@ -915,7 +915,7 @@ def filter_experimental_procedure_composition_candidates(
     search_filter = search_receipt.get("filter")
     if (not isinstance(search_filter, Mapping)
             or search_filter.get("input_type") not in {"integer", "text", "sequence_text"}
-            or search_filter.get("output_type") not in {"integer", "text", "sequence_text"}
+            or search_filter.get("output_type") not in {"integer", "text", "sequence_text", "boolean"}
             or search_receipt.get("filter_digest") != _digest(search_filter)):
         raise ExperimentalProcedureArchiveError("composition_filter_search_types_invalid")
     target_context = _check_context(target_recurrence_context_id)
@@ -1596,7 +1596,7 @@ def select_learner_procedure_skills(*, archive: Mapping[str, Any],
     task_family_id = _check_identity(task_family_id, "task_family_id")
     if input_type not in {"integer", "text", "sequence_text"}:
         raise ExperimentalProcedureArchiveError("archive_input_type_invalid")
-    if output_type not in {"integer", "text", "sequence_text"}:
+    if output_type not in {"integer", "text", "sequence_text", "boolean"}:
         raise ExperimentalProcedureArchiveError("archive_output_type_invalid")
     allowed_contexts = None
     if allowed_source_context_ids is not None:
