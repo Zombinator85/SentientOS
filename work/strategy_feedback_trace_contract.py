@@ -85,7 +85,9 @@ class StrategyFeedbackEventCapture:
                 and re.fullmatch(r"ctx_[0-9a-f]{64}",
                     data["recurrence_context_id"]) is not None)
         elif event_kind == "selection_work_unit":
-            if data.get("work_kind") == "verified_history_outcome":
+            if data.get("work_kind") in {
+                    "verified_history_outcome",
+                    "verified_permission_inventory"}:
                 valid = (set(data) == {"work_kind", "record_digest"}
                     and _valid_digest(data.get("record_digest")))
             elif data.get("work_kind") == "constructed_strategy_estimate":

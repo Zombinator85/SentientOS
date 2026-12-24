@@ -137,7 +137,11 @@ def test_equivalent_lineages_share_history_but_keep_exact_selection():
     shared["default_lineage_program_digest"] = candidates[0]
     control = select_support_fit_lineage_by_history(**shared)
     treatment_inputs = {**shared, "history_records": records}
-    treatment = select_support_fit_lineage_by_history(**treatment_inputs)
+    history_events = []
+    treatment = select_support_fit_lineage_by_history(
+        **treatment_inputs,
+        event_observer=lambda kind, details: history_events.append(
+            (kind, dict(details))))
 
     expected_lineage = candidates[0]
     assert control["selected_lineage_program_digest"] == expected_lineage
@@ -153,6 +157,12 @@ def test_equivalent_lineages_share_history_but_keep_exact_selection():
     assert treatment["eligible_lineage_program_digests"] == control[
         "eligible_lineage_program_digests"]
     assert treatment["history_records_scanned"] == 4
+    assert sum(kind == "selection_work_unit"
+        and details.get("work_kind") == "verified_permission_inventory"
+        for kind, details in history_events) == 4
+    assert sum(kind == "selection_work_unit"
+        and details.get("work_kind") == "verified_history_outcome"
+        for kind, details in history_events) == 4
     assert treatment["answer_values_recorded"] is False
     assert treatment["permission_inventory_reverified"] is False
     assert treatment["authority"] is False

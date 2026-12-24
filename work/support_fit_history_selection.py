@@ -154,6 +154,11 @@ def select_support_fit_lineage_by_history(*, search_result: Mapping[str, Any],
                 or dict(permission_proof) != expected_permission_binding):
             raise ValueError(
                 "support_fit_history_permission_inventory_unverified")
+        if event_observer is not None:
+            event_observer("selection_work_unit", {
+                "work_kind": "verified_permission_inventory",
+                "record_digest": record.get("record_digest"),
+            })
     default = default_lineage_program_digest or candidate_digests[0]
     if default not in candidate_digests:
         raise ValueError("support_fit_history_selection_default_out_of_inventory")

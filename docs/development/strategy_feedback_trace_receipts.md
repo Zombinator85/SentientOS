@@ -53,6 +53,14 @@ to bind those values to persisted runner and evaluator evidence.
 accepts that measured attempt, builds the bundle, and persists it through the
 existing frozen protocol, condition, task, verifier, and immutable-store checks
 without requiring a model invocation outcome.
+`strategy_attempt_cost_observations_from_receipt_bundle` projects a reverified
+bundle into per-attempt lifecycle cells for feedback, search, history,
+qualification when a qualified-procedure receipt is independently reverified,
+elapsed nanoseconds, and peak bytes. Failed scorer outcomes currently lack a
+separate score-count receipt, so their qualification cell remains missing.
+It covers only that stage; source acquisition, persistence/restore, correction,
+and held-out evaluation still need their own complete evidence before a
+lifecycle total is complete.
 Fixture tests show that the runner and receipts reject malformed or mismatched
 input; they do not establish that production callbacks provide independent
 evaluator evidence, that a strategy learns, or that acquisition cost has
