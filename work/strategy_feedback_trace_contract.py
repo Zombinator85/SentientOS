@@ -41,6 +41,96 @@ _COST_EVENT_FIELDS = {
 }
 
 
+class StrategyFeedbackEventCapture:
+    """Collect strict, answer-free observer events for external custody.
+
+    The captured payload is not itself an independently verified receipt. A
+    custody implementation must persist it and return an evidence reference
+    whose verifier independently checks the exact payload digest and bindings.
+    """
+
+    def __init__(self, *, maximum_events: int = 100_000) -> None:
+        if type(maximum_events) is not int or maximum_events < 1:
+            raise ValueError("strategy_feedback_event_capture_limit_invalid")
+        self._maximum_events = maximum_events
+        self._records: list[dict[str, Any]] = []
+
+    def __call__(self, event_kind: str, details: Mapping[str, Any]) -> None:
+        if (not isinstance(event_kind, str) or event_kind not in _EVENT_KINDS
+                or not isinstance(details, Mapping)):
+            raise ValueError("strategy_feedback_event_capture_input_invalid")
+        if len(self._records) >= self._maximum_events:
+            raise ValueError("strategy_feedback_event_capture_limit_exceeded")
+        data = dict(details)
+        if event_kind == "pair_evaluation":
+            valid = (set(data) == {"pair_index", "first_skill_digest",
+                    "second_skill_digest"}
+                and type(data.get("pair_index")) is int
+                and data["pair_index"] >= 0
+                and _valid_digest(data.get("first_skill_digest"))
+                and _valid_digest(data.get("second_skill_digest")))
+        elif event_kind == "candidate_example_evaluation":
+            valid = (set(data) == {"candidate_digest", "feedback_index"}
+                and _valid_digest(data.get("candidate_digest"))
+                and type(data.get("feedback_index")) is int
+                and data["feedback_index"] >= 0)
+        elif event_kind == "source_feedback_label":
+            valid = (set(data) == {"feedback_index", "input_digest",
+                    "expected_output_digest", "recurrence_context_id"}
+                and type(data.get("feedback_index")) is int
+                and data["feedback_index"] >= 0
+                and _valid_digest(data.get("input_digest"))
+                and _valid_digest(data.get("expected_output_digest"))
+                and isinstance(data.get("recurrence_context_id"), str)
+                and re.fullmatch(r"ctx_[0-9a-f]{64}",
+                    data["recurrence_context_id"]) is not None)
+        elif event_kind == "selection_work_unit":
+            if data.get("work_kind") == "verified_history_outcome":
+                valid = (set(data) == {"work_kind", "record_digest"}
+                    and _valid_digest(data.get("record_digest")))
+            elif data.get("work_kind") == "constructed_strategy_estimate":
+                valid = (set(data) == {"work_kind",
+                        "strategy_revision_digest", "observation_count"}
+                    and _valid_digest(data.get("strategy_revision_digest"))
+                    and type(data.get("observation_count")) is int
+                    and data["observation_count"] >= 2)
+            else:
+                valid = False
+        else:  # qualification
+            valid = (set(data) == {"program_digest", "target_task_digest",
+                    "qualification_evidence_digest",
+                    "qualification_probe_count"}
+                and _valid_digest(data.get("program_digest"))
+                and _valid_digest(data.get("target_task_digest"))
+                and _valid_digest(data.get("qualification_evidence_digest"))
+                and type(data.get("qualification_probe_count")) is int
+                and data["qualification_probe_count"] > 0)
+        if not valid:
+            raise ValueError("strategy_feedback_event_capture_detail_invalid")
+        index = len(self._records)
+        semantic = {"event_index": index, "event_kind": event_kind,
+            "details": data}
+        self._records.append({**semantic,
+            "event_digest": _digest(semantic)})
+
+    def event_rows(self) -> list[dict[str, Any]]:
+        return [{"event_index": row["event_index"],
+            "event_digest": row["event_digest"],
+            "event_kind": row["event_kind"], "occurred": True}
+            for row in self._records]
+
+    def evidence_payload(self) -> dict[str, Any]:
+        records = json.loads(_canonical(self._records))
+        rows = self.event_rows()
+        semantic = {"schema_version":
+                "sentientos.strategy_feedback_observed_events:v1",
+            "event_records": records, "event_rows": rows,
+            "event_rows_digest": _digest(rows),
+            "answer_values_recorded": False,
+            "heldout_answers_accessed": False}
+        return {**semantic, "payload_digest": _digest(semantic)}
+
+
 def _canonical(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"),
         ensure_ascii=False, allow_nan=False).encode("utf-8")

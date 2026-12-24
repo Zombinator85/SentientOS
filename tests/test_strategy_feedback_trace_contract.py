@@ -10,6 +10,7 @@ from work.acquisition_strategy_history_ablation import (
     build_acquisition_strategy_outcome_record,
 )
 from work.strategy_feedback_trace_contract import (
+    StrategyFeedbackEventCapture,
     build_feedback_attributed_strategy_outcome_receipt,
     build_strategy_feedback_trace_receipt,
     build_strategy_execution_receipt,
@@ -22,6 +23,44 @@ from work.strategy_feedback_trace_contract import (
 )
 
 pytestmark = pytest.mark.no_legacy_skip
+
+
+def test_event_capture_accepts_only_answer_free_observer_details():
+    capture = StrategyFeedbackEventCapture(maximum_events=5)
+    capture("pair_evaluation", {"pair_index": 0,
+        "first_skill_digest": _digest("left"),
+        "second_skill_digest": _digest("right")})
+    capture("source_feedback_label", {"feedback_index": 0,
+        "input_digest": _digest("input"),
+        "expected_output_digest": _digest("expected-output"),
+        "recurrence_context_id": "ctx_" + "a" * 64})
+    capture("candidate_example_evaluation", {
+        "candidate_digest": _digest("candidate"), "feedback_index": 0})
+    capture("selection_work_unit", {"work_kind": "verified_history_outcome",
+        "record_digest": _digest("history-record")})
+    capture("qualification", {"program_digest": _digest("program"),
+        "target_task_digest": _digest("target"),
+        "qualification_evidence_digest": _digest("score-receipt"),
+        "qualification_probe_count": 3})
+
+    payload = capture.evidence_payload()
+    assert len(capture.event_rows()) == 5
+    assert payload["event_rows"] == capture.event_rows()
+    assert payload["answer_values_recorded"] is False
+    assert payload["heldout_answers_accessed"] is False
+    assert "expected-output" not in json.dumps(payload)
+    assert payload["payload_digest"] == _digest({key: value
+        for key, value in payload.items() if key != "payload_digest"})
+
+
+def test_event_capture_rejects_raw_or_unrecognized_detail_fields():
+    capture = StrategyFeedbackEventCapture()
+    with pytest.raises(ValueError,
+            match="strategy_feedback_event_capture_detail_invalid"):
+        capture("pair_evaluation", {"pair_index": 0,
+            "first_skill_digest": _digest("left"),
+            "second_skill_digest": _digest("right"),
+            "answer": "raw answer must not be stored"})
 
 
 def _digest(value: object) -> str:
