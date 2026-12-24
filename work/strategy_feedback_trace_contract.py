@@ -759,6 +759,13 @@ def select_strategy_from_verified_receipt_bundles(*,
             or isinstance(outcome_receipt_bundles, (str, bytes, bytearray))
             or not outcome_receipt_bundles):
         raise ValueError("receipt_bound_strategy_history_invalid")
+    if any(isinstance(bundle, Mapping)
+            and isinstance(bundle.get("outcome_record"), Mapping)
+            and bundle["outcome_record"].get("schema_version")
+                != "sentientos.acquisition_strategy_outcome:v1"
+            for bundle in outcome_receipt_bundles):
+        raise ValueError(
+            "receipt_bound_strategy_history_target_identity_exposed")
     verified = [verify_strategy_outcome_receipt_bundle(
         bundle=bundle,
         feedback_trace_evidence_verifier=feedback_trace_evidence_verifier,

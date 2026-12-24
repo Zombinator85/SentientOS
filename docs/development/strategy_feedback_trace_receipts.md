@@ -22,7 +22,10 @@ then asks the outcome evidence verifier to bind the resulting values to its
 scored receipt. Verification rebuilds the bundle and checks each component.
 `select_strategy_from_verified_receipt_bundles` rechecks each source bundle
 before passing its outcome record to the existing history selector, keeping
-history inputs bound to their execution and evaluator receipts.
+history inputs bound to their execution and evaluator receipts. It accepts
+only outcome schema v1, which omits candidate-selection and qualified-procedure
+digests; records carrying those target-specific identifiers are rejected before
+receipt verification or strategy-history selection.
 `build_support_fit_strategy_outcome_receipt_bundle` also replays the existing
 support-fit strategy selection, checks the qualified procedure against that
 selection, and constructs the next history record from the same receipt path.

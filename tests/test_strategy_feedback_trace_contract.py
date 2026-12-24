@@ -208,7 +208,8 @@ def _outcome(*, feedback_count=2):
         evidence_verifier=_proof)
 
 
-def _bundle(*, record_id, strategy_id, task_id, status):
+def _bundle(*, record_id, strategy_id, task_id, status,
+        expose_target_identity=False):
     trace = _trace(record_id=record_id, strategy_id=strategy_id,
         task_id=task_id)
     return build_strategy_outcome_receipt_bundle(
@@ -221,7 +222,8 @@ def _bundle(*, record_id, strategy_id, task_id, status):
             "evidence_type": "independently_scored_strategy_outcome"},
         outcome_evidence_verifier=_proof,
         qualified_procedure_digest=(
-            _digest("qualified-" + record_id) if status == "qualified"
+            _digest("qualified-" + record_id)
+            if status == "qualified" and expose_target_identity
             else None))
 
 
@@ -439,3 +441,31 @@ def test_receipt_bound_selection_rejects_duplicate_records():
             outcome_evidence_verifier=_proof,
             feedback_trace_evidence_verifier=_proof,
             execution_evidence_verifier=_proof)
+
+
+def test_receipt_bound_selection_rejects_outcomes_with_target_identity():
+    bundle = _bundle(record_id="identity-bearing", strategy_id="strategy-a",
+        task_id="task-a", status="qualified", expose_target_identity=True)
+
+    def verifier_must_not_receive_target_identity(**_kwargs):
+        raise AssertionError("target identity reached receipt verification")
+
+    with pytest.raises(ValueError,
+            match="receipt_bound_strategy_history_target_identity_exposed"):
+        select_strategy_from_verified_receipt_bundles(
+            strategy_revision_digests={"strategy-a": _digest("strategy-a-v1")},
+            default_strategy_id="strategy-a",
+            task_profile_digest=_digest("profile-1"),
+            procedure_archive_digest=_digest("archive-1"),
+            outcome_receipt_bundles=[bundle],
+            history_inventory_evidence_ref={"evidence_id": "inventory-1",
+                "evidence_digest": _digest("inventory-1"),
+                "evidence_type": "frozen_strategy_outcome_inventory"},
+            history_inventory_verifier=(
+                verifier_must_not_receive_target_identity),
+            outcome_evidence_verifier=(
+                verifier_must_not_receive_target_identity),
+            feedback_trace_evidence_verifier=(
+                verifier_must_not_receive_target_identity),
+            execution_evidence_verifier=(
+                verifier_must_not_receive_target_identity))
