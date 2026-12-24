@@ -28,7 +28,10 @@ from work.bounded_executable_procedure_composition import (
 )
 from work.strategy_feedback_trace_contract import (
     StrategyFeedbackEventCapture,
+    build_strategy_execution_receipt,
+    build_strategy_feedback_trace_receipt,
     build_strategy_outcome_receipt_bundle,
+    verify_strategy_feedback_event_capture_payload,
     verify_strategy_feedback_trace_receipt,
 )
 from work.qualified_procedure_source_selection import (
@@ -390,6 +393,105 @@ def run_history_selected_support_fit_attempt(*,
         "answer_values_recorded": False,
         "heldout_answers_accessed": False,
         "authority": False}
+
+
+def build_history_selected_support_fit_attempt_receipt_bundle(*,
+        attempt_result: Mapping[str, Any],
+        history_selection_inputs: Mapping[str, Any], record_id: str,
+        feedback_trace_evidence_ref: Mapping[str, Any],
+        execution_evidence_ref: Mapping[str, Any],
+        feedback_trace_evidence_verifier: Any,
+        execution_evidence_verifier: Any,
+        outcome_evidence_verifier: Any,
+        qualification_evidence_verifier: Any = None) -> dict[str, Any]:
+    """Turn one completed selected attempt into independently checked receipts.
+
+    Counts come only from the captured loop events, and resource values come
+    only from the digest-bound execution measurement returned by the runner.
+    Custody verifiers must independently bind those values to persisted runner
+    and evaluator evidence; this helper does not provide that custody.
+    """
+    if (not isinstance(attempt_result, Mapping)
+            or not isinstance(history_selection_inputs, Mapping)
+            or not isinstance(attempt_result.get("selection_record"), Mapping)
+            or not isinstance(attempt_result.get("search_record"), Mapping)
+            or not isinstance(attempt_result.get(
+                "execution_measurement_payload"), Mapping)):
+        raise ValueError("support_fit_attempt_receipt_input_invalid")
+    selection_record = dict(attempt_result["selection_record"])
+    search_record = attempt_result["search_record"]
+    bounded_search = search_record.get("bounded_search_result")
+    if not isinstance(bounded_search, Mapping):
+        raise ValueError("support_fit_attempt_receipt_search_invalid")
+    selection_inputs = {**dict(history_selection_inputs),
+        "search_result": dict(bounded_search)}
+    reverify_support_fit_lineage_history_selection(
+        selection_record=selection_record, **selection_inputs)
+
+    payload = verify_strategy_feedback_event_capture_payload(
+        attempt_result.get("event_capture_payload"))
+    measurement = dict(attempt_result["execution_measurement_payload"])
+    if (attempt_result.get("execution_measurement_payload_digest")
+            != _digest(measurement)
+            or measurement.get("schema_version")
+                != "sentientos.support_fit_attempt_execution_measurement:v1"
+            or measurement.get("source_task_digest")
+                != attempt_result.get("source_task_digest")
+            or measurement.get("search_digest")
+                != search_record.get("search_digest")
+            or measurement.get("selection_digest")
+                != selection_record.get("selection_digest")
+            or measurement.get("event_capture_payload_digest")
+                != payload.get("payload_digest")
+            or attempt_result.get("termination_status") not in {
+                "qualified", "failed", "abstained"}):
+        raise ValueError("support_fit_attempt_receipt_measurement_mismatch")
+    strategy_id = selection_record["selected_program_semantic_digest"]
+    task_profile_digest = selection_record["task_profile_digest"]
+    procedure_archive_digest = selection_record["procedure_archive_digest"]
+    trace = build_strategy_feedback_trace_receipt(
+        record_id=record_id, strategy_id=strategy_id,
+        strategy_revision_digest=strategy_id,
+        source_task_digest=attempt_result["source_task_digest"],
+        task_profile_digest=task_profile_digest,
+        procedure_archive_digest=procedure_archive_digest,
+        event_rows=payload["event_rows"],
+        evidence_ref=feedback_trace_evidence_ref,
+        evidence_verifier=feedback_trace_evidence_verifier)
+    execution = build_strategy_execution_receipt(
+        record_id=record_id, strategy_id=strategy_id,
+        strategy_revision_digest=strategy_id,
+        source_task_digest=attempt_result["source_task_digest"],
+        task_profile_digest=task_profile_digest,
+        procedure_archive_digest=procedure_archive_digest,
+        event_rows_digest=trace["event_rows_digest"],
+        elapsed_ns=measurement["elapsed_ns"],
+        peak_memory_bytes=measurement["peak_memory_bytes"],
+        evidence_ref=execution_evidence_ref,
+        evidence_verifier=execution_evidence_verifier)
+    qualification_record = attempt_result.get("qualification_record")
+    qualified_procedure = attempt_result.get("qualified_procedure")
+    score_summary = attempt_result.get("score_summary")
+    if (not isinstance(score_summary, Mapping)
+            or not isinstance(score_summary.get("outcome_evidence_ref"), Mapping)):
+        raise ValueError("support_fit_attempt_receipt_outcome_evidence_missing")
+    if (attempt_result["termination_status"] == "qualified"
+            and (not isinstance(qualification_record, Mapping)
+                or not isinstance(qualified_procedure, Mapping))):
+        raise ValueError("support_fit_attempt_receipt_qualification_missing")
+    return build_support_fit_strategy_outcome_receipt_bundle(
+        selection_record=selection_record,
+        selection_inputs=selection_inputs,
+        termination_status=attempt_result["termination_status"],
+        qualified_procedure=qualified_procedure,
+        feedback_trace_receipt=trace,
+        feedback_trace_evidence_verifier=feedback_trace_evidence_verifier,
+        execution_receipt=execution,
+        execution_evidence_verifier=execution_evidence_verifier,
+        outcome_evidence_ref=score_summary["outcome_evidence_ref"],
+        outcome_evidence_verifier=outcome_evidence_verifier,
+        qualification_evidence_verifier=qualification_evidence_verifier,
+        event_capture_payload=payload)
 
 
 def reverify_support_fit_lineage_history_selection(*,

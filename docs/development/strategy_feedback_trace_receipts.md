@@ -44,6 +44,11 @@ source search, history selector, sealed qualification callback, and event
 capture. It returns a digest-bound execution measurement with elapsed time and
 Python allocation peak explicitly labeled. This is a workbench runner and
 accounting contract, not a production custody path or experiment result.
+`build_history_selected_support_fit_attempt_receipt_bundle` turns that
+completed attempt into the existing feedback, execution, and outcome receipt
+bundle. It takes cost counts from captured loop events and resource values
+from the digest-bound attempt measurement, then requires independent verifiers
+to bind those values to persisted runner and evaluator evidence.
 Fixture tests show that the runner and receipts reject malformed or mismatched
 input; they do not establish that production callbacks provide independent
 evaluator evidence, that a strategy learns, or that acquisition cost has

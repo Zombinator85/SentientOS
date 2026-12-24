@@ -44,6 +44,7 @@ from work.qualified_procedure_source_selection import (
     verify_source_selection_record_integrity,
 )
 from work.support_fit_history_selection import (
+    build_history_selected_support_fit_attempt_receipt_bundle,
     run_history_selected_support_fit_attempt,
 )
 from work.strategy_feedback_trace_contract import (
@@ -701,6 +702,33 @@ def test_history_selected_support_fit_runner_measures_and_qualifies_attempt() ->
     assert event_kinds.count("selection_work_unit") == result[
         "selection_record"]["selection_work_units"]
     assert event_kinds.count("qualification") == 1
+    bundle = build_history_selected_support_fit_attempt_receipt_bundle(
+        attempt_result=result,
+        history_selection_inputs=selection_inputs,
+        record_id="runner-receipt-v1",
+        feedback_trace_evidence_ref={
+            "evidence_id": "runner-trace-v1",
+            "evidence_digest": payload["payload_digest"],
+            "evidence_type": "verified_strategy_feedback_trace"},
+        execution_evidence_ref={
+            "evidence_id": "runner-execution-v1",
+            "evidence_digest": "sha256:" + "7" * 64,
+            "evidence_type": "verified_strategy_execution_receipt"},
+        feedback_trace_evidence_verifier=_verify,
+        execution_evidence_verifier=_verify,
+        outcome_evidence_verifier=_verify,
+        qualification_evidence_verifier=_verify)
+    outcome = bundle["outcome_record"]
+    assert bundle["all_costs_receipt_derived"] is True
+    assert outcome["pair_evaluations"] == event_kinds.count("pair_evaluation")
+    assert outcome["candidate_example_evaluations"] == event_kinds.count(
+        "candidate_example_evaluation")
+    assert outcome["feedback_label_count"] == event_kinds.count(
+        "source_feedback_label")
+    assert outcome["selection_work_units"] == event_kinds.count(
+        "selection_work_unit")
+    assert outcome["elapsed_ns"] == result["elapsed_ns"]
+    assert outcome["peak_memory_bytes"] == result["peak_memory_bytes"]
 
 
 def test_composition_search_budget_exceeded_still_counts_pair_checks() -> None:
