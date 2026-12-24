@@ -34,7 +34,10 @@ and independent outcome receipts, and persists and reloads the envelope through
 the existing immutable run store. Its identity is stable per protocol,
 condition, and task, so a different second receipt for that slot is rejected
 by immutable publication. This path does not require or synthesize a model
-invocation outcome.
+invocation outcome. Its history loader reconstructs only a complete
+condition-scoped prefix of the precommitted task sequence, re-verifies every
+bundle, and rejects gaps or receipts from later tasks before returning records
+to the existing verified-history selector.
 
 This is an accounting contract, not a runner or experiment result. Fixture
 tests show that the receipt rejects malformed or mismatched input; they do not

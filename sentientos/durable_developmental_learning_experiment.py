@@ -7004,6 +7004,70 @@ class DurableDevelopmentalLearningProtocolStore:
                 "durable_learning_procedural_strategy_receipt_task_mismatch")
         return dict(envelope)
 
+    def load_procedural_strategy_history_receipt_bundles(self, *,
+            protocol: Mapping[str, Any], condition: str,
+            history_task_digests: Sequence[str],
+            feedback_trace_evidence_verifier: Any,
+            execution_evidence_verifier: Any,
+            outcome_evidence_verifier: Any) -> list[dict[str, Any]]:
+        """Rebuild a condition-scoped history from a precommitted task prefix.
+
+        Every preceding task must have one immutable procedural outcome, and
+        no later task receipt may already exist. The returned bundles can be
+        supplied directly to the existing verified-history strategy selector.
+        """
+        self._require_protocol_persisted(protocol)
+        all_tasks = protocol.get("acquisition_task_digests")
+        if (condition not in _CONDITIONS
+                or condition not in protocol.get("condition_contract", {}).get(
+                    "acquisition", [])
+                or not isinstance(all_tasks, list)
+                or not isinstance(history_task_digests, Sequence)
+                or isinstance(history_task_digests, (str, bytes, bytearray))):
+            raise ValueError(
+                "durable_learning_procedural_history_prefix_invalid")
+        prefix = list(history_task_digests)
+        if (len(prefix) > len(all_tasks)
+                or prefix != all_tasks[:len(prefix)]):
+            raise ValueError(
+                "durable_learning_procedural_history_prefix_not_precommitted")
+
+        expected_envelopes: dict[str, str] = {}
+        observed_envelopes: dict[str, str] = {}
+        for task_digest in all_tasks:
+            identity = {"protocol_id": protocol["protocol_id"],
+                "condition": condition, "task_digest": task_digest}
+            candidate_id = (
+                "devexp-durable-learning-procedural-strategy-"
+                + digest_payload(identity)[7:31])
+            path = self._store.runs / f"{candidate_id}.json"
+            try:
+                self._store._read_json(path)
+            except FileNotFoundError:
+                continue
+            observed_envelopes[task_digest] = candidate_id
+        for task_digest in prefix:
+            envelope_id = observed_envelopes.get(task_digest)
+            if envelope_id is None:
+                raise ValueError(
+                    "durable_learning_procedural_history_receipt_missing")
+            expected_envelopes[task_digest] = envelope_id
+        if set(observed_envelopes) != set(prefix):
+            raise ValueError(
+                "durable_learning_procedural_history_future_receipt_present")
+
+        bundles = []
+        for task_digest in prefix:
+            envelope = self.load_procedural_strategy_outcome_receipt_bundle(
+                protocol=protocol,
+                envelope_id=expected_envelopes[task_digest],
+                feedback_trace_evidence_verifier=(
+                    feedback_trace_evidence_verifier),
+                execution_evidence_verifier=execution_evidence_verifier,
+                outcome_evidence_verifier=outcome_evidence_verifier)
+            bundles.append(dict(envelope["strategy_receipt_bundle"]))
+        return bundles
+
     def persist_withheld_acquisition_competence_assessment(self, *,
             protocol: Mapping[str, Any],
             acquisition_outcomes: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
