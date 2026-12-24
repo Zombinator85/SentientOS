@@ -86,6 +86,17 @@ The current selector has fixture tests, not evidence of developmental
 improvement. This protocol does not add resident-memory writes or runtime
 authority.
 
+The selector's reuse contract is exact: every eligible history record must
+match the declared source-profile scope, the target run's
+`procedure_archive_digest`, and the declared strategy revision digest for its
+strategy ID. It re-verifies supplied records before selection. A target with a
+different procedure archive cannot consume those records through this
+selector, even when the strategy IDs have the same names. Treat archive
+identity as part of the frozen treatment, not a field to relax during
+analysis. If paired arms or target profiles require different archive
+digests, the result is outside this selector's current contract and needs a
+separately reviewed implementation change before a cohort is frozen.
+
 The selector already accepts an explicit source-profile scope and rejects a
 scope containing the current target profile. Therefore relevant and
 irrelevant profile histories can use the same selector and pair inventory,
@@ -133,7 +144,7 @@ evidence.
 ## Evidence state on current main
 
 This inventory was reconciled against `main` at
-`14884dda8884962011583c4f481e4ddbdc7cbba5` on 2026-12-24.
+`e69789bc7b04a3f05ecacb4237b1543dc3235bb8` on 2026-12-24.
 
 The following saved CPU results inform this protocol. Their protocols,
 families, treatments, and cost coverage differ, so do not pool them into one
@@ -188,6 +199,14 @@ learning curve:
   evidence. Do not pool its costs with the preceding same-family
   cross-context result; the task families, archive configurations, and cost
   scopes differ.
+  The public result report does not include a replay runner or source
+  artifacts. It describes differing source and target procedure archives.
+  Consequently, this result is not directly replayable through the
+  current-main exact-archive selector contract using public repository
+  artifacts alone. Preserve its reported independent score as exploratory
+  evidence with the stated custody limits; do not claim that current-main
+  code reproduces it, and do not adapt the archive-matching rule after the
+  fact to make the result appear to satisfy that contract.
 - **[400-target result](cross_domain_composition_acquisition_efficiency_result.md):**
   retained procedures and no-history search each selected 400/400 targets and
   scored 2,400/2,400 held-out items;
@@ -287,6 +306,15 @@ summary construction, and summary reads. The raw arm must be charged for
 record scans and receipt checks. The irrelevant arm must receive the same
 history volume, outcome-label count, approximate representation size, and
 verification opportunity as the relevant raw arm.
+
+Before freezing, verify that all arms and all source and target profiles use
+the exact same procedure-archive digest and strategy-revision digests wherever
+the current selector requires them to match. The consolidated-history adapter
+also binds each summary to one target-profile digest. If a study has multiple
+target profiles, derive and independently verify one summary per target from
+the same declared raw history bank, and charge each summary's construction and
+verification. Do not reuse a summary across profiles or silently broaden the
+selector's matching rules.
 
 If the current selector cannot safely represent an arm without a code change,
 do not emulate it by hand. First add only the smallest schema-bound adapter
