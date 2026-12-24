@@ -27,12 +27,21 @@ history inputs bound to their execution and evaluator receipts.
 support-fit strategy selection, checks the qualified procedure against that
 selection, and constructs the next history record from the same receipt path.
 
+`DurableDevelopmentalLearningProtocolStore` now has a separate procedural
+strategy envelope for deterministic composition outcomes. It binds the
+condition and task to the frozen protocol, re-verifies the trace, execution,
+and independent outcome receipts, and persists and reloads the envelope through
+the existing immutable run store. Its identity is stable per protocol,
+condition, and task, so a different second receipt for that slot is rejected
+by immutable publication. This path does not require or synthesize a model
+invocation outcome.
+
 This is an accounting contract, not a runner or experiment result. Fixture
 tests show that the receipt rejects malformed or mismatched input; they do not
 establish that a live runner emits complete traces, that a strategy learns,
-or that acquisition cost has fallen. A real runner still must produce the
-event and execution evidence and independently verify it; fixture verifiers
-are not study evidence. The bundle measures strategy replay costs; lifecycle totals must
-also include history construction, qualification, retrieval, correction,
+or that acquisition cost has fallen. A live runner must still produce the event
+and execution evidence and independently verify it; fixture verifiers are not
+study evidence. The bundle measures strategy replay costs; lifecycle totals
+must also include history construction, qualification, retrieval, correction,
 failed candidates, and later acquisition through the existing lifecycle cost
 ledger. Preserve and independently verify each cited source receipt.
