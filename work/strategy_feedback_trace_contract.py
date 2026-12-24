@@ -459,7 +459,9 @@ def build_strategy_outcome_receipt_bundle(*,
         outcome_evidence_ref: Mapping[str, Any],
         outcome_evidence_verifier: Any,
         candidate_selection_digest: str | None = None,
-        qualified_procedure_digest: str | None = None) -> dict[str, Any]:
+        qualified_procedure_digest: str | None = None,
+        event_capture_payload: Mapping[str, Any] | None = None
+        ) -> dict[str, Any]:
     """Derive strategy outcome costs from independently verified receipts.
 
     Count metrics come from the feedback/event trace; elapsed time and peak
@@ -472,6 +474,16 @@ def build_strategy_outcome_receipt_bundle(*,
         evidence_verifier=feedback_trace_evidence_verifier)
     execution = verify_strategy_execution_receipt(receipt=execution_receipt,
         evidence_verifier=execution_evidence_verifier)
+    captured_payload = None
+    if event_capture_payload is not None:
+        captured_payload = verify_strategy_feedback_event_capture_payload(
+            event_capture_payload)
+        if (captured_payload["event_rows"] != trace["event_rows"]
+                or captured_payload["event_rows_digest"]
+                    != trace["event_rows_digest"]
+                or trace["evidence_ref"].get("evidence_digest")
+                    != captured_payload["payload_digest"]):
+            raise ValueError("strategy_outcome_event_payload_trace_mismatch")
     identity_keys = ("record_id", "strategy_id", "strategy_revision_digest",
         "source_task_digest", "task_profile_digest",
         "procedure_archive_digest")
@@ -503,11 +515,16 @@ def build_strategy_outcome_receipt_bundle(*,
         feedback_trace_receipt=trace,
         feedback_trace_evidence_verifier=feedback_trace_evidence_verifier)
     semantic = {
-        "schema_version": "sentientos.strategy_outcome_receipt_bundle:v1",
+        "schema_version": (
+            "sentientos.strategy_outcome_receipt_bundle:v2"
+            if captured_payload is not None else
+            "sentientos.strategy_outcome_receipt_bundle:v1"),
         "outcome_record": outcome,
         "feedback_trace_receipt": trace,
         "execution_receipt": execution,
         "feedback_attribution_receipt": attribution,
+        **({"event_capture_payload": captured_payload}
+            if captured_payload is not None else {}),
         "all_costs_receipt_derived": True,
         "answer_values_recorded": False,
         "heldout_answers_accessed": False,
@@ -522,8 +539,9 @@ def verify_strategy_outcome_receipt_bundle(*, bundle: Mapping[str, Any],
         outcome_evidence_verifier: Any) -> dict[str, Any]:
     """Rebuild and verify a saved outcome bundle from its three receipts."""
     if (not isinstance(bundle, Mapping)
-            or bundle.get("schema_version") !=
-                "sentientos.strategy_outcome_receipt_bundle:v1"
+            or bundle.get("schema_version") not in {
+                "sentientos.strategy_outcome_receipt_bundle:v1",
+                "sentientos.strategy_outcome_receipt_bundle:v2"}
             or not isinstance(bundle.get("outcome_record"), Mapping)
             or not isinstance(bundle.get("feedback_trace_receipt"), Mapping)
             or not isinstance(bundle.get("execution_receipt"), Mapping)):
@@ -538,7 +556,8 @@ def verify_strategy_outcome_receipt_bundle(*, bundle: Mapping[str, Any],
         outcome_evidence_ref=outcome.get("evidence_ref"),
         outcome_evidence_verifier=outcome_evidence_verifier,
         candidate_selection_digest=outcome.get("candidate_selection_digest"),
-        qualified_procedure_digest=outcome.get("qualified_procedure_digest"))
+        qualified_procedure_digest=outcome.get("qualified_procedure_digest"),
+        event_capture_payload=bundle.get("event_capture_payload"))
     if dict(bundle) != expected:
         raise ValueError("strategy_outcome_receipt_bundle_mismatch")
     return expected

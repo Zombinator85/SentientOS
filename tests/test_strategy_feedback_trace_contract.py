@@ -79,6 +79,59 @@ def test_event_capture_payload_verifier_rejects_tampered_details():
         verify_strategy_feedback_event_capture_payload(tampered)
 
 
+def test_outcome_bundle_binds_captured_payload_to_verified_trace():
+    capture = StrategyFeedbackEventCapture()
+    capture("pair_evaluation", {"pair_index": 0,
+        "first_skill_digest": _digest("left"),
+        "second_skill_digest": _digest("right")})
+    capture("source_feedback_label", {"feedback_index": 0,
+        "input_digest": _digest("input"),
+        "expected_output_digest": _digest("expected"),
+        "recurrence_context_id": "ctx_" + "a" * 64})
+    payload = capture.evidence_payload()
+    trace = build_strategy_feedback_trace_receipt(
+        record_id="captured-replay", strategy_id="strategy-a",
+        strategy_revision_digest=_digest("strategy-a-v1"),
+        source_task_digest=_digest("task"),
+        task_profile_digest=_digest("profile"),
+        procedure_archive_digest=_digest("archive"),
+        event_rows=payload["event_rows"],
+        evidence_ref={"evidence_id": "capture-payload-v1",
+            "evidence_digest": payload["payload_digest"],
+            "evidence_type": "verified_strategy_feedback_trace"},
+        evidence_verifier=_proof)
+    execution = _execution(trace)
+    bundle = build_strategy_outcome_receipt_bundle(
+        feedback_trace_receipt=trace,
+        feedback_trace_evidence_verifier=_proof,
+        execution_receipt=execution,
+        execution_evidence_verifier=_proof,
+        termination_status="qualified",
+        outcome_evidence_ref={"evidence_id": "capture-outcome-v1",
+            "evidence_digest": _digest("capture-outcome"),
+            "evidence_type": "independently_scored_strategy_outcome"},
+        outcome_evidence_verifier=_proof,
+        qualified_procedure_digest=_digest("qualified"),
+        event_capture_payload=payload)
+
+    assert bundle["schema_version"] == (
+        "sentientos.strategy_outcome_receipt_bundle:v2")
+    assert bundle["event_capture_payload"] == payload
+    assert verify_strategy_outcome_receipt_bundle(
+        bundle=bundle, feedback_trace_evidence_verifier=_proof,
+        execution_evidence_verifier=_proof,
+        outcome_evidence_verifier=_proof) == bundle
+    tampered = copy.deepcopy(bundle)
+    tampered["event_capture_payload"]["event_rows"][0]["event_kind"] = (
+        "source_feedback_label")
+    with pytest.raises(ValueError,
+            match="strategy_feedback_event_capture_payload_mismatch"):
+        verify_strategy_outcome_receipt_bundle(
+            bundle=tampered, feedback_trace_evidence_verifier=_proof,
+            execution_evidence_verifier=_proof,
+            outcome_evidence_verifier=_proof)
+
+
 def _digest(value: object) -> str:
     payload = json.dumps(value, sort_keys=True, separators=(",", ":"),
         ensure_ascii=False, allow_nan=False).encode("utf-8")
