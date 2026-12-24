@@ -297,15 +297,12 @@ def strategy_attempt_cost_observations_from_receipt_bundle(*,
         "runner_duration_ns": execution["elapsed_ns"],
         "peak_memory_bytes": execution["peak_memory_bytes"],
     }
-    # Qualification work is complete only when the independently reverified
-    # qualified-procedure receipt exists. Failed evaluator callbacks currently
-    # lack a separate score-count receipt in this bundle contract, so omitting
-    # this cell makes any lifecycle plan that requires it remain incomplete.
-    if outcome["termination_status"] == "qualified":
-        amounts["qualification_examples"] = sum(
-            record["details"]["qualification_probe_count"]
-            for record in event_records
-            if record["event_kind"] == "qualification")
+    # The score receipt independently binds probe count and correct/wrong/
+    # abstained totals, including failed qualification attempts.
+    score_receipt = checked.get("qualification_score_receipt")
+    if isinstance(score_receipt, Mapping):
+        amounts["qualification_examples"] = score_receipt[
+            "qualification_probe_count"]
     evidence_digest = _digest(checked)
     return [{"condition_id": condition_id, "stage_id": stage_id,
         "dimension": dimension, "amount": amount,

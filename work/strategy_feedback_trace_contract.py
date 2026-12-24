@@ -23,6 +23,7 @@ _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 _TRACE_SCHEMA = "sentientos.strategy_feedback_trace:v1"
 _EXECUTION_SCHEMA = "sentientos.strategy_execution_receipt:v1"
+_QUALIFICATION_SCORE_SCHEMA = "sentientos.strategy_qualification_score_receipt:v1"
 _ATTRIBUTION_SCHEMA = "sentientos.strategy_feedback_attribution:v1"
 _TRACE_EVIDENCE_TYPE = "verified_strategy_feedback_trace"
 _EXECUTION_EVIDENCE_TYPE = "verified_strategy_execution_receipt"
@@ -453,6 +454,147 @@ def verify_strategy_execution_receipt(*, receipt: Mapping[str, Any],
     return dict(receipt)
 
 
+def build_strategy_qualification_score_receipt(*, record_id: str,
+        strategy_id: str, strategy_revision_digest: str,
+        source_task_digest: str, task_profile_digest: str,
+        procedure_archive_digest: str, candidate_selection_digest: str,
+        program_digest: str, target_task_family_id: str,
+        target_recurrence_context_id: str,
+        target_recurrence_context_status: str,
+        active_model_identity_digest: str,
+        qualification_input_commitment_digest: str,
+        prior_probe_exposure_inventory_digest: str,
+        qualification_probe_count: int, correct_count: int,
+        wrong_count: int, abstained_count: int,
+        evidence_ref: Mapping[str, Any], evidence_verifier: Any
+        ) -> dict[str, Any]:
+    """Bind an independent scorer's exact qualification outcome and roster."""
+    if (not isinstance(record_id, str)
+            or _IDENTIFIER.fullmatch(record_id) is None
+            or not isinstance(strategy_id, str)
+            or _IDENTIFIER.fullmatch(strategy_id) is None
+            or any(not _valid_digest(value) for value in (
+                strategy_revision_digest, source_task_digest,
+                task_profile_digest, procedure_archive_digest,
+                candidate_selection_digest, program_digest,
+                active_model_identity_digest,
+                qualification_input_commitment_digest,
+                prior_probe_exposure_inventory_digest))
+            or not isinstance(target_task_family_id, str)
+            or re.fullmatch(r"[A-Za-z0-9_.:-]{1,256}",
+                target_task_family_id) is None
+            or not isinstance(target_recurrence_context_id, str)
+            or re.fullmatch(r"ctx_[0-9a-f]{64}",
+                target_recurrence_context_id) is None
+            or target_recurrence_context_status != "stable"
+            or type(qualification_probe_count) is not int
+            or not 1 <= qualification_probe_count <= 100_000
+            or any(type(value) is not int or value < 0 for value in (
+                correct_count, wrong_count, abstained_count))
+            or correct_count + wrong_count + abstained_count
+                != qualification_probe_count
+            or not isinstance(evidence_ref, Mapping)
+            or set(evidence_ref) != {
+                "evidence_id", "evidence_digest", "evidence_type"}
+            or evidence_ref.get("evidence_type")
+                != "independent_procedure_qualification"
+            or not isinstance(evidence_ref.get("evidence_id"), str)
+            or _IDENTIFIER.fullmatch(evidence_ref["evidence_id"]) is None
+            or not _valid_digest(evidence_ref.get("evidence_digest"))
+            or not callable(evidence_verifier)):
+        raise ValueError("strategy_qualification_score_input_invalid")
+    semantic = {
+        "schema_version": _QUALIFICATION_SCORE_SCHEMA,
+        "record_id": record_id,
+        "strategy_id": strategy_id,
+        "strategy_revision_digest": strategy_revision_digest,
+        "source_task_digest": source_task_digest,
+        "task_profile_digest": task_profile_digest,
+        "procedure_archive_digest": procedure_archive_digest,
+        "candidate_selection_digest": candidate_selection_digest,
+        "program_digest": program_digest,
+        "target_task_family_id": target_task_family_id,
+        "target_recurrence_context_id": target_recurrence_context_id,
+        "target_recurrence_context_status":
+            target_recurrence_context_status,
+        "active_model_identity_digest": active_model_identity_digest,
+        "qualification_input_commitment_digest":
+            qualification_input_commitment_digest,
+        "prior_probe_exposure_inventory_digest":
+            prior_probe_exposure_inventory_digest,
+        "qualification_probe_count": qualification_probe_count,
+        "correct_count": correct_count,
+        "wrong_count": wrong_count,
+        "abstained_count": abstained_count,
+        "evidence_ref": dict(evidence_ref),
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    receipt = {**semantic, "record_digest": _digest(semantic)}
+    bindings = {key: receipt[key] for key in (
+        "record_id", "strategy_id", "strategy_revision_digest",
+        "source_task_digest", "task_profile_digest",
+        "procedure_archive_digest", "candidate_selection_digest",
+        "program_digest", "target_task_family_id",
+        "target_recurrence_context_id", "target_recurrence_context_status",
+        "active_model_identity_digest",
+        "qualification_input_commitment_digest",
+        "prior_probe_exposure_inventory_digest", "qualification_probe_count",
+        "correct_count", "wrong_count", "abstained_count")}
+    proof = evidence_verifier(evidence_ref=dict(evidence_ref),
+        expected_bindings=bindings)
+    if not _proof_matches(proof, evidence_ref, bindings):
+        raise ValueError("strategy_qualification_score_unverified")
+    return receipt
+
+
+def verify_strategy_qualification_score_receipt(*, receipt: Mapping[str, Any],
+        evidence_verifier: Any) -> dict[str, Any]:
+    """Recompute and recheck the independent qualification outcome receipt."""
+    fields = {
+        "schema_version", "record_id", "strategy_id",
+        "strategy_revision_digest", "source_task_digest", "task_profile_digest",
+        "procedure_archive_digest", "candidate_selection_digest",
+        "program_digest", "target_task_family_id",
+        "target_recurrence_context_id", "target_recurrence_context_status",
+        "active_model_identity_digest",
+        "qualification_input_commitment_digest",
+        "prior_probe_exposure_inventory_digest", "qualification_probe_count",
+        "correct_count", "wrong_count", "abstained_count", "evidence_ref",
+        "answer_values_recorded", "heldout_answers_accessed", "authority",
+        "record_digest",
+    }
+    if not isinstance(receipt, Mapping) or set(receipt) != fields:
+        raise ValueError("strategy_qualification_score_receipt_invalid")
+    expected = build_strategy_qualification_score_receipt(
+        record_id=receipt["record_id"], strategy_id=receipt["strategy_id"],
+        strategy_revision_digest=receipt["strategy_revision_digest"],
+        source_task_digest=receipt["source_task_digest"],
+        task_profile_digest=receipt["task_profile_digest"],
+        procedure_archive_digest=receipt["procedure_archive_digest"],
+        candidate_selection_digest=receipt["candidate_selection_digest"],
+        program_digest=receipt["program_digest"],
+        target_task_family_id=receipt["target_task_family_id"],
+        target_recurrence_context_id=receipt["target_recurrence_context_id"],
+        target_recurrence_context_status=receipt[
+            "target_recurrence_context_status"],
+        active_model_identity_digest=receipt["active_model_identity_digest"],
+        qualification_input_commitment_digest=receipt[
+            "qualification_input_commitment_digest"],
+        prior_probe_exposure_inventory_digest=receipt[
+            "prior_probe_exposure_inventory_digest"],
+        qualification_probe_count=receipt["qualification_probe_count"],
+        correct_count=receipt["correct_count"],
+        wrong_count=receipt["wrong_count"],
+        abstained_count=receipt["abstained_count"],
+        evidence_ref=receipt["evidence_ref"],
+        evidence_verifier=evidence_verifier)
+    if dict(receipt) != expected:
+        raise ValueError("strategy_qualification_score_receipt_mismatch")
+    return expected
+
+
 def build_strategy_outcome_receipt_bundle(*,
         feedback_trace_receipt: Mapping[str, Any],
         feedback_trace_evidence_verifier: Any,
@@ -462,20 +604,46 @@ def build_strategy_outcome_receipt_bundle(*,
         outcome_evidence_verifier: Any,
         candidate_selection_digest: str | None = None,
         qualified_procedure_digest: str | None = None,
+        qualification_score_receipt: Mapping[str, Any] | None = None,
         event_capture_payload: Mapping[str, Any] | None = None
         ) -> dict[str, Any]:
     """Derive strategy outcome costs from independently verified receipts.
 
     Count metrics come from the feedback/event trace; elapsed time and peak
-    memory come from the execution receipt. No metric count is accepted from
-    the caller. The independent outcome verifier binds those derived metrics
-    to the scored outcome evidence.
+    memory come from the execution receipt. When present, an independent
+    qualification score receipt binds the probe roster and exact score counts.
+    No metric count is accepted from the caller. The outcome verifier binds
+    derived metrics to the scored outcome evidence.
     """
     trace = verify_strategy_feedback_trace_receipt(
         receipt=feedback_trace_receipt,
         evidence_verifier=feedback_trace_evidence_verifier)
     execution = verify_strategy_execution_receipt(receipt=execution_receipt,
         evidence_verifier=execution_evidence_verifier)
+    qualification_score = None
+    if qualification_score_receipt is not None:
+        qualification_score = verify_strategy_qualification_score_receipt(
+            receipt=qualification_score_receipt,
+            evidence_verifier=outcome_evidence_verifier)
+        if (qualification_score["record_id"] != trace["record_id"]
+                or qualification_score["strategy_id"] != trace["strategy_id"]
+                or qualification_score["strategy_revision_digest"]
+                    != trace["strategy_revision_digest"]
+                or qualification_score["source_task_digest"]
+                    != trace["source_task_digest"]
+                or qualification_score["task_profile_digest"]
+                    != trace["task_profile_digest"]
+                or qualification_score["procedure_archive_digest"]
+                    != trace["procedure_archive_digest"]
+                or qualification_score["candidate_selection_digest"]
+                    != candidate_selection_digest
+                or (termination_status == "qualified"
+                    and (qualification_score["correct_count"]
+                            != qualification_score[
+                                "qualification_probe_count"]
+                        or qualification_score["wrong_count"] != 0
+                        or qualification_score["abstained_count"] != 0))):
+            raise ValueError("strategy_qualification_score_binding_mismatch")
     captured_payload = None
     if event_capture_payload is not None:
         captured_payload = verify_strategy_feedback_event_capture_payload(
@@ -486,6 +654,8 @@ def build_strategy_outcome_receipt_bundle(*,
                 or trace["evidence_ref"].get("evidence_digest")
                     != captured_payload["payload_digest"]):
             raise ValueError("strategy_outcome_event_payload_trace_mismatch")
+    if qualification_score_receipt is not None and captured_payload is None:
+        raise ValueError("strategy_qualification_score_event_capture_required")
     identity_keys = ("record_id", "strategy_id", "strategy_revision_digest",
         "source_task_digest", "task_profile_digest",
         "procedure_archive_digest")
@@ -518,6 +688,8 @@ def build_strategy_outcome_receipt_bundle(*,
         feedback_trace_evidence_verifier=feedback_trace_evidence_verifier)
     semantic = {
         "schema_version": (
+            "sentientos.strategy_outcome_receipt_bundle:v3"
+            if qualification_score is not None else
             "sentientos.strategy_outcome_receipt_bundle:v2"
             if captured_payload is not None else
             "sentientos.strategy_outcome_receipt_bundle:v1"),
@@ -527,6 +699,8 @@ def build_strategy_outcome_receipt_bundle(*,
         "feedback_attribution_receipt": attribution,
         **({"event_capture_payload": captured_payload}
             if captured_payload is not None else {}),
+        **({"qualification_score_receipt": qualification_score}
+            if qualification_score is not None else {}),
         "all_costs_receipt_derived": True,
         "answer_values_recorded": False,
         "heldout_answers_accessed": False,
@@ -539,11 +713,12 @@ def verify_strategy_outcome_receipt_bundle(*, bundle: Mapping[str, Any],
         feedback_trace_evidence_verifier: Any,
         execution_evidence_verifier: Any,
         outcome_evidence_verifier: Any) -> dict[str, Any]:
-    """Rebuild and verify a saved outcome bundle from its three receipts."""
+    """Rebuild and verify a saved bundle from its bound evidence receipts."""
     if (not isinstance(bundle, Mapping)
             or bundle.get("schema_version") not in {
                 "sentientos.strategy_outcome_receipt_bundle:v1",
-                "sentientos.strategy_outcome_receipt_bundle:v2"}
+                "sentientos.strategy_outcome_receipt_bundle:v2",
+                "sentientos.strategy_outcome_receipt_bundle:v3"}
             or not isinstance(bundle.get("outcome_record"), Mapping)
             or not isinstance(bundle.get("feedback_trace_receipt"), Mapping)
             or not isinstance(bundle.get("execution_receipt"), Mapping)):
@@ -559,6 +734,8 @@ def verify_strategy_outcome_receipt_bundle(*, bundle: Mapping[str, Any],
         outcome_evidence_verifier=outcome_evidence_verifier,
         candidate_selection_digest=outcome.get("candidate_selection_digest"),
         qualified_procedure_digest=outcome.get("qualified_procedure_digest"),
+        qualification_score_receipt=bundle.get(
+            "qualification_score_receipt"),
         event_capture_payload=bundle.get("event_capture_payload"))
     if dict(bundle) != expected:
         raise ValueError("strategy_outcome_receipt_bundle_mismatch")

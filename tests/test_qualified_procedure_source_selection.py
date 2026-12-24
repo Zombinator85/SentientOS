@@ -720,6 +720,11 @@ def test_history_selected_support_fit_runner_measures_and_qualifies_attempt() ->
         qualification_evidence_verifier=_verify)
     outcome = bundle["outcome_record"]
     assert bundle["all_costs_receipt_derived"] is True
+    assert bundle["schema_version"] == (
+        "sentientos.strategy_outcome_receipt_bundle:v3")
+    assert bundle["qualification_score_receipt"]["correct_count"] == 12
+    assert bundle["qualification_score_receipt"]["wrong_count"] == 0
+    assert bundle["qualification_score_receipt"]["abstained_count"] == 0
     assert outcome["pair_evaluations"] == event_kinds.count("pair_evaluation")
     assert outcome["candidate_example_evaluations"] == event_kinds.count(
         "candidate_example_evaluation")
@@ -729,6 +734,47 @@ def test_history_selected_support_fit_runner_measures_and_qualifies_attempt() ->
         "selection_work_unit")
     assert outcome["elapsed_ns"] == result["elapsed_ns"]
     assert outcome["peak_memory_bytes"] == result["peak_memory_bytes"]
+
+    failed_result = run_history_selected_support_fit_attempt(
+        search_inputs=search_inputs,
+        history_selection_inputs=selection_inputs,
+        qualification_context=context,
+        qualification_evaluator=lambda **kwargs: {
+            "correct_count": len(kwargs["qualification_probe_inputs"]) - 3,
+            "wrong_count": 2, "abstained_count": 1,
+            "qualification_evidence_ref": {
+                "evidence_id": "runner-failed-qualification-v1",
+                "evidence_digest": "sha256:" + "a" * 64,
+                "evidence_type": "independent_procedure_qualification"},
+            "outcome_evidence_ref": {
+                "evidence_id": "runner-failed-outcome-v1",
+                "evidence_digest": "sha256:" + "b" * 64,
+                "evidence_type": "independently_scored_strategy_outcome"}},
+        qualification_evidence_verifier=_verify)
+    failed_payload = verify_strategy_feedback_event_capture_payload(
+        failed_result["event_capture_payload"])
+    failed_bundle = build_history_selected_support_fit_attempt_receipt_bundle(
+        attempt_result=failed_result,
+        history_selection_inputs=selection_inputs,
+        record_id="runner-failed-receipt-v1",
+        feedback_trace_evidence_ref={
+            "evidence_id": "runner-failed-trace-v1",
+            "evidence_digest": failed_payload["payload_digest"],
+            "evidence_type": "verified_strategy_feedback_trace"},
+        execution_evidence_ref={
+            "evidence_id": "runner-failed-execution-v1",
+            "evidence_digest": "sha256:" + "c" * 64,
+            "evidence_type": "verified_strategy_execution_receipt"},
+        feedback_trace_evidence_verifier=_verify,
+        execution_evidence_verifier=_verify,
+        outcome_evidence_verifier=_verify)
+    score_receipt = failed_bundle["qualification_score_receipt"]
+    assert failed_bundle["schema_version"] == (
+        "sentientos.strategy_outcome_receipt_bundle:v3")
+    assert score_receipt["correct_count"] == 9
+    assert score_receipt["wrong_count"] == 2
+    assert score_receipt["abstained_count"] == 1
+    assert score_receipt["qualification_probe_count"] == 12
 
 
 def test_composition_search_budget_exceeded_still_counts_pair_checks() -> None:

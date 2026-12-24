@@ -30,6 +30,7 @@ from work.strategy_feedback_trace_contract import (
     StrategyFeedbackEventCapture,
     build_strategy_execution_receipt,
     build_strategy_feedback_trace_receipt,
+    build_strategy_qualification_score_receipt,
     build_strategy_outcome_receipt_bundle,
     verify_strategy_feedback_event_capture_payload,
     verify_strategy_feedback_trace_receipt,
@@ -246,7 +247,37 @@ def run_history_selected_support_fit_attempt(*,
                 "qualification_probe_inputs"), Sequence)
             or isinstance(qualification_context.get(
                 "qualification_probe_inputs"), (str, bytes))
-            or not qualification_context["qualification_probe_inputs"]):
+            or not 12 <= len(qualification_context[
+                "qualification_probe_inputs"]) <= 100_000
+            or any(type(value) is not int for value in qualification_context[
+                "qualification_probe_inputs"])
+            or len(set(qualification_context[
+                "qualification_probe_inputs"])) != len(
+                    qualification_context["qualification_probe_inputs"])
+            or not isinstance(qualification_context.get(
+                "prior_exposed_probe_input_digests"), Sequence)
+            or isinstance(qualification_context.get(
+                "prior_exposed_probe_input_digests"), (str, bytes))
+            or any(not isinstance(value, str) or _DIGEST.fullmatch(value) is None
+                for value in qualification_context[
+                    "prior_exposed_probe_input_digests"])
+            or len(set(qualification_context[
+                "prior_exposed_probe_input_digests"])) != len(
+                    qualification_context["prior_exposed_probe_input_digests"])
+            or not isinstance(qualification_context.get(
+                "target_task_family_id"), str)
+            or re.fullmatch(r"[A-Za-z0-9_.:-]{1,256}",
+                qualification_context["target_task_family_id"]) is None
+            or not isinstance(qualification_context.get(
+                "target_recurrence_context_id"), str)
+            or re.fullmatch(r"ctx_[0-9a-f]{64}",
+                qualification_context["target_recurrence_context_id"]) is None
+            or qualification_context.get("target_recurrence_context_status")
+                != "stable"
+            or not isinstance(qualification_context.get(
+                "active_model_identity_digest"), str)
+            or _DIGEST.fullmatch(qualification_context[
+                "active_model_identity_digest"]) is None):
         raise ValueError("support_fit_attempt_qualification_context_invalid")
     task_digest = qualification_context["target_task_digest"]
     if (not isinstance(task_digest, str)
@@ -388,6 +419,23 @@ def run_history_selected_support_fit_attempt(*,
         "qualified_procedure": qualified_procedure,
         "termination_status": termination_status,
         "score_summary": {key: raw_score[key] for key in score_fields},
+        "qualification_score_binding": {
+            "target_task_family_id": qualification_context[
+                "target_task_family_id"],
+            "target_recurrence_context_id": qualification_context[
+                "target_recurrence_context_id"],
+            "target_recurrence_context_status": qualification_context[
+                "target_recurrence_context_status"],
+            "active_model_identity_digest": qualification_context[
+                "active_model_identity_digest"],
+            "qualification_input_commitment_digest": _digest([
+                _digest({"probe_input": value}) for value in
+                qualification_context["qualification_probe_inputs"]]),
+            "prior_probe_exposure_inventory_digest": _digest(sorted(
+                qualification_context[
+                    "prior_exposed_probe_input_digests"])),
+            "qualification_probe_count": probe_count,
+        },
         "event_capture_payload": event_payload,
         "execution_measurement_payload": execution_measurement,
         "execution_measurement_payload_digest": _digest(
@@ -480,6 +528,41 @@ def build_history_selected_support_fit_attempt_receipt_bundle(*,
     if (not isinstance(score_summary, Mapping)
             or not isinstance(score_summary.get("outcome_evidence_ref"), Mapping)):
         raise ValueError("support_fit_attempt_receipt_outcome_evidence_missing")
+    score_binding = attempt_result.get("qualification_score_binding")
+    qualification_ref = score_summary.get("qualification_evidence_ref")
+    if (not isinstance(score_binding, Mapping)
+            or not isinstance(qualification_ref, Mapping)):
+        raise ValueError("support_fit_attempt_score_receipt_binding_missing")
+    qualification_score_receipt = build_strategy_qualification_score_receipt(
+        record_id=record_id, strategy_id=selection_record[
+            "selected_program_semantic_digest"],
+        strategy_revision_digest=selection_record[
+            "selected_program_semantic_digest"],
+        source_task_digest=attempt_result["source_task_digest"],
+        task_profile_digest=selection_record["task_profile_digest"],
+        procedure_archive_digest=selection_record[
+            "procedure_archive_digest"],
+        candidate_selection_digest=selection_record["selection_digest"],
+        program_digest=selection_record[
+            "selected_lineage_program_digest"],
+        target_task_family_id=score_binding["target_task_family_id"],
+        target_recurrence_context_id=score_binding[
+            "target_recurrence_context_id"],
+        target_recurrence_context_status=score_binding[
+            "target_recurrence_context_status"],
+        active_model_identity_digest=score_binding[
+            "active_model_identity_digest"],
+        qualification_input_commitment_digest=score_binding[
+            "qualification_input_commitment_digest"],
+        prior_probe_exposure_inventory_digest=score_binding[
+            "prior_probe_exposure_inventory_digest"],
+        qualification_probe_count=score_binding[
+            "qualification_probe_count"],
+        correct_count=score_summary["correct_count"],
+        wrong_count=score_summary["wrong_count"],
+        abstained_count=score_summary["abstained_count"],
+        evidence_ref=qualification_ref,
+        evidence_verifier=outcome_evidence_verifier)
     if (attempt_result["termination_status"] == "qualified"
             and (not isinstance(qualification_record, Mapping)
                 or not isinstance(qualified_procedure, Mapping))):
@@ -495,6 +578,7 @@ def build_history_selected_support_fit_attempt_receipt_bundle(*,
         execution_evidence_verifier=execution_evidence_verifier,
         outcome_evidence_ref=score_summary["outcome_evidence_ref"],
         outcome_evidence_verifier=outcome_evidence_verifier,
+        qualification_score_receipt=qualification_score_receipt,
         qualification_evidence_verifier=qualification_evidence_verifier,
         event_capture_payload=payload)
 
@@ -652,6 +736,7 @@ def build_support_fit_strategy_outcome_receipt_bundle(*,
         execution_evidence_verifier: Any,
         outcome_evidence_ref: Mapping[str, Any],
         outcome_evidence_verifier: Any,
+        qualification_score_receipt: Mapping[str, Any] | None = None,
         qualification_evidence_verifier: Any = None) -> dict[str, Any]:
     """Build a support-fit outcome using receipt-derived cost dimensions.
 
@@ -709,4 +794,5 @@ def build_support_fit_strategy_outcome_receipt_bundle(*,
         outcome_evidence_verifier=outcome_evidence_verifier,
         candidate_selection_digest=selection_record["selection_digest"],
         qualified_procedure_digest=qualified_digest,
+        qualification_score_receipt=qualification_score_receipt,
         event_capture_payload=event_capture_payload)

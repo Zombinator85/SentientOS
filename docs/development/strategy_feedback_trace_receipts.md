@@ -55,9 +55,10 @@ existing frozen protocol, condition, task, verifier, and immutable-store checks
 without requiring a model invocation outcome.
 `strategy_attempt_cost_observations_from_receipt_bundle` projects a reverified
 bundle into per-attempt lifecycle cells for feedback, search, history,
-qualification when a qualified-procedure receipt is independently reverified,
-elapsed nanoseconds, and peak bytes. Failed scorer outcomes currently lack a
-separate score-count receipt, so their qualification cell remains missing.
+qualification, elapsed nanoseconds, and peak bytes. A v3 bundle includes a
+separate independently verified score receipt binding the probe commitment
+and correct, wrong, and abstained counts, so failed qualification attempts can
+contribute their probe cost without being represented as qualified procedures.
 It covers only that stage; source acquisition, persistence/restore, correction,
 and held-out evaluation still need their own complete evidence before a
 lifecycle total is complete.

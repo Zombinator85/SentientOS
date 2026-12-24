@@ -11,6 +11,7 @@ from work.strategy_feedback_trace_contract import (
     StrategyFeedbackEventCapture,
     build_strategy_execution_receipt,
     build_strategy_feedback_trace_receipt,
+    build_strategy_qualification_score_receipt,
     build_strategy_outcome_receipt_bundle,
 )
 
@@ -121,6 +122,27 @@ def _strategy_attempt_receipt_bundle(*, qualified: bool = True
             "evidence_digest": _digest("execution"),
             "evidence_type": "verified_strategy_execution_receipt"},
         evidence_verifier=_strategy_proof)
+    score = build_strategy_qualification_score_receipt(
+        record_id=trace["record_id"], strategy_id=trace["strategy_id"],
+        strategy_revision_digest=trace["strategy_revision_digest"],
+        source_task_digest=trace["source_task_digest"],
+        task_profile_digest=trace["task_profile_digest"],
+        procedure_archive_digest=trace["procedure_archive_digest"],
+        candidate_selection_digest=_digest("selection"),
+        program_digest=_digest("program"),
+        target_task_family_id="predicate-family",
+        target_recurrence_context_id="ctx_" + "c" * 64,
+        target_recurrence_context_status="stable",
+        active_model_identity_digest=_digest("model"),
+        qualification_input_commitment_digest=_digest("probe-roster"),
+        prior_probe_exposure_inventory_digest=_digest("prior-inputs"),
+        qualification_probe_count=7, correct_count=(7 if qualified else 4),
+        wrong_count=(0 if qualified else 2),
+        abstained_count=(0 if qualified else 1),
+        evidence_ref={"evidence_id": "cost-qualification-1",
+            "evidence_digest": _digest("qualification-score"),
+            "evidence_type": "independent_procedure_qualification"},
+        evidence_verifier=_strategy_proof)
     return build_strategy_outcome_receipt_bundle(
         feedback_trace_receipt=trace,
         feedback_trace_evidence_verifier=_strategy_proof,
@@ -133,6 +155,8 @@ def _strategy_attempt_receipt_bundle(*, qualified: bool = True
         outcome_evidence_verifier=_strategy_proof,
         qualified_procedure_digest=(
             _digest("qualified") if qualified else None),
+        candidate_selection_digest=_digest("selection"),
+        qualification_score_receipt=score,
         event_capture_payload=payload)
 
 
@@ -299,8 +323,9 @@ def test_attempt_receipts_project_to_lifecycle_cost_cells() -> None:
         feedback_trace_evidence_verifier=_strategy_proof,
         execution_evidence_verifier=_strategy_proof,
         outcome_evidence_verifier=_strategy_proof)
-    assert "qualification_examples" not in {
-        row["dimension"] for row in failed_observations}
+    failed_amounts = {row["dimension"]: row["amount"]
+        for row in failed_observations}
+    assert failed_amounts["qualification_examples"] == 7
 
 
 def test_missing_source_cost_makes_lifecycle_total_incomplete() -> None:
