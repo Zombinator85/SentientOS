@@ -11,6 +11,8 @@ pytestmark = pytest.mark.no_legacy_skip
 import sentientos.experimental_binary_feedback_acquisition as binary_feedback
 
 from sentientos.experimental_binary_feedback_acquisition import (
+    QUERY_POLICY_FIRST_SPLIT,
+    QUERY_POLICY_MAX_ENTROPY,
     apply_binary_output_match_feedback,
     apply_verified_binary_feedback_sequence,
     reverify_binary_output_match_feedback,
@@ -224,8 +226,66 @@ def test_binary_feedback_replay_rejects_redigested_suboptimal_query() -> None:
             target_output_matches_prediction=True)
 
 
+def test_binary_query_policies_share_contract_and_replay_independently() -> None:
+    specifications = [(1, 9), (2, 8), (3, 17), (4, 16)]
+
+    def integer_skill(skill_id: str, multiplier: int,
+            offset: int) -> dict:
+        return build_experimental_procedure(
+            skill_id=skill_id,
+            task_family_id="binary_feedback_policy_fixture",
+            input_type="integer", output_type="integer",
+            program=[{"op": "integer_affine", "multiplier": multiplier,
+                "offset": offset}],
+            source_bindings=[{"source_id": skill_id,
+                "source_digest": "sha256:" + "3" * 64}],
+            recurrence_context_id="ctx_" + "c" * 64)
+
+    identity = integer_skill("identity", 1, 0)
+    candidates = [compose_experimental_procedures(
+        first=integer_skill(f"policy-line-{index}", multiplier, offset),
+        second=identity, candidate_id=f"policy-candidate-{index}")
+        for index, (multiplier, offset) in enumerate(specifications)]
+    probes = [{"probe_id": "a-zero", "input": 0},
+        {"probe_id": "b-one", "input": 1}]
+
+    entropy_query = select_binary_output_match_query(candidates=candidates,
+        probe_pool=probes, query_policy_id=QUERY_POLICY_MAX_ENTROPY)
+    first_query = select_binary_output_match_query(candidates=candidates,
+        probe_pool=probes, query_policy_id=QUERY_POLICY_FIRST_SPLIT)
+
+    assert entropy_query["selected_probe_id"] == "b-one"
+    assert first_query["selected_probe_id"] == "a-zero"
+    assert entropy_query["feedback_channel"] == first_query["feedback_channel"]
+    assert entropy_query["candidate_program_set_digest"] == first_query[
+        "candidate_program_set_digest"]
+    assert entropy_query["probe_pool_digest"] == first_query["probe_pool_digest"]
+    assert entropy_query["program_probe_evaluations"] == first_query[
+        "program_probe_evaluations"]
+
+    target = candidates[0]
+    for query, policy_id in ((entropy_query, QUERY_POLICY_MAX_ENTROPY),
+            (first_query, QUERY_POLICY_FIRST_SPLIT)):
+        probe = next(row for row in probes
+            if row["probe_id"] == query["selected_probe_id"])
+        response = (_digest(execute_experimental_candidate(target,
+            probe["input"])) == query["predicted_output_digest"])
+        update = apply_binary_output_match_feedback(query=query,
+            candidates=candidates, probe_pool=probes,
+            target_output_matches_prediction=response)
+        replay = reverify_binary_output_match_feedback(update=update,
+            query=query, candidates=candidates, probe_pool=probes,
+            target_output_matches_prediction=response)
+        assert replay["query_selection_replayed"] is True
+        assert query["ranking"] == (binary_feedback._QUERY_RANKING_MAX_ENTROPY
+            if policy_id == QUERY_POLICY_MAX_ENTROPY
+            else binary_feedback._QUERY_RANKING_FIRST_SPLIT)
+
+
+@pytest.mark.parametrize("query_policy_id", [QUERY_POLICY_MAX_ENTROPY,
+    QUERY_POLICY_FIRST_SPLIT])
 def test_verified_binary_sequence_binds_each_response_and_stops_at_unique(
-        monkeypatch) -> None:
+        monkeypatch, query_policy_id: str) -> None:
     candidates, target = _candidates()
     probes = [{"probe_id": "probe-short", "input": "x"},
         {"probe_id": "probe-long", "input": "x y z"}]
@@ -234,7 +294,7 @@ def test_verified_binary_sequence_binds_each_response_and_stops_at_unique(
     index = 0
     while True:
         query = select_binary_output_match_query(candidates=current,
-            probe_pool=probes)
+            probe_pool=probes, query_policy_id=query_policy_id)
         if query["status"] != "query_selected":
             break
         selected_probe = next(row for row in probes
@@ -274,8 +334,10 @@ def test_verified_binary_sequence_binds_each_response_and_stops_at_unique(
 
     result = apply_verified_binary_feedback_sequence(candidates=candidates,
         probe_pool=probes, feedback_records=records,
-        feedback_evidence_verifier=verify)
+        feedback_evidence_verifier=verify,
+        query_policy_id=query_policy_id)
 
+    assert result["receipt"]["query_policy_id"] == query_policy_id
     assert result["receipt"]["feedback_proofs_verified"] is True
     assert result["receipt"]["feedback_record_count"] <= 2
     assert result["receipt"]["distinct_program_count_final"] == 1
