@@ -51,7 +51,8 @@ def _strategy_evidence_proof(*, evidence_ref, expected_bindings):
         "verified": True, "bindings": expected_bindings}
 
 
-def _strategy_receipt_bundle(task_digest: str) -> dict[str, Any]:
+def _strategy_receipt_bundle(task_digest: str, *,
+        candidate_selection_digest: str | None = None) -> dict[str, Any]:
     from sentientos.local_model_authority import digest_payload
     def tagged(value: Any) -> str:
         return "sha256:" + digest_payload(value)
@@ -94,7 +95,8 @@ def _strategy_receipt_bundle(task_digest: str) -> dict[str, Any]:
             "evidence_digest": tagged({"score": 1}),
             "evidence_type": "independently_scored_strategy_outcome"},
         outcome_evidence_verifier=_strategy_evidence_proof,
-        event_capture_payload=payload)
+        event_capture_payload=payload,
+        candidate_selection_digest=candidate_selection_digest)
 
 
 def _protocol(*, scorer_public_key: bytes | None = None) -> dict[str, Any]:
@@ -503,6 +505,107 @@ def test_runner_entrypoint_captures_then_persists_strategy_attempt(
         "maximum_events": 32}
     assert builder_calls["attempt_result"] is attempt_result
     assert builder_calls["history_selection_inputs"] is history_inputs
+
+
+def test_history_runner_loads_only_the_precommitted_store_prefix(
+        tmp_path: Any, monkeypatch: Any) -> None:
+    protocol = _protocol()
+    store = DurableDevelopmentalLearningProtocolStore(
+        tmp_path, invocation_receipt_verifier=lambda **_kwargs: {})
+    store.persist(protocol)
+    task_digests = protocol["acquisition_task_digests"]
+    first_task, next_task = task_digests[:2]
+    first_bundle = _strategy_receipt_bundle(first_task,
+        candidate_selection_digest=("sha256:" + "c" * 64))
+    first_envelope = store.persist_procedural_strategy_outcome_receipt_bundle(
+        protocol=protocol, condition=_CONDITIONS[0], task_digest=first_task,
+        receipt_bundle=first_bundle,
+        feedback_trace_evidence_verifier=_strategy_evidence_proof,
+        execution_evidence_verifier=_strategy_evidence_proof,
+        outcome_evidence_verifier=_strategy_evidence_proof)
+
+    run_calls: dict[str, Any] = {}
+    second_bundle = _strategy_receipt_bundle(next_task,
+        candidate_selection_digest=("sha256:" + "d" * 64))
+
+    def run_attempt(**kwargs: Any) -> dict[str, Any]:
+        run_calls.update(kwargs)
+        return {"source_task_digest": next_task}
+
+    def build_receipt_bundle(**_kwargs: Any) -> dict[str, Any]:
+        return second_bundle
+
+    monkeypatch.setattr(support_fit_history_selection,
+        "run_history_selected_support_fit_attempt", run_attempt)
+    monkeypatch.setattr(support_fit_history_selection,
+        "build_history_selected_support_fit_attempt_receipt_bundle",
+        build_receipt_bundle)
+    history_inputs = {"frozen_inventory": "custodian-bound"}
+    evidence_ref = {"evidence_id": "captured-operation-next",
+        "evidence_digest": "sha256:" + "e" * 64,
+        "evidence_type": "verified_strategy_feedback_trace"}
+
+    result = store.run_and_persist_procedural_strategy_attempt_from_stored_history(
+        protocol=protocol, condition=_CONDITIONS[0],
+        history_task_digests=[first_task], search_inputs={},
+        history_selection_inputs=history_inputs,
+        qualification_context={"target_task_digest": next_task},
+        qualification_evaluator=object(),
+        qualification_evidence_verifier=object(),
+        record_id="captured-support-fit-next-v1",
+        feedback_trace_evidence_ref=evidence_ref,
+        execution_evidence_ref=evidence_ref,
+        feedback_trace_evidence_verifier=_strategy_evidence_proof,
+        execution_evidence_verifier=_strategy_evidence_proof,
+        outcome_evidence_verifier=_strategy_evidence_proof,
+        maximum_events=32)
+
+    assert run_calls["history_selection_inputs"]["history_records"] == [
+        first_bundle["outcome_record"]]
+    assert run_calls["history_selection_inputs"]["frozen_inventory"] == (
+        "custodian-bound")
+    assert "history_records" not in history_inputs
+    assert result["strategy_receipt_bundle"] == second_bundle
+    assert first_envelope["strategy_receipt_bundle"] == first_bundle
+    assert first_envelope["task_digest"] == first_task
+
+
+def test_history_runner_rejects_nonsequential_or_caller_selected_history(
+        tmp_path: Any) -> None:
+    protocol = _protocol()
+    store = DurableDevelopmentalLearningProtocolStore(
+        tmp_path, invocation_receipt_verifier=lambda **_kwargs: {})
+    store.persist(protocol)
+    first_task, next_task = protocol["acquisition_task_digests"][:2]
+    common = {"protocol": protocol,
+        "condition": _CONDITIONS[0],
+        "search_inputs": {},
+        "history_selection_inputs": {},
+        "qualification_context": {"target_task_digest": next_task},
+        "qualification_evaluator": object(),
+        "qualification_evidence_verifier": object(),
+        "record_id": "captured-support-fit-invalid-v1",
+        "feedback_trace_evidence_ref": {"evidence_id": "trace",
+            "evidence_digest": "sha256:" + "a" * 64,
+            "evidence_type": "verified_strategy_feedback_trace"},
+        "execution_evidence_ref": {"evidence_id": "execution",
+            "evidence_digest": "sha256:" + "b" * 64,
+            "evidence_type": "verified_strategy_execution_receipt"},
+        "feedback_trace_evidence_verifier": _strategy_evidence_proof,
+        "execution_evidence_verifier": _strategy_evidence_proof,
+        "outcome_evidence_verifier": _strategy_evidence_proof}
+
+    with pytest.raises(ValueError,
+            match="durable_learning_procedural_history_runner_prefix_invalid"):
+        store.run_and_persist_procedural_strategy_attempt_from_stored_history(
+            **common, history_task_digests=[])
+
+    with pytest.raises(ValueError,
+            match="durable_learning_procedural_history_runner_prefix_invalid"):
+        store.run_and_persist_procedural_strategy_attempt_from_stored_history(
+            **{**common,
+                "history_selection_inputs": {"history_records": []}},
+            history_task_digests=[first_task])
 
 
 def test_runner_entrypoint_rejects_unbound_task_before_attempt(

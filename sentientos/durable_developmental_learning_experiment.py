@@ -6865,6 +6865,78 @@ class DurableDevelopmentalLearningProtocolStore:
                 "durable_learning_strategy_receipt_task_binding_mismatch")
         return dict(envelope)
 
+    def run_and_persist_procedural_strategy_attempt_from_stored_history(
+            self, *, protocol: Mapping[str, Any], condition: str,
+            history_task_digests: Sequence[str],
+            search_inputs: Mapping[str, Any],
+            history_selection_inputs: Mapping[str, Any],
+            qualification_context: Mapping[str, Any],
+            qualification_evaluator: Any,
+            qualification_evidence_verifier: Any, record_id: str,
+            feedback_trace_evidence_ref: Mapping[str, Any],
+            execution_evidence_ref: Mapping[str, Any],
+            feedback_trace_evidence_verifier: Any,
+            execution_evidence_verifier: Any,
+            outcome_evidence_verifier: Any,
+            maximum_events: int = 100_000) -> dict[str, Any]:
+        """Run the available-history arm from an exact durable task prefix.
+
+        Previous outcomes are loaded and reverified from this protocol store;
+        callers cannot substitute a different history-record list. The current
+        task must immediately follow that prefix in the frozen acquisition
+        order. The withheld-history control continues to use the lower-level
+        runner with its preregistered empty history.
+        """
+        all_tasks = (protocol.get("acquisition_task_digests")
+            if isinstance(protocol, Mapping) else None)
+        current_task = (qualification_context.get("target_task_digest")
+            if isinstance(qualification_context, Mapping) else None)
+        if (condition != "relevant_experience_available"
+                or not isinstance(all_tasks, list)
+                or not isinstance(history_task_digests, Sequence)
+                or isinstance(history_task_digests,
+                    (str, bytes, bytearray))
+                or any(not isinstance(value, str)
+                    for value in history_task_digests)):
+            raise ValueError(
+                "durable_learning_procedural_history_runner_input_invalid")
+        prefix = list(history_task_digests)
+        prefix_length = len(prefix)
+        if (prefix_length >= len(all_tasks)
+                or prefix != all_tasks[:prefix_length]
+                or current_task != all_tasks[prefix_length]
+                or not isinstance(history_selection_inputs, Mapping)
+                or "history_records" in history_selection_inputs):
+            raise ValueError(
+                "durable_learning_procedural_history_runner_prefix_invalid")
+        bundles = self.load_procedural_strategy_history_receipt_bundles(
+            protocol=protocol, condition=condition,
+            history_task_digests=prefix,
+            feedback_trace_evidence_verifier=(
+                feedback_trace_evidence_verifier),
+            execution_evidence_verifier=execution_evidence_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier)
+        history_records = [dict(bundle["outcome_record"])
+            for bundle in bundles]
+        selection_inputs = {**dict(history_selection_inputs),
+            "history_records": history_records}
+        return self.run_and_persist_procedural_strategy_attempt(
+            protocol=protocol, condition=condition,
+            search_inputs=search_inputs,
+            history_selection_inputs=selection_inputs,
+            qualification_context=qualification_context,
+            qualification_evaluator=qualification_evaluator,
+            qualification_evidence_verifier=(
+                qualification_evidence_verifier),
+            record_id=record_id,
+            feedback_trace_evidence_ref=feedback_trace_evidence_ref,
+            execution_evidence_ref=execution_evidence_ref,
+            feedback_trace_evidence_verifier=(
+                feedback_trace_evidence_verifier),
+            execution_evidence_verifier=execution_evidence_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier,
+            maximum_events=maximum_events)
+
     def run_and_persist_procedural_strategy_attempt(self, *,
             protocol: Mapping[str, Any], condition: str,
             search_inputs: Mapping[str, Any],
