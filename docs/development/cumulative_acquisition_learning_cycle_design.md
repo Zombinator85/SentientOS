@@ -83,7 +83,8 @@ that endpoint.
   matched sham selected none. This supports bounded reuse of acquired
   procedures. Its candidate libraries differed, and prior archive acquisition
   and grammar-construction costs were excluded, so it does not isolate
-  strategy-history effects or establish all-in lifecycle savings.
+  strategy-history effects or establish all-in lifecycle savings. Keep it
+  distinct from the Gen 4 history-only 0/15 null result.
 - The typed-composition history replication reports 4/4 versus 0/4 targets
   qualified and 32/32 versus 0/32 held-out outputs. History scans and selector
   work were extra costs; source acquisition and full lifecycle cost were not
