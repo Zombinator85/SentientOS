@@ -40,6 +40,14 @@ rechecked for this report. The audit verified 1,600 coordinator receipts,
 1,600 candidate packets, and 1,600 result records. No model inference, CUDA,
 GPU use, or ordinary memory writeback occurred.
 
+## Evidence binding
+
+The saved aggregate postrun audit remains in private custody. Its SHA-256 is
+`sha256:af283bac0c4ca7f6fbc168db0338d228fca8df55a7d432aba747db9e0298dffa`.
+A read-only recheck confirmed that the audit's recorded protocol, freeze,
+run-receipt, and scorer-source digests still match. This recheck did not rerun
+the cohort, open the sealed answer key, or open raw attempt receipts.
+
 ## What this result supports
 
 Previously qualified, executable procedures supported downstream composition
