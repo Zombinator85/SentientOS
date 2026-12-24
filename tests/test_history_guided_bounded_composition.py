@@ -176,8 +176,10 @@ def test_complete_history_selects_pair_before_bounded_composition_search() -> No
     assert warm["search_mode"] == "history_guided_pair"
     assert warm["history_complete_for_pair_inventory"] is True
     assert warm["ordered_pair_evaluations"] == 4
-    assert len(observed_events) == warm["ordered_pair_evaluations"]
-    assert all(kind == "pair_evaluation" for kind, _ in observed_events)
+    assert sum(kind == "pair_evaluation" for kind, _ in observed_events) == (
+        warm["ordered_pair_evaluations"])
+    assert sum(kind == "selection_work_unit"
+        for kind, _ in observed_events) == warm["selection_work_units"]
     assert warm["selected_pair"]["first_skill_id"] == "source-a-qualified"
     assert warm["selected_pair"]["second_skill_id"] == "source-b-qualified"
     assert len(warm["selected_candidates"]) == 1

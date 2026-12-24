@@ -230,7 +230,8 @@ def search_compositions_with_strategy_history(*, archive: Mapping[str, Any],
         history_inventory_verifier=history_inventory_verifier,
         outcome_evidence_verifier=outcome_evidence_verifier,
         history_task_profile_digests=history_task_profile_digests,
-        minimum_observations_per_strategy=minimum_observations_per_strategy)
+        minimum_observations_per_strategy=minimum_observations_per_strategy,
+        event_observer=event_observer)
 
     estimates = selected["strategy_estimates"]
     estimate_ids = {row["strategy_id"] for row in estimates}

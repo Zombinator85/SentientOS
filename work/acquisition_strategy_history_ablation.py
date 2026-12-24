@@ -249,13 +249,18 @@ def select_experiment_acquisition_strategy(*,
         history_inventory_verifier: Any,
         outcome_evidence_verifier: Any,
         history_task_profile_digests: Sequence[str] | None = None,
-        minimum_observations_per_strategy: int = 2) -> dict[str, Any]:
+        minimum_observations_per_strategy: int = 2,
+        event_observer: Any = None) -> dict[str, Any]:
     """Choose by prior qualification rate then measured work, with safe fallback.
 
     The history inventory verifier must attest that the supplied record roster
     is complete. History is restricted to the explicitly declared profile set
     (the current profile by default) and exact archive/strategy revisions.
     Failed and timed-out outcomes remain in the qualification-rate denominator.
+    An optional event_observer receives answer-free notifications for each
+    verified history outcome and each constructed strategy estimate. The
+    caller remains responsible for persisting and independently verifying
+    those notifications.
     """
     profile_scope = ([task_profile_digest]
         if history_task_profile_digests is None
@@ -283,6 +288,7 @@ def select_experiment_acquisition_strategy(*,
                 _INVENTORY_EVIDENCE_TYPE)
             or not callable(history_inventory_verifier)
             or not callable(outcome_evidence_verifier)
+            or (event_observer is not None and not callable(event_observer))
             or type(minimum_observations_per_strategy) is not int
             or minimum_observations_per_strategy < 2):
         raise ValueError("acquisition_strategy_history_selection_input_invalid")
@@ -328,6 +334,11 @@ def select_experiment_acquisition_strategy(*,
         verify_acquisition_strategy_outcome_record(record=record,
             evidence_verifier=outcome_evidence_verifier)
         checked.append(record)
+        if event_observer is not None:
+            event_observer("selection_work_unit", {
+                "work_kind": "verified_history_outcome",
+                "record_digest": record["record_digest"],
+            })
 
     matching = [row for row in checked
         if row["task_profile_digest"] in profile_scope
@@ -374,6 +385,13 @@ def select_experiment_acquisition_strategy(*,
                 mean_candidate_examples.denominator,
             "mean_feedback_numerator": mean_feedback.numerator,
             "mean_feedback_denominator": mean_feedback.denominator})
+        if event_observer is not None:
+            event_observer("selection_work_unit", {
+                "work_kind": "constructed_strategy_estimate",
+                "strategy_revision_digest": strategy_revision_digests[
+                    strategy_id],
+                "observation_count": len(rows),
+            })
     selected_id, fallback_reason = _select_strategy_from_estimates(
         estimates=estimates, default_strategy_id=default_strategy_id)
     semantic = {
