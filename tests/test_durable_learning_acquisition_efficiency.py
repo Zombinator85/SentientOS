@@ -328,6 +328,40 @@ def test_strategy_outcome_bundle_persists_with_exact_durable_task_linkage(
             **arguments, "condition": _CONDITIONS[1]})
 
 
+def test_procedural_strategy_bundle_persists_without_model_invocation(
+        tmp_path: Any) -> None:
+    protocol = _protocol()
+    store = DurableDevelopmentalLearningProtocolStore(
+        tmp_path, invocation_receipt_verifier=lambda **_kwargs: {})
+    store.persist(protocol)
+    task_digest = protocol["acquisition_task_digests"][0]
+    assert store.load_outcomes(protocol, phase="acquisition") == []
+    arguments = {"protocol": protocol, "condition": _CONDITIONS[0],
+        "task_digest": task_digest,
+        "receipt_bundle": _strategy_receipt_bundle(task_digest),
+        "feedback_trace_evidence_verifier": _strategy_evidence_proof,
+        "execution_evidence_verifier": _strategy_evidence_proof,
+        "outcome_evidence_verifier": _strategy_evidence_proof}
+
+    envelope = store.persist_procedural_strategy_outcome_receipt_bundle(
+        **arguments)
+    loaded = store.load_procedural_strategy_outcome_receipt_bundle(
+        protocol=protocol, envelope_id=envelope["envelope_id"],
+        feedback_trace_evidence_verifier=_strategy_evidence_proof,
+        execution_evidence_verifier=_strategy_evidence_proof,
+        outcome_evidence_verifier=_strategy_evidence_proof)
+    assert loaded == envelope
+    assert loaded["task_digest"] == task_digest
+    assert "durable_outcome_id" not in loaded
+    assert store.load_outcomes(protocol, phase="acquisition") == []
+
+    wrong_task = protocol["acquisition_task_digests"][1]
+    with pytest.raises(ValueError,
+            match="durable_learning_procedural_strategy_receipt_task_mismatch"):
+        store.persist_procedural_strategy_outcome_receipt_bundle(**{
+            **arguments, "task_digest": wrong_task})
+
+
 def test_efficiency_plan_rejects_missing_tasks_and_invalid_feedback_digests() -> None:
     protocol = _protocol()
     feedback = _feedback_by_task(protocol)
