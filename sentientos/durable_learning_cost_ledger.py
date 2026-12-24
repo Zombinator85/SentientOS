@@ -31,6 +31,7 @@ _COST_UNITS = {
     "backend_duration_ns": "nanosecond",
     "runner_duration_ns": "nanosecond",
     "cpu_time_ns": "nanosecond",
+    "wall_clock_runner_ns": "nanosecond",
     "gpu_time_ns": "nanosecond",
     "wall_clock_runner_seconds": "second",
     "archive_bytes_written": "byte",

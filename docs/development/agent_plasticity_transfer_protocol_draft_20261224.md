@@ -207,6 +207,14 @@ learning curve:
   evidence with the stated custody limits; do not claim that current-main
   code reproduces it, and do not adapt the archive-matching rule after the
   fact to make the result appear to satisfy that contract.
+  For future studies, the experiment-only selector now accepts an explicit,
+  digest-bound set of source archives while preserving the separate
+  target archive binding. It considers only outcome records from that frozen
+  source set. This prospective capability does not change the earlier
+  exploratory result's contract or upgrade its evidence status. Outcome
+  receipts also preserve unknown elapsed-time or peak-memory measurements as
+  `null`; required count metrics remain nonnegative integers. Missing costs
+  must not be encoded as zero.
 - **[400-target result](cross_domain_composition_acquisition_efficiency_result.md):**
   retained procedures and no-history search each selected 400/400 targets and
   scored 2,400/2,400 held-out items;

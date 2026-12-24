@@ -11,6 +11,7 @@ from work.acquisition_strategy_history_ablation import (
     reverify_experiment_acquisition_strategy_selection,
     select_experiment_acquisition_strategy_from_consolidated_history,
     select_experiment_acquisition_strategy,
+    verify_acquisition_strategy_outcome_record,
     verify_consolidated_acquisition_strategy_history,
 )
 
@@ -318,6 +319,120 @@ def test_explicit_profile_scope_transfers_strategy_history_to_new_profile():
     replay = reverify_experiment_acquisition_strategy_selection(
         selection_record=selection, **inputs)
     assert replay["selection_digest"] == selection["selection_digest"]
+
+
+def test_explicit_archive_scope_transfers_history_across_frozen_archives():
+    training_profile = _digest({"profile": "source-family"})
+    target_profile = _digest({"profile": "excluded-target-family"})
+    source_archives = [_digest({"archive": key})
+        for key in ("source-a", "source-b")]
+    target_archive = _digest({"archive": "target-family"})
+    records = [
+        _outcome("legacy", f"cross-archive-legacy-{index}",
+            qualified=False, work=80, task_profile=training_profile,
+            archive=source_archives[index])
+        for index in range(2)
+    ] + [
+        _outcome("indexed", f"cross-archive-indexed-{index}",
+            qualified=True, work=100, task_profile=training_profile,
+            archive=source_archives[index])
+        for index in range(2)
+    ]
+    inventory_scopes = []
+
+    def inventory_verifier(*, evidence_ref, expected_bindings):
+        inventory_scopes.append(expected_bindings[
+            "history_procedure_archive_digests"])
+        return _proof(evidence_ref=evidence_ref,
+            expected_bindings=expected_bindings)
+
+    inputs = _selection_inputs(records, inventory_verifier,
+        history_task_profile_digests=[training_profile])
+    inputs["task_profile_digest"] = target_profile
+    inputs["procedure_archive_digest"] = target_archive
+    inputs["history_procedure_archive_digests"] = source_archives
+
+    selection = select_experiment_acquisition_strategy(**inputs)
+
+    assert selection["schema_version"] == (
+        "sentientos.acquisition_strategy_history_selection:v5")
+    assert selection["history_procedure_archive_digests"] == sorted(
+        source_archives)
+    assert selection["matching_history_record_count"] == 4
+    assert selection["selected_strategy_id"] == "indexed"
+    assert inventory_scopes == [sorted(source_archives)]
+    replay = reverify_experiment_acquisition_strategy_selection(
+        selection_record=selection, **inputs)
+    assert replay["selection_digest"] == selection["selection_digest"]
+
+
+def test_archive_scope_ignores_unlisted_source_archives():
+    source_profile = _digest({"profile": "source-family"})
+    listed_archive = _digest({"archive": "listed"})
+    actual_archive = _digest({"archive": "unlisted"})
+    records = [_outcome(strategy, f"unlisted-{strategy}-{index}",
+        qualified=True, work=1, task_profile=source_profile,
+        archive=actual_archive)
+        for strategy in ("legacy", "indexed") for index in range(2)]
+    inputs = _selection_inputs(records, _proof,
+        history_task_profile_digests=[source_profile])
+    inputs["history_procedure_archive_digests"] = [listed_archive]
+
+    selection = select_experiment_acquisition_strategy(**inputs)
+
+    assert selection["matching_history_record_count"] == 0
+    assert selection["selected_strategy_id"] == "legacy"
+    assert selection["fallback_reason"] == "insufficient_matching_history"
+
+
+def test_unknown_cost_measurements_remain_none_in_v3_receipt():
+    observed = {}
+
+    def recording_proof(*, evidence_ref, expected_bindings):
+        observed.update(expected_bindings)
+        return _proof(evidence_ref=evidence_ref,
+            expected_bindings=expected_bindings)
+
+    record = build_acquisition_strategy_outcome_record(
+        record_id="unknown-costs", strategy_id="legacy",
+        strategy_revision_digest=_digest({"strategy": "legacy"}),
+        source_task_digest=_digest({"task": "unknown-costs"}),
+        task_profile_digest=_digest({"profile": "text-text"}),
+        procedure_archive_digest=_digest({"archive": "frozen"}),
+        termination_status="qualified", pair_evaluations=12,
+        candidate_example_evaluations=8, feedback_label_count=2,
+        selection_work_units=1, elapsed_ns=None, peak_memory_bytes=512,
+        candidate_selection_digest=_digest({"selection": "unknown-costs"}),
+        qualified_procedure_digest=_digest({"procedure": "qualified"}),
+        evidence_ref={"evidence_id": "score-unknown-costs",
+            "evidence_digest": _digest({"score": "unknown-costs"}),
+            "evidence_type": "independently_scored_strategy_outcome"},
+        evidence_verifier=recording_proof)
+
+    assert record["schema_version"] == (
+        "sentientos.acquisition_strategy_outcome:v3")
+    assert record["elapsed_ns"] is None
+    assert observed["elapsed_ns"] is None
+    assert verify_acquisition_strategy_outcome_record(
+        record=record, evidence_verifier=_proof)["scorer_receipt_reverified"]
+
+
+def test_unknown_required_outcome_costs_fail_closed():
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_outcome_input_invalid"):
+        build_acquisition_strategy_outcome_record(
+            record_id="unknown-required-cost", strategy_id="legacy",
+            strategy_revision_digest=_digest({"strategy": "legacy"}),
+            source_task_digest=_digest({"task": "unknown-required-cost"}),
+            task_profile_digest=_digest({"profile": "text-text"}),
+            procedure_archive_digest=_digest({"archive": "frozen"}),
+            termination_status="qualified", pair_evaluations=None,
+            candidate_example_evaluations=8, feedback_label_count=2,
+            selection_work_units=1, elapsed_ns=10, peak_memory_bytes=512,
+            evidence_ref={"evidence_id": "score-unknown-required-cost",
+                "evidence_digest": _digest({"score": "unknown-required-cost"}),
+                "evidence_type": "independently_scored_strategy_outcome"},
+            evidence_verifier=_proof)
 
 
 def test_default_profile_scope_keeps_cross_profile_history_isolated():

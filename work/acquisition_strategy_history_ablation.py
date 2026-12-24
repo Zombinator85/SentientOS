@@ -18,9 +18,11 @@ _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 _OUTCOME_SCHEMA = "sentientos.acquisition_strategy_outcome:v1"
 _OUTCOME_SCHEMA_V2 = "sentientos.acquisition_strategy_outcome:v2"
+_OUTCOME_SCHEMA_V3 = "sentientos.acquisition_strategy_outcome:v3"
 _SELECTION_SCHEMA_V2 = "sentientos.acquisition_strategy_history_selection:v2"
 _SELECTION_SCHEMA_V3 = "sentientos.acquisition_strategy_history_selection:v3"
 _SELECTION_SCHEMA = "sentientos.acquisition_strategy_history_selection:v4"
+_SELECTION_SCHEMA_V5 = "sentientos.acquisition_strategy_history_selection:v5"
 _CONSOLIDATED_HISTORY_SCHEMA = (
     "sentientos.acquisition_strategy_consolidated_history:v1")
 _CONSOLIDATED_SELECTION_SCHEMA = (
@@ -88,7 +90,7 @@ def build_acquisition_strategy_outcome_record(*, record_id: str,
         procedure_archive_digest: str, termination_status: str,
         pair_evaluations: int, candidate_example_evaluations: int,
         feedback_label_count: int, selection_work_units: int,
-        elapsed_ns: int, peak_memory_bytes: int,
+        elapsed_ns: int | None, peak_memory_bytes: int | None,
         evidence_ref: Mapping[str, Any],
         evidence_verifier: Any,
         candidate_selection_digest: str | None = None,
@@ -107,8 +109,10 @@ def build_acquisition_strategy_outcome_record(*, record_id: str,
                 "timed_out", "invalid"}
             or any(type(value) is not int or value < 0 for value in (
                 pair_evaluations, candidate_example_evaluations,
-                feedback_label_count, selection_work_units, elapsed_ns,
-                peak_memory_bytes))
+                feedback_label_count, selection_work_units))
+            or any(value is not None
+                and (type(value) is not int or value < 0)
+                for value in (elapsed_ns, peak_memory_bytes))
             or (candidate_selection_digest is not None
                 and not _valid_digest(candidate_selection_digest))
             or (qualified_procedure_digest is not None
@@ -122,7 +126,9 @@ def build_acquisition_strategy_outcome_record(*, record_id: str,
             or not callable(evidence_verifier)):
         raise ValueError("acquisition_strategy_outcome_input_invalid")
     semantic = {
-        "schema_version": (_OUTCOME_SCHEMA_V2
+        "schema_version": (_OUTCOME_SCHEMA_V3
+            if elapsed_ns is None or peak_memory_bytes is None
+            else _OUTCOME_SCHEMA_V2
             if candidate_selection_digest is not None
                 or qualified_procedure_digest is not None
             else _OUTCOME_SCHEMA),
@@ -144,7 +150,10 @@ def build_acquisition_strategy_outcome_record(*, record_id: str,
         "heldout_answers_accessed": False,
         "authority": False,
     }
-    if semantic["schema_version"] == _OUTCOME_SCHEMA_V2:
+    if semantic["schema_version"] in {_OUTCOME_SCHEMA_V2,
+            _OUTCOME_SCHEMA_V3} and (candidate_selection_digest is not None
+                or qualified_procedure_digest is not None
+                or semantic["schema_version"] == _OUTCOME_SCHEMA_V3):
         semantic["candidate_selection_digest"] = candidate_selection_digest
         semantic["qualified_procedure_digest"] = qualified_procedure_digest
     record = {**semantic, "record_digest": _digest(semantic)}
@@ -153,7 +162,8 @@ def build_acquisition_strategy_outcome_record(*, record_id: str,
         "source_task_digest", "task_profile_digest",
         "procedure_archive_digest", "termination_status", *_COST_KEYS,
     )}
-    if record["schema_version"] == _OUTCOME_SCHEMA_V2:
+    if record["schema_version"] in {_OUTCOME_SCHEMA_V2,
+            _OUTCOME_SCHEMA_V3}:
         bindings["candidate_selection_digest"] = candidate_selection_digest
         bindings["qualified_procedure_digest"] = qualified_procedure_digest
     proof = evidence_verifier(evidence_ref=dict(evidence_ref),
@@ -175,11 +185,12 @@ def verify_acquisition_strategy_outcome_record(*, record: Mapping[str, Any],
         "answer_values_recorded", "heldout_answers_accessed", "authority",
         "record_digest"}
     schema = record.get("schema_version")
-    if schema == _OUTCOME_SCHEMA_V2:
+    if schema in {_OUTCOME_SCHEMA_V2, _OUTCOME_SCHEMA_V3}:
         expected_keys.update({"candidate_selection_digest",
             "qualified_procedure_digest"})
     if (set(record) != expected_keys
-            or schema not in {_OUTCOME_SCHEMA, _OUTCOME_SCHEMA_V2}
+            or schema not in {_OUTCOME_SCHEMA, _OUTCOME_SCHEMA_V2,
+                _OUTCOME_SCHEMA_V3}
             or record.get("answer_values_recorded") is not False
             or record.get("heldout_answers_accessed") is not False
             or record.get("authority") is not False
@@ -194,9 +205,14 @@ def verify_acquisition_strategy_outcome_record(*, record: Mapping[str, Any],
             or record["termination_status"] not in {"qualified",
                 "abstained", "failed", "timed_out", "invalid"}
             or any(type(record.get(key)) is not int or record[key] < 0
-                for key in _COST_KEYS)):
+                for key in _COST_KEYS[:4])
+            or any(record.get(key) is not None
+                and (type(record[key]) is not int or record[key] < 0)
+                for key in _COST_KEYS[4:])
+            or (schema != _OUTCOME_SCHEMA_V3
+                and any(record.get(key) is None for key in _COST_KEYS[4:]))):
         raise ValueError("acquisition_strategy_outcome_invalid")
-    if schema == _OUTCOME_SCHEMA_V2:
+    if schema in {_OUTCOME_SCHEMA_V2, _OUTCOME_SCHEMA_V3}:
         selection_digest = record.get("candidate_selection_digest")
         qualified_digest = record.get("qualified_procedure_digest")
         if ((selection_digest is not None
@@ -223,7 +239,7 @@ def verify_acquisition_strategy_outcome_record(*, record: Mapping[str, Any],
         "source_task_digest", "task_profile_digest",
         "procedure_archive_digest", "termination_status", *_COST_KEYS,
     )}
-    if schema == _OUTCOME_SCHEMA_V2:
+    if schema in {_OUTCOME_SCHEMA_V2, _OUTCOME_SCHEMA_V3}:
         bindings["candidate_selection_digest"] = record[
             "candidate_selection_digest"]
         bindings["qualified_procedure_digest"] = record[
@@ -249,13 +265,15 @@ def select_experiment_acquisition_strategy(*,
         history_inventory_verifier: Any,
         outcome_evidence_verifier: Any,
         history_task_profile_digests: Sequence[str] | None = None,
+        history_procedure_archive_digests: Sequence[str] | None = None,
         minimum_observations_per_strategy: int = 2,
         event_observer: Any = None) -> dict[str, Any]:
     """Choose by prior qualification rate then measured work, with safe fallback.
 
     The history inventory verifier must attest that the supplied record roster
     is complete. History is restricted to the explicitly declared profile set
-    (the current profile by default) and exact archive/strategy revisions.
+    (the current profile by default), archive set (the current archive by
+    default), and exact strategy revisions.
     Failed and timed-out outcomes remain in the qualification-rate denominator.
     An optional event_observer receives answer-free notifications for each
     verified history outcome and each constructed strategy estimate. The
@@ -267,6 +285,12 @@ def select_experiment_acquisition_strategy(*,
         else list(history_task_profile_digests)
         if isinstance(history_task_profile_digests, Sequence)
             and not isinstance(history_task_profile_digests, (str, bytes))
+        else [])
+    archive_scope = ([procedure_archive_digest]
+        if history_procedure_archive_digests is None
+        else list(history_procedure_archive_digests)
+        if isinstance(history_procedure_archive_digests, Sequence)
+            and not isinstance(history_procedure_archive_digests, (str, bytes))
         else [])
     if (not isinstance(strategy_revision_digests, Mapping)
             or not strategy_revision_digests
@@ -282,6 +306,9 @@ def select_experiment_acquisition_strategy(*,
             or not profile_scope
             or any(not _valid_digest(value) for value in profile_scope)
             or len(set(profile_scope)) != len(profile_scope)
+            or not archive_scope
+            or any(not _valid_digest(value) for value in archive_scope)
+            or len(set(archive_scope)) != len(archive_scope)
             or not isinstance(history_records, Sequence)
             or isinstance(history_records, (str, bytes))
             or not _valid_ref(history_inventory_evidence_ref,
@@ -322,6 +349,9 @@ def select_experiment_acquisition_strategy(*,
         "answer_values_recorded": False,
         "heldout_answers_accessed": False,
     }
+    if history_procedure_archive_digests is not None:
+        inventory_bindings["history_procedure_archive_digests"] = sorted(
+            archive_scope)
     inventory_proof = history_inventory_verifier(
         evidence_ref=dict(history_inventory_evidence_ref),
         expected_bindings=inventory_bindings)
@@ -342,7 +372,7 @@ def select_experiment_acquisition_strategy(*,
 
     matching = [row for row in checked
         if row["task_profile_digest"] in profile_scope
-        and row["procedure_archive_digest"] == procedure_archive_digest
+        and row["procedure_archive_digest"] in archive_scope
         and strategy_revision_digests.get(row["strategy_id"])
             == row["strategy_revision_digest"]]
     observed_strategy_tasks: set[tuple[str, str]] = set()
@@ -395,7 +425,9 @@ def select_experiment_acquisition_strategy(*,
     selected_id, fallback_reason = _select_strategy_from_estimates(
         estimates=estimates, default_strategy_id=default_strategy_id)
     semantic = {
-        "schema_version": _SELECTION_SCHEMA,
+        "schema_version": (_SELECTION_SCHEMA_V5
+            if history_procedure_archive_digests is not None
+            else _SELECTION_SCHEMA),
         "task_profile_digest": task_profile_digest,
         "history_task_profile_digests": sorted(profile_scope),
         "procedure_archive_digest": procedure_archive_digest,
@@ -428,6 +460,8 @@ def select_experiment_acquisition_strategy(*,
         "heldout_answers_accessed": False,
         "authority": False,
     }
+    if history_procedure_archive_digests is not None:
+        semantic["history_procedure_archive_digests"] = sorted(archive_scope)
     return {**semantic, "selection_digest": _digest(semantic)}
 
 
