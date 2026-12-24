@@ -198,6 +198,38 @@ do not emulate it by hand. First add only the smallest schema-bound adapter
 and its tests in a separate change; preserve identical selector code across
 the experiment arms.
 
+### Bounded CPU pilot candidate
+
+The first method-level pilot can use eight fixed sequence-rotation hypotheses
+(`sequence_rotate_left` by amounts 0 through 7) with a common candidate pool.
+The maximum-entropy and first-discriminating-split policies already run over
+that same pool and a bound probe pool; target feedback remains one bit per
+query. Define two source profiles whose task realizations share the
+multi-length probe structure, and two excluded target families with distinct
+task/context identities and disjoint sequence alphabets. Add an irrelevant
+source profile whose single probe makes both query policies observationally
+equivalent. The profile-specific source outcomes must be independently scored
+and bound to the exact policy revision, archive digest, and costs before they
+can enter target selection.
+
+Use three arms for this initial slice: fixed no-history fallback to
+`first_discriminating_split:v1`, verified raw history from the two relevant
+source profiles, and an equal-count verified history from the irrelevant
+profile. Hold the procedure library, candidate order, probe roster, selector,
+code, evaluator, and attempt limits fixed. Score a chosen rotation on a
+separate length-nine sequence roster that was never queried during acquisition.
+Record feedback labels, candidate/probe executions, qualification, held-out
+accuracy, elapsed time, and prior-family retention. This pilot omits the
+consolidated-history arm until its adapter is available on the experiment's
+pinned base; it cannot establish that consolidation adds value.
+
+This candidate family is a bounded test of transfer of a query-selection
+method within one deterministic procedure domain. It does not test transfer
+to unrelated domains or model learning. Any final target roster must be
+generated after this design is fixed, independently scored, and disjoint from
+the source families. Design-time fixture simulations that inspect target
+answers are excluded from confirmatory evidence.
+
 ### Sequential checkpoints
 
 At checkpoint zero, score every arm against the same sealed baseline roster.
