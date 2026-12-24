@@ -20,6 +20,12 @@ from sentientos.durable_developmental_learning_experiment import (
     verify_durable_learning_acquisition_efficiency_plan,
     verify_durable_learning_acquisition_efficiency_terminal_decision,
 )
+from work.strategy_feedback_trace_contract import (
+    StrategyFeedbackEventCapture,
+    build_strategy_feedback_trace_receipt,
+    build_strategy_execution_receipt,
+    build_strategy_outcome_receipt_bundle,
+)
 import sentientos.durable_developmental_learning_experiment as durable_learning
 
 pytestmark = pytest.mark.no_legacy_skip
@@ -29,6 +35,58 @@ _CONDITIONS = (
     "relevant_experience_withheld",
 )
 _FEEDBACK_POLICY_DIGEST = "a" * 64
+
+
+def _strategy_evidence_proof(*, evidence_ref, expected_bindings):
+    return {"evidence_id": evidence_ref["evidence_id"],
+        "evidence_digest": evidence_ref["evidence_digest"],
+        "verified": True, "bindings": expected_bindings}
+
+
+def _strategy_receipt_bundle(task_digest: str) -> dict[str, Any]:
+    from sentientos.local_model_authority import digest_payload
+    def tagged(value: Any) -> str:
+        return "sha256:" + digest_payload(value)
+    capture = StrategyFeedbackEventCapture()
+    capture("source_feedback_label", {"feedback_index": 0,
+        "input_digest": tagged({"input": "source"}),
+        "expected_output_digest": tagged({"expected": "target"}),
+        "recurrence_context_id": "ctx_" + "a" * 64})
+    payload = capture.evidence_payload()
+    trace = build_strategy_feedback_trace_receipt(
+        record_id="strategy-history-source-1", strategy_id="strategy-test",
+        strategy_revision_digest=tagged({"revision": 1}),
+        source_task_digest=task_digest,
+        task_profile_digest=tagged({"profile": 1}),
+        procedure_archive_digest=tagged({"archive": 1}),
+        event_rows=payload["event_rows"],
+        evidence_ref={"evidence_id": "strategy-event-payload-1",
+            "evidence_digest": payload["payload_digest"],
+            "evidence_type": "verified_strategy_feedback_trace"},
+        evidence_verifier=_strategy_evidence_proof)
+    execution = build_strategy_execution_receipt(
+        record_id=trace["record_id"], strategy_id=trace["strategy_id"],
+        strategy_revision_digest=trace["strategy_revision_digest"],
+        source_task_digest=task_digest,
+        task_profile_digest=trace["task_profile_digest"],
+        procedure_archive_digest=trace["procedure_archive_digest"],
+        event_rows_digest=trace["event_rows_digest"], elapsed_ns=100,
+        peak_memory_bytes=256,
+        evidence_ref={"evidence_id": "strategy-execution-1",
+            "evidence_digest": tagged({"execution": 1}),
+            "evidence_type": "verified_strategy_execution_receipt"},
+        evidence_verifier=_strategy_evidence_proof)
+    return build_strategy_outcome_receipt_bundle(
+        feedback_trace_receipt=trace,
+        feedback_trace_evidence_verifier=_strategy_evidence_proof,
+        execution_receipt=execution,
+        execution_evidence_verifier=_strategy_evidence_proof,
+        termination_status="failed",
+        outcome_evidence_ref={"evidence_id": "strategy-score-1",
+            "evidence_digest": tagged({"score": 1}),
+            "evidence_type": "independently_scored_strategy_outcome"},
+        outcome_evidence_verifier=_strategy_evidence_proof,
+        event_capture_payload=payload)
 
 
 def _protocol() -> dict[str, Any]:
@@ -147,6 +205,52 @@ def test_efficiency_plan_binds_feedback_per_task_and_round_trips_immutably(
         store.persist_acquisition_efficiency_plan(
             protocol=protocol, plan=tampered,
             feedback_records_by_task=feedback)
+
+
+def test_strategy_outcome_bundle_persists_with_exact_durable_task_linkage(
+        tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    protocol = _protocol()
+    task_digest = protocol["acquisition_task_digests"][0]
+
+    class _ReceiptVerifier:
+        def __call__(self, **_kwargs: Any) -> dict[str, Any]:
+            return {}
+
+    store = DurableDevelopmentalLearningProtocolStore(
+        tmp_path, invocation_receipt_verifier=_ReceiptVerifier())
+    store.persist(protocol)
+    durable_outcome_id = "devexp-durable-learning-outcome-" + "a" * 24
+    durable_outcome = {"outcome_id": durable_outcome_id,
+        "protocol_id": protocol["protocol_id"], "phase": "acquisition",
+        "condition": _CONDITIONS[0], "task_digest": task_digest,
+        "invocation_receipt_id": "lmrec-" + "b" * 24,
+        "invocation_receipt_digest": "c" * 64}
+    monkeypatch.setattr(store, "load_outcome",
+        lambda _protocol, _outcome_id: dict(durable_outcome))
+    bundle = _strategy_receipt_bundle(task_digest)
+    arguments = {"protocol": protocol, "condition": _CONDITIONS[0],
+        "durable_outcome_id": durable_outcome_id,
+        "receipt_bundle": bundle,
+        "feedback_trace_evidence_verifier": _strategy_evidence_proof,
+        "execution_evidence_verifier": _strategy_evidence_proof,
+        "outcome_evidence_verifier": _strategy_evidence_proof}
+
+    envelope = store.persist_strategy_outcome_receipt_bundle(**arguments)
+    loaded = store.load_strategy_outcome_receipt_bundle(
+        protocol=protocol, envelope_id=envelope["envelope_id"],
+        feedback_trace_evidence_verifier=_strategy_evidence_proof,
+        execution_evidence_verifier=_strategy_evidence_proof,
+        outcome_evidence_verifier=_strategy_evidence_proof)
+    assert loaded == envelope
+    assert loaded["task_digest"] == task_digest
+    assert loaded["invocation_receipt_id"] == durable_outcome[
+        "invocation_receipt_id"]
+    assert loaded["strategy_receipt_bundle"]["event_capture_payload"] == (
+        bundle["event_capture_payload"])
+    with pytest.raises(ValueError,
+            match="durable_learning_strategy_receipt_outcome_binding_invalid"):
+        store.persist_strategy_outcome_receipt_bundle(**{
+            **arguments, "condition": _CONDITIONS[1]})
 
 
 def test_efficiency_plan_rejects_missing_tasks_and_invalid_feedback_digests() -> None:
