@@ -101,8 +101,10 @@ rules, and output rendering fixed across generations.
 
 Order target tiers by preregistered compositional difficulty, with fresh,
 disjoint inputs at each tier. Define difficulty before freezing the roster
-using observable task features such as required composition depth and eligible
-source-pair count. Do not reorder tasks after seeing outcomes. Report each tier
+using task-specification features such as required composition depth and
+operator count, independent of the retained archive or selected strategy.
+Report eligible source-pair count separately by condition because history can
+change it. Do not reorder tasks after seeing outcomes. Report each tier
 separately, since an average can hide negative transfer on harder targets.
 
 1. Acquire source procedure A under a frozen feedback schedule. Qualify it on
