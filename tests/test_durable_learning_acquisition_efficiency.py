@@ -4,6 +4,8 @@ import base64
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from sentientos.developmental_model_replacement_experiment import (
     ObjectivePredictionTask,
@@ -13,8 +15,11 @@ from sentientos.durable_developmental_learning_experiment import (
     DurableDevelopmentalLearningProtocolStore,
     DurableDevelopmentalLearningRunner,
     _PROTOCOL_SCHEMA_V5,
+    _fixture_plan,
     _build_durable_learning_protocol_artifact,
+    create_durable_learning_score_attestation,
     evaluate_durable_learning_acquisition_efficiency_prefix,
+    make_durable_learning_outcome,
     make_durable_learning_acquisition_efficiency_plan,
     make_durable_learning_feedback_record,
     verify_durable_learning_acquisition_efficiency_plan,
@@ -89,7 +94,7 @@ def _strategy_receipt_bundle(task_digest: str) -> dict[str, Any]:
         event_capture_payload=payload)
 
 
-def _protocol() -> dict[str, Any]:
+def _protocol(*, scorer_public_key: bytes | None = None) -> dict[str, Any]:
     acquisition = [
         ObjectivePredictionTask(2, 1, 101),
         ObjectivePredictionTask(3, 2, 102),
@@ -110,7 +115,8 @@ def _protocol() -> dict[str, Any]:
             condition: dict(bindings) for condition in _CONDITIONS
         }
 
-    scorer_public_key = base64.urlsafe_b64encode(bytes(range(32))).decode(
+    scorer_public_key = base64.urlsafe_b64encode(
+        bytes(range(32)) if scorer_public_key is None else scorer_public_key).decode(
         "ascii").rstrip("=")
     return _build_durable_learning_protocol_artifact(
         acquisition_tasks=acquisition,
@@ -208,28 +214,87 @@ def test_efficiency_plan_binds_feedback_per_task_and_round_trips_immutably(
 
 
 def test_strategy_outcome_bundle_persists_with_exact_durable_task_linkage(
-        tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    protocol = _protocol()
+        tmp_path: Any) -> None:
+    signing_key = Ed25519PrivateKey.generate()
+    public_key = signing_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    protocol = _protocol(scorer_public_key=public_key)
     task_digest = protocol["acquisition_task_digests"][0]
+    condition = _CONDITIONS[0]
+    output = '{"answers":[203,205]}'
+    feedback = _feedback_by_task(protocol)[task_digest]
+    feedback_digests = [row["feedback_digest"] for row in feedback]
+    feedback_refs = [{"source_id": row["feedback_source_id"],
+        "feedback_digest": row["feedback_digest"]} for row in feedback]
 
     class _ReceiptVerifier:
-        def __call__(self, **_kwargs: Any) -> dict[str, Any]:
-            return {}
+        def __call__(self, **kwargs: Any) -> dict[str, Any]:
+            return {
+                "receipt_identity_verified": True,
+                "receipt_id": kwargs["receipt_id"],
+                "receipt_digest": kwargs["receipt_digest"],
+                "prompt_digest": kwargs["expected_prompt_digest"],
+                "output_digest": kwargs["expected_output_digest"],
+                "output_text": output,
+                "retained_state_digest": kwargs["retained_state_digest"],
+                "retained_state_record_refs": [],
+                "retained_state_digest_verified": True,
+                "serving_model_identity_digest": protocol[
+                    "serving_model_identity_digest"],
+                "generation_config_digest": protocol[
+                    "generation_config_digest"],
+                "status": "admitted_completed",
+                "output_truncated": False,
+                "fallback_occurred": False,
+                "event_time_verified": True,
+                "event_time_posture": (
+                    "invocation_receipt_observed_at_digest_bound"),
+                "event_time": "2026-01-01T00:00:00Z",
+                "probe_start_gate_id": kwargs["probe_start_gate_id"],
+                "probe_start_gate_digest": kwargs[
+                    "probe_start_gate_digest"],
+                "feedback_policy_execution_verified": kwargs[
+                    "feedback_policy_execution_verified"],
+                "preceding_feedback_refs": feedback_refs,
+                "prompt_content_verified": True,
+                "history_absence_verified": False,
+            }
 
     store = DurableDevelopmentalLearningProtocolStore(
         tmp_path, invocation_receipt_verifier=_ReceiptVerifier())
     store.persist(protocol)
-    durable_outcome_id = "devexp-durable-learning-outcome-" + "a" * 24
-    durable_outcome = {"outcome_id": durable_outcome_id,
-        "protocol_id": protocol["protocol_id"], "phase": "acquisition",
-        "condition": _CONDITIONS[0], "task_digest": task_digest,
-        "invocation_receipt_id": "lmrec-" + "b" * 24,
-        "invocation_receipt_digest": "c" * 64}
-    monkeypatch.setattr(store, "load_outcome",
-        lambda _protocol, _outcome_id: dict(durable_outcome))
+    prompt_digest = protocol["prompt_digest_bindings"]["acquisition"][
+        condition][task_digest]
+    attempt_id = store.begin_invocation_attempt(protocol,
+        phase="acquisition", condition=condition,
+        task_digest=task_digest, prompt_digest=prompt_digest)
+    from sentientos.developmental_model_replacement_experiment import (
+        _objective_score,
+    )
+    from sentientos.local_model_authority import digest_payload
+    task_row = next(row for row in protocol["acquisition_tasks"]
+        if row["task_digest"] == task_digest)
+    task_plan = _fixture_plan(protocol, task_row)
+    output_digest = digest_payload({"output": output})
+    score = _objective_score(task_plan, output, output_digest)
+    attestation = create_durable_learning_score_attestation(
+        protocol=protocol, task_plan=task_plan, output_digest=output_digest,
+        score=score, signer=signing_key.sign)
+    durable_outcome = make_durable_learning_outcome(protocol=protocol,
+        phase="acquisition", condition=condition, task_digest=task_digest,
+        prompt_digest=prompt_digest, invocation_attempt_id=attempt_id,
+        invocation_receipt_id="lmrec-" + "b" * 24,
+        invocation_receipt_digest="c" * 64,
+        invocation_receipt_verifier=store._receipt_verifier,
+        score=score, scorer_attestation=attestation,
+        retained_state_digest=protocol["baseline_history_state_digest"],
+        available_experience_digests=list(
+            protocol["acquisition_experience_digests"]),
+        preceding_feedback_digests=feedback_digests, output=output)
+    store.persist_outcome(protocol, durable_outcome)
     bundle = _strategy_receipt_bundle(task_digest)
     arguments = {"protocol": protocol, "condition": _CONDITIONS[0],
-        "durable_outcome_id": durable_outcome_id,
+        "durable_outcome_id": durable_outcome["outcome_id"],
         "receipt_bundle": bundle,
         "feedback_trace_evidence_verifier": _strategy_evidence_proof,
         "execution_evidence_verifier": _strategy_evidence_proof,

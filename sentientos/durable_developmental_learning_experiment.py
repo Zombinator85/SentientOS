@@ -11500,6 +11500,20 @@ def _verify_outcome_receipt(*, verifier: Callable[..., Mapping[str, Any]],
                 phase == "delayed_probe" or condition ==
                     "relevant_experience_withheld")):
         raise ValueError("durable_learning_outcome_receipt_not_admitted")
+    preceding_feedback_refs = receipt.get("preceding_feedback_refs")
+    if (_outcome_schema(protocol) == "sentientos.durable_learning_outcome:v6"
+            and (not isinstance(preceding_feedback_refs, list)
+                or any(not isinstance(ref, Mapping)
+                    or set(ref) != {"source_id", "feedback_digest"}
+                    or not isinstance(ref.get("source_id"), str)
+                    or not ref.get("source_id")
+                    or not isinstance(ref.get("feedback_digest"), str)
+                    for ref in preceding_feedback_refs)
+                or len({ref["source_id"] for ref in preceding_feedback_refs})
+                    != len(preceding_feedback_refs)
+                or [ref["feedback_digest"] for ref in preceding_feedback_refs]
+                    != list(preceding_feedback_digests))):
+        raise ValueError("durable_learning_outcome_feedback_refs_invalid")
     event_time = _canonical_event_time(receipt.get("event_time"))
     cost_observation: dict[str, Any] = {}
     completion = receipt.get("backend_completion")
@@ -11512,14 +11526,20 @@ def _verify_outcome_receipt(*, verifier: Callable[..., Mapping[str, Any]],
         if type(latency_ms) is not int or not 0 <= latency_ms <= 3_600_000:
             raise ValueError("durable_learning_receipt_cost_observation_invalid")
         cost_observation["latency_ms"] = latency_ms
-    return {"receipt_id": receipt_id, "receipt_digest": receipt_digest,
+    checked = {"receipt_id": receipt_id, "receipt_digest": receipt_digest,
         "prompt_digest": expected_prompt_digest, "output_digest": output_digest,
         "output_text": receipt["output_text"],
         "retained_state_digest": retained_state_digest,
         "retained_state_record_refs": [dict(ref) for ref in receipt[
             "retained_state_record_refs"]],
+        "feedback_policy_execution_verified": receipt[
+            "feedback_policy_execution_verified"],
         "retained_state_digest_verified": True,
         "event_time": event_time, **cost_observation}
+    if _outcome_schema(protocol) == "sentientos.durable_learning_outcome:v6":
+        checked["preceding_feedback_refs"] = [dict(ref)
+            for ref in preceding_feedback_refs]
+    return checked
 
 
 class LocalModelDurableLearningReceiptVerifier:
@@ -13662,7 +13682,8 @@ def verify_durable_learning_outcome(protocol: Mapping[str, Any],
                     or not isinstance(ref.get("source_id"), str)
                     or not ref["source_id"]
                     or not isinstance(ref.get("feedback_digest"), str)
-                    or _HEX_DIGEST.fullmatch(ref["feedback_digest"]) is None
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                        ref["feedback_digest"]) is None
                     for ref in feedback_refs)
                 or len({ref["source_id"] for ref in feedback_refs}) !=
                     len(feedback_refs)
