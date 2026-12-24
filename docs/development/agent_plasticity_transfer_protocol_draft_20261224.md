@@ -75,8 +75,13 @@ is available in PR #3957 at commit
 `95a928a29a51164f829759ca3f16336a1ce73cbb`; bind that exact revision unless
 the PR has merged.
 
-The missing work is a frozen cohort and an independent four-arm runner/scorer
-that enforces family exclusion, identical initial archives, checkpoint
+This branch now exposes the existing selector's source-profile scope through
+the bounded-composition wrapper and tests that source-family records can
+select for an excluded target profile. That adapter is not in `main` until
+this branch is reviewed and merged.
+
+The remaining work is a frozen cohort and an independent four-arm runner/
+scorer that enforces family exclusion, identical initial archives, checkpoint
 restarts, and retention evaluation. These are experimental orchestration and
 custody requirements. They do not justify a second selector subsystem.
 

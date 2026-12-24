@@ -154,6 +154,7 @@ def search_compositions_with_strategy_history(*, archive: Mapping[str, Any],
         history_inventory_evidence_ref: Mapping[str, Any],
         history_inventory_verifier: Any,
         outcome_evidence_verifier: Any,
+        history_task_profile_digests: Sequence[str] | None = None,
         default_strategy_id: str | None = None,
         minimum_observations_per_strategy: int = 2) -> dict[str, Any]:
     """Select a pair only from complete history; otherwise search exhaustively.
@@ -225,6 +226,7 @@ def search_compositions_with_strategy_history(*, archive: Mapping[str, Any],
         history_inventory_evidence_ref=history_inventory_evidence_ref,
         history_inventory_verifier=history_inventory_verifier,
         outcome_evidence_verifier=outcome_evidence_verifier,
+        history_task_profile_digests=history_task_profile_digests,
         minimum_observations_per_strategy=minimum_observations_per_strategy)
 
     estimates = selected["strategy_estimates"]

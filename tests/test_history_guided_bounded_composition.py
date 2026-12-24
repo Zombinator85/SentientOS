@@ -25,6 +25,7 @@ pytestmark = pytest.mark.no_legacy_skip
 
 _CONTEXT = "ctx_" + "a" * 64
 _PROFILE = "sha256:" + "c" * 64
+_SOURCE_PROFILE = "sha256:" + "9" * 64
 _ARCHIVE_SOURCE = "sha256:" + "d" * 64
 _HISTORY_INVENTORY = {
     "evidence_id": "history-pair-inventory-v1",
@@ -77,7 +78,8 @@ def _inventory(archive: dict) -> dict:
 
 
 def _complete_pair_history(archive: dict, inventory: dict,
-        successful_pair: tuple[str, str]) -> list[dict]:
+        successful_pair: tuple[str, str], *,
+        task_profile_digest: str = _PROFILE) -> list[dict]:
     records = []
     for strategy in inventory["pair_strategies"]:
         succeeds = (strategy["first_skill_id"],
@@ -96,7 +98,7 @@ def _complete_pair_history(archive: dict, inventory: dict,
                     "strategy_revision_digest"],
                 source_task_digest="sha256:" + hashlib.sha256(
                     f"task-{len(records)}".encode()).hexdigest(),
-                task_profile_digest=_PROFILE,
+                task_profile_digest=task_profile_digest,
                 procedure_archive_digest=archive["archive_digest"],
                 termination_status="qualified" if succeeds else "failed",
                 pair_evaluations=1, candidate_example_evaluations=2,
@@ -110,7 +112,8 @@ def _complete_pair_history(archive: dict, inventory: dict,
 
 
 def _search(archive: dict, inventory: dict,
-        history: list[dict]) -> dict:
+        history: list[dict], *,
+        history_task_profile_digests: list[str] | None = None) -> dict:
     return search_compositions_with_strategy_history(
         archive=archive, pair_inventory=inventory,
         context_transfer_protocols=[], max_pair_evaluations=100,
@@ -121,7 +124,39 @@ def _search(archive: dict, inventory: dict,
                 expected_bindings=expected_bindings),
         outcome_evidence_verifier=lambda *, evidence_ref,
             expected_bindings: _proof(evidence_ref=evidence_ref,
-                expected_bindings=expected_bindings))
+                expected_bindings=expected_bindings),
+        history_task_profile_digests=history_task_profile_digests)
+
+
+def test_source_family_history_can_select_for_excluded_target_profile() -> None:
+    archive = _archive()
+    inventory = _inventory(archive)
+    records = _complete_pair_history(archive, inventory,
+        ("source-a-qualified", "source-b-qualified"),
+        task_profile_digest=_SOURCE_PROFILE)
+
+    result = _search(archive, inventory, records,
+        history_task_profile_digests=[_SOURCE_PROFILE])
+
+    assert result["search_mode"] == "history_guided_pair"
+    assert result["history_selection_record"]["task_profile_digest"] == _PROFILE
+    assert result["history_selection_record"]["history_task_profile_digests"] == [
+        _SOURCE_PROFILE]
+    assert result["selected_pair"]["first_skill_id"] == "source-a-qualified"
+    assert result["selected_pair"]["second_skill_id"] == "source-b-qualified"
+
+
+def test_source_history_scope_rejects_target_profile_leak() -> None:
+    archive = _archive()
+    inventory = _inventory(archive)
+    records = _complete_pair_history(archive, inventory,
+        ("source-a-qualified", "source-b-qualified"),
+        task_profile_digest=_SOURCE_PROFILE)
+
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_history_profile_scope_includes_target"):
+        _search(archive, inventory, records,
+            history_task_profile_digests=[_SOURCE_PROFILE, _PROFILE])
 
 
 def test_complete_history_selects_pair_before_bounded_composition_search() -> None:
