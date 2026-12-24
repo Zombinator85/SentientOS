@@ -6,9 +6,12 @@ import json
 import pytest
 
 from work.acquisition_strategy_history_ablation import (
+    build_consolidated_acquisition_strategy_history,
     build_acquisition_strategy_outcome_record,
     reverify_experiment_acquisition_strategy_selection,
+    select_experiment_acquisition_strategy_from_consolidated_history,
     select_experiment_acquisition_strategy,
+    verify_consolidated_acquisition_strategy_history,
 )
 
 pytestmark = pytest.mark.no_legacy_skip
@@ -354,6 +357,129 @@ def test_other_archive_or_profile_history_cannot_influence_choice():
     assert selection["matching_history_record_count"] == 0
     assert selection["selected_strategy_id"] == "legacy"
     assert selection["fallback_reason"] == "insufficient_matching_history"
+
+
+def test_consolidated_history_matches_raw_selection_for_excluded_profile(
+        matching_records):
+    source_selection = _select(matching_records)
+    target_profile = _digest({"profile": "sequence-text-target"})
+    selection_ref = {"evidence_id": "selection-source-1",
+        "evidence_digest": _digest({"selection-source": 1}),
+        "evidence_type": "independently_verified_strategy_selection"}
+    summary = build_consolidated_acquisition_strategy_history(
+        source_selection_record=source_selection,
+        target_task_profile_digest=target_profile,
+        source_selection_evidence_ref=selection_ref,
+        source_selection_evidence_verifier=_proof)
+
+    verification = verify_consolidated_acquisition_strategy_history(
+        summary=summary, source_selection_evidence_verifier=_proof)
+    consolidated = select_experiment_acquisition_strategy_from_consolidated_history(
+        summary=summary,
+        strategy_revision_digests=source_selection[
+            "strategy_revision_digests"],
+        default_strategy_id="legacy", task_profile_digest=target_profile,
+        procedure_archive_digest=source_selection[
+            "procedure_archive_digest"],
+        source_selection_evidence_verifier=_proof)
+    training_profile = _digest({"profile": "small-text"})
+    raw_inputs = _selection_inputs(matching_records, _proof,
+        history_task_profile_digests=[training_profile])
+    raw_inputs["task_profile_digest"] = target_profile
+    raw = select_experiment_acquisition_strategy(**raw_inputs)
+
+    assert verification["source_selection_reverified"] is True
+    assert summary["history_task_profile_digests"] == [training_profile]
+    assert target_profile not in summary["history_task_profile_digests"]
+    assert consolidated["selected_strategy_id"] == raw["selected_strategy_id"]
+    assert consolidated["selected_strategy_id"] == "indexed"
+    assert consolidated["consolidated_history_records_scanned"] == 1
+    assert consolidated["selection_work_units"] == 3
+    assert consolidated["source_history_records_scanned"] == 4
+    assert consolidated["source_selection_work_units"] == 6
+    assert consolidated["consolidation_work_units"] == 3
+    assert consolidated["answer_values_recorded"] is False
+    assert consolidated["heldout_answers_accessed"] is False
+
+
+def test_consolidated_history_rejects_target_profile_in_source_scope(
+        matching_records):
+    target_profile = _digest({"profile": "not-excluded"})
+    inputs = _selection_inputs(matching_records, _proof,
+        history_task_profile_digests=[target_profile])
+    source_selection = select_experiment_acquisition_strategy(**inputs)
+    selection_ref = {"evidence_id": "selection-source-2",
+        "evidence_digest": _digest({"selection-source": 2}),
+        "evidence_type": "independently_verified_strategy_selection"}
+
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_consolidated_history_input_invalid"):
+        build_consolidated_acquisition_strategy_history(
+            source_selection_record=source_selection,
+            target_task_profile_digest=target_profile,
+            source_selection_evidence_ref=selection_ref,
+            source_selection_evidence_verifier=_proof)
+
+
+def test_consolidated_history_rejects_unverified_or_tampered_source(
+        matching_records):
+    source_selection = _select(matching_records)
+    target_profile = _digest({"profile": "sequence-target"})
+    selection_ref = {"evidence_id": "selection-source-3",
+        "evidence_digest": _digest({"selection-source": 3}),
+        "evidence_type": "independently_verified_strategy_selection"}
+
+    def reject_selection(*, evidence_ref, expected_bindings):
+        proof = _proof(evidence_ref=evidence_ref,
+            expected_bindings=expected_bindings)
+        proof["bindings"] = {**expected_bindings,
+            "source_selection_digest": _digest({"wrong": True})}
+        return proof
+
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_consolidated_history_source_unverified"):
+        build_consolidated_acquisition_strategy_history(
+            source_selection_record=source_selection,
+            target_task_profile_digest=target_profile,
+            source_selection_evidence_ref=selection_ref,
+            source_selection_evidence_verifier=reject_selection)
+
+    summary = build_consolidated_acquisition_strategy_history(
+        source_selection_record=source_selection,
+        target_task_profile_digest=target_profile,
+        source_selection_evidence_ref=selection_ref,
+        source_selection_evidence_verifier=_proof)
+    tampered = dict(summary)
+    tampered["strategy_estimates"] = []
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_consolidated_history_digest_mismatch"):
+        verify_consolidated_acquisition_strategy_history(
+            summary=tampered, source_selection_evidence_verifier=_proof)
+
+
+def test_consolidated_history_scope_must_match_current_strategy_archive(
+        matching_records):
+    source_selection = _select(matching_records)
+    target_profile = _digest({"profile": "sequence-target"})
+    summary = build_consolidated_acquisition_strategy_history(
+        source_selection_record=source_selection,
+        target_task_profile_digest=target_profile,
+        source_selection_evidence_ref={"evidence_id": "selection-source-4",
+            "evidence_digest": _digest({"selection-source": 4}),
+            "evidence_type": "independently_verified_strategy_selection"},
+        source_selection_evidence_verifier=_proof)
+
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_consolidated_history_scope_mismatch"):
+        select_experiment_acquisition_strategy_from_consolidated_history(
+            summary=summary,
+            strategy_revision_digests={
+                **source_selection["strategy_revision_digests"],
+                "new": _digest({"strategy": "new"})},
+            default_strategy_id="legacy", task_profile_digest=target_profile,
+            procedure_archive_digest=source_selection[
+                "procedure_archive_digest"],
+            source_selection_evidence_verifier=_proof)
 
 
 def test_unverified_complete_inventory_fails_closed(matching_records):
