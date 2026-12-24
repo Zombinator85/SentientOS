@@ -230,7 +230,8 @@ def reverify_support_fit_lineage_history_selection(*,
 
 def qualify_history_selected_support_fit(*, selection_record: Mapping[str, Any],
         selection_inputs: Mapping[str, Any],
-        qualification_inputs: Mapping[str, Any]) -> dict[str, Any]:
+        qualification_inputs: Mapping[str, Any],
+        event_observer: Any = None) -> dict[str, Any]:
     """Qualify the exact history-selected lineage with its independent score.
 
     The history receipt is replayed first. Qualification then binds both the
@@ -251,6 +252,7 @@ def qualify_history_selected_support_fit(*, selection_record: Mapping[str, Any],
         candidate_selection_digest=selection_record["selection_digest"],
         selected_lineage_program_digest=selection_record[
             "selected_lineage_program_digest"],
+        event_observer=event_observer,
         **dict(qualification_inputs))
     return {"qualified_procedure": qualified,
         "selection_replay": replay,

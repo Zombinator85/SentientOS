@@ -470,7 +470,8 @@ def qualify_composition_search_result(*, search_result: Mapping[str, Any],
         evidence_verifier: Any,
         source_selection_digest: str | None = None,
         selected_lineage_program_digest: str | None = None,
-        candidate_selection_digest: str | None = None) -> dict[str, Any]:
+        candidate_selection_digest: str | None = None,
+        event_observer: Any = None) -> dict[str, Any]:
     """Qualify one selected support-fit lineage against disjoint score evidence.
 
     The independent scorer must seal its receipt until invocation/run-receipt
@@ -571,6 +572,7 @@ def qualify_composition_search_result(*, search_result: Mapping[str, Any],
                     or _SHA256.fullmatch(source_selection_digest) is None))
             or (selected_lineage_program_digest is None
                 and candidate_selection_digest is not None)
+            or (event_observer is not None and not callable(event_observer))
             or not callable(evidence_verifier)):
         raise ValueError("procedure_composition_qualification_input_invalid")
 
@@ -622,6 +624,14 @@ def qualify_composition_search_result(*, search_result: Mapping[str, Any],
             or proof.get("verified") is not True
             or proof.get("bindings") != bindings):
         raise ValueError("procedure_composition_qualification_evidence_unverified")
+    if event_observer is not None:
+        event_observer("qualification", {
+            "program_digest": program_digest,
+            "target_task_digest": target_task_digest,
+            "qualification_evidence_digest": qualification_evidence_ref[
+                "evidence_digest"],
+            "qualification_probe_count": len(qualification_probe_inputs),
+        })
 
     semantic = {
         "schema_version": (

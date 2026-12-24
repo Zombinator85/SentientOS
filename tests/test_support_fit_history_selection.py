@@ -161,6 +161,7 @@ def test_equivalent_lineages_share_history_but_keep_exact_selection():
     assert replay["same_search_inventory_reverified"] is True
     assert replay["history_reverified"] is True
 
+    qualification_events = []
     qualification = qualify_history_selected_support_fit(
         selection_record=treatment,
         selection_inputs=treatment_inputs,
@@ -179,7 +180,13 @@ def test_equivalent_lineages_share_history_but_keep_exact_selection():
                 "evidence_digest": _digest({"qualification": 1}),
                 "evidence_type": "independent_procedure_qualification"},
             "evidence_verifier": _proof,
-        })
+        },
+        event_observer=lambda kind, details: qualification_events.append(
+            (kind, dict(details))))
+    assert len(qualification_events) == 1
+    assert qualification_events[0][0] == "qualification"
+    assert qualification_events[0][1]["program_digest"] == expected_lineage
+    assert qualification_events[0][1]["qualification_probe_count"] == 12
     assert qualification["qualified_procedure"]["program_digest"] == expected_lineage
     assert qualification["qualified_procedure"]["candidate_selection_digest"] == (
         treatment["selection_digest"])
