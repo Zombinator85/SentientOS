@@ -65,6 +65,20 @@ def test_event_capture_rejects_raw_or_unrecognized_detail_fields():
             "answer": "raw answer must not be stored"})
 
 
+def test_event_capture_binds_history_prefix_recheck_costs():
+    capture = StrategyFeedbackEventCapture()
+    capture("history_prefix_recheck", {
+        "prefix_digest": _digest("history-prefix"),
+        "bundle_count": 3, "elapsed_ns": 456})
+    payload = capture.evidence_payload()
+    assert verify_strategy_feedback_event_capture_payload(payload) == payload
+    with pytest.raises(ValueError,
+            match="strategy_feedback_event_capture_detail_invalid"):
+        capture("history_prefix_recheck", {
+            "prefix_digest": _digest("history-prefix"),
+            "bundle_count": True, "elapsed_ns": 456})
+
+
 def test_event_capture_payload_verifier_rejects_tampered_details():
     capture = StrategyFeedbackEventCapture()
     capture("source_feedback_label", {"feedback_index": 0,

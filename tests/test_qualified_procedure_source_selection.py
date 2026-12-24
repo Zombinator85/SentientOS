@@ -680,7 +680,11 @@ def test_history_selected_support_fit_runner_measures_and_qualifies_attempt() ->
                 "evidence_digest": "sha256:" + "6" * 64,
                 "evidence_type": "independent_procedure_qualification"},
             "outcome_evidence_ref": outcome_ref},
-        qualification_evidence_verifier=_verify)
+        qualification_evidence_verifier=_verify,
+        preselection_history_recheck={
+            "work_kind": "stored_history_prefix_recheck",
+            "prefix_digest": _digest_document(["prefix"]),
+            "bundle_count": 1, "elapsed_ns": 17})
 
     assert result["termination_status"] == "qualified"
     assert result["selection_record"] is not None
@@ -696,6 +700,7 @@ def test_history_selected_support_fit_runner_measures_and_qualifies_attempt() ->
     payload = verify_strategy_feedback_event_capture_payload(
         result["event_capture_payload"])
     event_kinds = [row["event_kind"] for row in payload["event_records"]]
+    assert event_kinds.count("history_prefix_recheck") == 1
     assert event_kinds.count("source_feedback_label") == 2
     assert event_kinds.count("candidate_example_evaluation") == result[
         "search_record"]["candidate_example_executions"]

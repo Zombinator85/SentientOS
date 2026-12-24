@@ -502,6 +502,7 @@ def test_runner_entrypoint_captures_then_persists_strategy_attempt(
         "qualification_context": qualification_context,
         "qualification_evaluator": qualification_evaluator,
         "qualification_evidence_verifier": qualification_evidence_verifier,
+        "preselection_history_recheck": None,
         "maximum_events": 32}
     assert builder_calls["attempt_result"] is attempt_result
     assert builder_calls["history_selection_inputs"] is history_inputs
@@ -562,6 +563,11 @@ def test_history_runner_loads_only_the_precommitted_store_prefix(
 
     assert run_calls["history_selection_inputs"]["history_records"] == [
         first_bundle["outcome_record"]]
+    recheck = run_calls["preselection_history_recheck"]
+    assert recheck["work_kind"] == "stored_history_prefix_recheck"
+    assert recheck["bundle_count"] == 1
+    assert recheck["elapsed_ns"] >= 0
+    assert recheck["prefix_digest"].startswith("sha256:")
     assert run_calls["history_selection_inputs"]["frozen_inventory"] == (
         "custodian-bound")
     assert "history_records" not in history_inputs

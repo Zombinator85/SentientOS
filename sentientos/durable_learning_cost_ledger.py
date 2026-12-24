@@ -22,6 +22,7 @@ _COST_UNITS = {
     "history_records_scanned": "record",
     "history_permission_inventory_verifications": "verification",
     "evidence_receipt_rechecks": "verification",
+    "history_retrieval_ns": "nanosecond",
     "model_invocations": "invocation",
     "prompt_tokens": "token",
     "completion_tokens": "token",
@@ -286,6 +287,11 @@ def strategy_attempt_cost_observations_from_receipt_bundle(*,
             == "verified_permission_inventory"
         for record in event_records
         if record["event_kind"] == "selection_work_unit")
+    prefix_rechecks = [record["details"] for record in event_records
+        if record["event_kind"] == "history_prefix_recheck"]
+    if len(prefix_rechecks) > 1:
+        raise ValueError(
+            "strategy_attempt_cost_history_recheck_event_ambiguous")
     amounts = {
         "feedback_labels": outcome["feedback_label_count"],
         "pair_evaluations": outcome["pair_evaluations"],
@@ -297,6 +303,10 @@ def strategy_attempt_cost_observations_from_receipt_bundle(*,
         "runner_duration_ns": execution["elapsed_ns"],
         "peak_memory_bytes": execution["peak_memory_bytes"],
     }
+    if prefix_rechecks:
+        amounts["evidence_receipt_rechecks"] = prefix_rechecks[0][
+            "bundle_count"]
+        amounts["history_retrieval_ns"] = prefix_rechecks[0]["elapsed_ns"]
     # The score receipt independently binds probe count and correct/wrong/
     # abstained totals, including failed qualification attempts.
     score_receipt = checked.get("qualification_score_receipt")
