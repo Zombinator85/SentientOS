@@ -215,6 +215,8 @@ protocol. These are deterministic operation counts, not time measurements,
 qualification, or correction efficacy. Fixture verifiers remain contract tests
 only, and the full lifecycle still requires held-out scoring and custody gates.
 
+The durable store also exposes a condition-scoped history loader that accepts only an exact precommitted task prefix, requires and re-verifies each prefix receipt, and rejects records outside that prefix. The runner currently receives history-selection inputs from its caller rather than loading that prefix itself. A supervisor must bind selector input to the store-loaded prefix and independently verified inventory evidence; fixture tests cover those pieces separately, not an end-to-end closed-generation-to-next-generation run.
+
 ## Confirmatory cycle to prepare
 
 Use the existing Agent Plasticity protocol draft as the method-history base:
