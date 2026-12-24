@@ -23,6 +23,7 @@ from sentientos.durable_developmental_learning_experiment import (
     make_durable_learning_acquisition_efficiency_plan,
     make_durable_learning_feedback_record,
     verify_durable_learning_acquisition_efficiency_plan,
+    verify_durable_learning_outcome,
     verify_durable_learning_acquisition_efficiency_terminal_decision,
 )
 from work.strategy_feedback_trace_contract import (
@@ -292,6 +293,15 @@ def test_strategy_outcome_bundle_persists_with_exact_durable_task_linkage(
             protocol["acquisition_experience_digests"]),
         preceding_feedback_digests=feedback_digests, output=output)
     store.persist_outcome(protocol, durable_outcome)
+    assert durable_outcome["feedback_policy_execution_verified"] is True
+    assert durable_outcome["preceding_feedback_refs"] == feedback_refs
+    tampered_outcome = {**durable_outcome,
+        "preceding_feedback_refs": [{"source_id": "other-source",
+            "feedback_digest": feedback_digests[0]}, *feedback_refs[1:]]}
+    with pytest.raises(ValueError,
+            match="durable_learning_outcome_feedback_ref_mismatch"):
+        verify_durable_learning_outcome(protocol, tampered_outcome,
+            invocation_receipt_verifier=store._receipt_verifier)
     bundle = _strategy_receipt_bundle(task_digest)
     arguments = {"protocol": protocol, "condition": _CONDITIONS[0],
         "durable_outcome_id": durable_outcome["outcome_id"],
