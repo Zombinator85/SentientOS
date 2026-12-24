@@ -65,6 +65,21 @@ The current selector has fixture tests, not evidence of developmental
 improvement. This protocol does not add resident-memory writes or runtime
 authority.
 
+The selector already accepts an explicit source-profile scope and rejects a
+scope containing the current target profile. Therefore relevant and
+irrelevant family histories can use the same selector and candidate
+strategies, while an empty, independently bound inventory can serve as the
+no-history arm. Its outcome schema records qualification status and several
+cost dimensions, not a general-purpose learned policy. The consolidated path
+is available in PR #3957 at commit
+`95a928a29a51164f829759ca3f16336a1ce73cbb`; bind that exact revision unless
+the PR has merged.
+
+The missing work is a frozen cohort and an independent four-arm runner/scorer
+that enforces family exclusion, identical initial archives, checkpoint
+restarts, and retention evaluation. These are experimental orchestration and
+custody requirements. They do not justify a second selector subsystem.
+
 ## Design
 
 ### Task stream and separation of knowledge
