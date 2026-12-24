@@ -43,6 +43,10 @@ from work.qualified_procedure_source_selection import (
     select_qualified_procedure_sources,
     verify_source_selection_record_integrity,
 )
+from work.strategy_feedback_trace_contract import (
+    StrategyFeedbackEventCapture,
+    verify_strategy_feedback_event_capture_payload,
+)
 
 
 pytestmark = pytest.mark.no_legacy_skip
@@ -561,6 +565,47 @@ def test_pair_evaluations_count_unique_source_semantic_pairs() -> None:
 
     assert len(result["selected_source_procedure_digests"]) == 2
     assert result["pair_evaluations"] == 1
+
+
+def test_composition_search_captures_feedback_and_work_from_actual_loops() -> None:
+    rows = [
+        _row(_qualified(81, multiplier=2, offset=1), 2, 81),
+        _row(_qualified(82, multiplier=3, offset=2), 3, 82),
+    ]
+    support_examples = [
+        {"probe_input": 1, "observed_answer": 11},
+        {"probe_input": 2, "observed_answer": 20},
+    ]
+    capture = StrategyFeedbackEventCapture()
+
+    result = search_selected_qualified_procedure_compositions(
+        selection_record=_select(rows,
+            target_digest="sha256:" + "f" * 64),
+        candidates=rows,
+        support_examples=support_examples,
+        source_qualification_verifier=_verify,
+        source_acquisition_evidence_verifier=_verify,
+        transfer_evidence_verifier=_verify,
+        candidate_inventory_verifier=_verify,
+        support_disjointness_evidence_ref={
+            "evidence_id": "trace-captured-support-v1",
+            "evidence_digest": "sha256:" + "8" * 64,
+            "evidence_type": "target_support_disjointness",
+        },
+        support_disjointness_verifier=_verify,
+        event_observer=capture,
+    )
+
+    payload = verify_strategy_feedback_event_capture_payload(
+        capture.evidence_payload())
+    kinds = [row["event_kind"] for row in payload["event_records"]]
+    assert kinds.count("source_feedback_label") == len(support_examples)
+    assert kinds.count("pair_evaluation") == result["pair_evaluations"]
+    assert kinds.count("candidate_example_evaluation") == result[
+        "candidate_example_executions"]
+    assert payload["answer_values_recorded"] is False
+    assert all("observed_answer" not in row["details"]
+        for row in payload["event_records"])
 
 
 def test_composition_search_budget_exceeded_still_counts_pair_checks() -> None:
