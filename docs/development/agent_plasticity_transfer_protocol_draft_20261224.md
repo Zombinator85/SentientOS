@@ -133,7 +133,7 @@ evidence.
 ## Evidence state on current main
 
 This inventory was reconciled against `main` at
-`14884dda8884962011583c4f481e4ddbdc7cbba5` on 2027-01-01.
+`14884dda8884962011583c4f481e4ddbdc7cbba5` on 2026-12-24.
 
 The following saved CPU results inform this protocol. Their protocols,
 families, treatments, and cost coverage differ, so do not pool them into one
