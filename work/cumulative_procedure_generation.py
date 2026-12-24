@@ -27,6 +27,9 @@ from work.qualified_procedure_source_selection import (
 from work.qualified_procedure_history_selection import (
     reverify_qualified_procedure_history_selection,
 )
+from work.strategy_feedback_trace_contract import (
+    verify_strategy_feedback_trace_receipt,
+)
 
 
 _FRESH_PROCESS_READER = r'''
@@ -57,6 +60,7 @@ _REQUIRED_STAGE_VERIFIER_KEYS = frozenset({
 _OPTIONAL_STAGE_VERIFIER_KEYS = frozenset({
     "transfer_disjointness_evidence_verifier",
     "history_selection_verifiers",
+    "source_acquisition_feedback_trace_verifier",
 })
 _STAGE_VERIFIER_KEYS = (
     _REQUIRED_STAGE_VERIFIER_KEYS | _OPTIONAL_STAGE_VERIFIER_KEYS)
@@ -182,9 +186,11 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
         wrong_count: int,
         abstained_count: int,
         qualification_evidence_ref: Mapping[str, Any],
-        source_acquisition_feedback_count: int,
-        source_acquisition_evidence_ref: Mapping[str, Any],
         qualification_evidence_verifier: Any,
+        source_acquisition_feedback_count: int | None = None,
+        source_acquisition_evidence_ref: Mapping[str, Any] | None = None,
+        source_acquisition_feedback_trace_receipt: Mapping[str, Any] | None = None,
+        source_acquisition_feedback_trace_verifier: Any = None,
         maximum_programs: int = 128,
         transfer_disjointness_evidence_verifier: Any = None,
         history_selection_record: Mapping[str, Any] | None = None,
@@ -198,7 +204,35 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
     archive exactly. Selection, search, and qualification are replayed before
     a new archive generation is returned. The caller is still responsible for
     independently persisting this immutable artifact and maintaining custody.
+    New receipt-driven stages provide a verified feedback trace instead of a
+    caller-entered count. The older count/ref pair remains for replaying
+    existing archives and experiments.
     """
+    trace_receipt = None
+    if source_acquisition_feedback_trace_receipt is not None:
+        if (source_acquisition_feedback_count is not None
+                or source_acquisition_evidence_ref is not None
+                or not callable(source_acquisition_feedback_trace_verifier)):
+            raise ValueError(
+                "cumulative_generation_feedback_trace_input_invalid")
+        trace_receipt = verify_strategy_feedback_trace_receipt(
+            receipt=source_acquisition_feedback_trace_receipt,
+            evidence_verifier=source_acquisition_feedback_trace_verifier)
+        if (trace_receipt["source_task_digest"] != target_task_digest
+                or trace_receipt["procedure_archive_digest"]
+                    != archive.get("archive_digest")):
+            raise ValueError(
+                "cumulative_generation_feedback_trace_binding_mismatch")
+        source_acquisition_feedback_count = trace_receipt[
+            "feedback_label_count"]
+        source_acquisition_evidence_ref = trace_receipt["evidence_ref"]
+    elif (source_acquisition_feedback_trace_verifier is not None
+            or type(source_acquisition_feedback_count) is not int
+            or source_acquisition_feedback_count < 0
+            or not isinstance(source_acquisition_evidence_ref, Mapping)):
+        raise ValueError(
+            "cumulative_generation_acquisition_cost_input_invalid")
+
     prior_check = verify_qualified_procedure_archive(
         archive=archive,
         qualification_evidence_verifier=source_qualification_verifier,
@@ -306,7 +340,9 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
             source_acquisition_evidence_verifier,
     )
     semantic = {
-        "schema_version": ("sentientos.cumulative_procedure_generation:v12"
+        "schema_version": ("sentientos.cumulative_procedure_generation:v13"
+            if trace_receipt is not None else
+            "sentientos.cumulative_procedure_generation:v12"
             if history_selection_record is not None else
             "sentientos.cumulative_procedure_generation:v10"),
         "archive_id": archive["archive_id"],
@@ -326,6 +362,9 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
                     search_record["evidence_receipt_rechecks"] - 1)
                 + 2 * search_record["evidence_receipt_rechecks"]
                 + 6 * prior_check["generation_count"] + 3
+                # Trace production and this transition's independent replay
+                # are both part of source-acquisition receipt work.
+                + (2 if trace_receipt is not None else 0)
                 + (0 if history_selection_record is None else
                     history_selection_record.get(
                         "evidence_receipt_rechecks",
@@ -373,6 +412,9 @@ def qualify_and_append_composition_generation(*, archive: Mapping[str, Any],
                 + history_reverification[
                     "permission_inventory_verification_count"]),
         })
+    if trace_receipt is not None:
+        semantic["source_acquisition_feedback_trace_digest"] = trace_receipt[
+            "record_digest"]
     return {
         "generation_record": {**semantic,
             "generation_digest": _digest(semantic)},
@@ -487,7 +529,15 @@ def run_cumulative_procedure_generation_chain(*,
                 or (stage_inputs.get(
                     "transfer_disjointness_evidence_verifier") is not None
                     and not callable(stage_inputs[
-                        "transfer_disjointness_evidence_verifier"]))):
+                        "transfer_disjointness_evidence_verifier"]))
+                or (stage_inputs.get(
+                    "source_acquisition_feedback_trace_receipt") is not None
+                    and not callable(stage_inputs.get(
+                        "source_acquisition_feedback_trace_verifier")))
+                or (stage_inputs.get(
+                    "source_acquisition_feedback_trace_verifier") is not None
+                    and not callable(stage_inputs[
+                        "source_acquisition_feedback_trace_verifier"]))):
             raise ValueError("cumulative_generation_chain_stage_verifiers_invalid")
         if stage_inputs.get("history_selection_record") is not None:
             history_verifiers = stage_inputs.get(
@@ -718,7 +768,15 @@ def reverify_cumulative_procedure_generation_chain(*,
                 or (verifiers.get(
                     "transfer_disjointness_evidence_verifier") is not None
                     and not callable(verifiers[
-                        "transfer_disjointness_evidence_verifier"]))):
+                        "transfer_disjointness_evidence_verifier"]))
+                or (stage["generation_inputs"].get(
+                    "source_acquisition_feedback_trace_receipt") is not None
+                    and not callable(verifiers.get(
+                        "source_acquisition_feedback_trace_verifier")))
+                or (verifiers.get(
+                    "source_acquisition_feedback_trace_verifier") is not None
+                    and not callable(verifiers[
+                        "source_acquisition_feedback_trace_verifier"]))):
             raise ValueError("cumulative_generation_chain_stage_verifiers_invalid")
         transition = qualify_and_append_composition_generation(
             archive=archive,

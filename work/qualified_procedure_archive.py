@@ -129,8 +129,9 @@ def verify_qualified_procedure_archive(*, archive: Mapping[str, Any],
         if (not isinstance(evidence_ref, Mapping)
                 or set(evidence_ref) != {"evidence_id", "evidence_digest",
                     "evidence_type"}
-                or evidence_ref.get("evidence_type")
-                    != "source_acquisition_feedback_ledger"
+                or evidence_ref.get("evidence_type") not in {
+                    "source_acquisition_feedback_ledger",
+                    "verified_strategy_feedback_trace"}
                 or not isinstance(evidence_ref.get("evidence_id"), str)
                 or _IDENTIFIER.fullmatch(evidence_ref["evidence_id"]) is None
                 or not isinstance(evidence_ref.get("evidence_digest"), str)

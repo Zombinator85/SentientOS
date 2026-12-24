@@ -130,6 +130,15 @@ must be recorded separately from target qualification.
 Record measures by condition, generation, task, procedure, and evidence
 receipt. Keep the following dimensions separate:
 
+The cumulative-generation helper now accepts a verified strategy-feedback
+trace for source acquisition and derives the generation's feedback-label
+count from its event rows. It binds that trace to the target task and prior
+archive, then rechecks it during generation replay. Both trace production and
+reverification are charged as receipt-recheck work. The earlier explicit
+count-and-reference input remains for replaying existing archives; new
+receipt-driven stages should use the trace path. This is an accounting and
+provenance change, not evidence that experience improved later acquisition.
+
 - Evaluator feedback labels for source and target acquisition.
 - Qualification and correction examples disclosed or executed.
 - Candidate count and candidate-example executions.

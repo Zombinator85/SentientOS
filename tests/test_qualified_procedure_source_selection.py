@@ -49,6 +49,10 @@ from work.support_fit_history_selection import (
 )
 from work.strategy_feedback_trace_contract import (
     StrategyFeedbackEventCapture,
+    build_strategy_feedback_trace_receipt,
+)
+from work.strategy_feedback_trace_contract import (
+    StrategyFeedbackEventCapture,
     verify_strategy_feedback_event_capture_payload,
 )
 
@@ -926,6 +930,30 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
         "evidence_digest": "sha256:" + "9" * 64,
         "evidence_type": "independent_procedure_qualification",
     }
+    source_events = StrategyFeedbackEventCapture()
+    for index in range(2):
+        source_events("source_feedback_label", {
+            "feedback_index": index,
+            "input_digest": "sha256:" + format(index + 1, "064x"),
+            "expected_output_digest": "sha256:" + format(index + 3, "064x"),
+            "recurrence_context_id": _CONTEXT,
+        })
+    source_trace_ref = {
+        "evidence_id": "generation-feedback-trace-v1",
+        "evidence_digest": "sha256:" + "b" * 64,
+        "evidence_type": "verified_strategy_feedback_trace",
+    }
+    source_trace = build_strategy_feedback_trace_receipt(
+        record_id="generation-feedback-v1",
+        strategy_id="generation-strategy-v1",
+        strategy_revision_digest="sha256:" + "c" * 64,
+        source_task_digest=target_digest,
+        task_profile_digest="sha256:" + "d" * 64,
+        procedure_archive_digest=archive["archive_digest"],
+        event_rows=source_events.event_rows(),
+        evidence_ref=source_trace_ref,
+        evidence_verifier=counted_verify,
+    )
     generation_inputs = dict(
         archive=archive,
         candidates=rows,
@@ -950,19 +978,22 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
         wrong_count=0,
         abstained_count=0,
         qualification_evidence_ref=qualified_ref,
-        source_acquisition_feedback_count=7,
-        source_acquisition_evidence_ref={
-            "evidence_id": "generation-acquisition-v1",
-            "evidence_digest": "sha256:" + "a" * 64,
-            "evidence_type": "source_acquisition_feedback_ledger",
-        },
         qualification_evidence_verifier=counted_verify,
+        source_acquisition_feedback_trace_receipt=source_trace,
+        source_acquisition_feedback_trace_verifier=counted_verify,
     )
+    with pytest.raises(ValueError,
+            match="cumulative_generation_feedback_trace_input_invalid"):
+        qualify_and_append_composition_generation(**{
+            **generation_inputs, "source_acquisition_feedback_count": 7})
     generation = qualify_and_append_composition_generation(**generation_inputs)
 
     assert len(archive["entries"]) == 2
     assert generation["generation_record"]["schema_version"] == (
-        "sentientos.cumulative_procedure_generation:v10")
+        "sentientos.cumulative_procedure_generation:v13")
+    assert generation["generation_record"][
+        "source_acquisition_feedback_trace_digest"] == source_trace[
+            "record_digest"]
     assert generation["generation_record"]["generation"] == 3
     assert generation["generation_record"]["qualification_replayed"] is True
     assert generation["generation_record"][
@@ -972,8 +1003,8 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
         "evidence_receipt_rechecks": (
             selection["evidence_receipt_rechecks"]
             + 2 * search_record["evidence_receipt_rechecks"]
-            + 6 * len(archive["entries"]) + 3),
-        "target_feedback_labels": 7,
+            + 6 * len(archive["entries"]) + 5),
+        "target_feedback_labels": 2,
         "pair_evaluations": 2 * search_record["pair_evaluations"],
         "source_candidate_records_scanned": (
             selection["source_candidate_records_scanned"]
@@ -1496,6 +1527,32 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
                 *range(600, 612), *range(700, 712))
             qualification_start = 900
             feedback = 6
+        source_events = StrategyFeedbackEventCapture()
+        for feedback_index in range(feedback):
+            source_events("source_feedback_label", {
+                "feedback_index": feedback_index,
+                "input_digest": _digest_document({
+                    "stage": index, "input": feedback_index}),
+                "expected_output_digest": _digest_document({
+                    "stage": index, "expected": feedback_index}),
+                "recurrence_context_id": _CONTEXT,
+            })
+        feedback_trace = build_strategy_feedback_trace_receipt(
+            record_id=f"chain-feedback-{index}",
+            strategy_id=chosen_digest,
+            strategy_revision_digest=chosen_digest,
+            source_task_digest=target_digest,
+            task_profile_digest=target_profile,
+            procedure_archive_digest=prior_archive["archive_digest"],
+            event_rows=source_events.event_rows(),
+            evidence_ref={
+                "evidence_id": f"chain-feedback-trace-{index}",
+                "evidence_digest": _digest_document({
+                    "feedback-trace": index}),
+                "evidence_type": "verified_strategy_feedback_trace",
+            },
+            evidence_verifier=_verify,
+        )
         return {
             "candidates": candidates,
             "selection_record": selection,
@@ -1524,12 +1581,8 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
                 "evidence_digest": "sha256:" + format(130 + index, "064x"),
                 "evidence_type": "independent_procedure_qualification",
             },
-            "source_acquisition_feedback_count": feedback,
-            "source_acquisition_evidence_ref": {
-                "evidence_id": f"chain-acquisition-{index}",
-                "evidence_digest": "sha256:" + format(140 + index, "064x"),
-                "evidence_type": "source_acquisition_feedback_ledger",
-            },
+            "source_acquisition_feedback_trace_receipt": feedback_trace,
+            "source_acquisition_feedback_trace_verifier": _verify,
             "qualification_evidence_verifier": _verify,
             "transfer_disjointness_evidence_verifier": _verify,
             "history_selection_record": history_selection,
@@ -1605,6 +1658,7 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
             "candidate_inventory_verifier": _verify,
             "support_disjointness_verifier": _verify,
             "qualification_evidence_verifier": _verify,
+            "source_acquisition_feedback_trace_verifier": _verify,
             "transfer_disjointness_evidence_verifier": _verify,
             "history_selection_verifiers": {
                 "permission_inventory_verifier": _verify,
