@@ -34,6 +34,7 @@ from work.strategy_feedback_trace_contract import (
     select_strategy_from_verified_receipt_bundles,
 )
 import sentientos.durable_developmental_learning_experiment as durable_learning
+import work.support_fit_history_selection as support_fit_history_selection
 
 pytestmark = pytest.mark.no_legacy_skip
 
@@ -330,7 +331,7 @@ def test_strategy_outcome_bundle_persists_with_exact_durable_task_linkage(
 
 
 def test_procedural_strategy_bundle_persists_without_model_invocation(
-        tmp_path: Any) -> None:
+        tmp_path: Any, monkeypatch: Any) -> None:
     protocol = _protocol()
     store = DurableDevelopmentalLearningProtocolStore(
         tmp_path, invocation_receipt_verifier=lambda **_kwargs: {})
@@ -351,6 +352,25 @@ def test_procedural_strategy_bundle_persists_without_model_invocation(
 
     envelope = store.persist_procedural_strategy_outcome_receipt_bundle(
         **arguments)
+    monkeypatch.setattr(support_fit_history_selection,
+        "build_history_selected_support_fit_attempt_receipt_bundle",
+        lambda **_kwargs: arguments["receipt_bundle"])
+    attempt_envelope = store.persist_procedural_strategy_attempt(
+        protocol=protocol, condition=_CONDITIONS[0],
+        attempt_result={"source_task_digest": task_digest},
+        history_selection_inputs={}, record_id="procedural-store-runner-v1",
+        feedback_trace_evidence_ref={
+            "evidence_id": "attempt-trace-v1",
+            "evidence_digest": "sha256:" + "a" * 64,
+            "evidence_type": "verified_strategy_feedback_trace"},
+        execution_evidence_ref={
+            "evidence_id": "attempt-execution-v1",
+            "evidence_digest": "sha256:" + "b" * 64,
+            "evidence_type": "verified_strategy_execution_receipt"},
+        feedback_trace_evidence_verifier=_strategy_evidence_proof,
+        execution_evidence_verifier=_strategy_evidence_proof,
+        outcome_evidence_verifier=_strategy_evidence_proof)
+    assert attempt_envelope == envelope
     loaded = store.load_procedural_strategy_outcome_receipt_bundle(
         protocol=protocol, envelope_id=envelope["envelope_id"],
         feedback_trace_evidence_verifier=_strategy_evidence_proof,

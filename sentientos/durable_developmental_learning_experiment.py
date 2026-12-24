@@ -6865,6 +6865,58 @@ class DurableDevelopmentalLearningProtocolStore:
                 "durable_learning_strategy_receipt_task_binding_mismatch")
         return dict(envelope)
 
+    def persist_procedural_strategy_attempt(self, *,
+            protocol: Mapping[str, Any], condition: str,
+            attempt_result: Mapping[str, Any],
+            history_selection_inputs: Mapping[str, Any], record_id: str,
+            feedback_trace_evidence_ref: Mapping[str, Any],
+            execution_evidence_ref: Mapping[str, Any],
+            feedback_trace_evidence_verifier: Any,
+            execution_evidence_verifier: Any,
+            outcome_evidence_verifier: Any,
+            qualification_evidence_verifier: Any = None) -> dict[str, Any]:
+        """Build and persist receipts for one measured procedural attempt.
+
+        The attempt's source task must belong to the frozen protocol. The
+        workbench receipt builder derives costs from captured events and the
+        measured execution payload; this store then runs the same independent
+        receipt verification and immutable persistence path as direct bundle
+        submission. Evidence verifiers remain caller-owned custody boundaries.
+        """
+        self._require_protocol_persisted(protocol)
+        task_digest = (attempt_result.get("source_task_digest")
+            if isinstance(attempt_result, Mapping) else None)
+        if (condition not in _CONDITIONS
+                or condition not in protocol.get("condition_contract", {}).get(
+                    "acquisition", [])
+                or not isinstance(task_digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", task_digest) is None
+                or task_digest not in protocol.get(
+                    "acquisition_task_digests", [])):
+            raise ValueError(
+                "durable_learning_procedural_attempt_task_binding_invalid")
+        from work.support_fit_history_selection import (
+            build_history_selected_support_fit_attempt_receipt_bundle,
+        )
+        receipt_bundle = build_history_selected_support_fit_attempt_receipt_bundle(
+            attempt_result=attempt_result,
+            history_selection_inputs=history_selection_inputs,
+            record_id=record_id,
+            feedback_trace_evidence_ref=feedback_trace_evidence_ref,
+            execution_evidence_ref=execution_evidence_ref,
+            feedback_trace_evidence_verifier=(
+                feedback_trace_evidence_verifier),
+            execution_evidence_verifier=execution_evidence_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier,
+            qualification_evidence_verifier=qualification_evidence_verifier)
+        return self.persist_procedural_strategy_outcome_receipt_bundle(
+            protocol=protocol, condition=condition, task_digest=task_digest,
+            receipt_bundle=receipt_bundle,
+            feedback_trace_evidence_verifier=(
+                feedback_trace_evidence_verifier),
+            execution_evidence_verifier=execution_evidence_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier)
+
     def persist_procedural_strategy_outcome_receipt_bundle(self, *,
             protocol: Mapping[str, Any], condition: str, task_digest: str,
             receipt_bundle: Mapping[str, Any],

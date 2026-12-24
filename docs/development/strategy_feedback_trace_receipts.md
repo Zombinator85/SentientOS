@@ -49,6 +49,10 @@ completed attempt into the existing feedback, execution, and outcome receipt
 bundle. It takes cost counts from captured loop events and resource values
 from the digest-bound attempt measurement, then requires independent verifiers
 to bind those values to persisted runner and evaluator evidence.
+`DurableDevelopmentalLearningProtocolStore.persist_procedural_strategy_attempt`
+accepts that measured attempt, builds the bundle, and persists it through the
+existing frozen protocol, condition, task, verifier, and immutable-store checks
+without requiring a model invocation outcome.
 Fixture tests show that the runner and receipts reject malformed or mismatched
 input; they do not establish that production callbacks provide independent
 evaluator evidence, that a strategy learns, or that acquisition cost has
