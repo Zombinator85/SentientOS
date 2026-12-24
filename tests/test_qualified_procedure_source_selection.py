@@ -50,6 +50,7 @@ from work.support_fit_history_selection import (
 from work.strategy_feedback_trace_contract import (
     StrategyFeedbackEventCapture,
     build_strategy_feedback_trace_receipt,
+    build_strategy_execution_receipt,
 )
 from work.strategy_feedback_trace_contract import (
     StrategyFeedbackEventCapture,
@@ -954,6 +955,22 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
         evidence_ref=source_trace_ref,
         evidence_verifier=counted_verify,
     )
+    source_execution = build_strategy_execution_receipt(
+        record_id=source_trace["record_id"],
+        strategy_id=source_trace["strategy_id"],
+        strategy_revision_digest=source_trace["strategy_revision_digest"],
+        source_task_digest=source_trace["source_task_digest"],
+        task_profile_digest=source_trace["task_profile_digest"],
+        procedure_archive_digest=source_trace["procedure_archive_digest"],
+        event_rows_digest=source_trace["event_rows_digest"],
+        elapsed_ns=1234, peak_memory_bytes=5678,
+        evidence_ref={
+            "evidence_id": "generation-execution-v1",
+            "evidence_digest": "sha256:" + "e" * 64,
+            "evidence_type": "verified_strategy_execution_receipt",
+        },
+        evidence_verifier=counted_verify,
+    )
     generation_inputs = dict(
         archive=archive,
         candidates=rows,
@@ -981,18 +998,47 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
         qualification_evidence_verifier=counted_verify,
         source_acquisition_feedback_trace_receipt=source_trace,
         source_acquisition_feedback_trace_verifier=counted_verify,
+        source_acquisition_execution_receipt=source_execution,
+        source_acquisition_execution_receipt_verifier=counted_verify,
     )
     with pytest.raises(ValueError,
             match="cumulative_generation_feedback_trace_input_invalid"):
         qualify_and_append_composition_generation(**{
             **generation_inputs, "source_acquisition_feedback_count": 7})
+    other_execution = build_strategy_execution_receipt(
+        record_id="generation-feedback-other-v1",
+        strategy_id=source_trace["strategy_id"],
+        strategy_revision_digest=source_trace["strategy_revision_digest"],
+        source_task_digest=source_trace["source_task_digest"],
+        task_profile_digest=source_trace["task_profile_digest"],
+        procedure_archive_digest=source_trace["procedure_archive_digest"],
+        event_rows_digest=source_trace["event_rows_digest"],
+        elapsed_ns=1234, peak_memory_bytes=5678,
+        evidence_ref={
+            "evidence_id": "generation-execution-other-v1",
+            "evidence_digest": "sha256:" + "f" * 64,
+            "evidence_type": "verified_strategy_execution_receipt",
+        },
+        evidence_verifier=_verify,
+    )
+    with pytest.raises(ValueError,
+            match="cumulative_generation_execution_trace_binding_mismatch"):
+        qualify_and_append_composition_generation(**{
+            **generation_inputs,
+            "source_acquisition_feedback_trace_verifier": _verify,
+            "source_acquisition_execution_receipt": other_execution,
+            "source_acquisition_execution_receipt_verifier": _verify,
+        })
     generation = qualify_and_append_composition_generation(**generation_inputs)
 
     assert len(archive["entries"]) == 2
     assert generation["generation_record"]["schema_version"] == (
-        "sentientos.cumulative_procedure_generation:v13")
+        "sentientos.cumulative_procedure_generation:v14")
     assert generation["generation_record"][
         "source_acquisition_feedback_trace_digest"] == source_trace[
+            "record_digest"]
+    assert generation["generation_record"][
+        "source_acquisition_execution_receipt_digest"] == source_execution[
             "record_digest"]
     assert generation["generation_record"]["generation"] == 3
     assert generation["generation_record"]["qualification_replayed"] is True
@@ -1003,7 +1049,7 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
         "evidence_receipt_rechecks": (
             selection["evidence_receipt_rechecks"]
             + 2 * search_record["evidence_receipt_rechecks"]
-            + 6 * len(archive["entries"]) + 5),
+            + 6 * len(archive["entries"]) + 7),
         "target_feedback_labels": 2,
         "pair_evaluations": 2 * search_record["pair_evaluations"],
         "source_candidate_records_scanned": (
@@ -1015,6 +1061,8 @@ def test_cumulative_generation_replays_then_appends_to_prior_archive() -> None:
         "primitive_rule_executions": search_record[
             "primitive_rule_executions"] * 2,
         "qualification_examples": 12,
+        "source_acquisition_elapsed_ns": 1234,
+        "source_acquisition_peak_memory_bytes": 5678,
     }
     assert verifier_call_count == generation["generation_record"][
         "cost_observations"]["evidence_receipt_rechecks"]
@@ -1553,6 +1601,25 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
             },
             evidence_verifier=_verify,
         )
+        execution_receipt = build_strategy_execution_receipt(
+            record_id=feedback_trace["record_id"],
+            strategy_id=feedback_trace["strategy_id"],
+            strategy_revision_digest=feedback_trace[
+                "strategy_revision_digest"],
+            source_task_digest=feedback_trace["source_task_digest"],
+            task_profile_digest=feedback_trace["task_profile_digest"],
+            procedure_archive_digest=feedback_trace[
+                "procedure_archive_digest"],
+            event_rows_digest=feedback_trace["event_rows_digest"],
+            elapsed_ns=1000 * index, peak_memory_bytes=4096 + index,
+            evidence_ref={
+                "evidence_id": f"chain-execution-{index}",
+                "evidence_digest": _digest_document({
+                    "execution": index}),
+                "evidence_type": "verified_strategy_execution_receipt",
+            },
+            evidence_verifier=_verify,
+        )
         return {
             "candidates": candidates,
             "selection_record": selection,
@@ -1583,6 +1650,8 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
             },
             "source_acquisition_feedback_trace_receipt": feedback_trace,
             "source_acquisition_feedback_trace_verifier": _verify,
+            "source_acquisition_execution_receipt": execution_receipt,
+            "source_acquisition_execution_receipt_verifier": _verify,
             "qualification_evidence_verifier": _verify,
             "transfer_disjointness_evidence_verifier": _verify,
             "history_selection_record": history_selection,
@@ -1646,6 +1715,8 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
             stage["generation_cost_observations"][
                 "history_permission_inventory_verifications"]
             for stage in stages),
+        "source_acquisition_elapsed_ns": 3000,
+        "source_acquisition_peak_memory_bytes": 8195,
     }
     assert result["chain_record"]["cumulative_cost_observations"] == (
         expected_costs)
@@ -1659,6 +1730,7 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
             "support_disjointness_verifier": _verify,
             "qualification_evidence_verifier": _verify,
             "source_acquisition_feedback_trace_verifier": _verify,
+            "source_acquisition_execution_receipt_verifier": _verify,
             "transfer_disjointness_evidence_verifier": _verify,
             "history_selection_verifiers": {
                 "permission_inventory_verifier": _verify,

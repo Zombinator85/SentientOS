@@ -133,10 +133,12 @@ receipt. Keep the following dimensions separate:
 The cumulative-generation helper now accepts a verified strategy-feedback
 trace for source acquisition and derives the generation's feedback-label
 count from its event rows. It binds that trace to the target task and prior
-archive, then rechecks it during generation replay. Both trace production and
-reverification are charged as receipt-recheck work. The earlier explicit
+archive, then rechecks it during generation replay. A bound execution receipt
+must describe the same event rows and identity; its elapsed time and peak
+memory remain separate cost dimensions. Creation and replay checks for both
+receipts are charged as receipt-recheck work. The earlier explicit
 count-and-reference input remains for replaying existing archives; new
-receipt-driven stages should use the trace path. This is an accounting and
+receipt-driven stages should provide both receipts. This is an accounting and
 provenance change, not evidence that experience improved later acquisition.
 
 - Evaluator feedback labels for source and target acquisition.
