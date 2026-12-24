@@ -28,6 +28,8 @@ Review recomputed the canonical protocol, freeze, score, and independent-audit d
 
 The selector snapshot matching the frozen source hash is preserved at commit [`56206c1`](https://github.com/Zombinator85/SentientOS/blob/56206c1ad253bd70becf087cd6d3264f2a9ad268/sentientos/affine_skill_composition.py). [PR #3938](https://github.com/Zombinator85/SentientOS/pull/3938) merged that implementation with a later context-isolation correction, so the current `main` source differs from the frozen snapshot. The frozen test-file hash identifies its historical test snapshot; the current test file also differs. The private source procedure records and cohort remain unavailable in this repository, so the experiment is not independently reproducible from this report. No private answer key, raw treatment receipt, or frozen cohort is included.
 
+A subsequent local custody check of the frozen source-record digests and protocol metadata confirmed that the two source records bind to distinct recurrence contexts, neither of which overlaps any of the 12 target-task contexts. This supports cross-context reuse within the affine task family. The context identifiers and source records remain private, so this check is not independently reproducible from this repository.
+
 ## Limits
 
 - All 12 tasks reuse the same two untrusted synthetic source procedures. This is not an independent source-pair replication.
