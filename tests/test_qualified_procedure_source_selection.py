@@ -43,6 +43,9 @@ from work.qualified_procedure_source_selection import (
     select_qualified_procedure_sources,
     verify_source_selection_record_integrity,
 )
+from work.support_fit_history_selection import (
+    run_history_selected_support_fit_attempt,
+)
 from work.strategy_feedback_trace_contract import (
     StrategyFeedbackEventCapture,
     verify_strategy_feedback_event_capture_payload,
@@ -606,6 +609,98 @@ def test_composition_search_captures_feedback_and_work_from_actual_loops() -> No
     assert payload["answer_values_recorded"] is False
     assert all("observed_answer" not in row["details"]
         for row in payload["event_records"])
+
+
+def test_history_selected_support_fit_runner_measures_and_qualifies_attempt() -> None:
+    task_digest = "sha256:" + "f" * 64
+    rows = [
+        _row(_qualified(83, multiplier=3, offset=2), 2, 83),
+        _row(_qualified(84, multiplier=2, offset=1), 3, 84),
+    ]
+    support_examples = [
+        {"probe_input": 1, "observed_answer": 11},
+        {"probe_input": 2, "observed_answer": 17},
+    ]
+    search_inputs = {
+        "selection_record": _select(rows, target_digest=task_digest),
+        "candidates": rows,
+        "support_examples": support_examples,
+        "source_qualification_verifier": _verify,
+        "source_acquisition_evidence_verifier": _verify,
+        "transfer_evidence_verifier": _verify,
+        "candidate_inventory_verifier": _verify,
+        "support_disjointness_evidence_ref": {
+            "evidence_id": "runner-support-v1",
+            "evidence_digest": "sha256:" + "8" * 64,
+            "evidence_type": "target_support_disjointness",
+        },
+        "support_disjointness_verifier": _verify,
+    }
+    profile_digest = "sha256:" + "1" * 64
+    archive_digest = "sha256:" + "2" * 64
+    selection_inputs = {
+        "task_profile_digest": profile_digest,
+        "procedure_archive_digest": archive_digest,
+        "permission_inventory_digest": "sha256:" + "3" * 64,
+        "history_records": [],
+        "history_inventory_evidence_ref": {
+            "evidence_id": "runner-history-v1",
+            "evidence_digest": "sha256:" + "4" * 64,
+            "evidence_type": "frozen_strategy_outcome_inventory",
+        },
+        "history_inventory_verifier": _verify,
+        "outcome_evidence_verifier": _verify,
+        "history_permission_inventory_verifier": _verify,
+    }
+    search_input_digests = [
+        _digest_probe(value) for value in (1, 2)]
+    context = {
+        "target_task_digest": task_digest,
+        "target_task_family_id": AFFINE_FAMILY,
+        "target_recurrence_context_id": _CONTEXT,
+        "target_recurrence_context_status": "stable",
+        "active_model_identity_digest": _MODEL,
+        "qualification_probe_inputs": list(range(700, 712)),
+        "prior_exposed_probe_input_digests": search_input_digests,
+    }
+    outcome_ref = {"evidence_id": "runner-outcome-v1",
+        "evidence_digest": "sha256:" + "5" * 64,
+        "evidence_type": "independently_scored_strategy_outcome"}
+
+    result = run_history_selected_support_fit_attempt(
+        search_inputs=search_inputs,
+        history_selection_inputs=selection_inputs,
+        qualification_context=context,
+        qualification_evaluator=lambda **kwargs: {
+            "correct_count": len(kwargs["qualification_probe_inputs"]),
+            "wrong_count": 0, "abstained_count": 0,
+            "qualification_evidence_ref": {
+                "evidence_id": "runner-qualification-v1",
+                "evidence_digest": "sha256:" + "6" * 64,
+                "evidence_type": "independent_procedure_qualification"},
+            "outcome_evidence_ref": outcome_ref},
+        qualification_evidence_verifier=_verify)
+
+    assert result["termination_status"] == "qualified"
+    assert result["selection_record"] is not None
+    assert result["qualified_procedure"]["target_task_digest"] == task_digest
+    assert result["elapsed_ns"] > 0
+    assert result["peak_memory_bytes"] >= 0
+    assert result["memory_measurement_method"] == "python_tracemalloc_peak"
+    assert result["execution_measurement_payload_digest"] == _digest_document(
+        result["execution_measurement_payload"])
+    assert result["execution_measurement_payload"][
+        "event_capture_payload_digest"] == result["event_capture_payload"][
+            "payload_digest"]
+    payload = verify_strategy_feedback_event_capture_payload(
+        result["event_capture_payload"])
+    event_kinds = [row["event_kind"] for row in payload["event_records"]]
+    assert event_kinds.count("source_feedback_label") == 2
+    assert event_kinds.count("candidate_example_evaluation") == result[
+        "search_record"]["candidate_example_executions"]
+    assert event_kinds.count("selection_work_unit") == result[
+        "selection_record"]["selection_work_units"]
+    assert event_kinds.count("qualification") == 1
 
 
 def test_composition_search_budget_exceeded_still_counts_pair_checks() -> None:

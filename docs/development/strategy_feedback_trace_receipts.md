@@ -39,12 +39,17 @@ condition-scoped prefix of the precommitted task sequence, re-verifies every
 bundle, and rejects gaps or receipts from later tasks before returning records
 to the existing verified-history selector.
 
-This is an accounting contract, not a runner or experiment result. Fixture
-tests show that the receipt rejects malformed or mismatched input; they do not
-establish that a live runner emits complete traces, that a strategy learns,
-or that acquisition cost has fallen. A live runner must still produce the event
-and execution evidence and independently verify it; fixture verifiers are not
-study evidence. The bundle measures strategy replay costs; lifecycle totals
-must also include history construction, qualification, retrieval, correction,
-failed candidates, and later acquisition through the existing lifecycle cost
-ledger. Preserve and independently verify each cited source receipt.
+`run_history_selected_support_fit_attempt` connects the existing bounded
+source search, history selector, sealed qualification callback, and event
+capture. It returns a digest-bound execution measurement with elapsed time and
+Python allocation peak explicitly labeled. This is a workbench runner and
+accounting contract, not a production custody path or experiment result.
+Fixture tests show that the runner and receipts reject malformed or mismatched
+input; they do not establish that production callbacks provide independent
+evaluator evidence, that a strategy learns, or that acquisition cost has
+fallen. An owner-backed runner must persist and independently verify the event,
+execution, and outcome evidence; fixture verifiers are not study evidence. The
+bundle measures strategy replay costs; lifecycle totals must also include
+history construction, qualification, retrieval, correction, failed candidates,
+and later acquisition through the existing lifecycle cost ledger. Preserve and
+independently verify each cited source receipt.
