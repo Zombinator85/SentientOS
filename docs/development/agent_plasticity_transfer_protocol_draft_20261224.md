@@ -75,10 +75,12 @@ reproducibility.
 
 Current `main` has bounded procedure composition and qualification, a
 receipt-rechecked strategy-history selector, and a unit-preserving lifecycle
-cost ledger. PR #3957 adds a digest-bound consolidated strategy-history input
-to the existing experiment-only selector; it is open and all required CI
-checks passed at its recorded head. Until it merges, a study using that
-adapter must bind the exact PR commit or use only current-main functionality.
+cost ledger. Merged PR #3957 adds a digest-bound consolidated strategy-history
+input to the existing experiment-only selector. Merged PR #3958 adds the
+`first_discriminating_split:v1` binary query policy alongside
+`maximum_entropy:v1` and exposes the selector's source-profile scope through
+the bounded-composition wrapper. These changes are on current `main`; they
+are experiment-only mechanisms, not evidence of improved learning.
 
 The current selector has fixture tests, not evidence of developmental
 improvement. This protocol does not add resident-memory writes or runtime
@@ -93,9 +95,9 @@ dimensions. In the bounded-composition wrapper, however, strategy IDs identify
 specific procedure pairs from one frozen archive. Cross-profile selection
 with this wrapper tests reuse of pair-outcome history; by itself it does not
 demonstrate transfer of an acquisition method to a new task family. The
-consolidated path is available in PR #3957 at commit
-`95a928a29a51164f829759ca3f16336a1ce73cbb`; bind that exact revision unless
-the PR has merged.
+consolidated path is in current `main` via merge commit
+`755de89604a68903761dcf9317a1022a0ba685bf`. The adapter remains fixture-
+tested and does not establish empirical transfer or cost reduction.
 
 An additional current-main callable audit found
 `sentientos.experimental_binary_feedback_acquisition`, which chooses a
@@ -107,25 +109,16 @@ The binary routine is a candidate-acquisition method; the composition
 routines are candidate-generation methods. Their input pools, evaluator
 feedback, and cost units differ, so they are not a valid pair of strategy arms
 under one outcome ledger without a common frozen task and feedback contract.
-The current branch's second query policy uses the existing binary feedback
-contract instead of claiming that the composition routines form a method
-library.
+The merged binary-feedback module now has two executable query policies under
+one candidate/probe contract, one-bit feedback, and receipt-verification path.
+Their fixture tests show that query choices can differ and replay through the
+feedback sequence. They do not show that retained method history selects the
+better policy or improves qualification on a held-out family.
 
-This branch now adds `first_discriminating_split:v1` beside the existing
-`maximum_entropy:v1` query policy in the binary-feedback module. Both policies
-operate over the same candidate/probe contract, one-bit evaluator response,
-and receipt-verification path. A CPU fixture verifies their query choices can
-differ and that both replay through the verified feedback sequence. This
-establishes a second executable query policy for future comparison; it does
-not establish that prior experience selects the better policy, improves
-qualification, or transfers across task families. Method-history records
-still need an independently scored, family-disjoint source/target study.
-
-This branch now exposes the existing selector's source-profile scope through
-the bounded-composition wrapper and tests that records from one profile can
-select for a different target profile while the pair inventory is fixed. That
-adapter is not in `main` until this branch is reviewed and merged. The test
-uses fixture receipts and establishes only the scope-wiring behavior.
+The cross-profile wrapper also uses fixture receipts. It proves scope wiring
+and target-profile exclusion only. The saved source-selection transfer result
+is a separate procedure-selection study; it is not a test of transfer between
+the two query-policy methods.
 
 The remaining work is a frozen cohort and an independent four-arm runner/
 scorer that enforces family exclusion, identical initial archives, checkpoint
@@ -135,6 +128,71 @@ plus independently scored outcomes that do not reveal or identify the
 target-family procedure. These are experimental orchestration and custody
 requirements. The shared query-policy implementations do not justify a
 second selector subsystem.
+
+## Evidence state on current main
+
+This inventory was reconciled against `main` at
+`b07200eb5b846653e01cb305efb6c680a4064e79` on 2027-01-01.
+
+The following saved CPU results inform this protocol. Their protocols,
+families, treatments, and cost coverage differ, so do not pool them into one
+learning curve:
+
+- **[Generation 2 result](cumulative_procedure_history_generation2_v2_result.md):**
+  history-enabled qualification was 30/30 with 360/360 held-out predictions
+  correct; history-withheld was 3/30 and
+  36/360. Both arms had the same archive and selector, and both already
+  contained procedures from the preceding generation. The result supports
+  selection from generation-two outcome history within the tested rewrite
+  family; it does not isolate the prior generation's acquisition effect or
+  establish full lifecycle savings.
+- **[Generation 3 result](cumulative_procedure_history_generation3_result.md):**
+  with the same 38-procedure archive and selector, history-enabled
+  qualification was 40/40 with 480/480 held-out
+  predictions correct; history-withheld was 1/40 and 12/480. The result
+  supports history-conditioned procedure selection in the tested family. It
+  does not establish lower lifecycle cost, autonomous family discovery, or
+  transfer beyond that family.
+- **[Generation 4 score](cumulative_procedure_history_generation4_history_stage_score.md):**
+  both history-enabled and withheld arms qualified 0/15 and scored 0/180
+  held-out outputs. This is a null result for
+  that frozen family, not evidence that history never helps.
+- **[400-target result](cross_domain_composition_acquisition_efficiency_result.md):**
+  retained procedures and no-history search each selected 400/400 targets and
+  scored 2,400/2,400 held-out items;
+  candidate-example evaluations were 160,000 versus 1,296,000. The arms had
+  different candidate libraries, and source acquisition and no-history grammar
+  construction costs were excluded. This is target-stage archive reuse, not a
+  same-library history ablation or lifecycle-cost result.
+- **[Sequential-history result](sequential_acquisition_history_profile_exploration_result_20261222.md):**
+  all arms qualified 54/54 and scored 648/648 held-out outputs. Cumulative
+  online history made the same
+  strategy choices as static seed history on all 54 tasks and cost more on
+  every listed axis than static history. The saved audit says 15/15 frozen
+  implementation pins matched at audit time, but the current source tree
+  reproduces 13/15 and the exact historical checkout is unavailable. This is
+  a saved, audited null incremental-accumulation result under the tested
+  selector, without fresh source-bound reproduction.
+- **[Source-selection result](qualified_procedure_source_selection_transfer_result_20261221.md):**
+  history selected and qualified 8/8 targets with 64/64 held-out outputs,
+  versus 1/8 and 47/64 for frozen
+  archive order. The history arm used 512 transfer-feedback labels and extra
+  receipt rechecks; one frozen implementation source was unavailable for a
+  fresh rerun. It does not establish autonomous source discovery or lower
+  total cost.
+- **[Affine composition result](affine_composition_order_confirmatory_result.md):**
+  treatment and no-history control each scored 72/72 outputs across 12 tasks,
+  using 12 versus 24 target feedback labels.
+  Source-procedure acquisition cost was excluded, and the exact frozen source
+  checkout is not available from public GitHub. This remains one-family,
+  target-stage evidence.
+
+These results support several narrow system-level reuse effects and include
+clear null findings. They do not yet show that experience improves the
+acquisition process across fresh, family-excluded generations. The method-level
+four-arm study below remains necessary; its fixed library, family exclusion,
+fresh-process checkpoints, retention scoring, and complete cost vector address
+gaps that the existing results do not close.
 
 ## Design
 
@@ -157,9 +215,10 @@ MetaExp, but do not reuse its model-training claim.
 Keep these objects distinct in every record:
 
 1. **Acquisition strategy:** a fixed, versioned candidate from a shared
-   strategy library. No current-main method-level strategy library or
-   executor map has yet been verified. Existing history IDs describe
-   procedure candidates/pairs or their semantic outcomes, not stable
+   strategy library. Current `main` has two executable query-policy
+   candidates, but no independently verified method-history record contract
+   or frozen executor map for a family-held-out study. Existing history IDs
+   describe procedure candidates/pairs or their semantic outcomes, not stable
    acquisition methods. A study cannot claim method transfer until candidate
    methods are concretely implemented and their IDs are independent of
    source-family winning solutions.
