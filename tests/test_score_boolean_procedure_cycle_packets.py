@@ -453,6 +453,62 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
         scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
         public_key=public)
 
+    # The oracle replays the protected close receipt before attesting a
+    # generation-zero static-history policy. The request carries only its
+    # basename; the receipt itself is supplied by the protected oracle store.
+    target = cohort["generations"][0]["tasks_by_condition"][
+        "no-library-static-history"][0]
+    target_digest = boolean_procedure_task_digest(task=target)
+    profile_digest = cycle_task_profile_digest(task=target)
+    selection = packets._select_seed_history(receipt=receipt,
+        seed_cohort=seed_cohort, task_profile_digest=profile_digest,
+        procedure_archive_digest=ARCHIVE_DIGEST,
+        strategy_revision_digests=REVISIONS,
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public)
+    history_policy = build_cycle_strategy_policy(
+        arm_condition="no-library-static-history",
+        task_digest=target_digest, task_profile_digest=profile_digest,
+        generation_index=0, history_source_ids=["seed"],
+        history_closure_digests=[receipt["close_digest"]],
+        strategy_revision_digests=REVISIONS, selection_record=selection,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    monkeypatch.setattr(packets, "_read_seed_close_result",
+        lambda *, result_name: receipt)
+    history_request = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_request:v1",
+        "action": "history_policy_attestation",
+        "cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed_cohort),
+        "generation_index": 0, "protocol_digest": PROTOCOL_DIGEST,
+        "scorer_software_digest": SCORER_DIGEST,
+        "signing_key_id": KEY_ID,
+        "seed_close_result_name": "cycle-score-seed.result.json",
+        "strategy_policy": history_policy}
+    attested = _process_request(request=history_request, cohort=cohort,
+        seed_cohort=seed_cohort, key=key, public_key=public, key_id=KEY_ID)
+    assert attested["action"] == "history_policy_attestation"
+    assert attested["strategy_policy"] == history_policy
+    assert verify_cycle_strategy_policy_attestation(
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public, policy=history_policy,
+        attestation=attested["attestation"])
+
+    import copy
+    tampered_receipt = copy.deepcopy(receipt)
+    tampered_receipt["scores"][0]["search_work"][
+        "candidate_example_evaluations"] += 1
+    monkeypatch.setattr(packets, "_read_seed_close_result",
+        lambda *, result_name: tampered_receipt)
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_seed_history_receipt_invalid"):
+        _process_request(request=history_request, cohort=cohort,
+            seed_cohort=seed_cohort, key=key, public_key=public,
+            key_id=KEY_ID)
+
 
 def _runner_packet(*, task, condition, policy_digest,
         action="propose", program=None):

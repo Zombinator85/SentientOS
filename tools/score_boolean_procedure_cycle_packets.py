@@ -32,19 +32,27 @@ from tools.score_boolean_procedure_cycle_independent import (
     release_boolean_procedure_acquisition_examples,
     score_boolean_procedure_cycle_program,
     score_boolean_procedure_cycle_qualification,
+    verify_boolean_procedure_cycle_seed_close_attestation,
+    verify_boolean_procedure_score_attestation,
 )
 from tools.boolean_procedure_cycle_strategy_policy import (
     SEED_POLICY_SCHEMA,
+    build_cycle_strategy_policy,
     create_cycle_strategy_policy_attestation,
     verify_cycle_strategy_policy,
     verify_cycle_strategy_policy_attestation,
 )
 from tools.search_boolean_procedure_cycle_candidates import (
+    DEFAULT_STRATEGY_ORDER,
     verify_cycle_search_event_payload,
 )
 from tools.prepare_cognition_cycle_cohort import (
     audit_cycle_seed_cohort,
     cycle_task_profile_digest,
+)
+from work.acquisition_strategy_history_ablation import (
+    build_acquisition_strategy_outcome_record,
+    select_experiment_acquisition_strategy,
 )
 
 
@@ -662,6 +670,274 @@ def _read_json(*, path: Path, owner: str, group: str,
     return dict(value)
 
 
+def _read_seed_close_result(*, result_name: str) -> dict[str, Any]:
+    """Load one oracle-owned seed close receipt by basename only."""
+    if (not isinstance(result_name, str) or _NAME.fullmatch(result_name) is None
+            or not result_name.endswith(".result.json")):
+        raise CycleOraclePacketError("cycle_oracle_seed_close_name_invalid")
+    return _read_json(path=SCORES / result_name, owner=ORACLE,
+        group=SEALED_GROUP, mode=0o640)
+
+
+def _build_seed_history_records(*, receipt: Mapping[str, Any],
+        seed_cohort: Mapping[str, Any], protocol_digest: str,
+        scorer_software_digest: str, signing_key_id: str,
+        public_key: bytes, procedure_archive_digest: str,
+        strategy_revision_digests: Mapping[str, str]
+        ) -> tuple[list[dict[str, Any]], Any]:
+    """Derive selector outcomes only from a signed, frozen seed close."""
+    from tools.prepare_cognition_cycle_cohort import audit_cycle_seed_cohort
+
+    audit = audit_cycle_seed_cohort(cohort=seed_cohort)
+    if (not verify_boolean_procedure_cycle_seed_close_attestation(
+                receipt=receipt, protocol_digest=protocol_digest,
+                scorer_software_digest=scorer_software_digest,
+                signing_key_id=signing_key_id, public_key=public_key)
+            or receipt.get("seed_cohort_id") != seed_cohort.get("seed_cohort_id")
+            or receipt.get("seed_design_digest")
+                != seed_cohort.get("seed_design_digest")
+            or receipt.get("seed_roster_audit_digest")
+                != audit.get("audit_digest")
+            or receipt.get("strategy_priority_counts")
+                != audit.get("strategy_priority_counts")
+            or not _valid_digest(procedure_archive_digest)
+            or not isinstance(strategy_revision_digests, Mapping)
+            or set(strategy_revision_digests) != set(DEFAULT_STRATEGY_ORDER)
+            or any(not _valid_digest(value)
+                for value in strategy_revision_digests.values())):
+        raise CycleOraclePacketError("cycle_oracle_seed_history_receipt_invalid")
+
+    expected_score_fields = {
+        "seed_task_index", "generation_index", "strategy_priority_id",
+        "task_digest", "response_digest", "policy_digest",
+        "task_profile_digest", "procedure_archive_digest",
+        "strategy_revision_digests", "strategy_order", "strategy_policy",
+        "strategy_policy_attestation", "search_work",
+        "qualification_score_digest", "score", "attestation",
+    }
+    entries = seed_cohort["tasks"]
+    if not isinstance(receipt.get("scores"), list) or len(
+            receipt["scores"]) != len(entries):
+        raise CycleOraclePacketError("cycle_oracle_seed_history_roster_invalid")
+    rows_by_index: dict[int, Mapping[str, Any]] = {}
+    proof_bindings: dict[tuple[str, str], dict[str, Any]] = {}
+    records: list[dict[str, Any]] = []
+
+    for raw_row in receipt["scores"]:
+        if (not isinstance(raw_row, Mapping)
+                or set(raw_row) != expected_score_fields
+                or type(raw_row.get("seed_task_index")) is not int
+                or raw_row["seed_task_index"] in rows_by_index
+                or not 0 <= raw_row["seed_task_index"] < len(entries)):
+            raise CycleOraclePacketError(
+                "cycle_oracle_seed_history_row_invalid")
+        index = raw_row["seed_task_index"]
+        entry = entries[index]
+        task = entry["task"]
+        task_digest = boolean_procedure_task_digest(task=task)
+        profile_digest = cycle_task_profile_digest(task=task)
+        policy = raw_row.get("strategy_policy")
+        policy_attestation = raw_row.get("strategy_policy_attestation")
+        try:
+            checked_policy = verify_cycle_strategy_policy(policy=policy)
+        except (TypeError, ValueError) as exc:
+            raise CycleOraclePacketError(
+                "cycle_oracle_seed_history_policy_invalid") from exc
+        if (raw_row.get("generation_index") != entry["generation_index"]
+                or raw_row.get("strategy_priority_id")
+                    != entry["strategy_priority_id"]
+                or raw_row.get("task_digest") != task_digest
+                or raw_row.get("task_profile_digest") != profile_digest
+                or raw_row.get("procedure_archive_digest")
+                    != procedure_archive_digest
+                or raw_row.get("strategy_revision_digests")
+                    != dict(strategy_revision_digests)
+                or checked_policy.get("seed_task_index") != index
+                or checked_policy.get("task_digest") != task_digest
+                or checked_policy.get("task_profile_digest") != profile_digest
+                or checked_policy.get("procedure_archive_digest")
+                    != procedure_archive_digest
+                or checked_policy.get("seed_priority_strategy_id")
+                    != entry["strategy_priority_id"]
+                or checked_policy.get("strategy_revision_digests")
+                    != dict(strategy_revision_digests)
+                or checked_policy.get("policy_digest")
+                    != raw_row.get("policy_digest")
+                or checked_policy.get("strategy_order")
+                    != raw_row.get("strategy_order")
+                or not verify_cycle_strategy_policy_attestation(
+                    protocol_digest=protocol_digest,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id, public_key=public_key,
+                    policy=checked_policy, attestation=policy_attestation)):
+            raise CycleOraclePacketError(
+                "cycle_oracle_seed_history_policy_binding_invalid")
+        score = raw_row.get("score")
+        score_attestation = raw_row.get("attestation")
+        if (not isinstance(score, Mapping)
+                or score.get("candidate_qualified") is not True
+                or score.get("task_digest") != task_digest
+                or score.get("response_digest") != raw_row.get("response_digest")
+                or not _valid_digest(score.get("candidate_program_digest"))
+                or score.get("answer_values_recorded") is not False
+                or score.get("answer_values_revealed") is not False
+                or not _valid_digest(raw_row.get("qualification_score_digest"))
+                or not verify_boolean_procedure_score_attestation(
+                    protocol_digest=protocol_digest,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id, public_key=public_key,
+                    score=score, attestation=score_attestation)):
+            raise CycleOraclePacketError(
+                "cycle_oracle_seed_history_score_invalid")
+        work = raw_row.get("search_work")
+        expected_work_fields = {"search_calls", "candidate_programs_enumerated",
+            "candidate_evaluations", "candidate_example_evaluations",
+            "library_candidates_scanned", "library_candidates_proposed"}
+        support_count = sum(row.get("role") == "acquisition"
+            for row in task["probe_rows"])
+        if (not isinstance(work, Mapping)
+                or set(work) != expected_work_fields
+                or any(type(value) is not int or value < 0
+                    for value in work.values())
+                or work["search_calls"] < 1
+                or work["candidate_evaluations"] < 1
+                or work["candidate_programs_enumerated"]
+                    < work["candidate_evaluations"]
+                or work["candidate_example_evaluations"]
+                    != work["candidate_evaluations"] * support_count
+                or work["library_candidates_scanned"] != 0
+                or work["library_candidates_proposed"] != 0):
+            raise CycleOraclePacketError(
+                "cycle_oracle_seed_history_cost_invalid")
+
+        record_id = f"seed-{seed_cohort['seed_cohort_id']}-{index:02d}"
+        evidence_ref = {
+            "evidence_id": record_id,
+            "evidence_digest": receipt["close_digest"],
+            "evidence_type": "independently_scored_strategy_outcome",
+        }
+        bindings = {
+            "record_id": record_id,
+            "strategy_id": entry["strategy_priority_id"],
+            "strategy_revision_digest": strategy_revision_digests[
+                entry["strategy_priority_id"]],
+            "source_task_digest": task_digest,
+            "task_profile_digest": profile_digest,
+            "procedure_archive_digest": procedure_archive_digest,
+            "termination_status": "qualified",
+            "pair_evaluations": 0,
+            "candidate_example_evaluations": work[
+                "candidate_example_evaluations"],
+            "feedback_label_count": support_count,
+            "selection_work_units": 0,
+            "elapsed_ns": None,
+            "peak_memory_bytes": None,
+            "candidate_selection_digest": checked_policy["policy_digest"],
+            "qualified_procedure_digest": score[
+                "candidate_program_digest"],
+        }
+        proof_bindings[(record_id, receipt["close_digest"])] = bindings
+
+        def verify_outcome(*, evidence_ref: Mapping[str, Any],
+                expected_bindings: Mapping[str, Any]) -> dict[str, Any]:
+            key = (evidence_ref.get("evidence_id"),
+                evidence_ref.get("evidence_digest"))
+            matched = proof_bindings.get(key)
+            if (evidence_ref.get("evidence_type")
+                    != "independently_scored_strategy_outcome"
+                    or matched is None or dict(expected_bindings) != matched):
+                return {}
+            return {"evidence_id": key[0], "evidence_digest": key[1],
+                "verified": True, "bindings": dict(matched)}
+
+        record = build_acquisition_strategy_outcome_record(
+            **bindings, evidence_ref=evidence_ref,
+            evidence_verifier=verify_outcome)
+        records.append(record)
+        rows_by_index[index] = raw_row
+
+    if set(rows_by_index) != set(range(len(entries))):
+        raise CycleOraclePacketError("cycle_oracle_seed_history_roster_invalid")
+
+    def verify_outcome(*, evidence_ref: Mapping[str, Any],
+            expected_bindings: Mapping[str, Any]) -> dict[str, Any]:
+        key = (evidence_ref.get("evidence_id"),
+            evidence_ref.get("evidence_digest"))
+        matched = proof_bindings.get(key)
+        if (evidence_ref.get("evidence_type")
+                != "independently_scored_strategy_outcome"
+                or matched is None or dict(expected_bindings) != matched):
+            return {}
+        return {"evidence_id": key[0], "evidence_digest": key[1],
+            "verified": True, "bindings": dict(matched)}
+
+    return records, verify_outcome
+
+
+def _select_seed_history(*, receipt: Mapping[str, Any],
+        seed_cohort: Mapping[str, Any], task_profile_digest: str,
+        procedure_archive_digest: str,
+        strategy_revision_digests: Mapping[str, str], protocol_digest: str,
+        scorer_software_digest: str, signing_key_id: str,
+        public_key: bytes) -> dict[str, Any]:
+    records, outcome_verifier = _build_seed_history_records(
+        receipt=receipt, seed_cohort=seed_cohort,
+        protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_software_digest,
+        signing_key_id=signing_key_id, public_key=public_key,
+        procedure_archive_digest=procedure_archive_digest,
+        strategy_revision_digests=strategy_revision_digests)
+    inventory_ref = {
+        "evidence_id": seed_cohort["seed_cohort_id"],
+        "evidence_digest": receipt["close_digest"],
+        "evidence_type": "frozen_strategy_outcome_inventory",
+    }
+    inventory_rows = sorted(({"record_id": row["record_id"],
+        "record_digest": row["record_digest"]} for row in records),
+        key=lambda row: row["record_id"])
+    inventory_bindings = {
+        "history_inventory_digest": _digest(inventory_rows),
+        "history_record_count": len(records),
+        "task_profile_digest": task_profile_digest,
+        "history_task_profile_digests": [task_profile_digest],
+        "procedure_archive_digest": procedure_archive_digest,
+        "history_procedure_archive_digests": [procedure_archive_digest],
+        "strategy_revision_digests": dict(strategy_revision_digests),
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+    }
+
+    def verify_inventory(*, evidence_ref: Mapping[str, Any],
+            expected_bindings: Mapping[str, Any]) -> dict[str, Any]:
+        if (dict(evidence_ref) != inventory_ref
+                or dict(expected_bindings) != inventory_bindings):
+            return {}
+        return {"evidence_id": evidence_ref["evidence_id"],
+            "evidence_digest": evidence_ref["evidence_digest"],
+            "verified": True, "bindings": dict(inventory_bindings)}
+
+    selection = select_experiment_acquisition_strategy(
+        strategy_revision_digests=strategy_revision_digests,
+        default_strategy_id=DEFAULT_STRATEGY_ORDER[0],
+        task_profile_digest=task_profile_digest,
+        procedure_archive_digest=procedure_archive_digest,
+        history_records=records,
+        history_inventory_evidence_ref=inventory_ref,
+        history_inventory_verifier=verify_inventory,
+        outcome_evidence_verifier=outcome_verifier,
+        history_procedure_archive_digests=[procedure_archive_digest],
+        minimum_observations_per_strategy=2)
+    counts = selection.get("strategy_observation_counts")
+    if (selection.get("fallback_reason") is not None
+            or not isinstance(counts, Mapping)
+            or set(counts) != set(DEFAULT_STRATEGY_ORDER)
+            or any(counts.get(strategy) < 2
+                for strategy in DEFAULT_STRATEGY_ORDER)):
+        raise CycleOraclePacketError(
+            "cycle_oracle_seed_history_insufficient_matching_outcomes")
+    return selection
+
+
 def _key_identity(*, key_path: Path) -> tuple[Any, bytes, str]:
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -850,6 +1126,103 @@ def _process_request(*, request: Mapping[str, Any],
             "scorer_software_digest": request["scorer_software_digest"],
             "signing_key_id": key_id,
             "strategy_policy": checked,
+            "attestation": attestation,
+            "answer_values_revealed": False,
+            "heldout_answers_accessed": False,
+            "authority": False,
+        }
+        return {**semantic, "packet_digest": _digest(semantic),
+            "oracle_public_key_hex": public_key.hex()}
+    if request.get("action") == "history_policy_attestation":
+        expected = common | {"generation_index", "strategy_policy",
+            "seed_close_result_name"}
+        if set(request) != expected or request.get("generation_index") != 0:
+            raise CycleOraclePacketError(
+                "cycle_oracle_history_policy_scope_invalid")
+        try:
+            supplied = verify_cycle_strategy_policy(
+                policy=request["strategy_policy"])
+        except ValueError as exc:
+            raise CycleOraclePacketError(
+                "cycle_oracle_policy_invalid") from exc
+        if (supplied.get("history_policy") != "static_seed"
+                or supplied.get("generation_index") != 0
+                or supplied.get("arm_condition") not in {
+                    "no-library-static-history", "library-static-history"}
+                or supplied.get("history_source_ids") != ["seed"]):
+            raise CycleOraclePacketError(
+                "cycle_oracle_history_policy_scope_invalid")
+        task = _find_task(cohort=cohort, generation_index=0,
+            arm_condition=supplied["arm_condition"],
+            task_digest=supplied["task_digest"])
+        profile_digest = cycle_task_profile_digest(task=task)
+        if supplied.get("task_profile_digest") != profile_digest:
+            raise CycleOraclePacketError(
+                "cycle_oracle_policy_task_profile_mismatch")
+        receipt = _read_seed_close_result(
+            result_name=request["seed_close_result_name"])
+        selection = _select_seed_history(receipt=receipt,
+            seed_cohort=seed_cohort,
+            task_profile_digest=profile_digest,
+            procedure_archive_digest=supplied["procedure_archive_digest"],
+            strategy_revision_digests=supplied[
+                "strategy_revision_digests"],
+            protocol_digest=request["protocol_digest"],
+            scorer_software_digest=request["scorer_software_digest"],
+            signing_key_id=key_id, public_key=public_key)
+        expected_policy = build_cycle_strategy_policy(
+            arm_condition=supplied["arm_condition"],
+            task_digest=supplied["task_digest"],
+            task_profile_digest=profile_digest,
+            generation_index=0, history_source_ids=["seed"],
+            history_closure_digests=[receipt["close_digest"]],
+            strategy_revision_digests=supplied[
+                "strategy_revision_digests"],
+            selection_record=selection,
+            procedure_archive_digest=supplied[
+                "procedure_archive_digest"])
+        if dict(supplied) != expected_policy:
+            raise CycleOraclePacketError(
+                "cycle_oracle_history_policy_replay_mismatch")
+        selection_inputs = {
+            "receipt": receipt, "seed_cohort": seed_cohort,
+            "task_profile_digest": profile_digest,
+            "procedure_archive_digest": supplied[
+                "procedure_archive_digest"],
+            "strategy_revision_digests": supplied[
+                "strategy_revision_digests"],
+            "protocol_digest": request["protocol_digest"],
+            "scorer_software_digest": request["scorer_software_digest"],
+            "signing_key_id": key_id, "public_key": public_key,
+        }
+
+        def reverify_selection(*, selection_record: Mapping[str, Any],
+                **inputs: Any) -> dict[str, Any]:
+            replay = _select_seed_history(**inputs)
+            if dict(selection_record) != replay:
+                raise CycleOraclePacketError(
+                    "cycle_oracle_history_selection_replay_mismatch")
+            return {"selection_digest": replay["selection_digest"],
+                "outcome_receipts_reverified": True,
+                "history_inventory_reverified": True,
+                "authority": False}
+
+        attestation = create_cycle_strategy_policy_attestation(
+            protocol_digest=request["protocol_digest"],
+            scorer_software_digest=request["scorer_software_digest"],
+            signing_key_id=key_id, policy=expected_policy, signer=key.sign,
+            selection_record=selection, selection_inputs=selection_inputs,
+            selection_reverifier=reverify_selection)
+        semantic = {
+            "schema_version": PACKET_SCHEMA,
+            "action": "history_policy_attestation",
+            "cohort_digest": request["cohort_digest"],
+            "seed_cohort_digest": request["seed_cohort_digest"],
+            "generation_index": 0,
+            "protocol_digest": request["protocol_digest"],
+            "scorer_software_digest": request["scorer_software_digest"],
+            "signing_key_id": key_id,
+            "strategy_policy": expected_policy,
             "attestation": attestation,
             "answer_values_revealed": False,
             "heldout_answers_accessed": False,
