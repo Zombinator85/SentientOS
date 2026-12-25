@@ -1,0 +1,35 @@
+# Independent scoring for Boolean procedure cycles
+
+`tools/score_boolean_procedure_cycle_independent.py` is a reference scorer for
+private, frozen Boolean procedure task plans. It computes task outputs in its
+own bounded interpreter and does not import the SentientOS procedure runtime,
+archive, search, acquisition runner, or model code. It supports the integer,
+text, and sequence-text Boolean operators in the experimental operator PRs,
+plus typed `boolean_not` composition.
+
+## Custody boundary
+
+Task plans contain the hidden reference program and a random 256-bit custody
+nonce. Keep plans and nonces in the private scorer domain. The
+`boolean_procedure_task_digest` function creates a nonce-bound commitment for
+the runner's response packet. The
+`release_boolean_procedure_acquisition_examples` function returns only rows
+marked `acquisition`; qualification and held-out answer values are never
+returned by it. The scorer returns per-probe commitments and outcome classes,
+not the program, inputs, predictions, or answer values.
+
+Each task must declare distinct acquisition, qualification, and held-out
+inputs. The scorer checks disjointness within that task. A separate frozen
+roster audit must check non-overlap across source tasks, conditions, contexts,
+and generations before any answers are available. This module does not create
+or custody a cohort, sign independent score attestations, verify cross-task
+roster overlap, or measure learning efficiency.
+
+## Evidence boundary
+
+Tests use public fixtures and verify interpreter and response-contract
+behavior only. Green tests do not establish independent custody, qualification,
+transfer, retention, cumulative learning, or developmental improvement. A real
+cycle still needs frozen source and target rosters, a separate scorer process,
+implementation digests, receipt verification, matched controls, restart and
+correction checks, and complete lifecycle cost accounting.

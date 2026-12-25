@@ -1,0 +1,328 @@
+"""Independent reference scorer for private Boolean procedure-cycle tasks.
+
+This module intentionally does not import the procedural skill runtime. Task
+plans contain a hidden, bounded reference program and a random custody nonce;
+the experiment runner receives task inputs and acquisition labels through its
+own channel. Scoring output contains counts and commitments, never answer
+values or the hidden program.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+
+TASK_SCHEMA = "sentientos.boolean_procedure_cycle_task:v1"
+RESPONSE_SCHEMA = "sentientos.boolean_procedure_cycle_response:v1"
+SCORE_SCHEMA = "sentientos.boolean_procedure_cycle_score:v1"
+_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
+_CONTEXT = re.compile(r"ctx_[0-9a-f]{64}\Z")
+_NONCE = re.compile(r"[0-9a-f]{64}\Z")
+_MAX_INT = 1_000_000
+_MAX_STRING = 4096
+_MAX_SEQUENCE = 256
+_MAX_PROGRAM = 16
+
+
+class BooleanProcedureScoreError(ValueError):
+    """Raised when a private task plan or response is not scoreable."""
+
+
+def _canonical(value: Any) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
+def _digest(value: Any) -> str:
+    return "sha256:" + hashlib.sha256(_canonical(value)).hexdigest()
+
+
+def _check_input(value: Any, expected_type: str) -> None:
+    if expected_type == "integer":
+        valid = type(value) is int and abs(value) <= _MAX_INT
+    elif expected_type == "text":
+        valid = isinstance(value, str) and len(value) <= _MAX_STRING
+    elif expected_type == "sequence_text":
+        valid = (isinstance(value, list) and len(value) <= _MAX_SEQUENCE
+            and all(isinstance(item, str) and len(item) <= _MAX_STRING
+                for item in value))
+    elif expected_type == "boolean":
+        valid = type(value) is bool
+    else:
+        raise BooleanProcedureScoreError("boolean_cycle_input_type_invalid")
+    if not valid:
+        raise BooleanProcedureScoreError("boolean_cycle_probe_input_invalid")
+
+
+def _operation_signature(operation: Any) -> tuple[str, str]:
+    if not isinstance(operation, Mapping) or not isinstance(
+            operation.get("op"), str):
+        raise BooleanProcedureScoreError("boolean_cycle_program_invalid")
+    name = operation["op"]
+    if name in {"integer_equals", "integer_greater_than"}:
+        if (set(operation) != {"op", "value"}
+                or type(operation["value"]) is not int
+                or abs(operation["value"]) > _MAX_INT):
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "integer", "boolean"
+    if name == "integer_multiple_of":
+        if (set(operation) != {"op", "divisor"}
+                or type(operation["divisor"]) is not int
+                or not 1 <= operation["divisor"] <= _MAX_INT):
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "integer", "boolean"
+    if name == "integer_in_closed_range":
+        if (set(operation) != {"op", "minimum", "maximum"}
+                or type(operation["minimum"]) is not int
+                or type(operation["maximum"]) is not int
+                or abs(operation["minimum"]) > _MAX_INT
+                or abs(operation["maximum"]) > _MAX_INT
+                or operation["minimum"] > operation["maximum"]):
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "integer", "boolean"
+    if name in {"text_contains_literal", "text_starts_with_literal",
+            "text_ends_with_literal"}:
+        if (set(operation) != {"op", "value"}
+                or not isinstance(operation["value"], str)
+                or not operation["value"] or len(operation["value"]) > 256):
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "text", "boolean"
+    if name == "text_length_parity":
+        if (set(operation) != {"op", "parity"}
+                or type(operation["parity"]) is not int
+                or operation["parity"] not in {0, 1}):
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "text", "boolean"
+    if name in {"sequence_contains_literal",
+            "sequence_first_contains_literal", "sequence_last_contains_literal"}:
+        if (set(operation) != {"op", "value"}
+                or not isinstance(operation["value"], str)
+                or not operation["value"] or len(operation["value"]) > 256):
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "sequence_text", "boolean"
+    if name == "sequence_length_parity":
+        if (set(operation) != {"op", "parity"}
+                or type(operation["parity"]) is not int
+                or operation["parity"] not in {0, 1}):
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "sequence_text", "boolean"
+    if name == "boolean_not":
+        if set(operation) != {"op"}:
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "boolean", "boolean"
+    raise BooleanProcedureScoreError("boolean_cycle_operation_not_supported")
+
+
+def _validate_task(task: Mapping[str, Any]) -> dict[str, Any]:
+    expected = {"schema_version", "task_id", "task_family_id",
+        "input_type", "program", "recurrence_context_id",
+        "recurrence_context_status", "custody_nonce", "probe_rows"}
+    if (not isinstance(task, Mapping) or set(task) != expected
+            or task.get("schema_version") != TASK_SCHEMA
+            or not isinstance(task.get("task_id"), str)
+            or _ID.fullmatch(task["task_id"]) is None
+            or not isinstance(task.get("task_family_id"), str)
+            or _ID.fullmatch(task["task_family_id"]) is None
+            or not isinstance(task.get("input_type"), str)
+            or task["input_type"] not in {
+                "integer", "text", "sequence_text"}
+            or not isinstance(task.get("recurrence_context_id"), str)
+            or _CONTEXT.fullmatch(task["recurrence_context_id"]) is None
+            or task.get("recurrence_context_status") != "stable"
+            or not isinstance(task.get("custody_nonce"), str)
+            or _NONCE.fullmatch(task["custody_nonce"]) is None
+            or not isinstance(task.get("program"), list)
+            or not 1 <= len(task["program"]) <= _MAX_PROGRAM
+            or not isinstance(task.get("probe_rows"), list)
+            or not task["probe_rows"]):
+        raise BooleanProcedureScoreError("boolean_cycle_task_invalid")
+
+    prior_type = task["input_type"]
+    for operation in task["program"]:
+        operation_input, operation_output = _operation_signature(operation)
+        if operation_input != prior_type:
+            raise BooleanProcedureScoreError("boolean_cycle_program_type_invalid")
+        prior_type = operation_output
+    if prior_type != "boolean":
+        raise BooleanProcedureScoreError("boolean_cycle_program_output_invalid")
+
+    probe_ids: set[str] = set()
+    input_digests: set[str] = set()
+    role_counts: Counter[str] = Counter()
+    for row in task["probe_rows"]:
+        if (not isinstance(row, Mapping)
+                or set(row) != {"probe_id", "role", "input"}
+                or not isinstance(row.get("probe_id"), str)
+                or _ID.fullmatch(row["probe_id"]) is None
+                or row["probe_id"] in probe_ids
+                or not isinstance(row.get("role"), str)
+                or row["role"] not in {
+                    "acquisition", "qualification", "heldout"}):
+            raise BooleanProcedureScoreError("boolean_cycle_probe_row_invalid")
+        _check_input(row["input"], task["input_type"])
+        input_digest = _digest(row["input"])
+        if input_digest in input_digests:
+            raise BooleanProcedureScoreError("boolean_cycle_probe_overlap_invalid")
+        probe_ids.add(row["probe_id"])
+        input_digests.add(input_digest)
+        role_counts[row["role"]] += 1
+    if (not role_counts["acquisition"] or not role_counts["qualification"]
+            or not role_counts["heldout"]):
+        raise BooleanProcedureScoreError("boolean_cycle_probe_roles_incomplete")
+    return dict(task)
+
+
+def boolean_procedure_task_digest(*, task: Mapping[str, Any]) -> str:
+    """Return a nonce-bound task commitment suitable for a response packet."""
+    return _digest(_validate_task(task))
+
+
+def release_boolean_procedure_acquisition_examples(*,
+        task: Mapping[str, Any]) -> dict[str, Any]:
+    """Release only the preregistered source examples to an acquisition arm."""
+    checked_task = _validate_task(task)
+    examples = [{"probe_id": row["probe_id"], "input": row["input"],
+        "expected_output": _reference_answer(checked_task, row["input"])}
+        for row in checked_task["probe_rows"]
+        if row["role"] == "acquisition"]
+    semantic = {"schema_version":
+            "sentientos.boolean_procedure_acquisition_examples:v1",
+        "task_digest": _digest(checked_task),
+        "examples": examples,
+        "qualification_answers_released": False,
+        "heldout_answers_released": False,
+        "authority": False}
+    return {**semantic, "release_digest": _digest(semantic)}
+
+
+def _apply_reference_operation(value: Any,
+        operation: Mapping[str, Any]) -> bool:
+    name = operation["op"]
+    if name == "integer_equals":
+        return value == operation["value"]
+    if name == "integer_greater_than":
+        return value > operation["value"]
+    if name == "integer_multiple_of":
+        return value % operation["divisor"] == 0
+    if name == "integer_in_closed_range":
+        return operation["minimum"] <= value <= operation["maximum"]
+    if name == "text_contains_literal":
+        return operation["value"] in value
+    if name == "text_starts_with_literal":
+        return value.startswith(operation["value"])
+    if name == "text_ends_with_literal":
+        return value.endswith(operation["value"])
+    if name == "text_length_parity":
+        return len(value) % 2 == operation["parity"]
+    if name == "sequence_contains_literal":
+        return any(operation["value"] in item for item in value)
+    if name == "sequence_first_contains_literal":
+        return bool(value) and operation["value"] in value[0]
+    if name == "sequence_last_contains_literal":
+        return bool(value) and operation["value"] in value[-1]
+    if name == "sequence_length_parity":
+        return len(value) % 2 == operation["parity"]
+    if name == "boolean_not":
+        return not value
+    raise BooleanProcedureScoreError("boolean_cycle_operation_not_supported")
+
+
+def _reference_answer(task: Mapping[str, Any], value: Any) -> bool:
+    result = value
+    for operation in task["program"]:
+        result = _apply_reference_operation(result, operation)
+    if type(result) is not bool:
+        raise BooleanProcedureScoreError("boolean_cycle_reference_output_invalid")
+    return result
+
+
+def score_boolean_procedure_cycle_task(*, task: Mapping[str, Any],
+        response: Mapping[str, Any]) -> dict[str, Any]:
+    """Score qualification and held-out predictions without returning answers.
+
+    The caller must keep the task plan and its nonce in the private custody
+    domain. The response contains only predictions for qualification and
+    held-out probes; acquisition labels stay outside the response packet.
+    Missing or malformed predictions count as invalid, and integer lookalikes
+    such as ``0`` and ``1`` never count as Boolean answers.
+    """
+    checked_task = _validate_task(task)
+    task_digest = _digest(checked_task)
+    if (not isinstance(response, Mapping)
+            or set(response) != {"schema_version", "task_digest", "predictions"}
+            or response.get("schema_version") != RESPONSE_SCHEMA
+            or response.get("task_digest") != task_digest
+            or not isinstance(response.get("predictions"), list)):
+        raise BooleanProcedureScoreError("boolean_cycle_response_invalid")
+
+    score_rows = {row["probe_id"]: row for row in checked_task["probe_rows"]
+        if row["role"] in {"qualification", "heldout"}}
+    parsed: dict[str, tuple[str, bool | None]] = {}
+    duplicate_ids: set[str] = set()
+    for prediction in response["predictions"]:
+        probe_id = prediction.get("probe_id") if isinstance(
+            prediction, Mapping) else None
+        if not isinstance(probe_id, str) or probe_id not in score_rows:
+            raise BooleanProcedureScoreError("boolean_cycle_prediction_identity_invalid")
+        if probe_id in parsed:
+            duplicate_ids.add(probe_id)
+            continue
+        if (set(prediction) == {"probe_id", "status", "value"}
+                and prediction.get("status") == "answered"
+                and type(prediction.get("value")) is bool):
+            parsed[probe_id] = ("answered", prediction["value"])
+        elif (set(prediction) == {"probe_id", "status"}
+                and prediction.get("status") == "abstained"):
+            parsed[probe_id] = ("abstained", None)
+        elif (set(prediction) == {"probe_id", "status"}
+                and prediction.get("status") == "invalid"):
+            parsed[probe_id] = ("invalid", None)
+        else:
+            parsed[probe_id] = ("invalid", None)
+
+    outcome_rows: list[dict[str, str]] = []
+    by_role: dict[str, Counter[str]] = {
+        "qualification": Counter(), "heldout": Counter()}
+    for probe_id, probe in score_rows.items():
+        role = probe["role"]
+        prediction = parsed.get(probe_id)
+        if probe_id in duplicate_ids or prediction is None:
+            outcome = "invalid"
+        elif prediction[0] == "abstained":
+            outcome = "abstained"
+        elif prediction[0] == "invalid":
+            outcome = "invalid"
+        elif prediction[1] == _reference_answer(checked_task, probe["input"]):
+            outcome = "correct"
+        else:
+            outcome = "wrong"
+        by_role[role][outcome] += 1
+        outcome_rows.append({"probe_commitment": _digest({
+            "custody_nonce": checked_task["custody_nonce"],
+            "probe_id": probe_id}), "role": role, "outcome": outcome})
+
+    aggregate = {
+        role: {outcome: counts[outcome] for outcome in (
+            "correct", "wrong", "abstained", "invalid")}
+        for role, counts in by_role.items()}
+    semantic = {
+        "schema_version": SCORE_SCHEMA,
+        "task_digest": task_digest,
+        "task_family_id": checked_task["task_family_id"],
+        "qualification_probe_count": sum(by_role["qualification"].values()),
+        "heldout_probe_count": sum(by_role["heldout"].values()),
+        "outcomes_by_role": aggregate,
+        "probe_outcomes": outcome_rows,
+        "reference_answers_evaluated": True,
+        "answer_values_recorded": False,
+        "answer_values_revealed": False,
+        "authority": False,
+    }
+    outcome_rows.sort(key=lambda row: row["probe_commitment"])
+    semantic["probe_outcomes"] = outcome_rows
+    return {**semantic, "score_digest": _digest(semantic)}
