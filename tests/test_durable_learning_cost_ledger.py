@@ -1,11 +1,19 @@
 from __future__ import annotations
 
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 
 from sentientos.durable_learning_cost_ledger import (
     build_durable_learning_lifecycle_cost_ledger,
+    compare_durable_learning_lifecycle_cost_conditions,
     strategy_attempt_cost_observations_from_receipt_bundle,
     verify_durable_learning_lifecycle_cost_ledger,
+)
+from work.cumulative_strategy_history_cycle import (
+    _expected_envelope_id,
+    run_cumulative_strategy_history_condition,
 )
 from work.strategy_feedback_trace_contract import (
     StrategyFeedbackEventCapture,
@@ -73,7 +81,9 @@ def _strategy_proof(*, evidence_ref, expected_bindings):
         "verified": True, "bindings": expected_bindings}
 
 
-def _strategy_attempt_receipt_bundle(*, qualified: bool = True
+def _strategy_attempt_receipt_bundle(*, qualified: bool = True,
+        source_task_digest: str | None = None,
+        record_id: str = "cost-attempt-1"
         ) -> dict[str, object]:
     capture = StrategyFeedbackEventCapture()
     capture("pair_evaluation", {"pair_index": 0,
@@ -103,9 +113,9 @@ def _strategy_attempt_receipt_bundle(*, qualified: bool = True
             "qualification_probe_count": 7})
     payload = capture.evidence_payload()
     trace = build_strategy_feedback_trace_receipt(
-        record_id="cost-attempt-1", strategy_id="strategy-a",
+        record_id=record_id, strategy_id="strategy-a",
         strategy_revision_digest=_digest("strategy-v1"),
-        source_task_digest=_digest("source-task"),
+        source_task_digest=(source_task_digest or _digest("source-task")),
         task_profile_digest=_digest("profile"),
         procedure_archive_digest=_digest("archive"),
         event_rows=payload["event_rows"],
@@ -161,6 +171,97 @@ def _strategy_attempt_receipt_bundle(*, qualified: bool = True
         candidate_selection_digest=_digest("selection"),
         qualification_score_receipt=score,
         event_capture_payload=payload)
+
+
+def test_cycle_coordinator_projects_costs_from_real_verified_receipt_bundles():
+    condition = "relevant_experience_withheld"
+    task_digests = [_digest(f"cycle-task-{index}") for index in range(3)]
+    protocol = {
+        "protocol_id": "cost-ledger-cycle-integration-v1",
+        "protocol_digest": _PROTOCOL_DIGEST,
+        "acquisition_task_digests": task_digests,
+        "condition_contract": {"acquisition": [condition]},
+    }
+    backing: dict[str, dict[str, object]] = {}
+    for index, task_digest in enumerate(task_digests):
+        envelope_id = _expected_envelope_id(protocol_id=protocol["protocol_id"],
+            condition=condition, task_digest=task_digest)
+        receipt_bundle = _strategy_attempt_receipt_bundle(
+            source_task_digest=task_digest, record_id=f"cost-cycle-{index}")
+        semantic = {"protocol_id": protocol["protocol_id"],
+            "condition": condition, "task_digest": task_digest,
+            "strategy_receipt_bundle": receipt_bundle}
+        backing[envelope_id] = {**semantic,
+            "envelope_id": envelope_id, "envelope_digest": _digest(semantic)}
+
+    class _Store:
+        def __init__(self) -> None:
+            self._store = SimpleNamespace(root=Path("/tmp/cost-cycle-store"))
+
+        def load_procedural_strategy_outcome_receipt_bundle(self, *,
+                envelope_id: str, **_kwargs: object) -> dict[str, object]:
+            return dict(backing[envelope_id])
+
+        def run_and_persist_procedural_strategy_attempt(self, **_kwargs: object):
+            raise AssertionError("preloaded fixture receipts should be reused")
+
+        def run_and_persist_procedural_strategy_attempt_from_stored_history(
+                self, **_kwargs: object):
+            raise AssertionError("preloaded fixture receipts should be reused")
+
+    specs = [{
+        "search_inputs": {},
+        "history_selection_inputs": {"history_records": []},
+        "qualification_context": {"target_task_digest": task_digest},
+        "qualification_evaluator": lambda **_kwargs: {},
+        "qualification_evidence_verifier": lambda **_kwargs: {},
+        "record_id": f"cost-cycle-{index}",
+        "feedback_trace_evidence_ref": {"evidence_id": f"trace-{index}"},
+        "execution_evidence_ref": {"evidence_id": f"execution-{index}"},
+    } for index, task_digest in enumerate(task_digests)]
+
+    result = run_cumulative_strategy_history_condition(
+        protocol=protocol, condition=condition, attempt_specs=specs,
+        store_factory=_Store,
+        feedback_trace_evidence_verifier=_strategy_proof,
+        execution_evidence_verifier=_strategy_proof,
+        outcome_evidence_verifier=_strategy_proof)
+
+    projected = result["stage_receipts"][0]["cost_observations"]
+    by_dimension = {row["dimension"]: row["amount"] for row in projected}
+    assert by_dimension["feedback_labels"] == 1
+    assert by_dimension["pair_evaluations"] == 1
+    assert by_dimension["candidate_example_evaluations"] == 1
+    assert by_dimension["selection_work_units"] == 3
+    assert by_dimension["history_records_scanned"] == 1
+    assert by_dimension["history_permission_inventory_verifications"] == 1
+    assert by_dimension["runner_duration_ns"] == 1234
+    assert by_dimension["peak_memory_bytes"] == 5678
+    assert by_dimension["evidence_receipt_rechecks"] == 2
+    assert by_dimension["history_retrieval_ns"] == 456
+    assert by_dimension["qualification_examples"] == 7
+
+    observations = [row for stage in result["stage_receipts"]
+        for row in stage["cost_observations"]]
+    dimensions_by_stage = {
+        stage["task_digest"]: [row["dimension"]
+            for row in stage["cost_observations"]]
+        for stage in result["stage_receipts"]
+    }
+    envelope_ids = {row["task_digest"]: row["envelope_id"]
+        for row in result["stage_receipts"]}
+    ledger = build_durable_learning_lifecycle_cost_ledger(
+        experiment_id="cycle-cost-projector-integration-v1",
+        protocol_digest=_PROTOCOL_DIGEST,
+        freeze_digest=_FREEZE_DIGEST,
+        stage_ids_by_condition={condition: task_digests},
+        required_dimensions_by_stage=dimensions_by_stage,
+        observations=observations,
+        evidence_verifier=lambda observation: observation["evidence_digest"]
+            == _digest(backing[envelope_ids[observation["stage_id"]]]
+                ["strategy_receipt_bundle"]))
+    assert ledger["conditions"][condition]["status"] == "complete"
+    assert ledger["learning_established"] is False
 
 
 def _observations() -> list[dict[str, object]]:
@@ -232,6 +333,62 @@ def test_lifecycle_cost_totals_keep_units_and_conditions_separate() -> None:
     assert ledger["different_units_combined"] is False
     assert ledger["learning_established"] is False
     assert ledger["authority"] is False
+
+
+def test_condition_cost_comparison_preserves_dimensions_and_units() -> None:
+    ledger = _build(_observations())
+
+    comparison = compare_durable_learning_lifecycle_cost_conditions(
+        ledger=ledger, treatment_condition_id="retained",
+        control_condition_id="no-retention", matched_stage_pairs=[
+            ["retained-source", "baseline-source"],
+            ["retained-qualification", "baseline-qualification"],
+            ["retained-target", "baseline-target"],
+            ["retained-heldout", "baseline-heldout"]])
+
+    assert comparison["dimension_differences"]["feedback_records"] == {
+        "unit": "record", "treatment_total": 5, "control_total": 6,
+        "treatment_minus_control": -1, "direction": "treatment_lower"}
+    assert comparison["dimension_differences"][
+        "candidate_example_executions"]["treatment_minus_control"] == -30
+    assert comparison["dimension_differences"][
+        "wall_clock_runner_seconds"]["unit"] == "second"
+    assert comparison["paired_stage_differences"][0]["dimensions"][
+        "candidate_example_executions"]["treatment_minus_control"] == 0
+    assert comparison["different_units_combined"] is False
+    assert comparison["external_evidence_reverified"] is False
+    assert comparison["performance_compared"] is False
+    assert comparison["learning_established"] is False
+
+
+def test_condition_cost_comparison_rejects_incomplete_vectors() -> None:
+    observations = _observations()
+    observations.pop()
+    ledger = _build(observations)
+
+    with pytest.raises(ValueError,
+            match="durable_learning_cost_comparison_incomplete"):
+        compare_durable_learning_lifecycle_cost_conditions(
+            ledger=ledger, treatment_condition_id="retained",
+            control_condition_id="no-retention", matched_stage_pairs=[
+                ["retained-source", "baseline-source"],
+                ["retained-qualification", "baseline-qualification"],
+                ["retained-target", "baseline-target"],
+                ["retained-heldout", "baseline-heldout"]])
+
+
+def test_condition_cost_comparison_requires_exact_ordered_stage_pairs() -> None:
+    ledger = _build(_observations())
+
+    with pytest.raises(ValueError,
+            match="durable_learning_cost_comparison_stage_roster_mismatch"):
+        compare_durable_learning_lifecycle_cost_conditions(
+            ledger=ledger, treatment_condition_id="retained",
+            control_condition_id="no-retention", matched_stage_pairs=[
+                ["retained-source", "baseline-source"],
+                ["retained-target", "baseline-target"],
+                ["retained-qualification", "baseline-qualification"],
+                ["retained-heldout", "baseline-heldout"]])
 
 
 def test_strategy_search_and_history_costs_keep_distinct_units() -> None:

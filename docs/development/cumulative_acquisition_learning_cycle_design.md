@@ -83,15 +83,38 @@ without a material, documented reason.
    from depth (composition length and reusable components).
 4. Use `sentientos.durable_learning_cost_ledger` to keep costs by lifecycle
    stage and unit. Missing or partial evidence leaves a total incomplete.
+   `compare_durable_learning_lifecycle_cost_conditions` reports paired
+   treatment-minus-control differences only when both condition vectors are
+   complete and dimension-matched, and the caller supplies an exact ordered
+   pairing of all stages in both conditions. It keeps units separate and does
+   not compare performance or establish learning.
 5. Use cross-context preflights and applicability proofs for transfer
    candidates. They are candidate controls, not runtime permission.
 
 The new strategy receipt contract in
 [`strategy_feedback_trace_receipts.md`](strategy_feedback_trace_receipts.md)
-derives per-replay event counts and runtime measures from independently
-verified receipts. Fixture tests establish contract behavior only. A future
-runner must connect its actual execution and evaluator receipts to this
-contract; fixture verifiers are not study evidence.
+derives per-replay event counts and runtime measures from captured execution
+events and independently verified receipts. The bounded durable attempt path
+builds its outcome record from those measured events; its caller supplies
+opaque evidence references and verifier callbacks, not feedback counts or cost
+totals. Those references must resolve to the real execution, evaluator, and
+scorer evidence before a study result is accepted. Fixture tests establish
+contract behavior only; fixture verifiers are not study evidence.
+
+The workbench adapter in `work/cumulative_strategy_history_cycle.py` connects
+the durable attempt path to one already frozen task order. It reopens the
+durable store object for each task, re-verifies any existing contiguous receipt
+prefix, and derives available-history inputs from the exact preceding task
+prefix. The adapter accepts evidence references and verifier callbacks, but
+not caller-supplied accounting fields; the store derives the measured outcome
+record from the captured attempt. For each stage it also calls the existing
+receipt-to-cost projector and returns typed per-stage observations bound to
+the reverified receipt bundle. These observations cover that acquisition
+attempt only; they do not make the full lifecycle ledger complete. Its focused
+tests use fixtures and establish orchestration and projection wiring only. It
+does not run a cohort, independently score targets, establish an operating-
+system process restart, or demonstrate learning; real evidence still requires
+the independent custody, scoring, and complete lifecycle-cost gates below.
 
 ## Confirmatory cycle to prepare
 

@@ -1,0 +1,236 @@
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from work.cumulative_strategy_history_cycle import (
+    _expected_envelope_id,
+    run_cumulative_strategy_history_condition,
+)
+import work.cumulative_strategy_history_cycle as cycle_module
+
+pytestmark = pytest.mark.no_legacy_skip
+
+
+_TASKS = ["sha256:" + "1" * 64, "sha256:" + "2" * 64,
+    "sha256:" + "3" * 64]
+_CONDITION_CONTRACT = {"acquisition": [
+    "relevant_experience_available", "relevant_experience_withheld"]}
+_PROTOCOL = {"protocol_id": "cycle-runner-test-v1",
+    "protocol_digest": "sha256:" + "a" * 64,
+    "acquisition_task_digests": _TASKS,
+    "condition_contract": _CONDITION_CONTRACT}
+
+
+@pytest.fixture
+def cost_projector_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+
+    def project(**kwargs: Any) -> list[dict[str, Any]]:
+        calls.append(kwargs)
+        return [{"condition_id": kwargs["condition_id"],
+            "stage_id": kwargs["stage_id"], "dimension": "feedback_labels",
+            "amount": 4, "evidence_digest": "sha256:" + "f" * 64,
+            "coverage": "complete"}]
+
+    monkeypatch.setattr(cycle_module,
+        "strategy_attempt_cost_observations_from_receipt_bundle", project)
+    return calls
+
+
+@pytest.fixture(autouse=True)
+def _install_cost_projector(cost_projector_calls: list[dict[str, Any]]) -> None:
+    """Keep cycle fixtures small; projector semantics have separate tests."""
+
+
+def _attempt_specs(condition: str) -> list[dict[str, Any]]:
+    result = []
+    for index, task_digest in enumerate(_TASKS):
+        history_inputs: dict[str, Any] = {"frozen_inventory": "fixed"}
+        if condition == "relevant_experience_withheld":
+            history_inputs["history_records"] = []
+        result.append({
+            "search_inputs": {"search_stage": index},
+            "history_selection_inputs": history_inputs,
+            "qualification_context": {"target_task_digest": task_digest},
+            "qualification_evaluator": lambda **_kwargs: {},
+            "qualification_evidence_verifier": lambda **_kwargs: {},
+            "record_id": f"attempt-{condition}-{index}",
+            "feedback_trace_evidence_ref": {"evidence_id": f"trace-{index}"},
+            "execution_evidence_ref": {"evidence_id": f"execution-{index}"},
+        })
+    return result
+
+
+class _FakeStore:
+    def __init__(self, backing: dict[str, dict[str, Any]], root: Path) -> None:
+        self._store = SimpleNamespace(root=root)
+        self._backing = backing
+        self.history_prefixes: list[list[str]] = []
+        self.withheld_inputs: list[list[Any]] = []
+
+    def load_procedural_strategy_outcome_receipt_bundle(self, *,
+            protocol: dict[str, Any], envelope_id: str, **_kwargs: Any
+            ) -> dict[str, Any]:
+        if envelope_id not in self._backing:
+            raise ValueError(
+                "durable_learning_procedural_strategy_receipt_missing")
+        envelope = self._backing[envelope_id]
+        assert envelope["protocol_id"] == protocol["protocol_id"]
+        return dict(envelope)
+
+    def _persist(self, *, protocol: dict[str, Any], condition: str,
+            qualification_context: dict[str, Any]) -> dict[str, Any]:
+        task_digest = qualification_context["target_task_digest"]
+        envelope_id = _expected_envelope_id(protocol_id=protocol["protocol_id"],
+            condition=condition, task_digest=task_digest)
+        envelope = {"protocol_id": protocol["protocol_id"],
+            "condition": condition, "task_digest": task_digest,
+            "envelope_id": envelope_id,
+            "envelope_digest": "sha256:" + str(len(self._backing)).zfill(64),
+            "strategy_receipt_bundle": {"fixture_bundle": task_digest}}
+        self._backing[envelope_id] = envelope
+        return dict(envelope)
+
+    def run_and_persist_procedural_strategy_attempt_from_stored_history(
+            self, *, protocol: dict[str, Any], condition: str,
+            history_task_digests: list[str], **kwargs: Any) -> dict[str, Any]:
+        self.history_prefixes.append(list(history_task_digests))
+        expected = protocol["acquisition_task_digests"][:len(history_task_digests)]
+        assert history_task_digests == expected
+        return self._persist(protocol=protocol, condition=condition,
+            qualification_context=kwargs["qualification_context"])
+
+    def run_and_persist_procedural_strategy_attempt(self, *,
+            protocol: dict[str, Any], condition: str,
+            history_selection_inputs: dict[str, Any], **kwargs: Any
+            ) -> dict[str, Any]:
+        self.withheld_inputs.append(list(history_selection_inputs["history_records"]))
+        return self._persist(protocol=protocol, condition=condition,
+            qualification_context=kwargs["qualification_context"])
+
+
+def _run(*, condition: str,
+        specs: list[dict[str, Any]],
+        backing: dict[str, dict[str, Any]] | None = None,
+        store_instances: list[_FakeStore] | None = None) -> dict[str, Any]:
+    shared = {} if backing is None else backing
+    instances = [] if store_instances is None else store_instances
+    root = Path("/tmp/cumulative-strategy-cycle-test")
+
+    def factory() -> _FakeStore:
+        store = _FakeStore(shared, root)
+        instances.append(store)
+        return store
+
+    verifier = lambda **_kwargs: {}
+    return run_cumulative_strategy_history_condition(
+        protocol=_PROTOCOL, condition=condition, attempt_specs=specs,
+        store_factory=factory,
+        feedback_trace_evidence_verifier=verifier,
+        execution_evidence_verifier=verifier,
+        outcome_evidence_verifier=verifier)
+
+
+def test_available_history_uses_exact_preceding_prefix_with_fresh_stores():
+    stores: list[_FakeStore] = []
+    result = _run(condition="relevant_experience_available",
+        specs=_attempt_specs("relevant_experience_available"),
+        store_instances=stores)
+
+    assert [store.history_prefixes for store in stores[1:]] == [
+        [[]], [[_TASKS[0]]], [[_TASKS[0], _TASKS[1]]]]
+    assert result["fresh_store_instances"] == len(_TASKS) + 1
+    assert [row["history_prefix_task_count"]
+        for row in result["stage_receipts"]] == [0, 1, 2]
+    assert [row["cost_observations"][0]["amount"]
+        for row in result["stage_receipts"]] == [4, 4, 4]
+    assert result["learning_established"] is False
+
+
+def test_cost_projection_binds_each_receipt_to_its_task_and_condition(
+        cost_projector_calls: list[dict[str, Any]]) -> None:
+    result = _run(condition="relevant_experience_withheld",
+        specs=_attempt_specs("relevant_experience_withheld"))
+
+    assert [call["condition_id"] for call in cost_projector_calls] == [
+        "relevant_experience_withheld"] * len(_TASKS)
+    assert [call["stage_id"] for call in cost_projector_calls] == _TASKS
+    assert [call["receipt_bundle"] for call in cost_projector_calls] == [
+        {"fixture_bundle": task_digest} for task_digest in _TASKS]
+    assert len(result["stage_receipts"]) == len(_TASKS)
+
+
+def test_withheld_history_stays_empty_at_every_task():
+    stores: list[_FakeStore] = []
+    result = _run(condition="relevant_experience_withheld",
+        specs=_attempt_specs("relevant_experience_withheld"),
+        store_instances=stores)
+
+    assert [store.withheld_inputs for store in stores[1:]] == [
+        [[]], [[]], [[]]]
+    assert [row["history_prefix_task_count"]
+        for row in result["stage_receipts"]] == [0, 0, 0]
+
+
+@pytest.mark.parametrize("condition,history_inputs", [
+    ("relevant_experience_available", {"history_records": []}),
+    ("relevant_experience_withheld", {"history_records": [{"id": "x"}]}),
+])
+def test_rejects_caller_history_posture_before_opening_store(
+        condition: str, history_inputs: dict[str, Any]) -> None:
+    specs = _attempt_specs(condition)
+    specs[0]["history_selection_inputs"] = history_inputs
+    factory_calls = 0
+
+    def factory() -> _FakeStore:
+        nonlocal factory_calls
+        factory_calls += 1
+        return _FakeStore({}, Path("/tmp/cumulative-strategy-cycle-test"))
+
+    verifier = lambda **_kwargs: {}
+    with pytest.raises(ValueError,
+            match="cumulative_strategy_history_cycle_.*history_invalid"):
+        run_cumulative_strategy_history_condition(
+            protocol=_PROTOCOL, condition=condition, attempt_specs=specs,
+            store_factory=factory,
+            feedback_trace_evidence_verifier=verifier,
+            execution_evidence_verifier=verifier,
+            outcome_evidence_verifier=verifier)
+    assert factory_calls == 0
+
+
+def test_rejects_existing_receipt_gap_before_running_any_task() -> None:
+    later_id = _expected_envelope_id(protocol_id=_PROTOCOL["protocol_id"],
+        condition="relevant_experience_available", task_digest=_TASKS[1])
+    backing = {later_id: {"protocol_id": _PROTOCOL["protocol_id"],
+        "condition": "relevant_experience_available",
+        "task_digest": _TASKS[1], "envelope_id": later_id,
+        "envelope_digest": "sha256:" + "b" * 64}}
+    stores: list[_FakeStore] = []
+
+    with pytest.raises(ValueError,
+            match="cumulative_strategy_history_cycle_receipt_gap"):
+        _run(condition="relevant_experience_available",
+            specs=_attempt_specs("relevant_experience_available"),
+            backing=backing, store_instances=stores)
+    assert len(backing) == 1
+    assert stores[0].history_prefixes == []
+
+
+def test_complete_prior_sequence_is_reloaded_without_rerunning():
+    backing: dict[str, dict[str, Any]] = {}
+    first = _run(condition="relevant_experience_withheld",
+        specs=_attempt_specs("relevant_experience_withheld"), backing=backing)
+    second = _run(condition="relevant_experience_withheld",
+        specs=_attempt_specs("relevant_experience_withheld"), backing=backing)
+
+    assert [(row["task_digest"], row["envelope_id"], row["envelope_digest"])
+        for row in first["stage_receipts"]] == [
+        (row["task_digest"], row["envelope_id"], row["envelope_digest"])
+        for row in second["stage_receipts"]]
+    assert all(row["action"] == "reloaded_verified_receipt"
+        for row in second["stage_receipts"])

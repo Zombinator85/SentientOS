@@ -18170,8 +18170,14 @@ class DurableDevelopmentalLearningRunner:
                 task_feedback_records = (list(feedback_records.get(
                     task_digest, ())) if isinstance(feedback_records, Mapping)
                     else list(feedback_records))
-                feedback_digests = [row.get("feedback_digest")
-                    for row in task_feedback_records]
+                feedback_digests: list[str] = []
+                for row in task_feedback_records:
+                    feedback_digest = row.get("feedback_digest")
+                    if (not isinstance(feedback_digest, str)
+                            or not feedback_digest):
+                        raise ValueError(
+                            "durable_learning_attempt_feedback_digest_invalid")
+                    feedback_digests.append(feedback_digest)
                 experiences = (self._experience_source_for(condition).records_for_prompt(
                     protocol=protocol, task_digest=task_digest)
                     if condition == _CONDITIONS[0] else [])
@@ -18397,8 +18403,14 @@ class DurableDevelopmentalLearningRunner:
                     raise ValueError("durable_learning_prompt_guard_not_invoked")
                 score, scorer_attestation = self._score(protocol, task_digest,
                     "acquisition", invocation["output"])
-                task_feedback_digests = [row["feedback_digest"]
-                    for row in feedback_by_task[task_digest]]
+                task_feedback_digests: list[str] = []
+                for row in feedback_by_task[task_digest]:
+                    feedback_digest = row.get("feedback_digest")
+                    if (not isinstance(feedback_digest, str)
+                            or not feedback_digest):
+                        raise ValueError(
+                            "durable_learning_feedback_digest_invalid")
+                    task_feedback_digests.append(feedback_digest)
                 outcome = make_durable_learning_outcome(protocol=protocol,
                     phase="acquisition", condition=condition,
                     task_digest=task_digest, prompt_digest=guard.prompt_digest,
