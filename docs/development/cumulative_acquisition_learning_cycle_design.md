@@ -376,8 +376,19 @@ acquired competence survives restart.
   qualification-only score for the exact pending response, excludes failures,
   and retains a qualified typed program across fresh processes. Its POSIX
   state-file checks bind owner and private modes and reload pins for arm,
-  task, release, protocol, scorer, and signing key. It is an arm-side state
-  engine, not the custodian/oracle supervisor.
+  task, release, protocol, scorer, signing key, and strategy-policy digest.
+  `tools/boolean_procedure_cycle_strategy_policy.py` validates the exact
+  history prefix and strategy revisions and builds the answer-free receipt.
+  The runner applies the policy's signed strategy order to its candidate
+  search. The policy receipt binds the task, static-seed or exact closed-
+  generation history roster, selected strategy, and fixed source-archive
+  digest; changing it across restart is rejected. The arm process does not
+  open history records or independently score the selection. An oracle-owned
+  Ed25519 attestation must certify a policy assembled from the existing
+  selector's reverified inventory. No process supervisor currently produces
+  these packets. Library arms fail closed because candidate search does not
+  yet execute procedures from the fixed source archive. The arm labels do not
+  yet represent a complete seven-arm treatment.
   `close_boolean_procedure_cycle_generation` supplies a scorer-side batch
   barrier: it requires exact responses for every condition and task, checks
   all candidates with qualification-only scoring first, and invokes final
