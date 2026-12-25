@@ -19,7 +19,9 @@ from sentientos.experimental_procedural_skill_archive import (
 from tools.boolean_procedure_cycle_library import (
     CycleLibraryCandidateError,
     build_cycle_library_candidate_inventory,
+    load_cycle_library_candidate_inventory,
     verify_cycle_library_candidate_inventory,
+    write_cycle_library_candidate_inventory,
 )
 from tools.run_boolean_procedure_cycle_acquisition import (
     CycleAcquisitionRunnerError,
@@ -170,6 +172,28 @@ def test_verifier_rejects_candidate_program_tampering():
             input_type="text", output_type="boolean")
 
 
+def test_persisted_inventory_contains_no_qualification_rows_and_is_exclusive(
+        tmp_path):
+    archive = _archive()
+    inventory = build_cycle_library_candidate_inventory(
+        archive=archive, expected_archive_digest=archive["archive_digest"],
+        input_type="text", output_type="boolean")
+    path = tmp_path / "cycle-library-candidates.json"
+
+    write_cycle_library_candidate_inventory(inventory=inventory, path=path)
+    loaded = load_cycle_library_candidate_inventory(path=path,
+        expected_archive_digest=archive["archive_digest"],
+        input_type="text", output_type="boolean")
+
+    assert loaded == inventory
+    serialized = path.read_text(encoding="utf-8")
+    assert "qualification_receipts" not in serialized
+    assert "validation_rows" not in serialized
+    with pytest.raises(CycleLibraryCandidateError,
+            match="cycle_library_inventory_already_exists"):
+        write_cycle_library_candidate_inventory(inventory=inventory, path=path)
+
+
 def test_runner_proposes_library_candidates_then_advances_after_exclusion(
         tmp_path):
     archive = _archive()
@@ -195,7 +219,7 @@ def test_runner_proposes_library_candidates_then_advances_after_exclusion(
         strategy_policy_digest="sha256:" + "4" * 64)
 
     state, response = propose_cycle_acquisition_candidate(state=state,
-        acquisition_release=release, library_archive=archive,
+        acquisition_release=release, library_inventory=inventory,
         expected_library_archive_digest=archive["archive_digest"])
 
     assert response["candidate_program"] == inventory["candidates"][0][
@@ -217,7 +241,7 @@ def test_runner_proposes_library_candidates_then_advances_after_exclusion(
         expected_strategy_policy_digest="sha256:" + "4" * 64)
     repeated, repeated_response = propose_cycle_acquisition_candidate(
         state=restarted, acquisition_release=release,
-        library_archive=archive,
+        library_inventory=inventory,
         expected_library_archive_digest=archive["archive_digest"])
     assert repeated == restarted
     assert repeated_response == response
@@ -228,7 +252,7 @@ def test_runner_proposes_library_candidates_then_advances_after_exclusion(
             inventory["candidates"][0]["candidate_program_digest"]]})
     advanced, next_response = propose_cycle_acquisition_candidate(
         state=restarted_search, acquisition_release=release,
-        library_archive=archive,
+        library_inventory=inventory,
         expected_library_archive_digest=archive["archive_digest"])
     assert next_response["candidate_program"] == inventory["candidates"][1][
         "candidate_program"]
@@ -258,5 +282,5 @@ def test_runner_rejects_archive_for_no_library_arm():
     with pytest.raises(CycleAcquisitionRunnerError,
             match="cycle_runner_library_inventory_arm_mismatch"):
         propose_cycle_acquisition_candidate(state=state,
-            acquisition_release=release, library_archive=archive,
+            acquisition_release=release, library_inventory={},
             expected_library_archive_digest=archive["archive_digest"])
