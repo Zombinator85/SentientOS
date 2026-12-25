@@ -36,6 +36,7 @@ def test_protocol_plan_pins_all_stages_and_seven_conditions():
     assert plan["manifest"]["source_acquisition_task_count"] == 18
     assert plan["manifest"]["strategy_history_seed_task_count"] == 18
     assert plan["manifest"]["target_generation_count"] == 3
+    assert plan["manifest"]["target_tasks_per_condition_generation"] == 2
     assert tuple(plan["strategy_revision_digests"]) == DEFAULT_STRATEGY_ORDER
     assert plan["protocol_digest"].startswith("sha256:")
     assert plan["authority"] is False

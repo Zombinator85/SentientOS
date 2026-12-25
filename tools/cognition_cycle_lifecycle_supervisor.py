@@ -20,6 +20,7 @@ from tools.boolean_procedure_cycle_strategy_policy import (
 )
 from tools.prepare_cognition_cycle_cohort import (
     CYCLE_CONDITIONS,
+    TARGET_TASKS_PER_GENERATION,
     boolean_procedure_task_digest,
     cycle_task_profile_digest,
 )
@@ -81,7 +82,7 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path
         "source_acquisition_task_count": 18,
         "strategy_history_seed_task_count": 18,
         "target_generation_count": 3,
-        "target_tasks_per_condition_generation": 6,
+        "target_tasks_per_condition_generation": TARGET_TASKS_PER_GENERATION,
         "conditions": list(CYCLE_CONDITIONS),
         "history_policy": {
             "static": ["seed"],
