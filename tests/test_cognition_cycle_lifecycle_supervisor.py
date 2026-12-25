@@ -14,10 +14,13 @@ from tools.prepare_cognition_cycle_cohort import (
 )
 from tools.cognition_cycle_lifecycle_supervisor import (
     CognitionCycleLifecycleError,
+    LIFECYCLE_STAGES,
+    advance_lifecycle_checkpoint,
     build_lifecycle_protocol_plan,
     build_policy_attestation_request,
     build_seed_policy,
     build_target_policy,
+    new_lifecycle_checkpoint,
     strategy_revision_digests,
 )
 from tools.search_boolean_procedure_cycle_candidates import (
@@ -109,3 +112,54 @@ def test_no_history_policy_attestation_does_not_include_private_receipt_refs():
     assert request["action"] == "policy_attestation"
     assert "seed_close_result_name" not in request
     assert "generation_close_result_names" not in request
+
+
+def test_lifecycle_checkpoint_rejects_skipped_or_out_of_order_closes():
+    checkpoint = new_lifecycle_checkpoint(
+        protocol_digest="sha256:" + "a" * 64)
+
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_stage_order_invalid"):
+        advance_lifecycle_checkpoint(checkpoint=checkpoint,
+            stage="generation_0_closed", evidence_digest="sha256:" + "b" * 64)
+
+    checkpoint = advance_lifecycle_checkpoint(checkpoint=checkpoint,
+        stage=LIFECYCLE_STAGES[0], evidence_digest="sha256:" + "b" * 64)
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_stage_order_invalid"):
+        advance_lifecycle_checkpoint(checkpoint=checkpoint,
+            stage=LIFECYCLE_STAGES[2], evidence_digest="sha256:" + "c" * 64)
+
+
+def test_lifecycle_checkpoint_accumulates_bounded_process_costs():
+    checkpoint = new_lifecycle_checkpoint(
+        protocol_digest="sha256:" + "a" * 64)
+    checkpoint = advance_lifecycle_checkpoint(checkpoint=checkpoint,
+        stage=LIFECYCLE_STAGES[0], evidence_digest="sha256:" + "b" * 64,
+        process_measurements=[{"wall_clock_ns": 10, "cpu_time_ns": 7,
+            "peak_memory_bytes": 100},
+            {"wall_clock_ns": 15, "cpu_time_ns": None,
+                "peak_memory_bytes": None}])
+
+    assert checkpoint["completed_stages"] == [LIFECYCLE_STAGES[0]]
+    assert checkpoint["process_cost"] == {"process_count": 2,
+        "wall_clock_ns": 25, "cpu_time_ns": 7,
+        "cpu_measurement_count": 1, "peak_memory_bytes": 100,
+        "peak_memory_measurement_count": 1}
+
+
+def test_lifecycle_checkpoint_rejects_tampering_and_invalid_costs():
+    checkpoint = new_lifecycle_checkpoint(
+        protocol_digest="sha256:" + "a" * 64)
+    tampered = {**checkpoint, "protocol_digest": "sha256:" + "b" * 64}
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_checkpoint_invalid"):
+        advance_lifecycle_checkpoint(checkpoint=tampered,
+            stage=LIFECYCLE_STAGES[0], evidence_digest="sha256:" + "c" * 64)
+
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_process_measurement_invalid"):
+        advance_lifecycle_checkpoint(checkpoint=checkpoint,
+            stage=LIFECYCLE_STAGES[0], evidence_digest="sha256:" + "b" * 64,
+            process_measurements=[{"wall_clock_ns": -1,
+                "cpu_time_ns": None, "peak_memory_bytes": None}])

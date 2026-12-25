@@ -39,6 +39,17 @@ _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _RESULT_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.result\.json\Z")
 _MANIFEST_SCHEMA = "sentientos.boolean_cycle_lifecycle_protocol:v1"
 MAX_CANDIDATE_EVALUATIONS = 5_000_000
+LIFECYCLE_STAGES = (
+    "source_cohort_prepared",
+    "source_cohort_closed",
+    "source_archive_published",
+    "confirmatory_cohorts_prepared",
+    "strategy_seed_closed",
+    "generation_0_closed",
+    "generation_1_closed",
+    "generation_2_closed",
+    "lifecycle_reduced",
+)
 ROOT = Path("/var/lib/sentient-cycle")
 PRIVATE = ROOT / "private"
 INBOX = ROOT / "inbox"
@@ -60,6 +71,107 @@ _RUNNER_SLUGS = {
 
 class CognitionCycleLifecycleError(ValueError):
     """A lifecycle plan is not bound to the frozen cycle protocol."""
+
+
+def _seal_checkpoint(semantic: Mapping[str, Any]) -> dict[str, Any]:
+    return {**dict(semantic), "state_digest": _digest(semantic)}
+
+
+def new_lifecycle_checkpoint(*, protocol_digest: str) -> dict[str, Any]:
+    """Create an answer-free, serializable lifecycle progress checkpoint."""
+    if not isinstance(protocol_digest, str) or _DIGEST.fullmatch(
+            protocol_digest) is None:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_protocol_digest_invalid")
+    return _seal_checkpoint({
+        "schema_version": "sentientos.boolean_cycle_lifecycle_checkpoint:v1",
+        "protocol_digest": protocol_digest,
+        "completed_stages": [],
+        "stage_evidence_digests": {},
+        "process_cost": {"process_count": 0, "wall_clock_ns": 0,
+            "cpu_time_ns": 0, "cpu_measurement_count": 0,
+            "peak_memory_bytes": 0, "peak_memory_measurement_count": 0},
+        "authority": False,
+    })
+
+
+def advance_lifecycle_checkpoint(*, checkpoint: Mapping[str, Any],
+        stage: str, evidence_digest: str,
+        process_measurements: Sequence[Mapping[str, Any]] = ()
+        ) -> dict[str, Any]:
+    """Advance exactly one stage after its evidence and process costs exist.
+
+    The ordered stage list forces both strategy-seed close and each target
+    generation close before any later stage can be recorded.
+    """
+    if (not isinstance(checkpoint, Mapping)
+            or set(checkpoint) != {"schema_version", "protocol_digest",
+                "completed_stages", "stage_evidence_digests", "process_cost",
+                "authority", "state_digest"}
+            or checkpoint.get("schema_version")
+                != "sentientos.boolean_cycle_lifecycle_checkpoint:v1"
+            or not isinstance(checkpoint.get("protocol_digest"), str)
+            or _DIGEST.fullmatch(checkpoint["protocol_digest"]) is None
+            or checkpoint.get("authority") is not False
+            or checkpoint.get("state_digest") != _digest({
+                key: value for key, value in checkpoint.items()
+                if key != "state_digest"})):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_invalid")
+    completed = checkpoint.get("completed_stages")
+    evidence = checkpoint.get("stage_evidence_digests")
+    cost = checkpoint.get("process_cost")
+    if (not isinstance(completed, list)
+            or completed != list(LIFECYCLE_STAGES[:len(completed)])
+            or len(completed) >= len(LIFECYCLE_STAGES)
+            or not isinstance(evidence, Mapping)
+            or set(evidence) != set(completed)
+            or any(not isinstance(value, str) or _DIGEST.fullmatch(value) is None
+                for value in evidence.values())
+            or not isinstance(cost, Mapping)
+            or set(cost) != {"process_count", "wall_clock_ns", "cpu_time_ns",
+                "cpu_measurement_count", "peak_memory_bytes",
+                "peak_memory_measurement_count"}
+            or any(type(value) is not int or value < 0
+                for value in cost.values())):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_invalid")
+    expected_stage = LIFECYCLE_STAGES[len(completed)]
+    if stage != expected_stage:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_stage_order_invalid")
+    if not isinstance(evidence_digest, str) or _DIGEST.fullmatch(
+            evidence_digest) is None:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_stage_evidence_invalid")
+    totals = dict(cost)
+    for measurement in process_measurements:
+        if not isinstance(measurement, Mapping):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_measurement_invalid")
+        wall = measurement.get("wall_clock_ns")
+        cpu = measurement.get("cpu_time_ns")
+        peak = measurement.get("peak_memory_bytes")
+        if (type(wall) is not int or wall < 0
+                or (cpu is not None and (type(cpu) is not int or cpu < 0))
+                or (peak is not None and (type(peak) is not int or peak < 0))):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_measurement_invalid")
+        totals["process_count"] += 1
+        totals["wall_clock_ns"] += wall
+        if cpu is not None:
+            totals["cpu_time_ns"] += cpu
+            totals["cpu_measurement_count"] += 1
+        if peak is not None:
+            totals["peak_memory_bytes"] = max(totals["peak_memory_bytes"], peak)
+            totals["peak_memory_measurement_count"] += 1
+    next_evidence = {**dict(evidence), stage: evidence_digest}
+    semantic = {key: value for key, value in checkpoint.items()
+        if key != "state_digest"}
+    return _seal_checkpoint({**semantic,
+        "completed_stages": [*completed, stage],
+        "stage_evidence_digests": next_evidence,
+        "process_cost": totals})
 
 
 def _canonical(value: Any) -> bytes:
