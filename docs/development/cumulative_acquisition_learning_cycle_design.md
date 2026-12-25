@@ -115,6 +115,10 @@ tests use fixtures and establish orchestration and projection wiring only. It
 does not run a cohort, independently score targets, establish an operating-
 system process restart, or demonstrate learning; real evidence still requires
 the independent custody, scoring, and complete lifecycle-cost gates below.
+When resuming a stored prefix, the adapter also checks each verified outcome
+record's ID, source task digest, and procedure archive digest against the
+frozen attempt specification. Matching only the protocol and envelope identity
+is insufficient to resume an attempt.
 
 `run_static_seed_strategy_history_condition` adds the matched available-
 procedure arm with a fixed seed history. It accepts only fully verified source
