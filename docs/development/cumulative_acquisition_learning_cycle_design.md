@@ -323,6 +323,11 @@ acquired competence survives restart.
   answers, digests, or score calls. The fixed procedure source archive is
   owned by the custodian and readable only by the three `library-*` arm
   identities; the disposable preflight verifies denial for all other arms.
+  An arm may return a proposed typed program without answers. The separate
+  scorer executes that program against sealed acquisition, qualification,
+  and held-out rows, returns only outcome counts and a candidate digest, and
+  marks it qualified only after it fits acquisition examples and passes every
+  qualification probe.
 - Use an automated supervisor only as the trusted router between those
   identities; it must not place sealed files in any runner-readable directory
   or include answer material in runner arguments, environment, logs, or output.
