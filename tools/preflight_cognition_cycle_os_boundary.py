@@ -15,6 +15,17 @@ import stat
 import subprocess
 from pathlib import Path
 
+try:
+    from .cognition_cycle_os_boundary_contract import (
+        SOURCE_RESPONSE_GROUP,
+        valid_custodian_response_group_membership,
+    )
+except ImportError:  # direct `python tools/preflight_...py` invocation
+    from cognition_cycle_os_boundary_contract import (
+        SOURCE_RESPONSE_GROUP,
+        valid_custodian_response_group_membership,
+    )
+
 
 ROOT = Path("/var/lib/sentient-cycle")
 PRIVATE = ROOT / "private"
@@ -94,6 +105,8 @@ def _check_layout() -> None:
             or oracle_groups.intersection({"sudo", "wheel"})
             or custodian_groups.intersection({"sudo", "wheel"})):
         raise RuntimeError("custodian_or_oracle_group_membership_invalid")
+    if not valid_custodian_response_group_membership(custodian_groups):
+        raise RuntimeError("custodian_response_group_membership_invalid")
     private_stat = os.stat(PRIVATE)
     if (private_stat.st_uid != pwd.getpwnam(CUSTODIAN).pw_uid
             or private_stat.st_gid != grp.getgrnam(SEALED_GROUP).gr_gid
@@ -223,6 +236,14 @@ def preflight() -> None:
             _assert_readable(ORACLE, response_file,
                 f"answer-free-response:{slug}",
                 f"oracle-can-read-response:{slug}")
+            if slug == "nolib-none":
+                _assert_readable(CUSTODIAN, response_file,
+                    f"answer-free-response:{slug}",
+                    "custodian-can-read-source-archive-response")
+            else:
+                _assert_permission_denied(CUSTODIAN,
+                    f"open({str(response_file)!r}, encoding='ascii').read()",
+                    f"custodian-cannot-read-other-arm-response:{slug}")
             for other_slug in ARMS.values():
                 if other_slug == slug:
                     continue
