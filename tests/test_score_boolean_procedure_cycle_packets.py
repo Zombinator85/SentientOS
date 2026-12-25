@@ -1,0 +1,365 @@
+from __future__ import annotations
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from tools.prepare_cognition_cycle_cohort import prepare_cognition_cycle_cohort
+from tools.score_boolean_procedure_cycle_independent import (
+    PROGRAM_RESPONSE_SCHEMA,
+    boolean_procedure_task_digest,
+    verify_boolean_procedure_score_attestation,
+)
+from tools.score_boolean_procedure_cycle_packets import (
+    RUNNER_OUTPUT_SCHEMA,
+    CycleOraclePacketError,
+    _digest,
+    close_generation_packet,
+    score_qualification_packet,
+    verify_generation_close_attestation,
+)
+from tools.boolean_procedure_cycle_strategy_policy import (
+    build_cycle_strategy_policy,
+    create_cycle_strategy_policy_attestation,
+)
+from tools.search_boolean_procedure_cycle_candidates import DEFAULT_STRATEGY_ORDER
+
+
+pytestmark = pytest.mark.no_legacy_skip
+
+
+ARCHIVE_DIGEST = "sha256:" + "a" * 64
+PROTOCOL_DIGEST = "sha256:" + "b" * 64
+SCORER_DIGEST = "sha256:" + "c" * 64
+KEY_ID = "cycle-oracle-test"
+STATE_DIGEST = "sha256:" + "e" * 64
+PROFILE_DIGEST = "sha256:" + "1" * 64
+REVISIONS = {strategy: "sha256:" + format(index + 2, "064x")
+    for index, strategy in enumerate(DEFAULT_STRATEGY_ORDER)}
+
+
+def _selection():
+    import hashlib
+    import json
+
+    semantic = {
+        "schema_version": "sentientos.acquisition_strategy_history_selection:v4",
+        "task_profile_digest": PROFILE_DIGEST,
+        "procedure_archive_digest": ARCHIVE_DIGEST,
+        "history_inventory_digest": "sha256:" + "2" * 64,
+        "selected_strategy_id": DEFAULT_STRATEGY_ORDER[0],
+        "strategy_revision_digests": REVISIONS,
+        "outcome_evidence_reverified": True,
+        "history_inventory_reverified": True,
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    encoded = json.dumps(semantic, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return {**semantic, "selection_digest": "sha256:" +
+        hashlib.sha256(encoded).hexdigest()}
+
+
+def _selection_reverifier(*, selection_record, **selection_inputs):
+    del selection_inputs
+    return {"selection_digest": selection_record["selection_digest"],
+        "outcome_receipts_reverified": True,
+        "history_inventory_reverified": True, "authority": False}
+
+
+def _policy_binding(*, cohort, task, condition, key):
+    task_digest = boolean_procedure_task_digest(task=task)
+    use_history = condition in {
+        "no-library-static-history", "library-static-history",
+        "no-library-cumulative-history", "library-cumulative-history"}
+    policy = build_cycle_strategy_policy(
+        arm_condition=condition, task_digest=task_digest,
+        task_profile_digest=PROFILE_DIGEST, generation_index=0,
+        history_source_ids=(("seed",) if use_history else ()),
+        history_closure_digests=(("sha256:" + "3" * 64,)
+            if use_history else ()),
+        strategy_revision_digests=REVISIONS,
+        selection_record=(_selection() if use_history else None),
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    attestation = create_cycle_strategy_policy_attestation(
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        policy=policy, signer=key.sign,
+        selection_record=(_selection() if use_history else None),
+        selection_inputs=({} if use_history else None),
+        selection_reverifier=(_selection_reverifier if use_history else None))
+    return {"policy": policy, "attestation": attestation}
+
+
+@pytest.fixture
+def signed_cohort():
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "f" * 64)
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    return cohort, key, public
+
+
+def _runner_packet(*, task, condition, policy_digest,
+        action="propose", program=None):
+    task_digest = boolean_procedure_task_digest(task=task)
+    response = {
+        "schema_version": PROGRAM_RESPONSE_SCHEMA,
+        "task_digest": task_digest,
+        "status": "candidate",
+        "candidate_program": task["program"] if program is None else program,
+    }
+    packet = {
+        "schema_version": RUNNER_OUTPUT_SCHEMA,
+        "action": action,
+        "arm_condition": condition,
+        "task_digest": task_digest,
+        "strategy_policy_digest": policy_digest,
+        "source_skill_id": None,
+        "source_skill_digest": None,
+        "library_inventory_digest": None,
+        "state_digest": STATE_DIGEST,
+        "status": "proposal_pending" if action == "propose" else "qualified",
+        "program_response": response,
+    }
+    if action == "propose":
+        packet.update({
+            "history_policy": "none",
+            "history_source_ids": [],
+            "selection_digest": None,
+            "strategy_order": list(DEFAULT_STRATEGY_ORDER),
+            "search_work": {"search_calls": 1,
+                "candidate_programs_enumerated": 1,
+                "candidate_evaluations": 1,
+                "candidate_example_evaluations": len(task["probe_rows"]),
+                "library_candidates_scanned": 0,
+                "library_candidates_proposed": 0},
+        })
+    return packet
+
+
+def test_qualification_packet_is_signed_and_withholds_heldout_results(
+        signed_cohort):
+    cohort, key, public = signed_cohort
+    condition = "no-library-no-history"
+    task = cohort["generations"][0]["tasks_by_condition"][condition][0]
+    task_digest = boolean_procedure_task_digest(task=task)
+    binding = _policy_binding(cohort=cohort, task=task, condition=condition,
+        key=key)
+    runner_packet = _runner_packet(task=task, condition=condition,
+        policy_digest=binding["policy"]["policy_digest"])
+
+    packet = score_qualification_packet(cohort=cohort,
+        generation_index=0, arm_condition=condition,
+        task_digest=task_digest, runner_packet=runner_packet,
+        strategy_policy=binding["policy"],
+        strategy_policy_attestation=binding["attestation"],
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public, signer=key.sign)
+
+    assert packet["action"] == "qualification_feedback"
+    assert packet["score"]["candidate_qualified"] is True
+    assert packet["score"]["heldout_evaluated"] is False
+    assert packet["score"]["heldout_answers_accessed"] is False
+    assert "heldout_accuracy_denominator" not in packet["score"]
+    assert verify_boolean_procedure_score_attestation(
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, public_key=public,
+        score=packet["score"], attestation=packet["attestation"])
+
+
+def test_qualification_packet_rejects_wrong_task_or_arm(signed_cohort):
+    cohort, key, public = signed_cohort
+    condition = "no-library-no-history"
+    task = cohort["generations"][0]["tasks_by_condition"][condition][0]
+    task_digest = boolean_procedure_task_digest(task=task)
+    binding = _policy_binding(cohort=cohort, task=task, condition=condition,
+        key=key)
+    packet = _runner_packet(task=task, condition=condition,
+        policy_digest=binding["policy"]["policy_digest"])
+
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_runner_packet_invalid"):
+        score_qualification_packet(cohort=cohort, generation_index=0,
+            arm_condition="library-no-history", task_digest=task_digest,
+            runner_packet=packet, strategy_policy=binding["policy"],
+            strategy_policy_attestation=binding["attestation"],
+            protocol_digest=PROTOCOL_DIGEST,
+            scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+            public_key=public, signer=key.sign)
+
+
+def test_qualification_packet_rejects_runner_order_outside_signed_policy(
+        signed_cohort):
+    cohort, key, public = signed_cohort
+    condition = "no-library-no-history"
+    task = cohort["generations"][0]["tasks_by_condition"][condition][0]
+    task_digest = boolean_procedure_task_digest(task=task)
+    binding = _policy_binding(cohort=cohort, task=task, condition=condition,
+        key=key)
+    runner_packet = _runner_packet(task=task, condition=condition,
+        policy_digest=binding["policy"]["policy_digest"])
+    runner_packet["strategy_order"] = list(reversed(DEFAULT_STRATEGY_ORDER))
+
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_policy_binding_invalid"):
+        score_qualification_packet(cohort=cohort, generation_index=0,
+            arm_condition=condition, task_digest=task_digest,
+            runner_packet=runner_packet,
+            strategy_policy=binding["policy"],
+            strategy_policy_attestation=binding["attestation"],
+            protocol_digest=PROTOCOL_DIGEST,
+            scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+            public_key=public, signer=key.sign)
+
+
+def test_generation_close_scores_only_complete_qualified_matched_packets(
+        signed_cohort):
+    cohort, key, public = signed_cohort
+    generation = cohort["generations"][0]
+    packets = {}
+    policy_bindings = {}
+    for condition in cohort["conditions"]:
+        packets[condition] = {}
+        policy_bindings[condition] = {}
+        for task in generation["tasks_by_condition"][condition]:
+            task_digest = boolean_procedure_task_digest(task=task)
+            binding = _policy_binding(cohort=cohort, task=task,
+                condition=condition, key=key)
+            packets[condition][task_digest] = _runner_packet(
+                task=task, condition=condition,
+                policy_digest=binding["policy"]["policy_digest"],
+                action="retained_candidate")
+            policy_bindings[condition][task_digest] = binding
+
+    result = close_generation_packet(cohort=cohort, generation_index=0,
+        runner_packets=packets, policy_bindings=policy_bindings,
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public, signer=key.sign)
+
+    assert result["close_receipt"][
+        "all_candidates_qualified_before_heldout_scoring"] is True
+    assert result["close_receipt"]["heldout_scoring_complete"] is True
+    assert len(result["final_score_packets"]) == 7
+    assert all(len(rows) == 2
+        for rows in result["final_score_packets"].values())
+    assert verify_generation_close_attestation(
+        attestation=result["close_attestation"],
+        close_receipt=result["close_receipt"],
+        cohort_digest=result["cohort_digest"],
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public)
+    for condition_packets in result["final_score_packets"].values():
+        for final in condition_packets.values():
+            assert verify_boolean_procedure_score_attestation(
+                protocol_digest=PROTOCOL_DIGEST,
+                scorer_software_digest=SCORER_DIGEST,
+                signing_key_id=KEY_ID, public_key=public,
+                score=final["score"], attestation=final["attestation"])
+
+
+def test_generation_close_aborts_before_emitting_scores_if_one_task_fails(
+        signed_cohort):
+    cohort, key, _ = signed_cohort
+    generation = cohort["generations"][0]
+    packets = {}
+    policy_bindings = {}
+    for condition in cohort["conditions"]:
+        packets[condition] = {}
+        policy_bindings[condition] = {}
+        for index, task in enumerate(generation["tasks_by_condition"][condition]):
+            task_digest = boolean_procedure_task_digest(task=task)
+            binding = _policy_binding(cohort=cohort, task=task,
+                condition=condition, key=key)
+            packet = _runner_packet(task=task, condition=condition,
+                policy_digest=binding["policy"]["policy_digest"],
+                action="retained_candidate")
+            if condition == "library-cumulative-history" and index == 0:
+                packet["program_response"]["candidate_program"] = []
+            packets[condition][task_digest] = packet
+            policy_bindings[condition][task_digest] = binding
+
+    with pytest.raises(ValueError,
+            match="boolean_cycle_generation_qualification_incomplete"):
+        close_generation_packet(cohort=cohort, generation_index=0,
+            runner_packets=packets, policy_bindings=policy_bindings,
+            protocol_digest=PROTOCOL_DIGEST,
+            scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+            public_key=key.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw),
+            signer=key.sign)
+
+
+def test_generation_close_attestation_rejects_out_of_range_score_even_if_redigested(
+        signed_cohort):
+    cohort, key, public = signed_cohort
+    generation = cohort["generations"][0]
+    packets = {}
+    policy_bindings = {}
+    for condition in cohort["conditions"]:
+        packets[condition] = {}
+        policy_bindings[condition] = {}
+        for task in generation["tasks_by_condition"][condition]:
+            task_digest = boolean_procedure_task_digest(task=task)
+            binding = _policy_binding(cohort=cohort, task=task,
+                condition=condition, key=key)
+            packets[condition][task_digest] = _runner_packet(
+                task=task, condition=condition,
+                policy_digest=binding["policy"]["policy_digest"],
+                action="retained_candidate")
+            policy_bindings[condition][task_digest] = binding
+    result = close_generation_packet(cohort=cohort, generation_index=0,
+        runner_packets=packets, policy_bindings=policy_bindings,
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public, signer=key.sign)
+
+    receipt = result["close_receipt"]
+    receipt["condition_scores"]["library-cumulative-history"][0][
+        "heldout_accuracy_numerator"] = 99
+    receipt["close_digest"] = _digest({
+        name: value for name, value in receipt.items()
+        if name != "close_digest"})
+
+    assert not verify_generation_close_attestation(
+        attestation=result["close_attestation"], close_receipt=receipt,
+        cohort_digest=result["cohort_digest"],
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public)
+
+
+def test_generation_close_rejects_missing_matched_arm_response(signed_cohort):
+    cohort, key, _ = signed_cohort
+    generation = cohort["generations"][0]
+    packets = {}
+    policy_bindings = {}
+    for condition in cohort["conditions"]:
+        packets[condition] = {}
+        policy_bindings[condition] = {}
+        for task in generation["tasks_by_condition"][condition]:
+            task_digest = boolean_procedure_task_digest(task=task)
+            binding = _policy_binding(cohort=cohort, task=task,
+                condition=condition, key=key)
+            packets[condition][task_digest] = _runner_packet(
+                task=task, condition=condition,
+                policy_digest=binding["policy"]["policy_digest"],
+                action="retained_candidate")
+            policy_bindings[condition][task_digest] = binding
+    packets.pop("ordinary-exposure")
+
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_generation_incomplete"):
+        close_generation_packet(cohort=cohort, generation_index=0,
+            runner_packets=packets, policy_bindings=policy_bindings,
+            protocol_digest=PROTOCOL_DIGEST,
+            scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+            public_key=key.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw),
+            signer=key.sign)
