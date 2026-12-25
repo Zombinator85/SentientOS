@@ -356,6 +356,13 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
                 "schema_version": PROGRAM_RESPONSE_SCHEMA,
                 "task_digest": task_digest, "status": "candidate",
                 "candidate_program": task["program"]},
+            "search_work": {
+                "search_calls": 1,
+                "candidate_programs_enumerated": 1,
+                "candidate_evaluations": 1,
+                "candidate_example_evaluations": 3,
+                "library_candidates_scanned": 0,
+                "library_candidates_proposed": 0},
             "search_event_payload": None}
     monkeypatch.setattr(packets, "_read_runner_response",
         lambda *, arm_condition, response_name:
@@ -402,6 +409,13 @@ def _runner_packet(*, task, condition, policy_digest,
         "state_digest": STATE_DIGEST,
         "status": "proposal_pending" if action == "propose" else "qualified",
         "program_response": response,
+        "search_work": {
+            "search_calls": 0,
+            "candidate_programs_enumerated": 0,
+            "candidate_evaluations": 0,
+            "candidate_example_evaluations": 0,
+            "library_candidates_scanned": 0,
+            "library_candidates_proposed": 0},
         "search_event_payload": None,
     }
     if action == "propose":

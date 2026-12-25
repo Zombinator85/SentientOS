@@ -62,7 +62,7 @@ PACKET_SCHEMA = "sentientos.boolean_procedure_cycle_oracle_packet:v1"
 CLOSE_ATTESTATION_SCHEMA = (
     "sentientos.boolean_procedure_cycle_close_attestation:v1")
 FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v3"
-RUNNER_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v3"
+RUNNER_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v4"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
 _RESPONSE_NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.response\.json\Z")
@@ -176,7 +176,7 @@ def _runner_program_response(*, packet: Mapping[str, Any], action: str,
             "search_call_work"}
         expected_status = "proposal_pending"
     else:
-        expected = common
+        expected = common | {"search_work"}
         expected_status = "qualified"
     if (not isinstance(packet, Mapping) or set(packet) != expected
             or packet.get("schema_version") != RUNNER_OUTPUT_SCHEMA
@@ -191,6 +191,16 @@ def _runner_program_response(*, packet: Mapping[str, Any], action: str,
             or (packet.get("library_inventory_digest") is not None
                 and not _valid_digest(packet.get("library_inventory_digest")))):
         raise CycleOraclePacketError("cycle_oracle_runner_packet_invalid")
+    if action != "propose":
+        work = packet["search_work"]
+        if (not isinstance(work, Mapping)
+                or set(work) != {"search_calls",
+                    "candidate_programs_enumerated", "candidate_evaluations",
+                    "candidate_example_evaluations", "library_candidates_scanned",
+                    "library_candidates_proposed"}
+                or any(type(value) is not int or value < 0
+                    for value in work.values())):
+            raise CycleOraclePacketError("cycle_oracle_runner_packet_invalid")
     response = packet.get("program_response")
     if (not isinstance(response, Mapping)
             or set(response) != {"schema_version", "task_digest", "status",

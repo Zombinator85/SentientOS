@@ -55,7 +55,7 @@ def _signed_seed_packets(cohort, key):
         }
         packet = {
             "schema_version":
-                "sentientos.boolean_procedure_cycle_runner_output:v3",
+                "sentientos.boolean_procedure_cycle_runner_output:v4",
             "action": "retained_candidate",
             "arm_condition": "no-library-no-history",
             "task_digest": task_digest,
@@ -66,6 +66,14 @@ def _signed_seed_packets(cohort, key):
             "state_digest": "sha256:" + "f" * 64,
             "status": "qualified",
             "program_response": response,
+            "search_work": {
+                "search_calls": 2,
+                "candidate_programs_enumerated": 5,
+                "candidate_evaluations": 5,
+                "candidate_example_evaluations": 15,
+                "library_candidates_scanned": 0,
+                "library_candidates_proposed": 0,
+            },
             "search_event_payload": None,
         }
         responses[task_digest] = packet

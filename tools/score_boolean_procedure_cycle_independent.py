@@ -968,11 +968,11 @@ def close_boolean_procedure_cycle_seed_cohort(*, cohort: Mapping[str, Any],
             "schema_version", "action", "arm_condition", "task_digest",
             "strategy_policy_digest", "source_skill_id", "source_skill_digest",
             "library_inventory_digest", "state_digest", "status",
-            "program_response", "search_event_payload"}
+            "program_response", "search_work", "search_event_payload"}
         if (not isinstance(packet, Mapping)
                 or set(packet) != expected_packet_fields
                 or packet.get("schema_version")
-                    != "sentientos.boolean_procedure_cycle_runner_output:v3"
+                    != "sentientos.boolean_procedure_cycle_runner_output:v4"
                 or packet.get("action") != "retained_candidate"
                 or packet.get("arm_condition") != "no-library-no-history"
                 or packet.get("task_digest") != task_digest
@@ -981,6 +981,13 @@ def close_boolean_procedure_cycle_seed_cohort(*, cohort: Mapping[str, Any],
                 or packet.get("source_skill_digest") is not None
                 or packet.get("library_inventory_digest") is not None
                 or packet.get("search_event_payload") is not None
+                or not isinstance(packet.get("search_work"), Mapping)
+                or set(packet["search_work"]) != {"search_calls",
+                    "candidate_programs_enumerated", "candidate_evaluations",
+                    "candidate_example_evaluations", "library_candidates_scanned",
+                    "library_candidates_proposed"}
+                or any(type(value) is not int or value < 0
+                    for value in packet["search_work"].values())
                 or not _is_digest(packet.get("strategy_policy_digest"))
                 or not _is_digest(packet.get("state_digest"))
                 or not isinstance(binding, Mapping)
@@ -1049,6 +1056,7 @@ def close_boolean_procedure_cycle_seed_cohort(*, cohort: Mapping[str, Any],
             "strategy_order": policy["strategy_order"],
             "strategy_policy": policy,
             "strategy_policy_attestation": policy_attestation,
+            "search_work": dict(packet["search_work"]),
             "qualification_score_digest": qualification["score_digest"],
             "score": score,
             "attestation": attestation,

@@ -380,9 +380,12 @@ acquired competence survives restart.
   and retains a qualified typed program across fresh processes. Its POSIX
   state-file checks bind owner and private modes and reload pins for arm,
   task, release, protocol, scorer, signing key, and strategy-policy digest.
-  Runner output v3 includes a bounded-memory streaming commitment over each
+  Runner output v4 includes a bounded-memory streaming commitment over each
   candidate/example evaluation, with exact per-call counts and the last
-  candidate digest. The oracle validates the payload digest, task/release/
+  candidate digest. Retained-candidate output also carries the exact
+  cumulative search-work counters across restarts so source outcome records
+  can account for acquisition effort. The oracle validates the proposal
+  payload digest, task/release/
   policy bindings, count consistency, and selected-candidate binding. It does
   not independently replay the event stream; the supervisor must bind the
   commitment to the runner response, private input release, and measured
