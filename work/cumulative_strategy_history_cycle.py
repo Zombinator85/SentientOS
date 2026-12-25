@@ -317,9 +317,11 @@ def run_static_seed_strategy_history_condition(*,
             or not callable(outcome_evidence_verifier)
             or not callable(static_history_closure_verifier)
             or not isinstance(static_history_source_protocol_id, str)
-            or not static_history_source_protocol_id
+            or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}",
+                static_history_source_protocol_id) is None
             or not isinstance(static_history_source_generation_id, str)
-            or not static_history_source_generation_id
+            or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}",
+                static_history_source_generation_id) is None
             or not isinstance(static_history_source_generation_index, int)
             or isinstance(static_history_source_generation_index, bool)
             or static_history_source_generation_index < 0
@@ -334,7 +336,8 @@ def run_static_seed_strategy_history_condition(*,
                 "evidence_id", "evidence_digest", "evidence_type"}
             or not isinstance(static_history_closure_evidence_ref.get(
                 "evidence_id"), str)
-            or not static_history_closure_evidence_ref["evidence_id"]
+            or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}",
+                static_history_closure_evidence_ref["evidence_id"]) is None
             or not isinstance(static_history_closure_evidence_ref.get(
                 "evidence_digest"), str)
             or re.fullmatch(r"sha256:[0-9a-f]{64}",
