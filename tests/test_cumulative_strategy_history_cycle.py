@@ -28,6 +28,21 @@ _PROTOCOL = {"protocol_id": "cycle-runner-test-v1",
     "condition_contract": _CONDITION_CONTRACT}
 
 
+def _static_seed_identity(closure_verifier: Any) -> dict[str, Any]:
+    return {
+        "static_history_source_protocol_id": "seed-protocol-v1",
+        "static_history_source_protocol_digest": "sha256:" + "7" * 64,
+        "static_history_source_generation_id": "seed-generation-0",
+        "static_history_source_generation_index": 0,
+        "static_history_scorer_revision_digest": "sha256:" + "8" * 64,
+        "static_history_closure_evidence_ref": {
+            "evidence_id": "seed-generation-closure",
+            "evidence_digest": "sha256:" + "9" * 64,
+            "evidence_type": "closed_strategy_history_generation"},
+        "static_history_closure_verifier": closure_verifier,
+    }
+
+
 @pytest.fixture
 def cost_projector_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
@@ -271,6 +286,7 @@ def test_static_seed_arm_rechecks_one_fixed_history_for_every_fresh_task(
         return dict(kwargs["bundle"])
 
     runner_calls: list[dict[str, Any]] = []
+    closure_calls: list[dict[str, Any]] = []
 
     def run_attempt(**kwargs: Any) -> dict[str, Any]:
         runner_calls.append(kwargs)
@@ -281,6 +297,13 @@ def test_static_seed_arm_rechecks_one_fixed_history_for_every_fresh_task(
                 "event_kind": "history_prefix_recheck",
                 "details": {key: value for key, value in recheck.items()
                     if key != "work_kind"}}]}}
+
+    def verify_closure(**kwargs: Any) -> dict[str, Any]:
+        closure_calls.append(kwargs)
+        return {"evidence_id": kwargs["evidence_ref"]["evidence_id"],
+            "evidence_digest": kwargs["evidence_ref"]["evidence_digest"],
+            "verified": True,
+            "bindings": dict(kwargs["expected_bindings"])}
 
     monkeypatch.setattr(feedback_contract,
         "verify_strategy_outcome_receipt_bundle", verify_bundle)
@@ -299,6 +322,7 @@ def test_static_seed_arm_rechecks_one_fixed_history_for_every_fresh_task(
         protocol=_PROTOCOL,
         attempt_specs=_attempt_specs("relevant_experience_available"),
         static_history_receipt_bundles=source_bundles,
+        **_static_seed_identity(verify_closure),
         store_factory=factory,
         feedback_trace_evidence_verifier=verifier,
         execution_evidence_verifier=verifier,
@@ -309,9 +333,13 @@ def test_static_seed_arm_rechecks_one_fixed_history_for_every_fresh_task(
         *seed_records] for call in runner_calls)
     assert all(call["preselection_history_recheck"]["prefix_digest"]
         == result["static_history_roster_digest"] for call in runner_calls)
-    assert all(call["preselection_history_recheck"]["bundle_count"] == 2
+    assert all(call["preselection_history_recheck"]["bundle_count"] == 3
         for call in runner_calls)
     assert len(verified_source_calls) == (len(_TASKS) + 1) * len(seed_records)
+    assert len(closure_calls) == len(_TASKS) + 1
+    assert all(call["expected_bindings"]["generation_closed"] is True
+        and call["expected_bindings"]["independently_scored"] is True
+        for call in closure_calls)
     assert result["history_policy"] == "static_seed"
     assert result["learning_established"] is False
     assert [row["static_history_record_count"]
@@ -322,6 +350,7 @@ def test_static_seed_arm_rechecks_one_fixed_history_for_every_fresh_task(
         protocol=_PROTOCOL,
         attempt_specs=_attempt_specs("relevant_experience_available"),
         static_history_receipt_bundles=source_bundles,
+        **_static_seed_identity(verify_closure),
         store_factory=factory,
         feedback_trace_evidence_verifier=verifier,
         execution_evidence_verifier=verifier,
@@ -344,6 +373,12 @@ def test_static_seed_arm_rejects_overlap_before_opening_target_store(
         lambda **kwargs: dict(kwargs["bundle"]))
     factory_calls = 0
 
+    def verify_closure(**kwargs: Any) -> dict[str, Any]:
+        return {"evidence_id": kwargs["evidence_ref"]["evidence_id"],
+            "evidence_digest": kwargs["evidence_ref"]["evidence_digest"],
+            "verified": True,
+            "bindings": dict(kwargs["expected_bindings"])}
+
     def factory() -> _FakeStore:
         nonlocal factory_calls
         factory_calls += 1
@@ -356,6 +391,44 @@ def test_static_seed_arm_rejects_overlap_before_opening_target_store(
             protocol=_PROTOCOL,
             attempt_specs=_attempt_specs("relevant_experience_available"),
             static_history_receipt_bundles=[source_bundle],
+            **_static_seed_identity(verify_closure),
+            store_factory=factory,
+            feedback_trace_evidence_verifier=verifier,
+            execution_evidence_verifier=verifier,
+            outcome_evidence_verifier=verifier)
+    assert factory_calls == 0
+
+
+def test_static_seed_arm_rejects_unclosed_generation_before_store_access(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    source_bundle = {"outcome_record": {
+        "record_id": "seed-record-1",
+        "record_digest": "sha256:" + "d" * 64,
+        "source_task_digest": "sha256:" + "e" * 64}}
+    monkeypatch.setattr(feedback_contract,
+        "verify_strategy_outcome_receipt_bundle",
+        lambda **kwargs: dict(kwargs["bundle"]))
+    factory_calls = 0
+
+    def factory() -> _FakeStore:
+        nonlocal factory_calls
+        factory_calls += 1
+        return _FakeStore({}, Path("/tmp/static-seed-history-test"))
+
+    def reject_closure(**kwargs: Any) -> dict[str, Any]:
+        return {"evidence_id": kwargs["evidence_ref"]["evidence_id"],
+            "evidence_digest": kwargs["evidence_ref"]["evidence_digest"],
+            "verified": False,
+            "bindings": dict(kwargs["expected_bindings"])}
+
+    verifier: Any = lambda **_kwargs: {}
+    with pytest.raises(ValueError,
+            match="static_seed_strategy_history_generation_unclosed"):
+        run_static_seed_strategy_history_condition(
+            protocol=_PROTOCOL,
+            attempt_specs=_attempt_specs("relevant_experience_available"),
+            static_history_receipt_bundles=[source_bundle],
+            **_static_seed_identity(reject_closure),
             store_factory=factory,
             feedback_trace_evidence_verifier=verifier,
             execution_evidence_verifier=verifier,

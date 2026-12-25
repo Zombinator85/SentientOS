@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
@@ -285,6 +286,13 @@ def run_static_seed_strategy_history_condition(*,
         protocol: Mapping[str, Any],
         attempt_specs: Sequence[Mapping[str, Any]],
         static_history_receipt_bundles: Sequence[Mapping[str, Any]],
+        static_history_source_protocol_id: str,
+        static_history_source_protocol_digest: str,
+        static_history_source_generation_id: str,
+        static_history_source_generation_index: int,
+        static_history_scorer_revision_digest: str,
+        static_history_closure_evidence_ref: Mapping[str, Any],
+        static_history_closure_verifier: Any,
         store_factory: Callable[[], Any],
         feedback_trace_evidence_verifier: Any,
         execution_evidence_verifier: Any,
@@ -307,6 +315,33 @@ def run_static_seed_strategy_history_condition(*,
             or not callable(feedback_trace_evidence_verifier)
             or not callable(execution_evidence_verifier)
             or not callable(outcome_evidence_verifier)
+            or not callable(static_history_closure_verifier)
+            or not isinstance(static_history_source_protocol_id, str)
+            or not static_history_source_protocol_id
+            or not isinstance(static_history_source_generation_id, str)
+            or not static_history_source_generation_id
+            or not isinstance(static_history_source_generation_index, int)
+            or isinstance(static_history_source_generation_index, bool)
+            or static_history_source_generation_index < 0
+            or not isinstance(static_history_source_protocol_digest, str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                static_history_source_protocol_digest) is None
+            or not isinstance(static_history_scorer_revision_digest, str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                static_history_scorer_revision_digest) is None
+            or not isinstance(static_history_closure_evidence_ref, Mapping)
+            or set(static_history_closure_evidence_ref) != {
+                "evidence_id", "evidence_digest", "evidence_type"}
+            or not isinstance(static_history_closure_evidence_ref.get(
+                "evidence_id"), str)
+            or not static_history_closure_evidence_ref["evidence_id"]
+            or not isinstance(static_history_closure_evidence_ref.get(
+                "evidence_digest"), str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                static_history_closure_evidence_ref["evidence_digest"])
+                    is None
+            or static_history_closure_evidence_ref.get("evidence_type")
+                != "closed_strategy_history_generation"
             or not isinstance(static_history_receipt_bundles, Sequence)
             or isinstance(static_history_receipt_bundles,
                 (str, bytes, bytearray))
@@ -385,6 +420,34 @@ def run_static_seed_strategy_history_condition(*,
                 "record_digest": record["record_digest"],
                 "receipt_bundle_digest": bundle_digest}
             for record, bundle_digest in zip(records, bundle_digests)])
+        closure_bindings = {
+            "source_protocol_id": static_history_source_protocol_id,
+            "source_protocol_digest": static_history_source_protocol_digest,
+            "source_generation_id": static_history_source_generation_id,
+            "source_generation_index": static_history_source_generation_index,
+            "scorer_revision_digest": static_history_scorer_revision_digest,
+            "history_roster_digest": roster_digest,
+            "source_task_digests": source_tasks,
+            "source_record_digests": source_record_digests,
+            "source_bundle_digests": bundle_digests,
+            "generation_closed": True,
+            "independently_scored": True,
+            "answer_values_recorded": False,
+            "heldout_answers_accessed": False,
+        }
+        proof = static_history_closure_verifier(
+            evidence_ref=dict(static_history_closure_evidence_ref),
+            expected_bindings=closure_bindings)
+        if (not isinstance(proof, Mapping)
+                or set(proof) != {"evidence_id", "evidence_digest",
+                    "verified", "bindings"}
+                or proof.get("evidence_id")
+                    != static_history_closure_evidence_ref["evidence_id"]
+                or proof.get("evidence_digest")
+                    != static_history_closure_evidence_ref["evidence_digest"]
+                or proof.get("verified") is not True
+                or proof.get("bindings") != closure_bindings):
+            raise ValueError("static_seed_strategy_history_generation_unclosed")
         elapsed_ns = max(0, time.perf_counter_ns() - started_ns)
         return records, roster_digest, elapsed_ns, bundle_digests
 
@@ -415,7 +478,7 @@ def run_static_seed_strategy_history_condition(*,
                 or rechecks[0]["details"].get("prefix_digest")
                     != source_roster_digest
                 or rechecks[0]["details"].get("bundle_count")
-                    != len(static_history_receipt_bundles)):
+                    != len(static_history_receipt_bundles) + 1):
             raise ValueError("static_seed_strategy_history_receipt_source_mismatch")
 
     preflight_store = open_store()
@@ -491,7 +554,7 @@ def run_static_seed_strategy_history_condition(*,
                 preselection_history_recheck={
                     "work_kind": "stored_history_prefix_recheck",
                     "prefix_digest": roster_digest,
-                    "bundle_count": len(static_history_receipt_bundles),
+                    "bundle_count": len(static_history_receipt_bundles) + 1,
                     "elapsed_ns": recheck_ns,
                 })
             envelope = store.persist_procedural_strategy_attempt(
@@ -549,6 +612,15 @@ def run_static_seed_strategy_history_condition(*,
             record["record_digest"] for record in source_records],
         "static_history_bundle_digests": source_bundle_digests,
         "static_history_roster_digest": source_roster_digest,
+        "static_history_source": {
+            "protocol_id": static_history_source_protocol_id,
+            "protocol_digest": static_history_source_protocol_digest,
+            "generation_id": static_history_source_generation_id,
+            "generation_index": static_history_source_generation_index,
+            "scorer_revision_digest": static_history_scorer_revision_digest,
+            "closure_evidence_digest": static_history_closure_evidence_ref[
+                "evidence_digest"],
+        },
         "unscored_workbench_seed_preflight": {
             "bundle_count": len(static_history_receipt_bundles),
             "elapsed_ns": setup_recheck_ns,

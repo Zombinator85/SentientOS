@@ -124,12 +124,15 @@ bundle rechecks through the existing attempt receipt and retrieval-cost path;
 later target outcomes remain in the target protocol and are not appended to
 the seed. The static and cumulative conditions must use separate arm protocols
 with matched task order, source procedure revision, and budgets. The helper is
-still a workbench adapter: its fixture tests do not provide an independent
-score, a process restart, complete lifecycle accounting, or evidence that
-static history improves acquisition. Its initial seed preflight duration is
-reported as an unscored workbench observation; it is not a verified ledger
-cell. Only per-attempt rechecks currently flow through the receipt-bound cost
-projector.
+also requires a closure receipt that binds the exact source protocol,
+generation, scorer revision, and seed bundle roster, and whose verifier attests
+that the generation is closed and independently scored. The closure receipt is
+rechecked with the bundles before each target attempt. The helper is still a
+workbench adapter: fixture tests do not provide real custody, a process
+restart, complete lifecycle accounting, or evidence that static history
+improves acquisition. Its initial seed preflight duration is reported as an
+unscored workbench observation; it is not a verified ledger cell. Only
+per-attempt rechecks currently flow through the receipt-bound cost projector.
 
 The cumulative procedure-generation chain records serialized archive bytes
 written and archive bytes deserialized during fresh-process and parent-process
