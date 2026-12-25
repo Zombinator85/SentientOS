@@ -1,14 +1,19 @@
 """Build digest-bound policies for a staged Boolean cognition cycle.
 
-This module contains protocol planning and history-policy construction only.
-It does not orchestrate or execute a lifecycle. The process adapter launches
-one fixed OS-separated request at a time.
+This module contains protocol planning, history-policy construction,
+checkpoint accounting, and a root-only process bridge for the fixed lifecycle.
+Every child launch still uses one fixed OS-separated request at a time.
 """
 from __future__ import annotations
 
 import hashlib
+import argparse
 import json
+import os
 import re
+import secrets
+import stat
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -37,16 +42,66 @@ from tools.search_boolean_procedure_cycle_candidates import (
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _RESULT_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.result\.json\Z")
+_REQUEST_NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.json\Z")
+_ORACLE_REQUEST_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
 _MANIFEST_SCHEMA = "sentientos.boolean_cycle_lifecycle_protocol:v1"
 MAX_CANDIDATE_EVALUATIONS = 5_000_000
+LIFECYCLE_STAGES = (
+    "source_cohort_prepared",
+    "source_cohort_closed",
+    "source_archive_published",
+    "confirmatory_cohorts_prepared",
+    "strategy_seed_closed",
+    "generation_0_closed",
+    "generation_1_closed",
+    "generation_2_closed",
+    "lifecycle_reduced",
+)
 ROOT = Path("/var/lib/sentient-cycle")
 PRIVATE = ROOT / "private"
+PROCESS_COSTS = PRIVATE / "runtime-process-costs"
 INBOX = ROOT / "inbox"
 RESPONSES = ROOT / "responses"
 SCORES = ROOT / "scores"
 CUSTODIAN = "sentient-custodian"
 ORACLE = "sentient-oracle"
 SEALED_GROUP = "sentient-cycle-sealed"
+
+
+def _valid_runtime_request_name(*, role: str, request_name: Any) -> bool:
+    if not isinstance(request_name, str):
+        return False
+    if role == "oracle":
+        return (_ORACLE_REQUEST_NAME.fullmatch(request_name) is not None
+            or request_name == "source-seed-close.json")
+    return role in {"runner", "custodian"} \
+        and _REQUEST_NAME.fullmatch(request_name) is not None
+
+
+def _validate_runner_request_payload(*, arm_condition: str,
+        payload: Mapping[str, Any]) -> None:
+    """Enforce the runner's three fixed request shapes at the trust boundary."""
+    action = payload.get("action") if isinstance(payload, Mapping) else None
+    common = {"schema_version", "action", "arm_condition", "protocol_digest",
+        "scorer_software_digest", "signing_key_id", "acquisition_release_digest",
+        "strategy_policy_digest"}
+    if action == "propose":
+        expected = common | {"acquisition_release", "oracle_public_key_hex",
+            "strategy_policy", "strategy_policy_attestation",
+            "max_candidate_evaluations"}
+    elif action == "qualification_feedback":
+        expected = common | {"task_digest", "oracle_public_key_hex", "score",
+            "attestation"}
+    elif action == "retained_candidate":
+        expected = common | {"task_digest"}
+    else:
+        expected = set()
+    if (not expected or set(payload) != expected
+            or payload.get("arm_condition") != arm_condition):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_runner_request_fields_invalid")
+
+
 _RUNNER_SLUGS = {
     "no-library-no-history": "nolib-none",
     "library-no-history": "lib-none",
@@ -60,6 +115,1752 @@ _RUNNER_SLUGS = {
 
 class CognitionCycleLifecycleError(ValueError):
     """A lifecycle plan is not bound to the frozen cycle protocol."""
+
+
+def _seal_checkpoint(semantic: Mapping[str, Any]) -> dict[str, Any]:
+    return {**dict(semantic), "state_digest": _digest(semantic)}
+
+
+def _validate_checkpoint_value(*, checkpoint: Any) -> dict[str, Any]:
+    fields = {"schema_version", "protocol_digest", "completed_stages",
+        "stage_evidence_digests", "process_cost", "authority", "state_digest"}
+    if (not isinstance(checkpoint, Mapping) or set(checkpoint) != fields
+            or checkpoint.get("schema_version")
+                != "sentientos.boolean_cycle_lifecycle_checkpoint:v1"
+            or not isinstance(checkpoint.get("protocol_digest"), str)
+            or _DIGEST.fullmatch(checkpoint["protocol_digest"]) is None
+            or checkpoint.get("authority") is not False
+            or checkpoint.get("state_digest") != _digest({
+                key: value for key, value in checkpoint.items()
+                if key != "state_digest"})):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_invalid")
+    completed = checkpoint.get("completed_stages")
+    evidence = checkpoint.get("stage_evidence_digests")
+    cost = checkpoint.get("process_cost")
+    if (not isinstance(completed, list)
+            or len(completed) > len(LIFECYCLE_STAGES)
+            or completed != list(LIFECYCLE_STAGES[:len(completed)])
+            or not isinstance(evidence, Mapping)
+            or set(evidence) != set(completed)
+            or any(not isinstance(value, str) or _DIGEST.fullmatch(value) is None
+                for value in evidence.values())
+            or not isinstance(cost, Mapping)
+            or set(cost) != {"process_count", "wall_clock_ns", "cpu_time_ns",
+                "cpu_measurement_count", "peak_memory_bytes",
+                "peak_memory_measurement_count"}
+            or any(type(value) is not int or value < 0
+                for value in cost.values())):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_invalid")
+    return dict(checkpoint)
+
+
+def new_lifecycle_checkpoint(*, protocol_digest: str) -> dict[str, Any]:
+    """Create an answer-free, serializable lifecycle progress checkpoint."""
+    if not isinstance(protocol_digest, str) or _DIGEST.fullmatch(
+            protocol_digest) is None:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_protocol_digest_invalid")
+    return _seal_checkpoint({
+        "schema_version": "sentientos.boolean_cycle_lifecycle_checkpoint:v1",
+        "protocol_digest": protocol_digest,
+        "completed_stages": [],
+        "stage_evidence_digests": {},
+        "process_cost": {"process_count": 0, "wall_clock_ns": 0,
+            "cpu_time_ns": 0, "cpu_measurement_count": 0,
+            "peak_memory_bytes": 0, "peak_memory_measurement_count": 0},
+        "authority": False,
+    })
+
+
+def advance_lifecycle_checkpoint(*, checkpoint: Mapping[str, Any],
+        stage: str, evidence_digest: str,
+        process_measurements: Sequence[Mapping[str, Any]] = ()
+        ) -> dict[str, Any]:
+    """Advance exactly one stage after its evidence and process costs exist.
+
+    The ordered stage list forces both strategy-seed close and each target
+    generation close before any later stage can be recorded.
+    """
+    checkpoint = _validate_checkpoint_value(checkpoint=checkpoint)
+    completed = checkpoint["completed_stages"]
+    evidence = checkpoint["stage_evidence_digests"]
+    cost = checkpoint["process_cost"]
+    if len(completed) >= len(LIFECYCLE_STAGES):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_lifecycle_already_complete")
+    expected_stage = LIFECYCLE_STAGES[len(completed)]
+    if stage != expected_stage:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_stage_order_invalid")
+    if not isinstance(evidence_digest, str) or _DIGEST.fullmatch(
+            evidence_digest) is None:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_stage_evidence_invalid")
+    totals = dict(cost)
+    for measurement in process_measurements:
+        if not isinstance(measurement, Mapping):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_measurement_invalid")
+        wall = measurement.get("wall_clock_ns")
+        cpu = measurement.get("cpu_time_ns")
+        peak = measurement.get("peak_memory_bytes")
+        if (type(wall) is not int or wall < 0
+                or (cpu is not None and (type(cpu) is not int or cpu < 0))
+                or (peak is not None and (type(peak) is not int or peak < 0))):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_measurement_invalid")
+        totals["process_count"] += 1
+        totals["wall_clock_ns"] += wall
+        if cpu is not None:
+            totals["cpu_time_ns"] += cpu
+            totals["cpu_measurement_count"] += 1
+        if peak is not None:
+            totals["peak_memory_bytes"] = max(totals["peak_memory_bytes"], peak)
+            totals["peak_memory_measurement_count"] += 1
+    next_evidence = {**dict(evidence), stage: evidence_digest}
+    semantic = {key: value for key, value in checkpoint.items()
+        if key != "state_digest"}
+    return _seal_checkpoint({**semantic,
+        "completed_stages": [*completed, stage],
+        "stage_evidence_digests": next_evidence,
+        "process_cost": totals})
+
+
+def _require_root_wsl() -> tuple[int, int]:
+    if os.name != "posix" or not hasattr(os, "geteuid") \
+            or os.geteuid() != 0:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_root_wsl_required")
+    import grp
+    import pwd
+    try:
+        custodian_uid = pwd.getpwnam(CUSTODIAN).pw_uid
+        sealed_gid = grp.getgrnam(SEALED_GROUP).gr_gid
+    except KeyError as exc:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_os_identity_unavailable") from exc
+    return custodian_uid, sealed_gid
+
+
+def _validate_checkpoint_file(*, path: Path, custodian_uid: int,
+        sealed_gid: int) -> dict[str, Any]:
+    descriptor = None
+
+    def closed_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        value: dict[str, Any] = {}
+        for key, item in pairs:
+            if key in value:
+                raise ValueError("cycle_supervisor_checkpoint_duplicate_field")
+            value[key] = item
+        return value
+
+    try:
+        parent_info = PRIVATE.lstat()
+        if (stat.S_ISLNK(parent_info.st_mode)
+                or not stat.S_ISDIR(parent_info.st_mode)
+                or parent_info.st_uid != custodian_uid
+                or parent_info.st_gid != sealed_gid
+                or stat.S_IMODE(parent_info.st_mode) != 0o750
+                or PRIVATE.resolve(strict=True) != PRIVATE.absolute()):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_private_directory_invalid")
+        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(
+            os, "O_NOFOLLOW", 0)
+        descriptor = os.open(path, flags)
+        info = os.fstat(descriptor)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
+                or info.st_gid != 0 or stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_size > 1_048_576
+                or path.resolve(strict=True) != path.absolute()):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_checkpoint_file_invalid")
+        with os.fdopen(descriptor, "rb") as handle:
+            descriptor = None
+            value = json.loads(handle.read().decode("utf-8"),
+                object_pairs_hook=closed_object)
+    except CognitionCycleLifecycleError:
+        raise
+    except (OSError, UnicodeError, ValueError, RecursionError) as exc:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_file_invalid") from exc
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+    try:
+        return _validate_checkpoint_value(checkpoint=value)
+    except CognitionCycleLifecycleError as exc:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_file_invalid") from exc
+
+
+def load_lifecycle_checkpoint() -> dict[str, Any] | None:
+    """Load the fixed root-only checkpoint without following symlinks."""
+    custodian_uid, sealed_gid = _require_root_wsl()
+    target = PRIVATE / "lifecycle-checkpoint.json"
+    try:
+        target.lstat()
+    except FileNotFoundError:
+        return None
+    return _validate_checkpoint_file(path=target,
+        custodian_uid=custodian_uid, sealed_gid=sealed_gid)
+
+
+def save_lifecycle_checkpoint(*, checkpoint: Mapping[str, Any]) -> str:
+    """Persist one monotone checkpoint update in the sealed root domain."""
+    custodian_uid, sealed_gid = _require_root_wsl()
+    target = PRIVATE / "lifecycle-checkpoint.json"
+    checkpoint = _validate_checkpoint_value(checkpoint=checkpoint)
+    try:
+        existing = _validate_checkpoint_file(path=target,
+            custodian_uid=custodian_uid, sealed_gid=sealed_gid)
+    except CognitionCycleLifecycleError as exc:
+        if exc.args != ("cycle_supervisor_checkpoint_file_invalid",):
+            raise
+        try:
+            target.lstat()
+        except FileNotFoundError:
+            existing = None
+        else:
+            raise
+    if existing is not None:
+        if checkpoint["state_digest"] == existing["state_digest"]:
+            return checkpoint["state_digest"]
+        old_stages = existing["completed_stages"]
+        new_stages = checkpoint.get("completed_stages")
+        old_evidence = existing["stage_evidence_digests"]
+        new_evidence = checkpoint.get("stage_evidence_digests")
+        old_cost = existing["process_cost"]
+        new_cost = checkpoint.get("process_cost")
+        if (len(old_stages) >= len(LIFECYCLE_STAGES)
+                or checkpoint.get("protocol_digest")
+                    != existing["protocol_digest"]
+                or not isinstance(new_stages, list)
+                or new_stages != [*old_stages, LIFECYCLE_STAGES[len(old_stages)]]
+                or not isinstance(new_evidence, Mapping)
+                or any(new_evidence.get(key) != value
+                    for key, value in old_evidence.items())
+                or not isinstance(new_cost, Mapping)
+                or any(new_cost.get(key, -1) < value
+                    for key, value in old_cost.items())):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_checkpoint_update_not_monotone")
+    elif checkpoint.get("completed_stages"):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_initial_stage_required")
+    encoded = _canonical(checkpoint)
+    temporary = PRIVATE / (".lifecycle-checkpoint." + secrets.token_hex(12))
+    descriptor = None
+    try:
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            | getattr(os, "O_CLOEXEC", 0), 0o600)
+        os.fchown(descriptor, 0, 0)
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "wb") as handle:
+            descriptor = None
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+        directory_fd = os.open(PRIVATE, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except OSError as exc:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_write_failed") from exc
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+    _validate_checkpoint_file(path=target,
+        custodian_uid=custodian_uid, sealed_gid=sealed_gid)
+    return checkpoint["state_digest"]
+
+
+class CycleLifecycleRuntime:
+    """Root-only bridge for fixed custodian, runner, and oracle requests.
+
+    Runners receive only their arm-specific acquisition release and signed
+    qualification feedback. Frozen rosters and oracle packets remain in the
+    sealed domain; the parent returns only digest-verified JSON packets.
+    """
+
+    def __init__(self, *, repository_root: str | Path | None = None) -> None:
+        _require_root_wsl()
+        self.repository_root = (Path(repository_root) if repository_root is not None
+            else Path(__file__).resolve().parents[1]).resolve(strict=True)
+        if not self.repository_root.is_dir():
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_repository_root_invalid")
+        import grp
+        import pwd
+
+        self._uid = {
+            CUSTODIAN: pwd.getpwnam(CUSTODIAN).pw_uid,
+            ORACLE: pwd.getpwnam(ORACLE).pw_uid,
+        }
+        self._gid = {SEALED_GROUP: grp.getgrnam(SEALED_GROUP).gr_gid}
+        self._arm_slugs = dict(_RUNNER_SLUGS)
+        self._uid.update({condition: pwd.getpwnam(
+            "sc-runner-" + slug).pw_uid
+            for condition, slug in self._arm_slugs.items()})
+        self._gid.update({"sc-in-" + slug: grp.getgrnam(
+            "sc-in-" + slug).gr_gid for slug in self._arm_slugs.values()})
+        self._gid.update({"sc-out-" + slug: grp.getgrnam(
+            "sc-out-" + slug).gr_gid for slug in self._arm_slugs.values()})
+
+    @staticmethod
+    def _directory(path: Path, *, owner: int, group: int,
+            mode: int) -> None:
+        try:
+            info = path.lstat()
+            if (stat.S_ISLNK(info.st_mode)
+                    or not stat.S_ISDIR(info.st_mode)
+                    or info.st_uid != owner or info.st_gid != group
+                    or stat.S_IMODE(info.st_mode) != mode
+                    or path.resolve(strict=True) != path.absolute()):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_directory_binding_invalid")
+        except CognitionCycleLifecycleError:
+            raise
+        except OSError as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_directory_unavailable") from exc
+
+    def _read_json(self, *, path: Path, owner: int, group: int,
+            mode: int, max_bytes: int = 32 * 1024 * 1024) -> dict[str, Any]:
+        descriptor = None
+
+        def closed_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            value: dict[str, Any] = {}
+            for key, item in pairs:
+                if key in value:
+                    raise ValueError("cycle_supervisor_json_duplicate_field")
+                value[key] = item
+            return value
+
+        try:
+            flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(
+                os, "O_NOFOLLOW", 0)
+            descriptor = os.open(path, flags)
+            info = os.fstat(descriptor)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != owner
+                    or info.st_gid != group or stat.S_IMODE(info.st_mode) != mode
+                    or info.st_size > max_bytes
+                    or path.resolve(strict=True) != path.absolute()):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_file_binding_invalid")
+            with os.fdopen(descriptor, "rb") as handle:
+                descriptor = None
+                value = json.loads(handle.read().decode("utf-8"),
+                    object_pairs_hook=closed_object)
+        except CognitionCycleLifecycleError:
+            raise
+        except (OSError, UnicodeError, ValueError, RecursionError) as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_json_unavailable") from exc
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+        if not isinstance(value, Mapping):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_json_object_required")
+        return dict(value)
+
+    def _read_existing_json(self, *, path: Path, owner: int, group: int,
+            mode: int) -> dict[str, Any] | None:
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_file_binding_invalid") from exc
+        return self._read_json(path=path, owner=owner, group=group, mode=mode)
+
+    def load_private_roster(self, *, roster_kind: str) -> dict[str, Any]:
+        """Load one answer-bearing roster only inside the trusted root process."""
+        names = {"source": "source-seed-cohort.json",
+            "seed": "seed-cohort.json", "target": "cohort.json"}
+        request_name = names.get(roster_kind)
+        if request_name is None:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_roster_kind_invalid")
+        return self._read_json(path=PRIVATE / request_name,
+            owner=self._uid[CUSTODIAN], group=self._gid[SEALED_GROUP],
+            mode=0o640)
+
+    def run_os_boundary_preflight(self) -> dict[str, Any]:
+        """Run the disposable sentinel preflight before any cohort stage."""
+        import contextlib
+        import io
+
+        _require_root_wsl()
+        from tools.preflight_cognition_cycle_os_boundary import preflight
+
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            preflight()
+        lines = [line for line in captured.getvalue().splitlines() if line]
+        if (not lines or lines[-1] != "PASS:preflight-sentinels-removed"
+                or any(not line.startswith("PASS:") for line in lines)):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_os_boundary_preflight_invalid")
+        preflight_path = self.repository_root \
+            / "tools/preflight_cognition_cycle_os_boundary.py"
+        preflight_source_digest = "sha256:" + hashlib.sha256(
+            preflight_path.read_bytes()).hexdigest()
+        return {"status": "passed",
+            "protocol_digest": build_lifecycle_protocol_plan(
+                repository_root=self.repository_root)["protocol_digest"],
+            "preflight_source_digest": preflight_source_digest,
+            "sentinel_check_count": len(lines),
+            "output_digest": _digest(lines), "authority": False}
+
+    def _process_cost_directory(self) -> None:
+        self._directory(PRIVATE, owner=self._uid[CUSTODIAN],
+            group=self._gid[SEALED_GROUP], mode=0o750)
+        try:
+            PROCESS_COSTS.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        except OSError as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_ledger_unavailable") from exc
+        self._directory(PROCESS_COSTS, owner=0, group=0, mode=0o700)
+
+    def _process_cost_record(self, *, role: str, arm_condition: str | None,
+            request_name: str, payload: Mapping[str, Any]
+            ) -> dict[str, Any] | None:
+        self._process_cost_directory()
+        request_digest = _digest({"role": role,
+            "arm_condition": arm_condition, "request_name": request_name,
+            "payload_digest": _digest(payload)})
+        path = PROCESS_COSTS / (request_digest[7:] + ".json")
+        return self._read_existing_json(path=path, owner=0, group=0, mode=0o600)
+
+    def _save_process_cost_record(self, *, role: str,
+            arm_condition: str | None, request_name: str,
+            payload: Mapping[str, Any], measurement: Any) -> dict[str, Any]:
+        from tools.cognition_cycle_runner_process import (
+            CycleProcessMeasurement,
+        )
+
+        if (not isinstance(measurement, CycleProcessMeasurement)
+                or measurement.termination_status != "completed"
+                or measurement.return_code != 0):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_measurement_invalid")
+        self._process_cost_directory()
+        semantic = {"schema_version":
+                "sentientos.boolean_cycle_process_cost_receipt:v1",
+            "role": role, "arm_condition": arm_condition,
+            "request_name": request_name, "payload_digest": _digest(payload),
+            "response": dict(measurement.response),
+            "wall_clock_ns": measurement.wall_clock_ns,
+            "cpu_time_ns": measurement.cpu_time_ns,
+            "peak_memory_bytes": measurement.peak_memory_bytes}
+        request_digest = _digest({"role": role,
+            "arm_condition": arm_condition, "request_name": request_name,
+            "payload_digest": semantic["payload_digest"]})
+        semantic["request_digest"] = request_digest
+        record = {**semantic, "record_digest": _digest(semantic)}
+        path = PROCESS_COSTS / (request_digest[7:] + ".json")
+        encoded = _canonical(record)
+        temporary = PROCESS_COSTS / ("." + path.name + "." + secrets.token_hex(8))
+        descriptor = None
+        try:
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT
+                | os.O_EXCL | getattr(os, "O_CLOEXEC", 0), 0o600)
+            os.fchown(descriptor, 0, 0)
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb") as handle:
+                descriptor = None
+                handle.write(encoded)
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                existing = self._read_json(path=path, owner=0, group=0,
+                    mode=0o600)
+                if _canonical(existing) != encoded:
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_process_cost_collision")
+            directory_fd = os.open(PROCESS_COSTS,
+                os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+            return {"wall_clock_ns": measurement.wall_clock_ns,
+                "cpu_time_ns": measurement.cpu_time_ns,
+                "peak_memory_bytes": measurement.peak_memory_bytes}
+        except CognitionCycleLifecycleError:
+            raise
+        except OSError as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_cost_write_failed") from exc
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
+
+    @staticmethod
+    def _validated_saved_process_cost(*, record: Mapping[str, Any], role: str,
+            arm_condition: str | None, request_name: str,
+            payload: Mapping[str, Any]) -> tuple[Mapping[str, Any],
+                dict[str, int | None]]:
+        fields = {"schema_version", "role", "arm_condition", "request_name",
+            "payload_digest", "response", "wall_clock_ns", "cpu_time_ns",
+            "peak_memory_bytes", "request_digest", "record_digest"}
+        semantic = {key: value for key, value in record.items()
+            if key != "record_digest"} if isinstance(record, Mapping) else {}
+        request_digest = _digest({"role": role,
+            "arm_condition": arm_condition, "request_name": request_name,
+            "payload_digest": _digest(payload)})
+        cost = {key: record.get(key) for key in ("wall_clock_ns",
+            "cpu_time_ns", "peak_memory_bytes")} if isinstance(record, Mapping) else {}
+        if (not isinstance(record, Mapping) or set(record) != fields
+                or record.get("schema_version")
+                    != "sentientos.boolean_cycle_process_cost_receipt:v1"
+                or record.get("role") != role
+                or record.get("arm_condition") != arm_condition
+                or record.get("request_name") != request_name
+                or record.get("payload_digest") != _digest(payload)
+                or record.get("request_digest") != request_digest
+                or record.get("record_digest") != _digest(semantic)
+                or not isinstance(record.get("response"), Mapping)
+                or type(cost.get("wall_clock_ns")) is not int
+                or cost["wall_clock_ns"] < 0
+                or (cost.get("cpu_time_ns") is not None
+                    and (type(cost["cpu_time_ns"]) is not int
+                        or cost["cpu_time_ns"] < 0))
+                or (cost.get("peak_memory_bytes") is not None
+                    and (type(cost["peak_memory_bytes"]) is not int
+                        or cost["peak_memory_bytes"] < 0))):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_cost_receipt_invalid")
+        return dict(record["response"]), cost
+
+    def _publish_request(self, *, path: Path, payload: Mapping[str, Any],
+            owner: int, group: int, directory_owner: int,
+            directory_group: int, directory_mode: int) -> str:
+        self._directory(path.parent, owner=directory_owner,
+            group=directory_group, mode=directory_mode)
+        encoded = _canonical(payload)
+        if len(encoded) > 32 * 1024 * 1024:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_request_too_large")
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            info = None
+        except OSError as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_request_path_invalid") from exc
+        if info is not None:
+            existing = self._read_json(path=path, owner=owner, group=group,
+                mode=0o440)
+            if _canonical(existing) != encoded:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_request_collision")
+            return _digest(payload)
+        temporary = path.parent / ("." + path.name + "." + secrets.token_hex(12))
+        descriptor = None
+        try:
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT
+                | os.O_EXCL | getattr(os, "O_CLOEXEC", 0), 0o600)
+            os.fchown(descriptor, owner, group)
+            os.fchmod(descriptor, 0o440)
+            with os.fdopen(descriptor, "wb") as handle:
+                descriptor = None
+                handle.write(encoded)
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                existing = self._read_json(path=path, owner=owner,
+                    group=group, mode=0o440)
+                if _canonical(existing) != encoded:
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_request_collision")
+            directory_fd = os.open(path.parent,
+                os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except CognitionCycleLifecycleError:
+            raise
+        except OSError as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_request_publish_failed") from exc
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
+        return _digest(payload)
+
+    @staticmethod
+    def _completed_measurement(measurement: Any) -> Mapping[str, Any]:
+        from tools.cognition_cycle_runner_process import (
+            CycleProcessMeasurement,
+        )
+
+        if (not isinstance(measurement, CycleProcessMeasurement)
+                or measurement.termination_status != "completed"
+                or measurement.return_code != 0
+                or not isinstance(measurement.response, Mapping)):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_child_process_failed")
+        return measurement.response
+
+    @staticmethod
+    def process_cost_record(measurement: Any) -> dict[str, int | None] | None:
+        """Convert one isolated child measurement to checkpoint form."""
+        if measurement is None:
+            return None
+        if isinstance(measurement, Mapping):
+            values = {key: measurement.get(key) for key in (
+                "wall_clock_ns", "cpu_time_ns", "peak_memory_bytes")}
+            if (set(measurement) != set(values)
+                    or type(values["wall_clock_ns"]) is not int
+                    or values["wall_clock_ns"] < 0
+                    or any(value is not None
+                        and (type(value) is not int or value < 0)
+                        for value in values.values())):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_process_measurement_invalid")
+            return values
+        from tools.cognition_cycle_runner_process import (
+            CycleProcessMeasurement,
+        )
+
+        if not isinstance(measurement, CycleProcessMeasurement):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_measurement_invalid")
+        values = {"wall_clock_ns": measurement.wall_clock_ns,
+            "cpu_time_ns": measurement.cpu_time_ns,
+            "peak_memory_bytes": measurement.peak_memory_bytes}
+        if any(value is not None and (type(value) is not int or value < 0)
+                for value in values.values()):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_measurement_invalid")
+        return values
+
+    def custodian_action(self, *, request_name: str,
+            payload: Mapping[str, Any]) -> tuple[Mapping[str, Any], Any]:
+        from tools.cognition_cycle_runner_process import run_cycle_request
+
+        if not _valid_runtime_request_name(role="custodian",
+                request_name=request_name):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_custodian_request_name_invalid")
+        request_path = PRIVATE / request_name
+        self._publish_request(path=request_path, payload=payload,
+            owner=self._uid[CUSTODIAN], group=self._gid[SEALED_GROUP],
+            directory_owner=self._uid[CUSTODIAN],
+            directory_group=self._gid[SEALED_GROUP], directory_mode=0o750)
+        saved = self._process_cost_record(role="custodian", arm_condition=None,
+            request_name=request_name, payload=payload)
+        if saved is not None:
+            response, cost = self._validated_saved_process_cost(record=saved,
+                role="custodian", arm_condition=None,
+                request_name=request_name, payload=payload)
+            return response, cost
+        measurement = run_cycle_request(role="custodian",
+            request_name=request_name, repository_root=self.repository_root,
+            timeout_seconds=900)
+        response = self._completed_measurement(measurement)
+        cost = self._save_process_cost_record(role="custodian",
+            arm_condition=None, request_name=request_name, payload=payload,
+            measurement=measurement)
+        return response, cost
+
+    def oracle_request(self, *, request_name: str,
+            payload: Mapping[str, Any]) -> tuple[Mapping[str, Any], Any]:
+        from tools.cognition_cycle_runner_process import run_cycle_request
+
+        if not _valid_runtime_request_name(role="oracle",
+                request_name=request_name):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_oracle_request_name_invalid")
+        request_path = SCORES / request_name
+        self._publish_request(path=request_path, payload=payload,
+            owner=self._uid[CUSTODIAN], group=self._gid[SEALED_GROUP],
+            directory_owner=self._uid[ORACLE],
+            directory_group=self._gid[SEALED_GROUP], directory_mode=0o2770)
+        saved = self._process_cost_record(role="oracle", arm_condition=None,
+            request_name=request_name, payload=payload)
+        if saved is not None:
+            saved_response, cost = self._validated_saved_process_cost(
+                record=saved, role="oracle", arm_condition=None,
+                request_name=request_name, payload=payload)
+            result_name = saved_response.get("result_name")
+            if not isinstance(result_name, str) or re.fullmatch(
+                    r"[A-Za-z0-9_.-]{1,180}\.result\.json", result_name) is None:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_oracle_result_name_invalid")
+            packet = self._read_json(path=SCORES / result_name,
+                owner=self._uid[ORACLE], group=self._gid[SEALED_GROUP],
+                mode=0o640)
+            if _digest(packet) != saved_response.get("packet_digest"):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_oracle_packet_digest_mismatch")
+            return packet, cost
+        result_name = (request_name[:-5] + ".result.json")
+        result_path = SCORES / result_name
+        cached = self._read_existing_json(path=result_path,
+            owner=self._uid[ORACLE], group=self._gid[SEALED_GROUP], mode=0o640)
+        if cached is not None:
+            semantic = {key: value for key, value in cached.items()
+                if key != "packet_digest"}
+            if (cached.get("authority") is not False
+                    or cached.get("packet_digest") != _digest(semantic)):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_oracle_cached_packet_invalid")
+            return cached, None
+        measurement = run_cycle_request(role="oracle",
+            request_name=request_name, repository_root=self.repository_root,
+            timeout_seconds=900)
+        response = self._completed_measurement(measurement)
+        result_name = response.get("result_name")
+        if not isinstance(result_name, str) or re.fullmatch(
+                r"[A-Za-z0-9_.-]{1,180}\.result\.json", result_name) is None:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_oracle_result_name_invalid")
+        packet = self._read_json(path=SCORES / result_name,
+            owner=self._uid[ORACLE], group=self._gid[SEALED_GROUP], mode=0o640)
+        if _digest(packet) != response.get("packet_digest"):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_oracle_packet_digest_mismatch")
+        cost = self._save_process_cost_record(role="oracle", arm_condition=None,
+            request_name=request_name, payload=payload, measurement=measurement)
+        return packet, cost
+
+    def oracle_public_identity(self) -> tuple[Mapping[str, Any], Any]:
+        """Read or provision the oracle key, returning only public identity."""
+        from tools.cognition_cycle_runner_process import run_cycle_request
+
+        name = "ensure-key"
+        payload: Mapping[str, Any] = {}
+        saved = self._process_cost_record(role="oracle-control",
+            arm_condition=None, request_name=name, payload=payload)
+        if saved is not None:
+            response, cost = self._validated_saved_process_cost(record=saved,
+                role="oracle-control", arm_condition=None,
+                request_name=name, payload=payload)
+            return response, cost
+        measurement = run_cycle_request(role="oracle-control",
+            request_name=name, repository_root=self.repository_root,
+            timeout_seconds=120)
+        response = self._completed_measurement(measurement)
+        if (set(response) != {"signing_key_id", "oracle_public_key_hex",
+                    "authority"}
+                or not isinstance(response.get("signing_key_id"), str)
+                or re.fullmatch(r"cycle-oracle-[0-9a-f]{16}",
+                    response["signing_key_id"]) is None
+                or not isinstance(response.get("oracle_public_key_hex"), str)
+                or re.fullmatch(r"[0-9a-f]{64}",
+                    response["oracle_public_key_hex"]) is None
+                or response.get("authority") is not False):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_oracle_identity_invalid")
+        cost = self._save_process_cost_record(role="oracle-control",
+            arm_condition=None, request_name=name, payload=payload,
+            measurement=measurement)
+        return response, cost
+
+    def attest_seed_policy(self, *, request_name: str,
+            cohort_digest: str, seed_cohort_digest: str,
+            protocol_digest: str, scorer_software_digest: str,
+            signing_key_id: str, seed_task_index: int,
+            strategy_policy: Mapping[str, Any], source: bool = False
+            ) -> tuple[Mapping[str, Any], Any]:
+        """Ask the oracle to attest one frozen seed strategy policy."""
+        action = ("source_seed_policy_attestation" if source
+            else "seed_policy_attestation")
+        packet, measurement = self.oracle_request(request_name=request_name,
+            payload={"schema_version":
+                    "sentientos.boolean_procedure_cycle_oracle_request:v1",
+                "action": action, "cohort_digest": cohort_digest,
+                "seed_cohort_digest": seed_cohort_digest,
+                "protocol_digest": protocol_digest,
+                "scorer_software_digest": scorer_software_digest,
+                "signing_key_id": signing_key_id,
+                "seed_task_index": seed_task_index,
+                "strategy_policy": dict(strategy_policy)})
+        if (packet.get("action") != "seed_policy_attestation"
+                or packet.get("seed_task_index") != seed_task_index
+                or packet.get("strategy_policy") != dict(strategy_policy)
+                or packet.get("authority") is not False
+                or packet.get("answer_values_revealed") is not False
+                or packet.get("heldout_answers_accessed") is not False):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_seed_policy_attestation_invalid")
+        return packet, measurement
+
+    def attest_target_policy(self, *, request_name: str,
+            policy: Mapping[str, Any], cohort_digest: str,
+            seed_cohort_digest: str, protocol_digest: str,
+            scorer_software_digest: str, signing_key_id: str,
+            seed_close_result_name: str | None = None,
+            generation_close_result_names: Sequence[str] = ()
+            ) -> tuple[Mapping[str, Any], Any]:
+        request = build_policy_attestation_request(policy=policy,
+            cohort_digest=cohort_digest,
+            seed_cohort_digest=seed_cohort_digest,
+            protocol_digest=protocol_digest,
+            scorer_software_digest=scorer_software_digest,
+            signing_key_id=signing_key_id,
+            seed_close_result_name=seed_close_result_name,
+            generation_close_result_names=generation_close_result_names)
+        packet, measurement = self.oracle_request(request_name=request_name,
+            payload=request)
+        if (packet.get("action") != request["action"]
+                or packet.get("generation_index") != policy.get("generation_index")
+                or packet.get("strategy_policy") != dict(policy)
+                or packet.get("authority") is not False
+                or packet.get("answer_values_revealed") is not False
+                or packet.get("heldout_answers_accessed") is not False):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_target_policy_attestation_invalid")
+        return packet, measurement
+
+    def close_cohort(self, *, request_name: str, action: str,
+            cohort_digest: str, seed_cohort_digest: str,
+            protocol_digest: str, scorer_software_digest: str,
+            signing_key_id: str, oracle_public_key_hex: str,
+            responses: Mapping[str, Any],
+            policy_bindings: Mapping[str, Any],
+            generation_index: int | None = None
+            ) -> tuple[Mapping[str, Any], Any]:
+        """Close a source, strategy-seed, or matched target generation."""
+        expected_actions = {"source_seed_close", "seed_close", "generation_close"}
+        if action not in expected_actions:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_close_action_invalid")
+        if action == "generation_close":
+            if type(generation_index) is not int or not 0 <= generation_index < 3:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_close_generation_invalid")
+        elif generation_index is not None:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_close_generation_invalid")
+        request: dict[str, Any] = {"schema_version":
+                "sentientos.boolean_procedure_cycle_oracle_request:v1",
+            "action": action, "cohort_digest": cohort_digest,
+            "seed_cohort_digest": seed_cohort_digest,
+            "protocol_digest": protocol_digest,
+            "scorer_software_digest": scorer_software_digest,
+            "signing_key_id": signing_key_id,
+            "responses": dict(responses),
+            "policy_bindings": dict(policy_bindings)}
+        if generation_index is not None:
+            request["generation_index"] = generation_index
+        packet, measurement = self.oracle_request(request_name=request_name,
+            payload=request)
+        if (not isinstance(oracle_public_key_hex, str)
+                or re.fullmatch(r"[0-9a-f]{64}", oracle_public_key_hex) is None):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_close_public_key_invalid")
+        public_key = bytes.fromhex(oracle_public_key_hex)
+        if action in {"source_seed_close", "seed_close"}:
+            from tools.score_boolean_procedure_cycle_independent import (
+                verify_boolean_procedure_cycle_seed_close_attestation,
+            )
+
+            valid_receipt = (
+                packet.get("schema_version") ==
+                    "sentientos.boolean_procedure_cycle_seed_close:v1"
+                and packet.get("authority") is False
+                and packet.get("answer_values_recorded") is False
+                and packet.get("answer_values_revealed") is False
+                and packet.get("heldout_scoring_complete") is True
+                and _DIGEST.fullmatch(packet.get("close_digest", "")) is not None
+                and verify_boolean_procedure_cycle_seed_close_attestation(
+                    receipt=packet, protocol_digest=protocol_digest,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id, public_key=public_key))
+        else:
+            from tools.score_boolean_procedure_cycle_packets import (
+                verify_generation_close_attestation,
+            )
+
+            close_receipt = packet.get("close_receipt")
+            valid_receipt = (
+                packet.get("action") == "generation_close"
+                and packet.get("cohort_digest") == cohort_digest
+                and packet.get("generation_index") == generation_index
+                and packet.get("authority") is False
+                and packet.get("answer_values_revealed") is False
+                and isinstance(close_receipt, Mapping)
+                and verify_generation_close_attestation(
+                    attestation=packet.get("close_attestation"),
+                    close_receipt=close_receipt,
+                    cohort_digest=cohort_digest,
+                    protocol_digest=protocol_digest,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id, public_key=public_key))
+        if not valid_receipt:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_close_receipt_invalid")
+        return packet, measurement
+
+    def runner_request(self, *, arm_condition: str, request_name: str,
+            payload: Mapping[str, Any]) -> tuple[Mapping[str, Any], Any]:
+        from tools.cognition_cycle_runner_process import run_cycle_request
+
+        if not _valid_runtime_request_name(role="runner",
+                request_name=request_name):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_runner_request_name_invalid")
+        slug = self._arm_slugs.get(arm_condition)
+        if slug is None:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_runner_arm_invalid")
+        _validate_runner_request_payload(arm_condition=arm_condition,
+            payload=payload)
+        inbox = INBOX / slug
+        self._publish_request(path=inbox / request_name, payload=payload,
+            owner=self._uid[CUSTODIAN], group=self._gid["sc-in-" + slug],
+            directory_owner=self._uid[CUSTODIAN],
+            directory_group=self._gid["sc-in-" + slug], directory_mode=0o2750)
+        expected_response_name = request_name[:-5] + ".response.json"
+        saved = self._process_cost_record(role="runner",
+            arm_condition=arm_condition, request_name=request_name,
+            payload=payload)
+        if saved is not None:
+            saved_response, cost = self._validated_saved_process_cost(
+                record=saved, role="runner", arm_condition=arm_condition,
+                request_name=request_name, payload=payload)
+            response_path = RESPONSES / slug / expected_response_name
+            packet = self._read_json(path=response_path,
+                owner=self._uid[arm_condition], group=self._gid["sc-out-" + slug],
+                mode=0o640)
+            if _digest(packet) != saved_response.get("response_digest"):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_runner_response_digest_mismatch")
+            return packet, cost
+        cached = self._read_existing_json(
+            path=RESPONSES / slug / expected_response_name,
+            owner=self._uid[arm_condition], group=self._gid["sc-out-" + slug],
+            mode=0o640)
+        if cached is not None:
+            expected_task_digest = (payload.get("task_digest")
+                if payload.get("action") != "propose"
+                else payload.get("acquisition_release", {}).get("task_digest")
+                    if isinstance(payload.get("acquisition_release"), Mapping)
+                    else None)
+            if (cached.get("schema_version") !=
+                    "sentientos.boolean_procedure_cycle_runner_output:v4"
+                    or cached.get("action") != payload.get("action")
+                    or cached.get("arm_condition") != arm_condition
+                    or cached.get("task_digest") != expected_task_digest
+                    or cached.get("strategy_policy_digest")
+                        != payload.get("strategy_policy_digest")):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_runner_cached_packet_invalid")
+            return cached, None
+        measurement = run_cycle_request(role="runner", arm_condition=arm_condition,
+            request_name=request_name, repository_root=self.repository_root,
+            timeout_seconds=900)
+        response = self._completed_measurement(measurement)
+        response_name = response.get("response_name")
+        if (not isinstance(response_name, str)
+                or re.fullmatch(r"[A-Za-z0-9_.-]{1,180}\.response\.json",
+                    response_name) is None):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_runner_response_name_invalid")
+        packet = self._read_json(path=RESPONSES / slug / response_name,
+            owner=self._uid[arm_condition], group=self._gid["sc-out-" + slug],
+            mode=0o640)
+        if _digest(packet) != response.get("response_digest"):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_runner_response_digest_mismatch")
+        cost = self._save_process_cost_record(role="runner",
+            arm_condition=arm_condition, request_name=request_name,
+            payload=payload, measurement=measurement)
+        return packet, cost
+
+    def acquire_one(self, *, arm_condition: str, request_prefix: str,
+            acquisition_release: Mapping[str, Any],
+            strategy_policy: Mapping[str, Any],
+            strategy_policy_attestation: Mapping[str, Any],
+            oracle_public_key_hex: str, protocol_digest: str,
+            scorer_software_digest: str, signing_key_id: str,
+            qualification_context: Mapping[str, Any],
+            max_candidate_evaluations: int = MAX_CANDIDATE_EVALUATIONS
+            ) -> tuple[Mapping[str, Any], list[Any]]:
+        """Run one proposal/qualification loop and retain its candidate.
+
+        The qualification context contains only roster identifiers and frozen
+        pins. Oracle answers remain in the oracle domain; only its signed
+        qualification receipt is sent back to the arm runner.
+        """
+        task_digest = acquisition_release.get("task_digest")
+        if (not isinstance(request_prefix, str)
+                or re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", request_prefix) is None
+                or not isinstance(task_digest, str)
+                or _DIGEST.fullmatch(task_digest) is None
+                or not isinstance(strategy_policy, Mapping)
+                or not isinstance(strategy_policy_attestation, Mapping)
+                or strategy_policy.get("task_digest") != task_digest
+                or strategy_policy.get("arm_condition") != arm_condition
+                or strategy_policy_attestation.get("policy_digest")
+                    != strategy_policy.get("policy_digest")
+                or not isinstance(oracle_public_key_hex, str)
+                or re.fullmatch(r"[0-9a-f]{64}", oracle_public_key_hex) is None
+                or type(max_candidate_evaluations) is not int
+                or not 1 <= max_candidate_evaluations
+                    <= MAX_CANDIDATE_EVALUATIONS):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_acquisition_binding_invalid")
+        context = dict(qualification_context)
+        common = {"schema_version", "action", "cohort_digest", "seed_cohort_digest",
+            "protocol_digest", "scorer_software_digest", "signing_key_id",
+            "generation_index"}
+        action = context.get("action")
+        if action == "qualification":
+            expected_context = common | {"arm_condition", "task_digest"}
+        elif action in {"source_seed_qualification", "seed_qualification"}:
+            expected_context = common | {"arm_condition", "task_digest",
+                "seed_task_index"}
+        else:
+            expected_context = set()
+        if (not expected_context or set(context) != expected_context
+                or context.get("schema_version") !=
+                    "sentientos.boolean_procedure_cycle_oracle_request:v1"
+                or context.get("arm_condition") != arm_condition
+                or context.get("task_digest") != task_digest
+                or context.get("protocol_digest") != protocol_digest
+                or context.get("scorer_software_digest")
+                    != scorer_software_digest
+                or context.get("signing_key_id") != signing_key_id):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_qualification_context_invalid")
+        costs: list[Any] = []
+        for attempt in range(max_candidate_evaluations):
+            propose_name = f"{request_prefix}-p{attempt}.json"
+            propose = {"schema_version":
+                    "sentientos.boolean_procedure_cycle_runner_request:v2",
+                "action": "propose", "arm_condition": arm_condition,
+                "protocol_digest": protocol_digest,
+                "scorer_software_digest": scorer_software_digest,
+                "signing_key_id": signing_key_id,
+                "acquisition_release_digest": acquisition_release.get(
+                    "release_digest"),
+                "strategy_policy_digest": strategy_policy.get("policy_digest"),
+                "acquisition_release": dict(acquisition_release),
+                "oracle_public_key_hex": oracle_public_key_hex,
+                "strategy_policy": dict(strategy_policy),
+                "strategy_policy_attestation": dict(
+                    strategy_policy_attestation),
+                "max_candidate_evaluations": max_candidate_evaluations}
+            proposal, measurement = self.runner_request(
+                arm_condition=arm_condition, request_name=propose_name,
+                payload=propose)
+            if measurement is not None:
+                costs.append(self.process_cost_record(measurement))
+            if (proposal.get("action") != "propose"
+                    or proposal.get("arm_condition") != arm_condition
+                    or proposal.get("task_digest") != task_digest
+                    or proposal.get("strategy_policy_digest")
+                        != strategy_policy.get("policy_digest")):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_runner_proposal_binding_invalid")
+            if proposal.get("status") in {
+                    "search_exhausted", "search_budget_exceeded"}:
+                return dict(proposal), costs
+            response_name = propose_name[:-5] + ".response.json"
+            if (proposal.get("status") != "proposal_pending"
+                    or not isinstance(proposal.get("program_response"), Mapping)):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_runner_proposal_invalid")
+            qualification_name = (f"cycle-score-{request_prefix}-q{attempt}.json")
+            qualification_request = {**context,
+                "response_name": response_name,
+                "strategy_policy": dict(strategy_policy),
+                "strategy_policy_attestation": dict(
+                    strategy_policy_attestation)}
+            qualification, measurement = self.oracle_request(
+                request_name=qualification_name, payload=qualification_request)
+            if measurement is not None:
+                costs.append(self.process_cost_record(measurement))
+            expected_oracle_action = ("seed_qualification_feedback"
+                if action in {"source_seed_qualification", "seed_qualification"}
+                else "qualification_feedback")
+            score = qualification.get("score")
+            attestation = qualification.get("attestation")
+            if (qualification.get("action") != expected_oracle_action
+                    or qualification.get("task_digest") != task_digest
+                    or qualification.get("strategy_policy_digest")
+                        != strategy_policy.get("policy_digest")
+                    or qualification.get("oracle_public_key_hex")
+                        != oracle_public_key_hex
+                    or not isinstance(score, Mapping)
+                    or type(score.get("candidate_qualified")) is not bool
+                    or not isinstance(attestation, Mapping)):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_qualification_packet_invalid")
+            feedback_name = f"{request_prefix}-f{attempt}.json"
+            feedback_request = {"schema_version":
+                    "sentientos.boolean_procedure_cycle_runner_request:v2",
+                "action": "qualification_feedback",
+                "arm_condition": arm_condition,
+                "protocol_digest": protocol_digest,
+                "scorer_software_digest": scorer_software_digest,
+                "signing_key_id": signing_key_id,
+                "acquisition_release_digest": acquisition_release.get(
+                    "release_digest"),
+                "strategy_policy_digest": strategy_policy.get("policy_digest"),
+                "task_digest": task_digest,
+                "oracle_public_key_hex": oracle_public_key_hex,
+                "score": dict(score), "attestation": dict(attestation)}
+            feedback, measurement = self.runner_request(
+                arm_condition=arm_condition, request_name=feedback_name,
+                payload=feedback_request)
+            if measurement is not None:
+                costs.append(self.process_cost_record(measurement))
+            if (feedback.get("action") != "qualification_feedback"
+                    or feedback.get("arm_condition") != arm_condition
+                    or feedback.get("task_digest") != task_digest
+                    or feedback.get("strategy_policy_digest")
+                        != strategy_policy.get("policy_digest")):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_runner_feedback_binding_invalid")
+            if feedback.get("status") == "rejected_and_excluded":
+                continue
+            if feedback.get("status") != "qualified":
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_runner_feedback_status_invalid")
+            retained_name = f"{request_prefix}-retained.json"
+            retained, measurement = self.runner_request(
+                arm_condition=arm_condition, request_name=retained_name,
+                payload={"schema_version":
+                        "sentientos.boolean_procedure_cycle_runner_request:v2",
+                    "action": "retained_candidate",
+                    "arm_condition": arm_condition,
+                    "protocol_digest": protocol_digest,
+                    "scorer_software_digest": scorer_software_digest,
+                    "signing_key_id": signing_key_id,
+                    "acquisition_release_digest": acquisition_release.get(
+                        "release_digest"),
+                    "strategy_policy_digest": strategy_policy.get(
+                        "policy_digest"), "task_digest": task_digest})
+            if measurement is not None:
+                costs.append(self.process_cost_record(measurement))
+            if (retained.get("action") != "retained_candidate"
+                    or retained.get("status") != "qualified"
+                    or retained.get("task_digest") != task_digest
+                    or not isinstance(retained.get("program_response"), Mapping)
+                    or retained["program_response"].get("status") != "candidate"):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_retained_candidate_invalid")
+            return {"runner_response_name": retained_name[:-5]
+                    + ".response.json", "runner_packet": dict(retained),
+                "search_work": dict(retained.get("search_work", {})),
+                "status": "qualified"}, costs
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_candidate_round_limit_reached")
+
+
+def summarize_process_costs(
+        records: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """Summarize one task's isolated child costs without dropping nulls."""
+    wall = cpu = cpu_count = peak = peak_count = 0
+    for record in records:
+        if (not isinstance(record, Mapping)
+                or set(record) != {"wall_clock_ns", "cpu_time_ns",
+                    "peak_memory_bytes"}
+                or type(record.get("wall_clock_ns")) is not int
+                or record["wall_clock_ns"] < 0):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_measurement_invalid")
+        wall += record["wall_clock_ns"]
+        cpu_value = record.get("cpu_time_ns")
+        peak_value = record.get("peak_memory_bytes")
+        if cpu_value is not None:
+            if type(cpu_value) is not int or cpu_value < 0:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_process_measurement_invalid")
+            cpu += cpu_value
+            cpu_count += 1
+        if peak_value is not None:
+            if type(peak_value) is not int or peak_value < 0:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_process_measurement_invalid")
+            peak = max(peak, peak_value)
+            peak_count += 1
+    return {"process_count": len(records), "wall_clock_ns": wall,
+        "cpu_time_ns": cpu, "cpu_measurement_count": cpu_count,
+        "peak_memory_bytes": peak,
+        "peak_memory_measurement_count": peak_count}
+
+
+def acquire_seed_roster(*, runtime: CycleLifecycleRuntime,
+        roster: Mapping[str, Any], cohort_digest: str,
+        seed_cohort_digest: str, protocol_digest: str,
+        scorer_software_digest: str, signing_key_id: str,
+        oracle_public_key_hex: str, procedure_archive_digest: str,
+        strategy_revisions: Mapping[str, str], request_prefix: str,
+        source: bool = False) -> tuple[Mapping[str, Any],
+            list[dict[str, Any]], list[dict[str, int | None]]]:
+    """Acquire and independently close the source or strategy-seed roster."""
+    from tools.prepare_cognition_cycle_cohort import audit_cycle_seed_cohort
+    from tools.score_boolean_procedure_cycle_independent import (
+        release_boolean_procedure_acquisition_examples,
+    )
+
+    try:
+        audit_cycle_seed_cohort(cohort=roster)
+    except ValueError as exc:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_seed_roster_invalid") from exc
+    roster_digest = _digest(roster)
+    if (roster_digest != (cohort_digest if source else seed_cohort_digest)
+            or not isinstance(request_prefix, str)
+            or re.fullmatch(r"[A-Za-z0-9_.-]{1,48}", request_prefix) is None
+            or (source and cohort_digest != seed_cohort_digest)):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_seed_roster_binding_invalid")
+    response_refs: dict[str, str] = {}
+    policy_bindings: dict[str, Any] = {}
+    task_results: list[dict[str, Any]] = []
+    costs: list[dict[str, int | None]] = []
+    for index, entry in enumerate(roster["tasks"]):
+        task = entry["task"]
+        task_digest = boolean_procedure_task_digest(task=task)
+        policy = build_seed_policy(cohort=roster, task_index=index,
+            procedure_archive_digest=procedure_archive_digest,
+            strategy_revisions=strategy_revisions)
+        policy_name = f"cycle-score-{request_prefix}-policy-{index}.json"
+        policy_packet, measurement = runtime.attest_seed_policy(
+            request_name=policy_name, cohort_digest=cohort_digest,
+            seed_cohort_digest=seed_cohort_digest,
+            protocol_digest=protocol_digest,
+            scorer_software_digest=scorer_software_digest,
+            signing_key_id=signing_key_id, seed_task_index=index,
+            strategy_policy=policy, source=source)
+        policy_costs: list[dict[str, int | None]] = []
+        if measurement is not None:
+            cost = runtime.process_cost_record(measurement)
+            if cost is not None:
+                costs.append(cost)
+                policy_costs.append(cost)
+        attestation = policy_packet.get("attestation")
+        if not isinstance(attestation, Mapping):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_seed_policy_attestation_invalid")
+        release = release_boolean_procedure_acquisition_examples(task=task)
+        action = ("source_seed_qualification" if source
+            else "seed_qualification")
+        context = {"schema_version":
+                "sentientos.boolean_procedure_cycle_oracle_request:v1",
+            "action": action, "cohort_digest": cohort_digest,
+            "seed_cohort_digest": seed_cohort_digest,
+            "protocol_digest": protocol_digest,
+            "scorer_software_digest": scorer_software_digest,
+            "signing_key_id": signing_key_id,
+            "generation_index": entry["generation_index"],
+            "seed_task_index": index, "arm_condition": "no-library-no-history",
+            "task_digest": task_digest}
+        acquired, acquisition_costs = runtime.acquire_one(
+            arm_condition="no-library-no-history",
+            request_prefix=f"{request_prefix}-t{index}",
+            acquisition_release=release, strategy_policy=policy,
+            strategy_policy_attestation=attestation,
+            oracle_public_key_hex=oracle_public_key_hex,
+            protocol_digest=protocol_digest,
+            scorer_software_digest=scorer_software_digest,
+            signing_key_id=signing_key_id,
+            qualification_context=context)
+        task_costs = [*policy_costs, *acquisition_costs]
+        costs.extend(acquisition_costs)
+        if acquired.get("status") != "qualified":
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_seed_candidate_not_qualified")
+        response_name = acquired.get("runner_response_name")
+        runner_packet = acquired.get("runner_packet")
+        if (not isinstance(response_name, str)
+                or re.fullmatch(r"[A-Za-z0-9_.-]{1,180}\.response\.json",
+                    response_name) is None
+                or not isinstance(runner_packet, Mapping)):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_seed_runner_response_invalid")
+        response_refs[task_digest] = response_name
+        policy_bindings[task_digest] = {
+            "strategy_policy": dict(policy),
+            "strategy_policy_attestation": dict(attestation)}
+        task_results.append({"task_digest": task_digest,
+            "strategy_policy_digest": policy["policy_digest"],
+            "runner_response_name": response_name,
+            "search_work": dict(acquired.get("search_work", {})),
+            "process_cost": summarize_process_costs(task_costs)})
+    close_action = "source_seed_close" if source else "seed_close"
+    close_name = ("source-seed-close.json" if source
+        else "cycle-score-seed-close.json")
+    close_packet, measurement = runtime.close_cohort(
+        request_name=close_name, action=close_action,
+        cohort_digest=cohort_digest, seed_cohort_digest=seed_cohort_digest,
+        protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_software_digest,
+        signing_key_id=signing_key_id,
+        oracle_public_key_hex=oracle_public_key_hex,
+        responses=response_refs,
+        policy_bindings=policy_bindings)
+    if measurement is not None:
+        cost = runtime.process_cost_record(measurement)
+        if cost is not None:
+            costs.append(cost)
+    return close_packet, task_results, costs
+
+
+def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
+        cohort: Mapping[str, Any], seed_cohort: Mapping[str, Any],
+        generation_index: int, seed_close_receipt: Mapping[str, Any],
+        generation_close_results: Sequence[Mapping[str, Any]],
+        procedure_archive_digest: str,
+        strategy_revisions: Mapping[str, str], protocol_digest: str,
+        scorer_software_digest: str, signing_key_id: str,
+        oracle_public_key: bytes, oracle_public_key_hex: str,
+        request_prefix: str) -> tuple[Mapping[str, Any],
+            dict[str, list[dict[str, Any]]], list[dict[str, int | None]]]:
+    """Acquire all matched arms/tasks and close one target generation."""
+    from tools.prepare_cognition_cycle_cohort import (
+        audit_boolean_procedure_cycle_roster,
+        audit_cycle_seed_cohort,
+    )
+    from tools.score_boolean_procedure_cycle_independent import (
+        release_boolean_procedure_acquisition_examples,
+    )
+
+    try:
+        audit_boolean_procedure_cycle_roster(cohort=cohort)
+        audit_cycle_seed_cohort(cohort=seed_cohort)
+    except ValueError as exc:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_target_roster_invalid") from exc
+    if (type(generation_index) is not int or not 0 <= generation_index < 3
+            or len(generation_close_results) != generation_index
+            or not isinstance(request_prefix, str)
+            or re.fullmatch(r"[A-Za-z0-9_.-]{1,24}", request_prefix) is None
+            or not isinstance(oracle_public_key, bytes)
+            or len(oracle_public_key) != 32
+            or oracle_public_key.hex() != oracle_public_key_hex):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_target_generation_binding_invalid")
+    cohort_digest = _digest(cohort)
+    seed_cohort_digest = _digest(seed_cohort)
+    condition_responses: dict[str, dict[str, str]] = {}
+    condition_bindings: dict[str, dict[str, Any]] = {}
+    task_results: dict[str, list[dict[str, Any]]] = {}
+    costs: list[dict[str, int | None]] = []
+    generation = cohort["generations"][generation_index]
+    for arm_condition in CYCLE_CONDITIONS:
+        tasks = generation["tasks_by_condition"][arm_condition]
+        condition_responses[arm_condition] = {}
+        condition_bindings[arm_condition] = {}
+        task_results[arm_condition] = []
+        for task_index, task in enumerate(tasks):
+            task_digest = boolean_procedure_task_digest(task=task)
+            policy = build_target_policy(cohort=cohort,
+                seed_cohort=seed_cohort, task=task,
+                arm_condition=arm_condition,
+                generation_index=generation_index,
+                seed_close_receipt=seed_close_receipt,
+                generation_close_results=generation_close_results,
+                procedure_archive_digest=procedure_archive_digest,
+                strategy_revisions=strategy_revisions,
+                protocol_digest=protocol_digest,
+                scorer_software_digest=scorer_software_digest,
+                signing_key_id=signing_key_id,
+                oracle_public_key=oracle_public_key)
+            slug = _RUNNER_SLUGS[arm_condition]
+            task_prefix = f"{request_prefix}-g{generation_index}-{slug}-t{task_index}"
+            policy_packet, measurement = runtime.attest_target_policy(
+                request_name=f"cycle-score-{task_prefix}-policy.json",
+                policy=policy, cohort_digest=cohort_digest,
+                seed_cohort_digest=seed_cohort_digest,
+                protocol_digest=protocol_digest,
+                scorer_software_digest=scorer_software_digest,
+                signing_key_id=signing_key_id,
+                seed_close_result_name="cycle-score-seed-close.result.json",
+                generation_close_result_names=[
+                    f"cycle-score-generation-{index}-close.result.json"
+                    for index in range(generation_index)])
+            policy_costs: list[dict[str, int | None]] = []
+            if measurement is not None:
+                cost = runtime.process_cost_record(measurement)
+                if cost is not None:
+                    costs.append(cost)
+                    policy_costs.append(cost)
+            attestation = policy_packet.get("attestation")
+            if not isinstance(attestation, Mapping):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_target_policy_attestation_invalid")
+            release = release_boolean_procedure_acquisition_examples(task=task)
+            acquired, acquisition_costs = runtime.acquire_one(
+                arm_condition=arm_condition, request_prefix=task_prefix,
+                acquisition_release=release, strategy_policy=policy,
+                strategy_policy_attestation=attestation,
+                oracle_public_key_hex=oracle_public_key_hex,
+                protocol_digest=protocol_digest,
+                scorer_software_digest=scorer_software_digest,
+                signing_key_id=signing_key_id,
+                qualification_context={"schema_version":
+                        "sentientos.boolean_procedure_cycle_oracle_request:v1",
+                    "action": "qualification",
+                    "cohort_digest": cohort_digest,
+                    "seed_cohort_digest": seed_cohort_digest,
+                    "protocol_digest": protocol_digest,
+                    "scorer_software_digest": scorer_software_digest,
+                    "signing_key_id": signing_key_id,
+                    "generation_index": generation_index,
+                    "arm_condition": arm_condition,
+                    "task_digest": task_digest})
+            costs.extend(acquisition_costs)
+            task_costs = [*policy_costs, *acquisition_costs]
+            response_name = acquired.get("runner_response_name")
+            if (acquired.get("status") != "qualified"
+                    or not isinstance(response_name, str)
+                    or re.fullmatch(r"[A-Za-z0-9_.-]{1,180}\.response\.json",
+                        response_name) is None
+                    or not isinstance(acquired.get("runner_packet"), Mapping)):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_target_candidate_not_qualified")
+            condition_responses[arm_condition][task_digest] = response_name
+            condition_bindings[arm_condition][task_digest] = {
+                "policy": dict(policy), "attestation": dict(attestation)}
+            task_results[arm_condition].append({"task_digest": task_digest,
+                "strategy_policy_digest": policy["policy_digest"],
+                "runner_response_name": response_name,
+                "search_work": dict(acquired.get("search_work", {})),
+                "process_cost": summarize_process_costs(task_costs)})
+    close_packet, measurement = runtime.close_cohort(
+        request_name=f"cycle-score-generation-{generation_index}-close.json",
+        action="generation_close", cohort_digest=cohort_digest,
+        seed_cohort_digest=seed_cohort_digest,
+        protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_software_digest,
+        signing_key_id=signing_key_id,
+        oracle_public_key_hex=oracle_public_key_hex,
+        responses=condition_responses, policy_bindings=condition_bindings,
+        generation_index=generation_index)
+    if measurement is not None:
+        cost = runtime.process_cost_record(measurement)
+        if cost is not None:
+            costs.append(cost)
+    return close_packet, task_results, costs
+
+
+def _custodian_summary(*, response: Mapping[str, Any], action: str
+        ) -> Mapping[str, Any]:
+    """Validate the fixed custodian envelope and return its safe summary."""
+    if not isinstance(response, Mapping):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_custodian_response_invalid")
+    summary = response.get("result_summary")
+    semantic = {"action": response.get("action"),
+        "result_summary": summary, "authority": False}
+    if (set(response) != {"action", "result_summary", "result_digest",
+                "authority"}
+            or response.get("action") != action
+            or not isinstance(summary, Mapping)
+            or response.get("authority") is not False
+            or response.get("result_digest") != _digest(semantic)):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_custodian_response_invalid")
+    return dict(summary)
+
+
+def _record_lifecycle_stage(*, checkpoint: Mapping[str, Any], stage: str,
+        evidence: Any, process_measurements: Sequence[Mapping[str, Any]]
+        ) -> dict[str, Any]:
+    """Persist one stage, or verify an already-persisted replay exactly."""
+    evidence_digest = _digest(evidence)
+    current = _validate_checkpoint_value(checkpoint=checkpoint)
+    completed = current["completed_stages"]
+    if stage in completed:
+        if current["stage_evidence_digests"].get(stage) != evidence_digest:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_stage_replay_mismatch")
+        return current
+    advanced = advance_lifecycle_checkpoint(checkpoint=current, stage=stage,
+        evidence_digest=evidence_digest,
+        process_measurements=process_measurements)
+    save_lifecycle_checkpoint(checkpoint=advanced)
+    return advanced
+
+
+def _generation_public_summary(*, packet: Mapping[str, Any],
+        task_results: Mapping[str, Sequence[Mapping[str, Any]]]
+        ) -> dict[str, Any]:
+    """Reduce a signed close to answer-free scores, work, and process cost."""
+    receipt = packet.get("close_receipt") if isinstance(packet, Mapping) else None
+    if not isinstance(receipt, Mapping):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_generation_summary_invalid")
+    scores = receipt.get("condition_scores")
+    if not isinstance(scores, Mapping) or set(scores) != set(CYCLE_CONDITIONS):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_generation_summary_invalid")
+    condition_summary: dict[str, Any] = {}
+    for condition in CYCLE_CONDITIONS:
+        rows = scores[condition]
+        if not isinstance(rows, list):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_generation_summary_invalid")
+        numerator = denominator = 0
+        for row in rows:
+            if not isinstance(row, Mapping):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_generation_summary_invalid")
+            top = row.get("heldout_accuracy_numerator")
+            bottom = row.get("heldout_accuracy_denominator")
+            if (type(top) is not int or type(bottom) is not int or bottom < 1
+                    or not 0 <= top <= bottom):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_generation_summary_invalid")
+            numerator += top
+            denominator += bottom
+        work_totals: dict[str, int] = {}
+        task_cost_rows = task_results.get(condition, ())
+        for task_result in task_cost_rows:
+            work = task_result.get("search_work")
+            if not isinstance(work, Mapping):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_generation_summary_invalid")
+            for key, value in work.items():
+                if type(value) is not int or value < 0:
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_generation_summary_invalid")
+                work_totals[key] = work_totals.get(key, 0) + value
+        condition_summary[condition] = {
+            "task_count": len(rows), "heldout_accuracy_numerator": numerator,
+            "heldout_accuracy_denominator": denominator,
+            "search_work": work_totals,
+            "process_cost": summarize_process_costs([
+                task_result["process_cost"] for task_result in task_cost_rows]),
+        }
+    return {"generation_index": receipt.get("generation_index"),
+        "close_digest": receipt.get("close_digest"),
+        "condition_summary": condition_summary,
+        "answer_values_revealed": False, "authority": False}
+
+
+def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None = None,
+        runtime: CycleLifecycleRuntime | None = None) -> dict[str, Any]:
+    """Run or safely resume the fixed three-generation CPU lifecycle.
+
+    This is the sole whole-cycle coordinator. Cohort preparation, candidate
+    acquisition, qualification, independent scoring, and generation closure
+    remain in their existing role-separated processes. Child receipts are
+    replayed from the digest-bound private process ledger on restart.
+    """
+    if runtime is None:
+        runtime = CycleLifecycleRuntime(repository_root=repository_root)
+    root = runtime.repository_root
+    plan = build_lifecycle_protocol_plan(repository_root=root)
+    checkpoint = load_lifecycle_checkpoint()
+    if checkpoint is None:
+        checkpoint = new_lifecycle_checkpoint(
+            protocol_digest=plan["protocol_digest"])
+        save_lifecycle_checkpoint(checkpoint=checkpoint)
+    elif checkpoint["protocol_digest"] != plan["protocol_digest"]:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_protocol_mismatch")
+    preflight = runtime.run_os_boundary_preflight()
+    key_identity, key_cost = runtime.oracle_public_identity()
+    if (key_identity.get("authority") is not False
+            or not isinstance(key_identity.get("signing_key_id"), str)
+            or not isinstance(key_identity.get("oracle_public_key_hex"), str)
+            or re.fullmatch(r"[0-9a-f]{64}",
+                key_identity["oracle_public_key_hex"]) is None):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_oracle_identity_invalid")
+    signing_key_id = key_identity["signing_key_id"]
+    public_hex = key_identity["oracle_public_key_hex"]
+    public_key = bytes.fromhex(public_hex)
+    protocol = plan["protocol_digest"]
+    scorer = plan["scorer_software_digest"]
+    revisions = plan["strategy_revision_digests"]
+    request_prefix = "cycle25"
+
+    source_prepare_payload = {"action": "prepare_source",
+        "source_design_digest": plan["source_design_digest"],
+        "protocol_digest": protocol, "signing_key_id": signing_key_id}
+    source_envelope, source_prepare_cost = runtime.custodian_action(
+        request_name="cycle-source-prepare.json", payload=source_prepare_payload)
+    source_summary = _custodian_summary(response=source_envelope,
+        action="prepare_source")
+    source_roster = runtime.load_private_roster(roster_kind="source")
+    source_digest = _digest(source_roster)
+    if (source_summary.get("source_seed_cohort_digest") != source_digest
+            or source_summary.get("protocol_digest") != protocol
+            or source_summary.get("source_task_count") != 18
+            or source_summary.get("answer_values_recorded") is not False):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_source_roster_binding_invalid")
+    checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
+        stage="source_cohort_prepared", evidence={"preflight": preflight,
+            "key_id": signing_key_id, "source_summary": source_summary},
+        process_measurements=[m for m in (key_cost, source_prepare_cost)
+            if m is not None])
+    source_close, source_task_results, source_costs = acquire_seed_roster(
+        runtime=runtime, roster=source_roster, cohort_digest=source_digest,
+        seed_cohort_digest=source_digest, protocol_digest=protocol,
+        scorer_software_digest=scorer, signing_key_id=signing_key_id,
+        oracle_public_key_hex=public_hex,
+        procedure_archive_digest=SOURCE_BOOTSTRAP_ARCHIVE_DIGEST,
+        strategy_revisions=revisions, request_prefix="src", source=True)
+    checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
+        stage="source_cohort_closed", evidence={"close_digest":
+            source_close["close_digest"], "task_results": source_task_results},
+        process_measurements=source_costs)
+
+    archive_envelope, archive_cost = runtime.custodian_action(
+        request_name="cycle-source-archive.json", payload={
+            "action": "build_archive", "oracle_public_key_hex": public_hex})
+    archive_summary = _custodian_summary(response=archive_envelope,
+        action="build_archive")
+    if (archive_summary.get("status") != "scored_cycle_seed_archive_published"
+            or archive_summary.get("source_close_digest")
+                != source_close.get("close_digest")
+            or archive_summary.get("answer_values_recorded") is not False
+            or archive_summary.get("heldout_answers_accessed") is not False
+            or not isinstance(archive_summary.get("archive_digest"), str)
+            or _DIGEST.fullmatch(archive_summary["archive_digest"]) is None):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_source_archive_invalid")
+    inventory_envelope, inventory_cost = runtime.custodian_action(
+        request_name="cycle-library-inventory.json",
+        payload={"action": "publish_library_inventory"})
+    inventory_summary = _custodian_summary(response=inventory_envelope,
+        action="publish_library_inventory")
+    if (inventory_summary.get("status")
+            != "answer_free_library_inventory_published"
+            or inventory_summary.get("procedure_archive_digest")
+                != archive_summary["archive_digest"]
+            or inventory_summary.get("answer_values_recorded") is not False):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_library_inventory_invalid")
+    checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
+        stage="source_archive_published", evidence={
+            "archive_summary": archive_summary,
+            "inventory_summary": inventory_summary},
+        process_measurements=[m for m in (archive_cost, inventory_cost)
+            if m is not None])
+
+    confirmatory_payload = {"action": "prepare_confirmatory",
+        "cycle_design_digest": plan["cycle_design_digest"],
+        "seed_design_digest": plan["seed_design_digest"],
+        "protocol_digest": protocol, "signing_key_id": signing_key_id,
+        "oracle_public_key_hex": public_hex}
+    confirmatory_envelope, confirmatory_cost = runtime.custodian_action(
+        request_name="cycle-confirmatory-prepare.json",
+        payload=confirmatory_payload)
+    confirmatory_summary = _custodian_summary(
+        response=confirmatory_envelope, action="prepare_confirmatory")
+    cohort = runtime.load_private_roster(roster_kind="target")
+    seed_cohort = runtime.load_private_roster(roster_kind="seed")
+    cohort_digest = _digest(cohort)
+    seed_digest = _digest(seed_cohort)
+    if (confirmatory_summary.get("cohort_digest") != cohort_digest
+            or confirmatory_summary.get("seed_cohort_digest") != seed_digest
+            or confirmatory_summary.get("protocol_digest") != protocol
+            or confirmatory_summary.get("cycle_task_count") != 42
+            or confirmatory_summary.get("seed_task_count") != 18
+            or confirmatory_summary.get("answer_values_recorded") is not False):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_confirmatory_roster_binding_invalid")
+    checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
+        stage="confirmatory_cohorts_prepared", evidence=confirmatory_summary,
+        process_measurements=[confirmatory_cost] if confirmatory_cost is not None
+            else [])
+
+    seed_close, seed_task_results, seed_costs = acquire_seed_roster(
+        runtime=runtime, roster=seed_cohort, cohort_digest=cohort_digest,
+        seed_cohort_digest=seed_digest, protocol_digest=protocol,
+        scorer_software_digest=scorer, signing_key_id=signing_key_id,
+        oracle_public_key_hex=public_hex,
+        procedure_archive_digest=archive_summary["archive_digest"],
+        strategy_revisions=revisions, request_prefix="seed")
+    checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
+        stage="strategy_seed_closed", evidence={"close_digest":
+            seed_close["close_digest"], "task_results": seed_task_results},
+        process_measurements=seed_costs)
+
+    close_results: list[Mapping[str, Any]] = []
+    generation_summaries: list[dict[str, Any]] = []
+    for generation_index in range(3):
+        close_packet, task_results, generation_costs = acquire_target_generation(
+            runtime=runtime, cohort=cohort, seed_cohort=seed_cohort,
+            generation_index=generation_index, seed_close_receipt=seed_close,
+            generation_close_results=close_results,
+            procedure_archive_digest=archive_summary["archive_digest"],
+            strategy_revisions=revisions, protocol_digest=protocol,
+            scorer_software_digest=scorer, signing_key_id=signing_key_id,
+            oracle_public_key=public_key, oracle_public_key_hex=public_hex,
+            request_prefix="target")
+        close_results.append(close_packet)
+        public_summary = _generation_public_summary(packet=close_packet,
+            task_results=task_results)
+        generation_summaries.append(public_summary)
+        checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
+            stage=f"generation_{generation_index}_closed",
+            evidence=public_summary, process_measurements=generation_costs)
+
+    reduced = {"schema_version": "sentientos.boolean_cycle_lifecycle_result:v1",
+        "protocol_digest": protocol, "source_close_digest":
+            source_close.get("close_digest"), "seed_close_digest":
+            seed_close.get("close_digest"),
+        "generations": generation_summaries,
+        "process_cost": checkpoint["process_cost"],
+        "model_inference": False, "gpu": False,
+        "answer_values_revealed": False, "authority": False}
+    checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
+        stage="lifecycle_reduced", evidence=reduced, process_measurements=[])
+    return {**reduced, "checkpoint_digest": checkpoint["state_digest"],
+        "completed_stages": list(checkpoint["completed_stages"])}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Execute the fixed, no-model lifecycle from the trusted WSL root."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", action="store_true", required=True,
+        help="run or resume the digest-pinned three-generation CPU lifecycle")
+    parser.add_argument("--repository-root", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        result = run_cumulative_acquisition_lifecycle(
+            repository_root=args.repository_root)
+        print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+        return 0
+    except (CognitionCycleLifecycleError, OSError, ValueError) as exc:
+        message = str(exc)
+        if not re.fullmatch(r"[a-z0-9_:-]{1,120}", message):
+            message = "cycle_supervisor_lifecycle_failed"
+        print(message, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
 
 
 def _canonical(value: Any) -> bytes:
