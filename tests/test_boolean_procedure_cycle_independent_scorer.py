@@ -10,6 +10,7 @@ from sentientos.experimental_procedural_skill import (
 
 from tools.score_boolean_procedure_cycle_independent import (
     BooleanProcedureScoreError,
+    CYCLE_CONDITIONS,
     audit_boolean_procedure_cycle_roster,
     boolean_procedure_task_digest,
     create_boolean_procedure_score_attestation,
@@ -331,7 +332,7 @@ def _cycle_task(generation: int, depth: int) -> dict:
 
 
 def _cohort(depths: tuple[int, int, int] = (1, 2, 3)) -> dict:
-    conditions = ["cumulative", "history_withheld"]
+    conditions = list(CYCLE_CONDITIONS)
     generations = []
     for index, depth in enumerate(depths):
         task = _cycle_task(index, depth)
@@ -367,11 +368,20 @@ def test_roster_audit_requires_matched_conditions_novel_inputs_and_increasing_de
 
 def test_roster_audit_rejects_control_roster_mismatch_overlap_and_depth_regression():
     mismatched = _cohort()
-    mismatched["generations"][1]["tasks_by_condition"]["history_withheld"] = [
+    mismatched["generations"][1]["tasks_by_condition"][
+        "library-cumulative-history"] = [
         _cycle_task(1, 2) | {"task_id": "different-task"}]
     with pytest.raises(BooleanProcedureScoreError,
             match="boolean_cycle_roster_condition_rosters_mismatch"):
         audit_boolean_procedure_cycle_roster(cohort=mismatched)
+
+    missing_arm = _cohort()
+    missing_arm["conditions"].pop()
+    missing_arm["generations"][0]["tasks_by_condition"].pop(
+        "ordinary-exposure")
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_roster_invalid"):
+        audit_boolean_procedure_cycle_roster(cohort=missing_arm)
 
     overlapping = _cohort()
     overlapping_task = _cycle_task(1, 2)
@@ -390,7 +400,8 @@ def test_roster_audit_rejects_control_roster_mismatch_overlap_and_depth_regressi
 
     reused_context = _cohort()
     prior_context = reused_context["generations"][0][
-        "tasks_by_condition"]["cumulative"][0]["recurrence_context_id"]
+        "tasks_by_condition"]["no-library-cumulative-history"][0][
+            "recurrence_context_id"]
     for condition in reused_context["conditions"]:
         reused_context["generations"][1]["tasks_by_condition"][condition][0][
             "recurrence_context_id"] = prior_context

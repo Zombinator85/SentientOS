@@ -31,6 +31,15 @@ _MAX_INT = 1_000_000
 _MAX_STRING = 4096
 _MAX_SEQUENCE = 256
 _MAX_PROGRAM = 16
+CYCLE_CONDITIONS = (
+    "no-library-no-history",
+    "library-no-history",
+    "no-library-static-history",
+    "library-static-history",
+    "no-library-cumulative-history",
+    "library-cumulative-history",
+    "ordinary-exposure",
+)
 
 
 class BooleanProcedureScoreError(ValueError):
@@ -284,7 +293,7 @@ def audit_boolean_procedure_cycle_roster(*,
             or not isinstance(cohort.get("cycle_design_digest"), str)
             or _DIGEST.fullmatch(cohort["cycle_design_digest"]) is None
             or not isinstance(cohort.get("conditions"), list)
-            or len(cohort["conditions"]) < 2
+            or tuple(cohort["conditions"]) != CYCLE_CONDITIONS
             or any(not isinstance(condition, str)
                 or _ID.fullmatch(condition) is None
                 for condition in cohort["conditions"])
