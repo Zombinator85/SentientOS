@@ -356,3 +356,76 @@ def verify_durable_learning_lifecycle_cost_ledger(
         "learning_established": False,
         "authority": False,
     }
+
+
+def compare_durable_learning_lifecycle_cost_conditions(*,
+        ledger: Mapping[str, Any], treatment_condition_id: str,
+        control_condition_id: str) -> dict[str, Any]:
+    """Compare two complete condition vectors without combining units.
+
+    The comparison validates the ledger's content digest and requires both
+    conditions to have complete totals for the exact same dimensions. It does
+    not reopen external evidence, compare performance, or establish learning.
+    """
+    if (not _valid_id(treatment_condition_id, maximum=64)
+            or not _valid_id(control_condition_id, maximum=64)
+            or treatment_condition_id == control_condition_id):
+        raise ValueError("durable_learning_cost_comparison_input_invalid")
+    verification = verify_durable_learning_lifecycle_cost_ledger(ledger)
+    conditions = ledger.get("conditions")
+    if (not isinstance(conditions, Mapping)
+            or treatment_condition_id not in conditions
+            or control_condition_id not in conditions):
+        raise ValueError("durable_learning_cost_comparison_condition_missing")
+    treatment = conditions[treatment_condition_id]
+    control = conditions[control_condition_id]
+    if (not isinstance(treatment, Mapping)
+            or not isinstance(control, Mapping)
+            or treatment.get("status") != "complete"
+            or control.get("status") != "complete"):
+        raise ValueError("durable_learning_cost_comparison_incomplete")
+    treatment_costs = treatment.get("cost_by_dimension")
+    control_costs = control.get("cost_by_dimension")
+    if (not isinstance(treatment_costs, Mapping)
+            or not isinstance(control_costs, Mapping)
+            or set(treatment_costs) != set(control_costs)):
+        raise ValueError("durable_learning_cost_comparison_dimensions_mismatch")
+
+    differences: dict[str, dict[str, Any]] = {}
+    for dimension in sorted(treatment_costs):
+        treatment_cell = treatment_costs[dimension]
+        control_cell = control_costs[dimension]
+        if (not isinstance(treatment_cell, Mapping)
+                or not isinstance(control_cell, Mapping)
+                or treatment_cell.get("status") != "complete"
+                or control_cell.get("status") != "complete"
+                or treatment_cell.get("unit") != control_cell.get("unit")
+                or type(treatment_cell.get("total")) is not int
+                or type(control_cell.get("total")) is not int):
+            raise ValueError(
+                "durable_learning_cost_comparison_dimension_invalid")
+        delta = treatment_cell["total"] - control_cell["total"]
+        differences[dimension] = {
+            "unit": treatment_cell["unit"],
+            "treatment_total": treatment_cell["total"],
+            "control_total": control_cell["total"],
+            "treatment_minus_control": delta,
+            "direction": ("treatment_higher" if delta > 0 else
+                "treatment_lower" if delta < 0 else "equal"),
+        }
+
+    semantic = {
+        "schema_version":
+            "sentientos.durable_learning_lifecycle_cost_comparison:v1",
+        "ledger_id": verification["ledger_id"],
+        "ledger_digest": verification["ledger_digest"],
+        "treatment_condition_id": treatment_condition_id,
+        "control_condition_id": control_condition_id,
+        "dimension_differences": differences,
+        "different_units_combined": False,
+        "external_evidence_reverified": False,
+        "performance_compared": False,
+        "learning_established": False,
+        "authority": False,
+    }
+    return {**semantic, "comparison_digest": _digest(semantic)}

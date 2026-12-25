@@ -7,6 +7,7 @@ import pytest
 
 from sentientos.durable_learning_cost_ledger import (
     build_durable_learning_lifecycle_cost_ledger,
+    compare_durable_learning_lifecycle_cost_conditions,
     strategy_attempt_cost_observations_from_receipt_bundle,
     verify_durable_learning_lifecycle_cost_ledger,
 )
@@ -332,6 +333,38 @@ def test_lifecycle_cost_totals_keep_units_and_conditions_separate() -> None:
     assert ledger["different_units_combined"] is False
     assert ledger["learning_established"] is False
     assert ledger["authority"] is False
+
+
+def test_condition_cost_comparison_preserves_dimensions_and_units() -> None:
+    ledger = _build(_observations())
+
+    comparison = compare_durable_learning_lifecycle_cost_conditions(
+        ledger=ledger, treatment_condition_id="retained",
+        control_condition_id="no-retention")
+
+    assert comparison["dimension_differences"]["feedback_records"] == {
+        "unit": "record", "treatment_total": 5, "control_total": 6,
+        "treatment_minus_control": -1, "direction": "treatment_lower"}
+    assert comparison["dimension_differences"][
+        "candidate_example_executions"]["treatment_minus_control"] == -30
+    assert comparison["dimension_differences"][
+        "wall_clock_runner_seconds"]["unit"] == "second"
+    assert comparison["different_units_combined"] is False
+    assert comparison["external_evidence_reverified"] is False
+    assert comparison["performance_compared"] is False
+    assert comparison["learning_established"] is False
+
+
+def test_condition_cost_comparison_rejects_incomplete_vectors() -> None:
+    observations = _observations()
+    observations.pop()
+    ledger = _build(observations)
+
+    with pytest.raises(ValueError,
+            match="durable_learning_cost_comparison_incomplete"):
+        compare_durable_learning_lifecycle_cost_conditions(
+            ledger=ledger, treatment_condition_id="retained",
+            control_condition_id="no-retention")
 
 
 def test_strategy_search_and_history_costs_keep_distinct_units() -> None:
