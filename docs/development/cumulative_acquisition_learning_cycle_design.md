@@ -83,7 +83,8 @@ that endpoint.
   matched sham selected none. This supports bounded reuse of acquired
   procedures. Its candidate libraries differed, and prior archive acquisition
   and grammar-construction costs were excluded, so it does not isolate
-  strategy-history effects or establish all-in lifecycle savings.
+  strategy-history effects or establish all-in lifecycle savings. Keep it
+  distinct from the Gen 4 history-only 0/15 null result.
 - The typed-composition history replication reports 4/4 versus 0/4 targets
   qualified and 32/32 versus 0/32 held-out outputs. History scans and selector
   work were extra costs; source acquisition and full lifecycle cost were not
@@ -213,6 +214,8 @@ receipt against its prior and corrected archives, replacement projection, and
 protocol. These are deterministic operation counts, not time measurements,
 qualification, or correction efficacy. Fixture verifiers remain contract tests
 only, and the full lifecycle still requires held-out scoring and custody gates.
+
+The durable store also exposes a condition-scoped history loader that accepts only an exact precommitted task prefix, requires and re-verifies each prefix receipt, and rejects records outside that prefix. The runner currently receives history-selection inputs from its caller rather than loading that prefix itself. A supervisor must bind selector input to the store-loaded prefix and independently verified inventory evidence; fixture tests cover those pieces separately, not an end-to-end closed-generation-to-next-generation run.
 
 ## Confirmatory cycle to prepare
 
