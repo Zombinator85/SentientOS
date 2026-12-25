@@ -13,6 +13,7 @@ from tools.run_boolean_procedure_cycle_acquisition import (
 from tools.boolean_procedure_cycle_strategy_policy import (
     CycleStrategyPolicyError,
     build_cycle_strategy_policy,
+    build_cycle_strategy_seed_policy,
     create_cycle_strategy_policy_attestation,
     verify_cycle_strategy_policy,
     verify_cycle_strategy_policy_attestation,
@@ -30,12 +31,19 @@ SCORER_DIGEST = "sha256:" + "e" * 64
 KEY_ID = "cycle-oracle-key"
 REVISIONS = {item: "sha256:" + format(index + 1, "064x")
     for index, item in enumerate(DEFAULT_STRATEGY_ORDER)}
+SEED_DESIGN_DIGEST = "sha256:" + "9" * 64
 
 
 def _digest(value):
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"),
         ensure_ascii=False, allow_nan=False).encode("utf-8")
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
+
+
+def _reseal(policy):
+    semantic = {key: value for key, value in policy.items()
+        if key != "policy_digest"}
+    return {**semantic, "policy_digest": _digest(semantic)}
 
 
 def _selection(*, selected=DEFAULT_STRATEGY_ORDER[1]):
@@ -112,6 +120,61 @@ def test_no_history_policy_rejects_selection_and_sources():
             history_source_ids=(), history_closure_digests=(),
             strategy_revision_digests=REVISIONS,
             selection_record=_selection(),
+            procedure_archive_digest=ARCHIVE_DIGEST)
+
+
+def test_seed_policy_is_answer_free_and_binds_fixed_priority():
+    policy = build_cycle_strategy_seed_policy(
+        task_digest=TASK_DIGEST, task_profile_digest=PROFILE_DIGEST,
+        generation_index=0, seed_design_digest=SEED_DESIGN_DIGEST,
+        seed_task_index=7, strategy_priority_id=DEFAULT_STRATEGY_ORDER[1],
+        strategy_revision_digests=REVISIONS,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+
+    assert policy["history_policy"] == "seed_bootstrap"
+    assert policy["history_source_ids"] == []
+    assert policy["history_closure_digests"] == []
+    assert policy["selected_strategy_id"] == DEFAULT_STRATEGY_ORDER[1]
+    assert policy["strategy_order"][0] == DEFAULT_STRATEGY_ORDER[1]
+    assert policy["answer_values_recorded"] is False
+    assert policy["heldout_answers_accessed"] is False
+    assert verify_cycle_strategy_policy(policy=policy) == policy
+
+
+@pytest.mark.parametrize("change", [
+    {"seed_task_index": 18},
+    {"library_available": True},
+    {"selected_strategy_id": DEFAULT_STRATEGY_ORDER[0]},
+    {"history_source_ids": ["generation-0"]},
+    {"heldout_answers_accessed": True},
+])
+def test_seed_policy_rejects_scope_or_answer_access_tampering(change):
+    policy = build_cycle_strategy_seed_policy(
+        task_digest=TASK_DIGEST, task_profile_digest=PROFILE_DIGEST,
+        generation_index=0, seed_design_digest=SEED_DESIGN_DIGEST,
+        seed_task_index=7, strategy_priority_id=DEFAULT_STRATEGY_ORDER[1],
+        strategy_revision_digests=REVISIONS,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    malformed = _reseal({**policy, **change})
+
+    with pytest.raises(CycleStrategyPolicyError):
+        verify_cycle_strategy_policy(policy=malformed)
+
+
+def test_seed_policy_rejects_malformed_design_digest():
+    policy = build_cycle_strategy_seed_policy(
+        task_digest=TASK_DIGEST, task_profile_digest=PROFILE_DIGEST,
+        generation_index=0, seed_design_digest=SEED_DESIGN_DIGEST,
+        seed_task_index=7, strategy_priority_id=DEFAULT_STRATEGY_ORDER[1],
+        strategy_revision_digests=REVISIONS,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+
+    with pytest.raises(CycleStrategyPolicyError):
+        build_cycle_strategy_seed_policy(
+            task_digest=TASK_DIGEST, task_profile_digest=PROFILE_DIGEST,
+            generation_index=0, seed_design_digest="not-a-digest",
+            seed_task_index=7, strategy_priority_id=DEFAULT_STRATEGY_ORDER[1],
+            strategy_revision_digests=REVISIONS,
             procedure_archive_digest=ARCHIVE_DIGEST)
 
 
@@ -232,6 +295,22 @@ def test_no_history_policy_is_accepted_without_selection_inputs():
     assert checked["history_source_ids"] == []
     assert checked["selection_digest"] is None
     assert checked["strategy_order"] == list(DEFAULT_STRATEGY_ORDER)
+
+
+def test_runner_accepts_attested_seed_policy_as_no_history_source_work():
+    policy = build_cycle_strategy_seed_policy(
+        task_digest=TASK_DIGEST, task_profile_digest=PROFILE_DIGEST,
+        generation_index=0, seed_design_digest=SEED_DESIGN_DIGEST,
+        seed_task_index=7, strategy_priority_id=DEFAULT_STRATEGY_ORDER[2],
+        strategy_revision_digests=REVISIONS,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    request = _runner_request(policy, key=Ed25519PrivateKey.generate())
+
+    checked = _validate_proposal_policy(request,
+        arm_condition="no-library-no-history")
+
+    assert checked["history_policy"] == "seed_bootstrap"
+    assert checked["strategy_order"][0] == DEFAULT_STRATEGY_ORDER[2]
 
 
 def test_library_policy_is_bound_and_runner_accepts_candidate_adapter():

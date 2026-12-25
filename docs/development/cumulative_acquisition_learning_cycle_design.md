@@ -382,7 +382,13 @@ acquired competence survives restart.
   The runner applies the policy's signed strategy order to its candidate
   search. The policy receipt binds the task, static-seed or exact closed-
   generation history roster, selected strategy, and fixed source-archive
-  digest; changing it across restart is rejected. The arm process does not
+  digest; changing it across restart is rejected. A separate `seed_bootstrap`
+  policy binds no-history source acquisition to a seed-design digest, task
+  index, and fixed strategy priority. It contains no history and does not
+  establish that any source outcome was independently scored; only the
+  existing scorer and evidence-verification path can establish that. Seed
+  bootstrap policies must be used under the separately frozen source protocol,
+  not substituted for confirmatory history-selected policies. The arm process does not
   open history records or independently score the selection. An oracle-owned
   Ed25519 attestation must certify a policy assembled from the existing
   selector's reverified inventory. For a library arm, the runner reads only
