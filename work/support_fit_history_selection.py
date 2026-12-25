@@ -217,6 +217,7 @@ def run_history_selected_support_fit_attempt(*,
         qualification_context: Mapping[str, Any],
         qualification_evaluator: Any,
         qualification_evidence_verifier: Any,
+        preselection_history_recheck: Mapping[str, Any] | None = None,
         maximum_events: int = 100_000) -> dict[str, Any]:
     """Run one deterministic search, history choice, and sealed qualification.
 
@@ -236,6 +237,23 @@ def run_history_selected_support_fit_attempt(*,
             or not callable(qualification_evaluator)
             or not callable(qualification_evidence_verifier)
             or type(maximum_events) is not int or maximum_events < 1
+            or (preselection_history_recheck is not None
+                and (not isinstance(preselection_history_recheck, Mapping)
+                    or set(preselection_history_recheck) != {
+                        "work_kind", "prefix_digest", "bundle_count",
+                        "elapsed_ns"}
+                    or preselection_history_recheck.get("work_kind")
+                        != "stored_history_prefix_recheck"
+                    or not isinstance(preselection_history_recheck.get(
+                        "prefix_digest"), str)
+                    or _DIGEST.fullmatch(preselection_history_recheck[
+                        "prefix_digest"]) is None
+                    or type(preselection_history_recheck.get(
+                        "bundle_count")) is not int
+                    or preselection_history_recheck["bundle_count"] < 0
+                    or type(preselection_history_recheck.get(
+                        "elapsed_ns")) is not int
+                    or preselection_history_recheck["elapsed_ns"] < 0))
             or tracemalloc.is_tracing()):
         raise ValueError("support_fit_attempt_runner_input_invalid")
     required_context = {"target_task_digest", "target_task_family_id",
@@ -285,6 +303,10 @@ def run_history_selected_support_fit_attempt(*,
         raise ValueError("support_fit_attempt_task_binding_invalid")
 
     capture = StrategyFeedbackEventCapture(maximum_events=maximum_events)
+    if preselection_history_recheck is not None:
+        capture("history_prefix_recheck", {
+            key: value for key, value in preselection_history_recheck.items()
+            if key != "work_kind"})
     tracemalloc.start()
     started_ns = time.perf_counter_ns()
     try:

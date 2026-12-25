@@ -14,6 +14,7 @@ import threading
 import base64
 import secrets
 import stat
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -6923,6 +6924,7 @@ class DurableDevelopmentalLearningProtocolStore:
                 or "history_records" in history_selection_inputs):
             raise ValueError(
                 "durable_learning_procedural_history_runner_prefix_invalid")
+        history_load_started_ns = time.perf_counter_ns()
         bundles = self.load_procedural_strategy_history_receipt_bundles(
             protocol=protocol, condition=condition,
             history_task_digests=prefix,
@@ -6930,11 +6932,22 @@ class DurableDevelopmentalLearningProtocolStore:
                 feedback_trace_evidence_verifier),
             execution_evidence_verifier=execution_evidence_verifier,
             outcome_evidence_verifier=outcome_evidence_verifier)
+        history_recheck = {
+            "work_kind": "stored_history_prefix_recheck",
+            "prefix_digest": "sha256:" + digest_payload({
+                "history_task_digests": prefix,
+                "history_outcome_record_digests": [
+                    bundle["outcome_record"]["record_digest"]
+                    for bundle in bundles]}).removeprefix("sha256:"),
+            "bundle_count": len(bundles),
+            "elapsed_ns": max(0,
+                time.perf_counter_ns() - history_load_started_ns),
+        }
         history_records = [dict(bundle["outcome_record"])
             for bundle in bundles]
         selection_inputs = {**dict(history_selection_inputs),
             "history_records": history_records}
-        return self.run_and_persist_procedural_strategy_attempt(
+        return self._run_and_persist_procedural_strategy_attempt(
             protocol=protocol, condition=condition,
             search_inputs=search_inputs,
             history_selection_inputs=selection_inputs,
@@ -6949,6 +6962,7 @@ class DurableDevelopmentalLearningProtocolStore:
                 feedback_trace_evidence_verifier),
             execution_evidence_verifier=execution_evidence_verifier,
             outcome_evidence_verifier=outcome_evidence_verifier,
+            preselection_history_recheck=history_recheck,
             maximum_events=maximum_events)
 
     def run_and_persist_procedural_strategy_attempt(self, *,
@@ -6963,6 +6977,38 @@ class DurableDevelopmentalLearningProtocolStore:
             feedback_trace_evidence_verifier: Any,
             execution_evidence_verifier: Any,
             outcome_evidence_verifier: Any,
+            maximum_events: int = 100_000) -> dict[str, Any]:
+        return self._run_and_persist_procedural_strategy_attempt(
+            protocol=protocol, condition=condition,
+            search_inputs=search_inputs,
+            history_selection_inputs=history_selection_inputs,
+            qualification_context=qualification_context,
+            qualification_evaluator=qualification_evaluator,
+            qualification_evidence_verifier=(
+                qualification_evidence_verifier),
+            record_id=record_id,
+            feedback_trace_evidence_ref=feedback_trace_evidence_ref,
+            execution_evidence_ref=execution_evidence_ref,
+            feedback_trace_evidence_verifier=(
+                feedback_trace_evidence_verifier),
+            execution_evidence_verifier=execution_evidence_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier,
+            preselection_history_recheck=None,
+            maximum_events=maximum_events)
+
+    def _run_and_persist_procedural_strategy_attempt(self, *,
+            protocol: Mapping[str, Any], condition: str,
+            search_inputs: Mapping[str, Any],
+            history_selection_inputs: Mapping[str, Any],
+            qualification_context: Mapping[str, Any],
+            qualification_evaluator: Any,
+            qualification_evidence_verifier: Any, record_id: str,
+            feedback_trace_evidence_ref: Mapping[str, Any],
+            execution_evidence_ref: Mapping[str, Any],
+            feedback_trace_evidence_verifier: Any,
+            execution_evidence_verifier: Any,
+            outcome_evidence_verifier: Any,
+            preselection_history_recheck: Mapping[str, Any] | None,
             maximum_events: int = 100_000) -> dict[str, Any]:
         """Run and persist one captured support-fit acquisition attempt.
 
@@ -7000,6 +7046,7 @@ class DurableDevelopmentalLearningProtocolStore:
             qualification_evaluator=qualification_evaluator,
             qualification_evidence_verifier=(
                 qualification_evidence_verifier),
+            preselection_history_recheck=preselection_history_recheck,
             maximum_events=maximum_events)
         if (not isinstance(attempt_result, Mapping)
                 or attempt_result.get("source_task_digest") != task_digest):

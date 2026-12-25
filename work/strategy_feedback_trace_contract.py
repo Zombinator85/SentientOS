@@ -32,6 +32,7 @@ _EVENT_KINDS = {
     "candidate_example_evaluation",
     "source_feedback_label",
     "selection_work_unit",
+    "history_prefix_recheck",
     "qualification",
 }
 _COST_EVENT_FIELDS = {
@@ -85,6 +86,14 @@ class StrategyFeedbackEventCapture:
                 and isinstance(data.get("recurrence_context_id"), str)
                 and re.fullmatch(r"ctx_[0-9a-f]{64}",
                     data["recurrence_context_id"]) is not None)
+        elif event_kind == "history_prefix_recheck":
+            valid = (set(data) == {"prefix_digest", "bundle_count",
+                    "elapsed_ns"}
+                and _valid_digest(data.get("prefix_digest"))
+                and type(data.get("bundle_count")) is int
+                and data["bundle_count"] >= 0
+                and type(data.get("elapsed_ns")) is int
+                and data["elapsed_ns"] >= 0)
         elif event_kind == "selection_work_unit":
             if data.get("work_kind") in {
                     "verified_history_outcome",

@@ -93,6 +93,9 @@ def _strategy_attempt_receipt_bundle(*, qualified: bool = True
     capture("selection_work_unit", {"work_kind": "constructed_strategy_estimate",
         "strategy_revision_digest": _digest("strategy-v1"),
         "observation_count": 2})
+    capture("history_prefix_recheck", {
+        "prefix_digest": _digest("history-prefix"),
+        "bundle_count": 2, "elapsed_ns": 456})
     if qualified:
         capture("qualification", {"program_digest": _digest("program"),
             "target_task_digest": _digest("target-task"),
@@ -295,8 +298,10 @@ def test_attempt_receipts_project_to_lifecycle_cost_cells() -> None:
     amounts = {row["dimension"]: row["amount"] for row in observations}
     assert amounts == {
         "candidate_example_evaluations": 1,
+        "evidence_receipt_rechecks": 2,
         "feedback_labels": 1,
         "history_permission_inventory_verifications": 1,
+        "history_retrieval_ns": 456,
         "history_records_scanned": 1,
         "pair_evaluations": 1,
         "peak_memory_bytes": 5678,

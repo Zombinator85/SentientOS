@@ -162,7 +162,8 @@ under the same frozen budget, paired with a complete per-condition cost
 vector. Report the number of examples, feedback labels, evaluator calls,
 candidate evaluations, pair evaluations, strategy-selection work units,
 composition depth, qualification work, wall time, memory, prompt/completion
-tokens if present, and failed candidate work separately.
+tokens if present, stored history bundle rechecks, history retrieval time, and
+failed candidate work separately.
 
 The lifecycle ledger must cover source acquisition, history construction,
 selection/retrieval, qualification, persistence and restore, correction and

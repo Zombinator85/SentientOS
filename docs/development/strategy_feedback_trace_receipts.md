@@ -9,6 +9,12 @@ that accounting boundary. A runner can provide a per-replay event trace with
 event digests, sequence indexes, event kinds, and occurrence flags. Occurring
 `pair_evaluation`, `candidate_example_evaluation`, `source_feedback_label`,
 and `selection_work_unit` rows produce their corresponding count metrics.
+For the durable history-enabled runner, a stored-prefix recheck event also
+binds the exact prefix digest, number of reverified bundles, and time spent
+loading and rechecking those bundles. The lifecycle adapter projects the
+bundle count as evidence-receipt rechecks and the duration as a separate
+`history_retrieval_ns` cost; neither is folded into the selector's history
+scan count.
 The contract rejects duplicate event digests, malformed event order, unknown
 event kinds, and rows with extra fields that could carry answers. It binds the
 trace to strategy, revision, task, profile, procedure archive, and replay
