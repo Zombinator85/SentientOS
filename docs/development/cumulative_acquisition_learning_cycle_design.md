@@ -398,6 +398,18 @@ acquired competence survives restart.
   counts archive candidates scanned and proposed. No supervisor currently
   produces policy packets or records the complete lifecycle cost, so these
   arm labels do not yet represent an executed seven-arm treatment.
+  The selector's current minimum is two independently verified outcome
+  records for each of its three strategy IDs before it estimates a strategy.
+  The static and cumulative arms also require the same pre-generation seed
+  inventory, bound to the exact task profile, source-archive digest, and
+  strategy revisions. A read-only audit of the saved local strategy-history
+  artifacts found no outcome records with those bindings; the available
+  persisted-history audit concerns different strategy IDs and a different
+  archive digest, so it cannot supply this seed. No fixture record or
+  unrelated study may substitute. The custodian must establish and
+  independently score a disjoint seed set, or the cycle must remain unsealed.
+  Account for seed acquisition, scoring, and history construction in the
+  lifecycle costs of the arms that use it.
   `close_boolean_procedure_cycle_generation` supplies a scorer-side batch
   barrier: it requires exact responses for every condition and task, checks
   all candidates with qualification-only scoring first, and invokes final
