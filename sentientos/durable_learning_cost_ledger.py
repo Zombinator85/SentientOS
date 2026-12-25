@@ -12,9 +12,11 @@ from typing import Any
 _COST_UNITS = {
     "feedback_records": "record",
     "feedback_labels": "label",
+    "source_feedback_labels": "label",
     "qualification_examples": "example",
     "heldout_validation_examples": "example",
     "candidate_example_executions": "execution",
+    "primitive_rule_executions": "execution",
     "pair_evaluations": "evaluation",
     "candidate_example_evaluations": "evaluation",
     "selection_work_units": "work_unit",
@@ -318,6 +320,161 @@ def strategy_attempt_cost_observations_from_receipt_bundle(*,
         "dimension": dimension, "amount": amount,
         "evidence_digest": evidence_digest, "coverage": "complete"}
         for dimension, amount in sorted(amounts.items())]
+
+
+_GENERATION_COST_DIMENSIONS = {
+    "candidate_example_executions": "candidate_example_executions",
+    "evidence_receipt_rechecks": "evidence_receipt_rechecks",
+    "history_permission_inventory_verifications":
+        "history_permission_inventory_verifications",
+    "history_records_scanned": "history_records_scanned",
+    "history_selection_work_units": "selection_work_units",
+    "pair_evaluations": "pair_evaluations",
+    "primitive_rule_executions": "primitive_rule_executions",
+    "qualification_examples": "qualification_examples",
+    "source_candidate_records_scanned": "source_candidate_records_scanned",
+    "target_feedback_labels": "source_feedback_labels",
+}
+
+
+def cumulative_procedure_generation_stage_cost_observations(*,
+        condition_id: str, stage_id: str,
+        stage_record: Mapping[str, Any],
+        evidence_verifier: Callable[[Mapping[str, Any]], bool]
+        ) -> list[dict[str, Any]]:
+    """Project one reverified generation stage into unit-preserving costs.
+
+    The verifier must recheck the stage's embedded qualification, source,
+    history, and checkpoint evidence. Fixture callbacks test the projection
+    contract only and are not study evidence.
+    """
+    if (not _valid_id(condition_id, maximum=64)
+            or not _valid_id(stage_id, maximum=128)
+            or not isinstance(stage_record, Mapping)
+            or not callable(evidence_verifier)):
+        raise ValueError("cumulative_generation_cost_input_invalid")
+    stage_digest = stage_record.get("stage_digest")
+    stage_body = {key: value for key, value in stage_record.items()
+        if key != "stage_digest"}
+    generation_record = stage_record.get("generation_record")
+    generation_costs = stage_record.get("generation_cost_observations")
+    generation_digest = (generation_record.get("generation_digest")
+        if isinstance(generation_record, Mapping) else None)
+    generation_body = ({key: value for key, value in generation_record.items()
+        if key != "generation_digest"}
+        if isinstance(generation_record, Mapping) else {})
+    expected_fields = set(_GENERATION_COST_DIMENSIONS)
+    base_fields = expected_fields - {"history_records_scanned",
+        "history_selection_work_units",
+        "history_permission_inventory_verifications"}
+    if (not isinstance(generation_costs, Mapping)
+            or frozenset(generation_costs) not in {frozenset(base_fields),
+                frozenset(expected_fields)}):
+        raise ValueError("cumulative_generation_cost_record_invalid")
+    if (not isinstance(stage_digest, str)
+            or _SHA256.fullmatch(stage_digest) is None
+            or _digest(stage_body) != stage_digest
+            or not isinstance(generation_record, Mapping)
+            or not isinstance(generation_digest, str)
+            or _SHA256.fullmatch(generation_digest) is None
+            or _digest(generation_body) != generation_digest
+            or stage_record.get("generation_digest") != generation_digest
+            or stage_record.get("generation_cost_observations")
+                != generation_record.get("cost_observations")
+            or stage_record.get("checkpoint_reload_verified") is not True
+            or stage_record.get("fresh_process_deserialization_verified")
+                is not True
+            or stage_record.get("external_receipts_reverified_after_restart")
+                is not True):
+        raise ValueError("cumulative_generation_cost_record_invalid")
+    written = stage_record.get("checkpoint_bytes_written")
+    restored = stage_record.get("archive_bytes_restored")
+    already_present = stage_record.get("persisted_already_present")
+    if (type(written) is not int or written < 0
+            or type(restored) is not int or restored <= 0
+            or type(already_present) is not bool
+            or (already_present and written != 0)
+            or (not already_present and written <= 0)
+            or any(type(amount) is not int or amount < 0
+                for amount in generation_costs.values())):
+        raise ValueError("cumulative_generation_cost_record_invalid")
+    if evidence_verifier(dict(stage_record)) is not True:
+        raise ValueError("cumulative_generation_cost_evidence_unverified")
+    amounts = {dimension: generation_costs[source_dimension]
+        for source_dimension, dimension in _GENERATION_COST_DIMENSIONS.items()
+        if source_dimension in generation_costs}
+    amounts["archive_bytes_written"] = written
+    amounts["archive_bytes_restored"] = restored
+    return [{"condition_id": condition_id, "stage_id": stage_id,
+        "dimension": dimension, "amount": amount,
+        "evidence_digest": stage_digest, "coverage": "complete"}
+        for dimension, amount in sorted(amounts.items())]
+
+
+def cumulative_procedure_generation_chain_cost_observations(*,
+        condition_id: str, chain_record: Mapping[str, Any],
+        initial_archive: Mapping[str, Any],
+        evidence_verifier: Callable[[Mapping[str, Any]], bool]
+        ) -> list[dict[str, Any]]:
+    """Project the seed archive and every reverified generation stage.
+
+    The seed's source-acquisition feedback is measured from its archive rows.
+    Every stage is content-digest checked and passed to ``evidence_verifier``;
+    that callback must verify its external source, qualification, history, and
+    checkpoint receipts. Fixture callbacks do not establish study evidence.
+    """
+    if (not _valid_id(condition_id, maximum=64)
+            or not isinstance(chain_record, Mapping)
+            or not isinstance(initial_archive, Mapping)
+            or not callable(evidence_verifier)):
+        raise ValueError("cumulative_generation_chain_cost_input_invalid")
+    chain_digest = chain_record.get("chain_digest")
+    chain_body = {key: value for key, value in chain_record.items()
+        if key != "chain_digest"}
+    stages = chain_record.get("stages")
+    entries = initial_archive.get("entries")
+    if (chain_record.get("schema_version")
+            != "sentientos.cumulative_procedure_generation_chain:v10"
+            or not isinstance(chain_digest, str)
+            or _SHA256.fullmatch(chain_digest) is None
+            or _digest(chain_body) != chain_digest
+            or not isinstance(stages, list)
+            or type(chain_record.get("generation_count")) is not int
+            or not 1 <= chain_record["generation_count"] <= 100
+            or len(stages) != chain_record["generation_count"]
+            or chain_record.get("initial_archive_digest")
+                != initial_archive.get("archive_digest")
+            or not isinstance(initial_archive.get("archive_digest"), str)
+            or _SHA256.fullmatch(initial_archive["archive_digest"]) is None
+            or not isinstance(entries, list)):
+        raise ValueError("cumulative_generation_chain_cost_record_invalid")
+    source_feedback_labels = 0
+    for entry in entries:
+        if (not isinstance(entry, Mapping)
+                or type(entry.get("source_acquisition_feedback_count"))
+                    is not int
+                or entry["source_acquisition_feedback_count"] < 0):
+            raise ValueError("cumulative_generation_chain_cost_archive_invalid")
+        source_feedback_labels += entry[
+            "source_acquisition_feedback_count"]
+    if (source_feedback_labels != chain_record.get(
+            "starting_archive_acquisition_feedback_labels")
+            or evidence_verifier(dict(initial_archive)) is not True):
+        raise ValueError("cumulative_generation_chain_cost_archive_unverified")
+    observations = [{"condition_id": condition_id,
+        "stage_id": "starting_archive",
+        "dimension": "source_feedback_labels",
+        "amount": source_feedback_labels,
+        "evidence_digest": initial_archive["archive_digest"],
+        "coverage": "complete"}]
+    for index, stage in enumerate(stages, start=1):
+        observations.extend(
+            cumulative_procedure_generation_stage_cost_observations(
+                condition_id=condition_id,
+                stage_id=f"generation-{index}",
+                stage_record=stage,
+                evidence_verifier=evidence_verifier))
+    return observations
 
 
 def verify_durable_learning_lifecycle_cost_ledger(

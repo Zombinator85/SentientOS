@@ -116,6 +116,15 @@ does not run a cohort, independently score targets, establish an operating-
 system process restart, or demonstrate learning; real evidence still requires
 the independent custody, scoring, and complete lifecycle-cost gates below.
 
+The cumulative procedure-generation chain records serialized archive bytes
+written and archive bytes deserialized during fresh-process and parent-process
+reload. Its cost projector derives per-generation source-selection, search,
+qualification, history, source-feedback, persistence, and restore observations
+from digest-bound chain stages. On an idempotent checkpoint replay, persisted
+bytes written are zero while restore work remains measured. This projection
+does not cover correction or held-out scoring and cannot make a full lifecycle
+ledger complete by itself; fixture verifiers remain contract tests only.
+
 ## Confirmatory cycle to prepare
 
 Use the existing Agent Plasticity protocol draft as the method-history base:
