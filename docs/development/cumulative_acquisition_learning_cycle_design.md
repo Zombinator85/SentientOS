@@ -457,7 +457,11 @@ acquired competence survives restart.
   the archive from a separately frozen source-acquisition cohort. It verifies
   that cohort's signed close and runner responses, rebuilds target-validated
   procedures using acquisition and qualification rows only, and publishes an
-  immutable private source archive. A different, disjoint strategy-seed cohort
+  immutable private source archive owned by the custodian, readable by the
+  sealed trust group, and non-writable (`0440`). The archive writer's default
+  private-file mode is not the cycle boundary policy; the cycle publisher sets
+  the sealed group and read-only mode before the library projection is built.
+  A different, disjoint strategy-seed cohort
   is then closed against the resulting archive digest; its receipt supplies
   history but does not build or replace the archive. These preparation helpers
   have fixture coverage. A private exploratory cycle executed these routes on

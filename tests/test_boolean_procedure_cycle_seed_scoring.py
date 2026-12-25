@@ -18,6 +18,7 @@ from tools.prepare_cognition_cycle_cohort import (
 from tools.prepare_boolean_procedure_cycle_seed_archive import (
     CycleSeedArchiveError,
     build_cycle_seed_procedure_archive,
+    _set_private_archive_access,
 )
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
@@ -241,3 +242,20 @@ def test_seed_archive_uses_only_signed_acquisition_and_qualification_rows():
             runner_packets=responses, protocol_digest=PROTOCOL_DIGEST,
             scorer_software_digest=SCORER_DIGEST,
             signing_key_id=KEY_ID, oracle_public_key=b"x" * 32)
+
+
+def test_private_cycle_archive_is_readable_only_by_sealed_group(monkeypatch,
+        tmp_path):
+    from tools import prepare_boolean_procedure_cycle_seed_archive as archive
+
+    calls = []
+    monkeypatch.setattr(archive.os, "chown",
+        lambda path, uid, gid: calls.append(("chown", path, uid, gid)),
+        raising=False)
+    monkeypatch.setattr(archive.os, "chmod",
+        lambda path, mode: calls.append(("chmod", path, mode)))
+
+    target = tmp_path / "qualified-source-archive.json"
+    _set_private_archive_access(target, sealed_gid=417)
+
+    assert calls == [("chown", target, -1, 417), ("chmod", target, 0o440)]

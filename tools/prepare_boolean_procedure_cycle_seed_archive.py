@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from collections.abc import Mapping, Sequence
@@ -53,6 +54,12 @@ FREEZE_PATH = PRIVATE / "source-cycle-freeze.json"
 SEED_CLOSE_REQUEST_PATH = SCORES / "source-seed-close.json"
 SEED_CLOSE_RESULT_PATH = SCORES / "source-seed-close.result.json"
 SOURCE_ARCHIVE_PATH = PRIVATE / "qualified-source-archive.json"
+
+
+def _set_private_archive_access(path: Path, *, sealed_gid: int) -> None:
+    """Expose the immutable archive only to the sealed trust group."""
+    os.chown(path, -1, sealed_gid)
+    os.chmod(path, 0o440)
 
 
 class CycleSeedArchiveError(ValueError):
@@ -256,6 +263,10 @@ def prepare_cycle_seed_archive(*, oracle_public_key_hex: str) -> dict[str, Any]:
         signing_key_id=freeze["signing_key_id"], oracle_public_key=public_key)
     persisted = persist_experimental_procedure_archive(
         path=SOURCE_ARCHIVE_PATH, archive=archive)
+    import grp
+
+    _set_private_archive_access(SOURCE_ARCHIVE_PATH,
+        sealed_gid=grp.getgrnam(SEALED_GROUP).gr_gid)
     return {"status": "scored_cycle_seed_archive_published",
         "archive_digest": archive["archive_digest"],
         "procedure_count": len(archive["procedures"]),
