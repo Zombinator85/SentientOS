@@ -20,7 +20,7 @@ Public-safe evidence bindings:
 - Freeze: `sha256:6241b10fce4e55179a4dc7f93084f6dc8d7727f02df8490d5d00d0dc9e76e120`
 - Aggregate summary: `sha256:cbf62b0576f918927a4dee3053de03643eacc885d2445b935780b545ddb1efaf`
 - Independent saved-evidence audit: `sha256:0000a41c1cf543e54ddd96c7360751c191146ba159552721603e4c6c403ee863`
-- Audit summary file SHA-256: `4c08bc156293c4e16941f6313be4c29d8a854d785c86764c284b06aba63bd7`
+- Audit summary file SHA-256: `4c08bc4a156293c4e16941f6313be4c29d8a854d785c86764c284b06aba63bd7`
 
 Custody and scoring used separate processes and role keys controlled by one local operator and OS account. This is not independent-operator custody. The cohort is exploratory, not confirmatory: policy behavior and task-family structure were examined in earlier design fixtures. It does not test a new procedure family, model learning, or durable improvement of SentientOS’s acquisition process. It offers a narrow cross-context signal that retained source outcomes can change a fixed selector’s choice, with mixed resource effects.
 
