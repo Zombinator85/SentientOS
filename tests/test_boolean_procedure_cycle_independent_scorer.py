@@ -375,6 +375,36 @@ def test_qualification_feedback_never_evaluates_or_returns_heldout(
     assert "heldout_accuracy_numerator" not in score
 
 
+def test_qualification_feedback_can_be_attested_without_heldout_fields():
+    task = _task()
+    response = {"schema_version": PROGRAM_RESPONSE_SCHEMA,
+        "task_digest": boolean_procedure_task_digest(task=task),
+        "status": "candidate", "candidate_program": task["program"]}
+    score = score_boolean_procedure_cycle_qualification(task=task,
+        response=response)
+    signer = Ed25519PrivateKey.generate()
+    public_key = signer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    protocol_digest = "sha256:" + "1" * 64
+    software_digest = "sha256:" + "2" * 64
+    attestation = create_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=software_digest,
+        signing_key_id="qualification-scorer-v1", score=score,
+        signer=signer.sign)
+    assert verify_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=software_digest,
+        signing_key_id="qualification-scorer-v1", public_key=public_key,
+        score=score, attestation=attestation) is True
+    assert verify_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=software_digest,
+        signing_key_id="qualification-scorer-v1", public_key=public_key,
+        score={**score, "candidate_qualified": False},
+        attestation=attestation) is False
+
+
 def _cycle_task(generation: int, depth: int) -> dict:
     task = _task()
     task["task_id"] = f"cycle-task-g{generation}"

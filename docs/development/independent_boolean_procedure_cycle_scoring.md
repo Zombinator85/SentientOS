@@ -31,6 +31,10 @@ combined fixture and final-scoring interface; a live supervisor must not route
 its held-out fields to a runner before generation closure. The supervisor must
 invoke final held-out scoring only after every arm in that generation is
 closed.
+Qualification-only scores use the same Ed25519 attestation interface as final
+scores; verification binds the exact qualification score digest, task, response,
+protocol, and scorer implementation without adding held-out data to the signed
+receipt.
 
 The separate `tools/search_boolean_procedure_cycle_candidates.py` proposal
 engine consumes only `release_boolean_procedure_acquisition_examples` output.

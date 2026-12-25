@@ -922,6 +922,66 @@ def score_boolean_procedure_cycle_program(*, task: Mapping[str, Any],
 
 def _score_semantic(score: Mapping[str, Any]) -> dict[str, Any]:
     program_schema = "sentientos.boolean_procedure_cycle_program_score:v1"
+    qualification_schema = (
+        "sentientos.boolean_procedure_cycle_qualification_score:v1")
+    if isinstance(score, Mapping) and score.get("schema_version") == (
+            qualification_schema):
+        required = {"schema_version", "task_digest", "response_digest",
+            "candidate_program_digest", "candidate_qualified",
+            "outcomes_by_role", "acquisition_probe_count",
+            "qualification_probe_count", "heldout_evaluated",
+            "heldout_answers_accessed", "answer_values_recorded",
+            "answer_values_revealed", "authority", "score_digest"}
+        if (set(score) != required
+                or not _is_digest(score.get("task_digest"))
+                or not _is_digest(score.get("response_digest"))
+                or (score.get("candidate_program_digest") is not None
+                    and not _is_digest(score.get("candidate_program_digest")))
+                or type(score.get("candidate_qualified")) is not bool
+                or type(score.get("acquisition_probe_count")) is not int
+                or score["acquisition_probe_count"] < 1
+                or type(score.get("qualification_probe_count")) is not int
+                or score["qualification_probe_count"] < 1
+                or score.get("heldout_evaluated") is not False
+                or score.get("heldout_answers_accessed") is not False
+                or score.get("answer_values_recorded") is not False
+                or score.get("answer_values_revealed") is not False
+                or score.get("authority") is not False
+                or not _is_digest(score.get("score_digest"))):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_qualification_score_invalid")
+        role_names = {"acquisition", "qualification"}
+        observed = score.get("outcomes_by_role")
+        if not isinstance(observed, Mapping) or set(observed) != role_names:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_qualification_score_invalid")
+        for role, expected_count in (
+                ("acquisition", score["acquisition_probe_count"]),
+                ("qualification", score["qualification_probe_count"])):
+            counts = observed[role]
+            if (not isinstance(counts, Mapping)
+                    or set(counts) != {"correct", "wrong", "abstained", "invalid"}
+                    or any(type(counts[key]) is not int or counts[key] < 0
+                        for key in counts)
+                    or sum(counts.values()) != expected_count):
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_qualification_score_invalid")
+        acquisition = observed["acquisition"]
+        qualification = observed["qualification"]
+        qualified_from_counts = (
+            score["candidate_program_digest"] is not None
+            and acquisition["correct"] == score["acquisition_probe_count"]
+            and qualification["correct"] == score["qualification_probe_count"])
+        if score["candidate_qualified"] != qualified_from_counts:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_qualification_score_invalid")
+        semantic = {key: value for key, value in score.items()
+            if key != "score_digest"}
+        if score["score_digest"] != _digest(semantic):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_qualification_score_digest_mismatch")
+        return semantic
+
     if isinstance(score, Mapping) and score.get("schema_version") == program_schema:
         required = {"schema_version", "task_digest", "response_digest",
             "candidate_program_digest", "candidate_qualified",
