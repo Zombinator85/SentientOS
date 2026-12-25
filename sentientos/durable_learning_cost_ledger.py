@@ -35,6 +35,9 @@ _COST_UNITS = {
     "wall_clock_runner_seconds": "second",
     "archive_bytes_written": "byte",
     "archive_bytes_restored": "byte",
+    "correction_projection_scans": "projection_scan",
+    "correction_dependency_edges_checked": "dependency_edge_check",
+    "correction_projections_rebuilt": "projection_rebuild",
     "peak_memory_bytes": "byte",
 }
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -475,6 +478,50 @@ def cumulative_procedure_generation_chain_cost_observations(*,
                 stage_record=stage,
                 evidence_verifier=evidence_verifier))
     return observations
+
+
+def procedure_archive_correction_cost_observations(*,
+        condition_id: str, stage_id: str,
+        correction_receipt: Mapping[str, Any],
+        evidence_verifier: Callable[[Mapping[str, Any]], bool]
+        ) -> list[dict[str, Any]]:
+    """Project digest-bound correction operation counts into lifecycle costs.
+
+    The verifier must bind the receipt to its prior archive, corrected archive,
+    replacement projection, and correction protocol. Counts are deterministic
+    operations performed by the correction algorithm, not elapsed time or a
+    claim that the replacement was correct or qualified.
+    """
+    if (not _valid_id(condition_id, maximum=64)
+            or not _valid_id(stage_id, maximum=128)
+            or not isinstance(correction_receipt, Mapping)
+            or not callable(evidence_verifier)):
+        raise ValueError("procedure_archive_correction_cost_input_invalid")
+    digest = correction_receipt.get("correction_digest")
+    body = {key: value for key, value in correction_receipt.items()
+        if key != "correction_digest"}
+    dimensions = ("correction_projection_scans",
+        "correction_dependency_edges_checked",
+        "correction_projections_rebuilt")
+    if (correction_receipt.get("schema_version")
+            != "sentientos.experimental_learner_procedure_archive_correction:v2"
+            or not isinstance(digest, str)
+            or _SHA256.fullmatch(digest) is None
+            or _digest(body) != digest
+            or any(type(correction_receipt.get(dimension)) is not int
+                or correction_receipt[dimension] < 0
+                for dimension in dimensions)
+            or correction_receipt.get("qualification_claim") is not False
+            or correction_receipt.get("applicability_established") is not False
+            or correction_receipt.get("persistent_write_performed") is not False):
+        raise ValueError("procedure_archive_correction_cost_record_invalid")
+    if evidence_verifier(dict(correction_receipt)) is not True:
+        raise ValueError("procedure_archive_correction_cost_evidence_unverified")
+    return [{"condition_id": condition_id, "stage_id": stage_id,
+        "dimension": dimension,
+        "amount": correction_receipt[dimension],
+        "evidence_digest": digest, "coverage": "complete"}
+        for dimension in dimensions]
 
 
 def verify_durable_learning_lifecycle_cost_ledger(

@@ -1394,7 +1394,7 @@ def verify_learner_procedure_archive_extension(
 
 
 LEARNER_ARCHIVE_CORRECTION_SCHEMA_VERSION = (
-    "sentientos.experimental_learner_procedure_archive_correction:v1")
+    "sentientos.experimental_learner_procedure_archive_correction:v2")
 
 
 def correct_learner_procedure_archive_projection(
@@ -1416,8 +1416,13 @@ def correct_learner_procedure_archive_projection(
     old_digest = _check_digest(
         superseded_projection_digest,
         "learner_archive_correction_source_digest_invalid")
-    matches = [item for item in prior["projections"]
-        if item["skill_digest"] == old_digest]
+    correction_projection_scans = 0
+    correction_dependency_edges_checked = 0
+    matches = []
+    for item in prior["projections"]:
+        correction_projection_scans += 1
+        if item["skill_digest"] == old_digest:
+            matches.append(item)
     if len(matches) != 1:
         raise ExperimentalProcedureArchiveError(
             "learner_archive_correction_source_not_unique")
@@ -1444,11 +1449,17 @@ def correct_learner_procedure_archive_projection(
     while changed:
         changed = False
         for projection in prior["projections"]:
+            correction_projection_scans += 1
             digest = projection["skill_digest"]
             if digest in invalidated_digests:
                 continue
-            if invalidated_digests.intersection(
-                    projection["dependency_skill_digests"]):
+            depends_on_invalidated = False
+            for dependency_digest in projection["dependency_skill_digests"]:
+                correction_dependency_edges_checked += 1
+                if dependency_digest in invalidated_digests:
+                    depends_on_invalidated = True
+                    break
+            if depends_on_invalidated:
                 invalidated_digests.add(digest)
                 changed = True
     invalidated_dependents = sorted(invalidated_digests - {old_digest})
@@ -1456,8 +1467,11 @@ def correct_learner_procedure_archive_projection(
             replacement["dependency_skill_digests"]):
         raise ExperimentalProcedureArchiveError(
             "learner_archive_correction_replacement_depends_on_invalidated_projection")
-    unaffected = [item for item in prior["projections"]
-        if item["skill_digest"] not in invalidated_digests]
+    unaffected = []
+    for item in prior["projections"]:
+        correction_projection_scans += 1
+        if item["skill_digest"] not in invalidated_digests:
+            unaffected.append(item)
     updated = build_learner_procedure_archive(
         archive_id=prior["archive_id"],
         projections=[*unaffected, replacement],
@@ -1480,6 +1494,10 @@ def correct_learner_procedure_archive_projection(
         "invalidated_dependent_projection_digests": invalidated_dependents,
         "preserved_unrelated_projection_digests": sorted(
             item["skill_digest"] for item in unaffected),
+        "correction_projection_scans": correction_projection_scans,
+        "correction_dependency_edges_checked":
+            correction_dependency_edges_checked,
+        "correction_projections_rebuilt": len(updated["projections"]),
         "source_protocol_digest": updated["source_protocol_digest"],
         "qualification_claim": False,
         "applicability_established": False,
