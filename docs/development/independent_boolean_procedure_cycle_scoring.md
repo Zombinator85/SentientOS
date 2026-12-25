@@ -23,10 +23,19 @@ probe inputs without the reference program or expected outputs. A custodian can
 deliver those probes and the task commitment to an acquisition runner, then
 send its response packet to a separate scorer process.
 
+`audit_boolean_procedure_cycle_roster` checks three or more sequential
+generations, exact task-roster matching across conditions, input disjointness
+across distinct tasks, no repeated reference program across generations, and
+fresh recurrence contexts across generations, and strictly increasing program
+depth. Its report contains task commitments and
+depth/count summaries only. The custodian must bind the report digest into the
+frozen protocol and preserve the private roster; the audit does not create
+custody or authenticate who froze the roster.
+
 Each task must declare distinct acquisition, qualification, and held-out
-inputs. The scorer checks disjointness within that task. A separate frozen
-roster audit must check non-overlap across source tasks, conditions, contexts,
-and generations before any answers are available. An optional Ed25519
+inputs. The scorer checks disjointness within that task. The roster audit
+checks non-overlap across tasks and generations before any answers are
+available. An optional Ed25519
 attestation binds the protocol, scorer implementation, task, response, and
 score digests using a scorer-process-owned signing callback. Signature
 verification proves those bytes were signed by the key in the frozen scorer

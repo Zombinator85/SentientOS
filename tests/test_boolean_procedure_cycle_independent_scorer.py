@@ -6,6 +6,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tools.score_boolean_procedure_cycle_independent import (
     BooleanProcedureScoreError,
+    audit_boolean_procedure_cycle_roster,
     boolean_procedure_task_digest,
     create_boolean_procedure_score_attestation,
     release_boolean_procedure_acquisition_examples,
@@ -233,3 +234,93 @@ def test_score_attestation_binds_protocol_software_response_and_score():
         signing_key_id="fixture-scorer-v1", public_key=public_key,
         score={**score, "response_digest": "sha256:" + "f" * 64},
         attestation=attestation) is False
+
+
+def _cycle_task(generation: int, depth: int) -> dict:
+    task = _task()
+    base = generation * 100
+    task["task_id"] = f"cycle-task-g{generation}"
+    task["custody_nonce"] = f"{generation + 1:064x}"
+    task["recurrence_context_id"] = "ctx_" + f"{generation + 1:064x}"
+    task["program"] = ([{"op": "integer_equals", "value": base + 5}]
+        + [{"op": "boolean_not"} for _ in range(depth - 1)])
+    task["probe_rows"] = [
+        {"probe_id": f"a{generation}x", "role": "acquisition",
+            "input": base + 1},
+        {"probe_id": f"a{generation}y", "role": "acquisition",
+            "input": base + 2},
+        {"probe_id": f"q{generation}x", "role": "qualification",
+            "input": base + 3},
+        {"probe_id": f"h{generation}x", "role": "heldout",
+            "input": base + 4},
+        {"probe_id": f"h{generation}y", "role": "heldout",
+            "input": base + 6},
+    ]
+    return task
+
+
+def _cohort(depths: tuple[int, int, int] = (1, 2, 3)) -> dict:
+    conditions = ["cumulative", "history_withheld"]
+    generations = []
+    for index, depth in enumerate(depths):
+        task = _cycle_task(index, depth)
+        generations.append({
+            "generation_index": index,
+            "generation_id": f"generation-{index}",
+            "tasks_by_condition": {
+                condition: [task] for condition in conditions},
+        })
+    return {
+        "schema_version": "sentientos.boolean_procedure_cycle_roster:v1",
+        "cohort_id": "fixture-cycle-cohort-v1",
+        "protocol_digest": "sha256:" + "9" * 64,
+        "conditions": conditions,
+        "generations": generations,
+    }
+
+
+def test_roster_audit_requires_matched_conditions_novel_inputs_and_increasing_depth():
+    cohort = _cohort()
+    audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
+    assert audit["matched_task_rosters_verified"] is True
+    assert audit["generation_count"] == 3
+    assert audit["unique_task_count"] == 3
+    assert audit["cross_task_input_overlap_count"] == 0
+    assert audit["cross_generation_program_reuse_count"] == 0
+    assert audit["reference_answers_evaluated"] is False
+    assert "integer_equals" not in str(audit)
+    assert "probe_rows" not in str(audit)
+
+
+def test_roster_audit_rejects_control_roster_mismatch_overlap_and_depth_regression():
+    mismatched = _cohort()
+    mismatched["generations"][1]["tasks_by_condition"]["history_withheld"] = [
+        _cycle_task(1, 2) | {"task_id": "different-task"}]
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_roster_condition_rosters_mismatch"):
+        audit_boolean_procedure_cycle_roster(cohort=mismatched)
+
+    overlapping = _cohort()
+    overlapping_task = _cycle_task(1, 2)
+    overlapping_task["probe_rows"][0]["input"] = 1
+    overlapping["generations"][1]["tasks_by_condition"] = {
+        condition: [overlapping_task]
+        for condition in overlapping["conditions"]}
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_roster_cross_task_input_overlap"):
+        audit_boolean_procedure_cycle_roster(cohort=overlapping)
+
+    regressed = _cohort((1, 1, 2))
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_roster_difficulty_not_increasing"):
+        audit_boolean_procedure_cycle_roster(cohort=regressed)
+
+    reused_context = _cohort()
+    prior_context = reused_context["generations"][0][
+        "tasks_by_condition"]["cumulative"][0]["recurrence_context_id"]
+    for condition in reused_context["conditions"]:
+        reused_context["generations"][1]["tasks_by_condition"][condition][0][
+            "recurrence_context_id"] = prior_context
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_roster_context_reused"):
+        audit_boolean_procedure_cycle_roster(cohort=reused_context)

@@ -21,6 +21,8 @@ TASK_SCHEMA = "sentientos.boolean_procedure_cycle_task:v1"
 RESPONSE_SCHEMA = "sentientos.boolean_procedure_cycle_response:v1"
 SCORE_SCHEMA = "sentientos.boolean_procedure_cycle_score:v1"
 ATTESTATION_SCHEMA = "sentientos.boolean_procedure_score_attestation:v1"
+ROSTER_SCHEMA = "sentientos.boolean_procedure_cycle_roster:v1"
+ROSTER_AUDIT_SCHEMA = "sentientos.boolean_procedure_cycle_roster_audit:v1"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 _CONTEXT = re.compile(r"ctx_[0-9a-f]{64}\Z")
@@ -218,6 +220,148 @@ def release_boolean_procedure_scoring_probes(*,
         "authority": False,
     }
     return {**semantic, "release_digest": _digest(semantic)}
+
+
+def audit_boolean_procedure_cycle_roster(*,
+        cohort: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate matched conditions and novel, increasingly deep task blocks.
+
+    The cohort object contains private task plans. This audit returns only
+    nonce-bound commitments and task counts; it does not return task inputs or
+    reference programs and never evaluates reference answers.
+    """
+    expected_fields = {"schema_version", "cohort_id", "protocol_digest",
+        "conditions", "generations"}
+    if (not isinstance(cohort, Mapping) or set(cohort) != expected_fields
+            or cohort.get("schema_version") != ROSTER_SCHEMA
+            or not isinstance(cohort.get("cohort_id"), str)
+            or _ID.fullmatch(cohort["cohort_id"]) is None
+            or not isinstance(cohort.get("protocol_digest"), str)
+            or _DIGEST.fullmatch(cohort["protocol_digest"]) is None
+            or not isinstance(cohort.get("conditions"), list)
+            or len(cohort["conditions"]) < 2
+            or any(not isinstance(condition, str)
+                or _ID.fullmatch(condition) is None
+                for condition in cohort["conditions"])
+            or len(set(cohort["conditions"])) != len(cohort["conditions"])
+            or not isinstance(cohort.get("generations"), list)
+            or len(cohort["generations"]) < 3):
+        raise BooleanProcedureScoreError("boolean_cycle_roster_invalid")
+
+    conditions = cohort["conditions"]
+    seen_generation_ids: set[str] = set()
+    seen_task_ids: set[str] = set()
+    seen_contexts: set[str] = set()
+    seen_inputs: set[str] = set()
+    seen_programs: set[str] = set()
+    generation_rows: list[dict[str, Any]] = []
+    previous_max_depth = 0
+    unique_task_count = 0
+    common_family: str | None = None
+    for expected_index, generation in enumerate(cohort["generations"]):
+        if (not isinstance(generation, Mapping)
+                or set(generation) != {"generation_index", "generation_id",
+                    "tasks_by_condition"}
+                or type(generation.get("generation_index")) is not int
+                or generation["generation_index"] != expected_index
+                or not isinstance(generation.get("generation_id"), str)
+                or _ID.fullmatch(generation["generation_id"]) is None
+                or generation["generation_id"] in seen_generation_ids
+                or not isinstance(generation.get("tasks_by_condition"), Mapping)
+                or set(generation["tasks_by_condition"]) != set(conditions)):
+            raise BooleanProcedureScoreError("boolean_cycle_roster_generation_invalid")
+        seen_generation_ids.add(generation["generation_id"])
+
+        task_digests_by_condition: dict[str, list[str]] = {}
+        checked_tasks_by_digest: dict[str, dict[str, Any]] = {}
+        for condition in conditions:
+            tasks = generation["tasks_by_condition"][condition]
+            if (not isinstance(tasks, list) or not tasks
+                    or any(not isinstance(task, Mapping) for task in tasks)):
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_roster_condition_tasks_invalid")
+            digests: list[str] = []
+            for task in tasks:
+                checked_task = _validate_task(task)
+                if common_family is None:
+                    common_family = checked_task["task_family_id"]
+                elif checked_task["task_family_id"] != common_family:
+                    raise BooleanProcedureScoreError(
+                        "boolean_cycle_roster_family_mismatch")
+                task_digest = _digest(checked_task)
+                digests.append(task_digest)
+                checked_tasks_by_digest[task_digest] = checked_task
+            task_digests_by_condition[condition] = digests
+        first_condition = conditions[0]
+        reference_digests = task_digests_by_condition[first_condition]
+        if (len(set(reference_digests)) != len(reference_digests)
+                or any(task_digests_by_condition[condition] != reference_digests
+                    for condition in conditions[1:])):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_roster_condition_rosters_mismatch")
+
+        depths: list[int] = []
+        generation_programs: set[str] = set()
+        generation_contexts: set[str] = set()
+        for task_digest in reference_digests:
+            task = checked_tasks_by_digest[task_digest]
+            if task["task_id"] in seen_task_ids:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_roster_task_id_reused")
+            seen_task_ids.add(task["task_id"])
+            context_id = task["recurrence_context_id"]
+            if context_id in seen_contexts:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_roster_context_reused")
+            generation_contexts.add(context_id)
+            program_digest = _digest({"input_type": task["input_type"],
+                "program": task["program"]})
+            if program_digest in seen_programs:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_roster_program_reused")
+            generation_programs.add(program_digest)
+            for row in task["probe_rows"]:
+                input_digest = _digest({"input_type": task["input_type"],
+                    "input": row["input"]})
+                if input_digest in seen_inputs:
+                    raise BooleanProcedureScoreError(
+                        "boolean_cycle_roster_cross_task_input_overlap")
+                seen_inputs.add(input_digest)
+            depths.append(len(task["program"]))
+        minimum_depth = min(depths)
+        maximum_depth = max(depths)
+        if minimum_depth <= previous_max_depth:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_roster_difficulty_not_increasing")
+        previous_max_depth = maximum_depth
+        seen_programs.update(generation_programs)
+        seen_contexts.update(generation_contexts)
+        unique_task_count += len(reference_digests)
+        generation_rows.append({
+            "generation_index": expected_index,
+            "generation_id": generation["generation_id"],
+            "task_count_per_condition": len(reference_digests),
+            "task_digests": reference_digests,
+            "minimum_program_depth": minimum_depth,
+            "maximum_program_depth": maximum_depth,
+        })
+
+    semantic = {
+        "schema_version": ROSTER_AUDIT_SCHEMA,
+        "cohort_id": cohort["cohort_id"],
+        "protocol_digest": cohort["protocol_digest"],
+        "conditions": list(conditions),
+        "generation_count": len(generation_rows),
+        "unique_task_count": unique_task_count,
+        "matched_task_rosters_verified": True,
+        "cross_task_input_overlap_count": 0,
+        "cross_generation_program_reuse_count": 0,
+        "generation_rows": generation_rows,
+        "reference_answers_evaluated": False,
+        "answer_values_recorded": False,
+        "authority": False,
+    }
+    return {**semantic, "roster_digest": _digest(semantic)}
 
 
 def _apply_reference_operation(value: Any,
