@@ -291,8 +291,11 @@ acquired competence survives restart.
   digest before task generation.
 - Use an automated privilege-separated custodian and scorer. Give each of the
   seven arms a distinct unprivileged runner UID and arm-specific input and
-  response directories, so one arm cannot read another arm's history or
-  response packet. A custodian process generates and seals the roster and
+  response directories, plus an arm-private learner-state directory so
+  procedures can persist across fresh runner processes. Keep answer keys and
+  score receipts out of learner-state directories. One arm cannot read
+  another arm's history, response packet, or learner state. A custodian process
+  generates and seals the roster and
   answer material; each runner receives only its current generation's labeled
   acquisition examples and unlabeled qualification/held-out inputs; a scorer
   process with a separate OS identity and file permissions scores responses
@@ -308,8 +311,10 @@ acquired competence survives restart.
   WSL setup and preflight are `tools/provision_cognition_cycle_os_boundary.py`
   and `tools/preflight_cognition_cycle_os_boundary.py`. Provisioning is
   additive; the preflight creates and removes disposable sentinels and fails
-  closed if the configured identities or permissions do not match. No person
-  needs to handle individual tasks, keys, answers, digests, or score calls.
+  closed if the configured identities or permissions do not match. It verifies
+  a fresh runner process can restore its own learner state while other arm
+  identities are denied. No person needs to handle individual tasks, keys,
+  answers, digests, or score calls.
 - Use an automated supervisor only as the trusted router between those
   identities; it must not place sealed files in any runner-readable directory
   or include answer material in runner arguments, environment, logs, or output.

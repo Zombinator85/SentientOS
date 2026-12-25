@@ -21,6 +21,7 @@ PRIVATE = ROOT / "private"
 INBOX = ROOT / "inbox"
 RESPONSES = ROOT / "responses"
 SCORES = ROOT / "scores"
+LEARNERS = ROOT / "learners"
 CUSTODIAN = "sentient-custodian"
 ORACLE = "sentient-oracle"
 SEALED_GROUP = "sentient-cycle-sealed"
@@ -80,7 +81,7 @@ def _check_layout() -> None:
         raise RuntimeError("trusted_identity_uid_invalid")
     grp.getgrnam(SEALED_GROUP)
     if not all(path.is_dir() and not path.is_symlink() for path in (
-            ROOT, PRIVATE, INBOX, RESPONSES, SCORES)):
+            ROOT, PRIVATE, INBOX, RESPONSES, SCORES, LEARNERS)):
         raise RuntimeError("sentient_cycle_directory_missing_or_symlinked")
     oracle_groups = _group_membership(ORACLE)
     custodian_groups = _group_membership(CUSTODIAN)
@@ -102,6 +103,7 @@ def _check_layout() -> None:
         (INBOX, "root", "root", 0o711),
         (RESPONSES, "root", "root", 0o711),
         (SCORES, ORACLE, SEALED_GROUP, 0o2770),
+        (LEARNERS, "root", "root", 0o711),
     ]
     runner_uids: set[int] = set()
     for slug in ARMS.values():
@@ -123,6 +125,7 @@ def _check_layout() -> None:
         expected_directories.extend((
             (INBOX / slug, CUSTODIAN, input_group, 0o2750),
             (RESPONSES / slug, runner, response_group, 0o2770),
+            (LEARNERS / slug, runner, runner, 0o700),
         ))
     for path, owner, group, mode in expected_directories:
         observed = os.stat(path)
@@ -140,6 +143,8 @@ def preflight() -> None:
     input_files = {slug: INBOX / slug / f".preflight-input-{nonce}"
         for slug in ARMS.values()}
     response_files = {slug: RESPONSES / slug / f".preflight-response-{nonce}"
+        for slug in ARMS.values()}
+    learner_files = {slug: LEARNERS / slug / f".preflight-state-{nonce}"
         for slug in ARMS.values()}
     oracle_process: subprocess.Popen[bytes] | None = None
     listener = socket.socket()
@@ -179,6 +184,14 @@ def preflight() -> None:
             _assert_permission_denied(runner,
                 f"open({str(score_file)!r}, 'a').write('tamper')",
                 f"runner-cannot-write-score:{slug}")
+            learner_file = learner_files[slug]
+            write_state = _run_as(runner,
+                f"open({str(learner_file)!r}, 'x', encoding='ascii').write('retained-state:{slug}')",
+                check=False)
+            if write_state.returncode:
+                raise RuntimeError(f"isolation_check_failed:learner_write:{slug}")
+            _assert_readable(runner, learner_file, f"retained-state:{slug}",
+                f"runner-reloads-own-state-after-process-restart:{slug}")
             response_file = response_files[slug]
             response_code = (
                 f"open({str(response_file)!r}, 'x', encoding='ascii').write("
@@ -198,6 +211,9 @@ def preflight() -> None:
                 _assert_permission_denied(runner,
                     f"open({str(response_files[other_slug])!r}, 'w').write('tamper')",
                     f"runner-cannot-write-other-response:{slug}:{other_slug}")
+                _assert_permission_denied(runner,
+                    f"open({str(learner_files[other_slug])!r}, encoding='ascii').read()",
+                    f"runner-cannot-read-other-state:{slug}:{other_slug}")
         print("PASS:all-runners-can-read-own-input-and-return-responses")
 
         # The long-lived sentinel process has no cohort data. Its environment
@@ -251,7 +267,7 @@ def preflight() -> None:
             os.killpg(oracle_process.pid, 9)
             oracle_process.wait(timeout=5)
         for path in (private_file, score_file, *input_files.values(),
-                *response_files.values()):
+                *response_files.values(), *learner_files.values()):
             try:
                 path.unlink()
             except FileNotFoundError:

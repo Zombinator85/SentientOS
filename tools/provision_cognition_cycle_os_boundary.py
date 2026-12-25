@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path("/var/lib/sentient-cycle")
 INBOX = ROOT / "inbox"
 RESPONSES = ROOT / "responses"
+LEARNERS = ROOT / "learners"
 CUSTODIAN = "sentient-custodian"
 ORACLE = "sentient-oracle"
 SEALED_GROUP = "sentient-cycle-sealed"
@@ -84,7 +85,9 @@ def provision() -> None:
         if groups.intersection({"sudo", "wheel"}):
             raise RuntimeError(f"trusted_identity_has_root_group:{name}")
     grp.getgrnam(SEALED_GROUP)
-    for path in (ROOT, INBOX, RESPONSES):
+    if not LEARNERS.exists():
+        LEARNERS.mkdir(mode=0o711)
+    for path in (ROOT, INBOX, RESPONSES, LEARNERS):
         if not path.is_dir() or path.is_symlink():
             raise RuntimeError(f"required_directory_missing:{path.name}")
     _check_root_directory(ROOT, 0o711)
@@ -93,10 +96,13 @@ def provision() -> None:
     # idempotent run, only known arm directories are accepted.
     expected_inbox = {f"{slug}" for slug in ARMS.values()}
     expected_responses = {f"{slug}" for slug in ARMS.values()}
+    expected_learners = {f"{slug}" for slug in ARMS.values()}
     if set(os.listdir(INBOX)) - expected_inbox:
         raise RuntimeError("inbox_contains_unmanaged_entries")
     if set(os.listdir(RESPONSES)) - expected_responses:
         raise RuntimeError("responses_contains_unmanaged_entries")
+    if set(os.listdir(LEARNERS)) - expected_learners:
+        raise RuntimeError("learners_contains_unmanaged_entries")
 
     runner_uids: set[int] = set()
     for condition, slug in ARMS.items():
@@ -123,22 +129,31 @@ def provision() -> None:
 
         input_dir = INBOX / slug
         output_dir = RESPONSES / slug
+        learner_dir = LEARNERS / slug
         input_dir.mkdir(mode=0o2750, exist_ok=True)
         output_dir.mkdir(mode=0o2770, exist_ok=True)
-        if input_dir.is_symlink() or output_dir.is_symlink():
+        learner_dir.mkdir(mode=0o700, exist_ok=True)
+        if any(path.is_symlink() for path in (
+                input_dir, output_dir, learner_dir)):
             raise RuntimeError(f"arm_directory_is_symlink:{condition}")
         os.chown(input_dir, custodian.pw_uid, grp.getgrnam(input_group).gr_gid)
         os.chmod(input_dir, 0o2750)
         os.chown(output_dir, pwd.getpwnam(runner).pw_uid,
             grp.getgrnam(response_group).gr_gid)
         os.chmod(output_dir, 0o2770)
+        os.chown(learner_dir, pwd.getpwnam(runner).pw_uid,
+            pwd.getpwnam(runner).pw_gid)
+        os.chmod(learner_dir, 0o700)
 
     os.chown(INBOX, 0, 0)
     os.chmod(INBOX, 0o711)
     os.chown(RESPONSES, 0, 0)
     os.chmod(RESPONSES, 0o711)
+    os.chown(LEARNERS, 0, 0)
+    os.chmod(LEARNERS, 0o711)
     _check_root_directory(INBOX, 0o711)
     _check_root_directory(RESPONSES, 0o711)
+    _check_root_directory(LEARNERS, 0o711)
     print("PASS:seven-runner-identities-provisioned")
     print("PASS:arm-inboxes-and-responses-isolated")
 
