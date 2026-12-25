@@ -7,6 +7,13 @@ The text input operators are:
 - `text_contains_literal`, `text_starts_with_literal`, and `text_ends_with_literal`, each with a required nonempty `value` of at most 256 characters.
 - `text_length_parity`, with `parity` set to integer `0` for even length or `1` for odd length.
 
+The integer input operators use constants within `[-1,000,000, 1,000,000]`:
+
+- `integer_equals`, with a bounded integer `value`.
+- `integer_greater_than`, with a bounded integer `value` and strict `>` semantics.
+- `integer_multiple_of`, with a positive `divisor` in `[1, 1,000,000]`; it returns `true` when `value % divisor == 0`, including for zero and negative inputs.
+- `integer_in_closed_range`, with bounded integer `minimum` and `maximum` and inclusive endpoints. The minimum cannot exceed the maximum.
+
 The `sequence_text` input operators are:
 
 - `sequence_contains_literal`, `sequence_first_contains_literal`, and `sequence_last_contains_literal`, each with a required nonempty `value` of at most 256 characters. First and last return `false` for an empty sequence.
