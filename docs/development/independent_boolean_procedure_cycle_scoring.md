@@ -61,8 +61,15 @@ its parent directory is owned by the current UID with mode `0700` and its
 state file is owned by that UID with mode `0600`; reload rechecks task, arm,
 release, protocol, scorer, and key identities. The helper does not launch a
 process, provision UIDs, route oracle feedback, choose history policies, or
-close a generation. These tests and the disposable WSL runner-UID check cover
-state continuity and binding only; they do not establish a complete cycle.
+close a generation. Its command entry point accepts one custodian request from
+the current arm's provisioned inbox and publishes an answer-free response to
+that arm's response directory. It derives the arm from the Unix account,
+checks request ownership and mode, and refuses strategy or search-budget
+changes after state exists. A supervisor must still isolate the runner from
+private plans and scorer credentials, provide verified history policy, route
+qualification-only receipts, and close each generation. The current tests and
+disposable WSL runner-UID check cover state continuity and binding only; they
+do not establish a complete cycle.
 
 `audit_boolean_procedure_cycle_roster` checks three or more sequential
 generations, exact task-roster matching across conditions, input disjointness

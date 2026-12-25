@@ -8,12 +8,14 @@ generation.
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
 import re
 import secrets
 import stat
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -39,10 +41,22 @@ _STATE_FIELDS = {
     "schema_version", "arm_condition", "task_digest",
     "acquisition_release_digest", "protocol_digest",
     "scorer_software_digest", "signing_key_id", "strategy_order",
-    "status", "excluded_candidate_digests", "pending_candidate",
+    "max_candidate_evaluations", "status", "excluded_candidate_digests", "pending_candidate",
     "retained_candidate", "rejected_candidates", "search_work",
     "state_digest",
 }
+_ROOT = Path("/var/lib/sentient-cycle")
+_ARM_SLUGS = {
+    "no-library-no-history": "nolib-none",
+    "library-no-history": "lib-none",
+    "no-library-static-history": "nolib-static",
+    "library-static-history": "lib-static",
+    "no-library-cumulative-history": "nolib-cum",
+    "library-cumulative-history": "lib-cum",
+    "ordinary-exposure": "exposure",
+}
+_REQUEST_SCHEMA = "sentientos.boolean_procedure_cycle_runner_request:v1"
+_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v1"
 
 
 class CycleAcquisitionRunnerError(ValueError):
@@ -83,6 +97,8 @@ def _state_semantic(state: Mapping[str, Any]) -> dict[str, Any]:
             or set(state["strategy_order"]) != set(DEFAULT_STRATEGY_ORDER)
             or len(state["strategy_order"]) != len(DEFAULT_STRATEGY_ORDER)
             or len(set(state["strategy_order"])) != len(DEFAULT_STRATEGY_ORDER)
+            or type(state.get("max_candidate_evaluations")) is not int
+            or not 1 <= state["max_candidate_evaluations"] <= 5_000_000
             or not isinstance(state.get("excluded_candidate_digests"), list)
             or any(not _valid_digest(item)
                 for item in state["excluded_candidate_digests"])
@@ -160,7 +176,8 @@ def _seal_state(state: Mapping[str, Any]) -> dict[str, Any]:
 def new_cycle_acquisition_runner_state(*, arm_condition: str,
         acquisition_release: Mapping[str, Any], protocol_digest: str,
         scorer_software_digest: str, signing_key_id: str,
-        strategy_order: Sequence[str] = DEFAULT_STRATEGY_ORDER
+        strategy_order: Sequence[str] = DEFAULT_STRATEGY_ORDER,
+        max_candidate_evaluations: int = 5_000_000
         ) -> dict[str, Any]:
     """Initialize state pinned to one arm, task release, and scorer revision."""
     release_fields = {"schema_version", "task_digest", "examples",
@@ -192,7 +209,9 @@ def new_cycle_acquisition_runner_state(*, arm_condition: str,
             or any(not isinstance(item, str) for item in strategy_order)
             or set(strategy_order) != set(DEFAULT_STRATEGY_ORDER)
             or len(strategy_order) != len(DEFAULT_STRATEGY_ORDER)
-            or len(set(strategy_order)) != len(DEFAULT_STRATEGY_ORDER)):
+            or len(set(strategy_order)) != len(DEFAULT_STRATEGY_ORDER)
+            or type(max_candidate_evaluations) is not int
+            or not 1 <= max_candidate_evaluations <= 5_000_000):
         raise CycleAcquisitionRunnerError("cycle_runner_initialization_invalid")
     state = {
         "schema_version": STATE_SCHEMA,
@@ -203,6 +222,7 @@ def new_cycle_acquisition_runner_state(*, arm_condition: str,
         "scorer_software_digest": scorer_software_digest,
         "signing_key_id": signing_key_id,
         "strategy_order": list(strategy_order),
+        "max_candidate_evaluations": max_candidate_evaluations,
         "status": "searching",
         "excluded_candidate_digests": [],
         "pending_candidate": None,
@@ -231,11 +251,15 @@ def _validate_release_binding(state: Mapping[str, Any],
 
 def propose_cycle_acquisition_candidate(*, state: Mapping[str, Any],
         acquisition_release: Mapping[str, Any],
-        max_candidate_evaluations: int = 5_000_000
+        max_candidate_evaluations: int | None = None
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Resume deterministic search and persist exactly one pending candidate."""
     _state_semantic(state)
     _validate_release_binding(state, acquisition_release)
+    if max_candidate_evaluations is None:
+        max_candidate_evaluations = state["max_candidate_evaluations"]
+    if max_candidate_evaluations != state["max_candidate_evaluations"]:
+        raise CycleAcquisitionRunnerError("cycle_runner_search_budget_changed")
     if state["status"] == "proposal_pending":
         response = {"schema_version":
                 "sentientos.boolean_procedure_cycle_program_response:v1",
@@ -443,3 +467,248 @@ def retained_cycle_program_response(*, state: Mapping[str, Any]
     if _digest(response) != state["retained_candidate"]["response_digest"]:
         raise CycleAcquisitionRunnerError("cycle_runner_retained_response_digest_mismatch")
     return response
+
+
+def _current_arm_paths() -> tuple[str, Path, Path, Path, int, int]:
+    """Verify the real WSL UID and provisioned directories for this arm."""
+    if os.name != "posix" or not hasattr(os, "geteuid"):
+        raise CycleAcquisitionRunnerError("cycle_runner_requires_wsl_uid")
+    import grp
+    import pwd
+
+    entry = pwd.getpwuid(os.geteuid())
+    prefix = "sc-runner-"
+    if not entry.pw_name.startswith(prefix):
+        raise CycleAcquisitionRunnerError("cycle_runner_identity_invalid")
+    slug = entry.pw_name[len(prefix):]
+    if slug not in set(_ARM_SLUGS.values()):
+        raise CycleAcquisitionRunnerError("cycle_runner_identity_invalid")
+    arm_condition = next(condition for condition, value in _ARM_SLUGS.items()
+        if value == slug)
+    inbox = _ROOT / "inbox" / slug
+    responses = _ROOT / "responses" / slug
+    learners = _ROOT / "learners" / slug
+    input_group = grp.getgrnam("sc-in-" + slug).gr_gid
+    response_group = grp.getgrnam("sc-out-" + slug).gr_gid
+    custodian_uid = pwd.getpwnam("sentient-custodian").pw_uid
+    expectations = (
+        (inbox, custodian_uid, input_group, 0o2750),
+        (responses, entry.pw_uid, response_group, 0o2770),
+        (learners, entry.pw_uid, entry.pw_gid, 0o700),
+    )
+    for path, owner, group, mode in expectations:
+        if path.is_symlink() or not path.is_dir():
+            raise CycleAcquisitionRunnerError("cycle_runner_directory_invalid")
+        info = path.stat()
+        if (info.st_uid != owner or info.st_gid != group
+                or stat.S_IMODE(info.st_mode) != mode):
+            raise CycleAcquisitionRunnerError("cycle_runner_directory_binding_invalid")
+    return arm_condition, inbox, responses, learners, input_group, response_group
+
+
+def _read_custodian_request(*, path: Path, inbox: Path, arm_condition: str,
+        input_group: int) -> dict[str, Any]:
+    if (path.is_symlink() or not path.is_file()
+            or path.resolve(strict=True).parent != inbox.resolve(strict=True)):
+        raise CycleAcquisitionRunnerError("cycle_runner_request_path_invalid")
+    info = path.stat()
+    import pwd
+    if (info.st_uid != pwd.getpwnam("sentient-custodian").pw_uid
+            or info.st_gid != input_group or stat.S_IMODE(info.st_mode) != 0o440):
+        raise CycleAcquisitionRunnerError("cycle_runner_request_permissions_invalid")
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise CycleAcquisitionRunnerError("cycle_runner_request_invalid") from exc
+    if (not isinstance(value, Mapping)
+            or value.get("schema_version") != _REQUEST_SCHEMA
+            or value.get("arm_condition") != arm_condition):
+        raise CycleAcquisitionRunnerError("cycle_runner_request_invalid")
+    return dict(value)
+
+
+def _request_pins(request: Mapping[str, Any]) -> tuple[str, str, str, str]:
+    protocol = request.get("protocol_digest")
+    scorer = request.get("scorer_software_digest")
+    key_id = request.get("signing_key_id")
+    release_digest = request.get("acquisition_release_digest")
+    if (not all(_valid_digest(value) for value in (protocol, scorer,
+            release_digest))
+            or not isinstance(key_id, str) or _ID.fullmatch(key_id) is None):
+        raise CycleAcquisitionRunnerError("cycle_runner_request_pins_invalid")
+    return release_digest, protocol, scorer, key_id
+
+
+def _read_public_key(value: Any) -> bytes:
+    if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
+        raise CycleAcquisitionRunnerError("cycle_runner_oracle_public_key_invalid")
+    return bytes.fromhex(value)
+
+
+def _validate_proposal_policy(request: Mapping[str, Any]) -> None:
+    strategy_order = request.get("strategy_order")
+    budget = request.get("max_candidate_evaluations")
+    if (not isinstance(strategy_order, list)
+            or any(not isinstance(item, str) for item in strategy_order)
+            or len(strategy_order) != len(DEFAULT_STRATEGY_ORDER)
+            or set(strategy_order) != set(DEFAULT_STRATEGY_ORDER)):
+        raise CycleAcquisitionRunnerError("cycle_runner_strategy_policy_invalid")
+    if type(budget) is not int or not 1 <= budget <= 5_000_000:
+        raise CycleAcquisitionRunnerError("cycle_runner_search_budget_invalid")
+
+
+def _publish_response(*, response_dir: Path, response_name: str,
+        payload: Mapping[str, Any], response_group: int) -> str:
+    if (Path(response_name).name != response_name
+            or re.fullmatch(r"[A-Za-z0-9_.-]{1,180}\.json", response_name)
+                is None):
+        raise CycleAcquisitionRunnerError("cycle_runner_response_name_invalid")
+    target = response_dir / response_name
+    encoded = _canonical(payload)
+    if target.exists():
+        if target.is_symlink() or not target.is_file() or target.read_bytes() != encoded:
+            raise CycleAcquisitionRunnerError("cycle_runner_response_collision")
+        return _digest(payload)
+    temporary = response_dir / ("." + response_name + "." + secrets.token_hex(8))
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
+    try:
+        os.fchown(descriptor, os.geteuid(), response_group)
+        os.fchmod(descriptor, 0o640)
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.link(temporary, target)
+        except FileExistsError:
+            if target.is_symlink() or not target.is_file() or target.read_bytes() != encoded:
+                raise CycleAcquisitionRunnerError("cycle_runner_response_collision")
+        if os.stat(target, follow_symlinks=False).st_gid != response_group:
+            raise CycleAcquisitionRunnerError("cycle_runner_response_group_invalid")
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+    return _digest(payload)
+
+
+def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]:
+    """Handle one strict custodian packet under the provisioned arm UID."""
+    arm_condition, inbox, response_dir, learner_dir, input_group, response_group = (
+        _current_arm_paths())
+    if (Path(request_name).name != request_name
+            or re.fullmatch(r"[A-Za-z0-9_.-]{1,180}\.json", request_name)
+                is None):
+        raise CycleAcquisitionRunnerError("cycle_runner_request_name_invalid")
+    request_path = inbox / request_name
+    request = _read_custodian_request(path=request_path, inbox=inbox,
+        arm_condition=arm_condition, input_group=input_group)
+    action = request.get("action")
+    common = {"schema_version", "action", "arm_condition", "protocol_digest",
+        "scorer_software_digest", "signing_key_id", "acquisition_release_digest"}
+    if action == "propose":
+        expected = common | {"acquisition_release", "oracle_public_key_hex",
+            "strategy_order", "max_candidate_evaluations"}
+    elif action == "qualification_feedback":
+        expected = common | {"task_digest", "oracle_public_key_hex", "score",
+            "attestation"}
+    elif action == "retained_candidate":
+        expected = common | {"task_digest"}
+    else:
+        raise CycleAcquisitionRunnerError("cycle_runner_action_invalid")
+    if set(request) != expected:
+        raise CycleAcquisitionRunnerError("cycle_runner_request_fields_invalid")
+    release_digest, protocol_digest, scorer_digest, key_id = _request_pins(request)
+    task_digest = request.get("task_digest")
+    if action == "propose":
+        _validate_proposal_policy(request)
+        _read_public_key(request["oracle_public_key_hex"])
+        release = request["acquisition_release"]
+        if (not isinstance(release, Mapping)
+                or release.get("release_digest") != release_digest):
+            raise CycleAcquisitionRunnerError("cycle_runner_release_binding_mismatch")
+        task_digest = release.get("task_digest")
+    if not _valid_digest(task_digest):
+        raise CycleAcquisitionRunnerError("cycle_runner_task_digest_invalid")
+    state_path = learner_dir / (task_digest[7:] + ".json")
+
+    if action == "propose":
+        if state_path.exists():
+            state = load_cycle_acquisition_runner_state(path=state_path,
+                expected_task_digest=task_digest,
+                expected_arm_condition=arm_condition,
+                expected_acquisition_release_digest=release_digest,
+                expected_protocol_digest=protocol_digest,
+                expected_scorer_software_digest=scorer_digest,
+                expected_signing_key_id=key_id)
+            if state["strategy_order"] != request["strategy_order"]:
+                raise CycleAcquisitionRunnerError("cycle_runner_strategy_policy_changed")
+        else:
+            state = new_cycle_acquisition_runner_state(
+                arm_condition=arm_condition,
+                acquisition_release=release,
+                protocol_digest=protocol_digest,
+                scorer_software_digest=scorer_digest,
+                signing_key_id=key_id,
+                strategy_order=request["strategy_order"],
+                max_candidate_evaluations=request["max_candidate_evaluations"])
+        if state["max_candidate_evaluations"] != request["max_candidate_evaluations"]:
+            raise CycleAcquisitionRunnerError("cycle_runner_search_budget_changed")
+        state, program_response = propose_cycle_acquisition_candidate(
+            state=state, acquisition_release=release,
+            max_candidate_evaluations=request["max_candidate_evaluations"])
+        save_cycle_acquisition_runner_state(path=state_path, state=state)
+        output = {"schema_version": _OUTPUT_SCHEMA, "action": action,
+            "arm_condition": arm_condition, "task_digest": task_digest,
+            "state_digest": state["state_digest"],
+            "status": state["status"], "program_response": program_response,
+            "search_work": state["search_work"]}
+    else:
+        state = load_cycle_acquisition_runner_state(path=state_path,
+            expected_task_digest=task_digest,
+            expected_arm_condition=arm_condition,
+            expected_acquisition_release_digest=release_digest,
+            expected_protocol_digest=protocol_digest,
+            expected_scorer_software_digest=scorer_digest,
+            expected_signing_key_id=key_id)
+        if action == "qualification_feedback":
+            updated, result = apply_cycle_qualification_receipt(
+                state=state, score=request["score"],
+                attestation=request["attestation"],
+                public_key=_read_public_key(request["oracle_public_key_hex"]))
+            save_cycle_acquisition_runner_state(path=state_path, state=updated)
+            output = {"schema_version": _OUTPUT_SCHEMA, "action": action,
+                "arm_condition": arm_condition, "task_digest": task_digest,
+                "state_digest": updated["state_digest"], **result}
+        else:
+            program_response = retained_cycle_program_response(state=state)
+            output = {"schema_version": _OUTPUT_SCHEMA, "action": action,
+                "arm_condition": arm_condition, "task_digest": task_digest,
+                "state_digest": state["state_digest"], "status": "qualified",
+                "program_response": program_response}
+    response_name = request_name[:-5] + ".response.json"
+    response_digest = _publish_response(response_dir=response_dir,
+        response_name=response_name, payload=output,
+        response_group=response_group)
+    return {"response_name": response_name,
+        "response_digest": response_digest, "status": output["status"]}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("request_name",
+        help="basename of one custodian request in this arm's inbox")
+    args = parser.parse_args(argv)
+    try:
+        result = run_cycle_acquisition_runner_request(
+            request_name=args.request_name)
+    except CycleAcquisitionRunnerError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

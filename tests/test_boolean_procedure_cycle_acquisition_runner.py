@@ -13,6 +13,7 @@ from tools.run_boolean_procedure_cycle_acquisition import (
     propose_cycle_acquisition_candidate,
     retained_cycle_program_response,
     save_cycle_acquisition_runner_state,
+    _validate_proposal_policy,
 )
 from tools.score_boolean_procedure_cycle_independent import (
     CYCLE_CONDITIONS,
@@ -20,9 +21,49 @@ from tools.score_boolean_procedure_cycle_independent import (
     release_boolean_procedure_acquisition_examples,
     score_boolean_procedure_cycle_qualification,
 )
+from tools.search_boolean_procedure_cycle_candidates import DEFAULT_STRATEGY_ORDER
 
 
 pytestmark = pytest.mark.no_legacy_skip
+
+
+@pytest.mark.parametrize("changes", [
+    {"strategy_order": "not-a-list"},
+    {"strategy_order": ["unknown"]},
+    {"max_candidate_evaluations": True},
+    {"max_candidate_evaluations": 0},
+    {"max_candidate_evaluations": 5_000_001},
+])
+def test_runner_request_rejects_invalid_search_policy(changes):
+    request = {
+        "strategy_order": list(DEFAULT_STRATEGY_ORDER),
+        "max_candidate_evaluations": 5_000_000,
+        **changes,
+    }
+    with pytest.raises(CycleAcquisitionRunnerError):
+        _validate_proposal_policy(request)
+
+
+def test_runner_request_accepts_default_search_policy():
+    _validate_proposal_policy({
+        "strategy_order": list(DEFAULT_STRATEGY_ORDER),
+        "max_candidate_evaluations": 5_000_000,
+    })
+
+
+def test_runner_persists_search_budget_and_rejects_change():
+    cohort = _cohort()
+    task = cohort["generations"][0]["tasks_by_condition"][CYCLE_CONDITIONS[0]][0]
+    release = release_boolean_procedure_acquisition_examples(task=task)
+    state = new_cycle_acquisition_runner_state(
+        arm_condition=CYCLE_CONDITIONS[0], acquisition_release=release,
+        protocol_digest="sha256:" + "b" * 64,
+        scorer_software_digest="sha256:" + "c" * 64,
+        signing_key_id="fixture-oracle-key", max_candidate_evaluations=100)
+    with pytest.raises(CycleAcquisitionRunnerError,
+            match="cycle_runner_search_budget_changed"):
+        propose_cycle_acquisition_candidate(state=state,
+            acquisition_release=release, max_candidate_evaluations=101)
 
 
 def _cohort():
