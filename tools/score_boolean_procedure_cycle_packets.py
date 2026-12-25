@@ -52,7 +52,7 @@ REQUEST_SCHEMA = "sentientos.boolean_procedure_cycle_oracle_request:v1"
 PACKET_SCHEMA = "sentientos.boolean_procedure_cycle_oracle_packet:v1"
 CLOSE_ATTESTATION_SCHEMA = (
     "sentientos.boolean_procedure_cycle_close_attestation:v1")
-FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v1"
+FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v2"
 RUNNER_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v2"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
@@ -71,6 +71,19 @@ _SCORER_FILES = (
     "tools/score_boolean_procedure_cycle_packets.py",
     "tools/score_boolean_procedure_cycle_independent.py",
 )
+_IMPLEMENTATION_FILES = tuple(dict.fromkeys((*_SCORER_FILES,
+    "tools/prepare_cognition_cycle_cohort.py",
+    "tools/run_boolean_procedure_cycle_acquisition.py",
+    "tools/search_boolean_procedure_cycle_candidates.py",
+    "tools/boolean_procedure_cycle_library.py",
+    "sentientos/experimental_procedural_skill_archive.py",
+    "sentientos/experimental_procedural_skill.py",
+    "work/acquisition_strategy_history_ablation.py",
+    "work/strategy_feedback_trace_contract.py",
+    "work/cumulative_strategy_history_cycle.py",
+    "sentientos/durable_learning_cost_ledger.py",
+    "tools/provision_cognition_cycle_os_boundary.py",
+    "tools/preflight_cognition_cycle_os_boundary.py")))
 
 
 class CycleOraclePacketError(ValueError):
@@ -88,6 +101,26 @@ def _digest(value: Any) -> str:
 
 def _bytes_digest(value: bytes) -> str:
     return "sha256:" + hashlib.sha256(value).hexdigest()
+
+
+def current_implementation_file_digests() -> dict[str, str]:
+    """Pin every current cycle runner, selector, archive, scorer, and reducer."""
+    repo_root = Path(__file__).resolve(strict=True).parent.parent
+    observed = {}
+    for relative in _IMPLEMENTATION_FILES:
+        try:
+            observed[relative] = _bytes_digest(
+                (repo_root / relative).read_bytes())
+        except OSError as exc:
+            raise CycleOraclePacketError(
+                "cycle_oracle_implementation_unavailable") from exc
+    return observed
+
+
+def current_scorer_software_digest() -> str:
+    """Return the separate digest used to bind oracle score attestations."""
+    files = current_implementation_file_digests()
+    return _digest({relative: files[relative] for relative in _SCORER_FILES})
 
 
 def _valid_digest(value: Any) -> bool:
@@ -635,19 +668,13 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
             or freeze.get("signing_key_id") != request.get("signing_key_id")
             or freeze.get("authority") is not False
             or not isinstance(files, Mapping)
-            or set(files) != set(_SCORER_FILES)):
+            or set(files) != set(_IMPLEMENTATION_FILES)):
         raise CycleOraclePacketError("cycle_oracle_freeze_binding_invalid")
-    repo_root = Path(__file__).resolve(strict=True).parent.parent
-    observed = {}
-    for relative in _SCORER_FILES:
-        try:
-            observed[relative] = _bytes_digest(
-                (repo_root / relative).read_bytes())
-        except OSError as exc:
-            raise CycleOraclePacketError(
-                "cycle_oracle_implementation_unavailable") from exc
-    if dict(files) != observed or _digest(observed) != request[
-            "scorer_software_digest"]:
+    observed = current_implementation_file_digests()
+    scorer_digest = _digest({relative: observed[relative]
+        for relative in _SCORER_FILES})
+    if (dict(files) != observed
+            or scorer_digest != request["scorer_software_digest"]):
         raise CycleOraclePacketError("cycle_oracle_implementation_pin_mismatch")
 
 

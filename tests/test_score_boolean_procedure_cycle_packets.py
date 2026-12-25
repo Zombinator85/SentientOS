@@ -11,9 +11,13 @@ from tools.score_boolean_procedure_cycle_independent import (
     verify_boolean_procedure_score_attestation,
 )
 from tools.score_boolean_procedure_cycle_packets import (
+    FREEZE_SCHEMA,
     RUNNER_OUTPUT_SCHEMA,
     CycleOraclePacketError,
+    _check_freeze,
     _digest,
+    current_implementation_file_digests,
+    current_scorer_software_digest,
     close_generation_packet,
     score_qualification_packet,
     verify_generation_close_attestation,
@@ -36,6 +40,39 @@ STATE_DIGEST = "sha256:" + "e" * 64
 PROFILE_DIGEST = "sha256:" + "1" * 64
 REVISIONS = {strategy: "sha256:" + format(index + 2, "064x")
     for index, strategy in enumerate(DEFAULT_STRATEGY_ORDER)}
+
+
+def test_cycle_freeze_pins_full_implementation_surface():
+    cohort = {"schema_version": "fixture", "tasks": []}
+    cohort_digest = _digest(cohort)
+    file_digests = current_implementation_file_digests()
+    request = {"protocol_digest": PROTOCOL_DIGEST,
+        "scorer_software_digest": current_scorer_software_digest(),
+        "signing_key_id": KEY_ID}
+    freeze = {"schema_version": FREEZE_SCHEMA,
+        "cohort_digest": cohort_digest,
+        "protocol_digest": PROTOCOL_DIGEST,
+        "scorer_software_digest": request["scorer_software_digest"],
+        "signing_key_id": KEY_ID,
+        "implementation_file_digests": file_digests,
+        "authority": False}
+
+    _check_freeze(freeze=freeze, cohort=cohort, request=request)
+
+    incomplete = {**freeze, "implementation_file_digests": {
+        key: value for key, value in file_digests.items()
+        if key != "tools/run_boolean_procedure_cycle_acquisition.py"}}
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_freeze_binding_invalid"):
+        _check_freeze(freeze=incomplete, cohort=cohort, request=request)
+
+    tampered = {**file_digests,
+        "tools/run_boolean_procedure_cycle_acquisition.py": "sha256:" + "0" * 64}
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_implementation_pin_mismatch"):
+        _check_freeze(freeze={**freeze,
+            "implementation_file_digests": tampered},
+            cohort=cohort, request=request)
 
 
 def _selection():
