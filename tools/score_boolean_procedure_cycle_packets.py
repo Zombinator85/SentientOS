@@ -1206,12 +1206,62 @@ def _build_generation_history_records(*, close_result: Mapping[str, Any],
     return records, verify_outcome
 
 
+def _cycle_history_profile_scope(*, seed_cohort: Mapping[str, Any],
+        target_generation_index: int, task_profile_digest: str
+        ) -> list[str] | None:
+    """Select only frozen seed profiles from earlier composition depths.
+
+    Generation zero uses its exact-profile seed. Later generations use the
+    seed profiles at lower generation indexes, so the static and cumulative
+    arms share an explicit source scope and neither can see a future-depth
+    seed profile. The signed selection binds this exact list.
+    """
+    if (type(target_generation_index) is not int
+            or not 0 <= target_generation_index <= 2):
+        raise CycleOraclePacketError(
+            "cycle_oracle_history_generation_index_invalid")
+    if target_generation_index == 0:
+        return None
+    entries = seed_cohort.get("tasks") if isinstance(seed_cohort, Mapping) else None
+    if not isinstance(entries, list):
+        raise CycleOraclePacketError("cycle_oracle_seed_history_roster_invalid")
+    profiles: set[str] = set()
+    for entry in entries:
+        if (not isinstance(entry, Mapping)
+                or type(entry.get("generation_index")) is not int
+                or not isinstance(entry.get("task"), Mapping)):
+            raise CycleOraclePacketError(
+                "cycle_oracle_seed_history_roster_invalid")
+        if entry["generation_index"] < target_generation_index:
+            profiles.add(cycle_task_profile_digest(task=entry["task"]))
+    if (not profiles or task_profile_digest in profiles):
+        raise CycleOraclePacketError(
+            "cycle_oracle_history_profile_scope_invalid")
+    return sorted(profiles)
+
+
+def _filter_cycle_history_records(*, records: Sequence[Mapping[str, Any]],
+        task_profile_digest: str,
+        history_profile_scope: Sequence[str] | None
+        ) -> list[Mapping[str, Any]]:
+    """Keep only records authorized by this target's frozen profile scope."""
+    allowed = ({task_profile_digest} if history_profile_scope is None
+        else set(history_profile_scope))
+    if (not allowed or (history_profile_scope is not None
+            and task_profile_digest in allowed)):
+        raise CycleOraclePacketError(
+            "cycle_oracle_history_profile_scope_invalid")
+    return [record for record in records
+        if record.get("task_profile_digest") in allowed]
+
+
 def _select_seed_history(*, receipt: Mapping[str, Any],
         seed_cohort: Mapping[str, Any], task_profile_digest: str,
         procedure_archive_digest: str,
         strategy_revision_digests: Mapping[str, str], protocol_digest: str,
         scorer_software_digest: str, signing_key_id: str,
-        public_key: bytes) -> dict[str, Any]:
+        public_key: bytes, target_generation_index: int = 0
+        ) -> dict[str, Any]:
     records, outcome_verifier = _build_seed_history_records(
         receipt=receipt, seed_cohort=seed_cohort,
         protocol_digest=protocol_digest,
@@ -1219,6 +1269,13 @@ def _select_seed_history(*, receipt: Mapping[str, Any],
         signing_key_id=signing_key_id, public_key=public_key,
         procedure_archive_digest=procedure_archive_digest,
         strategy_revision_digests=strategy_revision_digests)
+    history_profile_scope = _cycle_history_profile_scope(
+        seed_cohort=seed_cohort,
+        target_generation_index=target_generation_index,
+        task_profile_digest=task_profile_digest)
+    records = _filter_cycle_history_records(records=records,
+        task_profile_digest=task_profile_digest,
+        history_profile_scope=history_profile_scope)
     inventory_ref = {
         "evidence_id": seed_cohort["seed_cohort_id"],
         "evidence_digest": receipt["close_digest"],
@@ -1227,11 +1284,13 @@ def _select_seed_history(*, receipt: Mapping[str, Any],
     inventory_rows = sorted(({"record_id": row["record_id"],
         "record_digest": row["record_digest"]} for row in records),
         key=lambda row: row["record_id"])
+    history_profiles = ([task_profile_digest]
+        if history_profile_scope is None else history_profile_scope)
     inventory_bindings = {
         "history_inventory_digest": _digest(inventory_rows),
         "history_record_count": len(records),
         "task_profile_digest": task_profile_digest,
-        "history_task_profile_digests": [task_profile_digest],
+        "history_task_profile_digests": history_profiles,
         "procedure_archive_digest": procedure_archive_digest,
         "history_procedure_archive_digests": [procedure_archive_digest],
         "strategy_revision_digests": dict(strategy_revision_digests),
@@ -1257,6 +1316,7 @@ def _select_seed_history(*, receipt: Mapping[str, Any],
         history_inventory_evidence_ref=inventory_ref,
         history_inventory_verifier=verify_inventory,
         outcome_evidence_verifier=outcome_verifier,
+        history_task_profile_digests=history_profile_scope,
         history_procedure_archive_digests=[procedure_archive_digest],
         minimum_observations_per_strategy=2)
     counts = selection.get("strategy_observation_counts")
@@ -1292,7 +1352,8 @@ def _select_cumulative_history(*, seed_receipt: Mapping[str, Any],
             strategy_revision_digests=strategy_revision_digests,
             protocol_digest=protocol_digest,
             scorer_software_digest=scorer_software_digest,
-            signing_key_id=signing_key_id, public_key=public_key)
+            signing_key_id=signing_key_id, public_key=public_key,
+            target_generation_index=target_generation_index)
     records, seed_verifier = _build_seed_history_records(
         receipt=seed_receipt, seed_cohort=seed_cohort,
         protocol_digest=protocol_digest,
@@ -1300,6 +1361,13 @@ def _select_cumulative_history(*, seed_receipt: Mapping[str, Any],
         signing_key_id=signing_key_id, public_key=public_key,
         procedure_archive_digest=procedure_archive_digest,
         strategy_revision_digests=strategy_revision_digests)
+    history_profile_scope = _cycle_history_profile_scope(
+        seed_cohort=seed_cohort,
+        target_generation_index=target_generation_index,
+        task_profile_digest=task_profile_digest)
+    records = _filter_cycle_history_records(records=records,
+        task_profile_digest=task_profile_digest,
+        history_profile_scope=history_profile_scope)
     outcome_verifiers = [seed_verifier]
     closure_digests = [seed_receipt["close_digest"]]
     for generation_index, close_result in enumerate(generation_close_results):
@@ -1332,7 +1400,14 @@ def _select_cumulative_history(*, seed_receipt: Mapping[str, Any],
             signing_key_id=signing_key_id, public_key=public_key,
             procedure_archive_digest=procedure_archive_digest,
             strategy_revision_digests=strategy_revision_digests)
-        records.extend(generation_records)
+        eligible_generation_records = _filter_cycle_history_records(
+            records=generation_records,
+            task_profile_digest=task_profile_digest,
+            history_profile_scope=history_profile_scope)
+        if len(eligible_generation_records) != len(generation_records):
+            raise CycleOraclePacketError(
+                "cycle_oracle_generation_history_profile_scope_incomplete")
+        records.extend(eligible_generation_records)
         outcome_verifiers.append(verifier)
         closure_digests.append(close_result["close_receipt"]["close_digest"])
 
@@ -1350,11 +1425,13 @@ def _select_cumulative_history(*, seed_receipt: Mapping[str, Any],
     inventory_rows = sorted(({"record_id": row["record_id"],
         "record_digest": row["record_digest"]} for row in records),
         key=lambda row: row["record_id"])
+    history_profiles = ([task_profile_digest]
+        if history_profile_scope is None else history_profile_scope)
     inventory_bindings = {
         "history_inventory_digest": _digest(inventory_rows),
         "history_record_count": len(records),
         "task_profile_digest": task_profile_digest,
-        "history_task_profile_digests": [task_profile_digest],
+        "history_task_profile_digests": history_profiles,
         "procedure_archive_digest": procedure_archive_digest,
         "history_procedure_archive_digests": [procedure_archive_digest],
         "strategy_revision_digests": dict(strategy_revision_digests),
@@ -1389,6 +1466,7 @@ def _select_cumulative_history(*, seed_receipt: Mapping[str, Any],
         history_inventory_evidence_ref=inventory_ref,
         history_inventory_verifier=verify_inventory,
         outcome_evidence_verifier=verify_outcome,
+        history_task_profile_digests=history_profile_scope,
         history_procedure_archive_digests=[procedure_archive_digest],
         minimum_observations_per_strategy=2)
     counts = selection.get("strategy_observation_counts")
@@ -1738,7 +1816,8 @@ def _process_request(*, request: Mapping[str, Any],
                     "strategy_revision_digests"],
                 protocol_digest=request["protocol_digest"],
                 scorer_software_digest=request["scorer_software_digest"],
-                signing_key_id=key_id, public_key=public_key)
+                signing_key_id=key_id, public_key=public_key,
+                target_generation_index=supplied["generation_index"])
             expected_history_sources = ["seed"]
             expected_closures = [receipt["close_digest"]]
         expected_policy = build_cycle_strategy_policy(
@@ -1776,6 +1855,7 @@ def _process_request(*, request: Mapping[str, Any],
         else:
             selection_inputs = {
                 "receipt": receipt, "seed_cohort": seed_cohort,
+                "target_generation_index": supplied["generation_index"],
                 "task_profile_digest": profile_digest,
                 "procedure_archive_digest": supplied[
                     "procedure_archive_digest"],

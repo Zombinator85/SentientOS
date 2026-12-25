@@ -50,6 +50,28 @@ def test_oracle_request_name_allowlist_includes_only_fixed_source_close():
     assert not _valid_oracle_request_name("../source-seed-close.json")
 
 
+def test_cycle_history_profile_scope_uses_only_prior_composition_depths():
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "9" * 64)
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "f" * 64)
+    target = cohort["generations"][2]["tasks_by_condition"][
+        "no-library-cumulative-history"][0]
+    target_profile = cycle_task_profile_digest(task=target)
+    scope = cycle_packets._cycle_history_profile_scope(
+        seed_cohort=seed_cohort, target_generation_index=2,
+        task_profile_digest=target_profile)
+    expected = sorted({cycle_task_profile_digest(task=entry["task"])
+        for entry in seed_cohort["tasks"]
+        if entry["generation_index"] < 2})
+    future = {cycle_task_profile_digest(task=entry["task"])
+        for entry in seed_cohort["tasks"]
+        if entry["generation_index"] == 2}
+    assert scope == expected
+    assert target_profile not in scope
+    assert not (set(scope) & future)
+
+
 def test_ensure_oracle_key_initializes_once_and_returns_only_public_identity(
         monkeypatch, tmp_path):
     key_path = tmp_path / "oracle-ed25519.pem"
@@ -540,7 +562,7 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
         strategy_revision_digests=REVISIONS,
         protocol_digest=PROTOCOL_DIGEST,
         scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
-        public_key=public)
+        public_key=public, target_generation_index=1)
     history_policy = build_cycle_strategy_policy(
         arm_condition="no-library-static-history",
         task_digest=target_digest, task_profile_digest=profile_digest,
@@ -681,6 +703,26 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
         protocol_digest=PROTOCOL_DIGEST,
         scorer_software_digest=SCORER_DIGEST,
         signing_key_id=KEY_ID, public_key=public)
+    static_selection = packets._select_seed_history(receipt=receipt,
+        seed_cohort=seed_cohort, task_profile_digest=next_profile,
+        procedure_archive_digest=ARCHIVE_DIGEST,
+        strategy_revision_digests=REVISIONS,
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public, target_generation_index=1)
+    assert next_selection["history_task_profile_digests"] == \
+        static_selection["history_task_profile_digests"]
+    assert next_selection["history_record_count"] == \
+        static_selection["history_record_count"] + 2
+    assert next_selection["matching_history_record_count"] == \
+        static_selection["matching_history_record_count"] + 2
+    assert next_selection["matching_history_record_count"] == \
+        next_selection["history_record_count"]
+    assert static_selection["matching_history_record_count"] == \
+        static_selection["history_record_count"]
+    assert next_selection["history_task_profile_digests"] == [
+        cycle_task_profile_digest(task=cohort["generations"][0][
+            "tasks_by_condition"]["no-library-cumulative-history"][0])]
     next_policy = build_cycle_strategy_policy(
         arm_condition="no-library-cumulative-history",
         task_digest=boolean_procedure_task_digest(task=next_task),
