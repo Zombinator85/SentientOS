@@ -12,6 +12,7 @@ from tools.score_boolean_procedure_cycle_independent import (
     verify_boolean_procedure_score_attestation,
 )
 from tools.score_boolean_procedure_cycle_packets import (
+    _process_request,
     FREEZE_SCHEMA,
     RUNNER_OUTPUT_SCHEMA,
     CycleOraclePacketError,
@@ -26,6 +27,7 @@ from tools.score_boolean_procedure_cycle_packets import (
 from tools.boolean_procedure_cycle_strategy_policy import (
     build_cycle_strategy_policy,
     create_cycle_strategy_policy_attestation,
+    verify_cycle_strategy_policy_attestation,
 )
 from tools.search_boolean_procedure_cycle_candidates import DEFAULT_STRATEGY_ORDER
 from tools.search_boolean_procedure_cycle_candidates import CycleSearchEventCapture
@@ -140,6 +142,66 @@ def signed_cohort():
     public = key.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     return cohort, key, public
+
+
+def test_oracle_attests_roster_bound_no_history_policy(signed_cohort):
+    cohort, key, public = signed_cohort
+    condition = "no-library-no-history"
+    task = cohort["generations"][0]["tasks_by_condition"][condition][0]
+    policy = build_cycle_strategy_policy(
+        arm_condition=condition,
+        task_digest=boolean_procedure_task_digest(task=task),
+        task_profile_digest=PROFILE_DIGEST,
+        generation_index=0,
+        history_source_ids=[], history_closure_digests=[],
+        strategy_revision_digests=REVISIONS, selection_record=None,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    request = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_request:v1",
+        "action": "policy_attestation", "cohort_digest": _digest(cohort),
+        "generation_index": 0, "protocol_digest": PROTOCOL_DIGEST,
+        "scorer_software_digest": SCORER_DIGEST,
+        "signing_key_id": KEY_ID, "strategy_policy": policy}
+
+    packet = _process_request(request=request, cohort=cohort, key=key,
+        public_key=public, key_id=KEY_ID)
+
+    assert packet["action"] == "policy_attestation"
+    assert packet["strategy_policy"] == policy
+    assert packet["answer_values_revealed"] is False
+    assert verify_cycle_strategy_policy_attestation(
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public, policy=policy,
+        attestation=packet["attestation"])
+
+
+def test_oracle_refuses_history_policy_without_protected_replay(signed_cohort):
+    cohort, key, public = signed_cohort
+    task = cohort["generations"][1]["tasks_by_condition"][
+        "no-library-static-history"][0]
+    policy = build_cycle_strategy_policy(
+        arm_condition="no-library-static-history",
+        task_digest=boolean_procedure_task_digest(task=task),
+        task_profile_digest=PROFILE_DIGEST, generation_index=1,
+        history_source_ids=["seed"],
+        history_closure_digests=["sha256:" + "3" * 64],
+        strategy_revision_digests=REVISIONS,
+        selection_record=_selection(),
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    request = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_request:v1",
+        "action": "policy_attestation", "cohort_digest": _digest(cohort),
+        "generation_index": 1, "protocol_digest": PROTOCOL_DIGEST,
+        "scorer_software_digest": SCORER_DIGEST,
+        "signing_key_id": KEY_ID, "strategy_policy": policy}
+
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_policy_history_reverification_required"):
+        _process_request(request=request, cohort=cohort, key=key,
+            public_key=public, key_id=KEY_ID)
 
 
 def _runner_packet(*, task, condition, policy_digest,
