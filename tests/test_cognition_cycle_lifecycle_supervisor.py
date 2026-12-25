@@ -30,6 +30,8 @@ from tools.cognition_cycle_lifecycle_supervisor import (
     CycleLifecycleRuntime,
     acquire_seed_roster,
     summarize_process_costs,
+    _confirmatory_roster_counts_match,
+    _record_lifecycle_stage,
     run_cumulative_acquisition_lifecycle,
     _digest,
 )
@@ -109,6 +111,68 @@ def test_target_policy_refuses_a_missing_cumulative_close_prefix():
             scorer_software_digest="sha256:" + "1" * 64,
             signing_key_id="cycle-oracle-test",
             oracle_public_key=b"x" * 32)
+
+
+def test_confirmatory_roster_count_distinguishes_unique_tasks_from_exposures():
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "b" * 64)
+
+    assert _confirmatory_roster_counts_match(
+        summary={"cycle_task_count": 6}, cohort=cohort)
+    assert not _confirmatory_roster_counts_match(
+        summary={"cycle_task_count": 42}, cohort=cohort)
+
+
+def test_non_cumulative_target_policy_ignores_prior_generation_receipts():
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "b" * 64)
+    seed, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "c" * 64)
+    revisions = strategy_revision_digests(
+        repository_root=Path(__file__).resolve().parents[1])
+    task = cohort["generations"][1]["tasks_by_condition"][
+        "no-library-no-history"][0]
+
+    policy = build_target_policy(cohort=cohort, seed_cohort=seed, task=task,
+        arm_condition="no-library-no-history", generation_index=1,
+        seed_close_receipt={"close_digest": "sha256:" + "d" * 64},
+        generation_close_results=[{"close_receipt": {"generation_index": 0}}],
+        procedure_archive_digest="sha256:" + "e" * 64,
+        strategy_revisions=revisions, protocol_digest="sha256:" + "f" * 64,
+        scorer_software_digest="sha256:" + "1" * 64,
+        signing_key_id="cycle-oracle-test", oracle_public_key=b"x" * 32)
+
+    assert policy["history_policy"] == "none"
+    assert policy["history_source_ids"] == []
+
+
+def test_stage_replay_ignores_process_cost_variation_but_checks_evidence(
+        monkeypatch):
+    import tools.cognition_cycle_lifecycle_supervisor as supervisor
+
+    monkeypatch.setattr(supervisor, "save_lifecycle_checkpoint",
+        lambda *, checkpoint: checkpoint["state_digest"])
+    initial = new_lifecycle_checkpoint(protocol_digest="sha256:" + "a" * 64)
+    measurements = [{"wall_clock_ns": 11, "cpu_time_ns": 7,
+        "peak_memory_bytes": 100}]
+    first = _record_lifecycle_stage(checkpoint=initial,
+        stage="source_cohort_prepared", evidence={
+            "source_digest": "sha256:" + "b" * 64,
+            "nested": [{"process_cost": {"cpu_time_ns": 7}}]},
+        process_measurements=measurements)
+    replay = _record_lifecycle_stage(checkpoint=first,
+        stage="source_cohort_prepared", evidence={
+            "source_digest": "sha256:" + "b" * 64,
+            "nested": [{"process_cost": {"cpu_time_ns": 19}}]},
+        process_measurements=[])
+
+    assert replay == first
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_stage_replay_mismatch"):
+        _record_lifecycle_stage(checkpoint=first,
+            stage="source_cohort_prepared", evidence={
+                "source_digest": "sha256:" + "c" * 64},
+            process_measurements=[])
 
 
 def test_history_policy_request_requires_exact_named_closed_prefix():
@@ -246,7 +310,7 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
                 summary = {"cohort_digest": _digest(cohort),
                     "seed_cohort_digest": _digest(seed),
                     "protocol_digest": plan["protocol_digest"],
-                    "cycle_task_count": 42, "seed_task_count": 18,
+                    "cycle_task_count": 6, "seed_task_count": 18,
                     "answer_values_recorded": False}
             semantic = {"action": action, "result_summary": summary,
                 "authority": False}
@@ -493,6 +557,27 @@ def test_runtime_process_cost_record_matches_checkpoint_measurement_schema():
     ]) == {"process_count": 2, "wall_clock_ns": 26, "cpu_time_ns": 7,
         "cpu_measurement_count": 1, "peak_memory_bytes": 100,
         "peak_memory_measurement_count": 1}
+
+
+def test_generation_cost_summary_combines_task_level_process_summaries():
+    records = [
+        {"process_count": 2, "wall_clock_ns": 11, "cpu_time_ns": 7,
+            "cpu_measurement_count": 1, "peak_memory_bytes": 100,
+            "peak_memory_measurement_count": 1},
+        {"process_count": 3, "wall_clock_ns": 19, "cpu_time_ns": 12,
+            "cpu_measurement_count": 3, "peak_memory_bytes": 80,
+            "peak_memory_measurement_count": 2},
+    ]
+
+    assert summarize_process_costs(records) == {
+        "process_count": 5, "wall_clock_ns": 30, "cpu_time_ns": 19,
+        "cpu_measurement_count": 4, "peak_memory_bytes": 100,
+        "peak_memory_measurement_count": 3}
+
+    invalid = [{**records[0], "cpu_measurement_count": 3}]
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_process_measurement_invalid"):
+        summarize_process_costs(invalid)
 
 
 def test_runtime_saved_process_cost_is_payload_bound_and_reusable():

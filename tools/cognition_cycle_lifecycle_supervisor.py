@@ -1281,7 +1281,34 @@ class CycleLifecycleRuntime:
 
 def summarize_process_costs(
         records: Sequence[Mapping[str, Any]]) -> dict[str, int]:
-    """Summarize one task's isolated child costs without dropping nulls."""
+    """Summarize child costs or combine previously summarized child costs."""
+    records = list(records)
+    summary_fields = {"process_count", "wall_clock_ns", "cpu_time_ns",
+        "cpu_measurement_count", "peak_memory_bytes",
+        "peak_memory_measurement_count"}
+    if records and all(isinstance(record, Mapping)
+            and set(record) == summary_fields for record in records):
+        totals = {key: 0 for key in summary_fields}
+        for record in records:
+            if any(type(value) is not int or value < 0
+                    for value in record.values()):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_process_measurement_invalid")
+            if (record["cpu_measurement_count"] > record["process_count"]
+                    or record["peak_memory_measurement_count"]
+                        > record["process_count"]):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_process_measurement_invalid")
+            totals["process_count"] += record["process_count"]
+            totals["wall_clock_ns"] += record["wall_clock_ns"]
+            totals["cpu_time_ns"] += record["cpu_time_ns"]
+            totals["cpu_measurement_count"] += record[
+                "cpu_measurement_count"]
+            totals["peak_memory_bytes"] = max(
+                totals["peak_memory_bytes"], record["peak_memory_bytes"])
+            totals["peak_memory_measurement_count"] += record[
+                "peak_memory_measurement_count"]
+        return totals
     wall = cpu = cpu_count = peak = peak_count = 0
     for record in records:
         if (not isinstance(record, Mapping)
@@ -1591,8 +1618,8 @@ def _custodian_summary(*, response: Mapping[str, Any], action: str
 def _record_lifecycle_stage(*, checkpoint: Mapping[str, Any], stage: str,
         evidence: Any, process_measurements: Sequence[Mapping[str, Any]]
         ) -> dict[str, Any]:
-    """Persist one stage, or verify an already-persisted replay exactly."""
-    evidence_digest = _digest(evidence)
+    """Persist semantic evidence separately from variable process costs."""
+    evidence_digest = _digest(_without_process_costs(evidence))
     current = _validate_checkpoint_value(checkpoint=checkpoint)
     completed = current["completed_stages"]
     if stage in completed:
@@ -1605,6 +1632,18 @@ def _record_lifecycle_stage(*, checkpoint: Mapping[str, Any], stage: str,
         process_measurements=process_measurements)
     save_lifecycle_checkpoint(checkpoint=advanced)
     return advanced
+
+
+def _without_process_costs(value: Any) -> Any:
+    """Remove separately accumulated process measurements from stage evidence."""
+    if isinstance(value, Mapping):
+        return {key: _without_process_costs(item)
+            for key, item in value.items() if key != "process_cost"}
+    if isinstance(value, list):
+        return [_without_process_costs(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_without_process_costs(item) for item in value)
+    return value
 
 
 def _generation_public_summary(*, packet: Mapping[str, Any],
@@ -1661,6 +1700,38 @@ def _generation_public_summary(*, packet: Mapping[str, Any],
         "close_digest": receipt.get("close_digest"),
         "condition_summary": condition_summary,
         "answer_values_revealed": False, "authority": False}
+
+
+def _confirmatory_roster_counts_match(*, summary: Mapping[str, Any],
+        cohort: Mapping[str, Any]) -> bool:
+    """Bind the summary's unique-task count to the matched exposure roster."""
+    generations = cohort.get("generations")
+    if not isinstance(generations, list) or len(generations) != 3:
+        return False
+    unique_task_digests: set[str] = set()
+    exposure_count = 0
+    for generation in generations:
+        by_condition = (generation.get("tasks_by_condition")
+            if isinstance(generation, Mapping) else None)
+        if (not isinstance(by_condition, Mapping)
+                or set(by_condition) != set(CYCLE_CONDITIONS)):
+            return False
+        for condition in CYCLE_CONDITIONS:
+            tasks = by_condition[condition]
+            if (not isinstance(tasks, list)
+                    or len(tasks) != TARGET_TASKS_PER_GENERATION):
+                return False
+            exposure_count += len(tasks)
+            try:
+                unique_task_digests.update(
+                    boolean_procedure_task_digest(task=task)
+                    for task in tasks)
+            except (KeyError, TypeError, ValueError):
+                return False
+    unique_count = len(unique_task_digests)
+    return (summary.get("cycle_task_count") == unique_count
+        and unique_count == TARGET_TASKS_PER_GENERATION * len(generations)
+        and exposure_count == unique_count * len(CYCLE_CONDITIONS))
 
 
 def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None = None,
@@ -1783,7 +1854,8 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     if (confirmatory_summary.get("cohort_digest") != cohort_digest
             or confirmatory_summary.get("seed_cohort_digest") != seed_digest
             or confirmatory_summary.get("protocol_digest") != protocol
-            or confirmatory_summary.get("cycle_task_count") != 42
+            or not _confirmatory_roster_counts_match(
+                summary=confirmatory_summary, cohort=cohort)
             or confirmatory_summary.get("seed_task_count") != 18
             or confirmatory_summary.get("answer_values_recorded") is not False):
         raise CognitionCycleLifecycleError(
@@ -1976,9 +2048,6 @@ def build_target_policy(*, cohort: Mapping[str, Any], seed_cohort: Mapping[str, 
             and len(generation_close_results) != generation_index):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_generation_prefix_incomplete")
-    if (history_policy != "cumulative_closed_generations"
-            and generation_close_results):
-        raise CognitionCycleLifecycleError("cycle_supervisor_policy_scope_invalid")
     task_digest = boolean_procedure_task_digest(task=task)
     profile = cycle_task_profile_digest(task=task)
     sources: list[str] = []

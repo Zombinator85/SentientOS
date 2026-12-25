@@ -921,6 +921,10 @@ def test_generation_close_scores_only_complete_qualified_matched_packets(
 
     assert result["close_receipt"][
         "all_candidates_qualified_before_heldout_scoring"] is True
+    assert result["oracle_public_key_hex"] == public.hex()
+    packet_semantic = {key: value for key, value in result.items()
+        if key not in {"packet_digest", "oracle_public_key_hex"}}
+    assert result["packet_digest"] == _digest(packet_semantic)
     assert result["close_receipt"]["heldout_scoring_complete"] is True
     assert len(result["final_score_packets"]) == 7
     assert all(len(rows) == 2
