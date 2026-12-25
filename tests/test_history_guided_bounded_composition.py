@@ -113,7 +113,8 @@ def _complete_pair_history(archive: dict, inventory: dict,
 
 def _search(archive: dict, inventory: dict,
         history: list[dict], *,
-        history_task_profile_digests: list[str] | None = None) -> dict:
+        history_task_profile_digests: list[str] | None = None,
+        event_observer=None) -> dict:
     return search_compositions_with_strategy_history(
         archive=archive, pair_inventory=inventory,
         context_transfer_protocols=[], max_pair_evaluations=100,
@@ -125,7 +126,8 @@ def _search(archive: dict, inventory: dict,
         outcome_evidence_verifier=lambda *, evidence_ref,
             expected_bindings: _proof(evidence_ref=evidence_ref,
                 expected_bindings=expected_bindings),
-        history_task_profile_digests=history_task_profile_digests)
+        history_task_profile_digests=history_task_profile_digests,
+        event_observer=event_observer)
 
 
 def test_source_family_history_can_select_for_excluded_target_profile() -> None:
@@ -165,12 +167,19 @@ def test_complete_history_selects_pair_before_bounded_composition_search() -> No
     records = _complete_pair_history(archive, inventory,
         ("source-a-qualified", "source-b-qualified"))
 
-    warm = _search(archive, inventory, records)
+    observed_events = []
+    warm = _search(archive, inventory, records,
+        event_observer=lambda kind, details: observed_events.append(
+            (kind, dict(details))))
     cold = _search(archive, inventory, [])
 
     assert warm["search_mode"] == "history_guided_pair"
     assert warm["history_complete_for_pair_inventory"] is True
     assert warm["ordered_pair_evaluations"] == 4
+    assert sum(kind == "pair_evaluation" for kind, _ in observed_events) == (
+        warm["ordered_pair_evaluations"])
+    assert sum(kind == "selection_work_unit"
+        for kind, _ in observed_events) == warm["selection_work_units"]
     assert warm["selected_pair"]["first_skill_id"] == "source-a-qualified"
     assert warm["selected_pair"]["second_skill_id"] == "source-b-qualified"
     assert len(warm["selected_candidates"]) == 1

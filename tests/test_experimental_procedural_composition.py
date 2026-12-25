@@ -202,13 +202,19 @@ def test_composition_search_and_filter_bind_context_transfer_and_feedback():
         target_recurrence_context_id=target_context,
         allowed_source_context_pair=[context_a, context_b],
     )
+    search_events = []
     candidates, search_receipt = search_experimental_procedure_compositions(
         archive=archive,
         input_type="text",
         output_type="text",
         context_transfer_protocols=[protocol],
+        event_observer=lambda kind, detail: search_events.append(
+            (kind, dict(detail))),
     )
     assert len(candidates) == 4
+    assert len(search_events) == search_receipt["ordered_pair_evaluations"]
+    assert all(kind == "pair_evaluation" for kind, _ in search_events)
+    assert [detail["pair_index"] for _, detail in search_events] == list(range(4))
     verify_experimental_procedure_composition_search(
         search_receipt,
         archive=archive,
@@ -224,11 +230,14 @@ def test_composition_search_and_filter_bind_context_transfer_and_feedback():
         "expected_output": expected_output,
         "recurrence_context_id": target_context,
     }]
+    filter_events = []
     survivors, filter_receipt = filter_experimental_procedure_composition_candidates(
         search_receipt=search_receipt,
         candidates=candidates,
         target_recurrence_context_id=target_context,
         labeled_examples=feedback,
+        event_observer=lambda kind, detail: filter_events.append(
+            (kind, dict(detail))),
     )
     assert len(survivors) == 1
     assert survivors[0]["source_skill_ids"] == [
@@ -236,6 +245,10 @@ def test_composition_search_and_filter_bind_context_transfer_and_feedback():
     ]
     assert filter_receipt["context_excluded_candidate_count"] == 2
     assert filter_receipt["candidate_count_evaluated"] == 2
+    assert sum(kind == "source_feedback_label" for kind, _ in filter_events) == 1
+    assert sum(kind == "candidate_example_evaluation"
+        for kind, _ in filter_events) == filter_receipt[
+            "candidate_example_evaluations"]
     verify_experimental_procedure_composition_filter(
         filter_receipt,
         search_receipt=search_receipt,

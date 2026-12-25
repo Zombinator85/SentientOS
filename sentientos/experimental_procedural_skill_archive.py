@@ -680,6 +680,7 @@ def search_experimental_procedure_compositions(
     allow_same_context_pairs: bool = True,
     preserve_components: bool = False,
     copy_candidates: bool = True,
+    event_observer: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Enumerate bounded, type-compatible ordered skill pairs from an archive.
 
@@ -692,6 +693,9 @@ def search_experimental_procedure_compositions(
 
     Set copy_candidates=False only for read-only internal consumers; then
     nested verified source records are shared between returned candidates.
+    When supplied, event_observer receives answer-free notifications at the
+    point each ordered pair is visited. The caller is responsible for
+    persisting and independently verifying those notifications.
     """
     verified = verify_experimental_procedure_archive(archive)
     if input_type not in {"integer", "text", "sequence_text"}:
@@ -703,7 +707,8 @@ def search_experimental_procedure_compositions(
         raise ExperimentalProcedureArchiveError("composition_search_bound_invalid")
     if (type(allow_same_context_pairs) is not bool
             or type(preserve_components) is not bool
-            or type(copy_candidates) is not bool):
+            or type(copy_candidates) is not bool
+            or (event_observer is not None and not callable(event_observer))):
         raise ExperimentalProcedureArchiveError("composition_search_context_policy_invalid")
 
     families = None
@@ -754,8 +759,16 @@ def search_experimental_procedure_compositions(
     context_protocol_digests: set[str] = set()
     skipped_context_pairs = 0
     skipped_same_context_pairs = 0
+    pair_index = 0
     for first in first_skills:
         for second in second_skills:
+            if event_observer is not None:
+                event_observer("pair_evaluation", {
+                    "pair_index": pair_index,
+                    "first_skill_digest": first["skill_digest"],
+                    "second_skill_digest": second["skill_digest"],
+                })
+            pair_index += 1
             if first["output_type"] != second["input_type"]:
                 continue
             type_compatible_pairs += 1
@@ -880,6 +893,7 @@ def filter_experimental_procedure_composition_candidates(
     labeled_examples: Sequence[Mapping[str, Any]],
     reuse_proven_equivalent_programs: bool = False,
     equivalence_normalization_version: int = 1,
+    event_observer: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Filter provisional compositions by the feedback released so far.
 
@@ -892,6 +906,9 @@ def filter_experimental_procedure_composition_candidates(
             or isinstance(candidates, (str, bytes))
             or any(not isinstance(candidate, Mapping) for candidate in candidates)):
         raise ExperimentalProcedureArchiveError("composition_filter_candidates_invalid")
+    if event_observer is not None and not callable(event_observer):
+        raise ExperimentalProcedureArchiveError(
+            "composition_filter_event_observer_invalid")
     if type(reuse_proven_equivalent_programs) is not bool:
         raise ExperimentalProcedureArchiveError(
             "composition_filter_equivalence_mode_invalid")
@@ -946,6 +963,15 @@ def filter_experimental_procedure_composition_candidates(
         examples.append({"input": row["input"],
             "expected_output": row["expected_output"],
             "recurrence_context_id": target_context})
+
+    if event_observer is not None:
+        for index, row in enumerate(examples):
+            event_observer("source_feedback_label", {
+                "feedback_index": index,
+                "input_digest": _digest(row["input"]),
+                "expected_output_digest": _digest(row["expected_output"]),
+                "recurrence_context_id": target_context,
+            })
 
     candidate_ids = search_receipt.get("candidate_ids")
     candidate_digests = search_receipt.get("candidate_digests")
@@ -1097,7 +1123,12 @@ def filter_experimental_procedure_composition_candidates(
             equivalence_reuse_count += 1
             matched, output_mismatch, rejection_reason = cached_outcome
         else:
-            for row in examples if matched else ():
+            for feedback_index, row in enumerate(examples if matched else ()):
+                if event_observer is not None:
+                    event_observer("candidate_example_evaluation", {
+                        "candidate_digest": candidate_digest,
+                        "feedback_index": feedback_index,
+                    })
                 example_evaluations += 1
                 try:
                     observed = _execute_program(row["input"], program,

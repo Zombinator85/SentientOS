@@ -639,6 +639,7 @@ def search_selected_qualified_procedure_compositions(*,
         support_disjointness_evidence_ref: Mapping[str, Any],
         support_disjointness_verifier: Any,
         maximum_programs: int = 128,
+        event_observer: Any = None,
         transfer_disjointness_evidence_verifier: Any = None) -> dict[str, Any]:
     """Search bounded ordered compositions from reverified selected procedures.
 
@@ -678,6 +679,8 @@ def search_selected_qualified_procedure_compositions(*,
             or _DIGEST.fullmatch(support_disjointness_evidence_ref[
                 "evidence_digest"]) is None
             or not callable(support_disjointness_verifier)
+            or (event_observer is not None
+                and not callable(event_observer))
             or type(maximum_programs) is not int
             or not 1 <= maximum_programs <= 128):
         raise ValueError("qualified_procedure_composition_input_invalid")
@@ -737,6 +740,20 @@ def search_selected_qualified_procedure_compositions(*,
             support_bindings):
         raise ValueError("qualified_procedure_composition_support_overlap")
 
+    # Capture the evaluator labels only after the independent disjointness
+    # receipt has passed. Store digests, never answer values, in the observer.
+    if event_observer is not None:
+        recurrence_context_id = selection_record[
+            "target_recurrence_context_id"]
+        for feedback_index, row in enumerate(checked_support):
+            event_observer("source_feedback_label", {
+                "feedback_index": feedback_index,
+                "input_digest": support_input_digests[feedback_index],
+                "expected_output_digest": _digest({
+                    "observed_answer": row["observed_answer"]}),
+                "recurrence_context_id": recurrence_context_id,
+            })
+
     source_programs = [program for _, program in source_program_candidates]
     source_groups: dict[bytes, list[dict[str, Any]]] = {}
     for program in source_programs:
@@ -744,9 +761,17 @@ def search_selected_qualified_procedure_compositions(*,
             []).append(program)
     pair_groups: dict[bytes, dict[bytes, dict[str, Any]]] = {}
     lineage_pair_count = 0
+    pair_index = 0
     for inner_variants in source_groups.values():
         for outer_variants in source_groups.values():
             inner, outer = inner_variants[0], outer_variants[0]
+            if event_observer is not None:
+                event_observer("pair_evaluation", {
+                    "pair_index": pair_index,
+                    "first_skill_digest": _digest(inner),
+                    "second_skill_digest": _digest(outer),
+                })
+            pair_index += 1
             if (1 + max(_program_depth(inner), _program_depth(outer))
                     <= MAX_COMPOSE_DEPTH
                     and 1 + _program_node_count(inner)
@@ -786,8 +811,16 @@ def search_selected_qualified_procedure_compositions(*,
             primitive_rule_executions += (
                 _program_primitive_rule_count(program)
                 * len(checked_support))
-            predictions = [evaluate_program(program, row["probe_input"])
-                for row in checked_support]
+            predictions = []
+            candidate_digest = _digest(program)
+            for feedback_index, row in enumerate(checked_support):
+                predictions.append(evaluate_program(
+                    program, row["probe_input"]))
+                if event_observer is not None:
+                    event_observer("candidate_example_evaluation", {
+                        "candidate_digest": candidate_digest,
+                        "feedback_index": feedback_index,
+                    })
             if all(prediction == row["observed_answer"]
                     for prediction, row in zip(predictions, checked_support)):
                 fits.append({"program": program,

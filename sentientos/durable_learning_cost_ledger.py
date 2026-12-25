@@ -26,11 +26,13 @@ _COST_UNITS = {
     "prompt_tokens": "token",
     "completion_tokens": "token",
     "backend_duration_ns": "nanosecond",
+    "runner_duration_ns": "nanosecond",
     "cpu_time_ns": "nanosecond",
     "gpu_time_ns": "nanosecond",
     "wall_clock_runner_seconds": "second",
     "archive_bytes_written": "byte",
     "archive_bytes_restored": "byte",
+    "peak_memory_bytes": "byte",
 }
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 
@@ -243,6 +245,69 @@ def build_durable_learning_lifecycle_cost_ledger(*, experiment_id: str,
         "ledger_id": "devexp-durable-learning-cost-ledger-"
             + ledger_digest.removeprefix("sha256:")[:24],
         "ledger_digest": ledger_digest}
+
+
+def strategy_attempt_cost_observations_from_receipt_bundle(*,
+        condition_id: str, stage_id: str,
+        receipt_bundle: Mapping[str, Any],
+        feedback_trace_evidence_verifier: Callable[..., Any],
+        execution_evidence_verifier: Callable[..., Any],
+        outcome_evidence_verifier: Callable[..., Any]) -> list[dict[str, Any]]:
+    """Project one verified procedural attempt into lifecycle cost cells.
+
+    This covers only the procedural-attempt stage. Source acquisition,
+    qualification setup, archive persistence/reload, correction, and held-out
+    scoring must be represented by their own observations in the full ledger.
+    """
+    if (not _valid_id(condition_id, maximum=64)
+            or not _valid_id(stage_id, maximum=128)
+            or not isinstance(receipt_bundle, Mapping)):
+        raise ValueError("strategy_attempt_cost_observation_input_invalid")
+    from work.strategy_feedback_trace_contract import (
+        verify_strategy_outcome_receipt_bundle,
+    )
+    checked = verify_strategy_outcome_receipt_bundle(
+        bundle=receipt_bundle,
+        feedback_trace_evidence_verifier=feedback_trace_evidence_verifier,
+        execution_evidence_verifier=execution_evidence_verifier,
+        outcome_evidence_verifier=outcome_evidence_verifier)
+    captured = checked.get("event_capture_payload")
+    if not isinstance(captured, Mapping):
+        raise ValueError("strategy_attempt_cost_event_capture_required")
+    outcome = checked["outcome_record"]
+    execution = checked["execution_receipt"]
+    event_records = captured["event_records"]
+    history_records_scanned = sum(
+        record["details"].get("work_kind") == "verified_history_outcome"
+        for record in event_records
+        if record["event_kind"] == "selection_work_unit")
+    permission_checks = sum(
+        record["details"].get("work_kind")
+            == "verified_permission_inventory"
+        for record in event_records
+        if record["event_kind"] == "selection_work_unit")
+    amounts = {
+        "feedback_labels": outcome["feedback_label_count"],
+        "pair_evaluations": outcome["pair_evaluations"],
+        "candidate_example_evaluations": outcome[
+            "candidate_example_evaluations"],
+        "selection_work_units": outcome["selection_work_units"],
+        "history_records_scanned": history_records_scanned,
+        "history_permission_inventory_verifications": permission_checks,
+        "runner_duration_ns": execution["elapsed_ns"],
+        "peak_memory_bytes": execution["peak_memory_bytes"],
+    }
+    # The score receipt independently binds probe count and correct/wrong/
+    # abstained totals, including failed qualification attempts.
+    score_receipt = checked.get("qualification_score_receipt")
+    if isinstance(score_receipt, Mapping):
+        amounts["qualification_examples"] = score_receipt[
+            "qualification_probe_count"]
+    evidence_digest = _digest(checked)
+    return [{"condition_id": condition_id, "stage_id": stage_id,
+        "dimension": dimension, "amount": amount,
+        "evidence_digest": evidence_digest, "coverage": "complete"}
+        for dimension, amount in sorted(amounts.items())]
 
 
 def verify_durable_learning_lifecycle_cost_ledger(

@@ -91,6 +91,7 @@ def publish_immutable_replay_bytes(
         r"outcome|probe-gate|profile-data-inventory|"
         r"profile-inventory-baseline|profile-registry-inventory|"
         r"registry-inventory-baseline|runtime-access-attempt|"
+        r"procedural-strategy|"
         r"strategy|strategy-probe-gate|worker-baseline(?:-pair|-interruption|-setup)?|"
         r"worker-recovery-(?:inputs|intent|run|setup)")
     experiment_artifact_match = (

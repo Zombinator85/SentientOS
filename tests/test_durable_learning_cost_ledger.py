@@ -4,7 +4,15 @@ import pytest
 
 from sentientos.durable_learning_cost_ledger import (
     build_durable_learning_lifecycle_cost_ledger,
+    strategy_attempt_cost_observations_from_receipt_bundle,
     verify_durable_learning_lifecycle_cost_ledger,
+)
+from work.strategy_feedback_trace_contract import (
+    StrategyFeedbackEventCapture,
+    build_strategy_execution_receipt,
+    build_strategy_feedback_trace_receipt,
+    build_strategy_qualification_score_receipt,
+    build_strategy_outcome_receipt_bundle,
 )
 
 pytestmark = pytest.mark.no_legacy_skip
@@ -49,6 +57,107 @@ def _observation(condition: str, stage: str, dimension: str,
         "evidence_digest": "sha256:" + marker * 64,
         "coverage": coverage,
     }
+
+
+def _digest(value: object) -> str:
+    import hashlib
+    import json
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return "sha256:" + hashlib.sha256(payload).hexdigest()
+
+
+def _strategy_proof(*, evidence_ref, expected_bindings):
+    return {"evidence_id": evidence_ref["evidence_id"],
+        "evidence_digest": evidence_ref["evidence_digest"],
+        "verified": True, "bindings": expected_bindings}
+
+
+def _strategy_attempt_receipt_bundle(*, qualified: bool = True
+        ) -> dict[str, object]:
+    capture = StrategyFeedbackEventCapture()
+    capture("pair_evaluation", {"pair_index": 0,
+        "first_skill_digest": _digest("left"),
+        "second_skill_digest": _digest("right")})
+    capture("candidate_example_evaluation", {
+        "candidate_digest": _digest("candidate"), "feedback_index": 0})
+    capture("source_feedback_label", {"feedback_index": 0,
+        "input_digest": _digest("input"),
+        "expected_output_digest": _digest("target"),
+        "recurrence_context_id": "ctx_" + "c" * 64})
+    capture("selection_work_unit", {"work_kind": "verified_history_outcome",
+        "record_digest": _digest("history")})
+    capture("selection_work_unit", {
+        "work_kind": "verified_permission_inventory",
+        "record_digest": _digest("permission")})
+    capture("selection_work_unit", {"work_kind": "constructed_strategy_estimate",
+        "strategy_revision_digest": _digest("strategy-v1"),
+        "observation_count": 2})
+    if qualified:
+        capture("qualification", {"program_digest": _digest("program"),
+            "target_task_digest": _digest("target-task"),
+            "qualification_evidence_digest": _digest("qualification"),
+            "qualification_probe_count": 7})
+    payload = capture.evidence_payload()
+    trace = build_strategy_feedback_trace_receipt(
+        record_id="cost-attempt-1", strategy_id="strategy-a",
+        strategy_revision_digest=_digest("strategy-v1"),
+        source_task_digest=_digest("source-task"),
+        task_profile_digest=_digest("profile"),
+        procedure_archive_digest=_digest("archive"),
+        event_rows=payload["event_rows"],
+        evidence_ref={"evidence_id": "cost-trace-1",
+            "evidence_digest": payload["payload_digest"],
+            "evidence_type": "verified_strategy_feedback_trace"},
+        evidence_verifier=_strategy_proof)
+    execution = build_strategy_execution_receipt(
+        record_id=trace["record_id"], strategy_id=trace["strategy_id"],
+        strategy_revision_digest=trace["strategy_revision_digest"],
+        source_task_digest=trace["source_task_digest"],
+        task_profile_digest=trace["task_profile_digest"],
+        procedure_archive_digest=trace["procedure_archive_digest"],
+        event_rows_digest=trace["event_rows_digest"], elapsed_ns=1234,
+        peak_memory_bytes=5678,
+        evidence_ref={"evidence_id": "cost-execution-1",
+            "evidence_digest": _digest("execution"),
+            "evidence_type": "verified_strategy_execution_receipt"},
+        evidence_verifier=_strategy_proof)
+    score = build_strategy_qualification_score_receipt(
+        record_id=trace["record_id"], strategy_id=trace["strategy_id"],
+        strategy_revision_digest=trace["strategy_revision_digest"],
+        source_task_digest=trace["source_task_digest"],
+        task_profile_digest=trace["task_profile_digest"],
+        procedure_archive_digest=trace["procedure_archive_digest"],
+        candidate_selection_digest=_digest("selection"),
+        program_digest=_digest("program"),
+        target_task_family_id="predicate-family",
+        target_recurrence_context_id="ctx_" + "c" * 64,
+        target_recurrence_context_status="stable",
+        active_model_identity_digest=_digest("model"),
+        qualification_input_commitment_digest=_digest("probe-roster"),
+        prior_probe_exposure_inventory_digest=_digest("prior-inputs"),
+        qualification_probe_count=7, correct_count=(7 if qualified else 4),
+        wrong_count=(0 if qualified else 2),
+        abstained_count=(0 if qualified else 1),
+        evidence_ref={"evidence_id": "cost-qualification-1",
+            "evidence_digest": _digest("qualification-score"),
+            "evidence_type": "independent_procedure_qualification"},
+        evidence_verifier=_strategy_proof)
+    return build_strategy_outcome_receipt_bundle(
+        feedback_trace_receipt=trace,
+        feedback_trace_evidence_verifier=_strategy_proof,
+        execution_receipt=execution,
+        execution_evidence_verifier=_strategy_proof,
+        termination_status="qualified" if qualified else "failed",
+        outcome_evidence_ref={"evidence_id": "cost-outcome-1",
+            "evidence_digest": _digest("outcome"),
+            "evidence_type": "independently_scored_strategy_outcome"},
+        outcome_evidence_verifier=_strategy_proof,
+        qualified_procedure_digest=(
+            _digest("qualified") if qualified else None),
+        candidate_selection_digest=_digest("selection"),
+        qualification_score_receipt=score,
+        event_capture_payload=payload)
 
 
 def _observations() -> list[dict[str, object]]:
@@ -172,6 +281,51 @@ def test_strategy_search_and_history_costs_keep_distinct_units() -> None:
     assert costs["evidence_receipt_rechecks"]["total"] == 64
     assert ledger["different_units_combined"] is False
     assert ledger["learning_established"] is False
+
+
+def test_attempt_receipts_project_to_lifecycle_cost_cells() -> None:
+    bundle = _strategy_attempt_receipt_bundle()
+    observations = strategy_attempt_cost_observations_from_receipt_bundle(
+        condition_id="procedural",
+        stage_id="generation-1-attempt",
+        receipt_bundle=bundle,
+        feedback_trace_evidence_verifier=_strategy_proof,
+        execution_evidence_verifier=_strategy_proof,
+        outcome_evidence_verifier=_strategy_proof)
+    amounts = {row["dimension"]: row["amount"] for row in observations}
+    assert amounts == {
+        "candidate_example_evaluations": 1,
+        "feedback_labels": 1,
+        "history_permission_inventory_verifications": 1,
+        "history_records_scanned": 1,
+        "pair_evaluations": 1,
+        "peak_memory_bytes": 5678,
+        "qualification_examples": 7,
+        "runner_duration_ns": 1234,
+        "selection_work_units": 3,
+    }
+    assert all(row["coverage"] == "complete" for row in observations)
+    ledger = build_durable_learning_lifecycle_cost_ledger(
+        experiment_id="attempt-cost-projection-v1",
+        protocol_digest=_PROTOCOL_DIGEST, freeze_digest=_FREEZE_DIGEST,
+        stage_ids_by_condition={"procedural": ["generation-1-attempt"]},
+        required_dimensions_by_stage={"generation-1-attempt": list(amounts)},
+        observations=observations,
+        evidence_verifier=lambda row: row["evidence_digest"] ==
+            observations[0]["evidence_digest"])
+    assert ledger["conditions"]["procedural"]["status"] == "complete"
+    assert ledger["conditions"]["procedural"]["cost_by_dimension"][
+        "runner_duration_ns"]["total"] == 1234
+    failed_bundle = _strategy_attempt_receipt_bundle(qualified=False)
+    failed_observations = strategy_attempt_cost_observations_from_receipt_bundle(
+        condition_id="procedural", stage_id="generation-1-failed-attempt",
+        receipt_bundle=failed_bundle,
+        feedback_trace_evidence_verifier=_strategy_proof,
+        execution_evidence_verifier=_strategy_proof,
+        outcome_evidence_verifier=_strategy_proof)
+    failed_amounts = {row["dimension"]: row["amount"]
+        for row in failed_observations}
+    assert failed_amounts["qualification_examples"] == 7
 
 
 def test_missing_source_cost_makes_lifecycle_total_incomplete() -> None:

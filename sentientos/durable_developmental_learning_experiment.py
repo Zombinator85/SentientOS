@@ -6720,6 +6720,406 @@ class DurableDevelopmentalLearningProtocolStore:
             raise ValueError("durable_learning_outcome_persistence_mismatch")
         return outcome_id
 
+    def persist_strategy_outcome_receipt_bundle(self, *,
+            protocol: Mapping[str, Any], condition: str,
+            durable_outcome_id: str,
+            receipt_bundle: Mapping[str, Any],
+            feedback_trace_evidence_verifier: Any,
+            execution_evidence_verifier: Any,
+            outcome_evidence_verifier: Any) -> dict[str, Any]:
+        """Persist strategy costs bound to one reverified durable outcome.
+
+        The supplemental bundle cannot replace the durable acquisition outcome.
+        It is accepted only when its source task matches that persisted outcome,
+        and stores only the digest-linked strategy evidence bundle.
+        """
+        self._require_protocol_persisted(protocol)
+        if (condition not in _CONDITIONS
+                or condition not in protocol.get("condition_contract", {}).get(
+                    "acquisition", [])):
+            raise ValueError(
+                "durable_learning_strategy_receipt_condition_invalid")
+        durable_outcome = self.load_outcome(protocol, durable_outcome_id)
+        if (durable_outcome.get("phase") != "acquisition"
+                or durable_outcome.get("condition") != condition
+                or durable_outcome.get("task_digest") not in
+                    protocol.get("acquisition_task_digests", [])):
+            raise ValueError(
+                "durable_learning_strategy_receipt_outcome_binding_invalid")
+        from work.strategy_feedback_trace_contract import (
+            verify_strategy_outcome_receipt_bundle)
+        checked_bundle = verify_strategy_outcome_receipt_bundle(
+            bundle=receipt_bundle,
+            feedback_trace_evidence_verifier=(
+                feedback_trace_evidence_verifier),
+            execution_evidence_verifier=execution_evidence_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier)
+        strategy_outcome = checked_bundle["outcome_record"]
+        trace = checked_bundle["feedback_trace_receipt"]
+        if (strategy_outcome.get("source_task_digest")
+                != durable_outcome.get("task_digest")
+                or trace.get("source_task_digest")
+                    != durable_outcome.get("task_digest")):
+            raise ValueError(
+                "durable_learning_strategy_receipt_task_binding_mismatch")
+        semantic = {"schema_version":
+                "sentientos.durable_learning_strategy_outcome_bundle:v1",
+            "protocol_id": protocol["protocol_id"],
+            "protocol_digest": protocol["protocol_digest"],
+            "condition": condition,
+            "durable_outcome_id": durable_outcome_id,
+            "task_digest": durable_outcome["task_digest"],
+            "invocation_receipt_id": durable_outcome[
+                "invocation_receipt_id"],
+            "invocation_receipt_digest": durable_outcome[
+                "invocation_receipt_digest"],
+            "strategy_receipt_bundle": checked_bundle,
+            "authority": False}
+        envelope_digest = digest_payload(semantic)
+        envelope = {**semantic, "envelope_digest": envelope_digest,
+            "envelope_id": "devexp-durable-learning-strategy-"
+                + envelope_digest[7:31]}
+        path = self._store.runs / f"{envelope['envelope_id']}.json"
+        self._store._write_immutable(path, envelope)
+        reloaded = self._store._read_json(path)
+        if reloaded != envelope:
+            raise ValueError(
+                "durable_learning_strategy_receipt_persistence_mismatch")
+        return envelope
+
+    def load_strategy_outcome_receipt_bundle(self, *,
+            protocol: Mapping[str, Any], envelope_id: str,
+            feedback_trace_evidence_verifier: Any,
+            execution_evidence_verifier: Any,
+            outcome_evidence_verifier: Any) -> dict[str, Any]:
+        """Reload and reverify a strategy receipt bundle and its task join."""
+        self._require_protocol_persisted(protocol)
+        if (not isinstance(envelope_id, str)
+                or re.fullmatch(
+                    r"devexp-durable-learning-strategy-[0-9a-f]{24}",
+                    envelope_id) is None):
+            raise ValueError(
+                "durable_learning_strategy_receipt_identity_invalid")
+        try:
+            envelope = self._store._read_json(
+                self._store.runs / f"{envelope_id}.json")
+        except FileNotFoundError as exc:
+            raise ValueError(
+                "durable_learning_strategy_receipt_missing") from exc
+        expected_fields = {"schema_version", "protocol_id",
+            "protocol_digest", "condition", "durable_outcome_id",
+            "task_digest", "invocation_receipt_id",
+            "invocation_receipt_digest", "strategy_receipt_bundle",
+            "authority", "envelope_digest", "envelope_id"}
+        if (not isinstance(envelope, Mapping)
+                or set(envelope) != expected_fields
+                or envelope.get("schema_version") !=
+                    "sentientos.durable_learning_strategy_outcome_bundle:v1"
+                or envelope.get("protocol_id") != protocol.get("protocol_id")
+                or envelope.get("protocol_digest")
+                    != protocol.get("protocol_digest")
+                or envelope.get("authority") is not False
+                or envelope.get("envelope_id") != envelope_id):
+            raise ValueError(
+                "durable_learning_strategy_receipt_envelope_invalid")
+        semantic = {key: value for key, value in envelope.items()
+            if key not in {"envelope_digest", "envelope_id"}}
+        envelope_digest = digest_payload(semantic)
+        if (envelope.get("envelope_digest") != envelope_digest
+                or envelope_id != "devexp-durable-learning-strategy-"
+                    + envelope_digest[7:31]):
+            raise ValueError(
+                "durable_learning_strategy_receipt_digest_mismatch")
+        condition = envelope.get("condition")
+        if (condition not in _CONDITIONS
+                or condition not in protocol.get("condition_contract", {}).get(
+                    "acquisition", [])):
+            raise ValueError(
+                "durable_learning_strategy_receipt_condition_invalid")
+        durable_outcome = self.load_outcome(protocol,
+            envelope["durable_outcome_id"])
+        if (durable_outcome.get("phase") != "acquisition"
+                or durable_outcome.get("condition") != condition
+                or durable_outcome.get("task_digest")
+                    != envelope.get("task_digest")
+                or durable_outcome.get("invocation_receipt_id")
+                    != envelope.get("invocation_receipt_id")
+                or durable_outcome.get("invocation_receipt_digest")
+                    != envelope.get("invocation_receipt_digest")):
+            raise ValueError(
+                "durable_learning_strategy_receipt_outcome_binding_invalid")
+        from work.strategy_feedback_trace_contract import (
+            verify_strategy_outcome_receipt_bundle)
+        checked_bundle = verify_strategy_outcome_receipt_bundle(
+            bundle=envelope["strategy_receipt_bundle"],
+            feedback_trace_evidence_verifier=(
+                feedback_trace_evidence_verifier),
+            execution_evidence_verifier=execution_evidence_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier)
+        if (checked_bundle != envelope["strategy_receipt_bundle"]
+                or checked_bundle["outcome_record"].get(
+                    "source_task_digest") != durable_outcome.get("task_digest")
+                or checked_bundle["feedback_trace_receipt"].get(
+                    "source_task_digest") != durable_outcome.get("task_digest")):
+            raise ValueError(
+                "durable_learning_strategy_receipt_task_binding_mismatch")
+        return dict(envelope)
+
+    def persist_procedural_strategy_attempt(self, *,
+            protocol: Mapping[str, Any], condition: str,
+            attempt_result: Mapping[str, Any],
+            history_selection_inputs: Mapping[str, Any], record_id: str,
+            feedback_trace_evidence_ref: Mapping[str, Any],
+            execution_evidence_ref: Mapping[str, Any],
+            feedback_trace_evidence_verifier: Any,
+            execution_evidence_verifier: Any,
+            outcome_evidence_verifier: Any,
+            qualification_evidence_verifier: Any = None) -> dict[str, Any]:
+        """Build and persist receipts for one measured procedural attempt.
+
+        The attempt's source task must belong to the frozen protocol. The
+        workbench receipt builder derives costs from captured events and the
+        measured execution payload; this store then runs the same independent
+        receipt verification and immutable persistence path as direct bundle
+        submission. Evidence verifiers remain caller-owned custody boundaries.
+        """
+        self._require_protocol_persisted(protocol)
+        task_digest = (attempt_result.get("source_task_digest")
+            if isinstance(attempt_result, Mapping) else None)
+        if (condition not in _CONDITIONS
+                or condition not in protocol.get("condition_contract", {}).get(
+                    "acquisition", [])
+                or not isinstance(task_digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", task_digest) is None
+                or task_digest not in protocol.get(
+                    "acquisition_task_digests", [])):
+            raise ValueError(
+                "durable_learning_procedural_attempt_task_binding_invalid")
+        from work.support_fit_history_selection import (
+            build_history_selected_support_fit_attempt_receipt_bundle,
+        )
+        receipt_bundle = build_history_selected_support_fit_attempt_receipt_bundle(
+            attempt_result=attempt_result,
+            history_selection_inputs=history_selection_inputs,
+            record_id=record_id,
+            feedback_trace_evidence_ref=feedback_trace_evidence_ref,
+            execution_evidence_ref=execution_evidence_ref,
+            feedback_trace_evidence_verifier=(
+                feedback_trace_evidence_verifier),
+            execution_evidence_verifier=execution_evidence_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier,
+            qualification_evidence_verifier=qualification_evidence_verifier)
+        return self.persist_procedural_strategy_outcome_receipt_bundle(
+            protocol=protocol, condition=condition, task_digest=task_digest,
+            receipt_bundle=receipt_bundle,
+            feedback_trace_evidence_verifier=(
+                feedback_trace_evidence_verifier),
+            execution_evidence_verifier=execution_evidence_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier)
+
+    def persist_procedural_strategy_outcome_receipt_bundle(self, *,
+            protocol: Mapping[str, Any], condition: str, task_digest: str,
+            receipt_bundle: Mapping[str, Any],
+            feedback_trace_evidence_verifier: Any,
+            execution_evidence_verifier: Any,
+            outcome_evidence_verifier: Any) -> dict[str, Any]:
+        """Persist deterministic procedural evidence without a model outcome.
+
+        The frozen protocol still owns condition and task identity. The
+        procedural trace, measured execution, and independently scored outcome
+        remain separately verified receipts; this envelope does not fabricate
+        or require a language-model invocation receipt.
+        """
+        self._require_protocol_persisted(protocol)
+        if (condition not in _CONDITIONS
+                or condition not in protocol.get("condition_contract", {}).get(
+                    "acquisition", [])
+                or not isinstance(task_digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", task_digest) is None
+                or task_digest not in protocol.get(
+                    "acquisition_task_digests", [])):
+            raise ValueError(
+                "durable_learning_procedural_strategy_task_binding_invalid")
+        from work.strategy_feedback_trace_contract import (
+            verify_strategy_outcome_receipt_bundle)
+        checked_bundle = verify_strategy_outcome_receipt_bundle(
+            bundle=receipt_bundle,
+            feedback_trace_evidence_verifier=(
+                feedback_trace_evidence_verifier),
+            execution_evidence_verifier=execution_evidence_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier)
+        if (checked_bundle["outcome_record"].get("source_task_digest")
+                    != task_digest
+                or checked_bundle["feedback_trace_receipt"].get(
+                    "source_task_digest") != task_digest
+                or checked_bundle["execution_receipt"].get(
+                    "source_task_digest") != task_digest):
+            raise ValueError(
+                "durable_learning_procedural_strategy_receipt_task_mismatch")
+        identity = {"protocol_id": protocol["protocol_id"],
+            "condition": condition, "task_digest": task_digest}
+        envelope_id = (
+            "devexp-durable-learning-procedural-strategy-"
+            + digest_payload(identity)[7:31])
+        semantic = {"schema_version":
+                "sentientos.durable_procedural_strategy_outcome_bundle:v1",
+            **identity,
+            "protocol_digest": protocol["protocol_digest"],
+            "strategy_receipt_bundle": checked_bundle,
+            "authority": False}
+        envelope_digest = digest_payload(semantic)
+        envelope = {**semantic, "envelope_digest": envelope_digest,
+            "envelope_id": envelope_id}
+        path = self._store.runs / f"{envelope_id}.json"
+        self._store._write_immutable(path, envelope)
+        reloaded = self.load_procedural_strategy_outcome_receipt_bundle(
+            protocol=protocol, envelope_id=envelope_id,
+            feedback_trace_evidence_verifier=(
+                feedback_trace_evidence_verifier),
+            execution_evidence_verifier=execution_evidence_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier)
+        if reloaded != envelope:
+            raise ValueError(
+                "durable_learning_procedural_strategy_persistence_mismatch")
+        return envelope
+
+    def load_procedural_strategy_outcome_receipt_bundle(self, *,
+            protocol: Mapping[str, Any], envelope_id: str,
+            feedback_trace_evidence_verifier: Any,
+            execution_evidence_verifier: Any,
+            outcome_evidence_verifier: Any) -> dict[str, Any]:
+        """Reload deterministic procedural evidence from the same run store."""
+        self._require_protocol_persisted(protocol)
+        if (not isinstance(envelope_id, str)
+                or re.fullmatch(
+                    r"devexp-durable-learning-procedural-strategy-[0-9a-f]{24}",
+                    envelope_id) is None):
+            raise ValueError(
+                "durable_learning_procedural_strategy_identity_invalid")
+        try:
+            envelope = self._store._read_json(
+                self._store.runs / f"{envelope_id}.json")
+        except FileNotFoundError as exc:
+            raise ValueError(
+                "durable_learning_procedural_strategy_receipt_missing") from exc
+        expected_fields = {"schema_version", "protocol_id", "condition",
+            "task_digest", "protocol_digest", "strategy_receipt_bundle",
+            "authority", "envelope_digest", "envelope_id"}
+        if (not isinstance(envelope, Mapping)
+                or set(envelope) != expected_fields
+                or envelope.get("schema_version") !=
+                    "sentientos.durable_procedural_strategy_outcome_bundle:v1"
+                or envelope.get("protocol_id") != protocol.get("protocol_id")
+                or envelope.get("protocol_digest")
+                    != protocol.get("protocol_digest")
+                or envelope.get("authority") is not False
+                or envelope.get("envelope_id") != envelope_id):
+            raise ValueError(
+                "durable_learning_procedural_strategy_envelope_invalid")
+        semantic = {key: value for key, value in envelope.items()
+            if key not in {"envelope_digest", "envelope_id"}}
+        identity = {key: envelope[key] for key in (
+            "protocol_id", "condition", "task_digest")}
+        expected_id = (
+            "devexp-durable-learning-procedural-strategy-"
+            + digest_payload(identity)[7:31])
+        if (envelope.get("envelope_digest") != digest_payload(semantic)
+                or expected_id != envelope_id):
+            raise ValueError(
+                "durable_learning_procedural_strategy_digest_mismatch")
+        condition = envelope.get("condition")
+        task_digest = envelope.get("task_digest")
+        if (condition not in _CONDITIONS
+                or condition not in protocol.get("condition_contract", {}).get(
+                    "acquisition", [])
+                or not isinstance(task_digest, str)
+                or task_digest not in protocol.get(
+                    "acquisition_task_digests", [])):
+            raise ValueError(
+                "durable_learning_procedural_strategy_task_binding_invalid")
+        from work.strategy_feedback_trace_contract import (
+            verify_strategy_outcome_receipt_bundle)
+        checked_bundle = verify_strategy_outcome_receipt_bundle(
+            bundle=envelope["strategy_receipt_bundle"],
+            feedback_trace_evidence_verifier=(
+                feedback_trace_evidence_verifier),
+            execution_evidence_verifier=execution_evidence_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier)
+        if (checked_bundle != envelope["strategy_receipt_bundle"]
+                or checked_bundle["outcome_record"].get(
+                    "source_task_digest") != task_digest
+                or checked_bundle["feedback_trace_receipt"].get(
+                    "source_task_digest") != task_digest
+                or checked_bundle["execution_receipt"].get(
+                    "source_task_digest") != task_digest):
+            raise ValueError(
+                "durable_learning_procedural_strategy_receipt_task_mismatch")
+        return dict(envelope)
+
+    def load_procedural_strategy_history_receipt_bundles(self, *,
+            protocol: Mapping[str, Any], condition: str,
+            history_task_digests: Sequence[str],
+            feedback_trace_evidence_verifier: Any,
+            execution_evidence_verifier: Any,
+            outcome_evidence_verifier: Any) -> list[dict[str, Any]]:
+        """Rebuild a condition-scoped history from a precommitted task prefix.
+
+        Every preceding task must have one immutable procedural outcome, and
+        no later task receipt may already exist. The returned bundles can be
+        supplied directly to the existing verified-history strategy selector.
+        """
+        self._require_protocol_persisted(protocol)
+        all_tasks = protocol.get("acquisition_task_digests")
+        if (condition not in _CONDITIONS
+                or condition not in protocol.get("condition_contract", {}).get(
+                    "acquisition", [])
+                or not isinstance(all_tasks, list)
+                or not isinstance(history_task_digests, Sequence)
+                or isinstance(history_task_digests, (str, bytes, bytearray))):
+            raise ValueError(
+                "durable_learning_procedural_history_prefix_invalid")
+        prefix = list(history_task_digests)
+        if (len(prefix) > len(all_tasks)
+                or prefix != all_tasks[:len(prefix)]):
+            raise ValueError(
+                "durable_learning_procedural_history_prefix_not_precommitted")
+
+        expected_envelopes: dict[str, str] = {}
+        observed_envelopes: dict[str, str] = {}
+        for task_digest in all_tasks:
+            identity = {"protocol_id": protocol["protocol_id"],
+                "condition": condition, "task_digest": task_digest}
+            candidate_id = (
+                "devexp-durable-learning-procedural-strategy-"
+                + digest_payload(identity)[7:31])
+            path = self._store.runs / f"{candidate_id}.json"
+            try:
+                self._store._read_json(path)
+            except FileNotFoundError:
+                continue
+            observed_envelopes[task_digest] = candidate_id
+        for task_digest in prefix:
+            envelope_id = observed_envelopes.get(task_digest)
+            if envelope_id is None:
+                raise ValueError(
+                    "durable_learning_procedural_history_receipt_missing")
+            expected_envelopes[task_digest] = envelope_id
+        if set(observed_envelopes) != set(prefix):
+            raise ValueError(
+                "durable_learning_procedural_history_future_receipt_present")
+
+        bundles = []
+        for task_digest in prefix:
+            envelope = self.load_procedural_strategy_outcome_receipt_bundle(
+                protocol=protocol,
+                envelope_id=expected_envelopes[task_digest],
+                feedback_trace_evidence_verifier=(
+                    feedback_trace_evidence_verifier),
+                execution_evidence_verifier=execution_evidence_verifier,
+                outcome_evidence_verifier=outcome_evidence_verifier)
+            bundles.append(dict(envelope["strategy_receipt_bundle"]))
+        return bundles
+
     def persist_withheld_acquisition_competence_assessment(self, *,
             protocol: Mapping[str, Any],
             acquisition_outcomes: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -11355,6 +11755,20 @@ def _verify_outcome_receipt(*, verifier: Callable[..., Mapping[str, Any]],
                 phase == "delayed_probe" or condition ==
                     "relevant_experience_withheld")):
         raise ValueError("durable_learning_outcome_receipt_not_admitted")
+    preceding_feedback_refs = receipt.get("preceding_feedback_refs")
+    if (_outcome_schema(protocol) == "sentientos.durable_learning_outcome:v6"
+            and (not isinstance(preceding_feedback_refs, list)
+                or any(not isinstance(ref, Mapping)
+                    or set(ref) != {"source_id", "feedback_digest"}
+                    or not isinstance(ref.get("source_id"), str)
+                    or not ref.get("source_id")
+                    or not isinstance(ref.get("feedback_digest"), str)
+                    for ref in preceding_feedback_refs)
+                or len({ref["source_id"] for ref in preceding_feedback_refs})
+                    != len(preceding_feedback_refs)
+                or [ref["feedback_digest"] for ref in preceding_feedback_refs]
+                    != list(preceding_feedback_digests))):
+        raise ValueError("durable_learning_outcome_feedback_refs_invalid")
     event_time = _canonical_event_time(receipt.get("event_time"))
     cost_observation: dict[str, Any] = {}
     completion = receipt.get("backend_completion")
@@ -11367,14 +11781,20 @@ def _verify_outcome_receipt(*, verifier: Callable[..., Mapping[str, Any]],
         if type(latency_ms) is not int or not 0 <= latency_ms <= 3_600_000:
             raise ValueError("durable_learning_receipt_cost_observation_invalid")
         cost_observation["latency_ms"] = latency_ms
-    return {"receipt_id": receipt_id, "receipt_digest": receipt_digest,
+    checked = {"receipt_id": receipt_id, "receipt_digest": receipt_digest,
         "prompt_digest": expected_prompt_digest, "output_digest": output_digest,
         "output_text": receipt["output_text"],
         "retained_state_digest": retained_state_digest,
         "retained_state_record_refs": [dict(ref) for ref in receipt[
             "retained_state_record_refs"]],
+        "feedback_policy_execution_verified": receipt[
+            "feedback_policy_execution_verified"],
         "retained_state_digest_verified": True,
         "event_time": event_time, **cost_observation}
+    if _outcome_schema(protocol) == "sentientos.durable_learning_outcome:v6":
+        checked["preceding_feedback_refs"] = [dict(ref)
+            for ref in preceding_feedback_refs]
+    return checked
 
 
 class LocalModelDurableLearningReceiptVerifier:
@@ -13517,7 +13937,8 @@ def verify_durable_learning_outcome(protocol: Mapping[str, Any],
                     or not isinstance(ref.get("source_id"), str)
                     or not ref["source_id"]
                     or not isinstance(ref.get("feedback_digest"), str)
-                    or _HEX_DIGEST.fullmatch(ref["feedback_digest"]) is None
+                    or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                        ref["feedback_digest"]) is None
                     for ref in feedback_refs)
                 or len({ref["source_id"] for ref in feedback_refs}) !=
                     len(feedback_refs)
@@ -19444,6 +19865,8 @@ class ConversationSessionDurableLearningContext:
         request_digest = digest_payload({"client_request_id": request_id})
         session = self._sessions.load(self._session_id)
         turns = session.get("turns") if isinstance(session, Mapping) else None
+        if not isinstance(turns, list):
+            raise ValueError("durable_learning_receipt_context_not_found")
         matches = [turn for turn in turns if isinstance(turn, Mapping)
             and turn.get("role") == "user"
             and isinstance(turn.get("linkage"), Mapping)
