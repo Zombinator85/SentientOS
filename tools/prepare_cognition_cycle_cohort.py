@@ -27,7 +27,8 @@ from tools.search_boolean_procedure_cycle_candidates import (
 
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
-_TASKS_PER_GENERATION = 2
+TARGET_TASKS_PER_GENERATION = 2
+_TASKS_PER_GENERATION = TARGET_TASKS_PER_GENERATION
 _TASK_FAMILY = "typed-text-boolean-cycle-v2"
 _SEED_TASKS_PER_DEPTH = 6
 _SEED_DEPTHS = 3

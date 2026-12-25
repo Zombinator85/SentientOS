@@ -567,6 +567,13 @@ acquired competence survives restart.
   answer-bearing files only inside the sealed private directory. Both paths
   refuse to overwrite differing artifacts. The lifecycle supervisor must
   still sequence these paths automatically and record their measured costs.
+  The current `cognition_cycle_lifecycle_supervisor.py` provides digest-bound
+  protocol and history-policy builders, while `cognition_cycle_runner_process.py`
+  launches one fixed request at a time. Neither module currently sequences
+  source acquisition, archive creation, strategy-seed acquisition, matched
+  target generations, restart recovery, and signed close barriers end to end.
+  No pilot cohort should be generated until that controller and its restart
+  and lifecycle-cost accounting are implemented and tested.
 - Use an automated supervisor only as the trusted router between those
   identities; it must not place sealed files in any runner-readable directory
   or include answer material in runner arguments, environment, logs, or output.

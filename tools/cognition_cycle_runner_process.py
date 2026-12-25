@@ -1,10 +1,10 @@
-"""Run one cognition cycle runner or oracle request behind the WSL boundary.
+"""Run one cognition cycle runner, oracle, or custodian action behind WSL.
 
 This module is a process adapter for the trusted cycle custodian. It accepts
 only a request basename, chooses a provisioned identity and fixed entrypoint,
 clears the inherited environment, isolates the process network namespace, and
-returns bounded, answer-free process measurements. It does not create a cohort,
-select history, or orchestrate a generation.
+returns bounded process measurements. It does not select history or orchestrate
+a generation.
 """
 from __future__ import annotations
 
@@ -59,6 +59,28 @@ class CycleProcessMeasurement:
 
 def _request_command(*, role: str, arm_condition: str | None,
         request_name: str, repository_root: Path) -> tuple[str, list[str]]:
+    if role == "oracle-control":
+        if arm_condition is not None or request_name not in {
+                "show-key", "initialize-key"}:
+            raise CycleRunnerProcessError("cycle_process_request_name_invalid")
+        root = repository_root.resolve(strict=True)
+        if not root.is_dir():
+            raise CycleRunnerProcessError(
+                "cycle_process_repository_root_invalid")
+        identity = "sentient-oracle"
+        module = "tools.score_boolean_procedure_cycle_packets"
+        action = "--show-key" if request_name == "show-key" else "--initialize-key"
+        environment = {
+            "HOME": "/nonexistent", "PATH": "/usr/bin:/bin",
+            "PYTHONPATH": str(root), "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONUNBUFFERED": "1", "LC_ALL": "C",
+            "CUDA_VISIBLE_DEVICES": "", "NVIDIA_VISIBLE_DEVICES": "void",
+        }
+        command = ["unshare", "--net", "/usr/sbin/runuser", "-u", identity,
+            "--", "/usr/bin/env", "-i"]
+        command.extend(f"{key}={value}" for key, value in environment.items())
+        command.extend(("/usr/bin/python3", "-m", module, action))
+        return identity, command
     if not isinstance(request_name, str) or _NAME.fullmatch(request_name) is None:
         raise CycleRunnerProcessError("cycle_process_request_name_invalid")
     root = repository_root.resolve(strict=True)
@@ -74,6 +96,11 @@ def _request_command(*, role: str, arm_condition: str | None,
             raise CycleRunnerProcessError("cycle_process_arm_invalid")
         identity = "sentient-oracle"
         module = "tools.score_boolean_procedure_cycle_packets"
+    elif role == "custodian":
+        if arm_condition is not None:
+            raise CycleRunnerProcessError("cycle_process_arm_invalid")
+        identity = "sentient-custodian"
+        module = "tools.cognition_cycle_custodian_action"
     else:
         raise CycleRunnerProcessError("cycle_process_role_invalid")
     environment = {
@@ -139,7 +166,11 @@ def _parse_response(*, role: str, output: bytes) -> dict[str, Any]:
         raise CycleRunnerProcessError("cycle_process_response_invalid")
     expected = ({"response_name", "response_digest", "status"}
         if role == "runner" else
-        {"result_name", "packet_digest", "authority"})
+        {"result_name", "packet_digest", "authority"}
+        if role == "oracle" else
+        {"signing_key_id", "oracle_public_key_hex", "authority"}
+        if role == "oracle-control" else
+        {"action", "result_summary", "result_digest", "authority"})
     if set(value) != expected:
         raise CycleRunnerProcessError("cycle_process_response_invalid")
     if role == "runner":
@@ -151,13 +182,36 @@ def _parse_response(*, role: str, output: bytes) -> dict[str, Any]:
                 or value.get("status") not in {"proposal_pending", "qualified",
                     "search_exhausted", "search_budget_exceeded"}):
             raise CycleRunnerProcessError("cycle_process_response_invalid")
-    elif (not isinstance(value.get("result_name"), str)
+    elif role == "oracle" and (not isinstance(value.get("result_name"), str)
             or not _NAME.fullmatch(value["result_name"])
             or not isinstance(value.get("packet_digest"), str)
             or not re.fullmatch(r"sha256:[0-9a-f]{64}",
                 value["packet_digest"])
             or value.get("authority") is not False):
         raise CycleRunnerProcessError("cycle_process_response_invalid")
+    elif role == "oracle-control" and (
+            not isinstance(value.get("signing_key_id"), str)
+            or re.fullmatch(r"cycle-oracle-[0-9a-f]{16}",
+                value["signing_key_id"]) is None
+            or not isinstance(value.get("oracle_public_key_hex"), str)
+            or re.fullmatch(r"[0-9a-f]{64}",
+                value["oracle_public_key_hex"]) is None
+            or value.get("authority") is not False):
+        raise CycleRunnerProcessError("cycle_process_response_invalid")
+    elif role == "custodian":
+        summary = value.get("result_summary")
+        semantic = {"action": value.get("action"),
+            "result_summary": summary, "authority": False}
+        observed_digest = "sha256:" + hashlib.sha256(json.dumps(
+            semantic, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False).encode("utf-8")).hexdigest()
+        if (value.get("action") not in {"prepare_source", "build_archive",
+                    "prepare_confirmatory", "publish_library_inventory"}
+                or not isinstance(summary, Mapping)
+                or not isinstance(value.get("result_digest"), str)
+                or value.get("result_digest") != observed_digest
+                or value.get("authority") is not False):
+            raise CycleRunnerProcessError("cycle_process_response_invalid")
     return dict(value)
 
 
@@ -178,7 +232,7 @@ def _child_resource_limits() -> None:
 def run_cycle_request(*, role: str, request_name: str,
         repository_root: Path, arm_condition: str | None = None,
         timeout_seconds: int = 120) -> CycleProcessMeasurement:
-    """Run one fixed runner/oracle entrypoint without inheriting custodian env.
+    """Run one fixed runner, oracle, or custodian entrypoint in isolation.
 
     The caller must be root in the provisioned WSL domain. Every request is
     executed without network access under a dedicated UID. Captured stdout and

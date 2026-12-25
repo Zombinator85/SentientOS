@@ -48,6 +48,39 @@ def test_oracle_command_does_not_accept_an_arm_or_arbitrary_entrypoint(
             request_name="cycle-score-g0.json", repository_root=tmp_path)
 
 
+def test_custodian_command_uses_only_the_fixed_action_router(tmp_path: Path):
+    identity, command = _request_command(role="custodian",
+        arm_condition=None, request_name="custodian-source.json",
+        repository_root=tmp_path)
+
+    assert identity == "sentient-custodian"
+    assert command[:5] == ["unshare", "--net", "/usr/sbin/runuser", "-u",
+        "sentient-custodian"]
+    assert command[-3:] == ["-m", "tools.cognition_cycle_custodian_action",
+        "custodian-source.json"]
+    with pytest.raises(CycleRunnerProcessError,
+            match="cycle_process_arm_invalid"):
+        _request_command(role="custodian", arm_condition="ordinary-exposure",
+            request_name="custodian-source.json", repository_root=tmp_path)
+
+
+@pytest.mark.parametrize(("request_name", "argument"), [
+    ("show-key", "--show-key"),
+    ("initialize-key", "--initialize-key"),
+])
+def test_oracle_control_command_has_only_public_key_actions(
+        request_name: str, argument: str, tmp_path: Path):
+    identity, command = _request_command(role="oracle-control",
+        arm_condition=None, request_name=request_name,
+        repository_root=tmp_path)
+    assert identity == "sentient-oracle"
+    assert command[-1] == argument
+    with pytest.raises(CycleRunnerProcessError,
+            match="cycle_process_request_name_invalid"):
+        _request_command(role="oracle-control", arm_condition=None,
+            request_name="arbitrary.json", repository_root=tmp_path)
+
+
 @pytest.mark.parametrize("request_name", [
     "../secret.json", "/tmp/request.json", "runner;touch-pwn.json", "",
 ])
@@ -93,6 +126,32 @@ def test_oracle_response_rejects_authority_or_extra_result_fields():
     with pytest.raises(CycleRunnerProcessError,
             match="cycle_process_response_invalid"):
         _parse_response(role="oracle", output=elevated)
+
+
+def test_custodian_response_binds_safe_action_summary_digest():
+    from tools.cognition_cycle_custodian_action import _canonical, _digest
+
+    semantic = {"action": "prepare_source",
+        "result_summary": {"source_task_count": 18}, "authority": False}
+    packet = {**semantic, "result_digest": _digest(semantic)}
+    assert _parse_response(role="custodian",
+        output=_canonical(packet))["action"] == "prepare_source"
+    changed = {**packet, "result_summary": {"source_task_count": 19}}
+    with pytest.raises(CycleRunnerProcessError,
+            match="cycle_process_response_invalid"):
+        _parse_response(role="custodian", output=_canonical(changed))
+
+
+def test_oracle_control_response_exposes_only_public_identity():
+    packet = (b'{"signing_key_id":"cycle-oracle-0123456789abcdef",'
+        b'"oracle_public_key_hex":"' + b"a" * 64 + b'",'
+        b'"authority":false}')
+    assert _parse_response(role="oracle-control", output=packet)[
+        "authority"] is False
+    with pytest.raises(CycleRunnerProcessError,
+            match="cycle_process_response_invalid"):
+        _parse_response(role="oracle-control",
+            output=packet.replace(b"false", b"true"))
 
 
 def test_process_response_rejects_duplicate_fields():
