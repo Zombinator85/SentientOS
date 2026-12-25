@@ -187,6 +187,22 @@ def test_runner_preflights_and_recovers_with_the_task_specific_schedule(
     assert recovered["feedback_records"] == feedback_by_task
 
 
+def test_interrupted_attempt_rejects_feedback_record_without_digest() -> None:
+    runner = object.__new__(DurableDevelopmentalLearningRunner)
+    runner._store = SimpleNamespace(unresolved_invocation_attempts=
+        lambda *_args, **_kwargs: [{"condition": durable_learning._CONDITIONS[0],
+            "task_digest": "task-a", "prompt_digest": "prompt-a"}])
+    runner._receipt_verifier = SimpleNamespace(
+        recover_completed_invocation=lambda **_kwargs: {})
+
+    with pytest.raises(ValueError,
+            match="durable_learning_attempt_feedback_digest_invalid"):
+        runner._recover_interrupted_attempts(protocol={
+            "acquisition_experience_digests": []}, phase="acquisition",
+            completed_outcomes={},
+            feedback_records={"task-a": [{"feedback_digest": None}]})
+
+
 def test_runner_prompts_receive_only_their_task_feedback(
         monkeypatch: pytest.MonkeyPatch) -> None:
     verifier_calls: list[dict[str, Any]] = []
