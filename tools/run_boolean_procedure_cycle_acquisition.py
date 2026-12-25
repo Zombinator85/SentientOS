@@ -31,13 +31,9 @@ from tools.boolean_procedure_cycle_strategy_policy import (
 )
 from tools.boolean_procedure_cycle_library import (
     CycleLibraryCandidateError,
-    build_cycle_library_candidate_inventory,
+    load_cycle_library_candidate_inventory,
+    verify_cycle_library_candidate_inventory,
 )
-from sentientos.experimental_procedural_skill_archive import (
-    ExperimentalProcedureArchiveError,
-    load_experimental_procedure_archive,
-)
-from sentientos.experimental_procedural_skill import ExperimentalProcedureError
 from tools.search_boolean_procedure_cycle_candidates import (
     CycleSearchEventCapture,
     DEFAULT_STRATEGY_ORDER,
@@ -72,7 +68,8 @@ _ARM_SLUGS = {
 }
 _REQUEST_SCHEMA = "sentientos.boolean_procedure_cycle_runner_request:v2"
 _OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v3"
-_SOURCE_ARCHIVE_PATH = _ROOT / "source-archive" / "qualified-source-archive.json"
+_SOURCE_LIBRARY_INVENTORY_PATH = (
+    _ROOT / "source-archive" / "cycle-library-candidates.json")
 
 
 class CycleAcquisitionRunnerError(ValueError):
@@ -298,7 +295,7 @@ def _validate_release_binding(state: Mapping[str, Any],
 def propose_cycle_acquisition_candidate(*, state: Mapping[str, Any],
         acquisition_release: Mapping[str, Any],
         max_candidate_evaluations: int | None = None,
-        library_archive: Mapping[str, Any] | None = None,
+        library_inventory: Mapping[str, Any] | None = None,
         expected_library_archive_digest: str | None = None,
         event_observer: Callable[[str, Mapping[str, Any]], None] | None = None,
         ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -310,7 +307,7 @@ def propose_cycle_acquisition_candidate(*, state: Mapping[str, Any],
     if max_candidate_evaluations != state["max_candidate_evaluations"]:
         raise CycleAcquisitionRunnerError("cycle_runner_search_budget_changed")
     if (state["arm_condition"].startswith("library-")
-            != (library_archive is not None)):
+            != (library_inventory is not None)):
         raise CycleAcquisitionRunnerError(
             "cycle_runner_library_inventory_arm_mismatch")
     if state["status"] == "proposal_pending":
@@ -329,10 +326,10 @@ def propose_cycle_acquisition_candidate(*, state: Mapping[str, Any],
     updated = dict(state)
     work = dict(state["search_work"])
     work["search_calls"] += 1
-    if library_archive is not None:
+    if library_inventory is not None:
         try:
-            inventory = build_cycle_library_candidate_inventory(
-                archive=library_archive,
+            inventory = verify_cycle_library_candidate_inventory(
+                inventory=library_inventory,
                 expected_archive_digest=expected_library_archive_digest,
                 input_type="text", output_type="boolean")
         except CycleLibraryCandidateError as exc:
@@ -678,13 +675,13 @@ def _read_public_key(value: Any) -> bytes:
     return bytes.fromhex(value)
 
 
-def _load_cycle_library_archive(*, expected_archive_digest: str
+def _load_cycle_library_inventory(*, expected_archive_digest: str
         ) -> dict[str, Any]:
-    """Load only the fixed, provisioned custodian-owned archive file."""
+    """Load only the fixed answer-free projection visible to library arms."""
     import grp
     import pwd
 
-    target = _SOURCE_ARCHIVE_PATH
+    target = _SOURCE_LIBRARY_INVENTORY_PATH
     parent = target.parent
     try:
         parent_info = parent.lstat()
@@ -704,18 +701,19 @@ def _load_cycle_library_archive(*, expected_archive_digest: str
                 or parent.resolve(strict=True) != parent.absolute()
                 or target.resolve(strict=True) != target.absolute()):
             raise CycleAcquisitionRunnerError(
-                "cycle_runner_library_archive_path_invalid")
-        archive, _ = load_experimental_procedure_archive(target)
+                "cycle_runner_library_inventory_path_invalid")
+        inventory = load_cycle_library_candidate_inventory(
+            path=target, expected_archive_digest=expected_archive_digest,
+            input_type="text", output_type="boolean")
     except CycleAcquisitionRunnerError:
         raise
-    except (OSError, ExperimentalProcedureArchiveError,
-            ExperimentalProcedureError, ValueError, TypeError) as exc:
+    except (OSError, CycleLibraryCandidateError, ValueError, TypeError) as exc:
         raise CycleAcquisitionRunnerError(
-            "cycle_runner_library_archive_unavailable") from exc
-    if archive.get("archive_digest") != expected_archive_digest:
+            "cycle_runner_library_inventory_unavailable") from exc
+    if inventory.get("procedure_archive_digest") != expected_archive_digest:
         raise CycleAcquisitionRunnerError(
-            "cycle_runner_library_archive_digest_mismatch")
-    return archive
+            "cycle_runner_library_inventory_digest_mismatch")
+    return inventory
 
 
 def _validate_proposal_policy(request: Mapping[str, Any], *,
@@ -837,12 +835,8 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
     library_inventory = None
     if action == "propose" and policy["library_available"]:
         try:
-            source_archive = _load_cycle_library_archive(
+            library_inventory = _load_cycle_library_inventory(
                 expected_archive_digest=policy["procedure_archive_digest"])
-            library_inventory = build_cycle_library_candidate_inventory(
-                archive=source_archive,
-                expected_archive_digest=policy["procedure_archive_digest"],
-                input_type="text", output_type="boolean")
             if not library_inventory["candidates"]:
                 raise CycleAcquisitionRunnerError(
                     "cycle_runner_library_candidate_inventory_empty")
@@ -886,7 +880,8 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
         state, program_response = propose_cycle_acquisition_candidate(
             state=state, acquisition_release=release,
             max_candidate_evaluations=request["max_candidate_evaluations"],
-            library_archive=(source_archive if library_inventory is not None
+            library_inventory=(library_inventory
+                if library_inventory is not None
                 else None),
             expected_library_archive_digest=(policy["procedure_archive_digest"]
                 if library_inventory is not None else None),

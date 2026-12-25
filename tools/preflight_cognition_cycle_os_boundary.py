@@ -154,7 +154,7 @@ def preflight() -> None:
         for slug in ARMS.values()}
     learner_files = {slug: LEARNERS / slug / f".preflight-state-{nonce}"
         for slug in ARMS.values()}
-    archive_file = SOURCE_ARCHIVE / f".preflight-library-{nonce}"
+    inventory_file = SOURCE_ARCHIVE / f".preflight-library-{nonce}"
     oracle_process: subprocess.Popen[bytes] | None = None
     listener = socket.socket()
     try:
@@ -171,10 +171,10 @@ def preflight() -> None:
         os.chown(score_file, pwd.getpwnam(ORACLE).pw_uid,
             grp.getgrnam(SEALED_GROUP).gr_gid)
         os.chmod(score_file, 0o640)
-        archive_file.write_text("disposable-library-sentinel", encoding="ascii")
-        os.chown(archive_file, pwd.getpwnam(CUSTODIAN).pw_uid,
+        inventory_file.write_text("answer-free-library-inventory", encoding="ascii")
+        os.chown(inventory_file, pwd.getpwnam(CUSTODIAN).pw_uid,
             grp.getgrnam(LIBRARY_GROUP).gr_gid)
-        os.chmod(archive_file, 0o440)
+        os.chmod(inventory_file, 0o440)
 
         _assert_readable(ORACLE, private_file, nonce,
             "oracle-can-read-sealed")
@@ -183,13 +183,13 @@ def preflight() -> None:
         for slug in ARMS.values():
             runner = f"sc-runner-{slug}"
             if slug.startswith("lib-"):
-                _assert_readable(runner, archive_file,
-                    "disposable-library-sentinel",
-                    f"library-runner-can-read-procedure-archive:{slug}")
+                _assert_readable(runner, inventory_file,
+                    "answer-free-library-inventory",
+                    f"library-runner-can-read-answer-free-inventory:{slug}")
             else:
                 _assert_permission_denied(runner,
-                    f"open({str(archive_file)!r}, encoding='ascii').read()",
-                    f"no-library-runner-cannot-read-procedure-archive:{slug}")
+                    f"open({str(inventory_file)!r}, encoding='ascii').read()",
+                    f"no-library-runner-cannot-read-library-inventory:{slug}")
             _assert_readable(runner, input_files[slug],
                 f"authorized-input:{slug}",
                 f"runner-can-read-own-input:{slug}")
@@ -287,7 +287,7 @@ def preflight() -> None:
         if oracle_process is not None and oracle_process.poll() is None:
             os.killpg(oracle_process.pid, 9)
             oracle_process.wait(timeout=5)
-        for path in (private_file, score_file, archive_file,
+        for path in (private_file, score_file, inventory_file,
                 *input_files.values(),
                 *response_files.values(), *learner_files.values()):
             try:

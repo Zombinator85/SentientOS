@@ -411,17 +411,21 @@ acquired competence survives restart.
   open history records or independently score the selection. An oracle-owned
   Ed25519 attestation must certify a policy assembled from the existing
   selector's reverified inventory. For a library arm, the runner reads only
-  the provisioned, custodian-owned
-  `source-archive/qualified-source-archive.json`, checks its exact policy
-  digest and OS ownership/modes, and presents matching typed source programs
-  as unqualified target candidates. It omits source qualification receipts.
-  The target scorer must still qualify each proposal on disjoint target
+  the provisioned, custodian-owned answer-free projection at
+  `source-archive/cycle-library-candidates.json`, checks its bound source
+  archive digest and OS ownership/modes, and presents matching typed source
+  programs as unqualified target candidates. The custodian creates this
+  projection from the privately held qualified archive with
+  `tools/prepare_boolean_procedure_cycle_library_inventory.py`; it omits
+  source qualification receipts and validation rows. The target scorer must
+  still qualify each proposal on disjoint target
   acquisition and qualification evidence. Cross-family source entries remain
   transfer hypotheses; metadata matching is not applicability. A missing,
-  mismatched, or empty archive fails closed. The provisioned archive is still
-  empty. The runner reports source skill identity and digest, and its state
-  counts archive candidates scanned and proposed. No supervisor currently
-  produces policy packets or records the complete lifecycle cost, so these
+  mismatched, or empty projection fails closed. The source archive and
+  projection are still empty. The runner reports source skill identity and
+  digest, and its state counts archive candidates scanned and proposed. No
+  supervisor currently produces policy packets or records the complete
+  lifecycle cost, so these
   arm labels do not yet represent an executed seven-arm treatment.
   The selector's current minimum is two independently verified outcome
   records for each of its three strategy IDs before it estimates a strategy.

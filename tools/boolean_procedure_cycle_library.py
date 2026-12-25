@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import tempfile
 from collections.abc import Mapping
 from typing import Any
 
@@ -30,6 +32,69 @@ _MAX_CANDIDATE_OPERATIONS = 16
 
 class CycleLibraryCandidateError(ValueError):
     """A qualified source archive cannot supply a safe cycle candidate set."""
+
+
+def write_cycle_library_candidate_inventory(*, inventory: Mapping[str, Any],
+        path: str | os.PathLike[str]) -> None:
+    """Persist an answer-free, immutable projection for isolated library arms.
+
+    The caller must first verify the private qualified archive and build this
+    inventory from it. Atomic no-clobber publication prevents readers from
+    observing a partial file or replacing a projection already pinned by an
+    experiment. In production the destination
+    is inside the custodian-owned, setgid library directory, so its group and
+    read-only mode are inherited from that directory policy.
+    """
+    checked = verify_cycle_library_candidate_inventory(
+        inventory=inventory,
+        expected_archive_digest=inventory.get("procedure_archive_digest"),
+        input_type=inventory.get("input_type"),
+        output_type=inventory.get("output_type"))
+    target = os.fspath(path)
+    parent = os.path.dirname(target) or "."
+    payload = _canonical(checked) + b"\n"
+    try:
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=".cycle-library-inventory-", dir=parent)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.fchmod(stream.fileno(), 0o440)
+        os.link(temporary, target)
+    except FileExistsError as exc:
+        raise CycleLibraryCandidateError(
+            "cycle_library_inventory_already_exists") from exc
+    except OSError as exc:
+        raise CycleLibraryCandidateError(
+            "cycle_library_inventory_write_failed") from exc
+    finally:
+        if "temporary" in locals():
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
+def load_cycle_library_candidate_inventory(*, path: str | os.PathLike[str],
+        expected_archive_digest: str, input_type: str,
+        output_type: str) -> dict[str, Any]:
+    """Load and validate the sanitized projection, never the private archive."""
+    try:
+        with open(path, "rb") as stream:
+            raw = stream.read(16 * 1024 * 1024 + 1)
+        if len(raw) > 16 * 1024 * 1024:
+            raise CycleLibraryCandidateError(
+                "cycle_library_inventory_size_invalid")
+        inventory = json.loads(raw.decode("utf-8"))
+    except CycleLibraryCandidateError:
+        raise
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise CycleLibraryCandidateError(
+            "cycle_library_inventory_unavailable") from exc
+    return verify_cycle_library_candidate_inventory(
+        inventory=inventory, expected_archive_digest=expected_archive_digest,
+        input_type=input_type, output_type=output_type)
 
 
 def _canonical(value: Any) -> bytes:
