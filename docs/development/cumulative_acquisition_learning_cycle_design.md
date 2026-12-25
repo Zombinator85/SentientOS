@@ -325,7 +325,12 @@ acquired competence survives restart.
 ## Freeze and custody gates
 
 - Pin every runner, selector, archive, scorer, and reducer source file by
-  digest before task generation.
+  digest before task generation. The oracle freeze verifier checks the exact
+  implementation file set and current bytes for the cohort generator, arm
+  runner, candidate search, procedure archive and executor, strategy selector
+  and trace contract, cycle closer/scorer, lifecycle ledger, and OS provision
+  and preflight tools. It separately derives the scorer software digest used
+  by signed score receipts. A missing or changed file fails closed.
 - Use an automated privilege-separated custodian and scorer. Give each of the
   seven arms a distinct unprivileged runner UID and arm-specific input and
   response directories, plus an arm-private learner-state directory so
