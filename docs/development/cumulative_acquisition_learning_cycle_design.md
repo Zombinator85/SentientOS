@@ -482,6 +482,21 @@ acquired competence survives restart.
   receipts, and cannot create a qualified source archive. The frozen source
   protocol, isolated release/scoring workflow, and verified outcome records
   remain required before any seed can enter strategy history.
+  `close_boolean_procedure_cycle_seed_cohort` now supplies the reference-side
+  batch barrier for a completed seed run: it verifies all 18 task/policy
+  bindings, independently qualifies every candidate before scoring any
+  held-out row, emits per-task signed score receipts, and signs an
+  answer-free close commitment. This function is not yet connected to the
+  oracle's frozen seed-roster path or the lifecycle supervisor, so it cannot
+  be used as evidence until those custody routes are integrated and frozen.
+  `tools/prepare_cognition_cycle_frozen_cohorts.py` is the custodian entry
+  point for generating the main and seed rosters together, pinning both roster
+  digests plus the protocol, scorer, oracle key identity, and full
+  implementation file set, and publishing answer-bearing files only inside
+  the sealed private directory. It refuses to overwrite or replace differing
+  existing artifacts. The caller must provide the already-frozen cycle-design,
+  seed-design, protocol, and oracle-key identity values; the lifecycle
+  supervisor still needs to obtain and pass these values automatically.
 - Use an automated supervisor only as the trusted router between those
   identities; it must not place sealed files in any runner-readable directory
   or include answer material in runner arguments, environment, logs, or output.

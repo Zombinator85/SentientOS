@@ -44,8 +44,10 @@ def test_cycle_seed_audit_rejects_unbalanced_priority_with_resigned_plan():
     cohort, _ = prepare_cycle_seed_cohort(
         seed_design_digest=SEED_DESIGN_DIGEST)
     changed = copy.deepcopy(cohort)
-    changed["tasks"][0]["strategy_priority_id"] = (
-        DEFAULT_STRATEGY_ORDER[1])
+    original_priority = changed["tasks"][0]["strategy_priority_id"]
+    changed["tasks"][0]["strategy_priority_id"] = next(
+        strategy for strategy in DEFAULT_STRATEGY_ORDER
+        if strategy != original_priority)
 
     with pytest.raises(ValueError,
             match="boolean_cycle_seed_priority_balance_invalid"):

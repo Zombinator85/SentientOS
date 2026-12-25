@@ -27,12 +27,14 @@ from tools.score_boolean_procedure_cycle_independent import (
     BooleanProcedureScoreError,
     boolean_procedure_task_digest,
     close_boolean_procedure_cycle_generation,
+    close_boolean_procedure_cycle_seed_cohort,
     create_boolean_procedure_score_attestation,
     release_boolean_procedure_acquisition_examples,
     score_boolean_procedure_cycle_program,
     score_boolean_procedure_cycle_qualification,
 )
 from tools.boolean_procedure_cycle_strategy_policy import (
+    SEED_POLICY_SCHEMA,
     create_cycle_strategy_policy_attestation,
     verify_cycle_strategy_policy,
     verify_cycle_strategy_policy_attestation,
@@ -40,6 +42,7 @@ from tools.boolean_procedure_cycle_strategy_policy import (
 from tools.search_boolean_procedure_cycle_candidates import (
     verify_cycle_search_event_payload,
 )
+from tools.prepare_cognition_cycle_cohort import audit_cycle_seed_cohort
 
 
 ROOT = Path("/var/lib/sentient-cycle")
@@ -47,6 +50,7 @@ PRIVATE = ROOT / "private"
 RESPONSES = ROOT / "responses"
 SCORES = ROOT / "scores"
 COHORT_PATH = PRIVATE / "cohort.json"
+SEED_COHORT_PATH = PRIVATE / "seed-cohort.json"
 FREEZE_PATH = PRIVATE / "cycle-freeze.json"
 SIGNING_KEY_PATH = SCORES / "oracle-ed25519.pem"
 CUSTODIAN = "sentient-custodian"
@@ -57,7 +61,7 @@ REQUEST_SCHEMA = "sentientos.boolean_procedure_cycle_oracle_request:v1"
 PACKET_SCHEMA = "sentientos.boolean_procedure_cycle_oracle_packet:v1"
 CLOSE_ATTESTATION_SCHEMA = (
     "sentientos.boolean_procedure_cycle_close_attestation:v1")
-FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v2"
+FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v3"
 RUNNER_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v3"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
@@ -78,6 +82,7 @@ _SCORER_FILES = (
 )
 _IMPLEMENTATION_FILES = tuple(dict.fromkeys((*_SCORER_FILES,
     "tools/prepare_cognition_cycle_cohort.py",
+    "tools/prepare_cognition_cycle_frozen_cohorts.py",
     "tools/run_boolean_procedure_cycle_acquisition.py",
     "tools/search_boolean_procedure_cycle_candidates.py",
     "tools/boolean_procedure_cycle_library.py",
@@ -270,11 +275,28 @@ def score_qualification_packet(*, cohort: Mapping[str, Any],
         runner_packet: Mapping[str, Any], strategy_policy: Mapping[str, Any],
         strategy_policy_attestation: Mapping[str, Any], protocol_digest: str,
         scorer_software_digest: str, signing_key_id: str,
-        public_key: bytes, signer: Any) -> dict[str, Any]:
+        public_key: bytes, signer: Any,
+        seed_task_index: int | None = None) -> dict[str, Any]:
     """Produce signed qualification-only feedback for one runner response."""
     cohort_digest = _digest(cohort)
-    task = _find_task(cohort=cohort, generation_index=generation_index,
-        arm_condition=arm_condition, task_digest=task_digest)
+    if seed_task_index is None:
+        task = _find_task(cohort=cohort, generation_index=generation_index,
+            arm_condition=arm_condition, task_digest=task_digest)
+    else:
+        entries = cohort.get("tasks")
+        if (type(seed_task_index) is not int
+                or not isinstance(entries, list)
+                or not 0 <= seed_task_index < len(entries)):
+            raise CycleOraclePacketError("cycle_oracle_seed_task_scope_invalid")
+        entry = entries[seed_task_index]
+        if (not isinstance(entry, Mapping)
+                or entry.get("seed_task_index") != seed_task_index
+                or entry.get("generation_index") != generation_index
+                or not isinstance(entry.get("task"), Mapping)
+                or boolean_procedure_task_digest(task=entry["task"])
+                    != task_digest):
+            raise CycleOraclePacketError("cycle_oracle_seed_task_scope_invalid")
+        task = dict(entry["task"])
     response = _runner_program_response(packet=runner_packet, action="propose",
         arm_condition=arm_condition, task_digest=task_digest, task=task)
     checked_policy = _verify_policy_binding(policy=strategy_policy,
@@ -705,13 +727,16 @@ def _atomic_publish(*, path: Path, payload: Mapping[str, Any]) -> str:
 
 
 def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
-        request: Mapping[str, Any]) -> None:
-    fields = {"schema_version", "cohort_digest", "protocol_digest",
+        seed_cohort: Mapping[str, Any], request: Mapping[str, Any]) -> None:
+    fields = {"schema_version", "cohort_digest", "seed_cohort_digest",
+        "protocol_digest",
         "scorer_software_digest", "signing_key_id",
         "implementation_file_digests", "authority"}
     files = freeze.get("implementation_file_digests")
     if (set(freeze) != fields or freeze.get("schema_version") != FREEZE_SCHEMA
             or freeze.get("cohort_digest") != _digest(cohort)
+            or freeze.get("seed_cohort_digest") != _digest(seed_cohort)
+            or request.get("seed_cohort_digest") != _digest(seed_cohort)
             or freeze.get("protocol_digest") != request.get("protocol_digest")
             or freeze.get("scorer_software_digest")
                 != request.get("scorer_software_digest")
@@ -720,6 +745,11 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
             or not isinstance(files, Mapping)
             or set(files) != set(_IMPLEMENTATION_FILES)):
         raise CycleOraclePacketError("cycle_oracle_freeze_binding_invalid")
+    try:
+        audit_cycle_seed_cohort(cohort=seed_cohort)
+    except BooleanProcedureScoreError as exc:
+        raise CycleOraclePacketError(
+            "cycle_oracle_seed_roster_invalid") from exc
     observed = current_implementation_file_digests()
     scorer_digest = _digest({relative: observed[relative]
         for relative in _SCORER_FILES})
@@ -729,19 +759,22 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
 
 
 def _process_request(*, request: Mapping[str, Any],
-        cohort: Mapping[str, Any], key: Any, public_key: bytes,
+        cohort: Mapping[str, Any], seed_cohort: Mapping[str, Any],
+        key: Any, public_key: bytes,
         key_id: str) -> dict[str, Any]:
-    common = {"schema_version", "action", "cohort_digest", "generation_index",
+    common = {"schema_version", "action", "cohort_digest",
+        "seed_cohort_digest",
         "protocol_digest", "scorer_software_digest", "signing_key_id"}
     if (not isinstance(request, Mapping)
             or request.get("schema_version") != REQUEST_SCHEMA
             or request.get("cohort_digest") != _digest(cohort)
+            or request.get("seed_cohort_digest") != _digest(seed_cohort)
             or not _valid_digest(request.get("protocol_digest"))
             or not _valid_digest(request.get("scorer_software_digest"))
             or request.get("signing_key_id") != key_id):
         raise CycleOraclePacketError("cycle_oracle_request_invalid")
     if request.get("action") == "qualification":
-        expected = common | {"arm_condition", "task_digest", "response_name",
+        expected = common | {"generation_index", "arm_condition", "task_digest", "response_name",
             "strategy_policy", "strategy_policy_attestation"}
         if set(request) != expected:
             raise CycleOraclePacketError("cycle_oracle_request_fields_invalid")
@@ -760,7 +793,7 @@ def _process_request(*, request: Mapping[str, Any],
             signing_key_id=key_id, public_key=public_key, signer=key.sign)
         return {**packet, "oracle_public_key_hex": public_key.hex()}
     if request.get("action") == "policy_attestation":
-        expected = common | {"strategy_policy"}
+        expected = common | {"generation_index", "strategy_policy"}
         if set(request) != expected:
             raise CycleOraclePacketError("cycle_oracle_request_fields_invalid")
         policy = request["strategy_policy"]
@@ -800,8 +833,142 @@ def _process_request(*, request: Mapping[str, Any],
         }
         return {**semantic, "packet_digest": _digest(semantic),
             "oracle_public_key_hex": public_key.hex()}
-    if request.get("action") == "generation_close":
+    if request.get("action") == "seed_policy_attestation":
+        expected = common | {"seed_task_index", "strategy_policy"}
+        if set(request) != expected:
+            raise CycleOraclePacketError("cycle_oracle_request_fields_invalid")
+        try:
+            audit_cycle_seed_cohort(cohort=seed_cohort)
+            policy = verify_cycle_strategy_policy(
+                policy=request["strategy_policy"])
+        except (BooleanProcedureScoreError, ValueError) as exc:
+            raise CycleOraclePacketError(
+                "cycle_oracle_seed_policy_invalid") from exc
+        index = request["seed_task_index"]
+        if (policy.get("schema_version") != SEED_POLICY_SCHEMA
+                or type(index) is not int
+                or not 0 <= index < len(seed_cohort["tasks"])):
+            raise CycleOraclePacketError("cycle_oracle_seed_policy_invalid")
+        entry = seed_cohort["tasks"][index]
+        if (policy["seed_task_index"] != index
+                or policy["seed_design_digest"]
+                    != seed_cohort["seed_design_digest"]
+                or policy["seed_priority_strategy_id"]
+                    != entry["strategy_priority_id"]
+                or policy["task_digest"]
+                    != boolean_procedure_task_digest(task=entry["task"])
+                or policy["generation_index"] != entry["generation_index"]
+                or policy["arm_condition"] != "no-library-no-history"):
+            raise CycleOraclePacketError(
+                "cycle_oracle_seed_policy_binding_invalid")
+        attestation = create_cycle_strategy_policy_attestation(
+            protocol_digest=request["protocol_digest"],
+            scorer_software_digest=request["scorer_software_digest"],
+            signing_key_id=key_id, policy=policy, signer=key.sign)
+        semantic = {
+            "schema_version": PACKET_SCHEMA,
+            "action": "seed_policy_attestation",
+            "cohort_digest": request["cohort_digest"],
+            "seed_cohort_digest": request["seed_cohort_digest"],
+            "seed_task_index": index,
+            "generation_index": entry["generation_index"],
+            "protocol_digest": request["protocol_digest"],
+            "scorer_software_digest": request["scorer_software_digest"],
+            "signing_key_id": key_id,
+            "strategy_policy": policy,
+            "attestation": attestation,
+            "answer_values_revealed": False,
+            "heldout_answers_accessed": False,
+            "authority": False,
+        }
+        return {**semantic, "packet_digest": _digest(semantic),
+            "oracle_public_key_hex": public_key.hex()}
+    if request.get("action") == "seed_qualification":
+        expected = common | {"generation_index", "seed_task_index", "arm_condition", "task_digest",
+            "response_name", "strategy_policy", "strategy_policy_attestation"}
+        if (set(request) != expected
+                or request.get("arm_condition") != "no-library-no-history"):
+            raise CycleOraclePacketError("cycle_oracle_request_fields_invalid")
+        try:
+            policy = verify_cycle_strategy_policy(
+                policy=request["strategy_policy"])
+        except ValueError as exc:
+            raise CycleOraclePacketError(
+                "cycle_oracle_seed_policy_invalid") from exc
+        index = request["seed_task_index"]
+        if type(index) is not int or not 0 <= index < len(seed_cohort["tasks"]):
+            raise CycleOraclePacketError("cycle_oracle_seed_task_scope_invalid")
+        entry = seed_cohort["tasks"][index]
+        if (policy.get("schema_version") != SEED_POLICY_SCHEMA
+                or policy.get("task_digest") != request["task_digest"]
+                or policy.get("seed_task_index") != index
+                or policy.get("seed_design_digest")
+                    != seed_cohort["seed_design_digest"]
+                or policy.get("seed_priority_strategy_id")
+                    != entry["strategy_priority_id"]
+                or policy.get("generation_index")
+                    != entry["generation_index"]
+                or request["generation_index"] != entry["generation_index"]
+                or request["task_digest"]
+                    != boolean_procedure_task_digest(task=entry["task"])):
+            raise CycleOraclePacketError(
+                "cycle_oracle_seed_policy_binding_invalid")
+        runner_packet = _read_runner_response(
+            arm_condition=request["arm_condition"],
+            response_name=request["response_name"])
+        packet = score_qualification_packet(cohort=seed_cohort,
+            generation_index=request["generation_index"],
+            arm_condition=request["arm_condition"],
+            task_digest=request["task_digest"], runner_packet=runner_packet,
+            strategy_policy=request["strategy_policy"],
+            strategy_policy_attestation=request[
+                "strategy_policy_attestation"],
+            protocol_digest=request["protocol_digest"],
+            scorer_software_digest=request["scorer_software_digest"],
+            signing_key_id=key_id, public_key=public_key, signer=key.sign,
+            seed_task_index=request["seed_task_index"])
+        return {**packet, "action": "seed_qualification_feedback",
+            "seed_task_index": request["seed_task_index"],
+            "seed_cohort_digest": request["seed_cohort_digest"],
+            "oracle_public_key_hex": public_key.hex()}
+    if request.get("action") == "seed_close":
         expected = common | {"responses", "policy_bindings"}
+        if (set(request) != expected
+                or not isinstance(request.get("responses"), Mapping)
+                or not isinstance(request.get("policy_bindings"), Mapping)):
+            raise CycleOraclePacketError("cycle_oracle_request_fields_invalid")
+        responses = request["responses"]
+        raw_bindings = request["policy_bindings"]
+        task_digests = {
+            boolean_procedure_task_digest(task=entry["task"])
+            for entry in seed_cohort["tasks"]}
+        if set(responses) != task_digests or set(raw_bindings) != task_digests:
+            raise CycleOraclePacketError("cycle_oracle_seed_close_incomplete")
+        runner_packets = {
+            task_digest: _read_runner_response(
+                arm_condition="no-library-no-history",
+                response_name=response_name)
+            for task_digest, response_name in responses.items()}
+        bindings = {}
+        for task_digest, binding in raw_bindings.items():
+            if (not isinstance(binding, Mapping)
+                    or set(binding) != {"strategy_policy",
+                        "strategy_policy_attestation"}):
+                raise CycleOraclePacketError(
+                    "cycle_oracle_seed_close_incomplete")
+            bindings[task_digest] = {
+                "policy": binding["strategy_policy"],
+                "attestation": binding["strategy_policy_attestation"],
+            }
+        receipt = close_boolean_procedure_cycle_seed_cohort(
+            cohort=seed_cohort, accepted_responses=runner_packets,
+            policy_bindings=bindings,
+            protocol_digest=request["protocol_digest"],
+            scorer_software_digest=request["scorer_software_digest"],
+            signing_key_id=key_id, public_key=public_key, signer=key.sign)
+        return receipt
+    if request.get("action") == "generation_close":
+        expected = common | {"generation_index", "responses", "policy_bindings"}
         if (set(request) != expected
                 or not isinstance(request.get("responses"), Mapping)
                 or not isinstance(request.get("policy_bindings"), Mapping)):
@@ -905,12 +1072,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             group=SEALED_GROUP, mode=0o440)
         cohort = _read_json(path=COHORT_PATH, owner=CUSTODIAN,
             group=SEALED_GROUP, mode=0o640)
+        seed_cohort = _read_json(path=SEED_COHORT_PATH, owner=CUSTODIAN,
+            group=SEALED_GROUP, mode=0o640)
         freeze = _read_json(path=FREEZE_PATH, owner=CUSTODIAN,
             group=SEALED_GROUP, mode=0o440)
-        _check_freeze(freeze=freeze, cohort=cohort, request=request)
+        _check_freeze(freeze=freeze, cohort=cohort,
+            seed_cohort=seed_cohort, request=request)
         key, public_key, key_id = _key_identity(key_path=SIGNING_KEY_PATH)
-        packet = _process_request(request=request, cohort=cohort, key=key,
-            public_key=public_key, key_id=key_id)
+        packet = _process_request(request=request, cohort=cohort,
+            seed_cohort=seed_cohort, key=key, public_key=public_key,
+            key_id=key_id)
         output_path = SCORES / (args.request_name[:-5] + ".result.json")
         packet_digest = _atomic_publish(path=output_path, payload=packet)
         print(json.dumps({"result_name": output_path.name,

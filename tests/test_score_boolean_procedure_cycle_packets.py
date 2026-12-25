@@ -4,7 +4,10 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from tools.prepare_cognition_cycle_cohort import prepare_cognition_cycle_cohort
+from tools.prepare_cognition_cycle_cohort import (
+    prepare_cognition_cycle_cohort,
+    prepare_cycle_seed_cohort,
+)
 from tools.score_boolean_procedure_cycle_independent import (
     PROGRAM_RESPONSE_SCHEMA,
     boolean_procedure_task_digest,
@@ -26,6 +29,7 @@ from tools.score_boolean_procedure_cycle_packets import (
 )
 from tools.boolean_procedure_cycle_strategy_policy import (
     build_cycle_strategy_policy,
+    build_cycle_strategy_seed_policy,
     create_cycle_strategy_policy_attestation,
     verify_cycle_strategy_policy_attestation,
 )
@@ -48,28 +52,34 @@ REVISIONS = {strategy: "sha256:" + format(index + 2, "064x")
 
 def test_cycle_freeze_pins_full_implementation_surface():
     cohort = {"schema_version": "fixture", "tasks": []}
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "9" * 64)
     cohort_digest = _digest(cohort)
     file_digests = current_implementation_file_digests()
     assert "tools/cognition_cycle_runner_process.py" in file_digests
     request = {"protocol_digest": PROTOCOL_DIGEST,
+        "seed_cohort_digest": _digest(seed_cohort),
         "scorer_software_digest": current_scorer_software_digest(),
         "signing_key_id": KEY_ID}
     freeze = {"schema_version": FREEZE_SCHEMA,
         "cohort_digest": cohort_digest,
+        "seed_cohort_digest": _digest(seed_cohort),
         "protocol_digest": PROTOCOL_DIGEST,
         "scorer_software_digest": request["scorer_software_digest"],
         "signing_key_id": KEY_ID,
         "implementation_file_digests": file_digests,
         "authority": False}
 
-    _check_freeze(freeze=freeze, cohort=cohort, request=request)
+    _check_freeze(freeze=freeze, cohort=cohort, seed_cohort=seed_cohort,
+        request=request)
 
     incomplete = {**freeze, "implementation_file_digests": {
         key: value for key, value in file_digests.items()
         if key != "tools/run_boolean_procedure_cycle_acquisition.py"}}
     with pytest.raises(CycleOraclePacketError,
             match="cycle_oracle_freeze_binding_invalid"):
-        _check_freeze(freeze=incomplete, cohort=cohort, request=request)
+        _check_freeze(freeze=incomplete, cohort=cohort,
+            seed_cohort=seed_cohort, request=request)
 
     tampered = {**file_digests,
         "tools/run_boolean_procedure_cycle_acquisition.py": "sha256:" + "0" * 64}
@@ -77,7 +87,7 @@ def test_cycle_freeze_pins_full_implementation_surface():
             match="cycle_oracle_implementation_pin_mismatch"):
         _check_freeze(freeze={**freeze,
             "implementation_file_digests": tampered},
-            cohort=cohort, request=request)
+            cohort=cohort, seed_cohort=seed_cohort, request=request)
 
 
 def _selection():
@@ -146,6 +156,7 @@ def signed_cohort():
 
 def test_oracle_attests_roster_bound_no_history_policy(signed_cohort):
     cohort, key, public = signed_cohort
+    seed_cohort = {"fixture": "seed"}
     condition = "no-library-no-history"
     task = cohort["generations"][0]["tasks_by_condition"][condition][0]
     policy = build_cycle_strategy_policy(
@@ -160,11 +171,13 @@ def test_oracle_attests_roster_bound_no_history_policy(signed_cohort):
         "schema_version":
             "sentientos.boolean_procedure_cycle_oracle_request:v1",
         "action": "policy_attestation", "cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed_cohort),
         "generation_index": 0, "protocol_digest": PROTOCOL_DIGEST,
         "scorer_software_digest": SCORER_DIGEST,
         "signing_key_id": KEY_ID, "strategy_policy": policy}
 
-    packet = _process_request(request=request, cohort=cohort, key=key,
+    packet = _process_request(request=request, cohort=cohort,
+        seed_cohort=seed_cohort, key=key,
         public_key=public, key_id=KEY_ID)
 
     assert packet["action"] == "policy_attestation"
@@ -179,6 +192,7 @@ def test_oracle_attests_roster_bound_no_history_policy(signed_cohort):
 
 def test_oracle_refuses_history_policy_without_protected_replay(signed_cohort):
     cohort, key, public = signed_cohort
+    seed_cohort = {"fixture": "seed"}
     task = cohort["generations"][1]["tasks_by_condition"][
         "no-library-static-history"][0]
     policy = build_cycle_strategy_policy(
@@ -194,14 +208,177 @@ def test_oracle_refuses_history_policy_without_protected_replay(signed_cohort):
         "schema_version":
             "sentientos.boolean_procedure_cycle_oracle_request:v1",
         "action": "policy_attestation", "cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed_cohort),
         "generation_index": 1, "protocol_digest": PROTOCOL_DIGEST,
         "scorer_software_digest": SCORER_DIGEST,
         "signing_key_id": KEY_ID, "strategy_policy": policy}
 
     with pytest.raises(CycleOraclePacketError,
             match="cycle_oracle_policy_history_reverification_required"):
-        _process_request(request=request, cohort=cohort, key=key,
+        _process_request(request=request, cohort=cohort,
+            seed_cohort=seed_cohort, key=key,
             public_key=public, key_id=KEY_ID)
+
+
+def test_oracle_attests_seed_policy_against_private_seed_roster(signed_cohort):
+    cohort, key, public = signed_cohort
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "9" * 64)
+    entry = seed_cohort["tasks"][0]
+    policy = build_cycle_strategy_seed_policy(
+        task_digest=boolean_procedure_task_digest(task=entry["task"]),
+        task_profile_digest=PROFILE_DIGEST,
+        generation_index=entry["generation_index"],
+        seed_design_digest=seed_cohort["seed_design_digest"],
+        seed_task_index=entry["seed_task_index"],
+        strategy_priority_id=entry["strategy_priority_id"],
+        strategy_revision_digests=REVISIONS,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    request = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_request:v1",
+        "action": "seed_policy_attestation", "cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed_cohort),
+        "protocol_digest": PROTOCOL_DIGEST,
+        "scorer_software_digest": SCORER_DIGEST,
+        "signing_key_id": KEY_ID, "seed_task_index": 0,
+        "strategy_policy": policy}
+
+    packet = _process_request(request=request, cohort=cohort,
+        seed_cohort=seed_cohort, key=key, public_key=public, key_id=KEY_ID)
+
+    assert packet["action"] == "seed_policy_attestation"
+    assert packet["seed_cohort_digest"] == _digest(seed_cohort)
+    assert verify_cycle_strategy_policy_attestation(
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public, policy=policy,
+        attestation=packet["attestation"])
+
+
+def test_oracle_seed_qualification_returns_no_heldout_answers(
+        signed_cohort, monkeypatch):
+    import tools.score_boolean_procedure_cycle_packets as packets
+
+    cohort, key, public = signed_cohort
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "9" * 64)
+    entry = seed_cohort["tasks"][0]
+    task = entry["task"]
+    task_digest = boolean_procedure_task_digest(task=task)
+    policy = build_cycle_strategy_seed_policy(
+        task_digest=task_digest, task_profile_digest=PROFILE_DIGEST,
+        generation_index=entry["generation_index"],
+        seed_design_digest=seed_cohort["seed_design_digest"],
+        seed_task_index=entry["seed_task_index"],
+        strategy_priority_id=entry["strategy_priority_id"],
+        strategy_revision_digests=REVISIONS,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    attestation = create_cycle_strategy_policy_attestation(
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        policy=policy, signer=key.sign)
+    runner_packet = _runner_packet(task=task,
+        condition="no-library-no-history",
+        policy_digest=policy["policy_digest"])
+    runner_packet["history_policy"] = "seed_bootstrap"
+    runner_packet["strategy_order"] = policy["strategy_order"]
+    monkeypatch.setattr(packets, "_read_runner_response",
+        lambda **kwargs: runner_packet)
+    request = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_request:v1",
+        "action": "seed_qualification", "cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed_cohort),
+        "generation_index": entry["generation_index"],
+        "protocol_digest": PROTOCOL_DIGEST,
+        "scorer_software_digest": SCORER_DIGEST,
+        "signing_key_id": KEY_ID, "seed_task_index": 0,
+        "arm_condition": "no-library-no-history", "task_digest": task_digest,
+        "response_name": "seed.response.json", "strategy_policy": policy,
+        "strategy_policy_attestation": attestation}
+
+    packet = _process_request(request=request, cohort=cohort,
+        seed_cohort=seed_cohort, key=key, public_key=public, key_id=KEY_ID)
+
+    assert packet["action"] == "seed_qualification_feedback"
+    assert packet["score"]["candidate_qualified"] is True
+    assert packet["score"]["heldout_evaluated"] is False
+    assert packet["score"]["heldout_answers_accessed"] is False
+    assert packet["seed_task_index"] == 0
+
+
+def test_oracle_seed_close_routes_full_answer_free_receipt(
+        signed_cohort, monkeypatch):
+    import tools.score_boolean_procedure_cycle_packets as packets
+    from tools.score_boolean_procedure_cycle_independent import (
+        verify_boolean_procedure_cycle_seed_close_attestation,
+    )
+
+    cohort, key, public = signed_cohort
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "9" * 64)
+    response_refs = {}
+    policy_bindings = {}
+    runner_packets = {}
+    for entry in seed_cohort["tasks"]:
+        task = entry["task"]
+        task_digest = boolean_procedure_task_digest(task=task)
+        policy = build_cycle_strategy_seed_policy(
+            task_digest=task_digest, task_profile_digest=PROFILE_DIGEST,
+            generation_index=entry["generation_index"],
+            seed_design_digest=seed_cohort["seed_design_digest"],
+            seed_task_index=entry["seed_task_index"],
+            strategy_priority_id=entry["strategy_priority_id"],
+            strategy_revision_digests=REVISIONS,
+            procedure_archive_digest=ARCHIVE_DIGEST)
+        attestation = create_cycle_strategy_policy_attestation(
+            protocol_digest=PROTOCOL_DIGEST,
+            scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+            policy=policy, signer=key.sign)
+        response_name = f"seed-{entry['seed_task_index']}.response.json"
+        response_refs[task_digest] = response_name
+        policy_bindings[task_digest] = {
+            "strategy_policy": policy,
+            "strategy_policy_attestation": attestation}
+        runner_packets[response_name] = {
+            "schema_version": RUNNER_OUTPUT_SCHEMA,
+            "action": "retained_candidate",
+            "arm_condition": "no-library-no-history",
+            "task_digest": task_digest,
+            "strategy_policy_digest": policy["policy_digest"],
+            "source_skill_id": None,
+            "source_skill_digest": None,
+            "library_inventory_digest": None,
+            "state_digest": STATE_DIGEST,
+            "status": "qualified",
+            "program_response": {
+                "schema_version": PROGRAM_RESPONSE_SCHEMA,
+                "task_digest": task_digest, "status": "candidate",
+                "candidate_program": task["program"]},
+            "search_event_payload": None}
+    monkeypatch.setattr(packets, "_read_runner_response",
+        lambda *, arm_condition, response_name:
+            runner_packets[response_name])
+    request = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_request:v1",
+        "action": "seed_close", "cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed_cohort),
+        "protocol_digest": PROTOCOL_DIGEST,
+        "scorer_software_digest": SCORER_DIGEST,
+        "signing_key_id": KEY_ID, "responses": response_refs,
+        "policy_bindings": policy_bindings}
+
+    receipt = _process_request(request=request, cohort=cohort,
+        seed_cohort=seed_cohort, key=key, public_key=public, key_id=KEY_ID)
+
+    assert receipt["task_count"] == 18
+    assert receipt["answer_values_revealed"] is False
+    assert verify_boolean_procedure_cycle_seed_close_attestation(
+        receipt=receipt, protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public)
 
 
 def _runner_packet(*, task, condition, policy_digest,
