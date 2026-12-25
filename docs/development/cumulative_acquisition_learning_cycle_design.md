@@ -208,14 +208,15 @@ exposure arm:
 
 For this binding, distinguish the immutable **source candidate archive** from
 each arm's **learner archive**. The source archive is the verified procedure
-inventory that candidate search may consult; its digest, source permissions,
-and search inventory stay fixed across generations and arms. Newly qualified
-target procedures are persisted in the learner archive and checked across
-restart, but they do not silently replace or extend the source candidate
-archive used to bind strategy outcomes. If a later target attempt must search
-an expanded source archive, the existing exact archive binding rejects prior
-outcomes; do not retag them. That cycle needs a separately reviewed projection
-contract before its records can be reused.
+inventory that candidate search may consult; keep its bytes and candidate
+search inventory fixed across generations and arms. The treatment controls
+whether a runner identity is granted read access to that fixed archive. Newly
+qualified target procedures are persisted in the learner archive and checked
+across restart, but they do not silently replace or extend the source
+candidate archive used to bind strategy outcomes. If a later target attempt
+must search an expanded source archive, the existing exact archive binding
+rejects prior outcomes; do not retag them. That cycle needs a separately
+reviewed projection contract before its records can be reused.
 
 | Earlier procedure library | Strategy history | Purpose |
 | --- | --- | --- |
@@ -288,19 +289,26 @@ acquired competence survives restart.
 
 - Pin every runner, selector, archive, scorer, and reducer source file by
   digest before task generation.
-- Use an automated privilege-separated custodian and scorer. A custodian
-  process generates and seals the roster and answer material; the runner
-  receives only the current generation's labeled acquisition examples and
-  unlabeled qualification/held-out inputs; a scorer process with separate OS
-  identity and file permissions scores responses without importing the
-  acquisition runner or its score function. The runner must be denied access
-  to private files, scorer process memory/environment, signing credentials,
-  and outbound network. Route only response packets to the scorer and only
-  answer-free receipts or authorized feedback back to the runner. A separate
-  process under the runner's filesystem identity is not an isolation boundary.
+- Use an automated privilege-separated custodian and scorer. Give each of the
+  seven arms a distinct unprivileged runner UID and arm-specific input and
+  response directories, so one arm cannot read another arm's history or
+  response packet. A custodian process generates and seals the roster and
+  answer material; each runner receives only its current generation's labeled
+  acquisition examples and unlabeled qualification/held-out inputs; a scorer
+  process with a separate OS identity and file permissions scores responses
+  without importing the acquisition runner or its score function. Runners
+  must be denied access to private files, other arms' inputs, scorer process
+  memory/environment, signing credentials, and outbound network. Route only
+  response packets to the scorer and only answer-free receipts or authorized
+  feedback back to the corresponding runner. A separate process under a
+  shared runner filesystem identity is not an isolation boundary.
 - Verify the actual OS boundary with disposable sentinel files and processes
   before generating the confirmatory cohort. Then freeze code and protocol
-  digests, generate the roster, and release generations in order. No person
+  digests, generate the roster, and release generations in order. The
+  WSL setup and preflight are `tools/provision_cognition_cycle_os_boundary.py`
+  and `tools/preflight_cognition_cycle_os_boundary.py`. Provisioning is
+  additive; the preflight creates and removes disposable sentinels and fails
+  closed if the configured identities or permissions do not match. No person
   needs to handle individual tasks, keys, answers, digests, or score calls.
 - Use an automated supervisor only as the trusted router between those
   identities; it must not place sealed files in any runner-readable directory
