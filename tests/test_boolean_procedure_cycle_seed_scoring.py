@@ -15,6 +15,10 @@ from tools.prepare_cognition_cycle_cohort import (
     cycle_task_profile_digest,
     prepare_cycle_seed_cohort,
 )
+from tools.prepare_boolean_procedure_cycle_seed_archive import (
+    CycleSeedArchiveError,
+    build_cycle_seed_procedure_archive,
+)
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
 )
@@ -197,3 +201,42 @@ def test_seed_close_rejects_caller_profile_not_bound_to_task():
             policy_bindings=bindings, protocol_digest=PROTOCOL_DIGEST,
             scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
             public_key=public, signer=key.sign)
+
+
+def test_seed_archive_uses_only_signed_acquisition_and_qualification_rows():
+    cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest=SEED_DESIGN_DIGEST)
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    responses, bindings = _signed_seed_packets(cohort, key)
+    close = scorer.close_boolean_procedure_cycle_seed_cohort(
+        cohort=cohort, accepted_responses=responses,
+        policy_bindings=bindings, protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public, signer=key.sign)
+
+    archive = build_cycle_seed_procedure_archive(
+        seed_cohort=cohort, seed_close_receipt=close,
+        runner_packets=responses, protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, oracle_public_key=public)
+
+    assert len(archive["procedures"]) == 18
+    assert {row["input_type"] for row in archive["procedures"]} == {"text"}
+    assert {row["output_type"] for row in archive["procedures"]} == {"boolean"}
+    assert close["close_digest"] in archive["source_artifact_digests"]
+    assert PROTOCOL_DIGEST in archive["source_artifact_digests"]
+    assert all(row["qualification_status"] == "target_validated"
+        for row in archive["procedures"])
+    assert all(receipt["validation_count"] == 2
+        for row in archive["procedures"]
+        for receipt in row["qualification_receipts"])
+
+    with pytest.raises(CycleSeedArchiveError,
+            match="cycle_seed_archive_close_invalid"):
+        build_cycle_seed_procedure_archive(
+            seed_cohort=cohort, seed_close_receipt=close,
+            runner_packets=responses, protocol_digest=PROTOCOL_DIGEST,
+            scorer_software_digest=SCORER_DIGEST,
+            signing_key_id=KEY_ID, oracle_public_key=b"x" * 32)

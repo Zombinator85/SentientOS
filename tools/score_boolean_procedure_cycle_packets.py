@@ -98,6 +98,7 @@ _SCORER_FILES = (
 _IMPLEMENTATION_FILES = tuple(dict.fromkeys((*_SCORER_FILES,
     "tools/prepare_cognition_cycle_cohort.py",
     "tools/prepare_cognition_cycle_frozen_cohorts.py",
+    "tools/prepare_boolean_procedure_cycle_seed_archive.py",
     "tools/run_boolean_procedure_cycle_acquisition.py",
     "tools/search_boolean_procedure_cycle_candidates.py",
     "tools/boolean_procedure_cycle_library.py",
