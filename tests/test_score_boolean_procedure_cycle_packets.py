@@ -704,6 +704,18 @@ def test_generation_close_scores_only_complete_qualified_matched_packets(
     assert len(result["final_score_packets"]) == 7
     assert all(len(rows) == 2
         for rows in result["final_score_packets"].values())
+    outcome_rows = result["close_receipt"]["condition_strategy_outcomes"]
+    assert set(outcome_rows) == set(cohort["conditions"])
+    assert all(len(rows) == 2 for rows in outcome_rows.values())
+    for condition, rows in outcome_rows.items():
+        for row in rows:
+            assert row["strategy_policy"]["arm_condition"] == condition
+            assert row["strategy_policy"]["task_digest"] == row["task_digest"]
+            assert row["search_work"] == packets[condition][
+                row["task_digest"]]["search_work"]
+            assert row["score"]["score_digest"] == result[
+                "final_score_packets"][condition][row["task_digest"]][
+                    "score"]["score_digest"]
     assert verify_generation_close_attestation(
         attestation=result["close_attestation"],
         close_receipt=result["close_receipt"],
@@ -785,6 +797,89 @@ def test_generation_close_attestation_rejects_out_of_range_score_even_if_rediges
 
     assert not verify_generation_close_attestation(
         attestation=result["close_attestation"], close_receipt=receipt,
+        cohort_digest=result["cohort_digest"],
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public)
+
+
+def test_generation_close_attestation_rejects_changed_strategy_work_even_if_redigested(
+        signed_cohort):
+    import copy
+
+    cohort, key, public = signed_cohort
+    generation = cohort["generations"][0]
+    packets = {}
+    policy_bindings = {}
+    for condition in cohort["conditions"]:
+        packets[condition] = {}
+        policy_bindings[condition] = {}
+        for task in generation["tasks_by_condition"][condition]:
+            task_digest = boolean_procedure_task_digest(task=task)
+            binding = _policy_binding(cohort=cohort, task=task,
+                condition=condition, key=key)
+            packets[condition][task_digest] = _runner_packet(
+                task=task, condition=condition,
+                policy_digest=binding["policy"]["policy_digest"],
+                action="retained_candidate")
+            policy_bindings[condition][task_digest] = binding
+    result = close_generation_packet(cohort=cohort, generation_index=0,
+        runner_packets=packets, policy_bindings=policy_bindings,
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public, signer=key.sign)
+
+    receipt = copy.deepcopy(result["close_receipt"])
+    receipt["condition_strategy_outcomes"]["no-library-no-history"][0][
+        "search_work"]["candidate_example_evaluations"] += 1
+    receipt["close_digest"] = _digest({key: value
+        for key, value in receipt.items() if key != "close_digest"})
+    assert not verify_generation_close_attestation(
+        attestation=result["close_attestation"], close_receipt=receipt,
+        cohort_digest=result["cohort_digest"],
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public)
+
+
+def test_generation_close_attestation_keeps_legacy_v1_receipts_verifiable(
+        signed_cohort):
+    import tools.score_boolean_procedure_cycle_packets as packets
+
+    cohort, key, public = signed_cohort
+    generation = cohort["generations"][0]
+    runner_packets = {}
+    policy_bindings = {}
+    for condition in cohort["conditions"]:
+        runner_packets[condition] = {}
+        policy_bindings[condition] = {}
+        for task in generation["tasks_by_condition"][condition]:
+            task_digest = boolean_procedure_task_digest(task=task)
+            binding = _policy_binding(cohort=cohort, task=task,
+                condition=condition, key=key)
+            runner_packets[condition][task_digest] = _runner_packet(
+                task=task, condition=condition,
+                policy_digest=binding["policy"]["policy_digest"],
+                action="retained_candidate")
+            policy_bindings[condition][task_digest] = binding
+    result = close_generation_packet(cohort=cohort, generation_index=0,
+        runner_packets=runner_packets, policy_bindings=policy_bindings,
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public, signer=key.sign)
+    receipt = {key: value for key, value in result["close_receipt"].items()
+        if key != "condition_strategy_outcomes"}
+    receipt["schema_version"] = packets.GENERATION_CLOSE_SCHEMA_V1
+    receipt["close_digest"] = _digest({key: value
+        for key, value in receipt.items() if key != "close_digest"})
+    attestation = packets._close_attestation(close_receipt=receipt,
+        cohort_digest=result["cohort_digest"],
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        signer=key.sign)
+
+    assert verify_generation_close_attestation(
+        attestation=attestation, close_receipt=receipt,
         cohort_digest=result["cohort_digest"],
         protocol_digest=PROTOCOL_DIGEST,
         scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
