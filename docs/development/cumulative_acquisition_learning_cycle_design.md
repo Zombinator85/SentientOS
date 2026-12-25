@@ -396,6 +396,16 @@ acquired competence survives restart.
   release a cohort, route qualification feedback, assemble history, or close a
   generation; the complete lifecycle supervisor and seed-outcome/archive path
   are still missing.
+  The oracle packet process now has a `policy_attestation` request for
+  policies whose history mode is `none` or `ordinary_exposure`. It checks the
+  policy against the frozen cohort's exact arm, generation, and task before
+  signing, so the custodian never needs the oracle private key. The endpoint
+  rejects static or cumulative history policies: those require oracle-side
+  replay of protected, independently scored source evidence, and a
+  caller-supplied selection record is not enough. Seed-bootstrap policies are
+  also outside this endpoint until their separate seed roster is bound by the
+  freeze contract. This is a signing prerequisite, not a lifecycle supervisor
+  or experiment result.
   `tools/boolean_procedure_cycle_strategy_policy.py` validates the exact
   history prefix and strategy revisions and builds the answer-free receipt.
   The runner applies the policy's signed strategy order to its candidate

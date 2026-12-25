@@ -33,6 +33,7 @@ from tools.score_boolean_procedure_cycle_independent import (
     score_boolean_procedure_cycle_qualification,
 )
 from tools.boolean_procedure_cycle_strategy_policy import (
+    create_cycle_strategy_policy_attestation,
     verify_cycle_strategy_policy,
     verify_cycle_strategy_policy_attestation,
 )
@@ -758,6 +759,47 @@ def _process_request(*, request: Mapping[str, Any],
             scorer_software_digest=request["scorer_software_digest"],
             signing_key_id=key_id, public_key=public_key, signer=key.sign)
         return {**packet, "oracle_public_key_hex": public_key.hex()}
+    if request.get("action") == "policy_attestation":
+        expected = common | {"strategy_policy"}
+        if set(request) != expected:
+            raise CycleOraclePacketError("cycle_oracle_request_fields_invalid")
+        policy = request["strategy_policy"]
+        try:
+            checked = verify_cycle_strategy_policy(policy=policy)
+        except ValueError as exc:
+            raise CycleOraclePacketError(
+                "cycle_oracle_policy_invalid") from exc
+        if (checked["history_policy"] not in {"none", "ordinary_exposure"}
+                or checked["generation_index"] != request["generation_index"]):
+            # History-selected policy attestations need oracle-side replay of
+            # their protected evidence bundle. A caller-supplied selection
+            # record is not sufficient evidence.
+            raise CycleOraclePacketError(
+                "cycle_oracle_policy_history_reverification_required")
+        _find_task(cohort=cohort,
+            generation_index=request["generation_index"],
+            arm_condition=checked["arm_condition"],
+            task_digest=checked["task_digest"])
+        attestation = create_cycle_strategy_policy_attestation(
+            protocol_digest=request["protocol_digest"],
+            scorer_software_digest=request["scorer_software_digest"],
+            signing_key_id=key_id, policy=checked, signer=key.sign)
+        semantic = {
+            "schema_version": PACKET_SCHEMA,
+            "action": "policy_attestation",
+            "cohort_digest": request["cohort_digest"],
+            "generation_index": request["generation_index"],
+            "protocol_digest": request["protocol_digest"],
+            "scorer_software_digest": request["scorer_software_digest"],
+            "signing_key_id": key_id,
+            "strategy_policy": checked,
+            "attestation": attestation,
+            "answer_values_revealed": False,
+            "heldout_answers_accessed": False,
+            "authority": False,
+        }
+        return {**semantic, "packet_digest": _digest(semantic),
+            "oracle_public_key_hex": public_key.hex()}
     if request.get("action") == "generation_close":
         expected = common | {"responses", "policy_bindings"}
         if (set(request) != expected
