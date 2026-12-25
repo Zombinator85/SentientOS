@@ -102,11 +102,14 @@ durable store object for each task, re-verifies any existing contiguous receipt
 prefix, and derives available-history inputs from the exact preceding task
 prefix. The adapter accepts evidence references and verifier callbacks, but
 not caller-supplied accounting fields; the store derives the measured outcome
-record from the captured attempt. Its focused tests use fixtures and establish
-orchestration behavior only. It does not run a cohort, independently score
-targets, establish an operating-system process restart, or demonstrate
-learning; real evidence still requires the independent custody, scoring, and
-lifecycle-cost gates below.
+record from the captured attempt. For each stage it also calls the existing
+receipt-to-cost projector and returns typed per-stage observations bound to
+the reverified receipt bundle. These observations cover that acquisition
+attempt only; they do not make the full lifecycle ledger complete. Its focused
+tests use fixtures and establish orchestration and projection wiring only. It
+does not run a cohort, independently score targets, establish an operating-
+system process restart, or demonstrate learning; real evidence still requires
+the independent custody, scoring, and complete lifecycle-cost gates below.
 
 ## Confirmatory cycle to prepare
 

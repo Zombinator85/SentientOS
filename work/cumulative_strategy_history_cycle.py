@@ -11,6 +11,10 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from sentientos.durable_learning_cost_ledger import (
+    strategy_attempt_cost_observations_from_receipt_bundle,
+)
+
 
 _CONDITIONS = frozenset({
     "relevant_experience_available",
@@ -238,6 +242,15 @@ def run_cumulative_strategy_history_condition(*, protocol: Mapping[str, Any],
                 or not isinstance(envelope.get("envelope_digest"), str)):
             raise ValueError(
                 "cumulative_strategy_history_cycle_result_binding_invalid")
+        receipt_bundle = envelope.get("strategy_receipt_bundle")
+        cost_observations = strategy_attempt_cost_observations_from_receipt_bundle(
+            condition_id=condition,
+            stage_id=task_digest,
+            receipt_bundle=receipt_bundle,
+            feedback_trace_evidence_verifier=(
+                feedback_trace_evidence_verifier),
+            execution_evidence_verifier=execution_evidence_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier)
         stage_receipts.append({
             "task_digest": task_digest,
             "envelope_id": envelope["envelope_id"],
@@ -245,6 +258,7 @@ def run_cumulative_strategy_history_condition(*, protocol: Mapping[str, Any],
             "history_prefix_task_count": (index
                 if condition == "relevant_experience_available" else 0),
             "action": action,
+            "cost_observations": cost_observations,
         })
 
     semantic = {

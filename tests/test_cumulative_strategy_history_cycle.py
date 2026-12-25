@@ -10,6 +10,7 @@ from work.cumulative_strategy_history_cycle import (
     _expected_envelope_id,
     run_cumulative_strategy_history_condition,
 )
+import work.cumulative_strategy_history_cycle as cycle_module
 
 pytestmark = pytest.mark.no_legacy_skip
 
@@ -22,6 +23,27 @@ _PROTOCOL = {"protocol_id": "cycle-runner-test-v1",
     "protocol_digest": "sha256:" + "a" * 64,
     "acquisition_task_digests": _TASKS,
     "condition_contract": _CONDITION_CONTRACT}
+
+
+@pytest.fixture
+def cost_projector_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+
+    def project(**kwargs: Any) -> list[dict[str, Any]]:
+        calls.append(kwargs)
+        return [{"condition_id": kwargs["condition_id"],
+            "stage_id": kwargs["stage_id"], "dimension": "feedback_labels",
+            "amount": 4, "evidence_digest": "sha256:" + "f" * 64,
+            "coverage": "complete"}]
+
+    monkeypatch.setattr(cycle_module,
+        "strategy_attempt_cost_observations_from_receipt_bundle", project)
+    return calls
+
+
+@pytest.fixture(autouse=True)
+def _install_cost_projector(cost_projector_calls: list[dict[str, Any]]) -> None:
+    """Keep cycle fixtures small; projector semantics have separate tests."""
 
 
 def _attempt_specs(condition: str) -> list[dict[str, Any]]:
@@ -68,7 +90,8 @@ class _FakeStore:
         envelope = {"protocol_id": protocol["protocol_id"],
             "condition": condition, "task_digest": task_digest,
             "envelope_id": envelope_id,
-            "envelope_digest": "sha256:" + str(len(self._backing)).zfill(64)}
+            "envelope_digest": "sha256:" + str(len(self._backing)).zfill(64),
+            "strategy_receipt_bundle": {"fixture_bundle": task_digest}}
         self._backing[envelope_id] = envelope
         return dict(envelope)
 
@@ -123,7 +146,22 @@ def test_available_history_uses_exact_preceding_prefix_with_fresh_stores():
     assert result["fresh_store_instances"] == len(_TASKS) + 1
     assert [row["history_prefix_task_count"]
         for row in result["stage_receipts"]] == [0, 1, 2]
+    assert [row["cost_observations"][0]["amount"]
+        for row in result["stage_receipts"]] == [4, 4, 4]
     assert result["learning_established"] is False
+
+
+def test_cost_projection_binds_each_receipt_to_its_task_and_condition(
+        cost_projector_calls: list[dict[str, Any]]) -> None:
+    result = _run(condition="relevant_experience_withheld",
+        specs=_attempt_specs("relevant_experience_withheld"))
+
+    assert [call["condition_id"] for call in cost_projector_calls] == [
+        "relevant_experience_withheld"] * len(_TASKS)
+    assert [call["stage_id"] for call in cost_projector_calls] == _TASKS
+    assert [call["receipt_bundle"] for call in cost_projector_calls] == [
+        {"fixture_bundle": task_digest} for task_digest in _TASKS]
+    assert len(result["stage_receipts"]) == len(_TASKS)
 
 
 def test_withheld_history_stays_empty_at_every_task():
