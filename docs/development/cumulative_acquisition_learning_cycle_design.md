@@ -288,12 +288,19 @@ reviewed projection contract before its records can be reused.
 
 The seventh arm retains the same earlier task and feedback exposure as ordinary
 context while withholding both the structured procedure library and explicit
-strategy-history records. Keep the generation-zero history identical in the
-static and cumulative-history conditions; only the cumulative condition may
-append independently scored records from later completed generations. This
-separates ordinary exposure, procedure reuse, history-guided search, and the
-marginal value of records accumulated after the seed. All arms use the same
-CPU-only execution path and fixed per-task resource caps.
+strategy-history records. The static and cumulative-history conditions use the
+same frozen seed-profile scope for each target generation. Generation zero
+uses its exact-profile seed. Later generations use only seed profiles from
+lower composition depths, excluding the current and future profiles. The
+cumulative condition adds independently scored prior-generation outcomes from
+that same allowed profile scope. This binds the transfer hypothesis before
+results are available, prevents future-depth seed information from entering a
+target, and makes appended outcomes eligible for the selector. The exact
+profile scope and independently verified outcome roster must be bound into
+each selection receipt; the selection digest binds that list. Cross-profile
+eligibility is a study hypothesis, not evidence that a strategy transfers.
+Report profile-specific cost and keep negative-transfer controls. All arms
+use the same CPU-only execution path and fixed per-task resource caps.
 
 The primary contrast is cumulative versus static seed history at the same
 procedure-library setting. The no-history and withheld-library cells estimate
@@ -319,11 +326,25 @@ available. Promote a generation's records only after independent scoring for
 that generation is complete. Restart between generations and verify the
 restored archive and selector inventory by digest.
 
+The cycle's task-profile digest includes the exact operator sequence and
+composition depth. A selector restricted to the target profile cannot use
+outcomes from shallower prior generations. The current profile-scope rule
+therefore admits only frozen seed profiles below the target's composition
+depth and gives static and cumulative arms the same allowlist; the cumulative
+arm may additionally use independently closed prior outcomes whose profile is
+in that allowlist. Do not label a cycle cumulative when the prior-generation
+outcome set has no eligible profile under the signed selection scope. Do not
+broaden the scope to arbitrary profiles: freeze the depth relation and audit
+each profile's records and costs separately. The Dec. 25 exploratory
+supervisor run used the earlier target-profile-only scope, so its later
+generation selections did not use prior-generation outcomes and it is not a
+test of cumulative selection on deeper profiles.
+
 Use the existing Boolean and integer-to-Boolean procedure research only after
-its implementation PRs and custody prerequisites pass their review gates. The
-current implementation dependencies are PRs #3965 and #3969; #3969 is stacked
-on #3965. Do not base a frozen protocol on unmerged code or treat green CI as
-approval of study custody.
+its implementation PRs and custody prerequisites pass their review gates.
+Implementation PRs #3965 and #3969 are merged; their code is available on
+`main`. Do not treat green CI as approval of study custody or reuse saved
+evidence whose implementation pins do not match the frozen protocol.
 
 ### Outcomes and costs
 
@@ -401,7 +422,8 @@ acquired competence survives restart.
   It returns the next support-fitting candidate and explicit enumeration and
   candidate-example counts; failed candidate digests can be excluded on the
   next process invocation. It does not inspect qualification or held-out
-  labels. This is a proposal engine, not yet the seven-arm process supervisor.
+  labels. This is the model-free proposal engine used by the seven-arm cycle
+  supervisor.
   `tools/run_boolean_procedure_cycle_acquisition.py` binds that proposal loop
   to a per-arm, per-task state file. It accepts only an attested
   qualification-only score for the exact pending response, excludes failures,
@@ -425,16 +447,18 @@ acquired competence survives restart.
   returns answer-free wall-time, CPU-time, peak-memory, and response digests.
   It is included in the implementation freeze. It does not choose policies,
   release a cohort, route qualification feedback, assemble history, or close a
-  generation; the complete lifecycle supervisor is still missing. The
+  generation; it is one role component of the lifecycle supervisor, which
+  composes custodian, oracle, generation-closure, and restore routes. The
   custodian-side `tools/prepare_boolean_procedure_cycle_seed_archive.py` builds
   the archive from a separately frozen source-acquisition cohort. It verifies
   that cohort's signed close and runner responses, rebuilds target-validated
   procedures using acquisition and qualification rows only, and publishes an
   immutable private source archive. A different, disjoint strategy-seed cohort
   is then closed against the resulting archive digest; its receipt supplies
-  history but does not build or replace the archive. Both steps are fixture-
-  tested preparation only; no real cohort or end-to-end cycle result is
-  implied.
+  history but does not build or replace the archive. These preparation helpers
+  have fixture coverage. A private exploratory cycle executed these routes on
+  Dec. 25 using in-memory supervisor corrections; it is not a confirmatory
+  result.
   The oracle packet process now has a `policy_attestation` request for
   policies whose history mode is `none` or `ordinary_exposure`. It checks the
   policy against the frozen cohort's exact arm, generation, and task before
@@ -470,24 +494,24 @@ acquired competence survives restart.
   still qualify each proposal on disjoint target
   acquisition and qualification evidence. Cross-family source entries remain
   transfer hypotheses; metadata matching is not applicability. A missing,
-  mismatched, or empty projection fails closed. The source archive and
-  projection are still empty. The runner reports source skill identity and
-  digest, and its state counts archive candidates scanned and proposed. No
-  supervisor currently produces policy packets or records the complete
-  lifecycle cost, so these
-  arm labels do not yet represent an executed seven-arm treatment.
+  mismatched, or empty projection fails closed. The private source archive and
+  projection remain outside Git. The complete supervisor is implemented in
+  `tools/cognition_cycle_lifecycle_supervisor.py`; the Dec. 25 exploratory
+  cycle exercised it with in-memory corrections, so the cycle labels describe
+  an executed exploratory treatment but not a confirmatory result. The runner
+  reports source skill identity and digest, and its state counts archive
+  candidates scanned and proposed.
   The selector's current minimum is two independently verified outcome
   records for each of its three strategy IDs before it estimates a strategy.
-  The static and cumulative arms also require the same pre-generation seed
-  inventory, bound to the exact task profile, source-archive digest, and
-  strategy revisions. A read-only audit of the saved local strategy-history
-  artifacts found no outcome records with those bindings; the available
-  persisted-history audit concerns different strategy IDs and a different
-  archive digest, so it cannot supply this seed. No fixture record or
-  unrelated study may substitute. The custodian must establish and
-  independently score a disjoint seed set, or the cycle must remain unsealed.
-  Account for seed acquisition, scoring, and history construction in the
-  lifecycle costs of the arms that use it.
+  Static and cumulative arms must use the same pre-generation seed inventory
+  and the same frozen profile scope for each target generation, bound to the
+  source-archive digest and strategy revisions. Later target generations admit
+  only seed profiles at lower composition depths, and cumulative selection
+  additionally admits prior closed outcomes from those profiles. A new
+  confirmatory cycle requires a fresh protocol, implementation pins, and
+  independently scored seed set; the private exploratory artifacts are not
+  substituted. Account for seed acquisition, scoring, profile-scoped history
+  construction, selection, and rechecks in lifecycle costs.
   `close_boolean_procedure_cycle_generation` supplies a scorer-side batch
   barrier: it requires exact responses for every condition and task, checks
   all candidates with qualification-only scoring first, and invokes final
@@ -594,6 +618,31 @@ acquired competence survives restart.
 - Preserve blocked cohorts unchanged. Continue unrelated preparation and
   integration work instead of weakening the blockers or repeatedly rerunning
   their audits.
+
+### Status after the Dec. 25 lifecycle execution
+
+The lifecycle supervisor is now implemented in
+`tools/cognition_cycle_lifecycle_supervisor.py` and was integrated through
+PRs [#4015](https://github.com/Zombinator85/SentientOS/pull/4015) and
+[#4016](https://github.com/Zombinator85/SentientOS/pull/4016). A private
+CPU-only exploratory cycle completed the source, seed, and three target
+generation lifecycle and produced independently scored close receipts. That
+execution used in-memory corrections for supervisor defects and used an older
+target-profile-only history scope. Because the target operator sequence and
+composition depth change by generation, later cumulative selections did not
+use prior-generation outcomes. The run does not establish a cumulative
+selection benefit.
+
+PR #4017 corrected the observed supervisor defects. This branch changes the
+profile-scoped selector path: static and cumulative conditions share the same
+frozen lower-depth seed-profile scope, and cumulative selection adds verified
+prior-generation outcomes from those profiles. The target and future profiles
+are excluded from later-generation selector input; generation zero uses its
+exact-profile seed. Cross-profile transfer remains an
+empirical hypothesis, so new cohorts must bind the corrected implementation
+and report profile-level costs and negative-transfer controls. Keep all
+private cohort, key, answer, receipt, and machine-specific evidence outside
+Git; do not reuse the exploratory cohort as confirmatory evidence.
 
 ## Decision rule
 
