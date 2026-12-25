@@ -1859,10 +1859,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
-
-
 def _canonical(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"),
         ensure_ascii=False, allow_nan=False).encode("utf-8")
@@ -2073,3 +2069,7 @@ def build_policy_attestation_request(*, policy: Mapping[str, Any],
     else:
         raise CognitionCycleLifecycleError("cycle_supervisor_history_policy_invalid")
     return common
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

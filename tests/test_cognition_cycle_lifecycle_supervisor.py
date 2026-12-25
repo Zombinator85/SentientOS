@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 import pytest
@@ -52,6 +53,23 @@ def test_protocol_plan_pins_all_stages_and_seven_conditions():
     assert tuple(plan["strategy_revision_digests"]) == DEFAULT_STRATEGY_ORDER
     assert plan["protocol_digest"].startswith("sha256:")
     assert plan["authority"] is False
+
+
+def test_module_entrypoint_runs_after_all_coordinator_definitions():
+    source = Path(__file__).resolve().parents[1] / (
+        "tools/cognition_cycle_lifecycle_supervisor.py")
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    definitions = {node.name: node.lineno for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    entrypoint_lines = [node.lineno for node in tree.body
+        if isinstance(node, ast.If)
+        and isinstance(node.test, ast.Compare)
+        and isinstance(node.test.left, ast.Name)
+        and node.test.left.id == "__name__"]
+
+    assert len(entrypoint_lines) == 1
+    assert entrypoint_lines[0] > definitions["build_lifecycle_protocol_plan"]
+    assert entrypoint_lines[0] > definitions["main"]
 
 
 def test_seed_policy_is_bound_to_the_exact_private_roster_row():
