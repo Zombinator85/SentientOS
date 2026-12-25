@@ -565,15 +565,17 @@ acquired competence survives restart.
   immutable archive, generates the strategy-seed and target rosters, binds the
   archive and close digests, audits cross-stage non-overlap, and publishes
   answer-bearing files only inside the sealed private directory. Both paths
-  refuse to overwrite differing artifacts. The lifecycle supervisor must
-  still sequence these paths automatically and record their measured costs.
-  The current `cognition_cycle_lifecycle_supervisor.py` provides digest-bound
-  protocol and history-policy builders, while `cognition_cycle_runner_process.py`
-  launches one fixed request at a time. Neither module currently sequences
-  source acquisition, archive creation, strategy-seed acquisition, matched
-  target generations, restart recovery, and signed close barriers end to end.
-  No pilot cohort should be generated until that controller and its restart
-  and lifecycle-cost accounting are implemented and tested.
+  refuse to overwrite differing artifacts. The lifecycle supervisor now
+  sequences these paths and records their measured costs.
+  `cognition_cycle_lifecycle_supervisor.py` now sequences source acquisition,
+  archive creation, strategy-seed acquisition, matched target generations,
+  restart checkpoints, and signed close barriers through the fixed child
+  processes launched by `cognition_cycle_runner_process.py`. A CPU pilot found
+  supervisor edge cases in roster-count validation, nested cost aggregation,
+  non-cumulative policy routing, generation-close key envelopes, and replay
+  when only process measurements vary. Focused fixes and regressions are
+  required before a clean, newly pinned cycle; the exploratory pilot does not
+  establish generalizable learning or model improvement.
   The source-stage close bridge writes the fixed names
   `source-seed-close.json` and `source-seed-close.result.json`; the oracle CLI
   and process adapter now allow those exact names alongside ordinary

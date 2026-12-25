@@ -528,7 +528,8 @@ def close_generation_packet(*, cohort: Mapping[str, Any],
         "answer_values_revealed": False,
         "authority": False,
     }
-    return {**semantic, "packet_digest": _digest(semantic)}
+    return {**semantic, "packet_digest": _digest(semantic),
+        "oracle_public_key_hex": public_key.hex()}
 
 
 def verify_generation_close_attestation(*, attestation: Mapping[str, Any],
