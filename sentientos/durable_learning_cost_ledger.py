@@ -420,14 +420,17 @@ def compare_durable_learning_lifecycle_cost_conditions(*,
     for observation in observations:
         if not isinstance(observation, Mapping):
             raise ValueError("durable_learning_cost_comparison_observations_invalid")
-        key = (observation.get("condition_id"), observation.get("stage_id"))
+        condition_id = observation.get("condition_id")
+        stage_id = observation.get("stage_id")
         dimension = observation.get("dimension")
         amount = observation.get("amount")
-        if (not isinstance(key[0], str) or not isinstance(key[1], str)
+        if (not isinstance(condition_id, str)
+                or not isinstance(stage_id, str)
                 or not isinstance(dimension, str)
                 or dimension not in _COST_UNITS
                 or type(amount) is not int):
             raise ValueError("durable_learning_cost_comparison_observations_invalid")
+        key = (condition_id, stage_id)
         by_condition_stage.setdefault(key, {})[dimension] = amount
     paired_stage_differences: list[dict[str, Any]] = []
     for treatment_stage_id, control_stage_id in stage_pairs:
