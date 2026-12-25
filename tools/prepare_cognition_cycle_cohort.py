@@ -246,6 +246,36 @@ def prepare_cycle_seed_cohort(*, seed_design_digest: str
     return cohort, audit
 
 
+def cycle_task_profile_digest(*, task: Mapping[str, Any]) -> str:
+    """Digest answer-free task structure for matched history selection.
+
+    Context nonces, probe inputs, and the task's private program parameters are
+    deliberately omitted. The profile distinguishes task family, typed
+    operator sequence, and composition depth so history is matched by the
+    reusable task shape rather than by a caller-selected label.
+    """
+    boolean_procedure_task_digest(task=task)
+    program = task.get("program")
+    if not isinstance(program, list) or not program:
+        raise BooleanProcedureScoreError("boolean_cycle_task_profile_invalid")
+    operators = []
+    for operation in program:
+        if (not isinstance(operation, Mapping)
+                or not isinstance(operation.get("op"), str)
+                or not operation["op"]):
+            raise BooleanProcedureScoreError("boolean_cycle_task_profile_invalid")
+        operators.append(operation["op"])
+    semantic = {
+        "schema_version": "sentientos.boolean_procedure_cycle_task_profile:v1",
+        "task_family_id": task["task_family_id"],
+        "input_type": task["input_type"],
+        "output_type": "boolean",
+        "operator_sequence": operators,
+        "composition_depth": len(operators),
+    }
+    return _digest(semantic)
+
+
 def audit_cycle_seed_cohort(*, cohort: Mapping[str, Any]
         ) -> dict[str, Any]:
     """Return only task commitments and balance checks for a private seed roster."""
