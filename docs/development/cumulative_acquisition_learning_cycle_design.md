@@ -438,6 +438,15 @@ acquired competence survives restart.
   a real plan must be created only after all runner, scorer, selector, archive,
   and reducer digests are frozen and must be stored in the existing sealed
   domain readable only by the custodian and independent scorer.
+  `prepare_cycle_seed_cohort` separately prepares an answer-bearing, private
+  18-task source roster: six tasks at each of three typed-program depths, with
+  each of the three strategy priorities assigned twice within each depth by
+  randomized order. Its companion audit publishes task commitments and
+  balance checks only. This is preparation, not seed evidence: it releases no
+  learner inputs, produces no acquisition outcomes or independent score
+  receipts, and cannot create a qualified source archive. The frozen source
+  protocol, isolated release/scoring workflow, and verified outcome records
+  remain required before any seed can enter strategy history.
 - Use an automated supervisor only as the trusted router between those
   identities; it must not place sealed files in any runner-readable directory
   or include answer material in runner arguments, environment, logs, or output.

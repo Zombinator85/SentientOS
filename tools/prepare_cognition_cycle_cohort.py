@@ -6,6 +6,8 @@ does not release inputs, create receipts, or run a learner.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import secrets
 from collections.abc import Mapping
@@ -17,16 +19,30 @@ from tools.score_boolean_procedure_cycle_independent import (
     BooleanProcedureScoreError,
     audit_text_candidate_minimum_depth,
     audit_boolean_procedure_cycle_roster,
+    boolean_procedure_task_digest,
+)
+from tools.search_boolean_procedure_cycle_candidates import (
+    DEFAULT_STRATEGY_ORDER,
 )
 
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _TASKS_PER_GENERATION = 2
 _TASK_FAMILY = "typed-text-boolean-cycle-v2"
+_SEED_TASKS_PER_DEPTH = 6
+_SEED_DEPTHS = 3
+_SEED_TASK_COUNT = _SEED_TASKS_PER_DEPTH * _SEED_DEPTHS
+_SEED_ROSTER_SCHEMA = "sentientos.boolean_procedure_cycle_seed_roster:v1"
 
 
 def _token() -> str:
     return secrets.token_hex(8)
+
+
+def _digest(value: Any) -> str:
+    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return "sha256:" + hashlib.sha256(canonical).hexdigest()
 
 
 def _task(*, generation: int, task_index: int) -> dict[str, Any]:
@@ -191,3 +207,141 @@ def verify_cohort_matches_design(*, cohort: Mapping[str, Any],
     if audit["unique_task_count"] != 3 * _TASKS_PER_GENERATION:
         raise BooleanProcedureScoreError("boolean_cycle_task_count_mismatch")
     return audit
+
+
+def prepare_cycle_seed_cohort(*, seed_design_digest: str
+        ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Prepare a private 18-task source roster for strategy-history bootstrap.
+
+    This produces a plan for later independent scoring; it does not release
+    examples, create outcome records, create a source archive, or run a
+    learner. Every strategy priority occurs twice at each of three task
+    depths so priority is not assigned only to one depth stratum.
+    """
+    if (not isinstance(seed_design_digest, str)
+            or _DIGEST.fullmatch(seed_design_digest) is None):
+        raise BooleanProcedureScoreError("boolean_cycle_seed_design_digest_invalid")
+    entries = []
+    for generation_index in range(_SEED_DEPTHS):
+        priorities = list(DEFAULT_STRATEGY_ORDER) * 2
+        secrets.SystemRandom().shuffle(priorities)
+        for task_index in range(_SEED_TASKS_PER_DEPTH):
+            seed_task_index = generation_index * _SEED_TASKS_PER_DEPTH + task_index
+            entries.append({
+                "seed_task_index": seed_task_index,
+                "generation_index": generation_index,
+                "strategy_priority_id": priorities[task_index],
+                "task": _task(generation=generation_index,
+                    task_index=task_index),
+            })
+    cohort = {
+        "schema_version": _SEED_ROSTER_SCHEMA,
+        "seed_cohort_id": "cycle-seed-" + secrets.token_hex(16),
+        "seed_design_digest": seed_design_digest,
+        "task_family_id": _TASK_FAMILY,
+        "strategy_order": list(DEFAULT_STRATEGY_ORDER),
+        "tasks": entries,
+    }
+    audit = audit_cycle_seed_cohort(cohort=cohort)
+    return cohort, audit
+
+
+def audit_cycle_seed_cohort(*, cohort: Mapping[str, Any]
+        ) -> dict[str, Any]:
+    """Return only task commitments and balance checks for a private seed roster."""
+    expected_fields = {"schema_version", "seed_cohort_id",
+        "seed_design_digest", "task_family_id", "strategy_order", "tasks"}
+    if (not isinstance(cohort, Mapping) or set(cohort) != expected_fields
+            or cohort.get("schema_version") != _SEED_ROSTER_SCHEMA
+            or not isinstance(cohort.get("seed_cohort_id"), str)
+            or re.fullmatch(r"cycle-seed-[0-9a-f]{32}",
+                cohort["seed_cohort_id"]) is None
+            or not isinstance(cohort.get("seed_design_digest"), str)
+            or _DIGEST.fullmatch(cohort["seed_design_digest"]) is None
+            or cohort.get("task_family_id") != _TASK_FAMILY
+            or cohort.get("strategy_order") != list(DEFAULT_STRATEGY_ORDER)
+            or not isinstance(cohort.get("tasks"), list)
+            or len(cohort["tasks"]) != _SEED_TASK_COUNT):
+        raise BooleanProcedureScoreError("boolean_cycle_seed_roster_invalid")
+
+    seen_contexts: set[str] = set()
+    seen_programs: set[str] = set()
+    seen_inputs: set[str] = set()
+    priority_counts = {strategy: 0 for strategy in DEFAULT_STRATEGY_ORDER}
+    priority_counts_by_depth = {depth: {strategy: 0
+        for strategy in DEFAULT_STRATEGY_ORDER} for depth in range(_SEED_DEPTHS)}
+    task_digests = []
+    for expected_index, entry in enumerate(cohort["tasks"]):
+        if (not isinstance(entry, Mapping)
+                or set(entry) != {"seed_task_index", "generation_index",
+                    "strategy_priority_id", "task"}
+                or type(entry.get("seed_task_index")) is not int
+                or entry["seed_task_index"] != expected_index
+                or type(entry.get("generation_index")) is not int
+                or entry["generation_index"] != expected_index
+                    // _SEED_TASKS_PER_DEPTH
+                or entry.get("strategy_priority_id") not in DEFAULT_STRATEGY_ORDER):
+            raise BooleanProcedureScoreError("boolean_cycle_seed_task_index_invalid")
+        raw_task = entry.get("task")
+        if not isinstance(raw_task, Mapping):
+            raise BooleanProcedureScoreError("boolean_cycle_seed_task_invalid")
+        task = dict(raw_task)
+        task_digest = boolean_procedure_task_digest(task=task)
+        if (task["task_family_id"] != _TASK_FAMILY
+                or task["input_type"] != "text"
+                or len(task["program"]) != entry["generation_index"] + 1
+                or task["recurrence_context_status"] != "stable"):
+            raise BooleanProcedureScoreError("boolean_cycle_seed_task_scope_invalid")
+        if entry["generation_index"] > 0:
+            depth_audit = audit_text_candidate_minimum_depth(task=task)
+            if (not depth_audit["minimum_depth_verified"]
+                    or depth_audit["grammar_id"] != TEXT_CANDIDATE_GRAMMAR):
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_seed_task_minimum_depth_not_verified")
+        context_id = task["recurrence_context_id"]
+        program_digest = _digest({"input_type": task["input_type"],
+            "program": task["program"]})
+        if context_id in seen_contexts or program_digest in seen_programs:
+            raise BooleanProcedureScoreError("boolean_cycle_seed_task_reused")
+        seen_contexts.add(context_id)
+        seen_programs.add(program_digest)
+        for row in task["probe_rows"]:
+            input_digest = _digest({"input_type": task["input_type"],
+                "input": row["input"]})
+            if input_digest in seen_inputs:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_seed_cross_task_input_overlap")
+            seen_inputs.add(input_digest)
+        strategy = entry["strategy_priority_id"]
+        depth = entry["generation_index"]
+        priority_counts[strategy] += 1
+        priority_counts_by_depth[depth][strategy] += 1
+        task_digests.append(task_digest)
+
+    if (any(priority_counts[strategy] != _SEED_TASKS_PER_DEPTH
+            for strategy in DEFAULT_STRATEGY_ORDER)
+            or any(priority_counts_by_depth[depth][strategy] != 2
+                for depth in range(_SEED_DEPTHS)
+                for strategy in DEFAULT_STRATEGY_ORDER)):
+        raise BooleanProcedureScoreError("boolean_cycle_seed_priority_balance_invalid")
+    semantic = {
+        "schema_version": "sentientos.boolean_procedure_cycle_seed_roster_audit:v1",
+        "seed_cohort_id": cohort["seed_cohort_id"],
+        "seed_design_digest": cohort["seed_design_digest"],
+        "task_family_id": _TASK_FAMILY,
+        "task_count": _SEED_TASK_COUNT,
+        "task_digests": task_digests,
+        "task_depth_counts": {str(depth + 1): _SEED_TASKS_PER_DEPTH
+            for depth in range(_SEED_DEPTHS)},
+        "strategy_priority_counts": priority_counts,
+        "strategy_priority_counts_by_depth": {
+            str(depth + 1): counts
+            for depth, counts in priority_counts_by_depth.items()},
+        "cross_task_input_overlap_count": 0,
+        "unique_recurrence_context_count": len(seen_contexts),
+        "minimum_depth_grammar_verified": True,
+        "answer_values_recorded": False,
+        "reference_answers_evaluated": False,
+        "authority": False,
+    }
+    return {**semantic, "audit_digest": _digest(semantic)}
