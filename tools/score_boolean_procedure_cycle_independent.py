@@ -8,6 +8,7 @@ values or the hidden program.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -19,6 +20,7 @@ from typing import Any
 TASK_SCHEMA = "sentientos.boolean_procedure_cycle_task:v1"
 RESPONSE_SCHEMA = "sentientos.boolean_procedure_cycle_response:v1"
 SCORE_SCHEMA = "sentientos.boolean_procedure_cycle_score:v1"
+ATTESTATION_SCHEMA = "sentientos.boolean_procedure_score_attestation:v1"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 _CONTEXT = re.compile(r"ctx_[0-9a-f]{64}\Z")
@@ -313,6 +315,7 @@ def score_boolean_procedure_cycle_task(*, task: Mapping[str, Any],
     semantic = {
         "schema_version": SCORE_SCHEMA,
         "task_digest": task_digest,
+        "response_digest": _digest(response),
         "task_family_id": checked_task["task_family_id"],
         "qualification_probe_count": sum(by_role["qualification"].values()),
         "heldout_probe_count": sum(by_role["heldout"].values()),
@@ -326,3 +329,96 @@ def score_boolean_procedure_cycle_task(*, task: Mapping[str, Any],
     outcome_rows.sort(key=lambda row: row["probe_commitment"])
     semantic["probe_outcomes"] = outcome_rows
     return {**semantic, "score_digest": _digest(semantic)}
+
+
+def _score_semantic(score: Mapping[str, Any]) -> dict[str, Any]:
+    if (not isinstance(score, Mapping)
+            or score.get("schema_version") != SCORE_SCHEMA
+            or not _DIGEST.fullmatch(str(score.get("task_digest", "")))
+            or not _DIGEST.fullmatch(str(score.get("response_digest", "")))
+            or not _DIGEST.fullmatch(str(score.get("score_digest", "")))):
+        raise BooleanProcedureScoreError("boolean_cycle_score_invalid")
+    semantic = {key: value for key, value in score.items()
+        if key != "score_digest"}
+    if score["score_digest"] != _digest(semantic):
+        raise BooleanProcedureScoreError("boolean_cycle_score_digest_mismatch")
+    return semantic
+
+
+def create_boolean_procedure_score_attestation(*,
+        protocol_digest: str, scorer_software_digest: str,
+        signing_key_id: str, score: Mapping[str, Any],
+        signer: Any) -> dict[str, Any]:
+    """Sign a score binding with a scorer-process-owned Ed25519 signer."""
+    semantic_score = _score_semantic(score)
+    if (not _DIGEST.fullmatch(protocol_digest)
+            or not _DIGEST.fullmatch(scorer_software_digest)
+            or not isinstance(signing_key_id, str)
+            or _ID.fullmatch(signing_key_id) is None
+            or not callable(signer)):
+        raise BooleanProcedureScoreError("boolean_cycle_attestation_input_invalid")
+    payload = {
+        "schema_version": ATTESTATION_SCHEMA,
+        "protocol_digest": protocol_digest,
+        "scorer_software_digest": scorer_software_digest,
+        "signing_key_id": signing_key_id,
+        "task_digest": semantic_score["task_digest"],
+        "response_digest": semantic_score["response_digest"],
+        "score_digest": score["score_digest"],
+        "authority": False,
+    }
+    try:
+        signature = signer(_canonical(payload))
+    except Exception as exc:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_attestation_signing_failed") from exc
+    if not isinstance(signature, bytes) or len(signature) != 64:
+        raise BooleanProcedureScoreError("boolean_cycle_attestation_signature_invalid")
+    return {**payload, "signature": base64.urlsafe_b64encode(signature).decode(
+        "ascii").rstrip("=")}
+
+
+def verify_boolean_procedure_score_attestation(*,
+        protocol_digest: str, scorer_software_digest: str,
+        signing_key_id: str, public_key: bytes,
+        score: Mapping[str, Any], attestation: Mapping[str, Any]) -> bool:
+    """Verify the exact protocol, scorer, task, response, and score binding."""
+    try:
+        semantic_score = _score_semantic(score)
+        expected_fields = {"schema_version", "protocol_digest",
+            "scorer_software_digest", "signing_key_id", "task_digest",
+            "response_digest", "score_digest", "authority", "signature"}
+        if (not _DIGEST.fullmatch(protocol_digest)
+                or not _DIGEST.fullmatch(scorer_software_digest)
+                or not isinstance(signing_key_id, str)
+                or _ID.fullmatch(signing_key_id) is None
+                or not isinstance(public_key, bytes) or len(public_key) != 32
+                or not isinstance(attestation, Mapping)
+                or set(attestation) != expected_fields
+                or attestation.get("schema_version") != ATTESTATION_SCHEMA
+                or attestation.get("protocol_digest") != protocol_digest
+                or attestation.get("scorer_software_digest")
+                    != scorer_software_digest
+                or attestation.get("signing_key_id") != signing_key_id
+                or attestation.get("task_digest") != semantic_score["task_digest"]
+                or attestation.get("response_digest")
+                    != semantic_score["response_digest"]
+                or attestation.get("score_digest") != score["score_digest"]
+                or attestation.get("authority") is not False
+                or not isinstance(attestation.get("signature"), str)):
+            return False
+        encoded = attestation["signature"]
+        if re.fullmatch(r"[A-Za-z0-9_-]{86}", encoded) is None:
+            return False
+        signature = base64.b64decode(encoded + "==", altchars=b"-_",
+            validate=True)
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PublicKey,
+        )
+        payload = {key: value for key, value in attestation.items()
+            if key != "signature"}
+        Ed25519PublicKey.from_public_bytes(public_key).verify(
+            signature, _canonical(payload))
+        return True
+    except Exception:
+        return False

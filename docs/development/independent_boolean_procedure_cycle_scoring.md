@@ -21,9 +21,13 @@ not the program, inputs, predictions, or answer values.
 Each task must declare distinct acquisition, qualification, and held-out
 inputs. The scorer checks disjointness within that task. A separate frozen
 roster audit must check non-overlap across source tasks, conditions, contexts,
-and generations before any answers are available. This module does not create
-or custody a cohort, sign independent score attestations, verify cross-task
-roster overlap, or measure learning efficiency.
+and generations before any answers are available. An optional Ed25519
+attestation binds the protocol, scorer implementation, task, response, and
+score digests using a scorer-process-owned signing callback. Signature
+verification proves those bytes were signed by the key in the frozen scorer
+identity; it does not prove independent custody by itself. This module does
+not create or custody a cohort, verify cross-task roster overlap, or measure
+learning efficiency.
 
 ## Evidence boundary
 

@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tools.score_boolean_procedure_cycle_independent import (
     BooleanProcedureScoreError,
     boolean_procedure_task_digest,
+    create_boolean_procedure_score_attestation,
     release_boolean_procedure_acquisition_examples,
     score_boolean_procedure_cycle_task,
+    verify_boolean_procedure_score_attestation,
 )
 
 pytestmark = pytest.mark.no_legacy_skip
@@ -179,3 +183,45 @@ def test_duplicate_probe_inputs_and_malformed_types_are_rejected():
     with pytest.raises(BooleanProcedureScoreError,
             match="boolean_cycle_probe_row_invalid"):
         boolean_procedure_task_digest(task=task)
+
+
+def test_score_attestation_binds_protocol_software_response_and_score():
+    task = _task()
+    response = {"schema_version":
+            "sentientos.boolean_procedure_cycle_response:v1",
+        "task_digest": boolean_procedure_task_digest(task=task),
+        "predictions": [
+            {"probe_id": "q1", "status": "answered", "value": True},
+            {"probe_id": "q2", "status": "answered", "value": False},
+            {"probe_id": "h1", "status": "answered", "value": True},
+            {"probe_id": "h2", "status": "answered", "value": False},
+            {"probe_id": "h3", "status": "abstained"},
+            {"probe_id": "h4", "status": "invalid"},
+        ]}
+    score = score_boolean_procedure_cycle_task(task=task, response=response)
+    signer = Ed25519PrivateKey.generate()
+    public_key = signer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    protocol_digest = "sha256:" + "c" * 64
+    software_digest = "sha256:" + "d" * 64
+    attestation = create_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=software_digest,
+        signing_key_id="fixture-scorer-v1", score=score, signer=signer.sign)
+
+    assert verify_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=software_digest,
+        signing_key_id="fixture-scorer-v1", public_key=public_key,
+        score=score, attestation=attestation) is True
+    assert verify_boolean_procedure_score_attestation(
+        protocol_digest="sha256:" + "e" * 64,
+        scorer_software_digest=software_digest,
+        signing_key_id="fixture-scorer-v1", public_key=public_key,
+        score=score, attestation=attestation) is False
+    assert verify_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=software_digest,
+        signing_key_id="fixture-scorer-v1", public_key=public_key,
+        score={**score, "response_digest": "sha256:" + "f" * 64},
+        attestation=attestation) is False
