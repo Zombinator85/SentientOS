@@ -48,6 +48,7 @@ def test_cycle_freeze_pins_full_implementation_surface():
     cohort = {"schema_version": "fixture", "tasks": []}
     cohort_digest = _digest(cohort)
     file_digests = current_implementation_file_digests()
+    assert "tools/cognition_cycle_runner_process.py" in file_digests
     request = {"protocol_digest": PROTOCOL_DIGEST,
         "scorer_software_digest": current_scorer_software_digest(),
         "signing_key_id": KEY_ID}
