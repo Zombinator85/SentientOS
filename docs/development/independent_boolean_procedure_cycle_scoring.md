@@ -1,0 +1,53 @@
+# Independent scoring for Boolean procedure cycles
+
+`tools/score_boolean_procedure_cycle_independent.py` is a reference scorer for
+private, frozen Boolean procedure task plans. It computes task outputs in its
+own bounded interpreter and does not import the SentientOS procedure runtime,
+archive, search, acquisition runner, or model code. It supports the integer,
+text, and sequence-text Boolean operators in the experimental operator PRs,
+plus typed `boolean_not` composition.
+
+## Custody boundary
+
+Task plans contain the hidden reference program and a random 256-bit custody
+nonce. Keep plans and nonces in the private scorer domain. The
+`boolean_procedure_task_digest` function creates a nonce-bound commitment for
+the runner's response packet. The
+`release_boolean_procedure_acquisition_examples` function returns only rows
+marked `acquisition`; qualification and held-out answer values are never
+returned by it. The scorer returns per-probe commitments and outcome classes,
+not the program, inputs, predictions, or answer values.
+
+`release_boolean_procedure_scoring_probes` returns qualification and held-out
+probe inputs without the reference program or expected outputs. A custodian can
+deliver those probes and the task commitment to an acquisition runner, then
+send its response packet to a separate scorer process.
+
+`audit_boolean_procedure_cycle_roster` checks three or more sequential
+generations, exact task-roster matching across conditions, input disjointness
+across distinct tasks, no repeated reference program or recurrence context
+across generations, and strictly increasing program depth. Its report
+contains task commitments and depth/count summaries only. The audit binds a
+pre-roster cycle-design digest to avoid a circular protocol hash. The
+custodian then includes the report digest in the final frozen protocol and
+preserves the private roster; the audit does not create custody or authenticate
+who froze the roster.
+
+Each task must declare distinct acquisition, qualification, and held-out
+inputs. The scorer checks disjointness within that task. The roster audit
+checks non-overlap across tasks and generations before any answers are
+available. An optional Ed25519
+attestation binds the protocol, scorer implementation, task, response, and
+score digests using a scorer-process-owned signing callback. Signature
+verification proves those bytes were signed by the key in the frozen scorer
+identity; it does not prove independent custody by itself. This module does
+not create or custody a cohort or measure learning efficiency.
+
+## Evidence boundary
+
+Tests use public fixtures and verify interpreter and response-contract
+behavior only. Green tests do not establish independent custody, qualification,
+transfer, retention, cumulative learning, or developmental improvement. A real
+cycle still needs frozen source and target rosters, a separate scorer process,
+implementation digests, receipt verification, matched controls, restart and
+correction checks, and complete lifecycle cost accounting.
