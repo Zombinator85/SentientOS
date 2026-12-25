@@ -51,6 +51,19 @@ It never imports this scorer or reads task plans. The qualification API is the
 feedback boundary; a trusted supervisor is still needed to launch isolated
 runner/oracle processes and withhold final held-out scoring until closure.
 
+`tools/run_boolean_procedure_cycle_acquisition.py` provides the arm-side
+acquisition state transition. It keeps the strategy order and protocol/scorer
+pins fixed, proposes one support-fitting candidate at a time, accepts only an
+Ed25519-attested qualification-only receipt bound to that exact candidate,
+and excludes failed candidates before retry. A qualified program is retained
+in an atomically written per-task state file. On POSIX the runner checks that
+its parent directory is owned by the current UID with mode `0700` and its
+state file is owned by that UID with mode `0600`; reload rechecks task, arm,
+release, protocol, scorer, and key identities. The helper does not launch a
+process, provision UIDs, route oracle feedback, choose history policies, or
+close a generation. These tests and the disposable WSL runner-UID check cover
+state continuity and binding only; they do not establish a complete cycle.
+
 `audit_boolean_procedure_cycle_roster` checks three or more sequential
 generations, exact task-roster matching across conditions, input disjointness
 across distinct tasks, no repeated reference program or recurrence context

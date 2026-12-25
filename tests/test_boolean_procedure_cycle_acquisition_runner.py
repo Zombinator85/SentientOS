@@ -1,0 +1,144 @@
+from __future__ import annotations
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from tools.prepare_cognition_cycle_cohort import prepare_cognition_cycle_cohort
+from tools.run_boolean_procedure_cycle_acquisition import (
+    CycleAcquisitionRunnerError,
+    apply_cycle_qualification_receipt,
+    load_cycle_acquisition_runner_state,
+    new_cycle_acquisition_runner_state,
+    propose_cycle_acquisition_candidate,
+    retained_cycle_program_response,
+    save_cycle_acquisition_runner_state,
+)
+from tools.score_boolean_procedure_cycle_independent import (
+    CYCLE_CONDITIONS,
+    create_boolean_procedure_score_attestation,
+    release_boolean_procedure_acquisition_examples,
+    score_boolean_procedure_cycle_qualification,
+)
+
+
+pytestmark = pytest.mark.no_legacy_skip
+
+
+def _cohort():
+    return prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "a" * 64)[0]
+
+
+def test_qualified_candidate_survives_runner_restart_and_feedback_is_bound(
+        tmp_path):
+    cohort = _cohort()
+    task = cohort["generations"][2]["tasks_by_condition"][
+        CYCLE_CONDITIONS[0]][0]
+    release = release_boolean_procedure_acquisition_examples(task=task)
+    protocol_digest = "sha256:" + "b" * 64
+    scorer_digest = "sha256:" + "c" * 64
+    key_id = "fixture-oracle-key"
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    state = new_cycle_acquisition_runner_state(
+        arm_condition=CYCLE_CONDITIONS[0], acquisition_release=release,
+        protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id)
+    state_path = tmp_path / f"{state['task_digest'][7:]}.json"
+
+    saw_rejection = False
+    for _ in range(100):
+        state, response = propose_cycle_acquisition_candidate(
+            state=state, acquisition_release=release)
+        save_cycle_acquisition_runner_state(path=state_path, state=state)
+
+        # A new runner process can reload and replay the pending response
+        # idempotently without searching or changing its recorded work.
+        restarted = load_cycle_acquisition_runner_state(
+            path=state_path, expected_task_digest=state["task_digest"],
+            expected_arm_condition=CYCLE_CONDITIONS[0],
+            expected_acquisition_release_digest=release["release_digest"],
+            expected_protocol_digest=protocol_digest,
+            expected_scorer_software_digest=scorer_digest,
+            expected_signing_key_id=key_id)
+        with pytest.raises(CycleAcquisitionRunnerError,
+                match="cycle_runner_state_task_mismatch"):
+            load_cycle_acquisition_runner_state(
+                path=state_path, expected_task_digest=state["task_digest"],
+                expected_arm_condition=CYCLE_CONDITIONS[0],
+                expected_acquisition_release_digest=release["release_digest"],
+                expected_protocol_digest=protocol_digest,
+                expected_scorer_software_digest="sha256:" + "f" * 64,
+                expected_signing_key_id=key_id)
+        repeated, repeated_response = propose_cycle_acquisition_candidate(
+            state=restarted, acquisition_release=release)
+        assert repeated == restarted
+        assert repeated_response == response
+
+        score = score_boolean_procedure_cycle_qualification(
+            task=task, response=response)
+        attestation = create_boolean_procedure_score_attestation(
+            protocol_digest=protocol_digest,
+            scorer_software_digest=scorer_digest,
+            signing_key_id=key_id, score=score, signer=private_key.sign)
+        state, result = apply_cycle_qualification_receipt(state=restarted,
+            score=score, attestation=attestation, public_key=public_key)
+        save_cycle_acquisition_runner_state(path=state_path, state=state)
+        state = load_cycle_acquisition_runner_state(
+            path=state_path, expected_task_digest=state["task_digest"],
+            expected_arm_condition=CYCLE_CONDITIONS[0],
+            expected_acquisition_release_digest=release["release_digest"],
+            expected_protocol_digest=protocol_digest,
+            expected_scorer_software_digest=scorer_digest,
+            expected_signing_key_id=key_id)
+        if result["status"] == "qualified":
+            break
+        saw_rejection = True
+        assert result["status"] == "rejected_and_excluded"
+        assert state["excluded_candidate_digests"][-1] == result[
+            "candidate_program_digest"]
+    else:
+        pytest.fail("bounded candidate search did not find a qualified program")
+
+    assert state["status"] == "qualified"
+    assert saw_rejection
+    assert state["search_work"]["search_calls"] == (
+        len(state["rejected_candidates"]) + 1)
+    assert state["search_work"]["candidate_evaluations"] > 0
+    assert retained_cycle_program_response(state=state) == response
+    with pytest.raises(CycleAcquisitionRunnerError,
+            match="cycle_runner_candidate_already_qualified"):
+        propose_cycle_acquisition_candidate(state=state,
+            acquisition_release=release)
+
+
+def test_runner_rejects_receipts_for_another_pending_response():
+    cohort = _cohort()
+    task = cohort["generations"][0]["tasks_by_condition"][
+        CYCLE_CONDITIONS[0]][0]
+    release = release_boolean_procedure_acquisition_examples(task=task)
+    protocol_digest = "sha256:" + "d" * 64
+    scorer_digest = "sha256:" + "e" * 64
+    key_id = "fixture-oracle-key"
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    state = new_cycle_acquisition_runner_state(
+        arm_condition=CYCLE_CONDITIONS[0], acquisition_release=release,
+        protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id)
+    state, response = propose_cycle_acquisition_candidate(
+        state=state, acquisition_release=release)
+    score = score_boolean_procedure_cycle_qualification(task=task,
+        response=response)
+    attestation = create_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        score=score, signer=private_key.sign)
+    tampered = {**score, "response_digest": "sha256:" + "f" * 64}
+    with pytest.raises(CycleAcquisitionRunnerError,
+            match="cycle_runner_qualification_binding_invalid"):
+        apply_cycle_qualification_receipt(state=state, score=tampered,
+            attestation=attestation, public_key=public_key)
