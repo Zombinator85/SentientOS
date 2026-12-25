@@ -497,6 +497,15 @@ acquired competence survives restart.
   independently close and sign this receipt. The receipt is not itself a
   qualified-procedure archive entry; the archive still requires its distinct
   source-acquisition evidence type.
+  The oracle packet's `history_policy_attestation` route reopens a protected
+  seed-close receipt by basename, verifies its close and per-task score
+  signatures against the frozen seed roster, derives the history records from
+  those bindings, reruns the existing selector, and signs only an exactly
+  replayed generation-zero static-seed policy. Caller-supplied history records
+  are not accepted. This route is currently covered by fixture tests; it does
+  not create a real seed receipt, populate the qualified archive, provide
+  lifecycle accounting, or establish a developmental result. Cumulative
+  generation-close replay remains a separate prerequisite.
   `tools/prepare_cognition_cycle_frozen_cohorts.py` is the custodian entry
   point for generating the main and seed rosters together, pinning both roster
   digests plus the protocol, scorer, oracle key identity, and full
