@@ -23,6 +23,34 @@ probe inputs without the reference program or expected outputs. A custodian can
 deliver those probes and the task commitment to an acquisition runner, then
 send its response packet to a separate scorer process.
 
+`score_boolean_procedure_cycle_qualification` is the per-candidate feedback
+path during acquisition. It evaluates only acquisition and qualification rows,
+returns no held-out counts or probe commitments, and marks the held-out block
+unevaluated. The full `score_boolean_procedure_cycle_program` API remains a
+combined fixture and final-scoring interface; a live supervisor must not route
+its held-out fields to a runner before generation closure. The supervisor must
+invoke final held-out scoring only after every arm in that generation is
+closed.
+Qualification-only scores use the same Ed25519 attestation interface as final
+scores; verification binds the exact qualification score digest, task, response,
+protocol, and scorer implementation without adding held-out data to the signed
+receipt.
+
+`close_boolean_procedure_cycle_generation` is the scorer-side batch barrier.
+It requires a response for every frozen task in every condition, performs a
+qualification-only pass over the complete generation, and refuses closure if
+any candidate fails. Only after every candidate qualifies does it call the
+final program scorer and return an answer-free generation-close digest with
+per-condition score bindings. This API does not launch processes, persist
+receipts, sign the aggregate close digest, or enforce filesystem isolation; the
+supervisor must provide those controls and separately attest individual scores.
+
+The separate `tools/search_boolean_procedure_cycle_candidates.py` proposal
+engine consumes only `release_boolean_procedure_acquisition_examples` output.
+It never imports this scorer or reads task plans. The qualification API is the
+feedback boundary; a trusted supervisor is still needed to launch isolated
+runner/oracle processes and withhold final held-out scoring until closure.
+
 `audit_boolean_procedure_cycle_roster` checks three or more sequential
 generations, exact task-roster matching across conditions, input disjointness
 across distinct tasks, no repeated reference program or recurrence context

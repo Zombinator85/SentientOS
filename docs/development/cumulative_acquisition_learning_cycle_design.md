@@ -353,14 +353,42 @@ acquired competence survives restart.
   answers, digests, or score calls. The fixed procedure source archive is
   owned by the custodian and readable only by the three `library-*` arm
   identities; the disposable preflight verifies denial for all other arms.
-  An arm may return a proposed typed program without answers. The separate
-  scorer executes that program against sealed acquisition, qualification,
-  and held-out rows, returns only outcome counts and a candidate digest, and
-  marks it qualified only after it fits acquisition examples and passes every
-  qualification probe.
+  An arm may return a proposed typed program without answers. During
+  acquisition, `score_boolean_procedure_cycle_qualification` evaluates only
+  acquisition and qualification rows and returns answer-free outcome counts
+  plus a candidate digest; it never evaluates held-out answers. The oracle
+  must withhold held-out scoring until the generation is closed, then release
+  only the sealed held-out receipt to the custodian. Qualification requires a
+  full acquisition fit and every qualification probe to pass.
+  `tools/search_boolean_procedure_cycle_candidates.py` is a model-free
+  proposal search over the released acquisition examples. Its current bounded
+  strategy families are a literal predicate, one conditional-token rewrite
+  followed by parity, and two conditional-token rewrites followed by parity.
+  It returns the next support-fitting candidate and explicit enumeration and
+  candidate-example counts; failed candidate digests can be excluded on the
+  next process invocation. It does not inspect qualification or held-out
+  labels. This is a proposal engine, not yet the seven-arm process supervisor.
+  `close_boolean_procedure_cycle_generation` supplies a scorer-side batch
+  barrier: it requires exact responses for every condition and task, checks
+  all candidates with qualification-only scoring first, and invokes final
+  held-out scoring only after the complete matched generation qualifies. It
+  returns answer-free score bindings and a close digest. It does not launch
+  isolated processes, persist or attest the aggregate receipt, or enforce the
+  OS boundary; those remain supervisor responsibilities.
   `tools/prepare_cognition_cycle_cohort.py` builds two fresh matched task
   instances at each of three typed-program depths and runs the answer-free
-  roster audit before any release. It returns the private task plan in memory;
+  roster audit before any release. For text tasks, the custodian also
+  exhaustively checks all shorter candidates in the frozen
+  `sentientos.text_candidate_grammar:tokens-v1`: constants come from tokens in
+  acquisition and qualification inputs; candidates use reverse, prefix,
+  suffix, literal replacement, or token-conditional replacement, followed by
+  contains/starts/ends or character-length parity. This proves minimum depth
+  only over the finite labeled acquisition and qualification rows under that
+  declared grammar. It does not establish global semantic minimality or use
+  held-out rows to select tasks. The generator now deliberately varies
+  token adjacency and composes independent conditions so the prior reverse /
+  contains and direct-token shortcuts are rejected. It returns the private
+  task plan in memory;
   a real plan must be created only after all runner, scorer, selector, archive,
   and reducer digests are frozen and must be stored in the existing sealed
   domain readable only by the custodian and independent scorer.

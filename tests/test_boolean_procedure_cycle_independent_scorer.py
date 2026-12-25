@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+import tools.score_boolean_procedure_cycle_independent as cycle_scorer
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sentientos.experimental_procedural_skill import (
@@ -14,11 +15,13 @@ from tools.score_boolean_procedure_cycle_independent import (
     PROGRAM_RESPONSE_SCHEMA,
     audit_boolean_procedure_cycle_roster,
     boolean_procedure_task_digest,
+    close_boolean_procedure_cycle_generation,
     create_boolean_procedure_score_attestation,
     release_boolean_procedure_acquisition_examples,
     release_boolean_procedure_scoring_probes,
     score_boolean_procedure_cycle_task,
     score_boolean_procedure_cycle_program,
+    score_boolean_procedure_cycle_qualification,
     verify_boolean_procedure_score_attestation,
 )
 
@@ -346,6 +349,63 @@ def test_program_score_separates_wrong_invalid_and_abstained_candidates():
             "status": [], "candidate_program": None})
 
 
+def test_qualification_feedback_never_evaluates_or_returns_heldout(
+        monkeypatch: pytest.MonkeyPatch):
+    task = _task()
+    digest = boolean_procedure_task_digest(task=task)
+    response = {"schema_version": PROGRAM_RESPONSE_SCHEMA,
+        "task_digest": digest, "status": "candidate",
+        "candidate_program": task["program"]}
+    reference_answer = cycle_scorer._reference_answer
+    heldout_inputs = {-2, 99, 0, 2}
+
+    def guarded_reference(task_value, value):
+        if value in heldout_inputs:
+            raise AssertionError("heldout_reference_was_evaluated")
+        return reference_answer(task_value, value)
+
+    monkeypatch.setattr(cycle_scorer, "_reference_answer",
+        guarded_reference)
+    score = score_boolean_procedure_cycle_qualification(task=task,
+        response=response)
+    assert score["candidate_qualified"] is True
+    assert score["outcomes_by_role"]["qualification"]["correct"] == 2
+    assert score["heldout_evaluated"] is False
+    assert score["heldout_answers_accessed"] is False
+    assert "heldout" not in score["outcomes_by_role"]
+    assert "heldout_accuracy_numerator" not in score
+
+
+def test_qualification_feedback_can_be_attested_without_heldout_fields():
+    task = _task()
+    response = {"schema_version": PROGRAM_RESPONSE_SCHEMA,
+        "task_digest": boolean_procedure_task_digest(task=task),
+        "status": "candidate", "candidate_program": task["program"]}
+    score = score_boolean_procedure_cycle_qualification(task=task,
+        response=response)
+    signer = Ed25519PrivateKey.generate()
+    public_key = signer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    protocol_digest = "sha256:" + "1" * 64
+    software_digest = "sha256:" + "2" * 64
+    attestation = create_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=software_digest,
+        signing_key_id="qualification-scorer-v1", score=score,
+        signer=signer.sign)
+    assert verify_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=software_digest,
+        signing_key_id="qualification-scorer-v1", public_key=public_key,
+        score=score, attestation=attestation) is True
+    assert verify_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=software_digest,
+        signing_key_id="qualification-scorer-v1", public_key=public_key,
+        score={**score, "candidate_qualified": False},
+        attestation=attestation) is False
+
+
 def _cycle_task(generation: int, depth: int) -> dict:
     task = _task()
     task["task_id"] = f"cycle-task-g{generation}"
@@ -432,6 +492,73 @@ def test_roster_audit_requires_matched_conditions_novel_inputs_and_increasing_de
     assert audit["reference_answers_evaluated"] is False
     assert "integer_equals" not in str(audit)
     assert "probe_rows" not in str(audit)
+
+
+def _accepted_generation_responses(cohort: dict, generation_index: int
+        ) -> dict:
+    result = {}
+    generation = cohort["generations"][generation_index]
+    for condition in cohort["conditions"]:
+        result[condition] = {}
+        for task in generation["tasks_by_condition"][condition]:
+            task_digest = boolean_procedure_task_digest(task=task)
+            result[condition][task_digest] = {
+                "schema_version": PROGRAM_RESPONSE_SCHEMA,
+                "task_digest": task_digest,
+                "status": "candidate",
+                "candidate_program": task["program"],
+            }
+    return result
+
+
+def test_generation_close_requires_all_qualification_before_heldout_scoring(
+        monkeypatch):
+    cohort = _cohort()
+    responses = _accepted_generation_responses(cohort, 0)
+    original_final_scorer = cycle_scorer.score_boolean_procedure_cycle_program
+    final_calls = []
+
+    def counted_final_scorer(**kwargs):
+        final_calls.append(kwargs["task"])
+        return original_final_scorer(**kwargs)
+
+    monkeypatch.setattr(cycle_scorer,
+        "score_boolean_procedure_cycle_program", counted_final_scorer)
+    closed = close_boolean_procedure_cycle_generation(cohort=cohort,
+        generation_index=0, accepted_responses=responses)
+    assert len(final_calls) == len(cohort["conditions"])
+    assert closed["all_candidates_qualified_before_heldout_scoring"] is True
+    assert closed["heldout_scoring_complete"] is True
+    assert closed["condition_task_counts"] == {
+        condition: 1 for condition in cohort["conditions"]}
+    assert all(row["heldout_accuracy_numerator"]
+        == row["heldout_accuracy_denominator"]
+        for rows in closed["condition_scores"].values() for row in rows)
+    assert closed["answer_values_recorded"] is False
+    assert closed["answer_values_revealed"] is False
+    semantic = {key: value for key, value in closed.items()
+        if key != "close_digest"}
+    assert closed["close_digest"] == cycle_scorer._digest(semantic)
+
+
+def test_generation_close_never_opens_heldout_if_any_candidate_fails(
+        monkeypatch):
+    cohort = _cohort()
+    responses = _accepted_generation_responses(cohort, 0)
+    condition = cohort["conditions"][-1]
+    task = cohort["generations"][0]["tasks_by_condition"][condition][0]
+    task_digest = boolean_procedure_task_digest(task=task)
+    responses[condition][task_digest]["candidate_program"] = [
+        {"op": "text_contains_literal", "value": "not-in-this-roster"}]
+    final_calls = []
+    monkeypatch.setattr(cycle_scorer,
+        "score_boolean_procedure_cycle_program",
+        lambda **kwargs: final_calls.append(kwargs) or {})
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_generation_qualification_incomplete"):
+        close_boolean_procedure_cycle_generation(cohort=cohort,
+            generation_index=0, accepted_responses=responses)
+    assert final_calls == []
 
 
 def test_roster_audit_rejects_control_roster_mismatch_overlap_and_depth_regression():

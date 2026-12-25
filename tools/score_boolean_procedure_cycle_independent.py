@@ -33,6 +33,8 @@ _MAX_INT = 1_000_000
 _MAX_STRING = 4096
 _MAX_SEQUENCE = 256
 _MAX_PROGRAM = 16
+TEXT_CANDIDATE_GRAMMAR = "sentientos.text_candidate_grammar:tokens-v1"
+_CERTIFIED_TEXT_TASK_FAMILY = "typed-text-boolean-cycle-v2"
 CYCLE_CONDITIONS = (
     "no-library-no-history",
     "library-no-history",
@@ -357,10 +359,17 @@ def audit_boolean_procedure_cycle_roster(*,
                 "boolean_cycle_roster_condition_rosters_mismatch")
 
         depths: list[int] = []
+        depth_certificates: list[dict[str, Any]] = []
         generation_programs: set[str] = set()
         generation_contexts: set[str] = set()
         for task_digest in reference_digests:
             task = checked_tasks_by_digest[task_digest]
+            if task["task_family_id"] == _CERTIFIED_TEXT_TASK_FAMILY:
+                depth_certificate = audit_text_candidate_minimum_depth(task=task)
+                if not depth_certificate["minimum_depth_verified"]:
+                    raise BooleanProcedureScoreError(
+                        "boolean_cycle_task_minimum_depth_not_verified")
+                depth_certificates.append(depth_certificate)
             if task["task_id"] in seen_task_ids:
                 raise BooleanProcedureScoreError(
                     "boolean_cycle_roster_task_id_reused")
@@ -400,6 +409,11 @@ def audit_boolean_procedure_cycle_roster(*,
             "task_digests": reference_digests,
             "minimum_program_depth": minimum_depth,
             "maximum_program_depth": maximum_depth,
+            "minimum_candidate_depth_verified": (
+                len(depth_certificates) == len(reference_digests)),
+            "candidate_grammar_id": (TEXT_CANDIDATE_GRAMMAR
+                if len(depth_certificates) == len(reference_digests)
+                else None),
         })
 
     semantic = {
@@ -413,6 +427,9 @@ def audit_boolean_procedure_cycle_roster(*,
         "cross_task_input_overlap_count": 0,
         "cross_generation_program_reuse_count": 0,
         "generation_rows": generation_rows,
+        "candidate_grammar_id": (TEXT_CANDIDATE_GRAMMAR
+            if all(row["candidate_grammar_id"] == TEXT_CANDIDATE_GRAMMAR
+                for row in generation_rows) else None),
         "reference_answers_evaluated": False,
         "answer_values_recorded": False,
         "authority": False,
@@ -483,6 +500,136 @@ def _reference_answer(task: Mapping[str, Any], value: Any) -> bool:
     if type(result) is not bool:
         raise BooleanProcedureScoreError("boolean_cycle_reference_output_invalid")
     return result
+
+
+def audit_text_candidate_minimum_depth(*, task: Mapping[str, Any]
+        ) -> dict[str, Any]:
+    """Prove no shorter candidate fits labeled acquisition/qualification rows.
+
+    This audit is deliberately limited to a finite, declared grammar. Candidate
+    constants are nonempty whitespace-delimited tokens observed in acquisition
+    or qualification inputs; text transforms are reverse, prefix, suffix,
+    literal replacement, or token-conditional replacement; terminal tests are
+    literal contains/starts/ends or character-length parity. It does not search
+    held-out inputs and does not claim semantic minimality outside this grammar.
+    """
+    checked = _validate_task(task)
+    if checked["input_type"] != "text":
+        raise BooleanProcedureScoreError("text_candidate_grammar_input_invalid")
+    target_depth = len(checked["program"])
+    if target_depth > 3:
+        raise BooleanProcedureScoreError("text_candidate_grammar_depth_unsupported")
+    rows = [row for row in checked["probe_rows"]
+        if row["role"] in {"acquisition", "qualification"}]
+    inputs = [row["input"] for row in rows]
+    targets = tuple(_reference_answer(checked, value) for value in inputs)
+    words = tuple(sorted({word for value in inputs for word in value.split()}))
+    if not words:
+        raise BooleanProcedureScoreError("text_candidate_grammar_vocabulary_empty")
+    word_set = set(words)
+    transforms_in_grammar = {"text_reverse", "text_prefix", "text_suffix",
+        "text_replace_literal", "text_replace_after_token"}
+    terminal = checked["program"][-1]
+    if terminal["op"] not in {"text_contains_literal",
+            "text_starts_with_literal", "text_ends_with_literal",
+            "text_length_parity"}:
+        raise BooleanProcedureScoreError(
+            "text_candidate_reference_outside_grammar")
+    if (terminal["op"] != "text_length_parity"
+            and terminal["value"] not in word_set):
+        raise BooleanProcedureScoreError(
+            "text_candidate_reference_outside_grammar")
+    for operation in checked["program"][:-1]:
+        name = operation["op"]
+        if name not in transforms_in_grammar:
+            raise BooleanProcedureScoreError(
+                "text_candidate_reference_outside_grammar")
+        constants = [operation[key] for key in (
+            ("value",) if name in {"text_prefix", "text_suffix"}
+            else ("target", "replacement") if name == "text_replace_literal"
+            else ("preceding_token", "target_token", "replacement")
+            if name == "text_replace_after_token" else ())]
+        if any(value not in word_set and value != "" for value in constants):
+            raise BooleanProcedureScoreError(
+                "text_candidate_reference_outside_grammar")
+
+    def matches(program: Sequence[Mapping[str, Any]],
+            values: Sequence[str] = inputs) -> bool:
+        return tuple(_reference_answer({"program": list(program)}, value)
+            for value in values) == targets
+
+    predicates: list[dict[str, Any]] = [
+        {"op": "text_length_parity", "parity": parity}
+        for parity in (0, 1)]
+    for word in words:
+        predicates.extend((
+            {"op": "text_contains_literal", "value": word},
+            {"op": "text_starts_with_literal", "value": word},
+            {"op": "text_ends_with_literal", "value": word},
+        ))
+
+    one_stage_count = len(predicates)
+    if any(matches((predicate,)) for predicate in predicates):
+        return {"grammar_id": TEXT_CANDIDATE_GRAMMAR,
+            "labeled_probe_count": len(rows),
+            "observed_token_count": len(words),
+            "tested_shorter_candidate_count": one_stage_count,
+            "minimum_depth_verified": target_depth == 1}
+    if target_depth <= 2:
+        return {"grammar_id": TEXT_CANDIDATE_GRAMMAR,
+            "labeled_probe_count": len(rows),
+            "observed_token_count": len(words),
+            "tested_shorter_candidate_count": one_stage_count,
+            "minimum_depth_verified": True}
+
+    transforms: list[dict[str, Any]] = [{"op": "text_reverse"}]
+    for word in words:
+        transforms.extend((
+            {"op": "text_prefix", "value": word},
+            {"op": "text_suffix", "value": word},
+        ))
+    replacements = (*words, "")
+    for target in words:
+        for replacement in replacements:
+            transforms.append({"op": "text_replace_literal",
+                "target": target, "replacement": replacement})
+    for preceding in words:
+        for target in words:
+            for replacement in replacements:
+                transforms.append({"op": "text_replace_after_token",
+                    "preceding_token": preceding, "target_token": target,
+                    "replacement": replacement})
+
+    tested = one_stage_count
+    for transform in transforms:
+        transformed: list[str] = []
+        for value in inputs:
+            try:
+                result = _apply_reference_operation(value, transform)
+            except BooleanProcedureScoreError:
+                transformed = []
+                break
+            if not isinstance(result, str):
+                transformed = []
+                break
+            transformed.append(result)
+        if not transformed:
+            continue
+        for predicate in predicates:
+            tested += 1
+            outputs = tuple(_apply_reference_operation(value, predicate)
+                for value in transformed)
+            if outputs == targets:
+                return {"grammar_id": TEXT_CANDIDATE_GRAMMAR,
+                    "labeled_probe_count": len(rows),
+                    "observed_token_count": len(words),
+                    "tested_shorter_candidate_count": tested,
+                    "minimum_depth_verified": False}
+    return {"grammar_id": TEXT_CANDIDATE_GRAMMAR,
+        "labeled_probe_count": len(rows),
+        "observed_token_count": len(words),
+        "tested_shorter_candidate_count": tested,
+        "minimum_depth_verified": True}
 
 
 def score_boolean_procedure_cycle_task(*, task: Mapping[str, Any],
@@ -591,6 +738,188 @@ def _validate_candidate_program(program: Any, input_type: str) -> list[dict[str,
     return checked
 
 
+def score_boolean_procedure_cycle_qualification(*, task: Mapping[str, Any],
+        response: Mapping[str, Any]) -> dict[str, Any]:
+    """Return acquisition/qualification feedback without evaluating held-out rows.
+
+    This is the per-candidate oracle response used during acquisition. It has
+    no held-out counts or commitments, and the function never evaluates a
+    held-out reference answer. Final held-out scoring remains a separate
+    generation-close operation.
+    """
+    checked_task = _validate_task(task)
+    task_digest = _digest(checked_task)
+    if (not isinstance(response, Mapping)
+            or set(response) != {"schema_version", "task_digest", "status",
+                "candidate_program"}
+            or response.get("schema_version") != PROGRAM_RESPONSE_SCHEMA
+            or response.get("task_digest") != task_digest
+            or not isinstance(response.get("status"), str)
+            or response.get("status") not in {"candidate", "abstained"}
+            or (response.get("status") == "abstained"
+                and response.get("candidate_program") is not None)
+            or (response.get("status") == "candidate"
+                and not isinstance(response.get("candidate_program"), list))):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_program_response_invalid")
+
+    candidate: list[dict[str, Any]] | None = None
+    candidate_error = False
+    if response["status"] == "candidate":
+        try:
+            candidate = _validate_candidate_program(
+                response["candidate_program"], checked_task["input_type"])
+        except BooleanProcedureScoreError:
+            candidate_error = True
+    by_role: dict[str, Counter[str]] = {
+        "acquisition": Counter(), "qualification": Counter()}
+    for row in checked_task["probe_rows"]:
+        if row["role"] == "heldout":
+            continue
+        if response["status"] == "abstained":
+            outcome = "abstained"
+        elif candidate_error or candidate is None:
+            outcome = "invalid"
+        else:
+            value = row["input"]
+            try:
+                for operation in candidate:
+                    value = _apply_reference_operation(value, operation)
+            except (BooleanProcedureScoreError, ArithmeticError, TypeError,
+                    ValueError):
+                outcome = "invalid"
+            else:
+                if type(value) is not bool:
+                    outcome = "invalid"
+                elif value == _reference_answer(checked_task, row["input"]):
+                    outcome = "correct"
+                else:
+                    outcome = "wrong"
+        by_role[row["role"]][outcome] += 1
+
+    acquisition = by_role["acquisition"]
+    qualification = by_role["qualification"]
+    qualified = (candidate is not None and not candidate_error
+        and acquisition["correct"] == sum(acquisition.values())
+        and qualification["correct"] == sum(qualification.values()))
+    semantic = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_qualification_score:v1",
+        "task_digest": task_digest,
+        "response_digest": _digest(response),
+        "candidate_program_digest": (_digest(candidate)
+            if candidate is not None and not candidate_error else None),
+        "candidate_qualified": qualified,
+        "outcomes_by_role": {
+            role: {outcome: counts[outcome] for outcome in (
+                "correct", "wrong", "abstained", "invalid")}
+            for role, counts in by_role.items()},
+        "acquisition_probe_count": sum(acquisition.values()),
+        "qualification_probe_count": sum(qualification.values()),
+        "heldout_evaluated": False,
+        "heldout_answers_accessed": False,
+        "answer_values_recorded": False,
+        "answer_values_revealed": False,
+        "authority": False,
+    }
+    return {**semantic, "score_digest": _digest(semantic)}
+
+
+def close_boolean_procedure_cycle_generation(*, cohort: Mapping[str, Any],
+        generation_index: int,
+        accepted_responses: Mapping[str, Mapping[str, Mapping[str, Any]]]
+        ) -> dict[str, Any]:
+    """Close one complete matched generation after a qualification barrier.
+
+    ``accepted_responses`` is keyed by condition and nonce-bound task digest.
+    The function requires the exact frozen condition/task roster. It scores
+    every candidate using the qualification-only scorer first; if any
+    candidate fails, no held-out scoring call is made. Only after all arms and
+    tasks qualify does it compute final program scores and return an
+    answer-free, digest-bound generation receipt.
+
+    This is an oracle-side batch operation. The caller must keep the cohort
+    and responses in the private scoring domain and must separately attest the
+    returned scores when the OS-separated scorer workflow is used.
+    """
+    if (type(generation_index) is not int or generation_index < 0
+            or not isinstance(accepted_responses, Mapping)):
+        raise BooleanProcedureScoreError("boolean_cycle_generation_close_input_invalid")
+    roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
+    generations = cohort["generations"]
+    if generation_index >= len(generations):
+        raise BooleanProcedureScoreError("boolean_cycle_generation_index_invalid")
+    generation = generations[generation_index]
+    conditions = cohort["conditions"]
+    if set(accepted_responses) != set(conditions):
+        raise BooleanProcedureScoreError("boolean_cycle_generation_responses_incomplete")
+
+    checked: list[tuple[str, dict[str, Any], Mapping[str, Any], dict[str, Any]]] = []
+    for condition in conditions:
+        tasks = generation["tasks_by_condition"][condition]
+        response_map = accepted_responses[condition]
+        if not isinstance(response_map, Mapping):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_generation_responses_incomplete")
+        task_by_digest = {_digest(_validate_task(task)): _validate_task(task)
+            for task in tasks}
+        if set(response_map) != set(task_by_digest):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_generation_responses_incomplete")
+        for task_digest, task in task_by_digest.items():
+            response = response_map[task_digest]
+            qualification = score_boolean_procedure_cycle_qualification(
+                task=task, response=response)
+            if qualification["candidate_qualified"] is not True:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_generation_qualification_incomplete")
+            checked.append((condition, task, response, qualification))
+
+    # This second pass is deliberately unreachable until the entire matched
+    # generation has passed qualification.
+    condition_scores: dict[str, list[dict[str, Any]]] = {
+        condition: [] for condition in conditions}
+    for condition, task, response, qualification in checked:
+        final_score = score_boolean_procedure_cycle_program(
+            task=task, response=response)
+        if (final_score["candidate_qualified"] is not True
+                or final_score["task_digest"] != qualification["task_digest"]
+                or final_score["response_digest"] != qualification[
+                    "response_digest"]):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_generation_score_binding_invalid")
+        condition_scores[condition].append({
+            "task_digest": final_score["task_digest"],
+            "response_digest": final_score["response_digest"],
+            "qualification_score_digest": qualification["score_digest"],
+            "final_score_digest": final_score["score_digest"],
+            "heldout_accuracy_numerator": final_score[
+                "heldout_accuracy_numerator"],
+            "heldout_accuracy_denominator": final_score[
+                "heldout_accuracy_denominator"],
+            "outcomes_by_role": final_score["outcomes_by_role"],
+        })
+    semantic = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_generation_close:v1",
+        "cohort_id": cohort["cohort_id"],
+        "cycle_design_digest": cohort["cycle_design_digest"],
+        "roster_digest": roster_audit["roster_digest"],
+        "generation_index": generation_index,
+        "generation_id": generation["generation_id"],
+        "condition_task_counts": {
+            condition: len(condition_scores[condition])
+            for condition in conditions},
+        "condition_scores": condition_scores,
+        "all_candidates_qualified_before_heldout_scoring": True,
+        "heldout_scoring_complete": True,
+        "answer_values_recorded": False,
+        "answer_values_revealed": False,
+        "authority": False,
+    }
+    return {**semantic, "close_digest": _digest(semantic)}
+
+
 def score_boolean_procedure_cycle_program(*, task: Mapping[str, Any],
         response: Mapping[str, Any]) -> dict[str, Any]:
     """Independently execute an acquired program and score all task roles.
@@ -688,6 +1017,66 @@ def score_boolean_procedure_cycle_program(*, task: Mapping[str, Any],
 
 def _score_semantic(score: Mapping[str, Any]) -> dict[str, Any]:
     program_schema = "sentientos.boolean_procedure_cycle_program_score:v1"
+    qualification_schema = (
+        "sentientos.boolean_procedure_cycle_qualification_score:v1")
+    if isinstance(score, Mapping) and score.get("schema_version") == (
+            qualification_schema):
+        required = {"schema_version", "task_digest", "response_digest",
+            "candidate_program_digest", "candidate_qualified",
+            "outcomes_by_role", "acquisition_probe_count",
+            "qualification_probe_count", "heldout_evaluated",
+            "heldout_answers_accessed", "answer_values_recorded",
+            "answer_values_revealed", "authority", "score_digest"}
+        if (set(score) != required
+                or not _is_digest(score.get("task_digest"))
+                or not _is_digest(score.get("response_digest"))
+                or (score.get("candidate_program_digest") is not None
+                    and not _is_digest(score.get("candidate_program_digest")))
+                or type(score.get("candidate_qualified")) is not bool
+                or type(score.get("acquisition_probe_count")) is not int
+                or score["acquisition_probe_count"] < 1
+                or type(score.get("qualification_probe_count")) is not int
+                or score["qualification_probe_count"] < 1
+                or score.get("heldout_evaluated") is not False
+                or score.get("heldout_answers_accessed") is not False
+                or score.get("answer_values_recorded") is not False
+                or score.get("answer_values_revealed") is not False
+                or score.get("authority") is not False
+                or not _is_digest(score.get("score_digest"))):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_qualification_score_invalid")
+        role_names = {"acquisition", "qualification"}
+        observed = score.get("outcomes_by_role")
+        if not isinstance(observed, Mapping) or set(observed) != role_names:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_qualification_score_invalid")
+        for role, expected_count in (
+                ("acquisition", score["acquisition_probe_count"]),
+                ("qualification", score["qualification_probe_count"])):
+            counts = observed[role]
+            if (not isinstance(counts, Mapping)
+                    or set(counts) != {"correct", "wrong", "abstained", "invalid"}
+                    or any(type(counts[key]) is not int or counts[key] < 0
+                        for key in counts)
+                    or sum(counts.values()) != expected_count):
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_qualification_score_invalid")
+        acquisition = observed["acquisition"]
+        qualification = observed["qualification"]
+        qualified_from_counts = (
+            score["candidate_program_digest"] is not None
+            and acquisition["correct"] == score["acquisition_probe_count"]
+            and qualification["correct"] == score["qualification_probe_count"])
+        if score["candidate_qualified"] != qualified_from_counts:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_qualification_score_invalid")
+        semantic = {key: value for key, value in score.items()
+            if key != "score_digest"}
+        if score["score_digest"] != _digest(semantic):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_qualification_score_digest_mismatch")
+        return semantic
+
     if isinstance(score, Mapping) and score.get("schema_version") == program_schema:
         required = {"schema_version", "task_digest", "response_digest",
             "candidate_program_digest", "candidate_qualified",
