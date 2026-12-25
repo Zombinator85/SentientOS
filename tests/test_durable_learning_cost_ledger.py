@@ -44,13 +44,15 @@ def _plan() -> tuple[dict[str, list[str]], dict[str, list[str]]]:
             "candidate_example_executions"],
         "retained-qualification": ["qualification_examples"],
         "retained-target": ["feedback_records",
-            "candidate_example_executions", "wall_clock_runner_seconds"],
+            "candidate_example_executions", "wall_clock_runner_seconds",
+            "wall_clock_runner_ns"],
         "retained-heldout": ["heldout_validation_examples"],
         "baseline-source": ["feedback_records",
             "candidate_example_executions"],
         "baseline-qualification": ["qualification_examples"],
         "baseline-target": ["feedback_records",
-            "candidate_example_executions", "wall_clock_runner_seconds"],
+            "candidate_example_executions", "wall_clock_runner_seconds",
+            "wall_clock_runner_ns"],
         "baseline-heldout": ["heldout_validation_examples"],
     }
     return stages, dimensions
@@ -306,6 +308,8 @@ def _observations() -> list[dict[str, object]]:
             "candidate_example_executions", 20, "1"),
         _observation("retained", "retained-target",
             "wall_clock_runner_seconds", 20, "9"),
+        _observation("retained", "retained-target",
+            "wall_clock_runner_ns", 20_000_000_000, "b"),
         _observation("retained", "retained-heldout",
             "heldout_validation_examples", 20, "7"),
         _observation("no-retention", "baseline-source", "feedback_records", 3, "2"),
@@ -318,6 +322,8 @@ def _observations() -> list[dict[str, object]]:
             "candidate_example_executions", 50, "6"),
         _observation("no-retention", "baseline-target",
             "wall_clock_runner_seconds", 30, "a"),
+        _observation("no-retention", "baseline-target",
+            "wall_clock_runner_ns", 30_000_000_000, "c"),
         _observation("no-retention", "baseline-heldout",
             "heldout_validation_examples", 20, "8"),
     ]
@@ -360,6 +366,10 @@ def test_lifecycle_cost_totals_keep_units_and_conditions_separate() -> None:
         "wall_clock_runner_seconds"]["unit"] == "second"
     assert ledger["conditions"]["retained"]["cost_by_dimension"][
         "wall_clock_runner_seconds"]["total"] == 20
+    assert ledger["conditions"]["retained"]["cost_by_dimension"][
+        "wall_clock_runner_ns"]["unit"] == "nanosecond"
+    assert ledger["conditions"]["retained"]["cost_by_dimension"][
+        "wall_clock_runner_ns"]["total"] == 20_000_000_000
     assert ledger["different_units_combined"] is False
     assert ledger["learning_established"] is False
     assert ledger["authority"] is False
