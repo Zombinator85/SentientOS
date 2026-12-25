@@ -80,6 +80,39 @@ def _operation_signature(operation: Any) -> tuple[str, str]:
                 or abs(operation["offset"]) > _MAX_INT):
             raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
         return "integer", "integer"
+    if name == "text_reverse":
+        if set(operation) != {"op"}:
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "text", "text"
+    if name in {"text_prefix", "text_suffix"}:
+        if (set(operation) != {"op", "value"}
+                or not isinstance(operation["value"], str)
+                or len(operation["value"]) > 256):
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "text", "text"
+    if name == "text_replace_literal":
+        if (set(operation) != {"op", "target", "replacement"}
+                or not isinstance(operation["target"], str)
+                or not operation["target"]
+                or not isinstance(operation["replacement"], str)
+                or len(operation["target"]) > 256
+                or len(operation["replacement"]) > 256):
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "text", "text"
+    if name == "text_replace_after_token":
+        if (set(operation) != {"op", "preceding_token", "target_token",
+                "replacement"}
+                or any(not isinstance(operation[key], str)
+                    for key in ("preceding_token", "target_token",
+                        "replacement"))
+                or not operation["preceding_token"]
+                or not operation["target_token"]
+                or any(len(operation[key]) > 256 for key in (
+                    "preceding_token", "target_token", "replacement"))
+                or any(any(char.isspace() for char in operation[key])
+                    for key in ("preceding_token", "target_token"))):
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "text", "text"
     if name in {"integer_equals", "integer_greater_than"}:
         if (set(operation) != {"op", "value"}
                 or type(operation["value"]) is not int
@@ -381,6 +414,28 @@ def _apply_reference_operation(value: Any,
     name = operation["op"]
     if name == "integer_affine":
         return operation["multiplier"] * value + operation["offset"]
+    if name == "text_reverse":
+        return value[::-1]
+    if name == "text_prefix":
+        return operation["value"] + value
+    if name == "text_suffix":
+        return value + operation["value"]
+    if name == "text_replace_literal":
+        return value.replace(operation["target"], operation["replacement"])
+    if name == "text_replace_after_token":
+        parts: list[str] = []
+        cursor = 0
+        previous_token: str | None = None
+        for match in re.finditer(r"\S+", value):
+            token = match.group(0)
+            parts.append(value[cursor:match.start()])
+            parts.append(operation["replacement"]
+                if previous_token == operation["preceding_token"]
+                and token == operation["target_token"] else token)
+            previous_token = token
+            cursor = match.end()
+        parts.append(value[cursor:])
+        return "".join(parts)
     if name == "integer_equals":
         return value == operation["value"]
     if name == "integer_greater_than":

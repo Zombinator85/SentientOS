@@ -3,6 +3,10 @@ from __future__ import annotations
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from sentientos.experimental_procedural_skill import (
+    build_experimental_procedure,
+    execute_experimental_procedure,
+)
 
 from tools.score_boolean_procedure_cycle_independent import (
     BooleanProcedureScoreError,
@@ -98,6 +102,21 @@ def test_releases_source_labels_and_scores_qualification_and_holdout_only():
         "source-end", "prefix-end", "end-x", False),
     ("text", [{"op": "text_length_parity", "parity": 1}],
         "even", "odd", "abc", True),
+    ("text", [{"op": "text_reverse"},
+        {"op": "text_contains_literal", "value": "needle"}],
+        "eldeen", "nope", "xeldeeny", True),
+    ("text", [{"op": "text_prefix", "value": "tag:"},
+        {"op": "text_contains_literal", "value": "tag:"}],
+        "source", "qualification", "heldout", True),
+    ("text", [{"op": "text_replace_literal", "target": "old",
+        "replacement": "new"}, {"op": "text_reverse"},
+        {"op": "text_contains_literal", "value": "wen"}],
+        "old", "other", "old again", True),
+    ("text", [{"op": "text_replace_after_token",
+        "preceding_token": "src", "target_token": "old",
+        "replacement": "new"}, {"op": "text_reverse"},
+        {"op": "text_contains_literal", "value": "wen"}],
+        "src old", "src other", "src old tail", True),
     ("sequence_text", [{"op": "sequence_contains_literal",
         "value": "needle"}], ["hay"], ["needle"], ["hay", "needle"], True),
     ("sequence_text", [{"op": "sequence_first_contains_literal",
@@ -145,6 +164,15 @@ def test_reference_scorer_supports_each_input_type_and_operator_family(
     }
     score = score_boolean_procedure_cycle_task(task=task, response=response)
     assert score["outcomes_by_role"]["heldout"]["correct"] == 1
+    runtime_procedure = build_experimental_procedure(
+        skill_id="independent-scorer-runtime-parity",
+        task_family_id="scorer-runtime-parity-fixture",
+        input_type=input_type, output_type="boolean", program=program,
+        source_bindings=[{"source_id": "fixture-source",
+            "source_digest": "sha256:" + "c" * 64}],
+        recurrence_context_id="ctx_" + "d" * 64)
+    assert execute_experimental_procedure(runtime_procedure,
+        heldout_input) is expected_heldout
 
 
 def test_task_commitment_and_exact_boolean_types_fail_closed():
@@ -251,35 +279,53 @@ def test_score_attestation_binds_protocol_software_response_and_score():
 
 def _cycle_task(generation: int, depth: int) -> dict:
     task = _task()
-    base = generation * 100
     task["task_id"] = f"cycle-task-g{generation}"
+    task["task_family_id"] = "typed-text-boolean-composition-v1"
+    task["input_type"] = "text"
     task["custody_nonce"] = f"{generation + 1:064x}"
     task["recurrence_context_id"] = "ctx_" + f"{generation + 1:064x}"
     if depth == 1:
+        marker = f"needle-g{generation}"
         task["program"] = [
-            {"op": "integer_greater_than", "value": base + 5}]
+            {"op": "text_contains_literal", "value": marker}]
+        inputs = (f"source {marker}",
+            f"source-without-mark-g{generation}", f"q {marker}",
+            f"h{generation}-absent", marker)
     elif depth == 2:
+        marker = f"M{generation}x"
         task["program"] = [
-            {"op": "integer_affine", "multiplier": 2, "offset": 1},
-            {"op": "integer_greater_than", "value": 2 * base + 5}]
+            {"op": "text_reverse"},
+            {"op": "text_contains_literal", "value": marker}]
+        reversed_marker = marker[::-1]
+        inputs = (f"source {reversed_marker}", f"source {marker}",
+            f"q {reversed_marker}", f"h{generation}-absent",
+            f"prefix_{reversed_marker}_suffix")
     elif depth == 3:
+        preceding = f"src{generation}"
+        target = f"old{generation}"
+        replacement = f"new{generation}"
         task["program"] = [
-            {"op": "integer_affine", "multiplier": 2, "offset": 1},
-            {"op": "integer_affine", "multiplier": 3, "offset": 2},
-            {"op": "integer_greater_than", "value": 6 * base + 29}]
+            {"op": "text_replace_after_token",
+                "preceding_token": preceding, "target_token": target,
+                "replacement": replacement},
+            {"op": "text_reverse"},
+            {"op": "text_contains_literal", "value": replacement[::-1]}]
+        inputs = (f"{preceding} {target}", f"{preceding} other",
+            f"q {preceding} {target} x", f"h{generation}-absent",
+            f"{preceding} {target} tail")
     else:
         raise ValueError("fixture_cycle_depth_invalid")
     task["probe_rows"] = [
         {"probe_id": f"a{generation}x", "role": "acquisition",
-            "input": base + 1},
+            "input": inputs[0]},
         {"probe_id": f"a{generation}y", "role": "acquisition",
-            "input": base + 2},
+            "input": inputs[1]},
         {"probe_id": f"q{generation}x", "role": "qualification",
-            "input": base + 3},
+            "input": inputs[2]},
         {"probe_id": f"h{generation}x", "role": "heldout",
-            "input": base + 4},
+            "input": inputs[3]},
         {"probe_id": f"h{generation}y", "role": "heldout",
-            "input": base + 6},
+            "input": inputs[4]},
     ]
     return task
 
@@ -329,7 +375,7 @@ def test_roster_audit_rejects_control_roster_mismatch_overlap_and_depth_regressi
 
     overlapping = _cohort()
     overlapping_task = _cycle_task(1, 2)
-    overlapping_task["probe_rows"][0]["input"] = 1
+    overlapping_task["probe_rows"][0]["input"] = "source needle-g0"
     overlapping["generations"][1]["tasks_by_condition"] = {
         condition: [overlapping_task]
         for condition in overlapping["conditions"]}
