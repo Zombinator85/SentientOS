@@ -114,6 +114,11 @@ def test_releases_source_labels_and_scores_qualification_and_holdout_only():
         1, -6, 9, True),
     ("integer", [{"op": "integer_in_closed_range", "minimum": -2,
         "maximum": 2}], -3, 2, 1, True),
+    ("integer", [
+        {"op": "integer_affine", "multiplier": 2, "offset": 1},
+        {"op": "integer_affine", "multiplier": 3, "offset": 2},
+        {"op": "integer_greater_than", "value": 10}],
+        0, 2, 3, True),
 ])
 def test_reference_scorer_supports_each_input_type_and_operator_family(
         input_type: str, program: list[dict], source_input: object,
@@ -250,8 +255,20 @@ def _cycle_task(generation: int, depth: int) -> dict:
     task["task_id"] = f"cycle-task-g{generation}"
     task["custody_nonce"] = f"{generation + 1:064x}"
     task["recurrence_context_id"] = "ctx_" + f"{generation + 1:064x}"
-    task["program"] = ([{"op": "integer_equals", "value": base + 5}]
-        + [{"op": "boolean_not"} for _ in range(depth - 1)])
+    if depth == 1:
+        task["program"] = [
+            {"op": "integer_greater_than", "value": base + 5}]
+    elif depth == 2:
+        task["program"] = [
+            {"op": "integer_affine", "multiplier": 2, "offset": 1},
+            {"op": "integer_greater_than", "value": 2 * base + 5}]
+    elif depth == 3:
+        task["program"] = [
+            {"op": "integer_affine", "multiplier": 2, "offset": 1},
+            {"op": "integer_affine", "multiplier": 3, "offset": 2},
+            {"op": "integer_greater_than", "value": 6 * base + 29}]
+    else:
+        raise ValueError("fixture_cycle_depth_invalid")
     task["probe_rows"] = [
         {"probe_id": f"a{generation}x", "role": "acquisition",
             "input": base + 1},
