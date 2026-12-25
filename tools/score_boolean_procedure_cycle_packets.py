@@ -84,6 +84,7 @@ SOURCE_FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_source_freeze:v1"
 RUNNER_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v4"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
+_SOURCE_SEED_CLOSE_REQUEST_NAME = "source-seed-close.json"
 _RESPONSE_NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.response\.json\Z")
 _ARM_SLUGS = {
     "no-library-no-history": "nolib-none",
@@ -121,6 +122,12 @@ _IMPLEMENTATION_FILES = tuple(dict.fromkeys((*_SCORER_FILES,
 
 class CycleOraclePacketError(ValueError):
     """A scorer packet, freeze, or OS custody binding is invalid."""
+
+
+def _valid_oracle_request_name(value: Any) -> bool:
+    return (isinstance(value, str)
+        and (_NAME.fullmatch(value) is not None
+            or value == _SOURCE_SEED_CLOSE_REQUEST_NAME))
 
 
 def _canonical(value: Any) -> bytes:
@@ -2043,8 +2050,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(_show_key(), sort_keys=True,
                 separators=(",", ":")))
             return 0
-        if (not isinstance(args.request_name, str)
-                or _NAME.fullmatch(args.request_name) is None):
+        if not _valid_oracle_request_name(args.request_name):
             raise CycleOraclePacketError("cycle_oracle_request_name_invalid")
         _check_directory(path=PRIVATE, owner=CUSTODIAN,
             group=SEALED_GROUP, mode=0o750)

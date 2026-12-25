@@ -48,6 +48,35 @@ def test_oracle_command_does_not_accept_an_arm_or_arbitrary_entrypoint(
             request_name="cycle-score-g0.json", repository_root=tmp_path)
 
 
+def test_oracle_command_accepts_only_the_fixed_source_close_name(
+        tmp_path: Path):
+    identity, command = _request_command(role="oracle", arm_condition=None,
+        request_name="source-seed-close.json", repository_root=tmp_path)
+    assert identity == "sentient-oracle"
+    assert command[-1] == "source-seed-close.json"
+    with pytest.raises(CycleRunnerProcessError,
+            match="cycle_process_request_name_invalid"):
+        _request_command(role="oracle", arm_condition=None,
+            request_name="source-seed-close-anything.json",
+            repository_root=tmp_path)
+    with pytest.raises(CycleRunnerProcessError,
+            match="cycle_process_request_name_invalid"):
+        _request_command(role="oracle", arm_condition=None,
+            request_name="arbitrary.json", repository_root=tmp_path)
+
+
+def test_oracle_response_accepts_fixed_source_close_result_name():
+    packet = (b'{"result_name":"source-seed-close.result.json",'
+        b'"packet_digest":"sha256:' + b"a" * 64 + b'",'
+        b'"authority":false}')
+    assert _parse_response(role="oracle", output=packet)[
+        "result_name"] == "source-seed-close.result.json"
+    arbitrary = packet.replace(b"source-seed-close.result.json", b"other.result.json")
+    with pytest.raises(CycleRunnerProcessError,
+            match="cycle_process_response_invalid"):
+        _parse_response(role="oracle", output=arbitrary)
+
+
 def test_custodian_command_uses_only_the_fixed_action_router(tmp_path: Path):
     identity, command = _request_command(role="custodian",
         arm_condition=None, request_name="custodian-source.json",
