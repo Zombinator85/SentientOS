@@ -193,6 +193,8 @@ provenance change, not evidence that experience improved later acquisition.
   from search depth (composition depth and any depth-specific expansions).
 - Context construction, prompt tokens, and proposer calls for an ordinary
   exposure arm, if that arm is authorized and applicable.
+- Held-out validation examples, derived from the independently scored
+  task-bound score receipt rather than a caller-entered count.
 
 The retained condition includes the source acquisition and qualification costs
 needed to create every retained procedure. The no-retention condition includes

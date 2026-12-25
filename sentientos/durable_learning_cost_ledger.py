@@ -41,6 +41,9 @@ _COST_UNITS = {
     "peak_memory_bytes": "byte",
 }
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_BOOLEAN_SCORE_SCHEMA = "sentientos.boolean_procedure_cycle_score:v1"
+_HELDOUT_SCORE_EVIDENCE_TYPE = (
+    "independently_scored_boolean_cycle_outcome")
 
 
 def _canonical(value: Any) -> bytes:
@@ -319,6 +322,105 @@ def strategy_attempt_cost_observations_from_receipt_bundle(*,
         amounts["qualification_examples"] = score_receipt[
             "qualification_probe_count"]
     evidence_digest = _digest(checked)
+    return [{"condition_id": condition_id, "stage_id": stage_id,
+        "dimension": dimension, "amount": amount,
+        "evidence_digest": evidence_digest, "coverage": "complete"}
+        for dimension, amount in sorted(amounts.items())]
+
+
+def heldout_score_cost_observations_from_receipts(*, condition_id: str,
+        stage_id: str, expected_task_digest: str,
+        score_receipt: Mapping[str, Any],
+        score_evidence_ref: Mapping[str, Any],
+        score_evidence_verifier: Callable[..., Any]
+        ) -> list[dict[str, Any]]:
+    """Derive held-out scoring costs from independent score receipts.
+
+    The receipt schema matches the independent Boolean-cycle scorer. Its
+    evidence verifier must recheck the score and its attestation; the caller
+    supplies neither the held-out count nor a trusted score total. Scorer
+    This projection counts held-out examples only. It makes no claim about
+    the scorer's runtime or memory because the scorer has no such receipt.
+    """
+    expected_fields = {"schema_version", "task_digest", "response_digest",
+        "task_family_id", "qualification_probe_count", "heldout_probe_count",
+        "outcomes_by_role", "probe_outcomes", "reference_answers_evaluated",
+        "answer_values_recorded", "answer_values_revealed", "authority",
+        "score_digest"}
+    if (not _valid_id(condition_id, maximum=64)
+            or not _valid_id(stage_id, maximum=128)
+            or not isinstance(expected_task_digest, str)
+            or _SHA256.fullmatch(expected_task_digest) is None
+            or not isinstance(score_receipt, Mapping)
+            or set(score_receipt) != expected_fields
+            or score_receipt.get("schema_version") != _BOOLEAN_SCORE_SCHEMA
+            or not isinstance(score_receipt.get("task_digest"), str)
+            or _SHA256.fullmatch(score_receipt["task_digest"]) is None
+            or not isinstance(score_receipt.get("response_digest"), str)
+            or _SHA256.fullmatch(score_receipt["response_digest"]) is None
+            or not isinstance(score_receipt.get("score_digest"), str)
+            or _SHA256.fullmatch(score_receipt["score_digest"]) is None
+            or not _valid_id(score_receipt.get("task_family_id"), maximum=128)
+            or type(score_receipt.get("qualification_probe_count")) is not int
+            or score_receipt["qualification_probe_count"] < 0
+            or type(score_receipt.get("heldout_probe_count")) is not int
+            or score_receipt["heldout_probe_count"] <= 0
+            or not isinstance(score_receipt.get("probe_outcomes"), list)
+            or len(score_receipt["probe_outcomes"])
+                != score_receipt["qualification_probe_count"]
+                    + score_receipt["heldout_probe_count"]
+            or score_receipt.get("reference_answers_evaluated") is not True
+            or score_receipt.get("answer_values_recorded") is not False
+            or score_receipt.get("answer_values_revealed") is not False
+            or score_receipt.get("authority") is not False
+            or not isinstance(score_evidence_ref, Mapping)
+            or set(score_evidence_ref) != {"evidence_id", "evidence_digest",
+                "evidence_type"}
+            or not _valid_id(score_evidence_ref.get("evidence_id"), maximum=128)
+            or not isinstance(score_evidence_ref.get("evidence_digest"), str)
+            or _SHA256.fullmatch(score_evidence_ref["evidence_digest"]) is None
+            or score_evidence_ref.get("evidence_type")
+                != _HELDOUT_SCORE_EVIDENCE_TYPE
+            or not callable(score_evidence_verifier)
+            ):
+        raise ValueError("heldout_score_cost_input_invalid")
+    if score_receipt["task_digest"] != expected_task_digest:
+        raise ValueError("heldout_score_task_binding_mismatch")
+    semantic = {key: value for key, value in score_receipt.items()
+        if key != "score_digest"}
+    if score_receipt["score_digest"] != _digest(semantic):
+        raise ValueError("heldout_score_receipt_digest_mismatch")
+    bindings = {
+        "task_digest": expected_task_digest,
+        "response_digest": score_receipt["response_digest"],
+        "score_digest": score_receipt["score_digest"],
+        "task_family_id": score_receipt["task_family_id"],
+        "qualification_probe_count": score_receipt[
+            "qualification_probe_count"],
+        "heldout_probe_count": score_receipt["heldout_probe_count"],
+        "reference_answers_evaluated": True,
+        "answer_values_recorded": False,
+        "answer_values_revealed": False,
+        "authority": False,
+    }
+    proof = score_evidence_verifier(evidence_ref=dict(score_evidence_ref),
+        expected_bindings=bindings)
+    if (not isinstance(proof, Mapping)
+            or set(proof) != {"evidence_id", "evidence_digest", "verified",
+                "bindings"}
+            or proof.get("evidence_id") != score_evidence_ref["evidence_id"]
+            or proof.get("evidence_digest")
+                != score_evidence_ref["evidence_digest"]
+            or proof.get("verified") is not True
+            or proof.get("bindings") != bindings):
+        raise ValueError("heldout_score_receipt_unverified")
+
+    evidence_digest = _digest({
+        "score_receipt": dict(score_receipt),
+        "score_evidence_ref": dict(score_evidence_ref)})
+    amounts = {
+        "heldout_validation_examples": score_receipt["heldout_probe_count"],
+    }
     return [{"condition_id": condition_id, "stage_id": stage_id,
         "dimension": dimension, "amount": amount,
         "evidence_digest": evidence_digest, "coverage": "complete"}

@@ -8,6 +8,7 @@ import pytest
 from sentientos.durable_learning_cost_ledger import (
     build_durable_learning_lifecycle_cost_ledger,
     compare_durable_learning_lifecycle_cost_conditions,
+    heldout_score_cost_observations_from_receipts,
     procedure_archive_correction_cost_observations,
     strategy_attempt_cost_observations_from_receipt_bundle,
     verify_durable_learning_lifecycle_cost_ledger,
@@ -172,6 +173,34 @@ def _strategy_attempt_receipt_bundle(*, qualified: bool = True,
         candidate_selection_digest=_digest("selection"),
         qualification_score_receipt=score,
         event_capture_payload=payload)
+
+
+def _heldout_score_receipt(*, task_digest: str | None = None) -> dict:
+    semantic = {
+        "schema_version": "sentientos.boolean_procedure_cycle_score:v1",
+        "task_digest": task_digest or _digest("heldout-task"),
+        "response_digest": _digest("heldout-response"),
+        "task_family_id": "boolean-fixture",
+        "qualification_probe_count": 1,
+        "heldout_probe_count": 2,
+        "outcomes_by_role": {
+            "qualification": {"correct": 1, "wrong": 0,
+                "abstained": 0, "invalid": 0},
+            "heldout": {"correct": 1, "wrong": 1,
+                "abstained": 0, "invalid": 0}},
+        "probe_outcomes": [
+            {"probe_commitment": _digest("qualification-1"),
+                "role": "qualification", "outcome": "correct"},
+            {"probe_commitment": _digest("heldout-1"),
+                "role": "heldout", "outcome": "correct"},
+            {"probe_commitment": _digest("heldout-2"),
+                "role": "heldout", "outcome": "wrong"}],
+        "reference_answers_evaluated": True,
+        "answer_values_recorded": False,
+        "answer_values_revealed": False,
+        "authority": False,
+    }
+    return {**semantic, "score_digest": _digest(semantic)}
 
 
 def test_cycle_coordinator_projects_costs_from_real_verified_receipt_bundles():
@@ -630,3 +659,56 @@ def test_unplanned_cost_stage_is_rejected() -> None:
     with pytest.raises(ValueError,
             match="durable_learning_cost_ledger_observation_invalid"):
         _build(observations)
+
+
+def test_heldout_cost_is_derived_from_verified_independent_score_receipt():
+    task_digest = _digest("heldout-task")
+    score = _heldout_score_receipt(task_digest=task_digest)
+    evidence_ref = {"evidence_id": "score-evidence-1",
+        "evidence_digest": _digest("score-attestation"),
+        "evidence_type": "independently_scored_boolean_cycle_outcome"}
+    observations = heldout_score_cost_observations_from_receipts(
+        condition_id="relevant-history", stage_id="heldout-score",
+        expected_task_digest=task_digest, score_receipt=score,
+        score_evidence_ref=evidence_ref,
+        score_evidence_verifier=_strategy_proof,
+    )
+    amounts = {row["dimension"]: row["amount"] for row in observations}
+    evidence_digest = _digest({"score_receipt": score,
+        "score_evidence_ref": evidence_ref})
+    assert amounts == {"heldout_validation_examples": 2}
+    assert all(row["evidence_digest"] == evidence_digest
+        and row["stage_id"] == "heldout-score" for row in observations)
+    ledger = build_durable_learning_lifecycle_cost_ledger(
+        experiment_id="heldout-score-cost-v1",
+        protocol_digest=_PROTOCOL_DIGEST, freeze_digest=_FREEZE_DIGEST,
+        stage_ids_by_condition={"relevant-history": ["heldout-score"]},
+        required_dimensions_by_stage={"heldout-score": list(amounts)},
+        observations=observations,
+        evidence_verifier=lambda row: row["evidence_digest"] ==
+            evidence_digest)
+    assert ledger["conditions"]["relevant-history"][
+        "cost_by_dimension"]["heldout_validation_examples"]["total"] == 2
+    assert ledger["learning_established"] is False
+
+
+def test_heldout_cost_rejects_changed_score_and_task_bindings():
+    task_digest = _digest("heldout-task")
+    score = _heldout_score_receipt(task_digest=task_digest)
+    evidence_ref = {"evidence_id": "score-evidence-1",
+        "evidence_digest": _digest("score-attestation"),
+        "evidence_type": "independently_scored_boolean_cycle_outcome"}
+    arguments = {"condition_id": "relevant-history",
+        "stage_id": "heldout-score", "expected_task_digest": task_digest,
+        "score_receipt": score, "score_evidence_ref": evidence_ref,
+        "score_evidence_verifier": _strategy_proof}
+
+    changed_score = {**score, "response_digest": _digest("changed-response")}
+    with pytest.raises(ValueError,
+            match="heldout_score_receipt_digest_mismatch"):
+        heldout_score_cost_observations_from_receipts(
+            **{**arguments, "score_receipt": changed_score})
+    with pytest.raises(ValueError,
+            match="heldout_score_task_binding_mismatch"):
+        heldout_score_cost_observations_from_receipts(
+            **{**arguments, "expected_task_digest": _digest("other-task")})
