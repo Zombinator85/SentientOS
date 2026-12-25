@@ -1161,6 +1161,9 @@ def test_learner_archive_correction_replaces_one_candidate_and_preserves_others(
     assert updated["version"] == archive["version"] + 1
     assert archive["archive_digest"] in updated["source_artifact_digests"]
     assert receipt["preserved_unrelated_projection_digests"] == [unrelated["skill_digest"]]
+    assert receipt["correction_projection_scans"] == 6
+    assert receipt["correction_dependency_edges_checked"] == 0
+    assert receipt["correction_projections_rebuilt"] == 2
     verify_learner_procedure_archive_correction(
         receipt=receipt, prior_archive=archive, updated_archive=updated,
         superseded_projection_digest=old_projection["skill_digest"],
@@ -1174,6 +1177,71 @@ def test_learner_archive_correction_replaces_one_candidate_and_preserves_others(
             updated_archive=updated,
             superseded_projection_digest=old_projection["skill_digest"],
             replacement_projection=replacement, source_protocol_digest="sha256:" + "9" * 64)
+
+
+def test_learner_archive_correction_counts_dependency_invalidation_work():
+    context = _context("e")
+    old_qualified = _validated_skill(
+        skill_id="correction-count-source", context=context,
+        program=[{"op": "text_suffix", "value": ":old"}],
+        examples=[("x", "x:old"), ("y", "y:old"), ("z", "z:old")],
+    )
+    old_projection = build_learner_procedure_projection(
+        qualified_skill=old_qualified,
+        learner_skill_id="z-correction-count-source-projection")
+    dependent = build_experimental_procedure(
+        skill_id="b-correction-count-dependent",
+        task_family_id=old_projection["task_family_id"],
+        input_type="text", output_type="text",
+        program=[{"op": "text_reverse"}],
+        source_bindings=[{"source_id": old_projection["skill_id"],
+            "source_digest": old_projection["skill_digest"]}],
+        dependency_skill_digests=[old_projection["skill_digest"]],
+        recurrence_context_id=context,
+    )
+    descendant = build_experimental_procedure(
+        skill_id="a-correction-count-descendant",
+        task_family_id=old_projection["task_family_id"],
+        input_type="text", output_type="text",
+        program=[{"op": "text_suffix", "value": ":grandchild"}],
+        source_bindings=[{"source_id": dependent["skill_id"],
+            "source_digest": dependent["skill_digest"]}],
+        dependency_skill_digests=[dependent["skill_digest"]],
+        recurrence_context_id=context,
+    )
+    unrelated = build_experimental_procedure(
+        skill_id="m-correction-count-unrelated", task_family_id="other-family",
+        input_type="text", output_type="text",
+        program=[{"op": "text_prefix", "value": "safe:"}],
+        source_bindings=[{"source_id": "unrelated-source",
+            "source_digest": "sha256:" + "7" * 64}],
+        recurrence_context_id=_context("f"),
+    )
+    archive = build_learner_procedure_archive(
+        archive_id="correction-count-archive",
+        projections=[old_projection, dependent, descendant, unrelated],
+        source_protocol_digest="sha256:" + "8" * 64)
+    replacement = build_experimental_procedure(
+        skill_id=old_projection["skill_id"],
+        task_family_id=old_projection["task_family_id"],
+        input_type="text", output_type="text",
+        program=[{"op": "text_prefix", "value": "new:"}],
+        source_bindings=old_projection["source_bindings"],
+        recurrence_context_id=context, version=old_projection["version"] + 1)
+
+    updated, receipt = correct_learner_procedure_archive_projection(
+        archive=archive,
+        superseded_projection_digest=old_projection["skill_digest"],
+        replacement_projection=replacement,
+        source_protocol_digest="sha256:" + "9" * 64)
+
+    assert receipt["invalidated_dependent_projection_digests"] == sorted([
+        dependent["skill_digest"], descendant["skill_digest"]])
+    assert receipt["correction_dependency_edges_checked"] == 3
+    assert receipt["correction_projection_scans"] == 20
+    assert receipt["correction_projections_rebuilt"] == 2
+    assert {item["skill_digest"] for item in updated["projections"]} == {
+        replacement["skill_digest"], unrelated["skill_digest"]}
 
 
 def test_learner_candidate_prediction_reports_conflict_without_applying_rule():

@@ -8,6 +8,7 @@ import pytest
 from sentientos.durable_learning_cost_ledger import (
     build_durable_learning_lifecycle_cost_ledger,
     compare_durable_learning_lifecycle_cost_conditions,
+    procedure_archive_correction_cost_observations,
     strategy_attempt_cost_observations_from_receipt_bundle,
     verify_durable_learning_lifecycle_cost_ledger,
 )
@@ -589,6 +590,40 @@ def test_duplicate_or_unplanned_cost_observations_are_rejected() -> None:
             match="durable_learning_cost_ledger_observation_invalid"):
         _build(observations)
 
+
+def test_correction_costs_are_projected_from_verified_operation_counts() -> None:
+    body = {
+        "schema_version": (
+            "sentientos.experimental_learner_procedure_archive_correction:v2"),
+        "correction_projection_scans": 8,
+        "correction_dependency_edges_checked": 3,
+        "correction_projections_rebuilt": 2,
+        "qualification_claim": False,
+        "applicability_established": False,
+        "persistent_write_performed": False,
+    }
+    receipt = {**body, "correction_digest": _digest(body)}
+
+    observations = procedure_archive_correction_cost_observations(
+        condition_id="retained", stage_id="correction",
+        correction_receipt=receipt,
+        evidence_verifier=lambda checked: checked == receipt)
+
+    assert {item["dimension"]: item["amount"] for item in observations} == {
+        "correction_projection_scans": 8,
+        "correction_dependency_edges_checked": 3,
+        "correction_projections_rebuilt": 2,
+    }
+    assert all(item["evidence_digest"] == receipt["correction_digest"]
+        for item in observations)
+    with pytest.raises(ValueError,
+            match="procedure_archive_correction_cost_evidence_unverified"):
+        procedure_archive_correction_cost_observations(
+            condition_id="retained", stage_id="correction",
+            correction_receipt=receipt, evidence_verifier=lambda _: False)
+
+
+def test_unplanned_cost_stage_is_rejected() -> None:
     observations = _observations()
     observations.append(_observation("retained", "unknown-stage",
         "feedback_records", 1, "7"))

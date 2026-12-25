@@ -121,9 +121,13 @@ written and archive bytes deserialized during fresh-process and parent-process
 reload. Its cost projector derives per-generation source-selection, search,
 qualification, history, source-feedback, persistence, and restore observations
 from digest-bound chain stages. On an idempotent checkpoint replay, persisted
-bytes written are zero while restore work remains measured. This projection
-does not cover correction or held-out scoring and cannot make a full lifecycle
-ledger complete by itself; fixture verifiers remain contract tests only.
+bytes written are zero while restore work remains measured. Correction receipts
+also bind projection scans, dependency-edge checks, and rebuilt projection
+counts; the cost projector accepts them only after the caller re-verifies the
+receipt against its prior and corrected archives, replacement projection, and
+protocol. These are deterministic operation counts, not time measurements,
+qualification, or correction efficacy. Fixture verifiers remain contract tests
+only, and the full lifecycle still requires held-out scoring and custody gates.
 
 ## Confirmatory cycle to prepare
 
