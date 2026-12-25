@@ -11,7 +11,10 @@ from tools.boolean_procedure_cycle_strategy_policy import (
     build_cycle_strategy_seed_policy,
     create_cycle_strategy_policy_attestation,
 )
-from tools.prepare_cognition_cycle_cohort import prepare_cycle_seed_cohort
+from tools.prepare_cognition_cycle_cohort import (
+    cycle_task_profile_digest,
+    prepare_cycle_seed_cohort,
+)
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
 )
@@ -36,7 +39,8 @@ def _signed_seed_packets(cohort, key):
         task = entry["task"]
         task_digest = scorer.boolean_procedure_task_digest(task=task)
         policy = build_cycle_strategy_seed_policy(
-            task_digest=task_digest, task_profile_digest=PROFILE_DIGEST,
+            task_digest=task_digest,
+            task_profile_digest=cycle_task_profile_digest(task=task),
             generation_index=entry["generation_index"],
             seed_design_digest=cohort["seed_design_digest"],
             seed_task_index=entry["seed_task_index"],
@@ -157,3 +161,39 @@ def test_seed_close_emits_no_scores_when_one_candidate_fails(monkeypatch):
             scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
             public_key=public, signer=key.sign)
     assert scored == []
+
+
+def test_seed_close_rejects_caller_profile_not_bound_to_task():
+    cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest=SEED_DESIGN_DIGEST)
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    responses, bindings = _signed_seed_packets(cohort, key)
+    entry = cohort["tasks"][0]
+    task = entry["task"]
+    task_digest = scorer.boolean_procedure_task_digest(task=task)
+    policy = build_cycle_strategy_seed_policy(
+        task_digest=task_digest, task_profile_digest=PROFILE_DIGEST,
+        generation_index=entry["generation_index"],
+        seed_design_digest=cohort["seed_design_digest"],
+        seed_task_index=entry["seed_task_index"],
+        strategy_priority_id=entry["strategy_priority_id"],
+        strategy_revision_digests=REVISIONS,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    attestation = create_cycle_strategy_policy_attestation(
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        policy=policy, signer=key.sign)
+    bindings[task_digest] = {"policy": policy, "attestation": attestation}
+    packet = dict(responses[task_digest])
+    packet["strategy_policy_digest"] = policy["policy_digest"]
+    responses[task_digest] = packet
+
+    with pytest.raises(ValueError,
+            match="boolean_cycle_seed_policy_binding_invalid"):
+        scorer.close_boolean_procedure_cycle_seed_cohort(
+            cohort=cohort, accepted_responses=responses,
+            policy_bindings=bindings, protocol_digest=PROTOCOL_DIGEST,
+            scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+            public_key=public, signer=key.sign)

@@ -42,7 +42,10 @@ from tools.boolean_procedure_cycle_strategy_policy import (
 from tools.search_boolean_procedure_cycle_candidates import (
     verify_cycle_search_event_payload,
 )
-from tools.prepare_cognition_cycle_cohort import audit_cycle_seed_cohort
+from tools.prepare_cognition_cycle_cohort import (
+    audit_cycle_seed_cohort,
+    cycle_task_profile_digest,
+)
 
 
 ROOT = Path("/var/lib/sentient-cycle")
@@ -250,7 +253,8 @@ def _runner_program_response(*, packet: Mapping[str, Any], action: str,
 
 def _verify_policy_binding(*, policy: Mapping[str, Any],
         policy_attestation: Mapping[str, Any], runner_packet: Mapping[str, Any],
-        arm_condition: str, task_digest: str, generation_index: int,
+        arm_condition: str, task_digest: str, task: Mapping[str, Any],
+        generation_index: int,
         protocol_digest: str, scorer_software_digest: str,
         signing_key_id: str, public_key: bytes) -> dict[str, Any]:
     try:
@@ -259,6 +263,8 @@ def _verify_policy_binding(*, policy: Mapping[str, Any],
         raise CycleOraclePacketError("cycle_oracle_policy_invalid") from exc
     if (checked["arm_condition"] != arm_condition
             or checked["task_digest"] != task_digest
+            or checked["task_profile_digest"]
+                != cycle_task_profile_digest(task=task)
             or checked["generation_index"] != generation_index
             or checked["policy_digest"]
                 != runner_packet.get("strategy_policy_digest")
@@ -312,7 +318,8 @@ def score_qualification_packet(*, cohort: Mapping[str, Any],
     checked_policy = _verify_policy_binding(policy=strategy_policy,
         policy_attestation=strategy_policy_attestation,
         runner_packet=runner_packet, arm_condition=arm_condition,
-        task_digest=task_digest, generation_index=generation_index,
+        task_digest=task_digest, task=task,
+        generation_index=generation_index,
         protocol_digest=protocol_digest,
         scorer_software_digest=scorer_software_digest,
         signing_key_id=signing_key_id, public_key=public_key)
@@ -421,6 +428,9 @@ def close_generation_packet(*, cohort: Mapping[str, Any],
                 policy_attestation=binding["attestation"],
                 runner_packet=runner_packet,
                 arm_condition=condition, task_digest=task_digest,
+                task=_find_task(cohort=cohort,
+                    generation_index=generation_index,
+                    arm_condition=condition, task_digest=task_digest),
                 generation_index=generation_index,
                 protocol_digest=protocol_digest,
                 scorer_software_digest=scorer_software_digest,
@@ -819,10 +829,14 @@ def _process_request(*, request: Mapping[str, Any],
             # record is not sufficient evidence.
             raise CycleOraclePacketError(
                 "cycle_oracle_policy_history_reverification_required")
-        _find_task(cohort=cohort,
+        task = _find_task(cohort=cohort,
             generation_index=request["generation_index"],
             arm_condition=checked["arm_condition"],
             task_digest=checked["task_digest"])
+        if checked["task_profile_digest"] != cycle_task_profile_digest(
+                task=task):
+            raise CycleOraclePacketError(
+                "cycle_oracle_policy_task_profile_mismatch")
         attestation = create_cycle_strategy_policy_attestation(
             protocol_digest=request["protocol_digest"],
             scorer_software_digest=request["scorer_software_digest"],
@@ -867,6 +881,8 @@ def _process_request(*, request: Mapping[str, Any],
                     != entry["strategy_priority_id"]
                 or policy["task_digest"]
                     != boolean_procedure_task_digest(task=entry["task"])
+                or policy["task_profile_digest"]
+                    != cycle_task_profile_digest(task=entry["task"])
                 or policy["generation_index"] != entry["generation_index"]
                 or policy["arm_condition"] != "no-library-no-history"):
             raise CycleOraclePacketError(

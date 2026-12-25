@@ -405,10 +405,9 @@ acquired competence survives restart.
   signing, so the custodian never needs the oracle private key. The endpoint
   rejects static or cumulative history policies: those require oracle-side
   replay of protected, independently scored source evidence, and a
-  caller-supplied selection record is not enough. Seed-bootstrap policies are
-  also outside this endpoint until their separate seed roster is bound by the
-  freeze contract. This is a signing prerequisite, not a lifecycle supervisor
-  or experiment result.
+  caller-supplied selection record is not enough. The separate seed-policy
+  endpoint checks the seed roster bound by the current freeze. Neither route
+  is a lifecycle supervisor or an experiment result.
   `tools/boolean_procedure_cycle_strategy_policy.py` validates the exact
   history prefix and strategy revisions and builds the answer-free receipt.
   The runner applies the policy's signed strategy order to its candidate
@@ -484,14 +483,20 @@ acquired competence survives restart.
   learner inputs, produces no acquisition outcomes or independent score
   receipts, and cannot create a qualified source archive. The frozen source
   protocol, isolated release/scoring workflow, and verified outcome records
-  remain required before any seed can enter strategy history.
+  remain required before any seed can enter strategy history. Oracle policy
+  attestations derive each task profile from the frozen task's family, input
+  type, operator sequence, and composition depth; they reject a caller-supplied
+  profile that does not match. Random context, input values, and private
+  program parameters are excluded from that profile, so matched tasks share a
+  profile without exposing task answers.
   `close_boolean_procedure_cycle_seed_cohort` now supplies the reference-side
   batch barrier for a completed seed run: it verifies all 18 task/policy
   bindings, independently qualifies every candidate before scoring any
   held-out row, emits per-task signed score receipts, and signs an
-  answer-free close commitment. This function is not yet connected to the
-  oracle's frozen seed-roster path or the lifecycle supervisor, so it cannot
-  be used as evidence until those custody routes are integrated and frozen.
+  answer-free close commitment. The oracle's frozen seed-roster path can now
+  independently close and sign this receipt. The receipt is not itself a
+  qualified-procedure archive entry; the archive still requires its distinct
+  source-acquisition evidence type.
   `tools/prepare_cognition_cycle_frozen_cohorts.py` is the custodian entry
   point for generating the main and seed rosters together, pinning both roster
   digests plus the protocol, scorer, oracle key identity, and full

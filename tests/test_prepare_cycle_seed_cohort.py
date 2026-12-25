@@ -6,6 +6,7 @@ import pytest
 
 from tools.prepare_cognition_cycle_cohort import (
     audit_cycle_seed_cohort,
+    cycle_task_profile_digest,
     prepare_cycle_seed_cohort,
 )
 from tools.search_boolean_procedure_cycle_candidates import (
@@ -38,6 +39,19 @@ def test_cycle_seed_cohort_is_balanced_and_audit_withholds_answers():
     assert all("program" not in entry and "probe_rows" not in entry
         for entry in audit.values() if isinstance(entry, list))
     assert audit_cycle_seed_cohort(cohort=cohort) == audit
+
+
+def test_task_profile_digest_matches_structure_not_private_parameters():
+    cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest=SEED_DESIGN_DIGEST)
+    tasks_by_depth = {}
+    for entry in cohort["tasks"]:
+        task = entry["task"]
+        digest = cycle_task_profile_digest(task=task)
+        depth = entry["generation_index"]
+        tasks_by_depth.setdefault(depth, set()).add(digest)
+    assert all(len(profiles) == 1 for profiles in tasks_by_depth.values())
+    assert len({next(iter(profiles)) for profiles in tasks_by_depth.values()}) == 3
 
 
 def test_cycle_seed_audit_rejects_unbalanced_priority_with_resigned_plan():

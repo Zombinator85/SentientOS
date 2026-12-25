@@ -5,6 +5,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tools.prepare_cognition_cycle_cohort import (
+    cycle_task_profile_digest,
     prepare_cognition_cycle_cohort,
     prepare_cycle_seed_cohort,
 )
@@ -90,13 +91,13 @@ def test_cycle_freeze_pins_full_implementation_surface():
             cohort=cohort, seed_cohort=seed_cohort, request=request)
 
 
-def _selection():
+def _selection(*, task_profile_digest=PROFILE_DIGEST):
     import hashlib
     import json
 
     semantic = {
         "schema_version": "sentientos.acquisition_strategy_history_selection:v4",
-        "task_profile_digest": PROFILE_DIGEST,
+        "task_profile_digest": task_profile_digest,
         "procedure_archive_digest": ARCHIVE_DIGEST,
         "history_inventory_digest": "sha256:" + "2" * 64,
         "selected_strategy_id": DEFAULT_STRATEGY_ORDER[0],
@@ -122,23 +123,26 @@ def _selection_reverifier(*, selection_record, **selection_inputs):
 
 def _policy_binding(*, cohort, task, condition, key):
     task_digest = boolean_procedure_task_digest(task=task)
+    profile_digest = cycle_task_profile_digest(task=task)
     use_history = condition in {
         "no-library-static-history", "library-static-history",
         "no-library-cumulative-history", "library-cumulative-history"}
     policy = build_cycle_strategy_policy(
         arm_condition=condition, task_digest=task_digest,
-        task_profile_digest=PROFILE_DIGEST, generation_index=0,
+        task_profile_digest=profile_digest, generation_index=0,
         history_source_ids=(("seed",) if use_history else ()),
         history_closure_digests=(("sha256:" + "3" * 64,)
             if use_history else ()),
         strategy_revision_digests=REVISIONS,
-        selection_record=(_selection() if use_history else None),
+        selection_record=(_selection(task_profile_digest=profile_digest)
+            if use_history else None),
         procedure_archive_digest=ARCHIVE_DIGEST)
     attestation = create_cycle_strategy_policy_attestation(
         protocol_digest=PROTOCOL_DIGEST,
         scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
         policy=policy, signer=key.sign,
-        selection_record=(_selection() if use_history else None),
+        selection_record=(_selection(task_profile_digest=profile_digest)
+            if use_history else None),
         selection_inputs=({} if use_history else None),
         selection_reverifier=(_selection_reverifier if use_history else None))
     return {"policy": policy, "attestation": attestation}
@@ -162,7 +166,7 @@ def test_oracle_attests_roster_bound_no_history_policy(signed_cohort):
     policy = build_cycle_strategy_policy(
         arm_condition=condition,
         task_digest=boolean_procedure_task_digest(task=task),
-        task_profile_digest=PROFILE_DIGEST,
+        task_profile_digest=cycle_task_profile_digest(task=task),
         generation_index=0,
         history_source_ids=[], history_closure_digests=[],
         strategy_revision_digests=REVISIONS, selection_record=None,
@@ -190,19 +194,48 @@ def test_oracle_attests_roster_bound_no_history_policy(signed_cohort):
         attestation=packet["attestation"])
 
 
+def test_oracle_rejects_no_history_policy_with_wrong_task_profile(signed_cohort):
+    cohort, key, public = signed_cohort
+    seed_cohort = {"fixture": "seed"}
+    task = cohort["generations"][0]["tasks_by_condition"][
+        "no-library-no-history"][0]
+    policy = build_cycle_strategy_policy(
+        arm_condition="no-library-no-history",
+        task_digest=boolean_procedure_task_digest(task=task),
+        task_profile_digest=PROFILE_DIGEST, generation_index=0,
+        history_source_ids=[], history_closure_digests=[],
+        strategy_revision_digests=REVISIONS, selection_record=None,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    request = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_request:v1",
+        "action": "policy_attestation", "cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed_cohort),
+        "generation_index": 0, "protocol_digest": PROTOCOL_DIGEST,
+        "scorer_software_digest": SCORER_DIGEST,
+        "signing_key_id": KEY_ID, "strategy_policy": policy}
+
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_policy_task_profile_mismatch"):
+        _process_request(request=request, cohort=cohort,
+            seed_cohort=seed_cohort, key=key,
+            public_key=public, key_id=KEY_ID)
+
+
 def test_oracle_refuses_history_policy_without_protected_replay(signed_cohort):
     cohort, key, public = signed_cohort
     seed_cohort = {"fixture": "seed"}
     task = cohort["generations"][1]["tasks_by_condition"][
         "no-library-static-history"][0]
+    profile_digest = cycle_task_profile_digest(task=task)
     policy = build_cycle_strategy_policy(
         arm_condition="no-library-static-history",
         task_digest=boolean_procedure_task_digest(task=task),
-        task_profile_digest=PROFILE_DIGEST, generation_index=1,
+        task_profile_digest=profile_digest, generation_index=1,
         history_source_ids=["seed"],
         history_closure_digests=["sha256:" + "3" * 64],
         strategy_revision_digests=REVISIONS,
-        selection_record=_selection(),
+        selection_record=_selection(task_profile_digest=profile_digest),
         procedure_archive_digest=ARCHIVE_DIGEST)
     request = {
         "schema_version":
@@ -227,7 +260,7 @@ def test_oracle_attests_seed_policy_against_private_seed_roster(signed_cohort):
     entry = seed_cohort["tasks"][0]
     policy = build_cycle_strategy_seed_policy(
         task_digest=boolean_procedure_task_digest(task=entry["task"]),
-        task_profile_digest=PROFILE_DIGEST,
+        task_profile_digest=cycle_task_profile_digest(task=entry["task"]),
         generation_index=entry["generation_index"],
         seed_design_digest=seed_cohort["seed_design_digest"],
         seed_task_index=entry["seed_task_index"],
@@ -256,6 +289,37 @@ def test_oracle_attests_seed_policy_against_private_seed_roster(signed_cohort):
         attestation=packet["attestation"])
 
 
+def test_oracle_rejects_seed_policy_with_wrong_task_profile(signed_cohort):
+    cohort, key, public = signed_cohort
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "9" * 64)
+    entry = seed_cohort["tasks"][0]
+    policy = build_cycle_strategy_seed_policy(
+        task_digest=boolean_procedure_task_digest(task=entry["task"]),
+        task_profile_digest=PROFILE_DIGEST,
+        generation_index=entry["generation_index"],
+        seed_design_digest=seed_cohort["seed_design_digest"],
+        seed_task_index=entry["seed_task_index"],
+        strategy_priority_id=entry["strategy_priority_id"],
+        strategy_revision_digests=REVISIONS,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    request = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_request:v1",
+        "action": "seed_policy_attestation", "cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed_cohort),
+        "protocol_digest": PROTOCOL_DIGEST,
+        "scorer_software_digest": SCORER_DIGEST,
+        "signing_key_id": KEY_ID, "seed_task_index": 0,
+        "strategy_policy": policy}
+
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_seed_policy_binding_invalid"):
+        _process_request(request=request, cohort=cohort,
+            seed_cohort=seed_cohort, key=key,
+            public_key=public, key_id=KEY_ID)
+
+
 def test_oracle_seed_qualification_returns_no_heldout_answers(
         signed_cohort, monkeypatch):
     import tools.score_boolean_procedure_cycle_packets as packets
@@ -267,7 +331,8 @@ def test_oracle_seed_qualification_returns_no_heldout_answers(
     task = entry["task"]
     task_digest = boolean_procedure_task_digest(task=task)
     policy = build_cycle_strategy_seed_policy(
-        task_digest=task_digest, task_profile_digest=PROFILE_DIGEST,
+        task_digest=task_digest,
+        task_profile_digest=cycle_task_profile_digest(task=task),
         generation_index=entry["generation_index"],
         seed_design_digest=seed_cohort["seed_design_digest"],
         seed_task_index=entry["seed_task_index"],
@@ -325,7 +390,8 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
         task = entry["task"]
         task_digest = boolean_procedure_task_digest(task=task)
         policy = build_cycle_strategy_seed_policy(
-            task_digest=task_digest, task_profile_digest=PROFILE_DIGEST,
+            task_digest=task_digest,
+            task_profile_digest=cycle_task_profile_digest(task=task),
             generation_index=entry["generation_index"],
             seed_design_digest=seed_cohort["seed_design_digest"],
             seed_task_index=entry["seed_task_index"],

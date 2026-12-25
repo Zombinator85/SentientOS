@@ -936,7 +936,10 @@ def close_boolean_procedure_cycle_seed_cohort(*, cohort: Mapping[str, Any],
         verify_cycle_strategy_policy,
         verify_cycle_strategy_policy_attestation,
     )
-    from tools.prepare_cognition_cycle_cohort import audit_cycle_seed_cohort
+    from tools.prepare_cognition_cycle_cohort import (
+        audit_cycle_seed_cohort,
+        cycle_task_profile_digest,
+    )
 
     audit = audit_cycle_seed_cohort(cohort=cohort)
     if (not _is_digest(protocol_digest)
@@ -1003,6 +1006,8 @@ def close_boolean_procedure_cycle_seed_cohort(*, cohort: Mapping[str, Any],
                     != "sentientos.boolean_cycle_strategy_seed_policy:v1"
                 or policy.get("arm_condition") != "no-library-no-history"
                 or policy.get("task_digest") != task_digest
+                or policy.get("task_profile_digest")
+                    != cycle_task_profile_digest(task=task)
                 or policy.get("generation_index") != entry["generation_index"]
                 or policy.get("seed_design_digest")
                     != cohort["seed_design_digest"]
