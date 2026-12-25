@@ -201,8 +201,22 @@ records from closed earlier generations may enter the cumulative arm.
 ### Conditions
 
 Use matched fresh task blocks at each generation and hold the source archive,
-candidate search inventory, source permissions, acquisition code, and per-task
-budget fixed across conditions. Use a 2-by-3 comparison plus an exposure arm:
+candidate search inventory, acquisition code, and per-task budget fixed across
+conditions. Vary the declared access to the earlier procedure library and the
+history records as the treatment factors. Use a 2-by-3 comparison plus an
+exposure arm:
+
+For this binding, distinguish the immutable **source candidate archive** from
+each arm's **learner archive**. The source archive is the verified procedure
+inventory that candidate search may consult; keep its bytes and candidate
+search inventory fixed across generations and arms. The treatment controls
+whether a runner identity is granted read access to that fixed archive. Newly
+qualified target procedures are persisted in the learner archive and checked
+across restart, but they do not silently replace or extend the source
+candidate archive used to bind strategy outcomes. If a later target attempt
+must search an expanded source archive, the existing exact archive binding
+rejects prior outcomes; do not retag them. That cycle needs a separately
+reviewed projection contract before its records can be reused.
 
 | Earlier procedure library | Strategy history | Purpose |
 | --- | --- | --- |
@@ -232,8 +246,12 @@ having a different procedure archive or candidate inventory.
 ### Sequential difficulty
 
 Use at least three acquisition generations with preregistered increasing
-compositional difficulty: primitive predicates, two-step compositions, then
-deeper compositions. Generate fresh held-out tasks and unseen parameter/input
+compositional difficulty: a primitive integer predicate, one bounded affine
+integer stage followed by a predicate, then two bounded affine stages followed
+by a predicate. The independent Boolean procedure scorer accepts
+`integer_affine` as an integer-to-integer stage and checks the full typed
+program before scoring; `boolean_not` alone does not count as deeper
+composition. Generate fresh held-out tasks and unseen parameter/input
 instances for every generation. Freeze task relations, source and target
 contexts, roster digests, and non-overlap evidence before any target answer is
 available. Promote a generation's records only after independent scoring for
@@ -275,8 +293,35 @@ acquired competence survives restart.
 
 - Pin every runner, selector, archive, scorer, and reducer source file by
   digest before task generation.
-- Use an independent custodian for sealed held-out answers and a separate
-  scorer that does not import the acquisition runner or its score function.
+- Use an automated privilege-separated custodian and scorer. Give each of the
+  seven arms a distinct unprivileged runner UID and arm-specific input and
+  response directories, plus an arm-private learner-state directory so
+  procedures can persist across fresh runner processes. Keep answer keys and
+  score receipts out of learner-state directories. One arm cannot read
+  another arm's history, response packet, or learner state. A custodian process
+  generates and seals the roster and
+  answer material; each runner receives only its current generation's labeled
+  acquisition examples and unlabeled qualification/held-out inputs; a scorer
+  process with a separate OS identity and file permissions scores responses
+  without importing the acquisition runner or its score function. Runners
+  must be denied access to private files, other arms' inputs, scorer process
+  memory/environment, signing credentials, and outbound network. Route only
+  response packets to the scorer and only answer-free receipts or authorized
+  feedback back to the corresponding runner. A separate process under a
+  shared runner filesystem identity is not an isolation boundary.
+- Verify the actual OS boundary with disposable sentinel files and processes
+  before generating the confirmatory cohort. Then freeze code and protocol
+  digests, generate the roster, and release generations in order. The
+  WSL setup and preflight are `tools/provision_cognition_cycle_os_boundary.py`
+  and `tools/preflight_cognition_cycle_os_boundary.py`. Provisioning is
+  additive; the preflight creates and removes disposable sentinels and fails
+  closed if the configured identities or permissions do not match. It verifies
+  a fresh runner process can restore its own learner state while other arm
+  identities are denied. No person needs to handle individual tasks, keys,
+  answers, digests, or score calls.
+- Use an automated supervisor only as the trusted router between those
+  identities; it must not place sealed files in any runner-readable directory
+  or include answer material in runner arguments, environment, logs, or output.
 - Bind each per-task receipt bundle to the exact strategy, archive, context,
   event trace, execution measurement, scorer receipt, and implementation
   revision.

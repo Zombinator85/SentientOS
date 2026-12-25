@@ -1,0 +1,162 @@
+"""Provision isolated WSL identities and directories for seven cycle arms.
+
+Run as root inside WSL after installing the custodian and oracle accounts.
+The operation is additive and refuses to replace directories or accounts.
+"""
+from __future__ import annotations
+
+import grp
+import os
+import pwd
+import stat
+import subprocess
+from pathlib import Path
+
+
+ROOT = Path("/var/lib/sentient-cycle")
+INBOX = ROOT / "inbox"
+RESPONSES = ROOT / "responses"
+LEARNERS = ROOT / "learners"
+CUSTODIAN = "sentient-custodian"
+ORACLE = "sentient-oracle"
+SEALED_GROUP = "sentient-cycle-sealed"
+
+ARMS = {
+    "no-library-no-history": "nolib-none",
+    "library-no-history": "lib-none",
+    "no-library-static-history": "nolib-static",
+    "library-static-history": "lib-static",
+    "no-library-cumulative-history": "nolib-cum",
+    "library-cumulative-history": "lib-cum",
+    "ordinary-exposure": "exposure",
+}
+
+
+def _command(*args: str) -> None:
+    subprocess.run(args, check=True, text=True, capture_output=True,
+        timeout=10)
+
+
+def _ensure_group(name: str) -> None:
+    try:
+        grp.getgrnam(name)
+    except KeyError:
+        _command("groupadd", "--system", name)
+
+
+def _ensure_user(name: str) -> None:
+    try:
+        entry = pwd.getpwnam(name)
+        if (entry.pw_uid == 0 or entry.pw_dir != "/nonexistent"
+                or entry.pw_shell != "/usr/sbin/nologin"):
+            raise RuntimeError(f"existing_runner_account_invalid:{name}")
+        return
+    except KeyError:
+        pass
+    _command("useradd", "--system", "--no-create-home", "--home-dir",
+        "/nonexistent", "--shell", "/usr/sbin/nologin", name)
+    _command("passwd", "--lock", name)
+
+
+def _ensure_member(user: str, group: str) -> None:
+    members = set(grp.getgrnam(group).gr_mem)
+    if user not in members:
+        _command("gpasswd", "--add", user, group)
+
+
+def _check_root_directory(path: Path, mode: int) -> None:
+    info = os.stat(path)
+    if (info.st_uid != 0 or info.st_gid != 0
+            or stat.S_IMODE(info.st_mode) != mode):
+        raise RuntimeError(f"existing_parent_directory_mismatch:{path.name}")
+
+
+def provision() -> None:
+    if os.geteuid() != 0:
+        raise RuntimeError("run_as_root_inside_wsl")
+    custodian = pwd.getpwnam(CUSTODIAN)
+    oracle = pwd.getpwnam(ORACLE)
+    if (custodian.pw_uid == oracle.pw_uid
+            or custodian.pw_uid == 0 or oracle.pw_uid == 0):
+        raise RuntimeError("custodian_or_oracle_identity_invalid")
+    for name, entry in ((CUSTODIAN, custodian), (ORACLE, oracle)):
+        groups = {group.gr_name for group in grp.getgrall()
+            if name in group.gr_mem or group.gr_gid == entry.pw_gid}
+        if groups.intersection({"sudo", "wheel"}):
+            raise RuntimeError(f"trusted_identity_has_root_group:{name}")
+    grp.getgrnam(SEALED_GROUP)
+    if not LEARNERS.exists():
+        LEARNERS.mkdir(mode=0o711)
+    for path in (ROOT, INBOX, RESPONSES, LEARNERS):
+        if not path.is_dir() or path.is_symlink():
+            raise RuntimeError(f"required_directory_missing:{path.name}")
+    _check_root_directory(ROOT, 0o711)
+
+    # Existing parent directories are empty in the initial setup. On a later
+    # idempotent run, only known arm directories are accepted.
+    expected_inbox = {f"{slug}" for slug in ARMS.values()}
+    expected_responses = {f"{slug}" for slug in ARMS.values()}
+    expected_learners = {f"{slug}" for slug in ARMS.values()}
+    if set(os.listdir(INBOX)) - expected_inbox:
+        raise RuntimeError("inbox_contains_unmanaged_entries")
+    if set(os.listdir(RESPONSES)) - expected_responses:
+        raise RuntimeError("responses_contains_unmanaged_entries")
+    if set(os.listdir(LEARNERS)) - expected_learners:
+        raise RuntimeError("learners_contains_unmanaged_entries")
+
+    runner_uids: set[int] = set()
+    for condition, slug in ARMS.items():
+        runner = f"sc-runner-{slug}"
+        input_group = f"sc-in-{slug}"
+        response_group = f"sc-out-{slug}"
+        _ensure_group(input_group)
+        _ensure_group(response_group)
+        _ensure_user(runner)
+        runner_uid = pwd.getpwnam(runner).pw_uid
+        if runner_uid in runner_uids:
+            raise RuntimeError(f"runner_uid_reused:{condition}")
+        runner_uids.add(runner_uid)
+        _ensure_member(CUSTODIAN, input_group)
+        _ensure_member(runner, input_group)
+        _ensure_member(runner, response_group)
+        _ensure_member(ORACLE, response_group)
+
+        runner_groups = {group.gr_name for group in grp.getgrall()
+            if runner in group.gr_mem
+            or group.gr_gid == pwd.getpwnam(runner).pw_gid}
+        if runner_groups != {runner, input_group, response_group}:
+            raise RuntimeError(f"runner_privilege_too_broad:{condition}")
+
+        input_dir = INBOX / slug
+        output_dir = RESPONSES / slug
+        learner_dir = LEARNERS / slug
+        input_dir.mkdir(mode=0o2750, exist_ok=True)
+        output_dir.mkdir(mode=0o2770, exist_ok=True)
+        learner_dir.mkdir(mode=0o700, exist_ok=True)
+        if any(path.is_symlink() for path in (
+                input_dir, output_dir, learner_dir)):
+            raise RuntimeError(f"arm_directory_is_symlink:{condition}")
+        os.chown(input_dir, custodian.pw_uid, grp.getgrnam(input_group).gr_gid)
+        os.chmod(input_dir, 0o2750)
+        os.chown(output_dir, pwd.getpwnam(runner).pw_uid,
+            grp.getgrnam(response_group).gr_gid)
+        os.chmod(output_dir, 0o2770)
+        os.chown(learner_dir, pwd.getpwnam(runner).pw_uid,
+            pwd.getpwnam(runner).pw_gid)
+        os.chmod(learner_dir, 0o700)
+
+    os.chown(INBOX, 0, 0)
+    os.chmod(INBOX, 0o711)
+    os.chown(RESPONSES, 0, 0)
+    os.chmod(RESPONSES, 0o711)
+    os.chown(LEARNERS, 0, 0)
+    os.chmod(LEARNERS, 0o711)
+    _check_root_directory(INBOX, 0o711)
+    _check_root_directory(RESPONSES, 0o711)
+    _check_root_directory(LEARNERS, 0o711)
+    print("PASS:seven-runner-identities-provisioned")
+    print("PASS:arm-inboxes-and-responses-isolated")
+
+
+if __name__ == "__main__":
+    provision()

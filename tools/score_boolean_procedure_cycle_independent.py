@@ -72,6 +72,14 @@ def _operation_signature(operation: Any) -> tuple[str, str]:
             operation.get("op"), str):
         raise BooleanProcedureScoreError("boolean_cycle_program_invalid")
     name = operation["op"]
+    if name == "integer_affine":
+        if (set(operation) != {"op", "multiplier", "offset"}
+                or type(operation["multiplier"]) is not int
+                or type(operation["offset"]) is not int
+                or not 1 <= abs(operation["multiplier"]) <= 1000
+                or abs(operation["offset"]) > _MAX_INT):
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "integer", "integer"
     if name in {"integer_equals", "integer_greater_than"}:
         if (set(operation) != {"op", "value"}
                 or type(operation["value"]) is not int
@@ -369,8 +377,10 @@ def audit_boolean_procedure_cycle_roster(*,
 
 
 def _apply_reference_operation(value: Any,
-        operation: Mapping[str, Any]) -> bool:
+        operation: Mapping[str, Any]) -> Any:
     name = operation["op"]
+    if name == "integer_affine":
+        return operation["multiplier"] * value + operation["offset"]
     if name == "integer_equals":
         return value == operation["value"]
     if name == "integer_greater_than":
