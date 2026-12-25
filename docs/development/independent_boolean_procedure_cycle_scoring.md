@@ -71,6 +71,26 @@ qualification-only receipts, and close each generation. The current tests and
 disposable WSL runner-UID check cover state continuity and binding only; they
 do not establish a complete cycle.
 
+`tools/score_boolean_procedure_cycle_packets.py` adds the oracle-side packet
+handler for the provisioned WSL layout. It runs under `sentient-oracle`, reads
+the frozen cohort and freeze record from the custodian-only directory, and
+accepts only custodian-owned request files. Runner responses are read from the
+arm-specific response directory with their expected UID, group, and mode; the
+JSON reader opens without following a final symlink and validates the opened
+file descriptor before parsing. The oracle signing key is provisioned once
+with `--initialize-key`; `--show-key` prints only its public identity.
+
+Qualification requests return a signed qualification-only receipt. A
+generation-close request must name every task in all seven arms and provide
+each task's signed strategy-policy binding. The handler invokes the existing
+all-candidates qualification barrier before it emits signed held-out score
+packets and a signed close receipt. Requests bind the cohort digest, protocol,
+scorer implementation digest, and oracle key identity to the freeze record.
+This is packet and scoring plumbing: it does not create the cohort or freeze,
+run arm processes, route feedback into runner inboxes, or supervise the
+three-generation lifecycle. Those missing controls must be implemented and
+preflighted before running a real cohort.
+
 `audit_boolean_procedure_cycle_roster` checks three or more sequential
 generations, exact task-roster matching across conditions, input disjointness
 across distinct tasks, no repeated reference program or recurrence context
