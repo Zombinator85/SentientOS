@@ -17,6 +17,7 @@ from tools.score_boolean_procedure_cycle_independent import CYCLE_CONDITIONS
 from tools.search_boolean_procedure_cycle_candidates import DEFAULT_STRATEGY_ORDER
 
 POLICY_SCHEMA = "sentientos.boolean_cycle_strategy_policy:v1"
+SEED_POLICY_SCHEMA = "sentientos.boolean_cycle_strategy_seed_policy:v1"
 ATTESTATION_SCHEMA = "sentientos.boolean_cycle_strategy_policy_attestation:v1"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
@@ -168,6 +169,62 @@ def build_cycle_strategy_policy(*, arm_condition: str, task_digest: str,
     return {**semantic, "policy_digest": _digest(semantic)}
 
 
+def build_cycle_strategy_seed_policy(*, task_digest: str,
+        task_profile_digest: str, generation_index: int,
+        seed_design_digest: str, seed_task_index: int,
+        strategy_priority_id: str,
+        strategy_revision_digests: Mapping[str, str],
+        procedure_archive_digest: str) -> dict[str, Any]:
+    """Bind one no-history seed task to one fixed strategy search priority.
+
+    These policies create the independently scored source outcomes that the
+    confirmatory history selector requires. They carry no history and are
+    confined to the no-library runner. They must not be used for confirmatory
+    tasks or described as history-selected policies.
+    """
+    if (not _valid_digest(task_digest)
+            or not _valid_digest(task_profile_digest)
+            or type(generation_index) is not int
+            or generation_index not in range(3)
+            or not _valid_digest(seed_design_digest)
+            or type(seed_task_index) is not int
+            or not 0 <= seed_task_index < 18
+            or strategy_priority_id not in DEFAULT_STRATEGY_ORDER
+            or not isinstance(strategy_revision_digests, Mapping)
+            or set(strategy_revision_digests) != set(DEFAULT_STRATEGY_ORDER)
+            or any(not _valid_digest(value)
+                for value in strategy_revision_digests.values())
+            or not _valid_digest(procedure_archive_digest)):
+        raise CycleStrategyPolicyError("cycle_strategy_seed_policy_input_invalid")
+    strategy_order = [strategy_priority_id, *(
+        strategy for strategy in DEFAULT_STRATEGY_ORDER
+        if strategy != strategy_priority_id)]
+    semantic = {
+        "schema_version": SEED_POLICY_SCHEMA,
+        "arm_condition": "no-library-no-history",
+        "task_digest": task_digest,
+        "task_profile_digest": task_profile_digest,
+        "generation_index": generation_index,
+        "procedure_archive_digest": procedure_archive_digest,
+        "strategy_revision_digests": dict(strategy_revision_digests),
+        "library_available": False,
+        "history_policy": "seed_bootstrap",
+        "history_source_ids": [],
+        "history_closure_digests": [],
+        "history_inventory_digest": None,
+        "selection_digest": None,
+        "selected_strategy_id": strategy_priority_id,
+        "strategy_order": strategy_order,
+        "seed_design_digest": seed_design_digest,
+        "seed_task_index": seed_task_index,
+        "seed_priority_strategy_id": strategy_priority_id,
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    return {**semantic, "policy_digest": _digest(semantic)}
+
+
 def verify_cycle_strategy_policy(*, policy: Mapping[str, Any]) -> dict[str, Any]:
     """Validate the closed policy schema and its semantic digest."""
     required = {"schema_version", "arm_condition", "task_digest",
@@ -178,8 +235,14 @@ def verify_cycle_strategy_policy(*, policy: Mapping[str, Any]) -> dict[str, Any]
         "selection_digest", "selected_strategy_id", "strategy_order",
         "answer_values_recorded", "heldout_answers_accessed", "authority",
         "policy_digest"}
+    is_seed_policy = (isinstance(policy, Mapping)
+        and policy.get("schema_version") == SEED_POLICY_SCHEMA)
+    if is_seed_policy:
+        required.update({"seed_design_digest", "seed_task_index",
+            "seed_priority_strategy_id"})
     if (not isinstance(policy, Mapping) or set(policy) != required
-            or policy.get("schema_version") != POLICY_SCHEMA
+            or policy.get("schema_version") not in {
+                POLICY_SCHEMA, SEED_POLICY_SCHEMA}
             or not isinstance(policy.get("arm_condition"), str)
             or policy.get("answer_values_recorded") is not False
             or policy.get("heldout_answers_accessed") is not False
@@ -211,9 +274,35 @@ def verify_cycle_strategy_policy(*, policy: Mapping[str, Any]) -> dict[str, Any]
         "library-cumulative-history": "cumulative_closed_generations",
         "ordinary-exposure": "ordinary_exposure",
     }.get(condition)
+    expected_policy = ("seed_bootstrap" if is_seed_policy
+        else expected_history_policy)
     if (condition not in CYCLE_CONDITIONS
-            or policy["history_policy"] != expected_history_policy):
+            or policy["history_policy"] != expected_policy):
         raise CycleStrategyPolicyError("cycle_strategy_policy_invalid")
+    if is_seed_policy:
+        priority = policy.get("seed_priority_strategy_id")
+        expected_order = ([priority, *[item for item in DEFAULT_STRATEGY_ORDER
+            if item != priority]] if priority in DEFAULT_STRATEGY_ORDER else [])
+        if (condition != "no-library-no-history"
+                or policy.get("library_available") is not False
+                or type(policy.get("seed_task_index")) is not int
+                or not 0 <= policy["seed_task_index"] < 18
+                or not _valid_digest(policy.get("seed_design_digest"))
+                or not isinstance(priority, str)
+                or priority not in DEFAULT_STRATEGY_ORDER
+                or policy.get("selected_strategy_id") != priority
+                or policy.get("strategy_order") != expected_order
+                or policy.get("history_source_ids") != []
+                or policy.get("history_closure_digests") != []
+                or policy.get("history_inventory_digest") is not None
+                or policy.get("selection_digest") is not None):
+            raise CycleStrategyPolicyError("cycle_strategy_seed_policy_invalid")
+        semantic = {key: value for key, value in policy.items()
+            if key != "policy_digest"}
+        if policy["policy_digest"] != _digest(semantic):
+            raise CycleStrategyPolicyError(
+                "cycle_strategy_policy_digest_mismatch")
+        return dict(policy)
     if policy["library_available"] is not condition.startswith("library-"):
         raise CycleStrategyPolicyError("cycle_strategy_archive_binding_invalid")
     sources = policy["history_source_ids"]

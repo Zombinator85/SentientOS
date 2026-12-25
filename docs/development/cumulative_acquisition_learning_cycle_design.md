@@ -382,7 +382,13 @@ acquired competence survives restart.
   The runner applies the policy's signed strategy order to its candidate
   search. The policy receipt binds the task, static-seed or exact closed-
   generation history roster, selected strategy, and fixed source-archive
-  digest; changing it across restart is rejected. The arm process does not
+  digest; changing it across restart is rejected. A separate `seed_bootstrap`
+  policy binds no-history source acquisition to a seed-design digest, task
+  index, and fixed strategy priority. It contains no history and does not
+  establish that any source outcome was independently scored; only the
+  existing scorer and evidence-verification path can establish that. Seed
+  bootstrap policies must be used under the separately frozen source protocol,
+  not substituted for confirmatory history-selected policies. The arm process does not
   open history records or independently score the selection. An oracle-owned
   Ed25519 attestation must certify a policy assembled from the existing
   selector's reverified inventory. For a library arm, the runner reads only
@@ -398,6 +404,18 @@ acquired competence survives restart.
   counts archive candidates scanned and proposed. No supervisor currently
   produces policy packets or records the complete lifecycle cost, so these
   arm labels do not yet represent an executed seven-arm treatment.
+  The selector's current minimum is two independently verified outcome
+  records for each of its three strategy IDs before it estimates a strategy.
+  The static and cumulative arms also require the same pre-generation seed
+  inventory, bound to the exact task profile, source-archive digest, and
+  strategy revisions. A read-only audit of the saved local strategy-history
+  artifacts found no outcome records with those bindings; the available
+  persisted-history audit concerns different strategy IDs and a different
+  archive digest, so it cannot supply this seed. No fixture record or
+  unrelated study may substitute. The custodian must establish and
+  independently score a disjoint seed set, or the cycle must remain unsealed.
+  Account for seed acquisition, scoring, and history construction in the
+  lifecycle costs of the arms that use it.
   `close_boolean_procedure_cycle_generation` supplies a scorer-side batch
   barrier: it requires exact responses for every condition and task, checks
   all candidates with qualification-only scoring first, and invokes final
