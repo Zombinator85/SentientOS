@@ -150,6 +150,15 @@ independent custody and scoring, matched exposure controls, increasing task
 composition difficulty, full lifecycle cost accounting, and fresh disjoint
 targets.
 
+The existing history selector also binds outcomes to the exact procedure
+archive digest and strategy revision used by the target attempt. This closed-
+generation adapter therefore supports cumulative outcome history only when
+source records and target attempts share those exact frozen identities. If an
+acquisition cycle changes the archive between generations, the current
+selector must reject those older records; do not weaken that binding or
+retag outcomes after the fact. Cross-archive history reuse needs a separately
+reviewed projection contract and its own evidence.
+
 The cumulative procedure-generation chain records serialized archive bytes
 written and archive bytes deserialized during fresh-process and parent-process
 reload. Its cost projector derives per-generation source-selection, search,
