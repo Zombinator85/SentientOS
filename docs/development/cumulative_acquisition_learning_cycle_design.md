@@ -46,6 +46,14 @@ that endpoint.
   Procedures were experimenter specified and the result excludes complete
   source and lifecycle costs. It supports bounded sequential reuse, not
   autonomous learning-to-learn.
+- The independently audited [400-target cross-domain composition cohort](cross_domain_composition_acquisition_efficiency_result.md)
+  selected all 400 targets and scored 2,400/2,400 held-out items in both the
+  retained-procedure and no-history arms. The retained-procedure arm used
+  160,000 candidate-example evaluations versus 1,296,000 for no-history; the
+  matched sham selected none. This supports bounded reuse of acquired
+  procedures. Its candidate libraries differed, and prior archive acquisition
+  and grammar-construction costs were excluded, so it does not isolate
+  strategy-history effects or establish all-in lifecycle savings.
 - The typed-composition history replication reports 4/4 versus 0/4 targets
   qualified and 32/32 versus 0/32 held-out outputs. History scans and selector
   work were extra costs; source acquisition and full lifecycle cost were not
