@@ -360,7 +360,18 @@ acquired competence survives restart.
   qualification probe.
   `tools/prepare_cognition_cycle_cohort.py` builds two fresh matched task
   instances at each of three typed-program depths and runs the answer-free
-  roster audit before any release. It returns the private task plan in memory;
+  roster audit before any release. For text tasks, the custodian also
+  exhaustively checks all shorter candidates in the frozen
+  `sentientos.text_candidate_grammar:tokens-v1`: constants come from tokens in
+  acquisition and qualification inputs; candidates use reverse, prefix,
+  suffix, literal replacement, or token-conditional replacement, followed by
+  contains/starts/ends or character-length parity. This proves minimum depth
+  only over the finite labeled acquisition and qualification rows under that
+  declared grammar. It does not establish global semantic minimality or use
+  held-out rows to select tasks. The generator now deliberately varies
+  token adjacency and composes independent conditions so the prior reverse /
+  contains and direct-token shortcuts are rejected. It returns the private
+  task plan in memory;
   a real plan must be created only after all runner, scorer, selector, archive,
   and reducer digests are frozen and must be stored in the existing sealed
   domain readable only by the custodian and independent scorer.

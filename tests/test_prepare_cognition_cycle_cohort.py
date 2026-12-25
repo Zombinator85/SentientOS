@@ -11,6 +11,7 @@ from tools.score_boolean_procedure_cycle_independent import (
     CYCLE_CONDITIONS,
     PROGRAM_RESPONSE_SCHEMA,
     boolean_procedure_task_digest,
+    audit_text_candidate_minimum_depth,
     score_boolean_procedure_cycle_program,
 )
 
@@ -32,6 +33,8 @@ def test_prepared_roster_has_two_matched_tasks_at_each_increasing_depth():
         for row in audit["generation_rows"]] == [2, 2, 2]
     assert [row["minimum_program_depth"]
         for row in audit["generation_rows"]] == [1, 2, 3]
+    assert all(row["minimum_candidate_depth_verified"]
+        for row in audit["generation_rows"])
     assert "probe_rows" not in str(audit)
     for task in cohort["generations"][0]["tasks_by_condition"][
             CYCLE_CONDITIONS[0]]:
@@ -51,6 +54,28 @@ def test_prepared_roster_has_two_matched_tasks_at_each_increasing_depth():
     verified = verify_cohort_matches_design(cohort=cohort,
         cycle_design_digest=design_digest)
     assert verified["roster_digest"] == audit["roster_digest"]
+
+
+def test_candidate_depth_audit_rejects_a_finite_roster_shortcut():
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "d" * 64)
+    task = cohort["generations"][1]["tasks_by_condition"][
+        CYCLE_CONDITIONS[0]][0]
+    task["program"] = [{"op": "text_reverse"},
+        {"op": "text_contains_literal", "value": "abc"}]
+    values = {
+        "acquisition": ("cba yes", "abc no", "cba sample"),
+        "qualification": ("cba check", "abc check"),
+        "heldout": ("cba held", "abc held", "cba fresh"),
+    }
+    offsets = {"acquisition": 0, "qualification": 0, "heldout": 0}
+    for row in task["probe_rows"]:
+        role = row["role"]
+        row["input"] = values[role][offsets[role]]
+        offsets[role] += 1
+    # Reverse + contains(abc) has the direct one-stage equivalent contains(cba).
+    certificate = audit_text_candidate_minimum_depth(task=task)
+    assert certificate["minimum_depth_verified"] is False
 
 
 def test_prepared_roster_fails_closed_when_frozen_design_binding_changes():

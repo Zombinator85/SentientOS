@@ -33,6 +33,8 @@ _MAX_INT = 1_000_000
 _MAX_STRING = 4096
 _MAX_SEQUENCE = 256
 _MAX_PROGRAM = 16
+TEXT_CANDIDATE_GRAMMAR = "sentientos.text_candidate_grammar:tokens-v1"
+_CERTIFIED_TEXT_TASK_FAMILY = "typed-text-boolean-cycle-v2"
 CYCLE_CONDITIONS = (
     "no-library-no-history",
     "library-no-history",
@@ -357,10 +359,17 @@ def audit_boolean_procedure_cycle_roster(*,
                 "boolean_cycle_roster_condition_rosters_mismatch")
 
         depths: list[int] = []
+        depth_certificates: list[dict[str, Any]] = []
         generation_programs: set[str] = set()
         generation_contexts: set[str] = set()
         for task_digest in reference_digests:
             task = checked_tasks_by_digest[task_digest]
+            if task["task_family_id"] == _CERTIFIED_TEXT_TASK_FAMILY:
+                depth_certificate = audit_text_candidate_minimum_depth(task=task)
+                if not depth_certificate["minimum_depth_verified"]:
+                    raise BooleanProcedureScoreError(
+                        "boolean_cycle_task_minimum_depth_not_verified")
+                depth_certificates.append(depth_certificate)
             if task["task_id"] in seen_task_ids:
                 raise BooleanProcedureScoreError(
                     "boolean_cycle_roster_task_id_reused")
@@ -400,6 +409,11 @@ def audit_boolean_procedure_cycle_roster(*,
             "task_digests": reference_digests,
             "minimum_program_depth": minimum_depth,
             "maximum_program_depth": maximum_depth,
+            "minimum_candidate_depth_verified": (
+                len(depth_certificates) == len(reference_digests)),
+            "candidate_grammar_id": (TEXT_CANDIDATE_GRAMMAR
+                if len(depth_certificates) == len(reference_digests)
+                else None),
         })
 
     semantic = {
@@ -413,6 +427,9 @@ def audit_boolean_procedure_cycle_roster(*,
         "cross_task_input_overlap_count": 0,
         "cross_generation_program_reuse_count": 0,
         "generation_rows": generation_rows,
+        "candidate_grammar_id": (TEXT_CANDIDATE_GRAMMAR
+            if all(row["candidate_grammar_id"] == TEXT_CANDIDATE_GRAMMAR
+                for row in generation_rows) else None),
         "reference_answers_evaluated": False,
         "answer_values_recorded": False,
         "authority": False,
@@ -483,6 +500,136 @@ def _reference_answer(task: Mapping[str, Any], value: Any) -> bool:
     if type(result) is not bool:
         raise BooleanProcedureScoreError("boolean_cycle_reference_output_invalid")
     return result
+
+
+def audit_text_candidate_minimum_depth(*, task: Mapping[str, Any]
+        ) -> dict[str, Any]:
+    """Prove no shorter candidate fits labeled acquisition/qualification rows.
+
+    This audit is deliberately limited to a finite, declared grammar. Candidate
+    constants are nonempty whitespace-delimited tokens observed in acquisition
+    or qualification inputs; text transforms are reverse, prefix, suffix,
+    literal replacement, or token-conditional replacement; terminal tests are
+    literal contains/starts/ends or character-length parity. It does not search
+    held-out inputs and does not claim semantic minimality outside this grammar.
+    """
+    checked = _validate_task(task)
+    if checked["input_type"] != "text":
+        raise BooleanProcedureScoreError("text_candidate_grammar_input_invalid")
+    target_depth = len(checked["program"])
+    if target_depth > 3:
+        raise BooleanProcedureScoreError("text_candidate_grammar_depth_unsupported")
+    rows = [row for row in checked["probe_rows"]
+        if row["role"] in {"acquisition", "qualification"}]
+    inputs = [row["input"] for row in rows]
+    targets = tuple(_reference_answer(checked, value) for value in inputs)
+    words = tuple(sorted({word for value in inputs for word in value.split()}))
+    if not words:
+        raise BooleanProcedureScoreError("text_candidate_grammar_vocabulary_empty")
+    word_set = set(words)
+    transforms_in_grammar = {"text_reverse", "text_prefix", "text_suffix",
+        "text_replace_literal", "text_replace_after_token"}
+    terminal = checked["program"][-1]
+    if terminal["op"] not in {"text_contains_literal",
+            "text_starts_with_literal", "text_ends_with_literal",
+            "text_length_parity"}:
+        raise BooleanProcedureScoreError(
+            "text_candidate_reference_outside_grammar")
+    if (terminal["op"] != "text_length_parity"
+            and terminal["value"] not in word_set):
+        raise BooleanProcedureScoreError(
+            "text_candidate_reference_outside_grammar")
+    for operation in checked["program"][:-1]:
+        name = operation["op"]
+        if name not in transforms_in_grammar:
+            raise BooleanProcedureScoreError(
+                "text_candidate_reference_outside_grammar")
+        constants = [operation[key] for key in (
+            ("value",) if name in {"text_prefix", "text_suffix"}
+            else ("target", "replacement") if name == "text_replace_literal"
+            else ("preceding_token", "target_token", "replacement")
+            if name == "text_replace_after_token" else ())]
+        if any(value not in word_set and value != "" for value in constants):
+            raise BooleanProcedureScoreError(
+                "text_candidate_reference_outside_grammar")
+
+    def matches(program: Sequence[Mapping[str, Any]],
+            values: Sequence[str] = inputs) -> bool:
+        return tuple(_reference_answer({"program": list(program)}, value)
+            for value in values) == targets
+
+    predicates: list[dict[str, Any]] = [
+        {"op": "text_length_parity", "parity": parity}
+        for parity in (0, 1)]
+    for word in words:
+        predicates.extend((
+            {"op": "text_contains_literal", "value": word},
+            {"op": "text_starts_with_literal", "value": word},
+            {"op": "text_ends_with_literal", "value": word},
+        ))
+
+    one_stage_count = len(predicates)
+    if any(matches((predicate,)) for predicate in predicates):
+        return {"grammar_id": TEXT_CANDIDATE_GRAMMAR,
+            "labeled_probe_count": len(rows),
+            "observed_token_count": len(words),
+            "tested_shorter_candidate_count": one_stage_count,
+            "minimum_depth_verified": target_depth == 1}
+    if target_depth <= 2:
+        return {"grammar_id": TEXT_CANDIDATE_GRAMMAR,
+            "labeled_probe_count": len(rows),
+            "observed_token_count": len(words),
+            "tested_shorter_candidate_count": one_stage_count,
+            "minimum_depth_verified": True}
+
+    transforms: list[dict[str, Any]] = [{"op": "text_reverse"}]
+    for word in words:
+        transforms.extend((
+            {"op": "text_prefix", "value": word},
+            {"op": "text_suffix", "value": word},
+        ))
+    replacements = (*words, "")
+    for target in words:
+        for replacement in replacements:
+            transforms.append({"op": "text_replace_literal",
+                "target": target, "replacement": replacement})
+    for preceding in words:
+        for target in words:
+            for replacement in replacements:
+                transforms.append({"op": "text_replace_after_token",
+                    "preceding_token": preceding, "target_token": target,
+                    "replacement": replacement})
+
+    tested = one_stage_count
+    for transform in transforms:
+        transformed: list[str] = []
+        for value in inputs:
+            try:
+                result = _apply_reference_operation(value, transform)
+            except BooleanProcedureScoreError:
+                transformed = []
+                break
+            if not isinstance(result, str):
+                transformed = []
+                break
+            transformed.append(result)
+        if not transformed:
+            continue
+        for predicate in predicates:
+            tested += 1
+            outputs = tuple(_apply_reference_operation(value, predicate)
+                for value in transformed)
+            if outputs == targets:
+                return {"grammar_id": TEXT_CANDIDATE_GRAMMAR,
+                    "labeled_probe_count": len(rows),
+                    "observed_token_count": len(words),
+                    "tested_shorter_candidate_count": tested,
+                    "minimum_depth_verified": False}
+    return {"grammar_id": TEXT_CANDIDATE_GRAMMAR,
+        "labeled_probe_count": len(rows),
+        "observed_token_count": len(words),
+        "tested_shorter_candidate_count": tested,
+        "minimum_depth_verified": True}
 
 
 def score_boolean_procedure_cycle_task(*, task: Mapping[str, Any],
