@@ -385,10 +385,19 @@ acquired competence survives restart.
   digest; changing it across restart is rejected. The arm process does not
   open history records or independently score the selection. An oracle-owned
   Ed25519 attestation must certify a policy assembled from the existing
-  selector's reverified inventory. No process supervisor currently produces
-  these packets. Library arms fail closed because candidate search does not
-  yet execute procedures from the fixed source archive. The arm labels do not
-  yet represent a complete seven-arm treatment.
+  selector's reverified inventory. For a library arm, the runner reads only
+  the provisioned, custodian-owned
+  `source-archive/qualified-source-archive.json`, checks its exact policy
+  digest and OS ownership/modes, and presents matching typed source programs
+  as unqualified target candidates. It omits source qualification receipts.
+  The target scorer must still qualify each proposal on disjoint target
+  acquisition and qualification evidence. Cross-family source entries remain
+  transfer hypotheses; metadata matching is not applicability. A missing,
+  mismatched, or empty archive fails closed. The provisioned archive is still
+  empty. The runner reports source skill identity and digest, and its state
+  counts archive candidates scanned and proposed. No supervisor currently
+  produces policy packets or records the complete lifecycle cost, so these
+  arm labels do not yet represent an executed seven-arm treatment.
   `close_boolean_procedure_cycle_generation` supplies a scorer-side batch
   barrier: it requires exact responses for every condition and task, checks
   all candidates with qualification-only scoring first, and invokes final

@@ -29,6 +29,15 @@ from tools.boolean_procedure_cycle_strategy_policy import (
     verify_cycle_strategy_policy,
     verify_cycle_strategy_policy_attestation,
 )
+from tools.boolean_procedure_cycle_library import (
+    CycleLibraryCandidateError,
+    build_cycle_library_candidate_inventory,
+)
+from sentientos.experimental_procedural_skill_archive import (
+    ExperimentalProcedureArchiveError,
+    load_experimental_procedure_archive,
+)
+from sentientos.experimental_procedural_skill import ExperimentalProcedureError
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
     as_program_response,
@@ -36,7 +45,7 @@ from tools.search_boolean_procedure_cycle_candidates import (
 )
 
 
-STATE_SCHEMA = "sentientos.boolean_procedure_cycle_runner_state:v2"
+STATE_SCHEMA = "sentientos.boolean_procedure_cycle_runner_state:v3"
 QUALIFICATION_SCHEMA = (
     "sentientos.boolean_procedure_cycle_qualification_score:v1")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -62,6 +71,7 @@ _ARM_SLUGS = {
 }
 _REQUEST_SCHEMA = "sentientos.boolean_procedure_cycle_runner_request:v2"
 _OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v2"
+_SOURCE_ARCHIVE_PATH = _ROOT / "source-archive" / "qualified-source-archive.json"
 
 
 class CycleAcquisitionRunnerError(ValueError):
@@ -113,7 +123,8 @@ def _state_semantic(state: Mapping[str, Any]) -> dict[str, Any]:
             or not isinstance(state.get("search_work"), Mapping)
             or set(state["search_work"]) != {"search_calls",
                 "candidate_programs_enumerated", "candidate_evaluations",
-                "candidate_example_evaluations"}
+                "candidate_example_evaluations", "library_candidates_scanned",
+                "library_candidates_proposed"}
             or any(type(value) is not int or value < 0
                 for value in state["search_work"].values())
             or state.get("state_digest") != _digest(semantic)):
@@ -124,12 +135,23 @@ def _state_semantic(state: Mapping[str, Any]) -> dict[str, Any]:
         if (not isinstance(pending, Mapping)
                 or set(pending) != {"candidate_program", "candidate_program_digest",
                     "strategy_id", "proposal_digest", "response_digest",
-                    "search_work"}
+                    "search_work", "source_skill_id", "source_skill_digest",
+                    "library_inventory_digest"}
                 or not isinstance(pending.get("candidate_program"), list)
                 or not all(_valid_digest(pending.get(key)) for key in (
                     "candidate_program_digest", "proposal_digest",
                     "response_digest"))
                 or not isinstance(pending.get("strategy_id"), str)
+                or ((pending.get("source_skill_id") is None)
+                    != (pending.get("source_skill_digest") is None))
+                or ((pending.get("source_skill_id") is None)
+                    != (pending.get("library_inventory_digest") is None))
+                or (pending.get("source_skill_id") is not None
+                    and (not isinstance(pending["source_skill_id"], str)
+                        or _ID.fullmatch(pending["source_skill_id"]) is None
+                        or not _valid_digest(pending["source_skill_digest"])
+                        or not _valid_digest(pending[
+                            "library_inventory_digest"])))
                 or pending["candidate_program_digest"]
                     != _digest(pending["candidate_program"])
                 or not isinstance(pending.get("search_work"), Mapping)
@@ -149,13 +171,26 @@ def _state_semantic(state: Mapping[str, Any]) -> dict[str, Any]:
         if (not isinstance(retained, Mapping)
                 or set(retained) != {"candidate_program", "candidate_program_digest",
                     "strategy_id", "proposal_digest", "response_digest",
-                    "qualification_score_digest", "qualification_attestation_digest"}
+                    "qualification_score_digest", "qualification_attestation_digest",
+                    "source_skill_id", "source_skill_digest",
+                    "library_inventory_digest"}
                 or not isinstance(retained.get("candidate_program"), list)
                 or not all(_valid_digest(retained.get(key)) for key in (
                     "candidate_program_digest", "proposal_digest", "response_digest",
                     "qualification_score_digest",
                     "qualification_attestation_digest"))
                 or not isinstance(retained.get("strategy_id"), str)):
+            raise CycleAcquisitionRunnerError("cycle_runner_retained_candidate_invalid")
+        if ((retained.get("source_skill_id") is None)
+                != (retained.get("source_skill_digest") is None)
+                or ((retained.get("source_skill_id") is None)
+                    != (retained.get("library_inventory_digest") is None))
+                or (retained.get("source_skill_id") is not None
+                    and (not isinstance(retained["source_skill_id"], str)
+                        or _ID.fullmatch(retained["source_skill_id"]) is None
+                        or not _valid_digest(retained["source_skill_digest"])
+                        or not _valid_digest(retained[
+                            "library_inventory_digest"])) )):
             raise CycleAcquisitionRunnerError("cycle_runner_retained_candidate_invalid")
         response = {"schema_version":
                 "sentientos.boolean_procedure_cycle_program_response:v1",
@@ -237,7 +272,9 @@ def new_cycle_acquisition_runner_state(*, arm_condition: str,
         "retained_candidate": None,
         "rejected_candidates": [],
         "search_work": {"search_calls": 0, "candidate_programs_enumerated": 0,
-            "candidate_evaluations": 0, "candidate_example_evaluations": 0},
+            "candidate_evaluations": 0, "candidate_example_evaluations": 0,
+            "library_candidates_scanned": 0,
+            "library_candidates_proposed": 0},
     }
     return _seal_state(state)
 
@@ -259,7 +296,9 @@ def _validate_release_binding(state: Mapping[str, Any],
 
 def propose_cycle_acquisition_candidate(*, state: Mapping[str, Any],
         acquisition_release: Mapping[str, Any],
-        max_candidate_evaluations: int | None = None
+        max_candidate_evaluations: int | None = None,
+        library_archive: Mapping[str, Any] | None = None,
+        expected_library_archive_digest: str | None = None,
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Resume deterministic search and persist exactly one pending candidate."""
     _state_semantic(state)
@@ -268,6 +307,10 @@ def propose_cycle_acquisition_candidate(*, state: Mapping[str, Any],
         max_candidate_evaluations = state["max_candidate_evaluations"]
     if max_candidate_evaluations != state["max_candidate_evaluations"]:
         raise CycleAcquisitionRunnerError("cycle_runner_search_budget_changed")
+    if (state["arm_condition"].startswith("library-")
+            != (library_archive is not None)):
+        raise CycleAcquisitionRunnerError(
+            "cycle_runner_library_inventory_arm_mismatch")
     if state["status"] == "proposal_pending":
         response = {"schema_version":
                 "sentientos.boolean_procedure_cycle_program_response:v1",
@@ -281,17 +324,74 @@ def propose_cycle_acquisition_candidate(*, state: Mapping[str, Any],
     if state["status"] in {"search_exhausted", "search_budget_exceeded"}:
         raise CycleAcquisitionRunnerError("cycle_runner_search_already_terminal")
 
+    updated = dict(state)
+    work = dict(state["search_work"])
+    work["search_calls"] += 1
+    if library_archive is not None:
+        try:
+            inventory = build_cycle_library_candidate_inventory(
+                archive=library_archive,
+                expected_archive_digest=expected_library_archive_digest,
+                input_type="text", output_type="boolean")
+        except CycleLibraryCandidateError as exc:
+            raise CycleAcquisitionRunnerError(
+                "cycle_runner_library_inventory_invalid") from exc
+        if not inventory["candidates"]:
+            raise CycleAcquisitionRunnerError(
+                "cycle_runner_library_candidate_inventory_empty")
+        selected = None
+        for candidate in inventory["candidates"]:
+            work["library_candidates_scanned"] += 1
+            if candidate["candidate_program_digest"] not in state[
+                    "excluded_candidate_digests"]:
+                selected = candidate
+                break
+        if selected is not None:
+            response = {"schema_version":
+                    "sentientos.boolean_procedure_cycle_program_response:v1",
+                "task_digest": state["task_digest"], "status": "candidate",
+                "candidate_program": selected["candidate_program"]}
+            proposal_semantic = {
+                "schema_version":
+                    "sentientos.boolean_procedure_cycle_library_proposal:v1",
+                "task_digest": state["task_digest"],
+                "acquisition_release_digest": state[
+                    "acquisition_release_digest"],
+                "strategy_policy_digest": state["strategy_policy_digest"],
+                "library_inventory_digest": inventory["inventory_digest"],
+                "source_skill_id": selected["source_skill_id"],
+                "source_skill_digest": selected["source_skill_digest"],
+                "candidate_program_digest": selected[
+                    "candidate_program_digest"],
+                "authority": False,
+            }
+            work["library_candidates_proposed"] += 1
+            updated["search_work"] = work
+            updated["status"] = "proposal_pending"
+            updated["pending_candidate"] = {
+                "candidate_program": selected["candidate_program"],
+                "candidate_program_digest": selected[
+                    "candidate_program_digest"],
+                "strategy_id": "library:" + selected["source_skill_id"],
+                "proposal_digest": _digest(proposal_semantic),
+                "response_digest": _digest(response),
+                "search_work": {"candidate_programs_enumerated": 0,
+                    "candidate_evaluations": 0,
+                    "candidate_example_evaluations": 0},
+                "source_skill_id": selected["source_skill_id"],
+                "source_skill_digest": selected["source_skill_digest"],
+                "library_inventory_digest": inventory["inventory_digest"],
+            }
+            return _seal_state(updated), response
+
     proposal = propose_next_cycle_candidate(
         acquisition_release=acquisition_release,
         excluded_candidate_digests=state["excluded_candidate_digests"],
         strategy_order=state["strategy_order"],
         max_candidate_evaluations=max_candidate_evaluations)
-    work = dict(state["search_work"])
-    work["search_calls"] += 1
     for key in ("candidate_programs_enumerated", "candidate_evaluations",
             "candidate_example_evaluations"):
         work[key] += proposal[key]
-    updated = dict(state)
     updated["search_work"] = work
     if proposal["status"] != "candidate_found":
         updated["status"] = proposal["status"]
@@ -311,6 +411,9 @@ def propose_cycle_acquisition_candidate(*, state: Mapping[str, Any],
         "search_work": {key: proposal[key] for key in (
             "candidate_programs_enumerated", "candidate_evaluations",
             "candidate_example_evaluations")},
+        "source_skill_id": None,
+        "source_skill_digest": None,
+        "library_inventory_digest": None,
     }
     updated["status"] = "proposal_pending"
     updated["pending_candidate"] = pending
@@ -356,11 +459,17 @@ def apply_cycle_qualification_receipt(*, state: Mapping[str, Any],
             "response_digest": pending["response_digest"],
             "qualification_score_digest": score["score_digest"],
             "qualification_attestation_digest": _digest(attestation),
+            "source_skill_id": pending["source_skill_id"],
+            "source_skill_digest": pending["source_skill_digest"],
+            "library_inventory_digest": pending["library_inventory_digest"],
         }
         result = {"status": "qualified",
             "task_digest": state["task_digest"],
             "candidate_program_digest": pending["candidate_program_digest"],
             "strategy_id": pending["strategy_id"],
+            "source_skill_id": pending["source_skill_id"],
+            "source_skill_digest": pending["source_skill_digest"],
+            "library_inventory_digest": pending["library_inventory_digest"],
             "qualification_score_digest": score["score_digest"]}
     else:
         updated["status"] = "searching"
@@ -373,11 +482,17 @@ def apply_cycle_qualification_receipt(*, state: Mapping[str, Any],
             "proposal_digest": pending["proposal_digest"],
             "qualification_score_digest": score["score_digest"],
             "qualification_attestation_digest": _digest(attestation),
+            "source_skill_id": pending["source_skill_id"],
+            "source_skill_digest": pending["source_skill_digest"],
+            "library_inventory_digest": pending["library_inventory_digest"],
         }]
         result = {"status": "rejected_and_excluded",
             "task_digest": state["task_digest"],
             "candidate_program_digest": pending["candidate_program_digest"],
             "strategy_id": pending["strategy_id"],
+            "source_skill_id": pending["source_skill_id"],
+            "source_skill_digest": pending["source_skill_digest"],
+            "library_inventory_digest": pending["library_inventory_digest"],
             "qualification_score_digest": score["score_digest"]}
     return _seal_state(updated), result
 
@@ -560,6 +675,46 @@ def _read_public_key(value: Any) -> bytes:
     return bytes.fromhex(value)
 
 
+def _load_cycle_library_archive(*, expected_archive_digest: str
+        ) -> dict[str, Any]:
+    """Load only the fixed, provisioned custodian-owned archive file."""
+    import grp
+    import pwd
+
+    target = _SOURCE_ARCHIVE_PATH
+    parent = target.parent
+    try:
+        parent_info = parent.lstat()
+        file_info = target.lstat()
+        custodian_uid = pwd.getpwnam("sentient-custodian").pw_uid
+        library_gid = grp.getgrnam("sentient-cycle-library").gr_gid
+        if (stat.S_ISLNK(parent_info.st_mode)
+                or not stat.S_ISDIR(parent_info.st_mode)
+                or parent_info.st_uid != custodian_uid
+                or parent_info.st_gid != library_gid
+                or stat.S_IMODE(parent_info.st_mode) != 0o2750
+                or stat.S_ISLNK(file_info.st_mode)
+                or not stat.S_ISREG(file_info.st_mode)
+                or file_info.st_uid != custodian_uid
+                or file_info.st_gid != library_gid
+                or stat.S_IMODE(file_info.st_mode) != 0o440
+                or parent.resolve(strict=True) != parent.absolute()
+                or target.resolve(strict=True) != target.absolute()):
+            raise CycleAcquisitionRunnerError(
+                "cycle_runner_library_archive_path_invalid")
+        archive, _ = load_experimental_procedure_archive(target)
+    except CycleAcquisitionRunnerError:
+        raise
+    except (OSError, ExperimentalProcedureArchiveError,
+            ExperimentalProcedureError, ValueError, TypeError) as exc:
+        raise CycleAcquisitionRunnerError(
+            "cycle_runner_library_archive_unavailable") from exc
+    if archive.get("archive_digest") != expected_archive_digest:
+        raise CycleAcquisitionRunnerError(
+            "cycle_runner_library_archive_digest_mismatch")
+    return archive
+
+
 def _validate_proposal_policy(request: Mapping[str, Any], *,
         arm_condition: str) -> dict[str, Any]:
     budget = request.get("max_candidate_evaluations")
@@ -576,9 +731,6 @@ def _validate_proposal_policy(request: Mapping[str, Any], *,
             or checked["arm_condition"] != arm_condition
             or checked["task_digest"] != release.get("task_digest")):
         raise CycleAcquisitionRunnerError("cycle_runner_strategy_policy_scope_mismatch")
-    if checked["library_available"]:
-        raise CycleAcquisitionRunnerError(
-            "cycle_runner_library_adapter_unavailable")
     try:
         public_key = _read_public_key(request.get("oracle_public_key_hex"))
     except CycleAcquisitionRunnerError:
@@ -679,6 +831,21 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
                 or policy["policy_digest"] != policy_digest):
             raise CycleAcquisitionRunnerError(
                 "cycle_runner_strategy_policy_scope_mismatch")
+    library_inventory = None
+    if action == "propose" and policy["library_available"]:
+        try:
+            source_archive = _load_cycle_library_archive(
+                expected_archive_digest=policy["procedure_archive_digest"])
+            library_inventory = build_cycle_library_candidate_inventory(
+                archive=source_archive,
+                expected_archive_digest=policy["procedure_archive_digest"],
+                input_type="text", output_type="boolean")
+            if not library_inventory["candidates"]:
+                raise CycleAcquisitionRunnerError(
+                    "cycle_runner_library_candidate_inventory_empty")
+        except CycleLibraryCandidateError as exc:
+            raise CycleAcquisitionRunnerError(
+                "cycle_runner_library_inventory_invalid") from exc
     if not _valid_digest(task_digest):
         raise CycleAcquisitionRunnerError("cycle_runner_task_digest_invalid")
     state_path = learner_dir / (task_digest[7:] + ".json")
@@ -710,7 +877,11 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
             raise CycleAcquisitionRunnerError("cycle_runner_search_budget_changed")
         state, program_response = propose_cycle_acquisition_candidate(
             state=state, acquisition_release=release,
-            max_candidate_evaluations=request["max_candidate_evaluations"])
+            max_candidate_evaluations=request["max_candidate_evaluations"],
+            library_archive=(source_archive if library_inventory is not None
+                else None),
+            expected_library_archive_digest=(policy["procedure_archive_digest"]
+                if library_inventory is not None else None))
         save_cycle_acquisition_runner_state(path=state_path, state=state)
         output = {"schema_version": _OUTPUT_SCHEMA, "action": action,
             "arm_condition": arm_condition, "task_digest": task_digest,
@@ -718,7 +889,12 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
             "history_policy": policy["history_policy"],
             "history_source_ids": policy["history_source_ids"],
             "selection_digest": policy["selection_digest"],
+            "library_inventory_digest": state["pending_candidate"][
+                "library_inventory_digest"],
             "strategy_order": policy["strategy_order"],
+            "source_skill_id": state["pending_candidate"]["source_skill_id"],
+            "source_skill_digest": state["pending_candidate"][
+                "source_skill_digest"],
             "state_digest": state["state_digest"],
             "status": state["status"], "program_response": program_response,
             "search_work": state["search_work"]}
@@ -740,12 +916,21 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
             output = {"schema_version": _OUTPUT_SCHEMA, "action": action,
                 "arm_condition": arm_condition, "task_digest": task_digest,
                 "strategy_policy_digest": policy_digest,
+                "source_skill_id": result["source_skill_id"],
+                "source_skill_digest": result["source_skill_digest"],
+                "library_inventory_digest": result[
+                    "library_inventory_digest"],
                 "state_digest": updated["state_digest"], **result}
         else:
             program_response = retained_cycle_program_response(state=state)
             output = {"schema_version": _OUTPUT_SCHEMA, "action": action,
                 "arm_condition": arm_condition, "task_digest": task_digest,
                 "strategy_policy_digest": policy_digest,
+                "source_skill_id": state["retained_candidate"]["source_skill_id"],
+                "source_skill_digest": state["retained_candidate"][
+                    "source_skill_digest"],
+                "library_inventory_digest": state["retained_candidate"][
+                    "library_inventory_digest"],
                 "state_digest": state["state_digest"], "status": "qualified",
                 "program_response": program_response}
     response_name = request_name[:-5] + ".response.json"
