@@ -240,6 +240,28 @@ def test_cycle_coordinator_projects_costs_from_real_verified_receipt_bundles():
     assert by_dimension["history_retrieval_ns"] == 456
     assert by_dimension["qualification_examples"] == 7
 
+    observations = [row for stage in result["stage_receipts"]
+        for row in stage["cost_observations"]]
+    dimensions_by_stage = {
+        stage["task_digest"]: [row["dimension"]
+            for row in stage["cost_observations"]]
+        for stage in result["stage_receipts"]
+    }
+    envelope_ids = {row["task_digest"]: row["envelope_id"]
+        for row in result["stage_receipts"]}
+    ledger = build_durable_learning_lifecycle_cost_ledger(
+        experiment_id="cycle-cost-projector-integration-v1",
+        protocol_digest=_PROTOCOL_DIGEST,
+        freeze_digest=_FREEZE_DIGEST,
+        stage_ids_by_condition={condition: task_digests},
+        required_dimensions_by_stage=dimensions_by_stage,
+        observations=observations,
+        evidence_verifier=lambda observation: observation["evidence_digest"]
+            == _digest(backing[envelope_ids[observation["stage_id"]]]
+                ["strategy_receipt_bundle"]))
+    assert ledger["conditions"][condition]["status"] == "complete"
+    assert ledger["learning_established"] is False
+
 
 def _observations() -> list[dict[str, object]]:
     return [
