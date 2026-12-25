@@ -2028,26 +2028,40 @@ def _initialize_key() -> dict[str, Any]:
         "authority": False}
 
 
+def _ensure_key() -> dict[str, Any]:
+    """Return the existing public identity or initialize it once if absent."""
+    if SIGNING_KEY_PATH.exists() or SIGNING_KEY_PATH.is_symlink():
+        return _show_key()
+    return _initialize_key()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("request_name", nargs="?")
     parser.add_argument("--initialize-key", action="store_true")
     parser.add_argument("--show-key", action="store_true")
+    parser.add_argument("--ensure-key", action="store_true")
     args = parser.parse_args(argv)
     try:
         import pwd
         if os.geteuid() != pwd.getpwnam(ORACLE).pw_uid:
             raise CycleOraclePacketError("cycle_oracle_identity_required")
         if args.initialize_key:
-            if args.request_name is not None or args.show_key:
+            if args.request_name is not None or args.show_key or args.ensure_key:
                 raise CycleOraclePacketError("cycle_oracle_arguments_invalid")
             print(json.dumps(_initialize_key(), sort_keys=True,
                 separators=(",", ":")))
             return 0
         if args.show_key:
-            if args.request_name is not None:
+            if args.request_name is not None or args.ensure_key:
                 raise CycleOraclePacketError("cycle_oracle_arguments_invalid")
             print(json.dumps(_show_key(), sort_keys=True,
+                separators=(",", ":")))
+            return 0
+        if args.ensure_key:
+            if args.request_name is not None:
+                raise CycleOraclePacketError("cycle_oracle_arguments_invalid")
+            print(json.dumps(_ensure_key(), sort_keys=True,
                 separators=(",", ":")))
             return 0
         if not _valid_oracle_request_name(args.request_name):

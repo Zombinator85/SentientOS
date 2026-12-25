@@ -16,6 +16,7 @@ from tools.cognition_cycle_lifecycle_supervisor import (
     CognitionCycleLifecycleError,
     LIFECYCLE_STAGES,
     advance_lifecycle_checkpoint,
+    acquire_target_generation,
     build_lifecycle_protocol_plan,
     build_policy_attestation_request,
     build_seed_policy,
@@ -23,6 +24,13 @@ from tools.cognition_cycle_lifecycle_supervisor import (
     new_lifecycle_checkpoint,
     load_lifecycle_checkpoint,
     strategy_revision_digests,
+    _valid_runtime_request_name,
+    _validate_runner_request_payload,
+    CycleLifecycleRuntime,
+    acquire_seed_roster,
+    summarize_process_costs,
+    run_cumulative_acquisition_lifecycle,
+    _digest,
 )
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
@@ -166,7 +174,460 @@ def test_lifecycle_checkpoint_rejects_tampering_and_invalid_costs():
                 "cpu_time_ns": None, "peak_memory_bytes": None}])
 
 
+def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
+        monkeypatch):
+    import tools.cognition_cycle_lifecycle_supervisor as supervisor
+
+    root = Path(__file__).resolve().parents[1]
+    plan = build_lifecycle_protocol_plan(repository_root=root)
+    source, _ = prepare_cycle_seed_cohort(
+        seed_design_digest=plan["source_design_digest"])
+    seed, _ = prepare_cycle_seed_cohort(
+        seed_design_digest=plan["seed_design_digest"])
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest=plan["cycle_design_digest"])
+    state = {"checkpoint": None, "stages": []}
+    monkeypatch.setattr(supervisor, "load_lifecycle_checkpoint",
+        lambda: state["checkpoint"])
+    def save(checkpoint):
+        state["checkpoint"] = checkpoint
+        return checkpoint["state_digest"]
+    monkeypatch.setattr(supervisor, "save_lifecycle_checkpoint", save)
+
+    class FakeRuntime:
+        repository_root = root
+
+        def run_os_boundary_preflight(self):
+            return {"status": "passed", "authority": False}
+
+        def oracle_public_identity(self):
+            return ({"signing_key_id": "cycle-oracle-0123456789abcdef",
+                "oracle_public_key_hex": "a" * 64, "authority": False}, None)
+
+        def load_private_roster(self, *, roster_kind):
+            return {"source": source, "seed": seed,
+                "target": cohort}[roster_kind]
+
+        def custodian_action(self, *, request_name, payload):
+            action = payload["action"]
+            if action == "prepare_source":
+                summary = {"source_seed_cohort_digest": _digest(source),
+                    "protocol_digest": plan["protocol_digest"],
+                    "source_task_count": 18, "answer_values_recorded": False}
+            elif action == "build_archive":
+                summary = {"status": "scored_cycle_seed_archive_published",
+                    "archive_digest": "sha256:" + "b" * 64,
+                    "source_close_digest": "sha256:" + "c" * 64,
+                    "answer_values_recorded": False,
+                    "heldout_answers_accessed": False}
+            elif action == "publish_library_inventory":
+                summary = {"status": "answer_free_library_inventory_published",
+                    "procedure_archive_digest": "sha256:" + "b" * 64,
+                    "answer_values_recorded": False}
+            else:
+                summary = {"cohort_digest": _digest(cohort),
+                    "seed_cohort_digest": _digest(seed),
+                    "protocol_digest": plan["protocol_digest"],
+                    "cycle_task_count": 42, "seed_task_count": 18,
+                    "answer_values_recorded": False}
+            semantic = {"action": action, "result_summary": summary,
+                "authority": False}
+            state["stages"].append(action)
+            return {**semantic, "result_digest": _digest(semantic)} , None
+
+    close_count = {"seed": 0, "generation": 0}
+    def fake_seed(**kwargs):
+        close_count["seed"] += 1
+        digest = "sha256:" + ("c" if kwargs.get("source") else "d") * 64
+        return ({"close_digest": digest}, [], [])
+    monkeypatch.setattr(supervisor, "acquire_seed_roster", fake_seed)
+    def fake_generation(**kwargs):
+        index = kwargs["generation_index"]
+        close_count["generation"] += 1
+        receipt = {"generation_index": index,
+            "close_digest": "sha256:" + str(index + 1) * 64,
+            "condition_scores": {condition: [{
+                "heldout_accuracy_numerator": 1,
+                "heldout_accuracy_denominator": 2} for _ in range(2)]
+                for condition in CYCLE_CONDITIONS}}
+        tasks = {condition: [{"search_work": {"candidate_evaluations": 4},
+            "process_cost": {"wall_clock_ns": 1, "cpu_time_ns": 1,
+                "peak_memory_bytes": 1}} for _ in range(2)]
+            for condition in CYCLE_CONDITIONS}
+        return ({"close_receipt": receipt}, tasks, [])
+    monkeypatch.setattr(supervisor, "acquire_target_generation", fake_generation)
+
+    result = run_cumulative_acquisition_lifecycle(runtime=FakeRuntime())
+
+    assert result["completed_stages"] == list(LIFECYCLE_STAGES)
+    assert result["model_inference"] is False
+    assert result["gpu"] is False
+    assert close_count == {"seed": 2, "generation": 3}
+    assert state["stages"] == ["prepare_source", "build_archive",
+        "publish_library_inventory", "prepare_confirmatory"]
+    assert all(row["answer_values_revealed"] is False
+        for row in result["generations"])
+
+
 def test_persistent_lifecycle_checkpoint_requires_root_wsl():
     with pytest.raises(CognitionCycleLifecycleError,
             match="cycle_supervisor_root_wsl_required"):
         load_lifecycle_checkpoint()
+
+
+def test_runtime_request_names_are_role_specific_and_path_safe():
+    assert _valid_runtime_request_name(role="oracle",
+        request_name="cycle-score-seed-close.json")
+    assert _valid_runtime_request_name(role="oracle",
+        request_name="source-seed-close.json")
+    assert not _valid_runtime_request_name(role="oracle",
+        request_name="../source-seed-close.json")
+    assert not _valid_runtime_request_name(role="oracle",
+        request_name="runner-request.json")
+    assert _valid_runtime_request_name(role="runner",
+        request_name="task-0-attempt-0.json")
+    assert not _valid_runtime_request_name(role="runner",
+        request_name="../task.json")
+
+
+def test_runner_boundary_accepts_only_fixed_answer_free_request_shapes():
+    common = {"schema_version":
+        "sentientos.boolean_procedure_cycle_runner_request:v2",
+        "action": "retained_candidate", "arm_condition":
+        "library-cumulative-history", "protocol_digest": "sha256:" + "a" * 64,
+        "scorer_software_digest": "sha256:" + "b" * 64,
+        "signing_key_id": "cycle-oracle-test",
+        "acquisition_release_digest": "sha256:" + "c" * 64,
+        "strategy_policy_digest": "sha256:" + "d" * 64,
+        "task_digest": "sha256:" + "e" * 64}
+
+    _validate_runner_request_payload(arm_condition="library-cumulative-history",
+        payload=common)
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_runner_request_fields_invalid"):
+        _validate_runner_request_payload(
+            arm_condition="library-cumulative-history",
+            payload={**common, "qualification_answer": "private"})
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_runner_request_fields_invalid"):
+        _validate_runner_request_payload(arm_condition="library-no-history",
+            payload=common)
+
+
+def test_runtime_acquisition_loop_retries_signed_rejection_then_retains():
+    task_digest = "sha256:" + "e" * 64
+    policy = {"policy_digest": "sha256:" + "f" * 64,
+        "task_digest": task_digest,
+        "arm_condition": "library-cumulative-history"}
+    key_hex = "a" * 64
+
+    class FakeRuntime(CycleLifecycleRuntime):
+        def __init__(self):
+            self.runner_calls = []
+            self.oracle_calls = []
+            self.proposals = 0
+
+        def runner_request(self, *, arm_condition, request_name, payload):
+            self.runner_calls.append((request_name, dict(payload)))
+            action = payload["action"]
+            if action == "propose":
+                self.proposals += 1
+                return ({"action": "propose", "arm_condition": arm_condition,
+                    "task_digest": task_digest,
+                    "strategy_policy_digest": policy["policy_digest"],
+                    "status": "proposal_pending",
+                    "program_response": {"status": "candidate"}}, None)
+            if action == "qualification_feedback":
+                status = ("rejected_and_excluded" if self.proposals == 1
+                    else "qualified")
+                return ({"action": action, "arm_condition": arm_condition,
+                    "task_digest": task_digest,
+                    "strategy_policy_digest": policy["policy_digest"],
+                    "status": status}, None)
+            return ({"action": action, "arm_condition": arm_condition,
+                "task_digest": task_digest,
+                "status": "qualified", "search_work": {},
+                "program_response": {"status": "candidate"}}, None)
+
+        def oracle_request(self, *, request_name, payload):
+            self.oracle_calls.append((request_name, dict(payload)))
+            qualified = "-p1.response.json" in payload["response_name"]
+            return ({"action": "qualification_feedback",
+                "task_digest": task_digest,
+                "strategy_policy_digest": policy["policy_digest"],
+                "oracle_public_key_hex": key_hex,
+                "score": {"candidate_qualified": qualified},
+                "attestation": {"signature": "signed"}}, None)
+
+    runtime = FakeRuntime()
+    protocol = "sha256:" + "a" * 64
+    scorer = "sha256:" + "b" * 64
+    result, costs = runtime.acquire_one(
+        arm_condition="library-cumulative-history",
+        request_prefix="g0-library-cumulative-task0",
+        acquisition_release={"task_digest": task_digest,
+            "release_digest": "sha256:" + "c" * 64},
+        strategy_policy=policy,
+        strategy_policy_attestation={"policy_digest": policy["policy_digest"]},
+        oracle_public_key_hex=key_hex, protocol_digest=protocol,
+        scorer_software_digest=scorer, signing_key_id="cycle-oracle-test",
+        qualification_context={"schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_request:v1",
+            "action": "qualification", "cohort_digest": "sha256:" + "1" * 64,
+            "seed_cohort_digest": "sha256:" + "2" * 64,
+            "protocol_digest": protocol, "scorer_software_digest": scorer,
+            "signing_key_id": "cycle-oracle-test", "generation_index": 0,
+            "arm_condition": "library-cumulative-history",
+            "task_digest": task_digest})
+
+    assert result["status"] == "qualified"
+    assert costs == []
+    assert len(runtime.oracle_calls) == 2
+    assert [call[1]["score"]["candidate_qualified"]
+        for call in runtime.runner_calls
+        if call[1]["action"] == "qualification_feedback"] == [False, True]
+    assert all("answer" not in str(payload).lower()
+        for _, payload in runtime.runner_calls)
+    for _, payload in runtime.runner_calls:
+        _validate_runner_request_payload(
+            arm_condition="library-cumulative-history", payload=payload)
+
+
+def test_runtime_reuses_published_oracle_and_runner_responses(monkeypatch,
+        tmp_path):
+    import tools.cognition_cycle_lifecycle_supervisor as supervisor
+    import tools.cognition_cycle_runner_process as process_adapter
+
+    oracle_semantic = {"schema_version": "sentientos.test:v1",
+        "authority": False, "result": "closed"}
+    oracle_packet = {**oracle_semantic,
+        "packet_digest": supervisor._digest(oracle_semantic)}
+    runner_packet = {"schema_version":
+        "sentientos.boolean_procedure_cycle_runner_output:v4",
+        "action": "retained_candidate", "arm_condition":
+        "library-cumulative-history", "task_digest": "sha256:" + "e" * 64,
+        "strategy_policy_digest": "sha256:" + "f" * 64}
+
+    class CachedRuntime(CycleLifecycleRuntime):
+        def __init__(self):
+            self._uid = {"sentient-custodian": 11,
+                "sentient-oracle": 12,
+                "library-cumulative-history": 13}
+            self._gid = {"sentient-cycle-sealed": 21,
+                "sc-in-lib-cum": 22, "sc-out-lib-cum": 23}
+            self._arm_slugs = {"library-cumulative-history": "lib-cum"}
+
+        def _publish_request(self, **kwargs):
+            return "sha256:" + "a" * 64
+
+        def _process_cost_record(self, **kwargs):
+            return None
+
+        def _read_existing_json(self, **kwargs):
+            return oracle_packet if kwargs["path"].name.endswith(".result.json") \
+                else runner_packet
+
+    def unexpected_process(**kwargs):
+        raise AssertionError("cached response launched a child process")
+
+    monkeypatch.setattr(supervisor, "SCORES", tmp_path)
+    monkeypatch.setattr(supervisor, "RESPONSES", tmp_path)
+    monkeypatch.setattr(process_adapter, "run_cycle_request", unexpected_process)
+    runtime = CachedRuntime()
+    cached_oracle, oracle_measurement = runtime.oracle_request(
+        request_name="cycle-score-cached.json", payload={"action": "qualification"})
+    assert cached_oracle == oracle_packet
+    assert oracle_measurement is None
+
+    task_digest = "sha256:" + "e" * 64
+    policy_digest = "sha256:" + "f" * 64
+    payload = {"schema_version":
+        "sentientos.boolean_procedure_cycle_runner_request:v2",
+        "action": "retained_candidate",
+        "arm_condition": "library-cumulative-history",
+        "protocol_digest": "sha256:" + "a" * 64,
+        "scorer_software_digest": "sha256:" + "b" * 64,
+        "signing_key_id": "cycle-oracle-test",
+        "acquisition_release_digest": "sha256:" + "c" * 64,
+        "strategy_policy_digest": policy_digest,
+        "task_digest": task_digest}
+    cached_runner, runner_measurement = runtime.runner_request(
+        arm_condition="library-cumulative-history",
+        request_name="cached-retained.json", payload=payload)
+    assert cached_runner == runner_packet
+    assert runner_measurement is None
+
+
+def test_runtime_process_cost_record_matches_checkpoint_measurement_schema():
+    from tools.cognition_cycle_runner_process import CycleProcessMeasurement
+
+    measurement = CycleProcessMeasurement(role="runner", identity="sc-runner-test",
+        termination_status="completed", return_code=0, wall_clock_ns=11,
+        cpu_time_ns=7, peak_memory_bytes=100,
+        stdout_digest="sha256:" + "a" * 64,
+        stderr_digest="sha256:" + "b" * 64, response={})
+    assert CycleLifecycleRuntime.process_cost_record(measurement) == {
+        "wall_clock_ns": 11, "cpu_time_ns": 7, "peak_memory_bytes": 100}
+    assert CycleLifecycleRuntime.process_cost_record(None) is None
+    assert summarize_process_costs([
+        {"wall_clock_ns": 11, "cpu_time_ns": 7, "peak_memory_bytes": 100},
+        {"wall_clock_ns": 15, "cpu_time_ns": None, "peak_memory_bytes": None},
+    ]) == {"process_count": 2, "wall_clock_ns": 26, "cpu_time_ns": 7,
+        "cpu_measurement_count": 1, "peak_memory_bytes": 100,
+        "peak_memory_measurement_count": 1}
+
+
+def test_runtime_saved_process_cost_is_payload_bound_and_reusable():
+    import tools.cognition_cycle_lifecycle_supervisor as supervisor
+
+    payload = {"action": "retained_candidate", "task_digest":
+        "sha256:" + "a" * 64}
+    semantic = {"schema_version":
+            "sentientos.boolean_cycle_process_cost_receipt:v1",
+        "role": "runner", "arm_condition": "library-cumulative-history",
+        "request_name": "retained.json",
+        "payload_digest": supervisor._digest(payload),
+        "response": {"response_name": "retained.response.json"},
+        "wall_clock_ns": 17, "cpu_time_ns": 12, "peak_memory_bytes": 256}
+    semantic["request_digest"] = supervisor._digest({"role": "runner",
+        "arm_condition": "library-cumulative-history",
+        "request_name": "retained.json",
+        "payload_digest": semantic["payload_digest"]})
+    record = {**semantic, "record_digest": supervisor._digest(semantic)}
+    response, cost = CycleLifecycleRuntime._validated_saved_process_cost(
+        record=record, role="runner",
+        arm_condition="library-cumulative-history",
+        request_name="retained.json", payload=payload)
+    assert response == semantic["response"]
+    assert CycleLifecycleRuntime.process_cost_record(cost) == {
+        "wall_clock_ns": 17, "cpu_time_ns": 12, "peak_memory_bytes": 256}
+
+
+@pytest.mark.parametrize("source", [False, True])
+def test_seed_roster_coordinator_closes_only_after_all_tasks(source):
+    from tools.cognition_cycle_lifecycle_supervisor import _digest
+
+    roster, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "a" * 64)
+    roster_digest = _digest(roster)
+    target_digest = "sha256:" + "b" * 64
+
+    class FakeRuntime:
+        def __init__(self):
+            self.attested = []
+            self.acquired = []
+            self.closed = None
+
+        def attest_seed_policy(self, **kwargs):
+            self.attested.append(kwargs)
+            return ({"action": "seed_policy_attestation",
+                "strategy_policy": kwargs["strategy_policy"],
+                "attestation": {"policy_digest":
+                    kwargs["strategy_policy"]["policy_digest"]},
+                "authority": False, "answer_values_revealed": False,
+                "heldout_answers_accessed": False}, None)
+
+        def acquire_one(self, **kwargs):
+            self.acquired.append(kwargs)
+            index = int(kwargs["request_prefix"].rsplit("t", 1)[1])
+            return ({"status": "qualified",
+                "runner_response_name": f"seed-{index}.response.json",
+                "runner_packet": {"status": "qualified"},
+                "search_work": {"candidate_evaluations": 3}}, [])
+
+        def close_cohort(self, **kwargs):
+            self.closed = kwargs
+            return ({"action": "seed_close", "authority": False}, None)
+
+    runtime = FakeRuntime()
+    close_packet, task_results, costs = acquire_seed_roster(
+        runtime=runtime, roster=roster,
+        cohort_digest=(roster_digest if source else target_digest),
+        seed_cohort_digest=roster_digest,
+        protocol_digest="sha256:" + "c" * 64,
+        scorer_software_digest="sha256:" + "d" * 64,
+        signing_key_id="cycle-oracle-test", oracle_public_key_hex="e" * 64,
+        procedure_archive_digest="sha256:" + "f" * 64,
+        strategy_revisions={strategy: "sha256:" + "1" * 64
+            for strategy in DEFAULT_STRATEGY_ORDER},
+        request_prefix=("source" if source else "seed"), source=source)
+
+    assert len(runtime.attested) == len(roster["tasks"]) == 18
+    assert len(runtime.acquired) == len(task_results) == 18
+    assert runtime.closed["action"] == (
+        "source_seed_close" if source else "seed_close")
+    assert len(runtime.closed["responses"]) == 18
+    assert close_packet["action"] == "seed_close"
+    assert costs == []
+
+
+@pytest.mark.parametrize("generation_index", [0, 1, 2])
+def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
+        monkeypatch, generation_index):
+    import tools.cognition_cycle_lifecycle_supervisor as supervisor
+
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "a" * 64)
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "b" * 64)
+
+    def policy_builder(**kwargs):
+        task_digest = supervisor.boolean_procedure_task_digest(task=kwargs["task"])
+        return {"policy_digest": "sha256:" + "c" * 64,
+            "task_digest": task_digest,
+            "arm_condition": kwargs["arm_condition"],
+            "generation_index": kwargs["generation_index"]}
+
+    monkeypatch.setattr(supervisor, "build_target_policy", policy_builder)
+
+    class FakeRuntime:
+        def __init__(self):
+            self.policies = []
+            self.acquisitions = []
+            self.close = None
+
+        def attest_target_policy(self, **kwargs):
+            self.policies.append(kwargs)
+            return ({"attestation": {"policy_digest":
+                kwargs["policy"]["policy_digest"]}}, None)
+
+        def acquire_one(self, **kwargs):
+            self.acquisitions.append(kwargs)
+            return ({"status": "qualified",
+                "runner_response_name":
+                    f"{kwargs['request_prefix']}.response.json",
+                "runner_packet": {}, "search_work": {}}, [])
+
+        def close_cohort(self, **kwargs):
+            self.close = kwargs
+            return ({"action": "generation_close"}, None)
+
+    previous = [{"close_receipt": {"generation_index": index}}
+        for index in range(generation_index)]
+    runtime = FakeRuntime()
+    close_packet, task_results, costs = acquire_target_generation(
+        runtime=runtime, cohort=cohort, seed_cohort=seed_cohort,
+        generation_index=generation_index,
+        seed_close_receipt={"close_digest": "sha256:" + "d" * 64},
+        generation_close_results=previous,
+        procedure_archive_digest="sha256:" + "e" * 64,
+        strategy_revisions={strategy: "sha256:" + "1" * 64
+            for strategy in DEFAULT_STRATEGY_ORDER},
+        protocol_digest="sha256:" + "2" * 64,
+        scorer_software_digest="sha256:" + "3" * 64,
+        signing_key_id="cycle-oracle-test", oracle_public_key=b"x" * 32,
+        oracle_public_key_hex=(b"x" * 32).hex(), request_prefix="pilot")
+
+    expected_count = len(CYCLE_CONDITIONS) * 2
+    assert len(runtime.policies) == expected_count
+    assert len(runtime.acquisitions) == expected_count
+    assert all(call["generation_close_result_names"] == [
+        f"cycle-score-generation-{index}-close.result.json"
+        for index in range(generation_index)] for call in runtime.policies)
+    assert set(runtime.close["responses"]) == set(CYCLE_CONDITIONS)
+    assert all(len(runtime.close["responses"][condition]) == 2
+        for condition in CYCLE_CONDITIONS)
+    assert all(len(task_results[condition]) == 2
+        for condition in CYCLE_CONDITIONS)
+    assert close_packet["action"] == "generation_close"
+    assert costs == []

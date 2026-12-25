@@ -66,7 +66,7 @@ def _request_command(*, role: str, arm_condition: str | None,
         request_name: str, repository_root: Path) -> tuple[str, list[str]]:
     if role == "oracle-control":
         if arm_condition is not None or request_name not in {
-                "show-key", "initialize-key"}:
+                "show-key", "initialize-key", "ensure-key"}:
             raise CycleRunnerProcessError("cycle_process_request_name_invalid")
         root = repository_root.resolve(strict=True)
         if not root.is_dir():
@@ -74,7 +74,9 @@ def _request_command(*, role: str, arm_condition: str | None,
                 "cycle_process_repository_root_invalid")
         identity = "sentient-oracle"
         module = "tools.score_boolean_procedure_cycle_packets"
-        action = "--show-key" if request_name == "show-key" else "--initialize-key"
+        action = {"show-key": "--show-key",
+            "initialize-key": "--initialize-key",
+            "ensure-key": "--ensure-key"}[request_name]
         environment = {
             "HOME": "/nonexistent", "PATH": "/usr/bin:/bin",
             "PYTHONPATH": str(root), "PYTHONDONTWRITEBYTECODE": "1",
@@ -193,7 +195,8 @@ def _parse_response(*, role: str, output: bytes) -> dict[str, Any]:
                 or not re.fullmatch(r"sha256:[0-9a-f]{64}",
                     value["response_digest"])
                 or value.get("status") not in {"proposal_pending", "qualified",
-                    "search_exhausted", "search_budget_exceeded"}):
+                    "search_exhausted", "search_budget_exceeded",
+                    "rejected_and_excluded"}):
             raise CycleRunnerProcessError("cycle_process_response_invalid")
     elif role == "oracle" and (not isinstance(value.get("result_name"), str)
             or (_ORACLE_RESULT_NAME.fullmatch(value["result_name"]) is None

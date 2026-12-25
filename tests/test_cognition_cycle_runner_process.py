@@ -96,6 +96,7 @@ def test_custodian_command_uses_only_the_fixed_action_router(tmp_path: Path):
 @pytest.mark.parametrize(("request_name", "argument"), [
     ("show-key", "--show-key"),
     ("initialize-key", "--initialize-key"),
+    ("ensure-key", "--ensure-key"),
 ])
 def test_oracle_control_command_has_only_public_key_actions(
         request_name: str, argument: str, tmp_path: Path):
@@ -140,6 +141,9 @@ def test_runner_response_is_an_answer_free_status_packet():
         b'","status":"proposal_pending"}')
     assert _parse_response(role="runner", output=packet)["status"] == (
         "proposal_pending")
+    rejected = packet.replace(b"proposal_pending", b"rejected_and_excluded")
+    assert _parse_response(role="runner", output=rejected)["status"] == (
+        "rejected_and_excluded")
     with pytest.raises(CycleRunnerProcessError,
             match="cycle_process_response_invalid"):
         _parse_response(role="runner", output=packet[:-1] +

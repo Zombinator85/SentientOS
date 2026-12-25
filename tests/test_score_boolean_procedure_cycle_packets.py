@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+import tools.score_boolean_procedure_cycle_packets as cycle_packets
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -47,6 +48,20 @@ def test_oracle_request_name_allowlist_includes_only_fixed_source_close():
     assert _valid_oracle_request_name("source-seed-close.json")
     assert not _valid_oracle_request_name("source-seed-close-copy.json")
     assert not _valid_oracle_request_name("../source-seed-close.json")
+
+
+def test_ensure_oracle_key_initializes_once_and_returns_only_public_identity(
+        monkeypatch, tmp_path):
+    key_path = tmp_path / "oracle-ed25519.pem"
+    monkeypatch.setattr(cycle_packets, "SIGNING_KEY_PATH", key_path)
+    initialized = {"signing_key_id": KEY_ID,
+        "oracle_public_key_hex": "a" * 64, "authority": False}
+    monkeypatch.setattr(cycle_packets, "_initialize_key", lambda: initialized)
+    monkeypatch.setattr(cycle_packets, "_show_key", lambda: initialized)
+
+    assert cycle_packets._ensure_key() == initialized
+    key_path.write_bytes(b"private key is not returned")
+    assert cycle_packets._ensure_key() == initialized
 
 
 ARCHIVE_DIGEST = "sha256:" + "a" * 64
