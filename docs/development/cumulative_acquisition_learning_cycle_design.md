@@ -320,7 +320,9 @@ acquired competence survives restart.
   closed if the configured identities or permissions do not match. It verifies
   a fresh runner process can restore its own learner state while other arm
   identities are denied. No person needs to handle individual tasks, keys,
-  answers, digests, or score calls.
+  answers, digests, or score calls. The fixed procedure source archive is
+  owned by the custodian and readable only by the three `library-*` arm
+  identities; the disposable preflight verifies denial for all other arms.
 - Use an automated supervisor only as the trusted router between those
   identities; it must not place sealed files in any runner-readable directory
   or include answer material in runner arguments, environment, logs, or output.
