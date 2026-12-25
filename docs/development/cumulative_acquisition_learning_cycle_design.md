@@ -46,6 +46,14 @@ that endpoint.
   Procedures were experimenter specified and the result excludes complete
   source and lifecycle costs. It supports bounded sequential reuse, not
   autonomous learning-to-learn.
+- The independently audited [400-target cross-domain composition cohort](cross_domain_composition_acquisition_efficiency_result.md)
+  selected all 400 targets and scored 2,400/2,400 held-out items in both the
+  retained-procedure and no-history arms. The retained-procedure arm used
+  160,000 candidate-example evaluations versus 1,296,000 for no-history; the
+  matched sham selected none. This supports bounded reuse of acquired
+  procedures. Its candidate libraries differed, and prior archive acquisition
+  and grammar-construction costs were excluded, so it does not isolate
+  strategy-history effects or establish all-in lifecycle savings.
 - The typed-composition history replication reports 4/4 versus 0/4 targets
   qualified and 32/32 versus 0/32 held-out outputs. History scans and selector
   work were extra costs; source acquisition and full lifecycle cost were not
@@ -115,6 +123,53 @@ tests use fixtures and establish orchestration and projection wiring only. It
 does not run a cohort, independently score targets, establish an operating-
 system process restart, or demonstrate learning; real evidence still requires
 the independent custody, scoring, and complete lifecycle-cost gates below.
+When resuming a stored prefix, the adapter also checks each verified outcome
+record's ID, source task digest, and procedure archive digest against the
+frozen attempt specification. Matching only the protocol and envelope identity
+is insufficient to resume an attempt.
+
+`run_static_seed_strategy_history_condition` adds the matched available-
+procedure arm with a fixed seed history. It accepts only fully verified source
+receipt bundles, rejects source-task overlap with its fresh target roster, and
+requires the source generation index to precede the target generation. It
+rechecks the same seed roster before each new target attempt. It records those
+bundle rechecks through the existing attempt receipt and retrieval-cost path;
+later target outcomes remain in the target protocol and are not appended to
+the seed. The static and cumulative conditions must use separate arm protocols
+with matched task order, source procedure revision, and budgets. The helper is
+also requires a closure receipt that binds the exact source protocol,
+generation, scorer revision, and seed bundle roster, and whose verifier attests
+that the generation is closed and independently scored. The closure receipt is
+rechecked with the bundles before each target attempt. The helper is still a
+workbench adapter: fixture tests do not provide real custody, a process
+restart, complete lifecycle accounting, or evidence that static history
+improves acquisition. Its initial seed preflight duration is reported as an
+unscored workbench observation; it is not a verified ledger cell. Only
+per-attempt rechecks currently flow through the receipt-bound cost projector.
+
+`run_cumulative_closed_generation_strategy_history_condition` is the separate
+confirmatory adapter for history from multiple prior generations. It requires
+the source generation indexes to be exactly `0..target_generation_index - 1`,
+re-verifies each generation's closure against its own protocol, scorer revision,
+and exact receipt roster, and supplies the combined verified records to each
+target attempt. Current-generation outcomes are excluded by construction. The
+older `run_cumulative_strategy_history_condition` is an online within-generation
+prefix runner; its prefix includes prior tasks from the same open generation,
+so it is not evidence for the closed-generation cumulative arm. All these
+helpers are fixture-tested workbench orchestration, not empirical evidence of
+improved acquisition efficiency. A future confirmatory cycle still needs
+independent custody and scoring, matched exposure controls, increasing task
+composition difficulty, full lifecycle cost accounting, and fresh disjoint
+targets.
+
+The existing history selector also binds outcomes to the exact procedure
+archive digest and strategy revision used by the target attempt. This closed-
+generation adapter therefore supports cumulative outcome history only when
+source records and target attempts share those exact frozen identities. If an
+acquisition cycle changes the archive between generations, the current
+selector must reject those older records; do not weaken that binding or
+retag outcomes after the fact. Cross-archive history reuse needs a separately
+reviewed projection contract and its own evidence.
 
 The cumulative procedure-generation chain records serialized archive bytes
 written and archive bytes deserialized during fresh-process and parent-process
