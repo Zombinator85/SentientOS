@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 import tools.score_boolean_procedure_cycle_packets as cycle_packets
 from cryptography.hazmat.primitives import serialization
@@ -563,6 +565,14 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
         protocol_digest=PROTOCOL_DIGEST,
         scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
         public_key=public, target_generation_index=1)
+    reordered_selection = packets._select_seed_history(receipt=receipt,
+        seed_cohort=seed_cohort, task_profile_digest=profile_digest,
+        procedure_archive_digest=ARCHIVE_DIGEST,
+        strategy_revision_digests=dict(reversed(list(REVISIONS.items()))),
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public, target_generation_index=1)
+    assert reordered_selection == selection
     history_policy = build_cycle_strategy_policy(
         arm_condition="no-library-static-history",
         task_digest=target_digest, task_profile_digest=profile_digest,
@@ -585,7 +595,10 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
         "seed_close_result_name": "cycle-score-seed.result.json",
         "strategy_policy": history_policy}
     assert history_request["generation_index"] == history_policy["generation_index"]
-    attested = _process_request(request=history_request, cohort=cohort,
+    serialized_history_request = json.loads(json.dumps(history_request,
+        sort_keys=True))
+    attested = _process_request(request=serialized_history_request,
+        cohort=cohort,
         seed_cohort=seed_cohort, key=key, public_key=public, key_id=KEY_ID)
     assert attested["action"] == "history_policy_attestation"
     assert attested["strategy_policy"] == history_policy
@@ -703,6 +716,17 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
         protocol_digest=PROTOCOL_DIGEST,
         scorer_software_digest=SCORER_DIGEST,
         signing_key_id=KEY_ID, public_key=public)
+    reordered_cumulative_selection = packets._select_cumulative_history(
+        seed_receipt=receipt, seed_cohort=seed_cohort, cohort=cohort,
+        arm_condition="no-library-cumulative-history",
+        target_generation_index=1, generation_close_results=[prior_result],
+        task_profile_digest=next_profile,
+        procedure_archive_digest=ARCHIVE_DIGEST,
+        strategy_revision_digests=dict(reversed(list(REVISIONS.items()))),
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, public_key=public)
+    assert reordered_cumulative_selection == next_selection
     static_selection = packets._select_seed_history(receipt=receipt,
         seed_cohort=seed_cohort, task_profile_digest=next_profile,
         procedure_archive_digest=ARCHIVE_DIGEST,

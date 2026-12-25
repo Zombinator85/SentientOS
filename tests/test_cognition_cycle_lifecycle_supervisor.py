@@ -4,6 +4,7 @@ import ast
 from pathlib import Path
 
 import pytest
+from tools import cognition_cycle_lifecycle_supervisor as supervisor
 
 from tools.boolean_procedure_cycle_strategy_policy import (
     SOURCE_BOOTSTRAP_ARCHIVE_DIGEST,
@@ -111,6 +112,38 @@ def test_target_policy_refuses_a_missing_cumulative_close_prefix():
             scorer_software_digest="sha256:" + "1" * 64,
             signing_key_id="cycle-oracle-test",
             oracle_public_key=b"x" * 32)
+
+
+def test_static_target_policy_replays_seed_scope_for_its_generation(monkeypatch):
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "b" * 64)
+    seed, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "c" * 64)
+    task = cohort["generations"][1]["tasks_by_condition"][
+        "no-library-static-history"][0]
+    revisions = strategy_revision_digests(
+        repository_root=Path(__file__).resolve().parents[1])
+    observed = {}
+
+    def capture_selection(**kwargs):
+        observed.update(kwargs)
+        return {"fixture_selection": True}
+
+    monkeypatch.setattr(supervisor, "_select_seed_history", capture_selection)
+    monkeypatch.setattr(supervisor, "build_cycle_strategy_policy",
+        lambda **kwargs: kwargs)
+
+    policy = build_target_policy(cohort=cohort, seed_cohort=seed, task=task,
+        arm_condition="no-library-static-history", generation_index=1,
+        seed_close_receipt={"close_digest": "sha256:" + "d" * 64},
+        generation_close_results=[], procedure_archive_digest=(
+            SOURCE_BOOTSTRAP_ARCHIVE_DIGEST), strategy_revisions=revisions,
+        protocol_digest="sha256:" + "f" * 64,
+        scorer_software_digest="sha256:" + "1" * 64,
+        signing_key_id="cycle-oracle-test", oracle_public_key=b"x" * 32)
+
+    assert observed["target_generation_index"] == 1
+    assert policy["generation_index"] == 1
 
 
 def test_confirmatory_roster_count_distinguishes_unique_tasks_from_exposures():

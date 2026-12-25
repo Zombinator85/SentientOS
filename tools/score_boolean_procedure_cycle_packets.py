@@ -1262,6 +1262,12 @@ def _select_seed_history(*, receipt: Mapping[str, Any],
         scorer_software_digest: str, signing_key_id: str,
         public_key: bytes, target_generation_index: int = 0
         ) -> dict[str, Any]:
+    if (not isinstance(strategy_revision_digests, Mapping)
+            or set(strategy_revision_digests) != set(DEFAULT_STRATEGY_ORDER)):
+        raise CycleOraclePacketError(
+            "cycle_oracle_strategy_revisions_invalid")
+    strategy_revision_digests = {strategy: strategy_revision_digests[strategy]
+        for strategy in DEFAULT_STRATEGY_ORDER}
     records, outcome_verifier = _build_seed_history_records(
         receipt=receipt, seed_cohort=seed_cohort,
         protocol_digest=protocol_digest,
@@ -1339,6 +1345,12 @@ def _select_cumulative_history(*, seed_receipt: Mapping[str, Any],
         scorer_software_digest: str, signing_key_id: str,
         public_key: bytes) -> dict[str, Any]:
     """Replay the seed plus exact, contiguous prior outcomes for one arm."""
+    if (not isinstance(strategy_revision_digests, Mapping)
+            or set(strategy_revision_digests) != set(DEFAULT_STRATEGY_ORDER)):
+        raise CycleOraclePacketError(
+            "cycle_oracle_strategy_revisions_invalid")
+    strategy_revision_digests = {strategy: strategy_revision_digests[strategy]
+        for strategy in DEFAULT_STRATEGY_ORDER}
     if (type(target_generation_index) is not int
             or not 0 <= target_generation_index <= 2
             or len(generation_close_results) != target_generation_index):
