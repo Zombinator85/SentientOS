@@ -368,6 +368,13 @@ acquired competence survives restart.
   candidate-example counts; failed candidate digests can be excluded on the
   next process invocation. It does not inspect qualification or held-out
   labels. This is a proposal engine, not yet the seven-arm process supervisor.
+  `tools/run_boolean_procedure_cycle_acquisition.py` binds that proposal loop
+  to a per-arm, per-task state file. It accepts only an attested
+  qualification-only score for the exact pending response, excludes failures,
+  and retains a qualified typed program across fresh processes. Its POSIX
+  state-file checks bind owner and private modes and reload pins for arm,
+  task, release, protocol, scorer, and signing key. It is an arm-side state
+  engine, not the custodian/oracle supervisor.
   `close_boolean_procedure_cycle_generation` supplies a scorer-side batch
   barrier: it requires exact responses for every condition and task, checks
   all candidates with qualification-only scoring first, and invokes final
