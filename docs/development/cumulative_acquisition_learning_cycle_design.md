@@ -397,8 +397,14 @@ acquired competence survives restart.
   returns answer-free wall-time, CPU-time, peak-memory, and response digests.
   It is included in the implementation freeze. It does not choose policies,
   release a cohort, route qualification feedback, assemble history, or close a
-  generation; the complete lifecycle supervisor and seed-outcome/archive path
-  are still missing.
+  generation; the complete lifecycle supervisor is still missing. The
+  custodian-side `tools/prepare_boolean_procedure_cycle_seed_archive.py` now
+  supplies the seed-outcome/archive bridge: after the oracle signs the complete
+  18-task seed close, it verifies that close and its runner responses, rebuilds
+  target-validated procedures using acquisition and qualification rows only,
+  and publishes an immutable private source archive. This is a fixture-tested
+  preparation step; the archive is not present until a real seed cohort is
+  independently closed, and no end-to-end cycle result is implied.
   The oracle packet process now has a `policy_attestation` request for
   policies whose history mode is `none` or `ordinary_exposure`. It checks the
   policy against the frozen cohort's exact arm, generation, and task before
