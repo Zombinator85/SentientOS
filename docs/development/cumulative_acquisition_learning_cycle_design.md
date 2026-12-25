@@ -85,8 +85,9 @@ without a material, documented reason.
    stage and unit. Missing or partial evidence leaves a total incomplete.
    `compare_durable_learning_lifecycle_cost_conditions` reports paired
    treatment-minus-control differences only when both condition vectors are
-   complete and dimension-matched; it keeps units separate and does not compare
-   performance or establish learning.
+   complete and dimension-matched, and the caller supplies an exact ordered
+   pairing of all stages in both conditions. It keeps units separate and does
+   not compare performance or establish learning.
 5. Use cross-context preflights and applicability proofs for transfer
    candidates. They are candidate controls, not runtime permission.
 

@@ -340,7 +340,11 @@ def test_condition_cost_comparison_preserves_dimensions_and_units() -> None:
 
     comparison = compare_durable_learning_lifecycle_cost_conditions(
         ledger=ledger, treatment_condition_id="retained",
-        control_condition_id="no-retention")
+        control_condition_id="no-retention", matched_stage_pairs=[
+            ["retained-source", "baseline-source"],
+            ["retained-qualification", "baseline-qualification"],
+            ["retained-target", "baseline-target"],
+            ["retained-heldout", "baseline-heldout"]])
 
     assert comparison["dimension_differences"]["feedback_records"] == {
         "unit": "record", "treatment_total": 5, "control_total": 6,
@@ -349,6 +353,8 @@ def test_condition_cost_comparison_preserves_dimensions_and_units() -> None:
         "candidate_example_executions"]["treatment_minus_control"] == -30
     assert comparison["dimension_differences"][
         "wall_clock_runner_seconds"]["unit"] == "second"
+    assert comparison["paired_stage_differences"][0]["dimensions"][
+        "candidate_example_executions"]["treatment_minus_control"] == 0
     assert comparison["different_units_combined"] is False
     assert comparison["external_evidence_reverified"] is False
     assert comparison["performance_compared"] is False
@@ -364,7 +370,25 @@ def test_condition_cost_comparison_rejects_incomplete_vectors() -> None:
             match="durable_learning_cost_comparison_incomplete"):
         compare_durable_learning_lifecycle_cost_conditions(
             ledger=ledger, treatment_condition_id="retained",
-            control_condition_id="no-retention")
+            control_condition_id="no-retention", matched_stage_pairs=[
+                ["retained-source", "baseline-source"],
+                ["retained-qualification", "baseline-qualification"],
+                ["retained-target", "baseline-target"],
+                ["retained-heldout", "baseline-heldout"]])
+
+
+def test_condition_cost_comparison_requires_exact_ordered_stage_pairs() -> None:
+    ledger = _build(_observations())
+
+    with pytest.raises(ValueError,
+            match="durable_learning_cost_comparison_stage_roster_mismatch"):
+        compare_durable_learning_lifecycle_cost_conditions(
+            ledger=ledger, treatment_condition_id="retained",
+            control_condition_id="no-retention", matched_stage_pairs=[
+                ["retained-source", "baseline-source"],
+                ["retained-target", "baseline-target"],
+                ["retained-qualification", "baseline-qualification"],
+                ["retained-heldout", "baseline-heldout"]])
 
 
 def test_strategy_search_and_history_costs_keep_distinct_units() -> None:

@@ -360,7 +360,8 @@ def verify_durable_learning_lifecycle_cost_ledger(
 
 def compare_durable_learning_lifecycle_cost_conditions(*,
         ledger: Mapping[str, Any], treatment_condition_id: str,
-        control_condition_id: str) -> dict[str, Any]:
+        control_condition_id: str,
+        matched_stage_pairs: Sequence[Sequence[str]]) -> dict[str, Any]:
     """Compare two complete condition vectors without combining units.
 
     The comparison validates the ledger's content digest and requires both
@@ -369,7 +370,10 @@ def compare_durable_learning_lifecycle_cost_conditions(*,
     """
     if (not _valid_id(treatment_condition_id, maximum=64)
             or not _valid_id(control_condition_id, maximum=64)
-            or treatment_condition_id == control_condition_id):
+            or treatment_condition_id == control_condition_id
+            or not isinstance(matched_stage_pairs, Sequence)
+            or isinstance(matched_stage_pairs, (str, bytes, bytearray))
+            or not matched_stage_pairs):
         raise ValueError("durable_learning_cost_comparison_input_invalid")
     verification = verify_durable_learning_lifecycle_cost_ledger(ledger)
     conditions = ledger.get("conditions")
@@ -384,6 +388,23 @@ def compare_durable_learning_lifecycle_cost_conditions(*,
             or treatment.get("status") != "complete"
             or control.get("status") != "complete"):
         raise ValueError("durable_learning_cost_comparison_incomplete")
+    treatment_stages = treatment.get("stage_ids")
+    control_stages = control.get("stage_ids")
+    if (not isinstance(treatment_stages, list)
+            or not isinstance(control_stages, list)):
+        raise ValueError("durable_learning_cost_comparison_stage_inventory_invalid")
+    stage_pairs: list[tuple[str, str]] = []
+    for pair in matched_stage_pairs:
+        if (not isinstance(pair, Sequence)
+                or isinstance(pair, (str, bytes, bytearray))
+                or len(pair) != 2
+                or not all(_valid_id(stage_id, maximum=128)
+                    for stage_id in pair)):
+            raise ValueError("durable_learning_cost_comparison_stage_pair_invalid")
+        stage_pairs.append((pair[0], pair[1]))
+    if ([pair[0] for pair in stage_pairs] != treatment_stages
+            or [pair[1] for pair in stage_pairs] != control_stages):
+        raise ValueError("durable_learning_cost_comparison_stage_roster_mismatch")
     treatment_costs = treatment.get("cost_by_dimension")
     control_costs = control.get("cost_by_dimension")
     if (not isinstance(treatment_costs, Mapping)
@@ -392,6 +413,42 @@ def compare_durable_learning_lifecycle_cost_conditions(*,
         raise ValueError("durable_learning_cost_comparison_dimensions_mismatch")
 
     differences: dict[str, dict[str, Any]] = {}
+    observations = ledger.get("observations")
+    if not isinstance(observations, list):
+        raise ValueError("durable_learning_cost_comparison_observations_invalid")
+    by_condition_stage: dict[tuple[str, str], dict[str, int]] = {}
+    for observation in observations:
+        if not isinstance(observation, Mapping):
+            raise ValueError("durable_learning_cost_comparison_observations_invalid")
+        key = (observation.get("condition_id"), observation.get("stage_id"))
+        dimension = observation.get("dimension")
+        amount = observation.get("amount")
+        if (not isinstance(key[0], str) or not isinstance(key[1], str)
+                or not isinstance(dimension, str)
+                or dimension not in _COST_UNITS
+                or type(amount) is not int):
+            raise ValueError("durable_learning_cost_comparison_observations_invalid")
+        by_condition_stage.setdefault(key, {})[dimension] = amount
+    paired_stage_differences: list[dict[str, Any]] = []
+    for treatment_stage_id, control_stage_id in stage_pairs:
+        treatment_stage = by_condition_stage.get(
+            (treatment_condition_id, treatment_stage_id), {})
+        control_stage = by_condition_stage.get(
+            (control_condition_id, control_stage_id), {})
+        if set(treatment_stage) != set(control_stage):
+            raise ValueError(
+                "durable_learning_cost_comparison_stage_dimensions_mismatch")
+        paired_stage_differences.append({
+            "treatment_stage_id": treatment_stage_id,
+            "control_stage_id": control_stage_id,
+            "dimensions": {dimension: {
+                "unit": _COST_UNITS[dimension],
+                "treatment_total": treatment_stage[dimension],
+                "control_total": control_stage[dimension],
+                "treatment_minus_control": treatment_stage[dimension]
+                    - control_stage[dimension],
+            } for dimension in sorted(treatment_stage)},
+        })
     for dimension in sorted(treatment_costs):
         treatment_cell = treatment_costs[dimension]
         control_cell = control_costs[dimension]
@@ -421,6 +478,8 @@ def compare_durable_learning_lifecycle_cost_conditions(*,
         "ledger_digest": verification["ledger_digest"],
         "treatment_condition_id": treatment_condition_id,
         "control_condition_id": control_condition_id,
+        "matched_stage_pairs": [list(pair) for pair in stage_pairs],
+        "paired_stage_differences": paired_stage_differences,
         "dimension_differences": differences,
         "different_units_combined": False,
         "external_evidence_reverified": False,
