@@ -353,11 +353,13 @@ acquired competence survives restart.
   answers, digests, or score calls. The fixed procedure source archive is
   owned by the custodian and readable only by the three `library-*` arm
   identities; the disposable preflight verifies denial for all other arms.
-  An arm may return a proposed typed program without answers. The separate
-  scorer executes that program against sealed acquisition, qualification,
-  and held-out rows, returns only outcome counts and a candidate digest, and
-  marks it qualified only after it fits acquisition examples and passes every
-  qualification probe.
+  An arm may return a proposed typed program without answers. During
+  acquisition, `score_boolean_procedure_cycle_qualification` evaluates only
+  acquisition and qualification rows and returns answer-free outcome counts
+  plus a candidate digest; it never evaluates held-out answers. The oracle
+  must withhold held-out scoring until the generation is closed, then release
+  only the sealed held-out receipt to the custodian. Qualification requires a
+  full acquisition fit and every qualification probe to pass.
   `tools/prepare_cognition_cycle_cohort.py` builds two fresh matched task
   instances at each of three typed-program depths and runs the answer-free
   roster audit before any release. For text tasks, the custodian also

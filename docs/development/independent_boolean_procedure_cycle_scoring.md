@@ -23,6 +23,15 @@ probe inputs without the reference program or expected outputs. A custodian can
 deliver those probes and the task commitment to an acquisition runner, then
 send its response packet to a separate scorer process.
 
+`score_boolean_procedure_cycle_qualification` is the per-candidate feedback
+path during acquisition. It evaluates only acquisition and qualification rows,
+returns no held-out counts or probe commitments, and marks the held-out block
+unevaluated. The full `score_boolean_procedure_cycle_program` API remains a
+combined fixture and final-scoring interface; a live supervisor must not route
+its held-out fields to a runner before generation closure. The supervisor must
+invoke final held-out scoring only after every arm in that generation is
+closed.
+
 `audit_boolean_procedure_cycle_roster` checks three or more sequential
 generations, exact task-roster matching across conditions, input disjointness
 across distinct tasks, no repeated reference program or recurrence context

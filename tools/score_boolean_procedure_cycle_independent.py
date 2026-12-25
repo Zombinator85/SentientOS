@@ -738,6 +738,93 @@ def _validate_candidate_program(program: Any, input_type: str) -> list[dict[str,
     return checked
 
 
+def score_boolean_procedure_cycle_qualification(*, task: Mapping[str, Any],
+        response: Mapping[str, Any]) -> dict[str, Any]:
+    """Return acquisition/qualification feedback without evaluating held-out rows.
+
+    This is the per-candidate oracle response used during acquisition. It has
+    no held-out counts or commitments, and the function never evaluates a
+    held-out reference answer. Final held-out scoring remains a separate
+    generation-close operation.
+    """
+    checked_task = _validate_task(task)
+    task_digest = _digest(checked_task)
+    if (not isinstance(response, Mapping)
+            or set(response) != {"schema_version", "task_digest", "status",
+                "candidate_program"}
+            or response.get("schema_version") != PROGRAM_RESPONSE_SCHEMA
+            or response.get("task_digest") != task_digest
+            or not isinstance(response.get("status"), str)
+            or response.get("status") not in {"candidate", "abstained"}
+            or (response.get("status") == "abstained"
+                and response.get("candidate_program") is not None)
+            or (response.get("status") == "candidate"
+                and not isinstance(response.get("candidate_program"), list))):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_program_response_invalid")
+
+    candidate: list[dict[str, Any]] | None = None
+    candidate_error = False
+    if response["status"] == "candidate":
+        try:
+            candidate = _validate_candidate_program(
+                response["candidate_program"], checked_task["input_type"])
+        except BooleanProcedureScoreError:
+            candidate_error = True
+    by_role: dict[str, Counter[str]] = {
+        "acquisition": Counter(), "qualification": Counter()}
+    for row in checked_task["probe_rows"]:
+        if row["role"] == "heldout":
+            continue
+        if response["status"] == "abstained":
+            outcome = "abstained"
+        elif candidate_error or candidate is None:
+            outcome = "invalid"
+        else:
+            value = row["input"]
+            try:
+                for operation in candidate:
+                    value = _apply_reference_operation(value, operation)
+            except (BooleanProcedureScoreError, ArithmeticError, TypeError,
+                    ValueError):
+                outcome = "invalid"
+            else:
+                if type(value) is not bool:
+                    outcome = "invalid"
+                elif value == _reference_answer(checked_task, row["input"]):
+                    outcome = "correct"
+                else:
+                    outcome = "wrong"
+        by_role[row["role"]][outcome] += 1
+
+    acquisition = by_role["acquisition"]
+    qualification = by_role["qualification"]
+    qualified = (candidate is not None and not candidate_error
+        and acquisition["correct"] == sum(acquisition.values())
+        and qualification["correct"] == sum(qualification.values()))
+    semantic = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_qualification_score:v1",
+        "task_digest": task_digest,
+        "response_digest": _digest(response),
+        "candidate_program_digest": (_digest(candidate)
+            if candidate is not None and not candidate_error else None),
+        "candidate_qualified": qualified,
+        "outcomes_by_role": {
+            role: {outcome: counts[outcome] for outcome in (
+                "correct", "wrong", "abstained", "invalid")}
+            for role, counts in by_role.items()},
+        "acquisition_probe_count": sum(acquisition.values()),
+        "qualification_probe_count": sum(qualification.values()),
+        "heldout_evaluated": False,
+        "heldout_answers_accessed": False,
+        "answer_values_recorded": False,
+        "answer_values_revealed": False,
+        "authority": False,
+    }
+    return {**semantic, "score_digest": _digest(semantic)}
+
+
 def score_boolean_procedure_cycle_program(*, task: Mapping[str, Any],
         response: Mapping[str, Any]) -> dict[str, Any]:
     """Independently execute an acquired program and score all task roles.

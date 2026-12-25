@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+import tools.score_boolean_procedure_cycle_independent as cycle_scorer
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sentientos.experimental_procedural_skill import (
@@ -19,6 +20,7 @@ from tools.score_boolean_procedure_cycle_independent import (
     release_boolean_procedure_scoring_probes,
     score_boolean_procedure_cycle_task,
     score_boolean_procedure_cycle_program,
+    score_boolean_procedure_cycle_qualification,
     verify_boolean_procedure_score_attestation,
 )
 
@@ -344,6 +346,33 @@ def test_program_score_separates_wrong_invalid_and_abstained_candidates():
         score_boolean_procedure_cycle_program(task=task, response={
             "schema_version": PROGRAM_RESPONSE_SCHEMA, "task_digest": digest,
             "status": [], "candidate_program": None})
+
+
+def test_qualification_feedback_never_evaluates_or_returns_heldout(
+        monkeypatch: pytest.MonkeyPatch):
+    task = _task()
+    digest = boolean_procedure_task_digest(task=task)
+    response = {"schema_version": PROGRAM_RESPONSE_SCHEMA,
+        "task_digest": digest, "status": "candidate",
+        "candidate_program": task["program"]}
+    reference_answer = cycle_scorer._reference_answer
+    heldout_inputs = {-2, 99, 0, 2}
+
+    def guarded_reference(task_value, value):
+        if value in heldout_inputs:
+            raise AssertionError("heldout_reference_was_evaluated")
+        return reference_answer(task_value, value)
+
+    monkeypatch.setattr(cycle_scorer, "_reference_answer",
+        guarded_reference)
+    score = score_boolean_procedure_cycle_qualification(task=task,
+        response=response)
+    assert score["candidate_qualified"] is True
+    assert score["outcomes_by_role"]["qualification"]["correct"] == 2
+    assert score["heldout_evaluated"] is False
+    assert score["heldout_answers_accessed"] is False
+    assert "heldout" not in score["outcomes_by_role"]
+    assert "heldout_accuracy_numerator" not in score
 
 
 def _cycle_task(generation: int, depth: int) -> dict:
