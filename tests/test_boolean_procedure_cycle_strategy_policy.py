@@ -8,7 +8,6 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tools.run_boolean_procedure_cycle_acquisition import (
-    CycleAcquisitionRunnerError,
     _validate_proposal_policy,
 )
 from tools.boolean_procedure_cycle_strategy_policy import (
@@ -235,7 +234,7 @@ def test_no_history_policy_is_accepted_without_selection_inputs():
     assert checked["strategy_order"] == list(DEFAULT_STRATEGY_ORDER)
 
 
-def test_runner_rejects_library_arm_until_archive_execution_exists():
+def test_library_policy_is_bound_and_runner_accepts_candidate_adapter():
     policy = build_cycle_strategy_policy(
         arm_condition="library-no-history", task_digest=TASK_DIGEST,
         task_profile_digest=PROFILE_DIGEST, generation_index=0,
@@ -245,6 +244,7 @@ def test_runner_rejects_library_arm_until_archive_execution_exists():
         procedure_archive_digest=ARCHIVE_DIGEST)
     request = _runner_request(policy, key=Ed25519PrivateKey.generate())
 
-    with pytest.raises(CycleAcquisitionRunnerError,
-            match="cycle_runner_library_adapter_unavailable"):
-        _validate_proposal_policy(request, arm_condition="library-no-history")
+    checked = _validate_proposal_policy(request,
+        arm_condition="library-no-history")
+
+    assert checked["library_available"] is True
