@@ -234,14 +234,14 @@ def audit_boolean_procedure_cycle_roster(*,
     nonce-bound commitments and task counts; it does not return task inputs or
     reference programs and never evaluates reference answers.
     """
-    expected_fields = {"schema_version", "cohort_id", "protocol_digest",
+    expected_fields = {"schema_version", "cohort_id", "cycle_design_digest",
         "conditions", "generations"}
     if (not isinstance(cohort, Mapping) or set(cohort) != expected_fields
             or cohort.get("schema_version") != ROSTER_SCHEMA
             or not isinstance(cohort.get("cohort_id"), str)
             or _ID.fullmatch(cohort["cohort_id"]) is None
-            or not isinstance(cohort.get("protocol_digest"), str)
-            or _DIGEST.fullmatch(cohort["protocol_digest"]) is None
+            or not isinstance(cohort.get("cycle_design_digest"), str)
+            or _DIGEST.fullmatch(cohort["cycle_design_digest"]) is None
             or not isinstance(cohort.get("conditions"), list)
             or len(cohort["conditions"]) < 2
             or any(not isinstance(condition, str)
@@ -353,7 +353,7 @@ def audit_boolean_procedure_cycle_roster(*,
     semantic = {
         "schema_version": ROSTER_AUDIT_SCHEMA,
         "cohort_id": cohort["cohort_id"],
-        "protocol_digest": cohort["protocol_digest"],
+        "cycle_design_digest": cohort["cycle_design_digest"],
         "conditions": list(conditions),
         "generation_count": len(generation_rows),
         "unique_task_count": unique_task_count,

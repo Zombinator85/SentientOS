@@ -25,12 +25,13 @@ send its response packet to a separate scorer process.
 
 `audit_boolean_procedure_cycle_roster` checks three or more sequential
 generations, exact task-roster matching across conditions, input disjointness
-across distinct tasks, no repeated reference program across generations, and
-fresh recurrence contexts across generations, and strictly increasing program
-depth. Its report contains task commitments and
-depth/count summaries only. The custodian must bind the report digest into the
-frozen protocol and preserve the private roster; the audit does not create
-custody or authenticate who froze the roster.
+across distinct tasks, no repeated reference program or recurrence context
+across generations, and strictly increasing program depth. Its report
+contains task commitments and depth/count summaries only. The audit binds a
+pre-roster cycle-design digest to avoid a circular protocol hash. The
+custodian then includes the report digest in the final frozen protocol and
+preserves the private roster; the audit does not create custody or authenticate
+who froze the roster.
 
 Each task must declare distinct acquisition, qualification, and held-out
 inputs. The scorer checks disjointness within that task. The roster audit
@@ -40,8 +41,7 @@ attestation binds the protocol, scorer implementation, task, response, and
 score digests using a scorer-process-owned signing callback. Signature
 verification proves those bytes were signed by the key in the frozen scorer
 identity; it does not prove independent custody by itself. This module does
-not create or custody a cohort, verify cross-task roster overlap, or measure
-learning efficiency.
+not create or custody a cohort or measure learning efficiency.
 
 ## Evidence boundary
 

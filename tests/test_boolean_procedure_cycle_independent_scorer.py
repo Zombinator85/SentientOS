@@ -281,7 +281,7 @@ def _cohort(depths: tuple[int, int, int] = (1, 2, 3)) -> dict:
     return {
         "schema_version": "sentientos.boolean_procedure_cycle_roster:v1",
         "cohort_id": "fixture-cycle-cohort-v1",
-        "protocol_digest": "sha256:" + "9" * 64,
+        "cycle_design_digest": "sha256:" + "9" * 64,
         "conditions": conditions,
         "generations": generations,
     }
@@ -291,6 +291,8 @@ def test_roster_audit_requires_matched_conditions_novel_inputs_and_increasing_de
     cohort = _cohort()
     audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
     assert audit["matched_task_rosters_verified"] is True
+    assert audit["cycle_design_digest"] == "sha256:" + "9" * 64
+    assert "protocol_digest" not in audit
     assert audit["generation_count"] == 3
     assert audit["unique_task_count"] == 3
     assert audit["cross_task_input_overlap_count"] == 0
