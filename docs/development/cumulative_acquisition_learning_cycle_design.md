@@ -408,6 +408,10 @@ acquired competence survives restart.
   answers, digests, or score calls. The fixed procedure source archive is
   owned by the custodian and readable only by the three `library-*` arm
   identities; the disposable preflight verifies denial for all other arms.
+  The custodian can read the `no-library-no-history` response channel to
+  rebuild the procedure archive from the independently closed source cohort.
+  It is denied response access for the other six arms; the independent oracle
+  remains responsible for qualification and held-out scoring.
   An arm may return a proposed typed program without answers. During
   acquisition, `score_boolean_procedure_cycle_qualification` evaluates only
   acquisition and qualification rows and returns answer-free outcome counts

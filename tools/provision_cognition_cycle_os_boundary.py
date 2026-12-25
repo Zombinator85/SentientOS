@@ -12,6 +12,11 @@ import stat
 import subprocess
 from pathlib import Path
 
+try:
+    from .cognition_cycle_os_boundary_contract import SOURCE_RESPONSE_GROUP
+except ImportError:  # direct `python tools/provision_...py` invocation
+    from cognition_cycle_os_boundary_contract import SOURCE_RESPONSE_GROUP
+
 
 ROOT = Path("/var/lib/sentient-cycle")
 INBOX = ROOT / "inbox"
@@ -130,6 +135,10 @@ def provision() -> None:
         _ensure_member(runner, input_group)
         _ensure_member(runner, response_group)
         _ensure_member(ORACLE, response_group)
+        if condition == "no-library-no-history":
+            # The custodian builds the qualified source archive from this
+            # arm's closed, answer-free runner responses.
+            _ensure_member(CUSTODIAN, SOURCE_RESPONSE_GROUP)
         if condition.startswith("library-"):
             _ensure_member(runner, LIBRARY_GROUP)
 
