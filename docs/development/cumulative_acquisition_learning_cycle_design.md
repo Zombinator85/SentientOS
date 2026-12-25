@@ -43,18 +43,16 @@ that endpoint.
   solver still handles all earlier tasks, and verify the predecessor fails
   the new task. The current fixed, externally generated three-generation
   cohort does not search for its own tasks or establish predecessor failure.
-  Its roster audit verifies increasing hidden reference-program length, not
-  minimum solution depth or increasing empirical task difficulty; shorter
-  candidate programs may fit the same examples. Treat it as externally tasked
-  cumulative acquisition, and make no harder-task claim until the candidate
-  search and task construction establish that property. A future task-
-  invention study would need PowerPlay's preservation and novelty checks as a
-  separate estimand.
-  In the current generated rows, generations 1 and 2 have one-operation
-  `text_contains_literal` shortcuts (`reverse(marker)` and the target token,
-  respectively) that fit the acquisition, qualification, and held-out rows.
-  Those finite-roster fits are not proven equivalent on the full input domain,
-  so qualification on these rows can accept an underspecified procedure.
+  The current roster audit verifies increasing reference-program length and,
+  for generations 1 and 2, excludes every shallower candidate in the declared
+  `sentientos.text_candidate_grammar:tokens-v1` that fits acquisition and
+  qualification rows. Held-out rows are not used in that minimum-depth audit.
+  This is a finite-example, finite-grammar certificate; it does not establish
+  equivalence over the full input domain or greater empirical task difficulty.
+  Treat the cycle as externally tasked cumulative acquisition, and make no
+  autonomous task-invention or PowerPlay-style preservation claim. A future
+  task-invention study would need PowerPlay's preservation and novelty checks
+  as a separate estimand.
 - [Conceptual bootstrapping](https://www.nature.com/articles/s41562-023-01719-1)
   and DreamCoder both motivate compositional reuse, while testing different
   mechanisms and domains. They support hypotheses about reusable abstractions,
