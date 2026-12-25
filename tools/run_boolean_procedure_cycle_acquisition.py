@@ -67,7 +67,7 @@ _ARM_SLUGS = {
     "ordinary-exposure": "exposure",
 }
 _REQUEST_SCHEMA = "sentientos.boolean_procedure_cycle_runner_request:v2"
-_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v3"
+_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v4"
 _SOURCE_LIBRARY_INVENTORY_PATH = (
     _ROOT / "source-archive" / "cycle-library-candidates.json")
 
@@ -948,6 +948,7 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
                     "library_inventory_digest"],
                 "state_digest": state["state_digest"], "status": "qualified",
                 "program_response": program_response,
+                "search_work": dict(state["search_work"]),
                 "search_event_payload": None}
     response_name = request_name[:-5] + ".response.json"
     response_digest = _publish_response(response_dir=response_dir,

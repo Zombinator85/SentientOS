@@ -920,6 +920,280 @@ def close_boolean_procedure_cycle_generation(*, cohort: Mapping[str, Any],
     return {**semantic, "close_digest": _digest(semantic)}
 
 
+def close_boolean_procedure_cycle_seed_cohort(*, cohort: Mapping[str, Any],
+        accepted_responses: Mapping[str, Mapping[str, Any]],
+        policy_bindings: Mapping[str, Mapping[str, Any]],
+        protocol_digest: str, scorer_software_digest: str,
+        signing_key_id: str, public_key: bytes, signer: Any) -> dict[str, Any]:
+    """Independently close all 18 strategy-seed tasks behind one barrier.
+
+    Every candidate is checked against its seed task, fixed strategy priority,
+    and oracle-attested bootstrap policy. The function qualifies all
+    acquisition and qualification rows first. If any candidate fails, no
+    held-out scoring occurs and no close receipt is returned.
+    """
+    from tools.boolean_procedure_cycle_strategy_policy import (
+        verify_cycle_strategy_policy,
+        verify_cycle_strategy_policy_attestation,
+    )
+    from tools.prepare_cognition_cycle_cohort import audit_cycle_seed_cohort
+
+    audit = audit_cycle_seed_cohort(cohort=cohort)
+    if (not _is_digest(protocol_digest)
+            or not _is_digest(scorer_software_digest)
+            or not isinstance(signing_key_id, str)
+            or not _ID.fullmatch(signing_key_id)
+            or not isinstance(public_key, bytes) or len(public_key) != 32
+            or not callable(signer)
+            or not isinstance(accepted_responses, Mapping)
+            or not isinstance(policy_bindings, Mapping)):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_seed_close_input_invalid")
+    task_entries = cohort["tasks"]
+    task_by_digest = {
+        boolean_procedure_task_digest(task=entry["task"]): entry
+        for entry in task_entries}
+    if (set(accepted_responses) != set(task_by_digest)
+            or set(policy_bindings) != set(task_by_digest)):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_seed_close_incomplete")
+
+    checked: list[tuple[str, Mapping[str, Any], Mapping[str, Any],
+        Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]]] = []
+    for task_digest, entry in task_by_digest.items():
+        task = entry["task"]
+        packet = accepted_responses[task_digest]
+        binding = policy_bindings[task_digest]
+        expected_packet_fields = {
+            "schema_version", "action", "arm_condition", "task_digest",
+            "strategy_policy_digest", "source_skill_id", "source_skill_digest",
+            "library_inventory_digest", "state_digest", "status",
+            "program_response", "search_work", "search_event_payload"}
+        if (not isinstance(packet, Mapping)
+                or set(packet) != expected_packet_fields
+                or packet.get("schema_version")
+                    != "sentientos.boolean_procedure_cycle_runner_output:v4"
+                or packet.get("action") != "retained_candidate"
+                or packet.get("arm_condition") != "no-library-no-history"
+                or packet.get("task_digest") != task_digest
+                or packet.get("status") != "qualified"
+                or packet.get("source_skill_id") is not None
+                or packet.get("source_skill_digest") is not None
+                or packet.get("library_inventory_digest") is not None
+                or packet.get("search_event_payload") is not None
+                or not isinstance(packet.get("search_work"), Mapping)
+                or set(packet["search_work"]) != {"search_calls",
+                    "candidate_programs_enumerated", "candidate_evaluations",
+                    "candidate_example_evaluations", "library_candidates_scanned",
+                    "library_candidates_proposed"}
+                or any(type(value) is not int or value < 0
+                    for value in packet["search_work"].values())
+                or not _is_digest(packet.get("strategy_policy_digest"))
+                or not _is_digest(packet.get("state_digest"))
+                or not isinstance(binding, Mapping)
+                or set(binding) != {"policy", "attestation"}):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_seed_candidate_binding_invalid")
+        try:
+            policy = verify_cycle_strategy_policy(policy=binding["policy"])
+        except (TypeError, ValueError) as exc:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_seed_policy_invalid") from exc
+        if (policy.get("schema_version")
+                    != "sentientos.boolean_cycle_strategy_seed_policy:v1"
+                or policy.get("arm_condition") != "no-library-no-history"
+                or policy.get("task_digest") != task_digest
+                or policy.get("generation_index") != entry["generation_index"]
+                or policy.get("seed_design_digest")
+                    != cohort["seed_design_digest"]
+                or policy.get("seed_task_index") != entry["seed_task_index"]
+                or policy.get("seed_priority_strategy_id")
+                    != entry["strategy_priority_id"]
+                or policy.get("policy_digest")
+                    != packet["strategy_policy_digest"]
+                or not verify_cycle_strategy_policy_attestation(
+                    protocol_digest=protocol_digest,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id, public_key=public_key,
+                    policy=policy, attestation=binding["attestation"])):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_seed_policy_binding_invalid")
+        response = packet["program_response"]
+        qualification = score_boolean_procedure_cycle_qualification(
+            task=task, response=response)
+        if qualification["candidate_qualified"] is not True:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_seed_qualification_incomplete")
+        checked.append((task_digest, entry, packet, qualification,
+            policy, binding["attestation"]))
+
+    # Held-out scoring begins only after all 18 tasks have qualified.
+    scores = []
+    for (task_digest, entry, packet, qualification, policy,
+            policy_attestation) in checked:
+        score = score_boolean_procedure_cycle_program(
+            task=entry["task"], response=packet["program_response"])
+        if (score["candidate_qualified"] is not True
+                or score["task_digest"] != task_digest
+                or score["response_digest"]
+                    != qualification["response_digest"]):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_seed_score_binding_invalid")
+        attestation = create_boolean_procedure_score_attestation(
+            protocol_digest=protocol_digest,
+            scorer_software_digest=scorer_software_digest,
+            signing_key_id=signing_key_id, score=score, signer=signer)
+        scores.append({
+            "seed_task_index": entry["seed_task_index"],
+            "generation_index": entry["generation_index"],
+            "strategy_priority_id": entry["strategy_priority_id"],
+            "task_digest": task_digest,
+            "response_digest": score["response_digest"],
+            "policy_digest": packet["strategy_policy_digest"],
+            "task_profile_digest": policy["task_profile_digest"],
+            "procedure_archive_digest": policy["procedure_archive_digest"],
+            "strategy_revision_digests": policy["strategy_revision_digests"],
+            "strategy_order": policy["strategy_order"],
+            "strategy_policy": policy,
+            "strategy_policy_attestation": policy_attestation,
+            "search_work": dict(packet["search_work"]),
+            "qualification_score_digest": qualification["score_digest"],
+            "score": score,
+            "attestation": attestation,
+        })
+    semantic = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_seed_close:v1",
+        "seed_cohort_id": cohort["seed_cohort_id"],
+        "seed_design_digest": cohort["seed_design_digest"],
+        "seed_roster_audit_digest": audit["audit_digest"],
+        "protocol_digest": protocol_digest,
+        "scorer_software_digest": scorer_software_digest,
+        "signing_key_id": signing_key_id,
+        "task_count": len(scores),
+        "strategy_priority_counts": audit["strategy_priority_counts"],
+        "scores": scores,
+        "all_seed_candidates_qualified_before_heldout_scoring": True,
+        "heldout_scoring_complete": True,
+        "answer_values_recorded": False,
+        "answer_values_revealed": False,
+        "authority": False,
+    }
+    close_digest = _digest(semantic)
+    attestation_payload = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_seed_close_attestation:v1",
+        "seed_cohort_id": cohort["seed_cohort_id"],
+        "seed_design_digest": cohort["seed_design_digest"],
+        "protocol_digest": protocol_digest,
+        "scorer_software_digest": scorer_software_digest,
+        "signing_key_id": signing_key_id,
+        "close_digest": close_digest,
+        "all_seed_candidates_qualified_before_heldout_scoring": True,
+        "authority": False,
+    }
+    try:
+        signature = signer(_canonical(attestation_payload))
+    except Exception as exc:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_seed_close_signing_failed") from exc
+    if not isinstance(signature, bytes) or len(signature) != 64:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_seed_close_signing_failed")
+    close_attestation = {**attestation_payload,
+        "signature": base64.urlsafe_b64encode(signature).decode("ascii")
+            .rstrip("=")}
+    return {**semantic, "close_digest": close_digest,
+        "close_attestation": close_attestation}
+
+
+def verify_boolean_procedure_cycle_seed_close_attestation(*,
+        receipt: Mapping[str, Any], protocol_digest: str,
+        scorer_software_digest: str, signing_key_id: str,
+        public_key: bytes) -> bool:
+    """Verify an exact answer-free seed close receipt and oracle signature."""
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PublicKey,
+        )
+
+        if (not isinstance(receipt, Mapping)
+                or not _is_digest(protocol_digest)
+                or not _is_digest(scorer_software_digest)
+                or not isinstance(signing_key_id, str)
+                or not _ID.fullmatch(signing_key_id)
+                or not isinstance(public_key, bytes) or len(public_key) != 32):
+            return False
+        attestation = receipt.get("close_attestation")
+        receipt_fields = {
+            "schema_version", "seed_cohort_id", "seed_design_digest",
+            "seed_roster_audit_digest", "protocol_digest",
+            "scorer_software_digest", "signing_key_id", "task_count",
+            "strategy_priority_counts", "scores",
+            "all_seed_candidates_qualified_before_heldout_scoring",
+            "heldout_scoring_complete", "answer_values_recorded",
+            "answer_values_revealed", "authority", "close_digest",
+            "close_attestation"}
+        attestation_fields = {
+            "schema_version", "seed_cohort_id", "seed_design_digest",
+            "protocol_digest", "scorer_software_digest", "signing_key_id",
+            "close_digest", "all_seed_candidates_qualified_before_heldout_scoring",
+            "authority", "signature"}
+        if (set(receipt) != receipt_fields
+                or receipt.get("schema_version")
+                    != "sentientos.boolean_procedure_cycle_seed_close:v1"
+                or receipt.get("protocol_digest") != protocol_digest
+                or receipt.get("scorer_software_digest")
+                    != scorer_software_digest
+                or receipt.get("signing_key_id") != signing_key_id
+                or receipt.get("task_count") != 18
+                or not isinstance(receipt.get("scores"), list)
+                or len(receipt["scores"]) != 18
+                or receipt.get(
+                    "all_seed_candidates_qualified_before_heldout_scoring")
+                    is not True
+                or receipt.get("heldout_scoring_complete") is not True
+                or receipt.get("answer_values_recorded") is not False
+                or receipt.get("answer_values_revealed") is not False
+                or receipt.get("authority") is not False
+                or not _is_digest(receipt.get("close_digest"))
+                or not isinstance(attestation, Mapping)
+                or set(attestation) != attestation_fields
+                or attestation.get("schema_version")
+                    != "sentientos.boolean_procedure_cycle_seed_close_attestation:v1"
+                or attestation.get("seed_cohort_id")
+                    != receipt.get("seed_cohort_id")
+                or attestation.get("seed_design_digest")
+                    != receipt.get("seed_design_digest")
+                or attestation.get("protocol_digest") != protocol_digest
+                or attestation.get("scorer_software_digest")
+                    != scorer_software_digest
+                or attestation.get("signing_key_id") != signing_key_id
+                or attestation.get("close_digest") != receipt["close_digest"]
+                or attestation.get(
+                    "all_seed_candidates_qualified_before_heldout_scoring")
+                    is not True
+                or attestation.get("authority") is not False
+                or not isinstance(attestation.get("signature"), str)
+                or re.fullmatch(r"[A-Za-z0-9_-]{86}",
+                    attestation["signature"]) is None):
+            return False
+        semantic = {key: value for key, value in receipt.items()
+            if key not in {"close_digest", "close_attestation"}}
+        if receipt["close_digest"] != _digest(semantic):
+            return False
+        encoded_signature = attestation["signature"]
+        signature = base64.b64decode(encoded_signature + "==",
+            altchars=b"-_", validate=True)
+        payload = {key: value for key, value in attestation.items()
+            if key != "signature"}
+        Ed25519PublicKey.from_public_bytes(public_key).verify(
+            signature, _canonical(payload))
+        return True
+    except Exception:
+        return False
+
+
 def score_boolean_procedure_cycle_program(*, task: Mapping[str, Any],
         response: Mapping[str, Any]) -> dict[str, Any]:
     """Independently execute an acquired program and score all task roles.
