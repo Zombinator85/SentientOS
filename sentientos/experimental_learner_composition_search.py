@@ -61,7 +61,7 @@ def search_learner_procedure_compositions(
     checked = verify_learner_procedure_archive(archive)
     if input_type not in {"integer", "text", "sequence_text"}:
         raise ExperimentalProcedureArchiveError("learner_search_input_type_invalid")
-    if output_type not in {"integer", "text", "sequence_text"}:
+    if output_type not in {"integer", "text", "sequence_text", "boolean"}:
         raise ExperimentalProcedureArchiveError("learner_search_output_type_invalid")
     if (type(max_pair_evaluations) is not int
             or not 1 <= max_pair_evaluations <= _MAX_PAIR_EVALUATIONS
@@ -459,7 +459,7 @@ def search_learner_procedure_sequences(
     checked = verify_learner_procedure_archive(archive)
     if input_type not in {"integer", "text", "sequence_text"}:
         raise ExperimentalProcedureArchiveError("learner_sequence_input_type_invalid")
-    if output_type not in {"integer", "text", "sequence_text"}:
+    if output_type not in {"integer", "text", "sequence_text", "boolean"}:
         raise ExperimentalProcedureArchiveError("learner_sequence_output_type_invalid")
     if (type(component_count) is not int
             or not 2 <= component_count <= _MAX_SEQUENCE_COMPONENTS

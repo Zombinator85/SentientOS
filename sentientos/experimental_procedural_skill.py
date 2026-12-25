@@ -26,7 +26,8 @@ _MAX_STRING = 4096
 _MAX_SEQUENCE = 256
 _MAX_INT = 1_000_000
 _MAX_INT_OUTPUT = 1_000_000_000_000
-_ALLOWED_TYPES = frozenset({"integer", "text", "sequence_text"})
+_ALLOWED_INPUT_TYPES = frozenset({"integer", "text", "sequence_text"})
+_ALLOWED_OUTPUT_TYPES = _ALLOWED_INPUT_TYPES | {"boolean"}
 _QUALIFICATION_STATES = frozenset({"candidate", "target_validated"})
 
 
@@ -88,6 +89,8 @@ def _type_of(value: Any, expected: str) -> None:
         valid = (isinstance(value, list) and len(value) <= _MAX_SEQUENCE
             and all(isinstance(item, str) and len(item) <= _MAX_STRING
                 for item in value))
+    elif expected == "boolean":
+        valid = type(value) is bool
     else:
         raise ExperimentalProcedureError("procedure_type_unsupported")
     if not valid:
@@ -193,14 +196,44 @@ def _validate_op(op: Any, *, depth: int = 0,
                 or any(char.isspace() for char in op["target_token"])):
             raise ExperimentalProcedureError("procedure_conditional_text_operation_invalid")
         return "text", "text", dict(op)
+    if name in {"text_contains_literal", "text_starts_with_literal",
+            "text_ends_with_literal"}:
+        if (set(op) != {"op", "value"}
+                or not isinstance(op["value"], str) or not op["value"]
+                or len(op["value"]) > 256):
+            raise ExperimentalProcedureError("procedure_boolean_operation_invalid")
+        return "text", "boolean", dict(op)
+    if name == "text_length_parity":
+        if (set(op) != {"op", "parity"} or type(op["parity"]) is not int
+                or op["parity"] not in {0, 1}):
+            raise ExperimentalProcedureError("procedure_boolean_operation_invalid")
+        return "text", "boolean", dict(op)
+    if name in {"sequence_contains_literal", "sequence_first_contains_literal",
+            "sequence_last_contains_literal"}:
+        if (set(op) != {"op", "value"}
+                or not isinstance(op["value"], str) or not op["value"]
+                or len(op["value"]) > 256):
+            raise ExperimentalProcedureError("procedure_boolean_operation_invalid")
+        return "sequence_text", "boolean", dict(op)
+    if name == "sequence_length_parity":
+        if (set(op) != {"op", "parity"} or type(op["parity"]) is not int
+                or op["parity"] not in {0, 1}):
+            raise ExperimentalProcedureError("procedure_boolean_operation_invalid")
+        return "sequence_text", "boolean", dict(op)
+    if name == "boolean_not":
+        if set(op) != {"op"}:
+            raise ExperimentalProcedureError("procedure_boolean_operation_invalid")
+        return "boolean", "boolean", dict(op)
     raise ExperimentalProcedureError("procedure_operation_not_whitelisted")
 
 
 def _validate_program(program: Any, input_type: Any,
         output_type: Any, *, depth: int = 0,
         budget: dict[str, int] | None = None) -> list[dict[str, Any]]:
-    if (not isinstance(input_type, str) or input_type not in _ALLOWED_TYPES
-            or not isinstance(output_type, str) or output_type not in _ALLOWED_TYPES
+    if (not isinstance(input_type, str)
+            or input_type not in _ALLOWED_INPUT_TYPES
+            or not isinstance(output_type, str)
+            or output_type not in _ALLOWED_OUTPUT_TYPES
             or not isinstance(program, Sequence) or isinstance(program, (str, bytes))
             or not 1 <= len(program) <= _MAX_PROGRAM):
         raise ExperimentalProcedureError("procedure_program_invalid")
@@ -424,6 +457,24 @@ def _apply_op(value: Any, op: Mapping[str, Any]) -> Any:
             cursor = match.end()
         parts.append(value[cursor:])
         return "".join(parts)
+    if name == "text_contains_literal":
+        return op["value"] in value
+    if name == "text_starts_with_literal":
+        return value.startswith(op["value"])
+    if name == "text_ends_with_literal":
+        return value.endswith(op["value"])
+    if name == "text_length_parity":
+        return len(value) % 2 == op["parity"]
+    if name == "sequence_contains_literal":
+        return any(op["value"] in item for item in value)
+    if name == "sequence_first_contains_literal":
+        return bool(value) and op["value"] in value[0]
+    if name == "sequence_last_contains_literal":
+        return bool(value) and op["value"] in value[-1]
+    if name == "sequence_length_parity":
+        return len(value) % 2 == op["parity"]
+    if name == "boolean_not":
+        return not value
     raise ExperimentalProcedureError("procedure_operation_not_whitelisted")
 
 
@@ -844,8 +895,8 @@ def _verify_validation_receipt(receipt: Mapping[str, Any]) -> dict[str, Any]:
     _check_digest(receipt.get("acquisition_input_digest"),
         "procedure_acquisition_input_digest_invalid")
     _check_context(receipt.get("target_recurrence_context_id"))
-    if (receipt.get("input_type") not in _ALLOWED_TYPES
-            or receipt.get("output_type") not in _ALLOWED_TYPES):
+    if (receipt.get("input_type") not in _ALLOWED_INPUT_TYPES
+            or receipt.get("output_type") not in _ALLOWED_OUTPUT_TYPES):
         raise ExperimentalProcedureError("procedure_validation_types_invalid")
     acquisition_inputs = receipt.get("acquisition_inputs")
     if (not isinstance(acquisition_inputs, list)
