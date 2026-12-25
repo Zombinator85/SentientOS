@@ -716,6 +716,8 @@ def run_static_seed_strategy_history_condition(*,
     semantic["static_history_source"] = semantic.pop("history_source")
     semantic["unscored_workbench_seed_preflight"] = semantic.pop(
         "unscored_workbench_history_preflight")
+    semantic["schema_version"] = (
+        "sentientos.static_seed_strategy_history_condition_run:v1")
     for row in semantic["stage_receipts"]:
         row["static_history_record_count"] = row.pop("history_record_count")
     return {**semantic, "cycle_digest": _digest_payload(semantic)}

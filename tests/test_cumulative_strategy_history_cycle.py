@@ -343,6 +343,8 @@ def test_static_seed_arm_rechecks_one_fixed_history_for_every_fresh_task(
         and call["expected_bindings"]["independently_scored"] is True
         for call in closure_calls)
     assert result["history_policy"] == "static_seed"
+    assert result["schema_version"] == (
+        "sentientos.static_seed_strategy_history_condition_run:v1")
     assert result["learning_established"] is False
     assert result["static_history_record_digests"] == [
         row["record_digest"] for row in seed_records]
