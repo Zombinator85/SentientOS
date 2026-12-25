@@ -72,6 +72,10 @@ REQUEST_SCHEMA = "sentientos.boolean_procedure_cycle_oracle_request:v1"
 PACKET_SCHEMA = "sentientos.boolean_procedure_cycle_oracle_packet:v1"
 CLOSE_ATTESTATION_SCHEMA = (
     "sentientos.boolean_procedure_cycle_close_attestation:v1")
+GENERATION_CLOSE_SCHEMA_V1 = (
+    "sentientos.boolean_procedure_cycle_generation_close:v1")
+GENERATION_CLOSE_SCHEMA_V2 = (
+    "sentientos.boolean_procedure_cycle_generation_close:v2")
 FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v3"
 RUNNER_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v4"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -469,6 +473,29 @@ def close_generation_packet(*, cohort: Mapping[str, Any],
             final_packets[condition][task_digest] = {
                 "score": score, "attestation": attestation,
             }
+    condition_strategy_outcomes: dict[str, list[dict[str, Any]]] = {}
+    for condition in CYCLE_CONDITIONS:
+        condition_strategy_outcomes[condition] = []
+        for task in tasks_by_condition[condition]:
+            task_digest = boolean_procedure_task_digest(task=task)
+            binding = policy_bindings[condition][task_digest]
+            final = final_packets[condition][task_digest]
+            condition_strategy_outcomes[condition].append({
+                "task_digest": task_digest,
+                "task_profile_digest": cycle_task_profile_digest(task=task),
+                "strategy_policy": dict(binding["policy"]),
+                "strategy_policy_attestation": dict(binding["attestation"]),
+                "search_work": dict(runner_packets[condition][task_digest][
+                    "search_work"]),
+                "score": dict(final["score"]),
+                "score_attestation": dict(final["attestation"]),
+            })
+    close_semantic = {key: value for key, value in close.items()
+        if key != "close_digest"}
+    close_semantic["schema_version"] = GENERATION_CLOSE_SCHEMA_V2
+    close_semantic["condition_strategy_outcomes"] = (
+        condition_strategy_outcomes)
+    close = {**close_semantic, "close_digest": _digest(close_semantic)}
     close_attestation = _close_attestation(close_receipt=close,
         cohort_digest=cohort_digest, protocol_digest=protocol_digest,
         scorer_software_digest=scorer_software_digest,
@@ -505,10 +532,14 @@ def verify_generation_close_attestation(*, attestation: Mapping[str, Any],
             "all_candidates_qualified_before_heldout_scoring",
             "heldout_scoring_complete", "answer_values_recorded",
             "answer_values_revealed", "authority", "close_digest"}
+        close_schema = (close_receipt.get("schema_version")
+            if isinstance(close_receipt, Mapping) else None)
+        if close_schema == GENERATION_CLOSE_SCHEMA_V2:
+            close_fields.add("condition_strategy_outcomes")
         if (not isinstance(close_receipt, Mapping)
                 or set(close_receipt) != close_fields
-                or close_receipt.get("schema_version") !=
-                    "sentientos.boolean_procedure_cycle_generation_close:v1"
+                or close_schema not in {GENERATION_CLOSE_SCHEMA_V1,
+                    GENERATION_CLOSE_SCHEMA_V2}
                 or not isinstance(close_receipt.get("cohort_id"), str)
                 or not _valid_digest(close_receipt.get("cycle_design_digest"))
                 or not _valid_digest(close_receipt.get("roster_digest"))
@@ -529,12 +560,18 @@ def verify_generation_close_attestation(*, attestation: Mapping[str, Any],
             return False
         counts = close_receipt.get("condition_task_counts")
         condition_scores = close_receipt.get("condition_scores")
+        condition_outcomes = (close_receipt.get(
+            "condition_strategy_outcomes")
+            if close_schema == GENERATION_CLOSE_SCHEMA_V2 else None)
         if (not isinstance(counts, Mapping)
                 or set(counts) != set(CYCLE_CONDITIONS)
                 or any(type(counts[item]) is not int or counts[item] < 1
                     for item in CYCLE_CONDITIONS)
                 or not isinstance(condition_scores, Mapping)
-                or set(condition_scores) != set(CYCLE_CONDITIONS)):
+                or set(condition_scores) != set(CYCLE_CONDITIONS)
+                or (close_schema == GENERATION_CLOSE_SCHEMA_V2
+                    and (not isinstance(condition_outcomes, Mapping)
+                        or set(condition_outcomes) != set(CYCLE_CONDITIONS)))):
             return False
         score_fields = {"task_digest", "response_digest",
             "qualification_score_digest", "final_score_digest",
@@ -542,10 +579,18 @@ def verify_generation_close_attestation(*, attestation: Mapping[str, Any],
             "outcomes_by_role"}
         for condition in CYCLE_CONDITIONS:
             rows = condition_scores[condition]
-            if not isinstance(rows, list) or len(rows) != counts[condition]:
+            outcome_rows = (condition_outcomes[condition]
+                if close_schema == GENERATION_CLOSE_SCHEMA_V2 else None)
+            if (not isinstance(rows, list)
+                    or len(rows) != counts[condition]
+                    or (close_schema == GENERATION_CLOSE_SCHEMA_V2
+                        and (not isinstance(outcome_rows, list)
+                            or len(outcome_rows) != counts[condition]))):
                 return False
+            scores_by_task: dict[str, Mapping[str, Any]] = {}
             for row in rows:
                 if (not isinstance(row, Mapping) or set(row) != score_fields
+                        or row.get("task_digest") in scores_by_task
                         or any(not _valid_digest(row.get(name)) for name in (
                             "task_digest", "response_digest",
                             "qualification_score_digest", "final_score_digest"))
@@ -556,6 +601,83 @@ def verify_generation_close_attestation(*, attestation: Mapping[str, Any],
                             <= row["heldout_accuracy_denominator"]
                         or not isinstance(row.get("outcomes_by_role"), Mapping)):
                     return False
+                scores_by_task[row["task_digest"]] = row
+            if close_schema == GENERATION_CLOSE_SCHEMA_V1:
+                continue
+            observed_tasks: set[str] = set()
+            for outcome in outcome_rows:
+                outcome_fields = {"task_digest", "task_profile_digest",
+                    "strategy_policy", "strategy_policy_attestation",
+                    "search_work", "score", "score_attestation"}
+                if (not isinstance(outcome, Mapping)
+                        or set(outcome) != outcome_fields
+                        or not _valid_digest(outcome.get("task_digest"))
+                        or outcome["task_digest"] in observed_tasks
+                        or not _valid_digest(outcome.get(
+                            "task_profile_digest"))):
+                    return False
+                task_digest = outcome["task_digest"]
+                score_row = scores_by_task.get(task_digest)
+                if score_row is None:
+                    return False
+                policy = verify_cycle_strategy_policy(
+                    policy=outcome["strategy_policy"])
+                work = outcome["search_work"]
+                work_fields = {"search_calls", "candidate_programs_enumerated",
+                    "candidate_evaluations", "candidate_example_evaluations",
+                    "library_candidates_scanned", "library_candidates_proposed"}
+                score = outcome["score"]
+                acquisition = (score.get("outcomes_by_role", {}).get(
+                    "acquisition") if isinstance(score, Mapping) else None)
+                acquisition_count = (sum(acquisition.values())
+                    if isinstance(acquisition, Mapping) else 0)
+                if (policy.get("task_digest") != task_digest
+                        or policy.get("task_profile_digest")
+                            != outcome["task_profile_digest"]
+                        or policy.get("arm_condition") != condition
+                        or policy.get("generation_index")
+                            != close_receipt["generation_index"]
+                        or not verify_cycle_strategy_policy_attestation(
+                            protocol_digest=protocol_digest,
+                            scorer_software_digest=scorer_software_digest,
+                            signing_key_id=signing_key_id,
+                            public_key=public_key, policy=policy,
+                            attestation=outcome[
+                                "strategy_policy_attestation"])
+                        or not isinstance(work, Mapping)
+                        or set(work) != work_fields
+                        or any(type(value) is not int or value < 0
+                            for value in work.values())
+                        or work["candidate_programs_enumerated"]
+                            < work["candidate_evaluations"]
+                        or acquisition_count < 1
+                        or work["candidate_example_evaluations"]
+                            != work["candidate_evaluations"] * acquisition_count
+                        or not isinstance(score, Mapping)
+                        or score.get("candidate_qualified") is not True
+                        or score.get("task_digest") != task_digest
+                        or score.get("response_digest")
+                            != score_row["response_digest"]
+                        or score.get("score_digest")
+                            != score_row["final_score_digest"]
+                        or score.get("heldout_accuracy_numerator")
+                            != score_row["heldout_accuracy_numerator"]
+                        or score.get("heldout_accuracy_denominator")
+                            != score_row["heldout_accuracy_denominator"]
+                        or score.get("outcomes_by_role")
+                            != score_row["outcomes_by_role"]
+                        or score.get("answer_values_recorded") is not False
+                        or score.get("answer_values_revealed") is not False
+                        or not verify_boolean_procedure_score_attestation(
+                            protocol_digest=protocol_digest,
+                            scorer_software_digest=scorer_software_digest,
+                            signing_key_id=signing_key_id,
+                            public_key=public_key, score=score,
+                            attestation=outcome["score_attestation"])):
+                    return False
+                observed_tasks.add(task_digest)
+            if observed_tasks != set(scores_by_task):
+                return False
         expected = {
             "schema_version": CLOSE_ATTESTATION_SCHEMA,
             "protocol_digest": protocol_digest,

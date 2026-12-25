@@ -455,9 +455,16 @@ acquired competence survives restart.
   barrier: it requires exact responses for every condition and task, checks
   all candidates with qualification-only scoring first, and invokes final
   held-out scoring only after the complete matched generation qualifies. It
-  returns answer-free score bindings and a close digest. It does not launch
-  isolated processes, persist or attest the aggregate receipt, or enforce the
-  OS boundary; those remain supervisor responsibilities.
+  returns answer-free score bindings and a close digest. The oracle wrapper's
+  generation-close v2 receipt also binds each condition/task's exact task
+  profile, signed strategy policy, runner search counters, and independently
+  signed final score. Its verifier checks those bindings and continues to
+  accept legacy v1 receipts, which do not carry strategy-work evidence. This
+  makes closed-generation outcomes available for later oracle-side history
+  replay; it does not itself derive history records or attest a cumulative
+  policy. The wrapper still does not launch isolated processes, persist the
+  aggregate receipt, or enforce the OS boundary; those remain supervisor
+  responsibilities.
   `tools/prepare_cognition_cycle_cohort.py` builds two fresh matched task
   instances at each of three typed-program depths and runs the answer-free
   roster audit before any release. For text tasks, the custodian also
