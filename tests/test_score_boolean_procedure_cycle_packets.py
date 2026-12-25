@@ -454,9 +454,9 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
         public_key=public)
 
     # The oracle replays the protected close receipt before attesting a
-    # generation-zero static-history policy. The request carries only its
+    # static-history policy. The request carries only its
     # basename; the receipt itself is supplied by the protected oracle store.
-    target = cohort["generations"][0]["tasks_by_condition"][
+    target = cohort["generations"][1]["tasks_by_condition"][
         "no-library-static-history"][0]
     target_digest = boolean_procedure_task_digest(task=target)
     profile_digest = cycle_task_profile_digest(task=target)
@@ -470,10 +470,11 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
     history_policy = build_cycle_strategy_policy(
         arm_condition="no-library-static-history",
         task_digest=target_digest, task_profile_digest=profile_digest,
-        generation_index=0, history_source_ids=["seed"],
+        generation_index=1, history_source_ids=["seed"],
         history_closure_digests=[receipt["close_digest"]],
         strategy_revision_digests=REVISIONS, selection_record=selection,
         procedure_archive_digest=ARCHIVE_DIGEST)
+    assert history_policy["history_policy"] == "static_seed"
     monkeypatch.setattr(packets, "_read_seed_close_result",
         lambda *, result_name: receipt)
     history_request = {
@@ -482,11 +483,12 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
         "action": "history_policy_attestation",
         "cohort_digest": _digest(cohort),
         "seed_cohort_digest": _digest(seed_cohort),
-        "generation_index": 0, "protocol_digest": PROTOCOL_DIGEST,
+        "generation_index": 1, "protocol_digest": PROTOCOL_DIGEST,
         "scorer_software_digest": SCORER_DIGEST,
         "signing_key_id": KEY_ID,
         "seed_close_result_name": "cycle-score-seed.result.json",
         "strategy_policy": history_policy}
+    assert history_request["generation_index"] == history_policy["generation_index"]
     attested = _process_request(request=history_request, cohort=cohort,
         seed_cohort=seed_cohort, key=key, public_key=public, key_id=KEY_ID)
     assert attested["action"] == "history_policy_attestation"
@@ -531,6 +533,7 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
         selection_record=cumulative_selection,
         procedure_archive_digest=ARCHIVE_DIGEST)
     cumulative_request = {**history_request,
+        "generation_index": 0,
         "generation_close_result_names": [],
         "strategy_policy": cumulative_policy}
     cumulative_attested = _process_request(request=cumulative_request,
