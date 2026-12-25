@@ -246,12 +246,14 @@ having a different procedure archive or candidate inventory.
 ### Sequential difficulty
 
 Use at least three acquisition generations with preregistered increasing
-compositional difficulty: a primitive integer predicate, one bounded affine
-integer stage followed by a predicate, then two bounded affine stages followed
-by a predicate. The independent Boolean procedure scorer accepts
-`integer_affine` as an integer-to-integer stage and checks the full typed
-program before scoring; `boolean_not` alone does not count as deeper
-composition. Generate fresh held-out tasks and unseen parameter/input
+compositional difficulty: a primitive predicate, one typed transformation
+followed by a predicate, then two typed transformations followed by a
+predicate. A text example is `text_contains_literal`, then `text_reverse` plus
+`text_contains_literal`, then `text_replace_after_token`, `text_reverse`, and
+`text_contains_literal`. The independent Boolean procedure scorer implements
+these same text operators and bounded `integer_affine` stages, then checks the
+full typed program before scoring. Repeated `boolean_not` alone does not count
+as deeper composition. Generate fresh held-out tasks and unseen parameter/input
 instances for every generation. Freeze task relations, source and target
 contexts, roster digests, and non-overlap evidence before any target answer is
 available. Promote a generation's records only after independent scoring for
