@@ -116,6 +116,21 @@ does not run a cohort, independently score targets, establish an operating-
 system process restart, or demonstrate learning; real evidence still requires
 the independent custody, scoring, and complete lifecycle-cost gates below.
 
+`run_static_seed_strategy_history_condition` adds the matched available-
+procedure arm with a fixed seed history. It accepts only fully verified source
+receipt bundles, rejects source-task overlap with its fresh target roster, and
+rechecks the same seed roster before each new target attempt. It records those
+bundle rechecks through the existing attempt receipt and retrieval-cost path;
+later target outcomes remain in the target protocol and are not appended to
+the seed. The static and cumulative conditions must use separate arm protocols
+with matched task order, source procedure revision, and budgets. The helper is
+still a workbench adapter: its fixture tests do not provide an independent
+score, a process restart, complete lifecycle accounting, or evidence that
+static history improves acquisition. Its initial seed preflight duration is
+reported as an unscored workbench observation; it is not a verified ledger
+cell. Only per-attempt rechecks currently flow through the receipt-bound cost
+projector.
+
 The cumulative procedure-generation chain records serialized archive bytes
 written and archive bytes deserialized during fresh-process and parent-process
 reload. Its cost projector derives per-generation source-selection, search,

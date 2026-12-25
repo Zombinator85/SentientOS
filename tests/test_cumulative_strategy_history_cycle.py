@@ -9,8 +9,11 @@ import pytest
 from work.cumulative_strategy_history_cycle import (
     _expected_envelope_id,
     run_cumulative_strategy_history_condition,
+    run_static_seed_strategy_history_condition,
 )
 import work.cumulative_strategy_history_cycle as cycle_module
+import work.strategy_feedback_trace_contract as feedback_contract
+import work.support_fit_history_selection as support_fit
 
 pytestmark = pytest.mark.no_legacy_skip
 
@@ -83,7 +86,9 @@ class _FakeStore:
         return dict(envelope)
 
     def _persist(self, *, protocol: dict[str, Any], condition: str,
-            qualification_context: dict[str, Any]) -> dict[str, Any]:
+            qualification_context: dict[str, Any],
+            strategy_receipt_bundle: dict[str, Any] | None = None
+            ) -> dict[str, Any]:
         task_digest = qualification_context["target_task_digest"]
         envelope_id = _expected_envelope_id(protocol_id=protocol["protocol_id"],
             condition=condition, task_digest=task_digest)
@@ -91,7 +96,9 @@ class _FakeStore:
             "condition": condition, "task_digest": task_digest,
             "envelope_id": envelope_id,
             "envelope_digest": "sha256:" + str(len(self._backing)).zfill(64),
-            "strategy_receipt_bundle": {"fixture_bundle": task_digest}}
+            "strategy_receipt_bundle": (strategy_receipt_bundle
+                if strategy_receipt_bundle is not None
+                else {"fixture_bundle": task_digest})}
         self._backing[envelope_id] = envelope
         return dict(envelope)
 
@@ -111,6 +118,15 @@ class _FakeStore:
         self.withheld_inputs.append(list(history_selection_inputs["history_records"]))
         return self._persist(protocol=protocol, condition=condition,
             qualification_context=kwargs["qualification_context"])
+
+    def persist_procedural_strategy_attempt(self, *, protocol: dict[str, Any],
+            condition: str, attempt_result: dict[str, Any], **_kwargs: Any
+            ) -> dict[str, Any]:
+        return self._persist(protocol=protocol, condition=condition,
+            qualification_context={"target_task_digest":
+                attempt_result["source_task_digest"]},
+            strategy_receipt_bundle={"event_capture_payload":
+                attempt_result["event_capture_payload"]})
 
 
 def _run(*, condition: str,
@@ -234,3 +250,114 @@ def test_complete_prior_sequence_is_reloaded_without_rerunning():
         for row in second["stage_receipts"]]
     assert all(row["action"] == "reloaded_verified_receipt"
         for row in second["stage_receipts"])
+
+
+def test_static_seed_arm_rechecks_one_fixed_history_for_every_fresh_task(
+        monkeypatch: pytest.MonkeyPatch,
+        cost_projector_calls: list[dict[str, Any]]) -> None:
+    seed_records = [
+        {"record_id": "seed-record-1",
+            "record_digest": "sha256:" + "d" * 64,
+            "source_task_digest": "sha256:" + "e" * 64},
+        {"record_id": "seed-record-2",
+            "record_digest": "sha256:" + "c" * 64,
+            "source_task_digest": "sha256:" + "b" * 64},
+    ]
+    source_bundles = [{"outcome_record": record} for record in seed_records]
+    verified_source_calls: list[dict[str, Any]] = []
+
+    def verify_bundle(**kwargs: Any) -> dict[str, Any]:
+        verified_source_calls.append(kwargs)
+        return dict(kwargs["bundle"])
+
+    runner_calls: list[dict[str, Any]] = []
+
+    def run_attempt(**kwargs: Any) -> dict[str, Any]:
+        runner_calls.append(kwargs)
+        recheck = kwargs["preselection_history_recheck"]
+        return {"source_task_digest": kwargs["qualification_context"][
+            "target_task_digest"],
+            "event_capture_payload": {"event_records": [{
+                "event_kind": "history_prefix_recheck",
+                "details": {key: value for key, value in recheck.items()
+                    if key != "work_kind"}}]}}
+
+    monkeypatch.setattr(feedback_contract,
+        "verify_strategy_outcome_receipt_bundle", verify_bundle)
+    monkeypatch.setattr(support_fit,
+        "run_history_selected_support_fit_attempt", run_attempt)
+    backing: dict[str, dict[str, Any]] = {}
+    stores: list[_FakeStore] = []
+
+    def factory() -> _FakeStore:
+        store = _FakeStore(backing, Path("/tmp/static-seed-history-test"))
+        stores.append(store)
+        return store
+
+    verifier: Any = lambda **_kwargs: {}
+    result = run_static_seed_strategy_history_condition(
+        protocol=_PROTOCOL,
+        attempt_specs=_attempt_specs("relevant_experience_available"),
+        static_history_receipt_bundles=source_bundles,
+        store_factory=factory,
+        feedback_trace_evidence_verifier=verifier,
+        execution_evidence_verifier=verifier,
+        outcome_evidence_verifier=verifier)
+
+    assert len(runner_calls) == len(_TASKS)
+    assert all(call["history_selection_inputs"]["history_records"] == [
+        *seed_records] for call in runner_calls)
+    assert all(call["preselection_history_recheck"]["prefix_digest"]
+        == result["static_history_roster_digest"] for call in runner_calls)
+    assert all(call["preselection_history_recheck"]["bundle_count"] == 2
+        for call in runner_calls)
+    assert len(verified_source_calls) == (len(_TASKS) + 1) * len(seed_records)
+    assert result["history_policy"] == "static_seed"
+    assert result["learning_established"] is False
+    assert [row["static_history_record_count"]
+        for row in result["stage_receipts"]] == [2] * len(_TASKS)
+    assert [call["stage_id"] for call in cost_projector_calls] == _TASKS
+
+    resumed = run_static_seed_strategy_history_condition(
+        protocol=_PROTOCOL,
+        attempt_specs=_attempt_specs("relevant_experience_available"),
+        static_history_receipt_bundles=source_bundles,
+        store_factory=factory,
+        feedback_trace_evidence_verifier=verifier,
+        execution_evidence_verifier=verifier,
+        outcome_evidence_verifier=verifier)
+    assert len(runner_calls) == len(_TASKS)
+    assert resumed["static_history_roster_digest"] == result[
+        "static_history_roster_digest"]
+    assert all(row["action"] == "reloaded_verified_receipt"
+        for row in resumed["stage_receipts"])
+
+
+def test_static_seed_arm_rejects_overlap_before_opening_target_store(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    source_bundle = {"outcome_record": {
+        "record_id": "seed-record-1",
+        "record_digest": "sha256:" + "d" * 64,
+        "source_task_digest": _TASKS[0]}}
+    monkeypatch.setattr(feedback_contract,
+        "verify_strategy_outcome_receipt_bundle",
+        lambda **kwargs: dict(kwargs["bundle"]))
+    factory_calls = 0
+
+    def factory() -> _FakeStore:
+        nonlocal factory_calls
+        factory_calls += 1
+        return _FakeStore({}, Path("/tmp/static-seed-history-test"))
+
+    verifier: Any = lambda **_kwargs: {}
+    with pytest.raises(ValueError,
+            match="static_seed_strategy_history_roster_invalid"):
+        run_static_seed_strategy_history_condition(
+            protocol=_PROTOCOL,
+            attempt_specs=_attempt_specs("relevant_experience_available"),
+            static_history_receipt_bundles=[source_bundle],
+            store_factory=factory,
+            feedback_trace_evidence_verifier=verifier,
+            execution_evidence_verifier=verifier,
+            outcome_evidence_verifier=verifier)
+    assert factory_calls == 0
