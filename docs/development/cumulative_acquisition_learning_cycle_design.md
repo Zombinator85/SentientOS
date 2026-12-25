@@ -387,6 +387,15 @@ acquired competence survives restart.
   not independently replay the event stream; the supervisor must bind the
   commitment to the runner response, private input release, and measured
   process lifecycle before it can support a strategy-history outcome receipt.
+  `tools/cognition_cycle_runner_process.py` is the fixed process adapter for
+  one runner or oracle request. It maps only allowlisted roles to provisioned
+  UIDs and fixed module entrypoints, clears the inherited environment, starts
+  the child in a network namespace, bounds its resources and output, and
+  returns answer-free wall-time, CPU-time, peak-memory, and response digests.
+  It is included in the implementation freeze. It does not choose policies,
+  release a cohort, route qualification feedback, assemble history, or close a
+  generation; the complete lifecycle supervisor and seed-outcome/archive path
+  are still missing.
   `tools/boolean_procedure_cycle_strategy_policy.py` validates the exact
   history prefix and strategy revisions and builds the answer-free receipt.
   The runner applies the policy's signed strategy order to its candidate
