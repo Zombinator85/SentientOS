@@ -227,6 +227,7 @@ def test_seed_archive_uses_only_signed_acquisition_and_qualification_rows():
     assert {row["output_type"] for row in archive["procedures"]} == {"boolean"}
     assert close["close_digest"] in archive["source_artifact_digests"]
     assert PROTOCOL_DIGEST in archive["source_artifact_digests"]
+    assert scorer._digest(cohort) in archive["source_artifact_digests"]
     assert all(row["qualification_status"] == "target_validated"
         for row in archive["procedures"])
     assert all(receipt["validation_count"] == 2

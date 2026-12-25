@@ -37,6 +37,7 @@ from tools.score_boolean_procedure_cycle_independent import (
 )
 from tools.boolean_procedure_cycle_strategy_policy import (
     SEED_POLICY_SCHEMA,
+    SOURCE_BOOTSTRAP_ARCHIVE_DIGEST,
     build_cycle_strategy_policy,
     create_cycle_strategy_policy_attestation,
     verify_cycle_strategy_policy,
@@ -63,6 +64,8 @@ SCORES = ROOT / "scores"
 COHORT_PATH = PRIVATE / "cohort.json"
 SEED_COHORT_PATH = PRIVATE / "seed-cohort.json"
 FREEZE_PATH = PRIVATE / "cycle-freeze.json"
+SOURCE_SEED_COHORT_PATH = PRIVATE / "source-seed-cohort.json"
+SOURCE_FREEZE_PATH = PRIVATE / "source-cycle-freeze.json"
 SIGNING_KEY_PATH = SCORES / "oracle-ed25519.pem"
 CUSTODIAN = "sentient-custodian"
 ORACLE = "sentient-oracle"
@@ -76,7 +79,8 @@ GENERATION_CLOSE_SCHEMA_V1 = (
     "sentientos.boolean_procedure_cycle_generation_close:v1")
 GENERATION_CLOSE_SCHEMA_V2 = (
     "sentientos.boolean_procedure_cycle_generation_close:v2")
-FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v3"
+FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v4"
+SOURCE_FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_source_freeze:v1"
 RUNNER_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v4"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
@@ -1475,13 +1479,15 @@ def _atomic_publish(*, path: Path, payload: Mapping[str, Any]) -> str:
 def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
         seed_cohort: Mapping[str, Any], request: Mapping[str, Any]) -> None:
     fields = {"schema_version", "cohort_digest", "seed_cohort_digest",
-        "protocol_digest",
+        "source_archive_digest", "source_close_digest", "protocol_digest",
         "scorer_software_digest", "signing_key_id",
         "implementation_file_digests", "authority"}
     files = freeze.get("implementation_file_digests")
     if (set(freeze) != fields or freeze.get("schema_version") != FREEZE_SCHEMA
             or freeze.get("cohort_digest") != _digest(cohort)
             or freeze.get("seed_cohort_digest") != _digest(seed_cohort)
+            or not _valid_digest(freeze.get("source_archive_digest"))
+            or not _valid_digest(freeze.get("source_close_digest"))
             or request.get("seed_cohort_digest") != _digest(seed_cohort)
             or freeze.get("protocol_digest") != request.get("protocol_digest")
             or freeze.get("scorer_software_digest")
@@ -1504,10 +1510,49 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
         raise CycleOraclePacketError("cycle_oracle_implementation_pin_mismatch")
 
 
+def _check_source_freeze(*, freeze: Mapping[str, Any],
+        source_seed_cohort: Mapping[str, Any],
+        request: Mapping[str, Any]) -> None:
+    fields = {"schema_version", "source_seed_cohort_digest",
+        "bootstrap_archive_digest", "protocol_digest",
+        "scorer_software_digest", "signing_key_id",
+        "implementation_file_digests", "authority"}
+    files = freeze.get("implementation_file_digests")
+    source_digest = _digest(source_seed_cohort)
+    if (set(freeze) != fields
+            or freeze.get("schema_version") != SOURCE_FREEZE_SCHEMA
+            or freeze.get("source_seed_cohort_digest") != source_digest
+            or freeze.get("bootstrap_archive_digest")
+                != SOURCE_BOOTSTRAP_ARCHIVE_DIGEST
+            or request.get("cohort_digest") != source_digest
+            or request.get("seed_cohort_digest") != source_digest
+            or freeze.get("protocol_digest") != request.get("protocol_digest")
+            or freeze.get("scorer_software_digest")
+                != request.get("scorer_software_digest")
+            or freeze.get("signing_key_id") != request.get("signing_key_id")
+            or freeze.get("authority") is not False
+            or not isinstance(files, Mapping)
+            or set(files) != set(_IMPLEMENTATION_FILES)):
+        raise CycleOraclePacketError("cycle_oracle_source_freeze_invalid")
+    try:
+        audit_cycle_seed_cohort(cohort=source_seed_cohort)
+    except BooleanProcedureScoreError as exc:
+        raise CycleOraclePacketError(
+            "cycle_oracle_source_seed_roster_invalid") from exc
+    observed = current_implementation_file_digests()
+    scorer_digest = _digest({relative: observed[relative]
+        for relative in _SCORER_FILES})
+    if (dict(files) != observed
+            or scorer_digest != request["scorer_software_digest"]):
+        raise CycleOraclePacketError("cycle_oracle_implementation_pin_mismatch")
+
+
 def _process_request(*, request: Mapping[str, Any],
         cohort: Mapping[str, Any], seed_cohort: Mapping[str, Any],
         key: Any, public_key: bytes,
-        key_id: str) -> dict[str, Any]:
+        key_id: str,
+        expected_source_archive_digest: str | None = None
+        ) -> dict[str, Any]:
     common = {"schema_version", "action", "cohort_digest",
         "seed_cohort_digest",
         "protocol_digest", "scorer_software_digest", "signing_key_id"}
@@ -1519,6 +1564,22 @@ def _process_request(*, request: Mapping[str, Any],
             or not _valid_digest(request.get("scorer_software_digest"))
             or request.get("signing_key_id") != key_id):
         raise CycleOraclePacketError("cycle_oracle_request_invalid")
+    if expected_source_archive_digest is not None:
+        policies = []
+        def find_archive_bindings(value: Any, *, depth: int = 0) -> None:
+            if depth > 12 or not isinstance(value, Mapping):
+                return
+            if "procedure_archive_digest" in value:
+                policies.append(value)
+            for child in value.values():
+                if isinstance(child, Mapping):
+                    find_archive_bindings(child, depth=depth + 1)
+
+        find_archive_bindings(request)
+        if any(policy.get("procedure_archive_digest")
+                != expected_source_archive_digest for policy in policies):
+            raise CycleOraclePacketError(
+                "cycle_oracle_source_archive_binding_invalid")
     if request.get("action") == "qualification":
         expected = common | {"generation_index", "arm_condition", "task_digest", "response_name",
             "strategy_policy", "strategy_policy_attestation"}
@@ -1990,18 +2051,38 @@ def main(argv: Sequence[str] | None = None) -> int:
         request_path = SCORES / args.request_name
         request = _read_json(path=request_path, owner=CUSTODIAN,
             group=SEALED_GROUP, mode=0o440)
-        cohort = _read_json(path=COHORT_PATH, owner=CUSTODIAN,
-            group=SEALED_GROUP, mode=0o640)
-        seed_cohort = _read_json(path=SEED_COHORT_PATH, owner=CUSTODIAN,
-            group=SEALED_GROUP, mode=0o640)
-        freeze = _read_json(path=FREEZE_PATH, owner=CUSTODIAN,
-            group=SEALED_GROUP, mode=0o440)
-        _check_freeze(freeze=freeze, cohort=cohort,
-            seed_cohort=seed_cohort, request=request)
+        expected_archive_digest = None
+        source_action_map = {
+            "source_seed_policy_attestation": "seed_policy_attestation",
+            "source_seed_qualification": "seed_qualification",
+            "source_seed_close": "seed_close",
+        }
+        if request.get("action") in source_action_map:
+            seed_cohort = _read_json(path=SOURCE_SEED_COHORT_PATH,
+                owner=CUSTODIAN, group=SEALED_GROUP, mode=0o640)
+            cohort = seed_cohort
+            freeze = _read_json(path=SOURCE_FREEZE_PATH, owner=CUSTODIAN,
+                group=SEALED_GROUP, mode=0o440)
+            _check_source_freeze(freeze=freeze,
+                source_seed_cohort=seed_cohort, request=request)
+            expected_archive_digest = SOURCE_BOOTSTRAP_ARCHIVE_DIGEST
+            request = {**request,
+                "action": source_action_map[request["action"]]}
+        else:
+            cohort = _read_json(path=COHORT_PATH, owner=CUSTODIAN,
+                group=SEALED_GROUP, mode=0o640)
+            seed_cohort = _read_json(path=SEED_COHORT_PATH, owner=CUSTODIAN,
+                group=SEALED_GROUP, mode=0o640)
+            freeze = _read_json(path=FREEZE_PATH, owner=CUSTODIAN,
+                group=SEALED_GROUP, mode=0o440)
+            _check_freeze(freeze=freeze, cohort=cohort,
+                seed_cohort=seed_cohort, request=request)
+            expected_archive_digest = freeze["source_archive_digest"]
         key, public_key, key_id = _key_identity(key_path=SIGNING_KEY_PATH)
         packet = _process_request(request=request, cohort=cohort,
             seed_cohort=seed_cohort, key=key, public_key=public_key,
-            key_id=key_id)
+            key_id=key_id,
+            expected_source_archive_digest=expected_archive_digest)
         output_path = SCORES / (args.request_name[:-5] + ".result.json")
         packet_digest = _atomic_publish(path=output_path, payload=packet)
         print(json.dumps({"result_name": output_path.name,

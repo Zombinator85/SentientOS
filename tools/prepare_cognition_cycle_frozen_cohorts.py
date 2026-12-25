@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from tools.prepare_cognition_cycle_cohort import (
+    audit_cycle_seed_cohort,
+    boolean_procedure_task_digest,
     prepare_cognition_cycle_cohort,
     prepare_cycle_seed_cohort,
 )
@@ -29,8 +31,11 @@ ROOT = Path("/var/lib/sentient-cycle")
 PRIVATE = ROOT / "private"
 CUSTODIAN = "sentient-custodian"
 SEALED_GROUP = "sentient-cycle-sealed"
+SOURCE_SEED_COHORT_NAME = "source-seed-cohort.json"
+SOURCE_FREEZE_NAME = "source-cycle-freeze.json"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _KEY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
+SOURCE_FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_source_freeze:v1"
 
 
 def _canonical(value: Any) -> bytes:
@@ -42,10 +47,41 @@ def _digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(_canonical(value)).hexdigest()
 
 
+def build_source_cycle_freeze_record(*, source_seed_cohort: Mapping[str, Any],
+        protocol_digest: str, signing_key_id: str) -> dict[str, Any]:
+    """Pin the separate source-acquisition cohort before it is executed."""
+    from tools.prepare_cognition_cycle_cohort import audit_cycle_seed_cohort
+    from tools.score_boolean_procedure_cycle_packets import (
+        current_implementation_file_digests,
+        current_scorer_software_digest,
+    )
+    from tools.boolean_procedure_cycle_strategy_policy import (
+        SOURCE_BOOTSTRAP_ARCHIVE_DIGEST,
+    )
+
+    if (not isinstance(protocol_digest, str)
+            or not _DIGEST.fullmatch(protocol_digest)
+            or not isinstance(signing_key_id, str)
+            or _KEY_ID.fullmatch(signing_key_id) is None):
+        raise ValueError("cycle_source_freeze_input_invalid")
+    audit_cycle_seed_cohort(cohort=source_seed_cohort)
+    return {
+        "schema_version": SOURCE_FREEZE_SCHEMA,
+        "source_seed_cohort_digest": _digest(source_seed_cohort),
+        "bootstrap_archive_digest": SOURCE_BOOTSTRAP_ARCHIVE_DIGEST,
+        "protocol_digest": protocol_digest,
+        "scorer_software_digest": current_scorer_software_digest(),
+        "signing_key_id": signing_key_id,
+        "implementation_file_digests": current_implementation_file_digests(),
+        "authority": False,
+    }
+
+
 def build_cycle_freeze_record(*, cohort: Mapping[str, Any],
         seed_cohort: Mapping[str, Any], protocol_digest: str,
-        signing_key_id: str) -> dict[str, Any]:
-    """Bind both private rosters, scorer, and full implementation revision."""
+        signing_key_id: str, source_archive_digest: str,
+        source_close_digest: str) -> dict[str, Any]:
+    """Bind confirmatory rosters to the immutable, independently sourced archive."""
     from tools.prepare_cognition_cycle_cohort import (
         audit_cycle_seed_cohort,
         audit_boolean_procedure_cycle_roster,
@@ -59,7 +95,11 @@ def build_cycle_freeze_record(*, cohort: Mapping[str, Any],
     if (not isinstance(protocol_digest, str)
             or not _DIGEST.fullmatch(protocol_digest)
             or not isinstance(signing_key_id, str)
-            or _KEY_ID.fullmatch(signing_key_id) is None):
+            or _KEY_ID.fullmatch(signing_key_id) is None
+            or not isinstance(source_archive_digest, str)
+            or not _DIGEST.fullmatch(source_archive_digest)
+            or not isinstance(source_close_digest, str)
+            or not _DIGEST.fullmatch(source_close_digest)):
         raise ValueError("cycle_freeze_input_invalid")
     audit_boolean_procedure_cycle_roster(cohort=cohort)
     audit_cycle_seed_cohort(cohort=seed_cohort)
@@ -68,6 +108,8 @@ def build_cycle_freeze_record(*, cohort: Mapping[str, Any],
         "schema_version": FREEZE_SCHEMA,
         "cohort_digest": _digest(cohort),
         "seed_cohort_digest": _digest(seed_cohort),
+        "source_archive_digest": source_archive_digest,
+        "source_close_digest": source_close_digest,
         "protocol_digest": protocol_digest,
         "scorer_software_digest": current_scorer_software_digest(),
         "signing_key_id": signing_key_id,
@@ -91,6 +133,106 @@ def _verify_private_directory() -> tuple[int, int]:
             or stat.S_IMODE(info.st_mode) != 0o750):
         raise RuntimeError("cycle_freeze_private_directory_invalid")
     return owner, group
+
+
+def _read_source_seed_cohort(*, owner: int, group: int) -> dict[str, Any]:
+    path = PRIVATE / SOURCE_SEED_COHORT_NAME
+    info = path.stat(follow_symlinks=False)
+    if (path.is_symlink() or not path.is_file() or info.st_uid != owner
+            or info.st_gid != group or stat.S_IMODE(info.st_mode) != 0o640
+            or path.resolve(strict=True) != path.absolute()):
+        raise RuntimeError("cycle_source_seed_cohort_permissions_invalid")
+    try:
+        cohort = json.loads(path.read_text(encoding="utf-8"))
+        audit_cycle_seed_cohort(cohort=cohort)
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+        raise RuntimeError("cycle_source_seed_cohort_invalid") from exc
+    return cohort
+
+
+def _verify_source_archive_close(*, oracle_public_key_hex: str,
+        protocol_digest: str, signing_key_id: str
+        ) -> tuple[str, str]:
+    from sentientos.experimental_procedural_skill_archive import (
+        load_experimental_procedure_archive,
+    )
+    from tools.score_boolean_procedure_cycle_independent import (
+        verify_boolean_procedure_cycle_seed_close_attestation,
+    )
+    from tools.score_boolean_procedure_cycle_packets import (
+        ORACLE, SCORES, SEALED_GROUP, _read_json,
+        current_scorer_software_digest,
+    )
+
+    if (not isinstance(oracle_public_key_hex, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", oracle_public_key_hex)):
+        raise ValueError("cycle_source_oracle_public_key_invalid")
+    archive, _ = load_experimental_procedure_archive(
+        PRIVATE / "qualified-source-archive.json")
+    close_receipt = _read_json(path=SCORES / "source-seed-close.result.json",
+        owner=ORACLE, group=SEALED_GROUP, mode=0o640)
+    source_cohort = _read_source_seed_cohort(
+        owner=os.geteuid(), group=PRIVATE.stat().st_gid)
+    expected_scorer_digest = current_scorer_software_digest()
+    public_key = bytes.fromhex(oracle_public_key_hex)
+    source_cohort_digest = _digest(source_cohort)
+    source_artifacts = archive.get("source_artifact_digests", [])
+    if (archive.get("source_protocol_digest") != protocol_digest
+            or not isinstance(source_artifacts, list)
+            or protocol_digest not in source_artifacts
+            or source_cohort_digest not in source_artifacts
+            or close_receipt.get("protocol_digest") != protocol_digest
+            or close_receipt.get("signing_key_id") != signing_key_id
+            or close_receipt.get("seed_cohort_id")
+                != source_cohort.get("seed_cohort_id")
+            or not verify_boolean_procedure_cycle_seed_close_attestation(
+                receipt=close_receipt, protocol_digest=protocol_digest,
+                scorer_software_digest=expected_scorer_digest,
+                signing_key_id=signing_key_id, public_key=public_key)
+            or close_receipt.get("close_digest") not in source_artifacts):
+        raise ValueError("cycle_source_archive_close_binding_invalid")
+    return archive["archive_digest"], close_receipt["close_digest"]
+
+
+def _audit_confirmatory_nonoverlap(*, source_seed_cohort: Mapping[str, Any],
+        seed_cohort: Mapping[str, Any], cohort: Mapping[str, Any]) -> dict[str, int]:
+    """Reject reused tasks, contexts, or input strings across experiment stages."""
+    from tools.prepare_cognition_cycle_cohort import (
+        audit_boolean_procedure_cycle_roster,
+    )
+
+    audit_cycle_seed_cohort(cohort=source_seed_cohort)
+    audit_cycle_seed_cohort(cohort=seed_cohort)
+    audit_boolean_procedure_cycle_roster(cohort=cohort)
+
+    def collect(seed: Mapping[str, Any] | None = None,
+            cycle: Mapping[str, Any] | None = None):
+        tasks = ([row["task"] for row in seed["tasks"]]
+            if seed is not None else [])
+        if cycle is not None:
+            tasks.extend(task for generation in cycle["generations"]
+                for task in generation["tasks_by_condition"][
+                    cycle["conditions"][0]])
+        task_digests = {boolean_procedure_task_digest(task=task)
+            for task in tasks}
+        contexts = {task["recurrence_context_id"] for task in tasks}
+        inputs = {probe["input"] for task in tasks
+            for probe in task["probe_rows"]}
+        return task_digests, contexts, inputs
+
+    source = collect(source_seed_cohort)
+    strategy_seed = collect(seed_cohort)
+    target = collect(cycle=cohort)
+    for left, right in ((source, strategy_seed), (source, target),
+            (strategy_seed, target)):
+        if any(left[index] & right[index] for index in range(3)):
+            raise ValueError("cycle_confirmatory_stage_overlap")
+    return {"source_seed_task_count": len(source[0]),
+        "strategy_seed_task_count": len(strategy_seed[0]),
+        "target_task_count": len(target[0]),
+        "cross_stage_task_overlap_count": 0,
+        "cross_stage_context_overlap_count": 0,
+        "cross_stage_input_overlap_count": 0}
 
 
 def _publish_bundle(*, payloads: Mapping[str, tuple[bytes, int]],
@@ -151,16 +293,25 @@ def _publish_bundle(*, payloads: Mapping[str, tuple[bytes, int]],
 
 def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         seed_design_digest: str, protocol_digest: str,
-        signing_key_id: str) -> dict[str, Any]:
-    """Generate answer-bearing task rosters and seal both with one freeze."""
+        signing_key_id: str, oracle_public_key_hex: str) -> dict[str, Any]:
+    """Generate disjoint confirmatory rosters bound to the source archive."""
     owner, group = _verify_private_directory()
+    source_seed_cohort = _read_source_seed_cohort(owner=owner, group=group)
+    source_archive_digest, source_close_digest = _verify_source_archive_close(
+        oracle_public_key_hex=oracle_public_key_hex,
+        protocol_digest=protocol_digest, signing_key_id=signing_key_id)
     cohort, cohort_audit = prepare_cognition_cycle_cohort(
         cycle_design_digest=cycle_design_digest)
     seed_cohort, seed_audit = prepare_cycle_seed_cohort(
         seed_design_digest=seed_design_digest)
+    separation = _audit_confirmatory_nonoverlap(
+        source_seed_cohort=source_seed_cohort, seed_cohort=seed_cohort,
+        cohort=cohort)
     freeze = build_cycle_freeze_record(cohort=cohort,
         seed_cohort=seed_cohort, protocol_digest=protocol_digest,
-        signing_key_id=signing_key_id)
+        signing_key_id=signing_key_id,
+        source_archive_digest=source_archive_digest,
+        source_close_digest=source_close_digest)
     payloads = {
         "cohort.json": (_canonical(cohort), 0o640),
         "seed-cohort.json": (_canonical(seed_cohort), 0o640),
@@ -171,10 +322,38 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         "cohort_digest": freeze["cohort_digest"],
         "seed_cohort_digest": freeze["seed_cohort_digest"],
         "protocol_digest": protocol_digest,
+        "source_archive_digest": source_archive_digest,
+        "source_close_digest": source_close_digest,
         "scorer_software_digest": freeze["scorer_software_digest"],
         "cycle_task_count": cohort_audit["unique_task_count"],
         "seed_task_count": seed_audit["task_count"],
         "seed_strategy_priority_counts": seed_audit[
+            "strategy_priority_counts"],
+        "stage_separation": separation,
+        "answer_values_recorded": False,
+        "authority": False,
+    }
+
+
+def prepare_and_freeze_source_cycle_cohort(*, source_design_digest: str,
+        protocol_digest: str, signing_key_id: str) -> dict[str, Any]:
+    """Generate and freeze a disjoint source cohort before archive creation."""
+    owner, group = _verify_private_directory()
+    source_seed_cohort, source_audit = prepare_cycle_seed_cohort(
+        seed_design_digest=source_design_digest)
+    freeze = build_source_cycle_freeze_record(
+        source_seed_cohort=source_seed_cohort,
+        protocol_digest=protocol_digest, signing_key_id=signing_key_id)
+    _publish_bundle(payloads={
+        SOURCE_SEED_COHORT_NAME: (_canonical(source_seed_cohort), 0o640),
+        SOURCE_FREEZE_NAME: (_canonical(freeze), 0o440),
+    }, owner=owner, group=group)
+    return {
+        "source_seed_cohort_digest": freeze["source_seed_cohort_digest"],
+        "protocol_digest": protocol_digest,
+        "scorer_software_digest": freeze["scorer_software_digest"],
+        "source_task_count": source_audit["task_count"],
+        "source_strategy_priority_counts": source_audit[
             "strategy_priority_counts"],
         "answer_values_recorded": False,
         "authority": False,
@@ -183,17 +362,30 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cycle-design-digest", required=True)
+    parser.add_argument("--cycle-design-digest")
     parser.add_argument("--seed-design-digest", required=True)
     parser.add_argument("--protocol-digest", required=True)
     parser.add_argument("--signing-key-id", required=True)
+    parser.add_argument("--oracle-public-key-hex", required=True)
+    parser.add_argument("--source-bootstrap", action="store_true")
     args = parser.parse_args(argv)
     try:
-        result = prepare_and_freeze_cycle_cohorts(
-            cycle_design_digest=args.cycle_design_digest,
-            seed_design_digest=args.seed_design_digest,
-            protocol_digest=args.protocol_digest,
-            signing_key_id=args.signing_key_id)
+        if args.source_bootstrap:
+            if args.cycle_design_digest:
+                raise ValueError("cycle_source_freeze_arguments_invalid")
+            result = prepare_and_freeze_source_cycle_cohort(
+                source_design_digest=args.seed_design_digest,
+                protocol_digest=args.protocol_digest,
+                signing_key_id=args.signing_key_id)
+        else:
+            if not args.cycle_design_digest:
+                raise ValueError("cycle_freeze_design_digest_required")
+            result = prepare_and_freeze_cycle_cohorts(
+                cycle_design_digest=args.cycle_design_digest,
+                seed_design_digest=args.seed_design_digest,
+                protocol_digest=args.protocol_digest,
+                signing_key_id=args.signing_key_id,
+                oracle_public_key_hex=args.oracle_public_key_hex)
     except (OSError, ValueError, RuntimeError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
