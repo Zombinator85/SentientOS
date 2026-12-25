@@ -360,6 +360,14 @@ acquired competence survives restart.
   must withhold held-out scoring until the generation is closed, then release
   only the sealed held-out receipt to the custodian. Qualification requires a
   full acquisition fit and every qualification probe to pass.
+  `tools/search_boolean_procedure_cycle_candidates.py` is a model-free
+  proposal search over the released acquisition examples. Its current bounded
+  strategy families are a literal predicate, one conditional-token rewrite
+  followed by parity, and two conditional-token rewrites followed by parity.
+  It returns the next support-fitting candidate and explicit enumeration and
+  candidate-example counts; failed candidate digests can be excluded on the
+  next process invocation. It does not inspect qualification or held-out
+  labels. This is a proposal engine, not yet the seven-arm process supervisor.
   `tools/prepare_cognition_cycle_cohort.py` builds two fresh matched task
   instances at each of three typed-program depths and runs the answer-free
   roster audit before any release. For text tasks, the custodian also

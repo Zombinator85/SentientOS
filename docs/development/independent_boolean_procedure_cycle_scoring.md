@@ -32,6 +32,12 @@ its held-out fields to a runner before generation closure. The supervisor must
 invoke final held-out scoring only after every arm in that generation is
 closed.
 
+The separate `tools/search_boolean_procedure_cycle_candidates.py` proposal
+engine consumes only `release_boolean_procedure_acquisition_examples` output.
+It never imports this scorer or reads task plans. The qualification API is the
+feedback boundary; a trusted supervisor is still needed to launch isolated
+runner/oracle processes and withhold final held-out scoring until closure.
+
 `audit_boolean_procedure_cycle_roster` checks three or more sequential
 generations, exact task-roster matching across conditions, input disjointness
 across distinct tasks, no repeated reference program or recurrence context
