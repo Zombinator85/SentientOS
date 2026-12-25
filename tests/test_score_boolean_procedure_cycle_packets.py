@@ -509,6 +509,150 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
             seed_cohort=seed_cohort, key=key, public_key=public,
             key_id=KEY_ID)
 
+    monkeypatch.setattr(packets, "_read_seed_close_result",
+        lambda *, result_name: receipt)
+    cumulative_target = cohort["generations"][0]["tasks_by_condition"][
+        "no-library-cumulative-history"][0]
+    cumulative_profile = cycle_task_profile_digest(task=cumulative_target)
+    cumulative_selection = packets._select_seed_history(receipt=receipt,
+        seed_cohort=seed_cohort, task_profile_digest=cumulative_profile,
+        procedure_archive_digest=ARCHIVE_DIGEST,
+        strategy_revision_digests=REVISIONS,
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public)
+    cumulative_policy = build_cycle_strategy_policy(
+        arm_condition="no-library-cumulative-history",
+        task_digest=boolean_procedure_task_digest(task=cumulative_target),
+        task_profile_digest=cumulative_profile, generation_index=0,
+        history_source_ids=["seed"],
+        history_closure_digests=[receipt["close_digest"]],
+        strategy_revision_digests=REVISIONS,
+        selection_record=cumulative_selection,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    cumulative_request = {**history_request,
+        "generation_close_result_names": [],
+        "strategy_policy": cumulative_policy}
+    cumulative_attested = _process_request(request=cumulative_request,
+        cohort=cohort, seed_cohort=seed_cohort, key=key,
+        public_key=public, key_id=KEY_ID)
+    assert cumulative_attested["strategy_policy"] == cumulative_policy
+
+    generation_close_results = {}
+    for condition in cohort["conditions"]:
+        generation_close_results[condition] = {}
+        for task in cohort["generations"][0]["tasks_by_condition"][condition]:
+            task_digest = boolean_procedure_task_digest(task=task)
+            if condition in {"no-library-cumulative-history",
+                    "library-cumulative-history"}:
+                profile = cycle_task_profile_digest(task=task)
+                selection = packets._select_seed_history(receipt=receipt,
+                    seed_cohort=seed_cohort, task_profile_digest=profile,
+                    procedure_archive_digest=ARCHIVE_DIGEST,
+                    strategy_revision_digests=REVISIONS,
+                    protocol_digest=PROTOCOL_DIGEST,
+                    scorer_software_digest=SCORER_DIGEST,
+                    signing_key_id=KEY_ID, public_key=public)
+                policy = build_cycle_strategy_policy(
+                    arm_condition=condition, task_digest=task_digest,
+                    task_profile_digest=profile, generation_index=0,
+                    history_source_ids=["seed"],
+                    history_closure_digests=[receipt["close_digest"]],
+                    strategy_revision_digests=REVISIONS,
+                    selection_record=selection,
+                    procedure_archive_digest=ARCHIVE_DIGEST)
+                attestation = create_cycle_strategy_policy_attestation(
+                    protocol_digest=PROTOCOL_DIGEST,
+                    scorer_software_digest=SCORER_DIGEST,
+                    signing_key_id=KEY_ID, policy=policy, signer=key.sign,
+                    selection_record=selection, selection_inputs={},
+                    selection_reverifier=_selection_reverifier)
+                binding = {"policy": policy, "attestation": attestation}
+            else:
+                binding = _policy_binding(cohort=cohort, task=task,
+                    condition=condition, key=key)
+            generation_close_results[condition][task_digest] = {
+                "packet": _runner_packet(task=task, condition=condition,
+                    policy_digest=binding["policy"]["policy_digest"],
+                    action="retained_candidate"),
+                "binding": binding}
+    prior_runner_packets = {
+        condition: {task_digest: row["packet"] for task_digest, row in rows.items()}
+        for condition, rows in generation_close_results.items()}
+    prior_policy_bindings = {
+        condition: {task_digest: row["binding"]
+            for task_digest, row in rows.items()}
+        for condition, rows in generation_close_results.items()}
+    prior_result = close_generation_packet(cohort=cohort,
+        generation_index=0, runner_packets=prior_runner_packets,
+        policy_bindings=prior_policy_bindings,
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public, signer=key.sign)
+    prior_result["oracle_public_key_hex"] = public.hex()
+
+    next_task = cohort["generations"][1]["tasks_by_condition"][
+        "no-library-cumulative-history"][0]
+    next_profile = cycle_task_profile_digest(task=next_task)
+    next_selection = packets._select_cumulative_history(
+        seed_receipt=receipt, seed_cohort=seed_cohort, cohort=cohort,
+        arm_condition="no-library-cumulative-history",
+        target_generation_index=1, generation_close_results=[prior_result],
+        task_profile_digest=next_profile,
+        procedure_archive_digest=ARCHIVE_DIGEST,
+        strategy_revision_digests=REVISIONS,
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, public_key=public)
+    next_policy = build_cycle_strategy_policy(
+        arm_condition="no-library-cumulative-history",
+        task_digest=boolean_procedure_task_digest(task=next_task),
+        task_profile_digest=next_profile, generation_index=1,
+        history_source_ids=["seed", "generation-0"],
+        history_closure_digests=[receipt["close_digest"],
+            prior_result["close_receipt"]["close_digest"]],
+        strategy_revision_digests=REVISIONS,
+        selection_record=next_selection,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    monkeypatch.setattr(packets, "_read_generation_close_result",
+        lambda *, result_name: prior_result)
+    next_request = {**cumulative_request, "generation_index": 1,
+        "generation_close_result_names": ["cycle-score-generation-0.result.json"],
+        "strategy_policy": next_policy}
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_generation_history_prefix_invalid"):
+        _process_request(request={**next_request,
+            "generation_close_result_names": []}, cohort=cohort,
+            seed_cohort=seed_cohort, key=key, public_key=public,
+            key_id=KEY_ID)
+    next_attested = _process_request(request=next_request, cohort=cohort,
+        seed_cohort=seed_cohort, key=key, public_key=public, key_id=KEY_ID)
+    assert next_attested["strategy_policy"] == next_policy
+    assert verify_cycle_strategy_policy_attestation(
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public, policy=next_policy,
+        attestation=next_attested["attestation"])
+
+    import copy
+    tampered_generation = copy.deepcopy(prior_result)
+    close_receipt = tampered_generation["close_receipt"]
+    close_receipt["condition_strategy_outcomes"][
+        "no-library-cumulative-history"][0]["score"][
+            "candidate_program_digest"] = "sha256:" + "0" * 64
+    close_receipt["close_digest"] = _digest({key: value
+        for key, value in close_receipt.items() if key != "close_digest"})
+    tampered_generation["packet_digest"] = _digest({key: value
+        for key, value in tampered_generation.items()
+        if key not in {"packet_digest", "oracle_public_key_hex"}})
+    monkeypatch.setattr(packets, "_read_generation_close_result",
+        lambda *, result_name: tampered_generation)
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_generation_history_close_invalid"):
+        _process_request(request=next_request, cohort=cohort,
+            seed_cohort=seed_cohort, key=key, public_key=public,
+            key_id=KEY_ID)
+
 
 def _runner_packet(*, task, condition, policy_digest,
         action="propose", program=None):

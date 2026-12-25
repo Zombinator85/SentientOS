@@ -460,9 +460,15 @@ acquired competence survives restart.
   profile, signed strategy policy, runner search counters, and independently
   signed final score. Its verifier checks those bindings and continues to
   accept legacy v1 receipts, which do not carry strategy-work evidence. This
-  makes closed-generation outcomes available for later oracle-side history
-  replay; it does not itself derive history records or attest a cumulative
-  policy. The wrapper still does not launch isolated processes, persist the
+  supplies the signed per-task evidence used by oracle-side cumulative replay.
+  For a cumulative-history policy, the oracle rechecks the seed close and the
+  exact contiguous list of prior generation closes, derives outcome records
+  only from the same cumulative arm, replays the selector and its recorded
+  selection-work count, and signs the policy only when its selected strategy
+  and selection digest match. Static-history
+  arms remain bound to the seed close. Legacy v1 generation receipts remain
+  verifiable but cannot enter cumulative replay because they lack strategy
+  outcomes. The wrapper still does not launch isolated processes, persist the
   aggregate receipt, or enforce the OS boundary; those remain supervisor
   responsibilities.
   `tools/prepare_cognition_cycle_cohort.py` builds two fresh matched task
