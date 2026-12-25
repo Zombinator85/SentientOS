@@ -348,8 +348,9 @@ def select_qualified_procedure_sources(*, candidates: Sequence[Mapping[str, Any]
             evidence_verifier=source_qualification_verifier)
         if (set(source_cost_ref) != {"evidence_id", "evidence_digest",
                 "evidence_type"}
-                or source_cost_ref.get("evidence_type")
-                    != "source_acquisition_feedback_ledger"
+                or source_cost_ref.get("evidence_type") not in {
+                    "source_acquisition_feedback_ledger",
+                    "verified_strategy_feedback_trace"}
                 or not isinstance(source_cost_ref.get("evidence_id"), str)
                 or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}",
                     source_cost_ref["evidence_id"]) is None
