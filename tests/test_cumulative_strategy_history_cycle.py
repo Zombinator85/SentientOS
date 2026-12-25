@@ -69,7 +69,10 @@ def _install_cost_projector(cost_projector_calls: list[dict[str, Any]]) -> None:
 def _attempt_specs(condition: str) -> list[dict[str, Any]]:
     result = []
     for index, task_digest in enumerate(_TASKS):
-        history_inputs: dict[str, Any] = {"frozen_inventory": "fixed"}
+        history_inputs: dict[str, Any] = {
+            "frozen_inventory": "fixed",
+            "procedure_archive_digest": "sha256:" + "a" * 64,
+        }
         if condition == "relevant_experience_withheld":
             history_inputs["history_records"] = []
         result.append({
@@ -137,13 +140,21 @@ class _FakeStore:
             qualification_context=kwargs["qualification_context"])
 
     def persist_procedural_strategy_attempt(self, *, protocol: dict[str, Any],
-            condition: str, attempt_result: dict[str, Any], **_kwargs: Any
+            condition: str, attempt_result: dict[str, Any], **kwargs: Any
             ) -> dict[str, Any]:
+        history_inputs = kwargs["history_selection_inputs"]
         return self._persist(protocol=protocol, condition=condition,
             qualification_context={"target_task_digest":
                 attempt_result["source_task_digest"]},
             strategy_receipt_bundle={"event_capture_payload":
-                attempt_result["event_capture_payload"]})
+                attempt_result["event_capture_payload"],
+                "outcome_record": {
+                    "record_id": kwargs["record_id"],
+                    "source_task_digest": attempt_result[
+                        "source_task_digest"],
+                    "procedure_archive_digest": history_inputs[
+                        "procedure_archive_digest"],
+                }})
 
 
 def _run(*, condition: str,
@@ -368,6 +379,33 @@ def test_static_seed_arm_rechecks_one_fixed_history_for_every_fresh_task(
         "static_history_roster_digest"]
     assert all(row["action"] == "reloaded_verified_receipt"
         for row in resumed["stage_receipts"])
+
+    mismatched_specs = _attempt_specs("relevant_experience_available")
+    mismatched_specs[0]["record_id"] = "different-attempt-record"
+    with pytest.raises(ValueError,
+            match="static_seed_strategy_history_receipt_attempt_mismatch"):
+        run_static_seed_strategy_history_condition(
+            protocol=_PROTOCOL, attempt_specs=mismatched_specs,
+            static_history_receipt_bundles=source_bundles,
+            **_static_seed_identity(verify_closure),
+            store_factory=factory,
+            feedback_trace_evidence_verifier=verifier,
+            execution_evidence_verifier=verifier,
+            outcome_evidence_verifier=verifier)
+
+    mismatched_specs = _attempt_specs("relevant_experience_available")
+    mismatched_specs[0]["history_selection_inputs"][
+        "procedure_archive_digest"] = "sha256:" + "b" * 64
+    with pytest.raises(ValueError,
+            match="static_seed_strategy_history_receipt_attempt_mismatch"):
+        run_static_seed_strategy_history_condition(
+            protocol=_PROTOCOL, attempt_specs=mismatched_specs,
+            static_history_receipt_bundles=source_bundles,
+            **_static_seed_identity(verify_closure),
+            store_factory=factory,
+            feedback_trace_evidence_verifier=verifier,
+            execution_evidence_verifier=verifier,
+            outcome_evidence_verifier=verifier)
 
 
 def test_static_seed_arm_rejects_overlap_before_opening_target_store(

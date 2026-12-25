@@ -484,8 +484,22 @@ def _run_closed_generation_strategy_history_condition(*,
     source_records, source_roster_digest, setup_recheck_ns, source_bundle_digests = (
         verify_closed_history())
 
-    def require_history_binding(envelope: Mapping[str, Any]) -> None:
+    def require_history_binding(envelope: Mapping[str, Any], *,
+            task_digest: str, spec: Mapping[str, Any]) -> None:
         bundle = envelope.get("strategy_receipt_bundle")
+        outcome = bundle.get("outcome_record") if isinstance(
+            bundle, Mapping) else None
+        history_inputs = spec.get("history_selection_inputs")
+        expected_archive_digest = (history_inputs.get(
+            "procedure_archive_digest") if isinstance(history_inputs,
+            Mapping) else None)
+        if (not isinstance(outcome, Mapping)
+                or outcome.get("record_id") != spec.get("record_id")
+                or outcome.get("source_task_digest") != task_digest
+                or outcome.get("procedure_archive_digest")
+                    != expected_archive_digest):
+            raise ValueError(
+                "static_seed_strategy_history_receipt_attempt_mismatch")
         captured = bundle.get("event_capture_payload") if isinstance(
             bundle, Mapping) else None
         events = captured.get("event_records") if isinstance(captured,
@@ -532,7 +546,9 @@ def _run_closed_generation_strategy_history_condition(*,
                     or not isinstance(envelope.get("envelope_digest"), str)):
                 raise ValueError(
                     "static_seed_strategy_history_receipt_binding_invalid")
-            require_history_binding(envelope)
+            spec = attempt_specs[len(existing)]
+            require_history_binding(envelope, task_digest=task_digest,
+                spec=spec)
             existing.append(dict(envelope))
 
     from work.support_fit_history_selection import (
@@ -556,7 +572,8 @@ def _run_closed_generation_strategy_history_condition(*,
                     feedback_trace_evidence_verifier),
                 execution_evidence_verifier=execution_evidence_verifier,
                 outcome_evidence_verifier=outcome_evidence_verifier)
-            require_history_binding(envelope)
+            require_history_binding(envelope, task_digest=task_digest,
+                spec=spec)
             action = "reloaded_verified_receipt"
         else:
             history_records, roster_digest, recheck_ns, _bundle_digests = (
@@ -593,7 +610,8 @@ def _run_closed_generation_strategy_history_condition(*,
                 outcome_evidence_verifier=outcome_evidence_verifier,
                 qualification_evidence_verifier=(
                     spec["qualification_evidence_verifier"]))
-            require_history_binding(envelope)
+            require_history_binding(envelope, task_digest=task_digest,
+                spec=spec)
             action = ("ran_with_static_seed_history"
                 if history_policy == "static_seed"
                 else "ran_with_cumulative_closed_generation_history")
