@@ -65,6 +65,8 @@ def test_cycle_freeze_pins_full_implementation_surface():
     freeze = {"schema_version": FREEZE_SCHEMA,
         "cohort_digest": cohort_digest,
         "seed_cohort_digest": _digest(seed_cohort),
+        "source_archive_digest": ARCHIVE_DIGEST,
+        "source_close_digest": "sha256:" + "f" * 64,
         "protocol_digest": PROTOCOL_DIGEST,
         "scorer_software_digest": request["scorer_software_digest"],
         "signing_key_id": KEY_ID,
@@ -182,7 +184,8 @@ def test_oracle_attests_roster_bound_no_history_policy(signed_cohort):
 
     packet = _process_request(request=request, cohort=cohort,
         seed_cohort=seed_cohort, key=key,
-        public_key=public, key_id=KEY_ID)
+        public_key=public, key_id=KEY_ID,
+        expected_source_archive_digest=ARCHIVE_DIGEST)
 
     assert packet["action"] == "policy_attestation"
     assert packet["strategy_policy"] == policy
@@ -192,6 +195,13 @@ def test_oracle_attests_roster_bound_no_history_policy(signed_cohort):
         scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
         public_key=public, policy=policy,
         attestation=packet["attestation"])
+
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_source_archive_binding_invalid"):
+        _process_request(request=request, cohort=cohort,
+            seed_cohort=seed_cohort, key=key,
+            public_key=public, key_id=KEY_ID,
+            expected_source_archive_digest="sha256:" + "0" * 64)
 
 
 def test_oracle_rejects_no_history_policy_with_wrong_task_profile(signed_cohort):
@@ -287,6 +297,47 @@ def test_oracle_attests_seed_policy_against_private_seed_roster(signed_cohort):
         scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
         public_key=public, policy=policy,
         attestation=packet["attestation"])
+
+
+def test_source_seed_policy_is_bound_to_empty_library_bootstrap_identity(
+        signed_cohort):
+    from tools.boolean_procedure_cycle_strategy_policy import (
+        SOURCE_BOOTSTRAP_ARCHIVE_DIGEST,
+    )
+
+    _, key, public = signed_cohort
+    source_seed, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "9" * 64)
+    entry = source_seed["tasks"][0]
+    policy = build_cycle_strategy_seed_policy(
+        task_digest=boolean_procedure_task_digest(task=entry["task"]),
+        task_profile_digest=cycle_task_profile_digest(task=entry["task"]),
+        generation_index=entry["generation_index"],
+        seed_design_digest=source_seed["seed_design_digest"],
+        seed_task_index=entry["seed_task_index"],
+        strategy_priority_id=entry["strategy_priority_id"],
+        strategy_revision_digests=REVISIONS,
+        procedure_archive_digest=SOURCE_BOOTSTRAP_ARCHIVE_DIGEST)
+    request = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_request:v1",
+        "action": "seed_policy_attestation",
+        "cohort_digest": _digest(source_seed),
+        "seed_cohort_digest": _digest(source_seed),
+        "protocol_digest": PROTOCOL_DIGEST,
+        "scorer_software_digest": SCORER_DIGEST,
+        "signing_key_id": KEY_ID, "seed_task_index": 0,
+        "strategy_policy": policy}
+    _process_request(request=request, cohort=source_seed,
+        seed_cohort=source_seed, key=key, public_key=public, key_id=KEY_ID,
+        expected_source_archive_digest=SOURCE_BOOTSTRAP_ARCHIVE_DIGEST)
+
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_source_archive_binding_invalid"):
+        _process_request(request=request, cohort=source_seed,
+            seed_cohort=source_seed, key=key, public_key=public,
+            key_id=KEY_ID,
+            expected_source_archive_digest="sha256:" + "0" * 64)
 
 
 def test_oracle_rejects_seed_policy_with_wrong_task_profile(signed_cohort):

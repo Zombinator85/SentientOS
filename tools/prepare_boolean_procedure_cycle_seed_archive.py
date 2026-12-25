@@ -42,18 +42,16 @@ from tools.score_boolean_procedure_cycle_packets import (
     SCORES,
     SEALED_GROUP,
     _check_directory,
-    _check_freeze,
     _read_json,
     _read_runner_response,
 )
 
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
-SEED_COHORT_PATH = PRIVATE / "seed-cohort.json"
-FREEZE_PATH = PRIVATE / "cycle-freeze.json"
-COHORT_PATH = PRIVATE / "cohort.json"
-SEED_CLOSE_REQUEST_PATH = SCORES / "seed-close.json"
-SEED_CLOSE_RESULT_PATH = SCORES / "seed-close.result.json"
+SEED_COHORT_PATH = PRIVATE / "source-seed-cohort.json"
+FREEZE_PATH = PRIVATE / "source-cycle-freeze.json"
+SEED_CLOSE_REQUEST_PATH = SCORES / "source-seed-close.json"
+SEED_CLOSE_RESULT_PATH = SCORES / "source-seed-close.result.json"
 SOURCE_ARCHIVE_PATH = PRIVATE / "qualified-source-archive.json"
 
 
@@ -229,8 +227,6 @@ def prepare_cycle_seed_archive(*, oracle_public_key_hex: str) -> dict[str, Any]:
         mode=0o750)
     _check_directory(path=SCORES, owner=ORACLE, group=SEALED_GROUP,
         mode=0o2770)
-    cohort = _read_json(path=COHORT_PATH, owner=CUSTODIAN,
-        group=SEALED_GROUP, mode=0o640)
     seed_cohort = _read_json(path=SEED_COHORT_PATH, owner=CUSTODIAN,
         group=SEALED_GROUP, mode=0o640)
     freeze = _read_json(path=FREEZE_PATH, owner=CUSTODIAN,
@@ -239,13 +235,15 @@ def prepare_cycle_seed_archive(*, oracle_public_key_hex: str) -> dict[str, Any]:
         group=SEALED_GROUP, mode=0o440)
     close_receipt = _read_json(path=SEED_CLOSE_RESULT_PATH, owner=ORACLE,
         group=SEALED_GROUP, mode=0o640)
-    _check_freeze(freeze=freeze, cohort=cohort, seed_cohort=seed_cohort,
-        request=close_request)
+    from tools.score_boolean_procedure_cycle_packets import _check_source_freeze
+
+    _check_source_freeze(freeze=freeze,
+        source_seed_cohort=seed_cohort, request=close_request)
     responses = close_request.get("responses")
     task_digests = {boolean_procedure_task_digest(task=row["task"])
         for row in seed_cohort["tasks"]}
     if (not isinstance(responses, Mapping) or set(responses) != task_digests
-            or close_request.get("action") != "seed_close"):
+            or close_request.get("action") != "source_seed_close"):
         raise CycleSeedArchiveError("cycle_seed_archive_close_request_invalid")
     packets = {task_digest: _read_runner_response(
         arm_condition="no-library-no-history", response_name=response_name)

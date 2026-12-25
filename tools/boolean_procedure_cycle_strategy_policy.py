@@ -36,6 +36,13 @@ def _digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(_canonical(value)).hexdigest()
 
 
+SOURCE_BOOTSTRAP_ARCHIVE_DIGEST = _digest({
+    "schema_version": "sentientos.boolean_cycle_source_bootstrap_library:v1",
+    "library_available": False,
+    "procedure_count": 0,
+})
+
+
 def _valid_digest(value: Any) -> bool:
     return isinstance(value, str) and _DIGEST.fullmatch(value) is not None
 

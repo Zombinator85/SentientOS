@@ -215,6 +215,34 @@ only, and the full lifecycle still requires held-out scoring and custody gates.
 
 The durable store also exposes a condition-scoped history loader that accepts only an exact precommitted task prefix, requires and re-verifies each prefix receipt, and rejects records outside that prefix. The runner currently receives history-selection inputs from its caller rather than loading that prefix itself. A supervisor must bind selector input to the store-loaded prefix and independently verified inventory evidence; fixture tests cover those pieces separately, not an end-to-end closed-generation-to-next-generation run.
 
+## Staged archive and history bootstrap
+
+The archive used by library arms must be fixed before the strategy-history
+seed is scored. One cohort cannot both create that archive and produce history
+records bound to its final digest: the source close contains the seed policy's
+archive digest, while the archive digest is only known after that close. The
+workflow therefore has two separately frozen stages:
+
+1. Freeze and independently score an 18-task, no-library source-acquisition
+   cohort. Its policies bind to a canonical empty-library bootstrap identity.
+   Those outcomes are used only to build the qualified procedure archive; they
+   are never presented to the strategy selector as history.
+2. After the source archive is closed and its digest is known, generate a new
+   18-task strategy-history seed cohort and the matched three-generation target
+   cohort. Freeze both to the exact source archive digest and independently
+   close the strategy seed before generation zero. Verify that source, strategy
+   seed, and target tasks share no task digests, recurrence contexts, or input
+   strings.
+
+The seven target conditions and their matched rosters remain unchanged. The
+static-history conditions use only the independently scored strategy seed in
+every generation; cumulative-history conditions add only outcomes from the
+exact closed target-generation prefix. Include source acquisition, source
+qualification, archive construction, projection, strategy-seed acquisition,
+selector work, target acquisition, restart, and scoring in lifecycle costs.
+The same frozen implementation pin must cover both stages; a code change after
+source acquisition invalidates the confirmatory run.
+
 ## Confirmatory cycle to prepare
 
 Use the existing Agent Plasticity protocol draft as the method-history base:
@@ -398,22 +426,25 @@ acquired competence survives restart.
   It is included in the implementation freeze. It does not choose policies,
   release a cohort, route qualification feedback, assemble history, or close a
   generation; the complete lifecycle supervisor is still missing. The
-  custodian-side `tools/prepare_boolean_procedure_cycle_seed_archive.py` now
-  supplies the seed-outcome/archive bridge: after the oracle signs the complete
-  18-task seed close, it verifies that close and its runner responses, rebuilds
-  target-validated procedures using acquisition and qualification rows only,
-  and publishes an immutable private source archive. This is a fixture-tested
-  preparation step; the archive is not present until a real seed cohort is
-  independently closed, and no end-to-end cycle result is implied.
+  custodian-side `tools/prepare_boolean_procedure_cycle_seed_archive.py` builds
+  the archive from a separately frozen source-acquisition cohort. It verifies
+  that cohort's signed close and runner responses, rebuilds target-validated
+  procedures using acquisition and qualification rows only, and publishes an
+  immutable private source archive. A different, disjoint strategy-seed cohort
+  is then closed against the resulting archive digest; its receipt supplies
+  history but does not build or replace the archive. Both steps are fixture-
+  tested preparation only; no real cohort or end-to-end cycle result is
+  implied.
   The oracle packet process now has a `policy_attestation` request for
   policies whose history mode is `none` or `ordinary_exposure`. It checks the
   policy against the frozen cohort's exact arm, generation, and task before
   signing, so the custodian never needs the oracle private key. The endpoint
   rejects static or cumulative history policies: those require oracle-side
-  replay of protected, independently scored source evidence, and a
-  caller-supplied selection record is not enough. The separate seed-policy
-  endpoint checks the seed roster bound by the current freeze. Neither route
-  is a lifecycle supervisor or an experiment result.
+  replay of protected, independently scored strategy-seed evidence, and a
+  caller-supplied selection record is not enough. Source-seed routes are bound
+  to the source freeze; confirmatory seed and target routes are bound to the
+  final source-archive digest. Neither route is a lifecycle supervisor or an
+  experiment result.
   `tools/boolean_procedure_cycle_strategy_policy.py` validates the exact
   history prefix and strategy revisions and builds the answer-free receipt.
   The runner applies the policy's signed strategy order to its candidate
@@ -494,28 +525,28 @@ acquired competence survives restart.
   a real plan must be created only after all runner, scorer, selector, archive,
   and reducer digests are frozen and must be stored in the existing sealed
   domain readable only by the custodian and independent scorer.
-  `prepare_cycle_seed_cohort` separately prepares an answer-bearing, private
-  18-task source roster: six tasks at each of three typed-program depths, with
-  each of the three strategy priorities assigned twice within each depth by
-  randomized order. Its companion audit publishes task commitments and
-  balance checks only. This is preparation, not seed evidence: it releases no
-  learner inputs, produces no acquisition outcomes or independent score
-  receipts, and cannot create a qualified source archive. The frozen source
-  protocol, isolated release/scoring workflow, and verified outcome records
-  remain required before any seed can enter strategy history. Oracle policy
+  `prepare_cycle_seed_cohort` supplies two distinct 18-task rosters in the
+  staged workflow. The source-acquisition roster is frozen first and used only
+  to build the procedure archive. After that archive is closed, a fresh,
+  disjoint strategy-history seed roster is frozen with the target cohort and
+  bound to the final archive digest. Each seed roster has six tasks at each of
+  three typed-program depths, with each of the three strategy priorities
+  assigned twice within each depth by randomized order. The custodian checks
+  that source, strategy-seed, and target tasks have no overlapping task
+  digests, recurrence contexts, or input strings. Preparation alone releases
+  no learner inputs and produces no acquisition outcomes or independent score
+  receipts. Oracle policy
   attestations derive each task profile from the frozen task's family, input
   type, operator sequence, and composition depth; they reject a caller-supplied
   profile that does not match. Random context, input values, and private
   program parameters are excluded from that profile, so matched tasks share a
   profile without exposing task answers.
-  `close_boolean_procedure_cycle_seed_cohort` now supplies the reference-side
-  batch barrier for a completed seed run: it verifies all 18 task/policy
-  bindings, independently qualifies every candidate before scoring any
-  held-out row, emits per-task signed score receipts, and signs an
-  answer-free close commitment. The oracle's frozen seed-roster path can now
-  independently close and sign this receipt. The receipt is not itself a
-  qualified-procedure archive entry; the archive still requires its distinct
-  source-acquisition evidence type.
+  `close_boolean_procedure_cycle_seed_cohort` supplies the reference-side
+  batch barrier for both stages. The source close verifies all 18
+  task/policy bindings, independently qualifies every candidate before scoring
+  held-out rows, and supports the archive builder. A separate strategy-seed
+  close produces the signed history receipt after the archive digest is
+  established. Only that second receipt can enter strategy selection.
   The oracle packet's `history_policy_attestation` route reopens a protected
   seed-close receipt by basename, verifies its close and per-task score
   signatures against the frozen seed roster, derives the history records from
@@ -527,14 +558,15 @@ acquired competence survives restart.
   not create a real seed receipt, populate the qualified archive, provide
   lifecycle accounting, or establish a developmental result. Cumulative
   generation-close replay remains a separate prerequisite.
-  `tools/prepare_cognition_cycle_frozen_cohorts.py` is the custodian entry
-  point for generating the main and seed rosters together, pinning both roster
-  digests plus the protocol, scorer, oracle key identity, and full
-  implementation file set, and publishing answer-bearing files only inside
-  the sealed private directory. It refuses to overwrite or replace differing
-  existing artifacts. The caller must provide the already-frozen cycle-design,
-  seed-design, protocol, and oracle-key identity values; the lifecycle
-  supervisor still needs to obtain and pass these values automatically.
+  `tools/prepare_cognition_cycle_frozen_cohorts.py` has separate source and
+  confirmatory preparation paths. The source path pins the source roster,
+  protocol, scorer, key identity, and full implementation file set before
+  acquisition. The confirmatory path verifies the signed source close and
+  immutable archive, generates the strategy-seed and target rosters, binds the
+  archive and close digests, audits cross-stage non-overlap, and publishes
+  answer-bearing files only inside the sealed private directory. Both paths
+  refuse to overwrite differing artifacts. The lifecycle supervisor must
+  still sequence these paths automatically and record their measured costs.
 - Use an automated supervisor only as the trusted router between those
   identities; it must not place sealed files in any runner-readable directory
   or include answer material in runner arguments, environment, logs, or output.
