@@ -202,6 +202,24 @@ def release_boolean_procedure_acquisition_examples(*,
     return {**semantic, "release_digest": _digest(semantic)}
 
 
+def release_boolean_procedure_scoring_probes(*,
+        task: Mapping[str, Any]) -> dict[str, Any]:
+    """Release qualification/held-out inputs without the reference program."""
+    checked_task = _validate_task(task)
+    probes = [{"probe_id": row["probe_id"], "role": row["role"],
+        "input": row["input"]}
+        for row in checked_task["probe_rows"]
+        if row["role"] in {"qualification", "heldout"}]
+    semantic = {
+        "schema_version": "sentientos.boolean_procedure_scoring_probes:v1",
+        "task_digest": _digest(checked_task),
+        "probes": probes,
+        "answer_values_released": False,
+        "authority": False,
+    }
+    return {**semantic, "release_digest": _digest(semantic)}
+
+
 def _apply_reference_operation(value: Any,
         operation: Mapping[str, Any]) -> bool:
     name = operation["op"]

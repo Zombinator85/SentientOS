@@ -18,6 +18,11 @@ marked `acquisition`; qualification and held-out answer values are never
 returned by it. The scorer returns per-probe commitments and outcome classes,
 not the program, inputs, predictions, or answer values.
 
+`release_boolean_procedure_scoring_probes` returns qualification and held-out
+probe inputs without the reference program or expected outputs. A custodian can
+deliver those probes and the task commitment to an acquisition runner, then
+send its response packet to a separate scorer process.
+
 Each task must declare distinct acquisition, qualification, and held-out
 inputs. The scorer checks disjointness within that task. A separate frozen
 roster audit must check non-overlap across source tasks, conditions, contexts,

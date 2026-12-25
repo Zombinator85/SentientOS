@@ -9,6 +9,7 @@ from tools.score_boolean_procedure_cycle_independent import (
     boolean_procedure_task_digest,
     create_boolean_procedure_score_attestation,
     release_boolean_procedure_acquisition_examples,
+    release_boolean_procedure_scoring_probes,
     score_boolean_procedure_cycle_task,
     verify_boolean_procedure_score_attestation,
 )
@@ -51,6 +52,13 @@ def test_releases_source_labels_and_scores_qualification_and_holdout_only():
         True, False]
     assert release["qualification_answers_released"] is False
     assert release["heldout_answers_released"] is False
+
+    scoring_probes = release_boolean_procedure_scoring_probes(task=task)
+    assert [row["probe_id"] for row in scoring_probes["probes"]] == [
+        "q1", "q2", "h1", "h2", "h3", "h4"]
+    assert all(set(row) == {"probe_id", "role", "input"}
+        for row in scoring_probes["probes"])
+    assert scoring_probes["answer_values_released"] is False
 
     response = {
         "schema_version": "sentientos.boolean_procedure_cycle_response:v1",
