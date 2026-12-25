@@ -878,6 +878,7 @@ def run_cumulative_closed_generation_strategy_history_condition(*,
                 "source_generation_id": source["source_generation_id"],
                 "source_generation_index": source[
                     "source_generation_index"],
+                "target_generation_index": target_generation_index,
                 "scorer_revision_digest": source["scorer_revision_digest"],
                 "history_roster_digest": group_roster_digest,
                 "source_task_digests": task_slice,
