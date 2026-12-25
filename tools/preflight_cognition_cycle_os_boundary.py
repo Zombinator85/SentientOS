@@ -22,9 +22,11 @@ INBOX = ROOT / "inbox"
 RESPONSES = ROOT / "responses"
 SCORES = ROOT / "scores"
 LEARNERS = ROOT / "learners"
+SOURCE_ARCHIVE = ROOT / "source-archive"
 CUSTODIAN = "sentient-custodian"
 ORACLE = "sentient-oracle"
 SEALED_GROUP = "sentient-cycle-sealed"
+LIBRARY_GROUP = "sentient-cycle-library"
 ARMS = {
     "no-library-no-history": "nolib-none",
     "library-no-history": "lib-none",
@@ -80,8 +82,10 @@ def _check_layout() -> None:
             or custodian.pw_uid == oracle.pw_uid):
         raise RuntimeError("trusted_identity_uid_invalid")
     grp.getgrnam(SEALED_GROUP)
+    grp.getgrnam(LIBRARY_GROUP)
     if not all(path.is_dir() and not path.is_symlink() for path in (
-            ROOT, PRIVATE, INBOX, RESPONSES, SCORES, LEARNERS)):
+            ROOT, PRIVATE, INBOX, RESPONSES, SCORES, LEARNERS,
+            SOURCE_ARCHIVE)):
         raise RuntimeError("sentient_cycle_directory_missing_or_symlinked")
     oracle_groups = _group_membership(ORACLE)
     custodian_groups = _group_membership(CUSTODIAN)
@@ -117,7 +121,9 @@ def _check_layout() -> None:
                 or runner_uid in {custodian.pw_uid, oracle.pw_uid}
                 or runner_entry.pw_dir != "/nonexistent"
                 or runner_entry.pw_shell != "/usr/sbin/nologin"
-                or runner_groups != {runner, input_group, response_group}):
+                or runner_groups != ({runner, input_group, response_group,
+                    LIBRARY_GROUP} if slug.startswith("lib-") else
+                    {runner, input_group, response_group})):
             raise RuntimeError(f"runner_identity_invalid:{slug}")
         runner_uids.add(runner_uid)
         if input_group not in custodian_groups or response_group not in oracle_groups:
@@ -127,6 +133,8 @@ def _check_layout() -> None:
             (RESPONSES / slug, runner, response_group, 0o2770),
             (LEARNERS / slug, runner, runner, 0o700),
         ))
+    expected_directories.append((SOURCE_ARCHIVE, CUSTODIAN,
+        LIBRARY_GROUP, 0o2750))
     for path, owner, group, mode in expected_directories:
         observed = os.stat(path)
         if (observed.st_uid != pwd.getpwnam(owner).pw_uid
@@ -146,6 +154,7 @@ def preflight() -> None:
         for slug in ARMS.values()}
     learner_files = {slug: LEARNERS / slug / f".preflight-state-{nonce}"
         for slug in ARMS.values()}
+    archive_file = SOURCE_ARCHIVE / f".preflight-library-{nonce}"
     oracle_process: subprocess.Popen[bytes] | None = None
     listener = socket.socket()
     try:
@@ -162,6 +171,10 @@ def preflight() -> None:
         os.chown(score_file, pwd.getpwnam(ORACLE).pw_uid,
             grp.getgrnam(SEALED_GROUP).gr_gid)
         os.chmod(score_file, 0o640)
+        archive_file.write_text("disposable-library-sentinel", encoding="ascii")
+        os.chown(archive_file, pwd.getpwnam(CUSTODIAN).pw_uid,
+            grp.getgrnam(LIBRARY_GROUP).gr_gid)
+        os.chmod(archive_file, 0o440)
 
         _assert_readable(ORACLE, private_file, nonce,
             "oracle-can-read-sealed")
@@ -169,6 +182,14 @@ def preflight() -> None:
             "oracle-can-read-score")
         for slug in ARMS.values():
             runner = f"sc-runner-{slug}"
+            if slug.startswith("lib-"):
+                _assert_readable(runner, archive_file,
+                    "disposable-library-sentinel",
+                    f"library-runner-can-read-procedure-archive:{slug}")
+            else:
+                _assert_permission_denied(runner,
+                    f"open({str(archive_file)!r}, encoding='ascii').read()",
+                    f"no-library-runner-cannot-read-procedure-archive:{slug}")
             _assert_readable(runner, input_files[slug],
                 f"authorized-input:{slug}",
                 f"runner-can-read-own-input:{slug}")
@@ -266,7 +287,8 @@ def preflight() -> None:
         if oracle_process is not None and oracle_process.poll() is None:
             os.killpg(oracle_process.pid, 9)
             oracle_process.wait(timeout=5)
-        for path in (private_file, score_file, *input_files.values(),
+        for path in (private_file, score_file, archive_file,
+                *input_files.values(),
                 *response_files.values(), *learner_files.values()):
             try:
                 path.unlink()

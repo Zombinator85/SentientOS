@@ -17,9 +17,11 @@ ROOT = Path("/var/lib/sentient-cycle")
 INBOX = ROOT / "inbox"
 RESPONSES = ROOT / "responses"
 LEARNERS = ROOT / "learners"
+SOURCE_ARCHIVE = ROOT / "source-archive"
 CUSTODIAN = "sentient-custodian"
 ORACLE = "sentient-oracle"
 SEALED_GROUP = "sentient-cycle-sealed"
+LIBRARY_GROUP = "sentient-cycle-library"
 
 ARMS = {
     "no-library-no-history": "nolib-none",
@@ -85,6 +87,14 @@ def provision() -> None:
         if groups.intersection({"sudo", "wheel"}):
             raise RuntimeError(f"trusted_identity_has_root_group:{name}")
     grp.getgrnam(SEALED_GROUP)
+    _ensure_group(LIBRARY_GROUP)
+    if not SOURCE_ARCHIVE.exists():
+        SOURCE_ARCHIVE.mkdir(mode=0o2750)
+    if not SOURCE_ARCHIVE.is_dir() or SOURCE_ARCHIVE.is_symlink():
+        raise RuntimeError("source_archive_directory_invalid")
+    os.chown(SOURCE_ARCHIVE, custodian.pw_uid,
+        grp.getgrnam(LIBRARY_GROUP).gr_gid)
+    os.chmod(SOURCE_ARCHIVE, 0o2750)
     if not LEARNERS.exists():
         LEARNERS.mkdir(mode=0o711)
     for path in (ROOT, INBOX, RESPONSES, LEARNERS):
@@ -120,11 +130,16 @@ def provision() -> None:
         _ensure_member(runner, input_group)
         _ensure_member(runner, response_group)
         _ensure_member(ORACLE, response_group)
+        if condition.startswith("library-"):
+            _ensure_member(runner, LIBRARY_GROUP)
 
         runner_groups = {group.gr_name for group in grp.getgrall()
             if runner in group.gr_mem
             or group.gr_gid == pwd.getpwnam(runner).pw_gid}
-        if runner_groups != {runner, input_group, response_group}:
+        expected_groups = {runner, input_group, response_group}
+        if condition.startswith("library-"):
+            expected_groups.add(LIBRARY_GROUP)
+        if runner_groups != expected_groups:
             raise RuntimeError(f"runner_privilege_too_broad:{condition}")
 
         input_dir = INBOX / slug
@@ -154,8 +169,14 @@ def provision() -> None:
     _check_root_directory(INBOX, 0o711)
     _check_root_directory(RESPONSES, 0o711)
     _check_root_directory(LEARNERS, 0o711)
+    archive_stat = os.stat(SOURCE_ARCHIVE)
+    if (archive_stat.st_uid != custodian.pw_uid
+            or archive_stat.st_gid != grp.getgrnam(LIBRARY_GROUP).gr_gid
+            or stat.S_IMODE(archive_stat.st_mode) != 0o2750):
+        raise RuntimeError("source_archive_owner_or_mode_invalid")
     print("PASS:seven-runner-identities-provisioned")
     print("PASS:arm-inboxes-and-responses-isolated")
+    print("PASS:procedure-library-read-access-limited-to-designated-arms")
 
 
 if __name__ == "__main__":

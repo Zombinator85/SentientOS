@@ -31,6 +31,36 @@ that endpoint.
   search guidance. This motivates testing whether verified procedure reuse
   and acquisition-history guidance help each other; it does not justify
   assuming recursive improvement in SentientOS.
+- [OOPS](https://arxiv.org/abs/cs/0207097) is a close historical analogue:
+  it incrementally reuses earlier executable solutions and searches both
+  task-solving programs and search procedures. SentientOS's current archive
+  and history selector do not implement OOPS's universal search or its
+  optimality claims. The relevant testable connection is whether verified
+  prior procedures or strategy records lower later acquisition cost at
+  unchanged qualification and transfer accuracy.
+- [PowerPlay](https://arxiv.org/abs/1112.5309) adds a stronger developmental
+  criterion: jointly find a new task and solver modification, verify the new
+  solver still handles all earlier tasks, and verify the predecessor fails
+  the new task. The current fixed, externally generated three-generation
+  cohort does not search for its own tasks or establish predecessor failure.
+  Its roster audit verifies increasing hidden reference-program length, not
+  minimum solution depth or increasing empirical task difficulty; shorter
+  candidate programs may fit the same examples. Treat it as externally tasked
+  cumulative acquisition, and make no harder-task claim until the candidate
+  search and task construction establish that property. A future task-
+  invention study would need PowerPlay's preservation and novelty checks as a
+  separate estimand.
+  In the current generated rows, generations 1 and 2 have one-operation
+  `text_contains_literal` shortcuts (`reverse(marker)` and the target token,
+  respectively) that fit the acquisition, qualification, and held-out rows.
+  Those finite-roster fits are not proven equivalent on the full input domain,
+  so qualification on these rows can accept an underspecified procedure.
+- [Conceptual bootstrapping](https://www.nature.com/articles/s41562-023-01719-1)
+  and DreamCoder both motivate compositional reuse, while testing different
+  mechanisms and domains. They support hypotheses about reusable abstractions,
+  not claims that SentientOS already learns concepts or compresses its search.
+  The descriptive phrase "cognitive compounding" names the goal in this
+  project; it is not an established unified research-field label.
 
 ## Evidence already available
 
@@ -320,7 +350,20 @@ acquired competence survives restart.
   closed if the configured identities or permissions do not match. It verifies
   a fresh runner process can restore its own learner state while other arm
   identities are denied. No person needs to handle individual tasks, keys,
-  answers, digests, or score calls.
+  answers, digests, or score calls. The fixed procedure source archive is
+  owned by the custodian and readable only by the three `library-*` arm
+  identities; the disposable preflight verifies denial for all other arms.
+  An arm may return a proposed typed program without answers. The separate
+  scorer executes that program against sealed acquisition, qualification,
+  and held-out rows, returns only outcome counts and a candidate digest, and
+  marks it qualified only after it fits acquisition examples and passes every
+  qualification probe.
+  `tools/prepare_cognition_cycle_cohort.py` builds two fresh matched task
+  instances at each of three typed-program depths and runs the answer-free
+  roster audit before any release. It returns the private task plan in memory;
+  a real plan must be created only after all runner, scorer, selector, archive,
+  and reducer digests are frozen and must be stored in the existing sealed
+  domain readable only by the custodian and independent scorer.
 - Use an automated supervisor only as the trusted router between those
   identities; it must not place sealed files in any runner-readable directory
   or include answer material in runner arguments, environment, logs, or output.

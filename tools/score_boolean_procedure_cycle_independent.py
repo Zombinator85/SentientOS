@@ -19,6 +19,8 @@ from typing import Any
 
 TASK_SCHEMA = "sentientos.boolean_procedure_cycle_task:v1"
 RESPONSE_SCHEMA = "sentientos.boolean_procedure_cycle_response:v1"
+PROGRAM_RESPONSE_SCHEMA = (
+    "sentientos.boolean_procedure_cycle_program_response:v1")
 SCORE_SCHEMA = "sentientos.boolean_procedure_cycle_score:v1"
 ATTESTATION_SCHEMA = "sentientos.boolean_procedure_score_attestation:v1"
 ROSTER_SCHEMA = "sentientos.boolean_procedure_cycle_roster:v1"
@@ -31,6 +33,15 @@ _MAX_INT = 1_000_000
 _MAX_STRING = 4096
 _MAX_SEQUENCE = 256
 _MAX_PROGRAM = 16
+CYCLE_CONDITIONS = (
+    "no-library-no-history",
+    "library-no-history",
+    "no-library-static-history",
+    "library-static-history",
+    "no-library-cumulative-history",
+    "library-cumulative-history",
+    "ordinary-exposure",
+)
 
 
 class BooleanProcedureScoreError(ValueError):
@@ -284,7 +295,7 @@ def audit_boolean_procedure_cycle_roster(*,
             or not isinstance(cohort.get("cycle_design_digest"), str)
             or _DIGEST.fullmatch(cohort["cycle_design_digest"]) is None
             or not isinstance(cohort.get("conditions"), list)
-            or len(cohort["conditions"]) < 2
+            or tuple(cohort["conditions"]) != CYCLE_CONDITIONS
             or any(not isinstance(condition, str)
                 or _ID.fullmatch(condition) is None
                 for condition in cohort["conditions"])
@@ -562,7 +573,185 @@ def score_boolean_procedure_cycle_task(*, task: Mapping[str, Any],
     return {**semantic, "score_digest": _digest(semantic)}
 
 
+def _validate_candidate_program(program: Any, input_type: str) -> list[dict[str, Any]]:
+    if not isinstance(program, list) or not 1 <= len(program) <= _MAX_PROGRAM:
+        raise BooleanProcedureScoreError("boolean_cycle_candidate_program_invalid")
+    prior_type = input_type
+    checked: list[dict[str, Any]] = []
+    for operation in program:
+        operation_input, operation_output = _operation_signature(operation)
+        if operation_input != prior_type:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_candidate_program_type_invalid")
+        prior_type = operation_output
+        checked.append(dict(operation))
+    if prior_type != "boolean":
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_candidate_program_output_invalid")
+    return checked
+
+
+def score_boolean_procedure_cycle_program(*, task: Mapping[str, Any],
+        response: Mapping[str, Any]) -> dict[str, Any]:
+    """Independently execute an acquired program and score all task roles.
+
+    The response carries the proposed typed program, never answer values.
+    The scorer executes it against the sealed reference task, returns only
+    per-role outcome counts and a candidate-program digest, and qualifies it
+    only when it fits the released acquisition examples and independently
+    passes every qualification input. Held-out results remain a separate
+    score. This is an experiment-scoped qualification result, not production
+    authority.
+    """
+    checked_task = _validate_task(task)
+    task_digest = _digest(checked_task)
+    if (not isinstance(response, Mapping)
+            or set(response) != {"schema_version", "task_digest", "status",
+                "candidate_program"}
+            or response.get("schema_version") != PROGRAM_RESPONSE_SCHEMA
+            or response.get("task_digest") != task_digest
+            or not isinstance(response.get("status"), str)
+            or response.get("status") not in {"candidate", "abstained"}
+            or (response.get("status") == "abstained"
+                and response.get("candidate_program") is not None)
+            or (response.get("status") == "candidate"
+                and not isinstance(response.get("candidate_program"), list))):
+        raise BooleanProcedureScoreError("boolean_cycle_program_response_invalid")
+
+    candidate: list[dict[str, Any]] | None = None
+    candidate_error = False
+    if response["status"] == "candidate":
+        try:
+            candidate = _validate_candidate_program(
+                response["candidate_program"], checked_task["input_type"])
+        except BooleanProcedureScoreError:
+            candidate_error = True
+
+    by_role: dict[str, Counter[str]] = {
+        "acquisition": Counter(), "qualification": Counter(),
+        "heldout": Counter()}
+    outcome_rows: list[dict[str, str]] = []
+    for row in checked_task["probe_rows"]:
+        if response["status"] == "abstained":
+            outcome = "abstained"
+        elif candidate_error or candidate is None:
+            outcome = "invalid"
+        else:
+            value = row["input"]
+            try:
+                for operation in candidate:
+                    value = _apply_reference_operation(value, operation)
+            except (BooleanProcedureScoreError, ArithmeticError, TypeError,
+                    ValueError):
+                outcome = "invalid"
+            else:
+                if type(value) is not bool:
+                    outcome = "invalid"
+                elif value == _reference_answer(checked_task, row["input"]):
+                    outcome = "correct"
+                else:
+                    outcome = "wrong"
+        by_role[row["role"]][outcome] += 1
+        outcome_rows.append({"probe_commitment": _digest({
+            "custody_nonce": checked_task["custody_nonce"],
+            "probe_id": row["probe_id"]}), "role": row["role"],
+            "outcome": outcome})
+
+    acquisition = by_role["acquisition"]
+    qualification = by_role["qualification"]
+    heldout = by_role["heldout"]
+    qualified = (candidate is not None and not candidate_error
+        and acquisition["correct"] == sum(acquisition.values())
+        and qualification["correct"] == sum(qualification.values()))
+    semantic = {
+        "schema_version": "sentientos.boolean_procedure_cycle_program_score:v1",
+        "task_digest": task_digest,
+        "response_digest": _digest(response),
+        "candidate_program_digest": (_digest(candidate)
+            if candidate is not None and not candidate_error else None),
+        "candidate_qualified": qualified,
+        "outcomes_by_role": {
+            role: {outcome: counts[outcome] for outcome in (
+                "correct", "wrong", "abstained", "invalid")}
+            for role, counts in by_role.items()},
+        "heldout_accuracy_numerator": heldout["correct"],
+        "heldout_accuracy_denominator": sum(heldout.values()),
+        "probe_outcomes": sorted(outcome_rows,
+            key=lambda row: row["probe_commitment"]),
+        "reference_answers_evaluated": True,
+        "answer_values_recorded": False,
+        "answer_values_revealed": False,
+        "authority": False,
+    }
+    return {**semantic, "score_digest": _digest(semantic)}
+
+
 def _score_semantic(score: Mapping[str, Any]) -> dict[str, Any]:
+    program_schema = "sentientos.boolean_procedure_cycle_program_score:v1"
+    if isinstance(score, Mapping) and score.get("schema_version") == program_schema:
+        required = {"schema_version", "task_digest", "response_digest",
+            "candidate_program_digest", "candidate_qualified",
+            "outcomes_by_role", "heldout_accuracy_numerator",
+            "heldout_accuracy_denominator", "probe_outcomes",
+            "reference_answers_evaluated", "answer_values_recorded",
+            "answer_values_revealed", "authority", "score_digest"}
+        if (set(score) != required
+                or not _is_digest(score.get("task_digest"))
+                or not _is_digest(score.get("response_digest"))
+                or (score.get("candidate_program_digest") is not None
+                    and not _is_digest(score.get("candidate_program_digest")))
+                or type(score.get("candidate_qualified")) is not bool
+                or type(score.get("heldout_accuracy_numerator")) is not int
+                or type(score.get("heldout_accuracy_denominator")) is not int
+                or score["heldout_accuracy_denominator"] < 1
+                or not 0 <= score["heldout_accuracy_numerator"]
+                    <= score["heldout_accuracy_denominator"]
+                or score.get("reference_answers_evaluated") is not True
+                or score.get("answer_values_recorded") is not False
+                or score.get("answer_values_revealed") is not False
+                or score.get("authority") is not False
+                or not isinstance(score.get("probe_outcomes"), list)
+                or not _is_digest(score.get("score_digest"))):
+            raise BooleanProcedureScoreError("boolean_cycle_program_score_invalid")
+        role_names = {"acquisition", "qualification", "heldout"}
+        counts: dict[str, Counter[str]] = {role: Counter()
+            for role in role_names}
+        commitments: set[str] = set()
+        for row in score["probe_outcomes"]:
+            if (not isinstance(row, Mapping)
+                    or set(row) != {"probe_commitment", "role", "outcome"}
+                    or not _is_digest(row.get("probe_commitment"))
+                    or row["probe_commitment"] in commitments
+                    or row.get("role") not in role_names
+                    or row.get("outcome") not in {
+                        "correct", "wrong", "abstained", "invalid"}):
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_program_score_invalid")
+            commitments.add(row["probe_commitment"])
+            counts[row["role"]][row["outcome"]] += 1
+        observed = score.get("outcomes_by_role")
+        expected = {role: {outcome: counts[role][outcome] for outcome in (
+            "correct", "wrong", "abstained", "invalid")}
+            for role in role_names}
+        if observed != expected or counts["heldout"]["correct"] != score[
+                "heldout_accuracy_numerator"] or sum(counts["heldout"].values()) != score[
+                    "heldout_accuracy_denominator"]:
+            raise BooleanProcedureScoreError("boolean_cycle_program_score_invalid")
+        qualified_from_counts = (
+            score["candidate_program_digest"] is not None
+            and counts["acquisition"]["correct"]
+                == sum(counts["acquisition"].values())
+            and counts["qualification"]["correct"]
+                == sum(counts["qualification"].values()))
+        if score["candidate_qualified"] != qualified_from_counts:
+            raise BooleanProcedureScoreError("boolean_cycle_program_score_invalid")
+        semantic = {key: value for key, value in score.items()
+            if key != "score_digest"}
+        if score["score_digest"] != _digest(semantic):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_program_score_digest_mismatch")
+        return semantic
+
     expected_keys = {"schema_version", "task_digest", "response_digest",
         "task_family_id", "qualification_probe_count", "heldout_probe_count",
         "outcomes_by_role", "probe_outcomes",

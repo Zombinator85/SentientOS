@@ -10,12 +10,15 @@ from sentientos.experimental_procedural_skill import (
 
 from tools.score_boolean_procedure_cycle_independent import (
     BooleanProcedureScoreError,
+    CYCLE_CONDITIONS,
+    PROGRAM_RESPONSE_SCHEMA,
     audit_boolean_procedure_cycle_roster,
     boolean_procedure_task_digest,
     create_boolean_procedure_score_attestation,
     release_boolean_procedure_acquisition_examples,
     release_boolean_procedure_scoring_probes,
     score_boolean_procedure_cycle_task,
+    score_boolean_procedure_cycle_program,
     verify_boolean_procedure_score_attestation,
 )
 
@@ -277,6 +280,72 @@ def test_score_attestation_binds_protocol_software_response_and_score():
         attestation=attestation) is False
 
 
+def test_program_score_independently_qualifies_candidate_and_keeps_holdout_separate():
+    task = _task()
+    response = {"schema_version": PROGRAM_RESPONSE_SCHEMA,
+        "task_digest": boolean_procedure_task_digest(task=task),
+        "status": "candidate", "candidate_program": task["program"]}
+    score = score_boolean_procedure_cycle_program(task=task,
+        response=response)
+    assert score["candidate_qualified"] is True
+    assert score["candidate_program_digest"] is not None
+    assert score["outcomes_by_role"] == {
+        role: {"correct": count, "wrong": 0, "abstained": 0,
+            "invalid": 0}
+        for role, count in (("acquisition", 2), ("qualification", 2),
+            ("heldout", 4))}
+    assert score["heldout_accuracy_numerator"] == 4
+    assert score["heldout_accuracy_denominator"] == 4
+    assert "candidate_program" not in score
+    assert repr(task["program"]) not in str(score)
+    assert "expected_output" not in str(score)
+
+    signer = Ed25519PrivateKey.generate()
+    public_key = signer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    protocol_digest = "sha256:" + "c" * 64
+    software_digest = "sha256:" + "d" * 64
+    attestation = create_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=software_digest,
+        signing_key_id="fixture-scorer-v1", score=score, signer=signer.sign)
+    assert verify_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=software_digest,
+        signing_key_id="fixture-scorer-v1", public_key=public_key,
+        score=score, attestation=attestation) is True
+
+
+def test_program_score_separates_wrong_invalid_and_abstained_candidates():
+    task = _task()
+    digest = boolean_procedure_task_digest(task=task)
+    wrong = score_boolean_procedure_cycle_program(task=task, response={
+        "schema_version": PROGRAM_RESPONSE_SCHEMA, "task_digest": digest,
+        "status": "candidate", "candidate_program": [
+            {"op": "integer_greater_than", "value": 3}]})
+    assert wrong["candidate_qualified"] is False
+    assert wrong["outcomes_by_role"]["acquisition"]["wrong"] == 2
+
+    invalid = score_boolean_procedure_cycle_program(task=task, response={
+        "schema_version": PROGRAM_RESPONSE_SCHEMA, "task_digest": digest,
+        "status": "candidate", "candidate_program": [{"op": "unknown"}]})
+    assert invalid["candidate_qualified"] is False
+    assert invalid["candidate_program_digest"] is None
+    assert invalid["outcomes_by_role"]["heldout"]["invalid"] == 4
+
+    abstained = score_boolean_procedure_cycle_program(task=task, response={
+        "schema_version": PROGRAM_RESPONSE_SCHEMA, "task_digest": digest,
+        "status": "abstained", "candidate_program": None})
+    assert abstained["candidate_qualified"] is False
+    assert abstained["outcomes_by_role"]["heldout"]["abstained"] == 4
+
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_program_response_invalid"):
+        score_boolean_procedure_cycle_program(task=task, response={
+            "schema_version": PROGRAM_RESPONSE_SCHEMA, "task_digest": digest,
+            "status": [], "candidate_program": None})
+
+
 def _cycle_task(generation: int, depth: int) -> dict:
     task = _task()
     task["task_id"] = f"cycle-task-g{generation}"
@@ -331,7 +400,7 @@ def _cycle_task(generation: int, depth: int) -> dict:
 
 
 def _cohort(depths: tuple[int, int, int] = (1, 2, 3)) -> dict:
-    conditions = ["cumulative", "history_withheld"]
+    conditions = list(CYCLE_CONDITIONS)
     generations = []
     for index, depth in enumerate(depths):
         task = _cycle_task(index, depth)
@@ -367,11 +436,20 @@ def test_roster_audit_requires_matched_conditions_novel_inputs_and_increasing_de
 
 def test_roster_audit_rejects_control_roster_mismatch_overlap_and_depth_regression():
     mismatched = _cohort()
-    mismatched["generations"][1]["tasks_by_condition"]["history_withheld"] = [
+    mismatched["generations"][1]["tasks_by_condition"][
+        "library-cumulative-history"] = [
         _cycle_task(1, 2) | {"task_id": "different-task"}]
     with pytest.raises(BooleanProcedureScoreError,
             match="boolean_cycle_roster_condition_rosters_mismatch"):
         audit_boolean_procedure_cycle_roster(cohort=mismatched)
+
+    missing_arm = _cohort()
+    missing_arm["conditions"].pop()
+    missing_arm["generations"][0]["tasks_by_condition"].pop(
+        "ordinary-exposure")
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_roster_invalid"):
+        audit_boolean_procedure_cycle_roster(cohort=missing_arm)
 
     overlapping = _cohort()
     overlapping_task = _cycle_task(1, 2)
@@ -390,7 +468,8 @@ def test_roster_audit_rejects_control_roster_mismatch_overlap_and_depth_regressi
 
     reused_context = _cohort()
     prior_context = reused_context["generations"][0][
-        "tasks_by_condition"]["cumulative"][0]["recurrence_context_id"]
+        "tasks_by_condition"]["no-library-cumulative-history"][0][
+            "recurrence_context_id"]
     for condition in reused_context["conditions"]:
         reused_context["generations"][1]["tasks_by_condition"][condition][0][
             "recurrence_context_id"] = prior_context
