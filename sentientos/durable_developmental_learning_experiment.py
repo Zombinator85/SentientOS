@@ -955,6 +955,20 @@ _HEX_DIGEST = re.compile(r"[0-9a-f]{64}")
 MAX_RETAINED_STATE_SNAPSHOT_BYTES = 56 * 1024
 _CONDITIONS = ("relevant_experience_available",
     "relevant_experience_withheld")
+
+
+def _require_empty_history_for_withheld_condition(*, condition: str,
+        history_selection_inputs: Mapping[str, Any]) -> None:
+    if condition != _CONDITIONS[1]:
+        return
+    history_records = history_selection_inputs.get("history_records")
+    if (not isinstance(history_records, Sequence)
+            or isinstance(history_records, (str, bytes, bytearray))
+            or history_records):
+        raise ValueError(
+            "durable_learning_withheld_history_inputs_invalid")
+
+
 _CONDITION_BRANCH_ID = re.compile(
     r"devexp-durable-learning-branch-[0-9a-f]{24}")
 _STRATEGY_PROJECTION_POLICY = {
@@ -6969,6 +6983,13 @@ class DurableDevelopmentalLearningProtocolStore:
                     "acquisition_task_digests", [])):
             raise ValueError(
                 "durable_learning_procedural_attempt_task_binding_invalid")
+        if condition == _CONDITIONS[1]:
+            if not isinstance(history_selection_inputs, Mapping):
+                raise ValueError(
+                    "durable_learning_withheld_history_inputs_invalid")
+            _require_empty_history_for_withheld_condition(
+                condition=condition,
+                history_selection_inputs=history_selection_inputs)
         from work.support_fit_history_selection import (
             run_history_selected_support_fit_attempt,
         )
@@ -7017,6 +7038,13 @@ class DurableDevelopmentalLearningProtocolStore:
         submission. Evidence verifiers remain caller-owned custody boundaries.
         """
         self._require_protocol_persisted(protocol)
+        if condition == _CONDITIONS[1]:
+            if not isinstance(history_selection_inputs, Mapping):
+                raise ValueError(
+                    "durable_learning_withheld_history_inputs_invalid")
+            _require_empty_history_for_withheld_condition(
+                condition=condition,
+                history_selection_inputs=history_selection_inputs)
         task_digest = (attempt_result.get("source_task_digest")
             if isinstance(attempt_result, Mapping) else None)
         if (condition not in _CONDITIONS

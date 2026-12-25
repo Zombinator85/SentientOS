@@ -640,6 +640,60 @@ def test_runner_entrypoint_rejects_unbound_task_before_attempt(
     assert run_called is False
 
 
+def test_withheld_history_runner_rejects_caller_supplied_history(
+        tmp_path: Any, monkeypatch: Any) -> None:
+    protocol = _protocol()
+    store = DurableDevelopmentalLearningProtocolStore(
+        tmp_path, invocation_receipt_verifier=lambda **_kwargs: {})
+    store.persist(protocol)
+    run_called = False
+
+    def run_attempt(**_kwargs: Any) -> dict[str, Any]:
+        nonlocal run_called
+        run_called = True
+        return {}
+
+    monkeypatch.setattr(support_fit_history_selection,
+        "run_history_selected_support_fit_attempt", run_attempt)
+    with pytest.raises(ValueError,
+            match="durable_learning_withheld_history_inputs_invalid"):
+        store.run_and_persist_procedural_strategy_attempt(
+            protocol=protocol, condition=_CONDITIONS[1],
+            search_inputs={}, history_selection_inputs={
+                "history_records": [{"caller_supplied": True}]},
+            qualification_context={"target_task_digest":
+                protocol["acquisition_task_digests"][0]},
+            qualification_evaluator=lambda **_kwargs: {},
+            qualification_evidence_verifier=lambda **_kwargs: True,
+            record_id="withheld-history-contamination-v1",
+            feedback_trace_evidence_ref={}, execution_evidence_ref={},
+            feedback_trace_evidence_verifier=lambda **_kwargs: True,
+            execution_evidence_verifier=lambda **_kwargs: True,
+            outcome_evidence_verifier=lambda **_kwargs: True)
+    assert run_called is False
+
+
+def test_withheld_history_persistence_rejects_caller_supplied_history(
+        tmp_path: Any) -> None:
+    protocol = _protocol()
+    store = DurableDevelopmentalLearningProtocolStore(
+        tmp_path, invocation_receipt_verifier=lambda **_kwargs: {})
+    store.persist(protocol)
+    with pytest.raises(ValueError,
+            match="durable_learning_withheld_history_inputs_invalid"):
+        store.persist_procedural_strategy_attempt(
+            protocol=protocol, condition=_CONDITIONS[1],
+            attempt_result={"source_task_digest":
+                protocol["acquisition_task_digests"][0]},
+            history_selection_inputs={"history_records": [
+                {"caller_supplied": True}]},
+            record_id="withheld-history-persist-v1",
+            feedback_trace_evidence_ref={}, execution_evidence_ref={},
+            feedback_trace_evidence_verifier=lambda **_kwargs: True,
+            execution_evidence_verifier=lambda **_kwargs: True,
+            outcome_evidence_verifier=lambda **_kwargs: True)
+
+
 def test_efficiency_plan_rejects_missing_tasks_and_invalid_feedback_digests() -> None:
     protocol = _protocol()
     feedback = _feedback_by_task(protocol)
