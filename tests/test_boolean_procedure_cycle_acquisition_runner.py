@@ -13,6 +13,7 @@ from tools.run_boolean_procedure_cycle_acquisition import (
     propose_cycle_acquisition_candidate,
     retained_cycle_program_response,
     save_cycle_acquisition_runner_state,
+    _digest,
     _validate_proposal_policy,
 )
 from tools.score_boolean_procedure_cycle_independent import (
@@ -50,6 +51,33 @@ def test_runner_persists_search_budget_and_rejects_change():
             match="cycle_runner_search_budget_changed"):
         propose_cycle_acquisition_candidate(state=state,
             acquisition_release=release, max_candidate_evaluations=101)
+
+
+def test_runner_search_event_trace_matches_candidate_example_work():
+    cohort = _cohort()
+    task = cohort["generations"][0]["tasks_by_condition"][CYCLE_CONDITIONS[0]][0]
+    release = release_boolean_procedure_acquisition_examples(task=task)
+    state = new_cycle_acquisition_runner_state(
+        arm_condition=CYCLE_CONDITIONS[0], acquisition_release=release,
+        protocol_digest="sha256:" + "b" * 64,
+        scorer_software_digest="sha256:" + "c" * 64,
+        signing_key_id="fixture-oracle-key",
+        strategy_policy_digest="sha256:" + "9" * 64,
+        max_candidate_evaluations=100)
+    events = []
+
+    state, response = propose_cycle_acquisition_candidate(state=state,
+        acquisition_release=release,
+        event_observer=lambda kind, details: events.append(
+            {"event_kind": kind, **dict(details)}))
+
+    assert state["status"] == "proposal_pending"
+    assert len(events) == state["pending_candidate"]["search_work"][
+        "candidate_example_evaluations"]
+    assert state["pending_candidate"]["candidate_program_digest"] == _digest(
+        response["candidate_program"])
+    assert all(event["event_kind"] == "candidate_example_evaluation"
+        for event in events)
 
 
 def _cohort():
