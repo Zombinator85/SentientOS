@@ -520,8 +520,10 @@ acquired competence survives restart.
   seed-close receipt by basename, verifies its close and per-task score
   signatures against the frozen seed roster, derives the history records from
   those bindings, reruns the existing selector, and signs only an exactly
-  replayed generation-zero static-seed policy. Caller-supplied history records
-  are not accepted. This route is currently covered by fixture tests; it does
+  replayed static-seed policy. Static history binds only to the seed receipt
+  and is valid for each frozen target generation; cumulative history also
+  binds the exact contiguous prefix of closed target generations. Caller-
+  supplied history records are not accepted. This route is currently covered by fixture tests; it does
   not create a real seed receipt, populate the qualified archive, provide
   lifecycle accounting, or establish a developmental result. Cumulative
   generation-close replay remains a separate prerequisite.

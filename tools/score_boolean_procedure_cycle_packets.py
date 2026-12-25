@@ -1604,8 +1604,7 @@ def _process_request(*, request: Mapping[str, Any],
                 or type(request.get("generation_index")) is not int
                 or request.get("generation_index")
                     != supplied.get("generation_index")
-                or (is_static and (supplied["generation_index"] != 0
-                    or supplied.get("arm_condition") not in {
+                or (is_static and (supplied.get("arm_condition") not in {
                         "no-library-static-history",
                         "library-static-history"}
                     or supplied.get("history_source_ids") != ["seed"]))
