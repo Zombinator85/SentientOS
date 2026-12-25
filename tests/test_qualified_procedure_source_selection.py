@@ -25,6 +25,9 @@ from work.cumulative_procedure_generation import (
     run_cumulative_procedure_generation_chain,
     reverify_cumulative_procedure_generation_chain,
 )
+from sentientos.durable_learning_cost_ledger import (
+    cumulative_procedure_generation_chain_cost_observations,
+)
 from work.executable_developmental_candidate import AFFINE_FAMILY, induce
 from work.qualified_procedure_archive import (
     append_qualified_procedure_archive,
@@ -1555,7 +1558,7 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
 
     stages = result["chain_record"]["stages"]
     assert result["chain_record"]["schema_version"] == (
-        "sentientos.cumulative_procedure_generation_chain:v9")
+        "sentientos.cumulative_procedure_generation_chain:v10")
     assert result["chain_record"][
         "starting_archive_acquisition_feedback_labels"] == 9
     assert len(stages) == 2
@@ -1601,6 +1604,46 @@ def test_generation_chain_reloads_each_archive_before_preparing_next(tmp_path: P
     }
     assert result["chain_record"]["cumulative_cost_observations"] == (
         expected_costs)
+    verified_stage_digests: list[str] = []
+
+    def verify_generation_cost_source(evidence: dict) -> bool:
+        digest = evidence.get("stage_digest", evidence.get("archive_digest"))
+        verified_stage_digests.append(digest)
+        return isinstance(digest, str)
+
+    lifecycle_costs = cumulative_procedure_generation_chain_cost_observations(
+        condition_id="history-available",
+        chain_record=result["chain_record"], initial_archive=archive,
+        evidence_verifier=verify_generation_cost_source)
+    assert verified_stage_digests == [
+        archive["archive_digest"],
+        stages[0]["stage_digest"], stages[1]["stage_digest"]]
+    assert sum(row["amount"] for row in lifecycle_costs
+        if row["dimension"] == "source_feedback_labels") == 22
+    assert all(any(row["dimension"] == "archive_bytes_written"
+        and row["stage_id"] == f"generation-{index}"
+        and row["amount"] > 0 for row in lifecycle_costs)
+        for index in (1, 2))
+    assert all(any(row["dimension"] == "archive_bytes_restored"
+        and row["stage_id"] == f"generation-{index}"
+        and row["amount"] > 0 for row in lifecycle_costs)
+        for index in (1, 2))
+    resumed = run_cumulative_procedure_generation_chain(
+        initial_archive=archive,
+        generation_count=2,
+        checkpoint_paths=checkpoint_paths,
+        prepare_generation=prepare,
+        archive_qualification_evidence_verifier=_verify,
+        archive_source_acquisition_evidence_verifier=_verify,
+    )
+    resumed_costs = cumulative_procedure_generation_chain_cost_observations(
+        condition_id="history-available",
+        chain_record=resumed["chain_record"], initial_archive=archive,
+        evidence_verifier=verify_generation_cost_source)
+    assert all(row["amount"] == 0 for row in resumed_costs
+        if row["dimension"] == "archive_bytes_written")
+    assert all(row["amount"] > 0 for row in resumed_costs
+        if row["dimension"] == "archive_bytes_restored")
 
     def resolve_verifiers(_index: int, stage_inputs: dict) -> dict:
         return {

@@ -543,6 +543,8 @@ def run_cumulative_procedure_generation_chain(*,
         if checkpoint_bytes != _canonical(reloaded) + b"\n":
             raise ValueError("cumulative_generation_chain_reload_mismatch")
         checkpoint_sha256 = "sha256:" + hashlib.sha256(checkpoint_bytes).hexdigest()
+        checkpoint_bytes_written = (0 if persisted["already_present"]
+            else len(checkpoint_bytes))
         stage_semantic = {
             "generation": index,
             "prior_archive_digest": prior_digest,
@@ -555,6 +557,10 @@ def run_cumulative_procedure_generation_chain(*,
             "checkpoint_path_digest": _digest({
                 "path": str(checkpoint_path.resolve(strict=False))}),
             "checkpoint_file_sha256": checkpoint_sha256,
+            "checkpoint_bytes_written": checkpoint_bytes_written,
+            # One deserialization is done in a fresh process and a second is
+            # done by the current process before the next stage is prepared.
+            "archive_bytes_restored": 2 * len(checkpoint_bytes),
             "checkpoint_reload_verified": True,
             "fresh_process_deserialization_verified": True,
             "external_receipts_reverified_after_restart": True,
@@ -568,7 +574,7 @@ def run_cumulative_procedure_generation_chain(*,
         archive = reloaded
 
     semantic = {
-        "schema_version": "sentientos.cumulative_procedure_generation_chain:v9",
+        "schema_version": "sentientos.cumulative_procedure_generation_chain:v10",
         "archive_id": archive["archive_id"],
         "initial_archive_digest": initial_digest,
         "generation_count": generation_count,
@@ -619,7 +625,7 @@ def reverify_cumulative_procedure_generation_chain(*,
     if (not isinstance(chain_record, Mapping)
             or set(chain_record) != expected_chain_keys
             or chain_record.get("schema_version")
-                != "sentientos.cumulative_procedure_generation_chain:v9"
+                != "sentientos.cumulative_procedure_generation_chain:v10"
             or type(chain_record.get("generation_count")) is not int
             or not 1 <= chain_record["generation_count"] <= 100
             or not isinstance(chain_record.get("stages"), list)
@@ -676,6 +682,7 @@ def reverify_cumulative_procedure_generation_chain(*,
             "generation_record", "generation_inputs",
             "generation_inputs_digest", "resulting_archive_digest",
             "checkpoint_path_digest", "checkpoint_file_sha256",
+            "checkpoint_bytes_written", "archive_bytes_restored",
             "checkpoint_reload_verified",
             "fresh_process_deserialization_verified",
             "external_receipts_reverified_after_restart",
@@ -690,6 +697,10 @@ def reverify_cumulative_procedure_generation_chain(*,
                 or stage.get("external_receipts_reverified_after_restart")
                     is not True
                 or type(stage.get("persisted_already_present")) is not bool
+                or type(stage.get("checkpoint_bytes_written")) is not int
+                or type(stage.get("archive_bytes_restored")) is not int
+                or stage["checkpoint_bytes_written"] < 0
+                or stage["archive_bytes_restored"] < 0
                 or not isinstance(stage.get("generation_inputs"), Mapping)
                 or not isinstance(stage.get("generation_record"), Mapping)):
             raise ValueError("cumulative_generation_chain_stage_invalid")
@@ -755,6 +766,11 @@ def reverify_cumulative_procedure_generation_chain(*,
         if (checkpoint_bytes != _canonical(reloaded) + b"\n"
                 or "sha256:" + hashlib.sha256(checkpoint_bytes).hexdigest()
                     != stage["checkpoint_file_sha256"]
+                or stage.get("checkpoint_bytes_written") != (
+                    0 if stage["persisted_already_present"]
+                    else len(checkpoint_bytes))
+                or stage.get("archive_bytes_restored")
+                    != 2 * len(checkpoint_bytes)
                 or reloaded["archive_digest"]
                     != stage["resulting_archive_digest"]
                 or archive_check["generation_count"]
