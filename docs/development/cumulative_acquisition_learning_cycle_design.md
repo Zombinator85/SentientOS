@@ -328,6 +328,12 @@ acquired competence survives restart.
   and held-out rows, returns only outcome counts and a candidate digest, and
   marks it qualified only after it fits acquisition examples and passes every
   qualification probe.
+  `tools/prepare_cognition_cycle_cohort.py` builds two fresh matched task
+  instances at each of three typed-program depths and runs the answer-free
+  roster audit before any release. It returns the private task plan in memory;
+  a real plan must be created only after all runner, scorer, selector, archive,
+  and reducer digests are frozen and must be stored in the existing sealed
+  domain readable only by the custodian and independent scorer.
 - Use an automated supervisor only as the trusted router between those
   identities; it must not place sealed files in any runner-readable directory
   or include answer material in runner arguments, environment, logs, or output.
