@@ -646,7 +646,10 @@ profile-scoped selector path: static and cumulative conditions share the same
 frozen lower-depth seed-profile scope, and cumulative selection adds verified
 prior-generation outcomes from those profiles. The target and future profiles
 are excluded from later-generation selector input; generation zero uses its
-exact-profile seed. Cross-profile transfer remains an
+exact-profile seed. Static policy construction now passes the target generation
+into selector replay, and revision mappings are normalized to the protocol's
+fixed strategy order so serialized oracle requests reproduce the same choice.
+Cross-profile transfer remains an
 empirical hypothesis, so new cohorts must bind the corrected implementation
 and report profile-level costs and negative-transfer controls. Keep all
 private cohort, key, answer, receipt, and machine-specific evidence outside

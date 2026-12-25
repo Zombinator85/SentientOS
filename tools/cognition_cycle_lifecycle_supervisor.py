@@ -2085,7 +2085,8 @@ def build_target_policy(*, cohort: Mapping[str, Any], seed_cohort: Mapping[str, 
         }
         if history_policy == "static_seed" or generation_index == 0:
             selection = _select_seed_history(receipt=seed_close_receipt,
-                seed_cohort=seed_cohort, **selector_inputs)
+                seed_cohort=seed_cohort,
+                target_generation_index=generation_index, **selector_inputs)
         else:
             selection = _select_cumulative_history(
                 seed_receipt=seed_close_receipt, seed_cohort=seed_cohort,
