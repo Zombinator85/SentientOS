@@ -825,6 +825,101 @@ def score_boolean_procedure_cycle_qualification(*, task: Mapping[str, Any],
     return {**semantic, "score_digest": _digest(semantic)}
 
 
+def close_boolean_procedure_cycle_generation(*, cohort: Mapping[str, Any],
+        generation_index: int,
+        accepted_responses: Mapping[str, Mapping[str, Mapping[str, Any]]]
+        ) -> dict[str, Any]:
+    """Close one complete matched generation after a qualification barrier.
+
+    ``accepted_responses`` is keyed by condition and nonce-bound task digest.
+    The function requires the exact frozen condition/task roster. It scores
+    every candidate using the qualification-only scorer first; if any
+    candidate fails, no held-out scoring call is made. Only after all arms and
+    tasks qualify does it compute final program scores and return an
+    answer-free, digest-bound generation receipt.
+
+    This is an oracle-side batch operation. The caller must keep the cohort
+    and responses in the private scoring domain and must separately attest the
+    returned scores when the OS-separated scorer workflow is used.
+    """
+    if (type(generation_index) is not int or generation_index < 0
+            or not isinstance(accepted_responses, Mapping)):
+        raise BooleanProcedureScoreError("boolean_cycle_generation_close_input_invalid")
+    roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
+    generations = cohort["generations"]
+    if generation_index >= len(generations):
+        raise BooleanProcedureScoreError("boolean_cycle_generation_index_invalid")
+    generation = generations[generation_index]
+    conditions = cohort["conditions"]
+    if set(accepted_responses) != set(conditions):
+        raise BooleanProcedureScoreError("boolean_cycle_generation_responses_incomplete")
+
+    checked: list[tuple[str, dict[str, Any], Mapping[str, Any], dict[str, Any]]] = []
+    for condition in conditions:
+        tasks = generation["tasks_by_condition"][condition]
+        response_map = accepted_responses[condition]
+        if not isinstance(response_map, Mapping):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_generation_responses_incomplete")
+        task_by_digest = {_digest(_validate_task(task)): _validate_task(task)
+            for task in tasks}
+        if set(response_map) != set(task_by_digest):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_generation_responses_incomplete")
+        for task_digest, task in task_by_digest.items():
+            response = response_map[task_digest]
+            qualification = score_boolean_procedure_cycle_qualification(
+                task=task, response=response)
+            if qualification["candidate_qualified"] is not True:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_generation_qualification_incomplete")
+            checked.append((condition, task, response, qualification))
+
+    # This second pass is deliberately unreachable until the entire matched
+    # generation has passed qualification.
+    condition_scores: dict[str, list[dict[str, Any]]] = {
+        condition: [] for condition in conditions}
+    for condition, task, response, qualification in checked:
+        final_score = score_boolean_procedure_cycle_program(
+            task=task, response=response)
+        if (final_score["candidate_qualified"] is not True
+                or final_score["task_digest"] != qualification["task_digest"]
+                or final_score["response_digest"] != qualification[
+                    "response_digest"]):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_generation_score_binding_invalid")
+        condition_scores[condition].append({
+            "task_digest": final_score["task_digest"],
+            "response_digest": final_score["response_digest"],
+            "qualification_score_digest": qualification["score_digest"],
+            "final_score_digest": final_score["score_digest"],
+            "heldout_accuracy_numerator": final_score[
+                "heldout_accuracy_numerator"],
+            "heldout_accuracy_denominator": final_score[
+                "heldout_accuracy_denominator"],
+            "outcomes_by_role": final_score["outcomes_by_role"],
+        })
+    semantic = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_generation_close:v1",
+        "cohort_id": cohort["cohort_id"],
+        "cycle_design_digest": cohort["cycle_design_digest"],
+        "roster_digest": roster_audit["roster_digest"],
+        "generation_index": generation_index,
+        "generation_id": generation["generation_id"],
+        "condition_task_counts": {
+            condition: len(condition_scores[condition])
+            for condition in conditions},
+        "condition_scores": condition_scores,
+        "all_candidates_qualified_before_heldout_scoring": True,
+        "heldout_scoring_complete": True,
+        "answer_values_recorded": False,
+        "answer_values_revealed": False,
+        "authority": False,
+    }
+    return {**semantic, "close_digest": _digest(semantic)}
+
+
 def score_boolean_procedure_cycle_program(*, task: Mapping[str, Any],
         response: Mapping[str, Any]) -> dict[str, Any]:
     """Independently execute an acquired program and score all task roles.

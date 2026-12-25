@@ -368,6 +368,13 @@ acquired competence survives restart.
   candidate-example counts; failed candidate digests can be excluded on the
   next process invocation. It does not inspect qualification or held-out
   labels. This is a proposal engine, not yet the seven-arm process supervisor.
+  `close_boolean_procedure_cycle_generation` supplies a scorer-side batch
+  barrier: it requires exact responses for every condition and task, checks
+  all candidates with qualification-only scoring first, and invokes final
+  held-out scoring only after the complete matched generation qualifies. It
+  returns answer-free score bindings and a close digest. It does not launch
+  isolated processes, persist or attest the aggregate receipt, or enforce the
+  OS boundary; those remain supervisor responsibilities.
   `tools/prepare_cognition_cycle_cohort.py` builds two fresh matched task
   instances at each of three typed-program depths and runs the answer-free
   roster audit before any release. For text tasks, the custodian also

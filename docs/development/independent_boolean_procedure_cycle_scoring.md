@@ -36,6 +36,15 @@ scores; verification binds the exact qualification score digest, task, response,
 protocol, and scorer implementation without adding held-out data to the signed
 receipt.
 
+`close_boolean_procedure_cycle_generation` is the scorer-side batch barrier.
+It requires a response for every frozen task in every condition, performs a
+qualification-only pass over the complete generation, and refuses closure if
+any candidate fails. Only after every candidate qualifies does it call the
+final program scorer and return an answer-free generation-close digest with
+per-condition score bindings. This API does not launch processes, persist
+receipts, sign the aggregate close digest, or enforce filesystem isolation; the
+supervisor must provide those controls and separately attest individual scores.
+
 The separate `tools/search_boolean_procedure_cycle_candidates.py` proposal
 engine consumes only `release_boolean_procedure_acquisition_examples` output.
 It never imports this scorer or reads task plans. The qualification API is the

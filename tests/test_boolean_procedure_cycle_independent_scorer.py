@@ -15,6 +15,7 @@ from tools.score_boolean_procedure_cycle_independent import (
     PROGRAM_RESPONSE_SCHEMA,
     audit_boolean_procedure_cycle_roster,
     boolean_procedure_task_digest,
+    close_boolean_procedure_cycle_generation,
     create_boolean_procedure_score_attestation,
     release_boolean_procedure_acquisition_examples,
     release_boolean_procedure_scoring_probes,
@@ -491,6 +492,73 @@ def test_roster_audit_requires_matched_conditions_novel_inputs_and_increasing_de
     assert audit["reference_answers_evaluated"] is False
     assert "integer_equals" not in str(audit)
     assert "probe_rows" not in str(audit)
+
+
+def _accepted_generation_responses(cohort: dict, generation_index: int
+        ) -> dict:
+    result = {}
+    generation = cohort["generations"][generation_index]
+    for condition in cohort["conditions"]:
+        result[condition] = {}
+        for task in generation["tasks_by_condition"][condition]:
+            task_digest = boolean_procedure_task_digest(task=task)
+            result[condition][task_digest] = {
+                "schema_version": PROGRAM_RESPONSE_SCHEMA,
+                "task_digest": task_digest,
+                "status": "candidate",
+                "candidate_program": task["program"],
+            }
+    return result
+
+
+def test_generation_close_requires_all_qualification_before_heldout_scoring(
+        monkeypatch):
+    cohort = _cohort()
+    responses = _accepted_generation_responses(cohort, 0)
+    original_final_scorer = cycle_scorer.score_boolean_procedure_cycle_program
+    final_calls = []
+
+    def counted_final_scorer(**kwargs):
+        final_calls.append(kwargs["task"])
+        return original_final_scorer(**kwargs)
+
+    monkeypatch.setattr(cycle_scorer,
+        "score_boolean_procedure_cycle_program", counted_final_scorer)
+    closed = close_boolean_procedure_cycle_generation(cohort=cohort,
+        generation_index=0, accepted_responses=responses)
+    assert len(final_calls) == len(cohort["conditions"])
+    assert closed["all_candidates_qualified_before_heldout_scoring"] is True
+    assert closed["heldout_scoring_complete"] is True
+    assert closed["condition_task_counts"] == {
+        condition: 1 for condition in cohort["conditions"]}
+    assert all(row["heldout_accuracy_numerator"]
+        == row["heldout_accuracy_denominator"]
+        for rows in closed["condition_scores"].values() for row in rows)
+    assert closed["answer_values_recorded"] is False
+    assert closed["answer_values_revealed"] is False
+    semantic = {key: value for key, value in closed.items()
+        if key != "close_digest"}
+    assert closed["close_digest"] == cycle_scorer._digest(semantic)
+
+
+def test_generation_close_never_opens_heldout_if_any_candidate_fails(
+        monkeypatch):
+    cohort = _cohort()
+    responses = _accepted_generation_responses(cohort, 0)
+    condition = cohort["conditions"][-1]
+    task = cohort["generations"][0]["tasks_by_condition"][condition][0]
+    task_digest = boolean_procedure_task_digest(task=task)
+    responses[condition][task_digest]["candidate_program"] = [
+        {"op": "text_contains_literal", "value": "not-in-this-roster"}]
+    final_calls = []
+    monkeypatch.setattr(cycle_scorer,
+        "score_boolean_procedure_cycle_program",
+        lambda **kwargs: final_calls.append(kwargs) or {})
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_generation_qualification_incomplete"):
+        close_boolean_procedure_cycle_generation(cohort=cohort,
+            generation_index=0, accepted_responses=responses)
+    assert final_calls == []
 
 
 def test_roster_audit_rejects_control_roster_mismatch_overlap_and_depth_regression():
