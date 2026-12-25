@@ -93,6 +93,15 @@ verified receipts. Fixture tests establish contract behavior only. A future
 runner must connect its actual execution and evaluator receipts to this
 contract; fixture verifiers are not study evidence.
 
+The workbench adapter in `work/cumulative_strategy_history_cycle.py` provides
+one-condition orchestration over an already frozen task order. It reopens the
+durable store object for each task, re-verifies any existing contiguous receipt
+prefix, and derives available-history inputs from the exact preceding task
+prefix. Its focused tests use fixtures and establish orchestration behavior
+only. It does not run a cohort, score targets, establish an operating-system
+process restart, or demonstrate learning; real evidence still requires the
+independent custody, scoring, and lifecycle-cost gates below.
+
 ## Confirmatory cycle to prepare
 
 Use the existing Agent Plasticity protocol draft as the method-history base:
