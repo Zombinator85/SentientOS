@@ -25,6 +25,8 @@ from tools.boolean_procedure_cycle_strategy_policy import (
 )
 from tools.prepare_cognition_cycle_cohort import (
     CYCLE_CONDITIONS,
+    MAX_TARGET_TASKS_PER_GENERATION,
+    MIN_TARGET_TASKS_PER_GENERATION,
     TARGET_TASKS_PER_GENERATION,
     boolean_procedure_task_digest,
     cycle_task_profile_digest,
@@ -496,7 +498,9 @@ class CycleLifecycleRuntime:
             owner=self._uid[CUSTODIAN], group=self._gid[SEALED_GROUP],
             mode=0o640)
 
-    def run_os_boundary_preflight(self) -> dict[str, Any]:
+    def run_os_boundary_preflight(self, *,
+            target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION
+            ) -> dict[str, Any]:
         """Run the disposable sentinel preflight before any cohort stage."""
         import contextlib
         import io
@@ -518,7 +522,9 @@ class CycleLifecycleRuntime:
             preflight_path.read_bytes()).hexdigest()
         return {"status": "passed",
             "protocol_digest": build_lifecycle_protocol_plan(
-                repository_root=self.repository_root)["protocol_digest"],
+                repository_root=self.repository_root,
+                target_tasks_per_generation=target_tasks_per_generation)[
+                    "protocol_digest"],
             "preflight_source_digest": preflight_source_digest,
             "sentinel_check_count": len(lines),
             "output_digest": _digest(lines), "authority": False}
@@ -1706,7 +1712,12 @@ def _confirmatory_roster_counts_match(*, summary: Mapping[str, Any],
         cohort: Mapping[str, Any]) -> bool:
     """Bind the summary's unique-task count to the matched exposure roster."""
     generations = cohort.get("generations")
-    if not isinstance(generations, list) or len(generations) != 3:
+    target_count = cohort.get("target_tasks_per_generation")
+    if (not isinstance(generations, list) or len(generations) != 3
+            or type(target_count) is not int
+            or not MIN_TARGET_TASKS_PER_GENERATION <= target_count
+                <= MAX_TARGET_TASKS_PER_GENERATION
+            or summary.get("target_tasks_per_generation") != target_count):
         return False
     unique_task_digests: set[str] = set()
     exposure_count = 0
@@ -1718,8 +1729,7 @@ def _confirmatory_roster_counts_match(*, summary: Mapping[str, Any],
             return False
         for condition in CYCLE_CONDITIONS:
             tasks = by_condition[condition]
-            if (not isinstance(tasks, list)
-                    or len(tasks) != TARGET_TASKS_PER_GENERATION):
+            if not isinstance(tasks, list) or len(tasks) != target_count:
                 return False
             exposure_count += len(tasks)
             try:
@@ -1730,11 +1740,12 @@ def _confirmatory_roster_counts_match(*, summary: Mapping[str, Any],
                 return False
     unique_count = len(unique_task_digests)
     return (summary.get("cycle_task_count") == unique_count
-        and unique_count == TARGET_TASKS_PER_GENERATION * len(generations)
+        and unique_count == target_count * len(generations)
         and exposure_count == unique_count * len(CYCLE_CONDITIONS))
 
 
 def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None = None,
+        target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
         runtime: CycleLifecycleRuntime | None = None) -> dict[str, Any]:
     """Run or safely resume the fixed three-generation CPU lifecycle.
 
@@ -1746,7 +1757,8 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     if runtime is None:
         runtime = CycleLifecycleRuntime(repository_root=repository_root)
     root = runtime.repository_root
-    plan = build_lifecycle_protocol_plan(repository_root=root)
+    plan = build_lifecycle_protocol_plan(repository_root=root,
+        target_tasks_per_generation=target_tasks_per_generation)
     checkpoint = load_lifecycle_checkpoint()
     if checkpoint is None:
         checkpoint = new_lifecycle_checkpoint(
@@ -1755,7 +1767,11 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     elif checkpoint["protocol_digest"] != plan["protocol_digest"]:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_checkpoint_protocol_mismatch")
-    preflight = runtime.run_os_boundary_preflight()
+    preflight = runtime.run_os_boundary_preflight(
+        target_tasks_per_generation=target_tasks_per_generation)
+    if preflight.get("protocol_digest") != plan["protocol_digest"]:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_os_boundary_protocol_mismatch")
     key_identity, key_cost = runtime.oracle_public_identity()
     if (key_identity.get("authority") is not False
             or not isinstance(key_identity.get("signing_key_id"), str)
@@ -1841,7 +1857,8 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         "cycle_design_digest": plan["cycle_design_digest"],
         "seed_design_digest": plan["seed_design_digest"],
         "protocol_digest": protocol, "signing_key_id": signing_key_id,
-        "oracle_public_key_hex": public_hex}
+        "oracle_public_key_hex": public_hex,
+        "target_tasks_per_generation": target_tasks_per_generation}
     confirmatory_envelope, confirmatory_cost = runtime.custodian_action(
         request_name="cycle-confirmatory-prepare.json",
         payload=confirmatory_payload)
@@ -1901,6 +1918,7 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         "protocol_digest": protocol, "source_close_digest":
             source_close.get("close_digest"), "seed_close_digest":
             seed_close.get("close_digest"),
+        "target_tasks_per_generation": target_tasks_per_generation,
         "generations": generation_summaries,
         "process_cost": checkpoint["process_cost"],
         "model_inference": False, "gpu": False,
@@ -1917,10 +1935,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--run", action="store_true", required=True,
         help="run or resume the digest-pinned three-generation CPU lifecycle")
     parser.add_argument("--repository-root", type=Path)
+    parser.add_argument("--target-tasks-per-generation", type=int,
+        default=TARGET_TASKS_PER_GENERATION,
+        help="freeze this many fresh target tasks at each generation")
     args = parser.parse_args(argv)
     try:
         result = run_cumulative_acquisition_lifecycle(
-            repository_root=args.repository_root)
+            repository_root=args.repository_root,
+            target_tasks_per_generation=(args.target_tasks_per_generation))
         print(json.dumps(result, sort_keys=True, separators=(",", ":")))
         return 0
     except (CognitionCycleLifecycleError, OSError, ValueError) as exc:
@@ -1940,18 +1962,26 @@ def _digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(_canonical(value)).hexdigest()
 
 
-def build_lifecycle_protocol_plan(*, repository_root: str | Path
+def build_lifecycle_protocol_plan(*, repository_root: str | Path,
+        target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION
         ) -> dict[str, Any]:
-    """Return the fixed staged design plus digests used by both freeze stages."""
+    """Return the staged design plus digests used by both freeze stages."""
     root = Path(repository_root).resolve(strict=True)
     if not root.is_dir():
-        raise CognitionCycleLifecycleError("cycle_supervisor_repository_root_invalid")
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_repository_root_invalid")
+    if (type(target_tasks_per_generation) is not int
+            or not MIN_TARGET_TASKS_PER_GENERATION
+                <= target_tasks_per_generation
+                <= MAX_TARGET_TASKS_PER_GENERATION):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_target_task_count_invalid")
     design = {
         "schema_version": _MANIFEST_SCHEMA,
         "source_acquisition_task_count": 18,
         "strategy_history_seed_task_count": 18,
         "target_generation_count": 3,
-        "target_tasks_per_condition_generation": TARGET_TASKS_PER_GENERATION,
+        "target_tasks_per_condition_generation": target_tasks_per_generation,
         "conditions": list(CYCLE_CONDITIONS),
         "history_policy": {
             "static": ["seed"],

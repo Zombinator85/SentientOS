@@ -102,7 +102,7 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
         "build_archive": {"action", "oracle_public_key_hex"},
         "prepare_confirmatory": {"action", "cycle_design_digest",
             "seed_design_digest", "protocol_digest", "signing_key_id",
-            "oracle_public_key_hex"},
+            "oracle_public_key_hex", "target_tasks_per_generation"},
         "publish_library_inventory": {"action"},
     }
     if not isinstance(action, str) or action not in fields \
@@ -129,6 +129,17 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
                     request["oracle_public_key_hex"]) is None):
             raise CognitionCycleCustodianActionError(
                 "cycle_custodian_action_public_key_invalid")
+    if action == "prepare_confirmatory":
+        from tools.prepare_cognition_cycle_cohort import (
+            MAX_TARGET_TASKS_PER_GENERATION,
+            MIN_TARGET_TASKS_PER_GENERATION,
+        )
+        task_count = request.get("target_tasks_per_generation")
+        if (type(task_count) is not int
+                or not MIN_TARGET_TASKS_PER_GENERATION <= task_count
+                    <= MAX_TARGET_TASKS_PER_GENERATION):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_target_task_count_invalid")
     return action
 
 
@@ -182,7 +193,9 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
             seed_design_digest=request["seed_design_digest"],
             protocol_digest=request["protocol_digest"],
             signing_key_id=request["signing_key_id"],
-            oracle_public_key_hex=request["oracle_public_key_hex"])
+            oracle_public_key_hex=request["oracle_public_key_hex"],
+            target_tasks_per_generation=(
+                request["target_tasks_per_generation"]))
     if action == "publish_library_inventory":
         return _prepare_library_inventory()
     raise CognitionCycleCustodianActionError(

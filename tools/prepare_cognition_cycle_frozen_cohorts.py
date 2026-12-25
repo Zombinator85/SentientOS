@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from tools.prepare_cognition_cycle_cohort import (
+    TARGET_TASKS_PER_GENERATION,
     audit_cycle_seed_cohort,
     boolean_procedure_task_digest,
     prepare_cognition_cycle_cohort,
@@ -293,7 +294,9 @@ def _publish_bundle(*, payloads: Mapping[str, tuple[bytes, int]],
 
 def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         seed_design_digest: str, protocol_digest: str,
-        signing_key_id: str, oracle_public_key_hex: str) -> dict[str, Any]:
+        signing_key_id: str, oracle_public_key_hex: str,
+        target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION
+        ) -> dict[str, Any]:
     """Generate disjoint confirmatory rosters bound to the source archive."""
     owner, group = _verify_private_directory()
     source_seed_cohort = _read_source_seed_cohort(owner=owner, group=group)
@@ -301,7 +304,8 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         oracle_public_key_hex=oracle_public_key_hex,
         protocol_digest=protocol_digest, signing_key_id=signing_key_id)
     cohort, cohort_audit = prepare_cognition_cycle_cohort(
-        cycle_design_digest=cycle_design_digest)
+        cycle_design_digest=cycle_design_digest,
+        target_tasks_per_generation=target_tasks_per_generation)
     seed_cohort, seed_audit = prepare_cycle_seed_cohort(
         seed_design_digest=seed_design_digest)
     separation = _audit_confirmatory_nonoverlap(
@@ -326,6 +330,7 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         "source_close_digest": source_close_digest,
         "scorer_software_digest": freeze["scorer_software_digest"],
         "cycle_task_count": cohort_audit["unique_task_count"],
+        "target_tasks_per_generation": target_tasks_per_generation,
         "seed_task_count": seed_audit["task_count"],
         "seed_strategy_priority_counts": seed_audit[
             "strategy_priority_counts"],
@@ -367,6 +372,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--protocol-digest", required=True)
     parser.add_argument("--signing-key-id", required=True)
     parser.add_argument("--oracle-public-key-hex", required=True)
+    parser.add_argument("--target-tasks-per-generation", type=int,
+        default=TARGET_TASKS_PER_GENERATION)
     parser.add_argument("--source-bootstrap", action="store_true")
     args = parser.parse_args(argv)
     try:
@@ -385,7 +392,9 @@ def main(argv: list[str] | None = None) -> int:
                 seed_design_digest=args.seed_design_digest,
                 protocol_digest=args.protocol_digest,
                 signing_key_id=args.signing_key_id,
-                oracle_public_key_hex=args.oracle_public_key_hex)
+                oracle_public_key_hex=args.oracle_public_key_hex,
+                target_tasks_per_generation=(
+                    args.target_tasks_per_generation))
     except (OSError, ValueError, RuntimeError) as exc:
         print(str(exc), file=sys.stderr)
         return 2

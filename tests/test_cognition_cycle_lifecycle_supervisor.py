@@ -58,6 +58,20 @@ def test_protocol_plan_pins_all_stages_and_seven_conditions():
     assert plan["authority"] is False
 
 
+def test_protocol_plan_binds_configured_target_cohort_size():
+    root = Path(__file__).resolve().parents[1]
+    default = build_lifecycle_protocol_plan(repository_root=root)
+    larger = build_lifecycle_protocol_plan(repository_root=root,
+        target_tasks_per_generation=6)
+
+    assert larger["manifest"]["target_tasks_per_condition_generation"] == 6
+    assert larger["protocol_digest"] != default["protocol_digest"]
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_target_task_count_invalid"):
+        build_lifecycle_protocol_plan(repository_root=root,
+            target_tasks_per_generation=1)
+
+
 def test_module_entrypoint_runs_after_all_coordinator_definitions():
     source = Path(__file__).resolve().parents[1] / (
         "tools/cognition_cycle_lifecycle_supervisor.py")
@@ -151,9 +165,24 @@ def test_confirmatory_roster_count_distinguishes_unique_tasks_from_exposures():
         cycle_design_digest="sha256:" + "b" * 64)
 
     assert _confirmatory_roster_counts_match(
-        summary={"cycle_task_count": 6}, cohort=cohort)
+        summary={"cycle_task_count": 6,
+            "target_tasks_per_generation": 2}, cohort=cohort)
     assert not _confirmatory_roster_counts_match(
-        summary={"cycle_task_count": 42}, cohort=cohort)
+        summary={"cycle_task_count": 42,
+            "target_tasks_per_generation": 2}, cohort=cohort)
+
+
+def test_confirmatory_roster_count_accepts_configured_size():
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "b" * 64,
+        target_tasks_per_generation=6)
+
+    assert _confirmatory_roster_counts_match(
+        summary={"cycle_task_count": 18,
+            "target_tasks_per_generation": 6}, cohort=cohort)
+    assert not _confirmatory_roster_counts_match(
+        summary={"cycle_task_count": 18,
+            "target_tasks_per_generation": 2}, cohort=cohort)
 
 
 def test_non_cumulative_target_policy_ignores_prior_generation_receipts():
@@ -289,18 +318,21 @@ def test_lifecycle_checkpoint_rejects_tampering_and_invalid_costs():
                 "cpu_time_ns": None, "peak_memory_bytes": None}])
 
 
+@pytest.mark.parametrize("target_count", [2, 6])
 def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
-        monkeypatch):
+        monkeypatch, target_count):
     import tools.cognition_cycle_lifecycle_supervisor as supervisor
 
     root = Path(__file__).resolve().parents[1]
-    plan = build_lifecycle_protocol_plan(repository_root=root)
+    plan = build_lifecycle_protocol_plan(repository_root=root,
+        target_tasks_per_generation=target_count)
     source, _ = prepare_cycle_seed_cohort(
         seed_design_digest=plan["source_design_digest"])
     seed, _ = prepare_cycle_seed_cohort(
         seed_design_digest=plan["seed_design_digest"])
     cohort, _ = prepare_cognition_cycle_cohort(
-        cycle_design_digest=plan["cycle_design_digest"])
+        cycle_design_digest=plan["cycle_design_digest"],
+        target_tasks_per_generation=target_count)
     state = {"checkpoint": None, "stages": []}
     monkeypatch.setattr(supervisor, "load_lifecycle_checkpoint",
         lambda: state["checkpoint"])
@@ -312,8 +344,13 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
     class FakeRuntime:
         repository_root = root
 
-        def run_os_boundary_preflight(self):
-            return {"status": "passed", "authority": False}
+        def run_os_boundary_preflight(self, *,
+                target_tasks_per_generation=2):
+            preflight_plan = build_lifecycle_protocol_plan(
+                repository_root=root,
+                target_tasks_per_generation=target_tasks_per_generation)
+            return {"status": "passed", "authority": False,
+                "protocol_digest": preflight_plan["protocol_digest"]}
 
         def oracle_public_identity(self):
             return ({"signing_key_id": "cycle-oracle-0123456789abcdef",
@@ -343,7 +380,9 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
                 summary = {"cohort_digest": _digest(cohort),
                     "seed_cohort_digest": _digest(seed),
                     "protocol_digest": plan["protocol_digest"],
-                    "cycle_task_count": 6, "seed_task_count": 18,
+                    "cycle_task_count": target_count * 3,
+                    "seed_task_count": 18,
+                    "target_tasks_per_generation": target_count,
                     "answer_values_recorded": False}
             semantic = {"action": action, "result_summary": summary,
                 "authority": False}
@@ -363,20 +402,23 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
             "close_digest": "sha256:" + str(index + 1) * 64,
             "condition_scores": {condition: [{
                 "heldout_accuracy_numerator": 1,
-                "heldout_accuracy_denominator": 2} for _ in range(2)]
+                "heldout_accuracy_denominator": 2}
+                for _ in range(target_count)]
                 for condition in CYCLE_CONDITIONS}}
         tasks = {condition: [{"search_work": {"candidate_evaluations": 4},
             "process_cost": {"wall_clock_ns": 1, "cpu_time_ns": 1,
-                "peak_memory_bytes": 1}} for _ in range(2)]
+                "peak_memory_bytes": 1}} for _ in range(target_count)]
             for condition in CYCLE_CONDITIONS}
         return ({"close_receipt": receipt}, tasks, [])
     monkeypatch.setattr(supervisor, "acquire_target_generation", fake_generation)
 
-    result = run_cumulative_acquisition_lifecycle(runtime=FakeRuntime())
+    result = run_cumulative_acquisition_lifecycle(
+        runtime=FakeRuntime(), target_tasks_per_generation=target_count)
 
     assert result["completed_stages"] == list(LIFECYCLE_STAGES)
     assert result["model_inference"] is False
     assert result["gpu"] is False
+    assert result["target_tasks_per_generation"] == target_count
     assert close_count == {"seed": 2, "generation": 3}
     assert state["stages"] == ["prepare_source", "build_archive",
         "publish_library_inventory", "prepare_confirmatory"]

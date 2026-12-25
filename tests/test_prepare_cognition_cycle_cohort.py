@@ -56,6 +56,31 @@ def test_prepared_roster_has_two_matched_tasks_at_each_increasing_depth():
     assert verified["roster_digest"] == audit["roster_digest"]
 
 
+def test_prepared_roster_binds_a_larger_generation_count():
+    design_digest = "sha256:" + "e" * 64
+    cohort, audit = prepare_cognition_cycle_cohort(
+        cycle_design_digest=design_digest,
+        target_tasks_per_generation=6)
+
+    assert cohort["target_tasks_per_generation"] == 6
+    assert audit["unique_task_count"] == 18
+    assert [row["task_count_per_condition"]
+        for row in audit["generation_rows"]] == [6, 6, 6]
+    assert audit["matched_task_rosters_verified"] is True
+    assert verify_cohort_matches_design(cohort=cohort,
+        cycle_design_digest=design_digest)["unique_task_count"] == 18
+
+
+@pytest.mark.parametrize("target_count", [1, 17, True, 2.0])
+def test_prepared_roster_rejects_unbounded_or_non_integer_task_count(
+        target_count):
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_target_task_count_invalid"):
+        prepare_cognition_cycle_cohort(
+            cycle_design_digest="sha256:" + "e" * 64,
+            target_tasks_per_generation=target_count)
+
+
 def test_candidate_depth_audit_rejects_a_finite_roster_shortcut():
     cohort, _ = prepare_cognition_cycle_cohort(
         cycle_design_digest="sha256:" + "d" * 64)

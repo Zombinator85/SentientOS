@@ -23,7 +23,7 @@ PROGRAM_RESPONSE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_program_response:v1")
 SCORE_SCHEMA = "sentientos.boolean_procedure_cycle_score:v1"
 ATTESTATION_SCHEMA = "sentientos.boolean_procedure_score_attestation:v1"
-ROSTER_SCHEMA = "sentientos.boolean_procedure_cycle_roster:v1"
+ROSTER_SCHEMA = "sentientos.boolean_procedure_cycle_roster:v2"
 ROSTER_AUDIT_SCHEMA = "sentientos.boolean_procedure_cycle_roster_audit:v1"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
@@ -44,6 +44,8 @@ CYCLE_CONDITIONS = (
     "library-cumulative-history",
     "ordinary-exposure",
 )
+MIN_TARGET_TASKS_PER_GENERATION = 2
+MAX_TARGET_TASKS_PER_GENERATION = 16
 
 
 class BooleanProcedureScoreError(ValueError):
@@ -289,13 +291,16 @@ def audit_boolean_procedure_cycle_roster(*,
     reference programs and never evaluates reference answers.
     """
     expected_fields = {"schema_version", "cohort_id", "cycle_design_digest",
-        "conditions", "generations"}
+        "target_tasks_per_generation", "conditions", "generations"}
+    target_count = (cohort.get("target_tasks_per_generation")
+        if isinstance(cohort, Mapping) else None)
     if (not isinstance(cohort, Mapping) or set(cohort) != expected_fields
             or cohort.get("schema_version") != ROSTER_SCHEMA
             or not isinstance(cohort.get("cohort_id"), str)
             or _ID.fullmatch(cohort["cohort_id"]) is None
             or not isinstance(cohort.get("cycle_design_digest"), str)
             or _DIGEST.fullmatch(cohort["cycle_design_digest"]) is None
+            or type(target_count) is not int or not 1 <= target_count <= 16
             or not isinstance(cohort.get("conditions"), list)
             or tuple(cohort["conditions"]) != CYCLE_CONDITIONS
             or any(not isinstance(condition, str)
@@ -334,7 +339,7 @@ def audit_boolean_procedure_cycle_roster(*,
         checked_tasks_by_digest: dict[str, dict[str, Any]] = {}
         for condition in conditions:
             tasks = generation["tasks_by_condition"][condition]
-            if (not isinstance(tasks, list) or not tasks
+            if (not isinstance(tasks, list) or len(tasks) != target_count
                     or any(not isinstance(task, Mapping) for task in tasks)):
                 raise BooleanProcedureScoreError(
                     "boolean_cycle_roster_condition_tasks_invalid")
