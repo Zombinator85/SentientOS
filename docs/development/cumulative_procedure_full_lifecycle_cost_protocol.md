@@ -189,6 +189,8 @@ provenance change, not evidence that experience improved later acquisition.
 - Archive bytes written, restored, and replayed.
 - Selector scans, receipt rechecks, search operations, and failed or repeated
   attempts.
+- Held-out validation examples, derived from the independently scored
+  task-bound score receipt rather than a caller-entered count.
 - Search breadth (ordered pairs and candidate-example evaluations) separately
   from search depth (composition depth and any depth-specific expansions).
 - Context construction, prompt tokens, and proposer calls for an ordinary
@@ -270,3 +272,4 @@ vectors: [`bounded composition`](../../work/bounded_executable_procedure_composi
 [`cost ledger`](../../sentientos/durable_learning_cost_ledger.py). They remain
 workbench mechanisms. This protocol does not imply that a resident learning
 path or the proposed multi-generation comparison has been implemented.
+
