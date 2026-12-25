@@ -28,12 +28,16 @@ from tools.score_boolean_procedure_cycle_independent import (
     boolean_procedure_task_digest,
     close_boolean_procedure_cycle_generation,
     create_boolean_procedure_score_attestation,
+    release_boolean_procedure_acquisition_examples,
     score_boolean_procedure_cycle_program,
     score_boolean_procedure_cycle_qualification,
 )
 from tools.boolean_procedure_cycle_strategy_policy import (
     verify_cycle_strategy_policy,
     verify_cycle_strategy_policy_attestation,
+)
+from tools.search_boolean_procedure_cycle_candidates import (
+    verify_cycle_search_event_payload,
 )
 
 
@@ -53,7 +57,7 @@ PACKET_SCHEMA = "sentientos.boolean_procedure_cycle_oracle_packet:v1"
 CLOSE_ATTESTATION_SCHEMA = (
     "sentientos.boolean_procedure_cycle_close_attestation:v1")
 FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v2"
-RUNNER_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v2"
+RUNNER_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v3"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
 _RESPONSE_NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.response\.json\Z")
@@ -153,14 +157,16 @@ def _find_task(*, cohort: Mapping[str, Any], generation_index: int,
 
 
 def _runner_program_response(*, packet: Mapping[str, Any], action: str,
-        arm_condition: str, task_digest: str) -> dict[str, Any]:
+        arm_condition: str, task_digest: str,
+        task: Mapping[str, Any]) -> dict[str, Any]:
     common = {"schema_version", "action", "arm_condition", "task_digest",
         "strategy_policy_digest", "source_skill_id", "source_skill_digest",
         "library_inventory_digest", "state_digest", "status",
-        "program_response"}
+        "program_response", "search_event_payload"}
     if action == "propose":
         expected = common | {"history_policy", "history_source_ids",
-            "selection_digest", "strategy_order", "search_work"}
+            "selection_digest", "strategy_order", "search_work",
+            "search_call_work"}
         expected_status = "proposal_pending"
     else:
         expected = common
@@ -180,9 +186,48 @@ def _runner_program_response(*, packet: Mapping[str, Any], action: str,
         raise CycleOraclePacketError("cycle_oracle_runner_packet_invalid")
     response = packet.get("program_response")
     if (not isinstance(response, Mapping)
+            or set(response) != {"schema_version", "task_digest", "status",
+                "candidate_program"}
             or response.get("schema_version") != PROGRAM_RESPONSE_SCHEMA
-            or response.get("task_digest") != task_digest):
+            or response.get("task_digest") != task_digest
+            or response.get("status") != "candidate"
+            or not isinstance(response.get("candidate_program"), list)):
         raise CycleOraclePacketError("cycle_oracle_program_response_invalid")
+    if action == "propose":
+        acquisition_release = release_boolean_procedure_acquisition_examples(
+            task=task)
+        try:
+            event_payload = verify_cycle_search_event_payload(
+                payload=packet["search_event_payload"],
+                task_digest=task_digest,
+                acquisition_release_digest=acquisition_release[
+                    "release_digest"],
+                strategy_policy_digest=packet["strategy_policy_digest"],
+                support_example_count=len(acquisition_release["examples"]))
+        except ValueError as exc:
+            raise CycleOraclePacketError(
+                "cycle_oracle_runner_event_capture_invalid") from exc
+        work = packet.get("search_call_work")
+        if (not isinstance(work, Mapping)
+                or set(work) != {"candidate_programs_enumerated",
+                    "candidate_evaluations", "candidate_example_evaluations"}
+                or any(type(value) is not int or value < 0
+                    for value in work.values())
+                or work["candidate_evaluations"]
+                    > work["candidate_programs_enumerated"]
+                or event_payload["candidate_evaluations"]
+                    != work["candidate_evaluations"]
+                or event_payload["candidate_example_evaluations"]
+                    != work["candidate_example_evaluations"]):
+            raise CycleOraclePacketError(
+                "cycle_oracle_runner_event_capture_mismatch")
+        if (work["candidate_evaluations"] > 0
+                and event_payload["last_candidate_digest"] != _digest(
+                    response["candidate_program"])):
+            raise CycleOraclePacketError(
+                "cycle_oracle_runner_event_capture_mismatch")
+    elif packet["search_event_payload"] is not None:
+        raise CycleOraclePacketError("cycle_oracle_runner_event_capture_mismatch")
     return dict(response)
 
 
@@ -229,7 +274,7 @@ def score_qualification_packet(*, cohort: Mapping[str, Any],
     task = _find_task(cohort=cohort, generation_index=generation_index,
         arm_condition=arm_condition, task_digest=task_digest)
     response = _runner_program_response(packet=runner_packet, action="propose",
-        arm_condition=arm_condition, task_digest=task_digest)
+        arm_condition=arm_condition, task_digest=task_digest, task=task)
     checked_policy = _verify_policy_binding(policy=strategy_policy,
         policy_attestation=strategy_policy_attestation,
         runner_packet=runner_packet, arm_condition=arm_condition,
@@ -348,7 +393,10 @@ def close_generation_packet(*, cohort: Mapping[str, Any],
                 signing_key_id=signing_key_id, public_key=public_key)
             accepted[condition][task_digest] = _runner_program_response(
                 packet=runner_packet, action="retained_candidate",
-                arm_condition=condition, task_digest=task_digest)
+                arm_condition=condition, task_digest=task_digest,
+                task=_find_task(cohort=cohort,
+                    generation_index=generation_index,
+                    arm_condition=condition, task_digest=task_digest))
 
     close = close_boolean_procedure_cycle_generation(cohort=cohort,
         generation_index=generation_index, accepted_responses=accepted)

@@ -8,6 +8,7 @@ from tools.prepare_cognition_cycle_cohort import prepare_cognition_cycle_cohort
 from tools.score_boolean_procedure_cycle_independent import (
     PROGRAM_RESPONSE_SCHEMA,
     boolean_procedure_task_digest,
+    release_boolean_procedure_acquisition_examples,
     verify_boolean_procedure_score_attestation,
 )
 from tools.score_boolean_procedure_cycle_packets import (
@@ -27,6 +28,7 @@ from tools.boolean_procedure_cycle_strategy_policy import (
     create_cycle_strategy_policy_attestation,
 )
 from tools.search_boolean_procedure_cycle_candidates import DEFAULT_STRATEGY_ORDER
+from tools.search_boolean_procedure_cycle_candidates import CycleSearchEventCapture
 
 
 pytestmark = pytest.mark.no_legacy_skip
@@ -160,17 +162,35 @@ def _runner_packet(*, task, condition, policy_digest,
         "state_digest": STATE_DIGEST,
         "status": "proposal_pending" if action == "propose" else "qualified",
         "program_response": response,
+        "search_event_payload": None,
     }
     if action == "propose":
+        support_count = sum(row["role"] == "acquisition"
+            for row in task["probe_rows"])
+        acquisition_release = release_boolean_procedure_acquisition_examples(
+            task=task)
+        event_capture = CycleSearchEventCapture(
+            task_digest=response["task_digest"],
+            acquisition_release_digest=acquisition_release["release_digest"],
+            strategy_policy_digest=policy_digest,
+            support_example_count=support_count)
+        for feedback_index in range(support_count):
+            event_capture("candidate_example_evaluation", {
+                "candidate_digest": _digest(response["candidate_program"]),
+                "feedback_index": feedback_index})
         packet.update({
             "history_policy": "none",
             "history_source_ids": [],
             "selection_digest": None,
             "strategy_order": list(DEFAULT_STRATEGY_ORDER),
+            "search_call_work": {"candidate_programs_enumerated": 1,
+                "candidate_evaluations": 1,
+                "candidate_example_evaluations": support_count},
+            "search_event_payload": event_capture.evidence_payload(),
             "search_work": {"search_calls": 1,
                 "candidate_programs_enumerated": 1,
                 "candidate_evaluations": 1,
-                "candidate_example_evaluations": len(task["probe_rows"]),
+                "candidate_example_evaluations": support_count,
                 "library_candidates_scanned": 0,
                 "library_candidates_proposed": 0},
         })
@@ -207,6 +227,29 @@ def test_qualification_packet_is_signed_and_withholds_heldout_results(
         scorer_software_digest=SCORER_DIGEST,
         signing_key_id=KEY_ID, public_key=public,
         score=packet["score"], attestation=packet["attestation"])
+
+
+def test_qualification_rejects_search_trace_cost_mismatch(signed_cohort):
+    cohort, key, public = signed_cohort
+    condition = "no-library-no-history"
+    task = cohort["generations"][0]["tasks_by_condition"][condition][0]
+    task_digest = boolean_procedure_task_digest(task=task)
+    binding = _policy_binding(cohort=cohort, task=task, condition=condition,
+        key=key)
+    runner_packet = _runner_packet(task=task, condition=condition,
+        policy_digest=binding["policy"]["policy_digest"])
+    runner_packet["search_call_work"]["candidate_example_evaluations"] += 1
+
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_runner_event_capture_mismatch"):
+        score_qualification_packet(cohort=cohort, generation_index=0,
+            arm_condition=condition, task_digest=task_digest,
+            runner_packet=runner_packet,
+            strategy_policy=binding["policy"],
+            strategy_policy_attestation=binding["attestation"],
+            protocol_digest=PROTOCOL_DIGEST,
+            scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+            public_key=public, signer=key.sign)
 
 
 def test_qualification_packet_rejects_wrong_task_or_arm(signed_cohort):

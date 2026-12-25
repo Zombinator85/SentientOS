@@ -16,7 +16,7 @@ import re
 import secrets
 import stat
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +39,7 @@ from sentientos.experimental_procedural_skill_archive import (
 )
 from sentientos.experimental_procedural_skill import ExperimentalProcedureError
 from tools.search_boolean_procedure_cycle_candidates import (
+    CycleSearchEventCapture,
     DEFAULT_STRATEGY_ORDER,
     as_program_response,
     propose_next_cycle_candidate,
@@ -70,7 +71,7 @@ _ARM_SLUGS = {
     "ordinary-exposure": "exposure",
 }
 _REQUEST_SCHEMA = "sentientos.boolean_procedure_cycle_runner_request:v2"
-_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v2"
+_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v3"
 _SOURCE_ARCHIVE_PATH = _ROOT / "source-archive" / "qualified-source-archive.json"
 
 
@@ -299,6 +300,7 @@ def propose_cycle_acquisition_candidate(*, state: Mapping[str, Any],
         max_candidate_evaluations: int | None = None,
         library_archive: Mapping[str, Any] | None = None,
         expected_library_archive_digest: str | None = None,
+        event_observer: Callable[[str, Mapping[str, Any]], None] | None = None,
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Resume deterministic search and persist exactly one pending candidate."""
     _state_semantic(state)
@@ -388,7 +390,8 @@ def propose_cycle_acquisition_candidate(*, state: Mapping[str, Any],
         acquisition_release=acquisition_release,
         excluded_candidate_digests=state["excluded_candidate_digests"],
         strategy_order=state["strategy_order"],
-        max_candidate_evaluations=max_candidate_evaluations)
+        max_candidate_evaluations=max_candidate_evaluations,
+        event_observer=event_observer)
     for key in ("candidate_programs_enumerated", "candidate_evaluations",
             "candidate_example_evaluations"):
         work[key] += proposal[key]
@@ -875,29 +878,45 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
                 max_candidate_evaluations=request["max_candidate_evaluations"])
         if state["max_candidate_evaluations"] != request["max_candidate_evaluations"]:
             raise CycleAcquisitionRunnerError("cycle_runner_search_budget_changed")
+        search_event_capture = CycleSearchEventCapture(
+            task_digest=task_digest,
+            acquisition_release_digest=release_digest,
+            strategy_policy_digest=policy_digest,
+            support_example_count=len(release["examples"]))
         state, program_response = propose_cycle_acquisition_candidate(
             state=state, acquisition_release=release,
             max_candidate_evaluations=request["max_candidate_evaluations"],
             library_archive=(source_archive if library_inventory is not None
                 else None),
             expected_library_archive_digest=(policy["procedure_archive_digest"]
-                if library_inventory is not None else None))
+                if library_inventory is not None else None),
+            event_observer=search_event_capture)
         save_cycle_acquisition_runner_state(path=state_path, state=state)
+        pending_candidate = state["pending_candidate"]
+        search_call_work = (pending_candidate["search_work"]
+            if isinstance(pending_candidate, Mapping)
+            else {key: program_response.get("search_work", {}).get(key, 0)
+                for key in ("candidate_programs_enumerated",
+                    "candidate_evaluations", "candidate_example_evaluations")})
         output = {"schema_version": _OUTPUT_SCHEMA, "action": action,
             "arm_condition": arm_condition, "task_digest": task_digest,
             "strategy_policy_digest": policy_digest,
             "history_policy": policy["history_policy"],
             "history_source_ids": policy["history_source_ids"],
             "selection_digest": policy["selection_digest"],
-            "library_inventory_digest": state["pending_candidate"][
-                "library_inventory_digest"],
+            "library_inventory_digest": (pending_candidate.get(
+                "library_inventory_digest") if isinstance(pending_candidate,
+                    Mapping) else None),
             "strategy_order": policy["strategy_order"],
-            "source_skill_id": state["pending_candidate"]["source_skill_id"],
-            "source_skill_digest": state["pending_candidate"][
-                "source_skill_digest"],
+            "source_skill_id": (pending_candidate.get("source_skill_id")
+                if isinstance(pending_candidate, Mapping) else None),
+            "source_skill_digest": (pending_candidate.get("source_skill_digest")
+                if isinstance(pending_candidate, Mapping) else None),
             "state_digest": state["state_digest"],
             "status": state["status"], "program_response": program_response,
-            "search_work": state["search_work"]}
+            "search_work": state["search_work"],
+            "search_call_work": search_call_work,
+            "search_event_payload": search_event_capture.evidence_payload()}
     else:
         state = load_cycle_acquisition_runner_state(path=state_path,
             expected_task_digest=task_digest,
@@ -920,7 +939,8 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
                 "source_skill_digest": result["source_skill_digest"],
                 "library_inventory_digest": result[
                     "library_inventory_digest"],
-                "state_digest": updated["state_digest"], **result}
+                "state_digest": updated["state_digest"],
+                "search_event_payload": None, **result}
         else:
             program_response = retained_cycle_program_response(state=state)
             output = {"schema_version": _OUTPUT_SCHEMA, "action": action,
@@ -932,7 +952,8 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
                 "library_inventory_digest": state["retained_candidate"][
                     "library_inventory_digest"],
                 "state_digest": state["state_digest"], "status": "qualified",
-                "program_response": program_response}
+                "program_response": program_response,
+                "search_event_payload": None}
     response_name = request_name[:-5] + ".response.json"
     response_digest = _publish_response(response_dir=response_dir,
         response_name=response_name, payload=output,

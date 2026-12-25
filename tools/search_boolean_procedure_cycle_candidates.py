@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 
@@ -27,6 +27,7 @@ DEFAULT_STRATEGY_ORDER = (
 _MAX_CANDIDATE_EVALUATIONS = 5_000_000
 _MAX_EXAMPLES = 16
 _MAX_VOCABULARY = 32
+_SEARCH_TRACE_SCHEMA = "sentientos.boolean_procedure_cycle_search_trace:v1"
 
 
 def _canonical(value: Any) -> bytes:
@@ -36,6 +37,118 @@ def _canonical(value: Any) -> bytes:
 
 def _digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(_canonical(value)).hexdigest()
+
+
+def _valid_digest(value: Any) -> bool:
+    return isinstance(value, str) and _DIGEST.fullmatch(value) is not None
+
+
+class CycleSearchEventCapture:
+    """Stream a compact commitment to every candidate/example evaluation."""
+
+    def __init__(self, *, task_digest: str,
+            acquisition_release_digest: str,
+            strategy_policy_digest: str, support_example_count: int) -> None:
+        if (any(not _valid_digest(value) for value in (task_digest,
+                acquisition_release_digest, strategy_policy_digest))
+                or type(support_example_count) is not int
+                or not 1 <= support_example_count <= _MAX_EXAMPLES):
+            raise ValueError("cycle_search_trace_binding_invalid")
+        self._task_digest = task_digest
+        self._release_digest = acquisition_release_digest
+        self._policy_digest = strategy_policy_digest
+        self._support_example_count = support_example_count
+        self._event_count = 0
+        self._candidate_count = 0
+        self._current_candidate_digest: str | None = None
+        self._last_candidate_digest: str | None = None
+        header = {"schema_version": _SEARCH_TRACE_SCHEMA,
+            "task_digest": task_digest,
+            "acquisition_release_digest": acquisition_release_digest,
+            "strategy_policy_digest": strategy_policy_digest,
+            "support_example_count": support_example_count}
+        self._stream = hashlib.sha256(_canonical(header))
+
+    def __call__(self, event_kind: str,
+            details: Mapping[str, Any]) -> None:
+        if (event_kind != "candidate_example_evaluation"
+                or not isinstance(details, Mapping)
+                or set(details) != {"candidate_digest", "feedback_index"}
+                or not _valid_digest(details.get("candidate_digest"))
+                or type(details.get("feedback_index")) is not int):
+            raise ValueError("cycle_search_trace_event_invalid")
+        expected_index = self._event_count % self._support_example_count
+        if details["feedback_index"] != expected_index:
+            raise ValueError("cycle_search_trace_event_order_invalid")
+        candidate_digest = details["candidate_digest"]
+        if expected_index == 0:
+            self._candidate_count += 1
+            self._current_candidate_digest = candidate_digest
+            self._last_candidate_digest = candidate_digest
+        elif candidate_digest != self._current_candidate_digest:
+            raise ValueError("cycle_search_trace_candidate_changed_mid_group")
+        event = {"event_index": self._event_count,
+            "event_kind": event_kind, "details": dict(details)}
+        encoded = _canonical(event)
+        self._stream.update(len(encoded).to_bytes(8, "big"))
+        self._stream.update(encoded)
+        self._event_count += 1
+
+    def evidence_payload(self) -> dict[str, Any]:
+        semantic = {"schema_version": _SEARCH_TRACE_SCHEMA,
+            "task_digest": self._task_digest,
+            "acquisition_release_digest": self._release_digest,
+            "strategy_policy_digest": self._policy_digest,
+            "support_example_count": self._support_example_count,
+            "candidate_evaluations": self._candidate_count,
+            "candidate_example_evaluations": self._event_count,
+            "last_candidate_digest": self._last_candidate_digest,
+            "event_stream_digest": "sha256:" + self._stream.hexdigest(),
+            "answer_values_recorded": False,
+            "heldout_answers_accessed": False,
+            "authority": False}
+        return {**semantic, "payload_digest": _digest(semantic)}
+
+
+def verify_cycle_search_event_payload(*, payload: Mapping[str, Any],
+        task_digest: str, acquisition_release_digest: str,
+        strategy_policy_digest: str, support_example_count: int
+        ) -> dict[str, Any]:
+    """Check trace commitment, scope, and exact event counts without replay."""
+    fields = {"schema_version", "task_digest", "acquisition_release_digest",
+        "strategy_policy_digest", "support_example_count",
+        "candidate_evaluations", "candidate_example_evaluations",
+        "last_candidate_digest", "event_stream_digest",
+        "answer_values_recorded", "heldout_answers_accessed", "authority",
+        "payload_digest"}
+    if (not isinstance(payload, Mapping) or set(payload) != fields
+            or payload.get("schema_version") != _SEARCH_TRACE_SCHEMA
+            or payload.get("task_digest") != task_digest
+            or payload.get("acquisition_release_digest")
+                != acquisition_release_digest
+            or payload.get("strategy_policy_digest") != strategy_policy_digest
+            or payload.get("support_example_count") != support_example_count
+            or type(payload.get("candidate_evaluations")) is not int
+            or payload["candidate_evaluations"] < 0
+            or type(payload.get("candidate_example_evaluations")) is not int
+            or payload["candidate_example_evaluations"] !=
+                payload["candidate_evaluations"] * support_example_count
+            or payload.get("answer_values_recorded") is not False
+            or payload.get("heldout_answers_accessed") is not False
+            or payload.get("authority") is not False
+            or not _valid_digest(payload.get("event_stream_digest"))
+            or not _valid_digest(payload.get("payload_digest"))):
+        raise ValueError("cycle_search_trace_payload_invalid")
+    last_digest = payload.get("last_candidate_digest")
+    if (payload["candidate_evaluations"] == 0 and last_digest is not None
+            or payload["candidate_evaluations"] > 0
+                and not _valid_digest(last_digest)):
+        raise ValueError("cycle_search_trace_payload_invalid")
+    semantic = {key: payload[key] for key in fields
+        if key != "payload_digest"}
+    if payload["payload_digest"] != _digest(semantic):
+        raise ValueError("cycle_search_trace_payload_digest_mismatch")
+    return dict(payload)
 
 
 def _validate_acquisition_release(release: Mapping[str, Any]
@@ -161,9 +274,15 @@ def _apply(value: str, operation: Mapping[str, Any]) -> Any:
 
 
 def _fits(program: Sequence[Mapping[str, Any]],
-        examples: Sequence[Mapping[str, Any]]) -> bool:
+        examples: Sequence[Mapping[str, Any]], *, candidate_digest: str,
+        event_observer: Callable[[str, Mapping[str, Any]], None] | None = None
+        ) -> bool:
     fits = True
-    for example in examples:
+    for feedback_index, example in enumerate(examples):
+        if event_observer is not None:
+            event_observer("candidate_example_evaluation", {
+                "candidate_digest": candidate_digest,
+                "feedback_index": feedback_index})
         value: Any = example["input"]
         for operation in program:
             value = _apply(value, operation)
@@ -176,6 +295,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         excluded_candidate_digests: Sequence[str] = (),
         strategy_order: Sequence[str] = DEFAULT_STRATEGY_ORDER,
         max_candidate_evaluations: int = _MAX_CANDIDATE_EVALUATIONS,
+        event_observer: Callable[[str, Mapping[str, Any]], None] | None = None,
         ) -> dict[str, Any]:
     """Return the first support-fitting program and search cost, if found.
 
@@ -234,7 +354,8 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         if candidate_digest in excluded:
             continue
         evaluated += 1
-        if _fits(program, examples):
+        if _fits(program, examples, candidate_digest=candidate_digest,
+                event_observer=event_observer):
             semantic = {
                 "schema_version": SEARCH_SCHEMA,
                 "grammar_id": SEARCH_GRAMMAR,

@@ -380,6 +380,13 @@ acquired competence survives restart.
   and retains a qualified typed program across fresh processes. Its POSIX
   state-file checks bind owner and private modes and reload pins for arm,
   task, release, protocol, scorer, signing key, and strategy-policy digest.
+  Runner output v3 includes a bounded-memory streaming commitment over each
+  candidate/example evaluation, with exact per-call counts and the last
+  candidate digest. The oracle validates the payload digest, task/release/
+  policy bindings, count consistency, and selected-candidate binding. It does
+  not independently replay the event stream; the supervisor must bind the
+  commitment to the runner response, private input release, and measured
+  process lifecycle before it can support a strategy-history outcome receipt.
   `tools/boolean_procedure_cycle_strategy_policy.py` validates the exact
   history prefix and strategy revisions and builds the answer-free receipt.
   The runner applies the policy's signed strategy order to its candidate

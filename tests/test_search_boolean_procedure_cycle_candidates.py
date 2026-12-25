@@ -13,6 +13,7 @@ from tools.score_boolean_procedure_cycle_independent import (
     score_boolean_procedure_cycle_qualification,
 )
 from tools.search_boolean_procedure_cycle_candidates import (
+    CycleSearchEventCapture,
     SEARCH_GRAMMAR,
     as_program_response,
     propose_next_cycle_candidate,
@@ -33,7 +34,13 @@ def _task(generation: int):
 def test_model_free_search_proposes_a_support_fit_candidate(generation: int):
     task = _task(generation)
     acquisition = release_boolean_procedure_acquisition_examples(task=task)
-    result = propose_next_cycle_candidate(acquisition_release=acquisition)
+    trace = CycleSearchEventCapture(
+        task_digest=acquisition["task_digest"],
+        acquisition_release_digest=acquisition["release_digest"],
+        strategy_policy_digest="sha256:" + "b" * 64,
+        support_example_count=len(acquisition["examples"]))
+    result = propose_next_cycle_candidate(acquisition_release=acquisition,
+        event_observer=trace)
     assert result["status"] == "candidate_found"
     assert result["grammar_id"] == SEARCH_GRAMMAR
     assert result["acquisition_release_digest"] == acquisition["release_digest"]
@@ -41,6 +48,13 @@ def test_model_free_search_proposes_a_support_fit_candidate(generation: int):
     assert result["candidate_evaluations"] > 0
     assert result["candidate_example_evaluations"] == (
         result["candidate_evaluations"] * len(acquisition["examples"]))
+    trace_payload = trace.evidence_payload()
+    assert trace_payload["candidate_evaluations"] == result[
+        "candidate_evaluations"]
+    assert trace_payload["candidate_example_evaluations"] == result[
+        "candidate_example_evaluations"]
+    assert trace_payload["last_candidate_digest"] == result[
+        "candidate_program_digest"]
     assert result["qualification_answers_accessed"] is False
     assert result["heldout_answers_accessed"] is False
 
