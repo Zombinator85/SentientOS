@@ -25,6 +25,10 @@ from tools.score_boolean_procedure_cycle_independent import (
     CYCLE_CONDITIONS,
     verify_boolean_procedure_score_attestation,
 )
+from tools.boolean_procedure_cycle_strategy_policy import (
+    verify_cycle_strategy_policy,
+    verify_cycle_strategy_policy_attestation,
+)
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
     as_program_response,
@@ -32,7 +36,7 @@ from tools.search_boolean_procedure_cycle_candidates import (
 )
 
 
-STATE_SCHEMA = "sentientos.boolean_procedure_cycle_runner_state:v1"
+STATE_SCHEMA = "sentientos.boolean_procedure_cycle_runner_state:v2"
 QUALIFICATION_SCHEMA = (
     "sentientos.boolean_procedure_cycle_qualification_score:v1")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -40,7 +44,8 @@ _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 _STATE_FIELDS = {
     "schema_version", "arm_condition", "task_digest",
     "acquisition_release_digest", "protocol_digest",
-    "scorer_software_digest", "signing_key_id", "strategy_order",
+    "scorer_software_digest", "signing_key_id", "strategy_policy_digest",
+    "strategy_order",
     "max_candidate_evaluations", "status", "excluded_candidate_digests", "pending_candidate",
     "retained_candidate", "rejected_candidates", "search_work",
     "state_digest",
@@ -55,8 +60,8 @@ _ARM_SLUGS = {
     "library-cumulative-history": "lib-cum",
     "ordinary-exposure": "exposure",
 }
-_REQUEST_SCHEMA = "sentientos.boolean_procedure_cycle_runner_request:v1"
-_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v1"
+_REQUEST_SCHEMA = "sentientos.boolean_procedure_cycle_runner_request:v2"
+_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v2"
 
 
 class CycleAcquisitionRunnerError(ValueError):
@@ -86,7 +91,7 @@ def _state_semantic(state: Mapping[str, Any]) -> dict[str, Any]:
             or _ID.fullmatch(state["arm_condition"]) is None
             or not all(_valid_digest(state.get(key)) for key in (
                 "task_digest", "acquisition_release_digest", "protocol_digest",
-                "scorer_software_digest"))
+                "scorer_software_digest", "strategy_policy_digest"))
             or not isinstance(state.get("signing_key_id"), str)
             or _ID.fullmatch(state["signing_key_id"]) is None
             or state.get("status") not in {"searching", "proposal_pending",
@@ -176,6 +181,7 @@ def _seal_state(state: Mapping[str, Any]) -> dict[str, Any]:
 def new_cycle_acquisition_runner_state(*, arm_condition: str,
         acquisition_release: Mapping[str, Any], protocol_digest: str,
         scorer_software_digest: str, signing_key_id: str,
+        strategy_policy_digest: str,
         strategy_order: Sequence[str] = DEFAULT_STRATEGY_ORDER,
         max_candidate_evaluations: int = 5_000_000
         ) -> dict[str, Any]:
@@ -204,6 +210,7 @@ def new_cycle_acquisition_runner_state(*, arm_condition: str,
             or not _valid_digest(scorer_software_digest)
             or not isinstance(signing_key_id, str)
             or _ID.fullmatch(signing_key_id) is None
+            or not _valid_digest(strategy_policy_digest)
             or not isinstance(strategy_order, Sequence)
             or isinstance(strategy_order, (str, bytes, bytearray))
             or any(not isinstance(item, str) for item in strategy_order)
@@ -221,6 +228,7 @@ def new_cycle_acquisition_runner_state(*, arm_condition: str,
         "protocol_digest": protocol_digest,
         "scorer_software_digest": scorer_software_digest,
         "signing_key_id": signing_key_id,
+        "strategy_policy_digest": strategy_policy_digest,
         "strategy_order": list(strategy_order),
         "max_candidate_evaluations": max_candidate_evaluations,
         "status": "searching",
@@ -423,10 +431,16 @@ def load_cycle_acquisition_runner_state(*, path: str | Path,
         expected_task_digest: str, expected_arm_condition: str,
         expected_acquisition_release_digest: str, expected_protocol_digest: str,
         expected_scorer_software_digest: str,
-        expected_signing_key_id: str) -> dict[str, Any]:
+        expected_signing_key_id: str,
+        expected_strategy_policy_digest: str) -> dict[str, Any]:
     """Reload state and recheck OS privacy plus every frozen identity pin."""
     target = Path(path)
-    if (not _valid_digest(expected_task_digest)
+    if (not all(_valid_digest(value) for value in (
+                expected_task_digest, expected_acquisition_release_digest,
+                expected_protocol_digest, expected_scorer_software_digest,
+                expected_strategy_policy_digest))
+            or not isinstance(expected_arm_condition, str)
+            or not isinstance(expected_signing_key_id, str)
             or target.is_symlink() or not target.is_file()
             or target.name != expected_task_digest[7:] + ".json"):
         raise CycleAcquisitionRunnerError("cycle_runner_state_file_invalid")
@@ -448,7 +462,8 @@ def load_cycle_acquisition_runner_state(*, path: str | Path,
                 != expected_acquisition_release_digest
             or state["protocol_digest"] != expected_protocol_digest
             or state["scorer_software_digest"] != expected_scorer_software_digest
-            or state["signing_key_id"] != expected_signing_key_id):
+            or state["signing_key_id"] != expected_signing_key_id
+            or state["strategy_policy_digest"] != expected_strategy_policy_digest):
         raise CycleAcquisitionRunnerError("cycle_runner_state_task_mismatch")
     return state
 
@@ -545,17 +560,41 @@ def _read_public_key(value: Any) -> bytes:
     return bytes.fromhex(value)
 
 
-def _validate_proposal_policy(request: Mapping[str, Any]) -> None:
-    strategy_order = request.get("strategy_order")
+def _validate_proposal_policy(request: Mapping[str, Any], *,
+        arm_condition: str) -> dict[str, Any]:
     budget = request.get("max_candidate_evaluations")
-    if (not isinstance(strategy_order, list)
-            or any(not isinstance(item, str) for item in strategy_order)
-            or len(strategy_order) != len(DEFAULT_STRATEGY_ORDER)
-            or set(strategy_order) != set(DEFAULT_STRATEGY_ORDER)):
-        raise CycleAcquisitionRunnerError("cycle_runner_strategy_policy_invalid")
     if type(budget) is not int or not 1 <= budget <= 5_000_000:
         raise CycleAcquisitionRunnerError("cycle_runner_search_budget_invalid")
-
+    policy = request.get("strategy_policy")
+    try:
+        checked = verify_cycle_strategy_policy(policy=policy)
+    except ValueError as exc:
+        raise CycleAcquisitionRunnerError(
+            "cycle_runner_strategy_policy_invalid") from exc
+    release = request.get("acquisition_release")
+    if (not isinstance(release, Mapping)
+            or checked["arm_condition"] != arm_condition
+            or checked["task_digest"] != release.get("task_digest")):
+        raise CycleAcquisitionRunnerError("cycle_runner_strategy_policy_scope_mismatch")
+    if checked["library_available"]:
+        raise CycleAcquisitionRunnerError(
+            "cycle_runner_library_adapter_unavailable")
+    try:
+        public_key = _read_public_key(request.get("oracle_public_key_hex"))
+    except CycleAcquisitionRunnerError:
+        raise
+    if not verify_cycle_strategy_policy_attestation(
+            protocol_digest=request.get("protocol_digest"),
+            scorer_software_digest=request.get("scorer_software_digest"),
+            signing_key_id=request.get("signing_key_id"),
+            public_key=public_key, policy=checked,
+            attestation=request.get("strategy_policy_attestation")):
+        raise CycleAcquisitionRunnerError(
+            "cycle_runner_strategy_policy_attestation_invalid")
+    if request.get("strategy_policy_digest") != checked["policy_digest"]:
+        raise CycleAcquisitionRunnerError(
+            "cycle_runner_strategy_policy_digest_mismatch")
+    return checked
 
 def _publish_response(*, response_dir: Path, response_name: str,
         payload: Mapping[str, Any], response_group: int) -> str:
@@ -606,10 +645,12 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
         arm_condition=arm_condition, input_group=input_group)
     action = request.get("action")
     common = {"schema_version", "action", "arm_condition", "protocol_digest",
-        "scorer_software_digest", "signing_key_id", "acquisition_release_digest"}
+        "scorer_software_digest", "signing_key_id", "acquisition_release_digest",
+        "strategy_policy_digest"}
     if action == "propose":
         expected = common | {"acquisition_release", "oracle_public_key_hex",
-            "strategy_order", "max_candidate_evaluations"}
+            "strategy_policy", "strategy_policy_attestation",
+            "max_candidate_evaluations"}
     elif action == "qualification_feedback":
         expected = common | {"task_digest", "oracle_public_key_hex", "score",
             "attestation"}
@@ -617,18 +658,27 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
         expected = common | {"task_digest"}
     else:
         raise CycleAcquisitionRunnerError("cycle_runner_action_invalid")
-    if set(request) != expected:
+    if set(request) != expected or request.get("arm_condition") != arm_condition:
         raise CycleAcquisitionRunnerError("cycle_runner_request_fields_invalid")
     release_digest, protocol_digest, scorer_digest, key_id = _request_pins(request)
+    policy_digest = request.get("strategy_policy_digest")
+    if not _valid_digest(policy_digest):
+        raise CycleAcquisitionRunnerError("cycle_runner_strategy_policy_digest_invalid")
     task_digest = request.get("task_digest")
+    policy = None
     if action == "propose":
-        _validate_proposal_policy(request)
-        _read_public_key(request["oracle_public_key_hex"])
-        release = request["acquisition_release"]
+        release = request.get("acquisition_release")
         if (not isinstance(release, Mapping)
                 or release.get("release_digest") != release_digest):
             raise CycleAcquisitionRunnerError("cycle_runner_release_binding_mismatch")
         task_digest = release.get("task_digest")
+        if not _valid_digest(task_digest):
+            raise CycleAcquisitionRunnerError("cycle_runner_task_digest_invalid")
+        policy = _validate_proposal_policy(request, arm_condition=arm_condition)
+        if (policy["task_digest"] != task_digest
+                or policy["policy_digest"] != policy_digest):
+            raise CycleAcquisitionRunnerError(
+                "cycle_runner_strategy_policy_scope_mismatch")
     if not _valid_digest(task_digest):
         raise CycleAcquisitionRunnerError("cycle_runner_task_digest_invalid")
     state_path = learner_dir / (task_digest[7:] + ".json")
@@ -641,9 +691,11 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
                 expected_acquisition_release_digest=release_digest,
                 expected_protocol_digest=protocol_digest,
                 expected_scorer_software_digest=scorer_digest,
-                expected_signing_key_id=key_id)
-            if state["strategy_order"] != request["strategy_order"]:
-                raise CycleAcquisitionRunnerError("cycle_runner_strategy_policy_changed")
+                expected_signing_key_id=key_id,
+                expected_strategy_policy_digest=policy_digest)
+            if state["strategy_order"] != policy["strategy_order"]:
+                raise CycleAcquisitionRunnerError(
+                    "cycle_runner_strategy_policy_changed")
         else:
             state = new_cycle_acquisition_runner_state(
                 arm_condition=arm_condition,
@@ -651,7 +703,8 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
                 protocol_digest=protocol_digest,
                 scorer_software_digest=scorer_digest,
                 signing_key_id=key_id,
-                strategy_order=request["strategy_order"],
+                strategy_policy_digest=policy_digest,
+                strategy_order=policy["strategy_order"],
                 max_candidate_evaluations=request["max_candidate_evaluations"])
         if state["max_candidate_evaluations"] != request["max_candidate_evaluations"]:
             raise CycleAcquisitionRunnerError("cycle_runner_search_budget_changed")
@@ -661,6 +714,11 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
         save_cycle_acquisition_runner_state(path=state_path, state=state)
         output = {"schema_version": _OUTPUT_SCHEMA, "action": action,
             "arm_condition": arm_condition, "task_digest": task_digest,
+            "strategy_policy_digest": policy_digest,
+            "history_policy": policy["history_policy"],
+            "history_source_ids": policy["history_source_ids"],
+            "selection_digest": policy["selection_digest"],
+            "strategy_order": policy["strategy_order"],
             "state_digest": state["state_digest"],
             "status": state["status"], "program_response": program_response,
             "search_work": state["search_work"]}
@@ -671,7 +729,8 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
             expected_acquisition_release_digest=release_digest,
             expected_protocol_digest=protocol_digest,
             expected_scorer_software_digest=scorer_digest,
-            expected_signing_key_id=key_id)
+            expected_signing_key_id=key_id,
+            expected_strategy_policy_digest=policy_digest)
         if action == "qualification_feedback":
             updated, result = apply_cycle_qualification_receipt(
                 state=state, score=request["score"],
@@ -680,11 +739,13 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
             save_cycle_acquisition_runner_state(path=state_path, state=updated)
             output = {"schema_version": _OUTPUT_SCHEMA, "action": action,
                 "arm_condition": arm_condition, "task_digest": task_digest,
+                "strategy_policy_digest": policy_digest,
                 "state_digest": updated["state_digest"], **result}
         else:
             program_response = retained_cycle_program_response(state=state)
             output = {"schema_version": _OUTPUT_SCHEMA, "action": action,
                 "arm_condition": arm_condition, "task_digest": task_digest,
+                "strategy_policy_digest": policy_digest,
                 "state_digest": state["state_digest"], "status": "qualified",
                 "program_response": program_response}
     response_name = request_name[:-5] + ".response.json"
@@ -693,7 +754,6 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
         response_group=response_group)
     return {"response_name": response_name,
         "response_digest": response_digest, "status": output["status"]}
-
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)

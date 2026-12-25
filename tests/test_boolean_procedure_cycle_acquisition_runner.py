@@ -27,28 +27,12 @@ from tools.search_boolean_procedure_cycle_candidates import DEFAULT_STRATEGY_ORD
 pytestmark = pytest.mark.no_legacy_skip
 
 
-@pytest.mark.parametrize("changes", [
-    {"strategy_order": "not-a-list"},
-    {"strategy_order": ["unknown"]},
-    {"max_candidate_evaluations": True},
-    {"max_candidate_evaluations": 0},
-    {"max_candidate_evaluations": 5_000_001},
-])
-def test_runner_request_rejects_invalid_search_policy(changes):
-    request = {
-        "strategy_order": list(DEFAULT_STRATEGY_ORDER),
-        "max_candidate_evaluations": 5_000_000,
-        **changes,
-    }
-    with pytest.raises(CycleAcquisitionRunnerError):
-        _validate_proposal_policy(request)
-
-
-def test_runner_request_accepts_default_search_policy():
-    _validate_proposal_policy({
-        "strategy_order": list(DEFAULT_STRATEGY_ORDER),
-        "max_candidate_evaluations": 5_000_000,
-    })
+@pytest.mark.parametrize("budget", [True, 0, 5_000_001])
+def test_runner_request_rejects_invalid_search_budget(budget):
+    with pytest.raises(CycleAcquisitionRunnerError,
+            match="cycle_runner_search_budget_invalid"):
+        _validate_proposal_policy({"max_candidate_evaluations": budget},
+            arm_condition=CYCLE_CONDITIONS[0])
 
 
 def test_runner_persists_search_budget_and_rejects_change():
@@ -59,7 +43,9 @@ def test_runner_persists_search_budget_and_rejects_change():
         arm_condition=CYCLE_CONDITIONS[0], acquisition_release=release,
         protocol_digest="sha256:" + "b" * 64,
         scorer_software_digest="sha256:" + "c" * 64,
-        signing_key_id="fixture-oracle-key", max_candidate_evaluations=100)
+        signing_key_id="fixture-oracle-key",
+        strategy_policy_digest="sha256:" + "9" * 64,
+        max_candidate_evaluations=100)
     with pytest.raises(CycleAcquisitionRunnerError,
             match="cycle_runner_search_budget_changed"):
         propose_cycle_acquisition_candidate(state=state,
@@ -86,7 +72,8 @@ def test_qualified_candidate_survives_runner_restart_and_feedback_is_bound(
     state = new_cycle_acquisition_runner_state(
         arm_condition=CYCLE_CONDITIONS[0], acquisition_release=release,
         protocol_digest=protocol_digest,
-        scorer_software_digest=scorer_digest, signing_key_id=key_id)
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        strategy_policy_digest="sha256:" + "9" * 64)
     state_path = tmp_path / f"{state['task_digest'][7:]}.json"
 
     saw_rejection = False
@@ -103,7 +90,8 @@ def test_qualified_candidate_survives_runner_restart_and_feedback_is_bound(
             expected_acquisition_release_digest=release["release_digest"],
             expected_protocol_digest=protocol_digest,
             expected_scorer_software_digest=scorer_digest,
-            expected_signing_key_id=key_id)
+            expected_signing_key_id=key_id,
+            expected_strategy_policy_digest="sha256:" + "9" * 64)
         with pytest.raises(CycleAcquisitionRunnerError,
                 match="cycle_runner_state_task_mismatch"):
             load_cycle_acquisition_runner_state(
@@ -112,7 +100,18 @@ def test_qualified_candidate_survives_runner_restart_and_feedback_is_bound(
                 expected_acquisition_release_digest=release["release_digest"],
                 expected_protocol_digest=protocol_digest,
                 expected_scorer_software_digest="sha256:" + "f" * 64,
-                expected_signing_key_id=key_id)
+                expected_signing_key_id=key_id,
+                expected_strategy_policy_digest="sha256:" + "9" * 64)
+        with pytest.raises(CycleAcquisitionRunnerError,
+                match="cycle_runner_state_task_mismatch"):
+            load_cycle_acquisition_runner_state(
+                path=state_path, expected_task_digest=state["task_digest"],
+                expected_arm_condition=CYCLE_CONDITIONS[0],
+                expected_acquisition_release_digest=release["release_digest"],
+                expected_protocol_digest=protocol_digest,
+                expected_scorer_software_digest=scorer_digest,
+                expected_signing_key_id=key_id,
+                expected_strategy_policy_digest="sha256:" + "8" * 64)
         repeated, repeated_response = propose_cycle_acquisition_candidate(
             state=restarted, acquisition_release=release)
         assert repeated == restarted
@@ -133,7 +132,8 @@ def test_qualified_candidate_survives_runner_restart_and_feedback_is_bound(
             expected_acquisition_release_digest=release["release_digest"],
             expected_protocol_digest=protocol_digest,
             expected_scorer_software_digest=scorer_digest,
-            expected_signing_key_id=key_id)
+            expected_signing_key_id=key_id,
+            expected_strategy_policy_digest="sha256:" + "9" * 64)
         if result["status"] == "qualified":
             break
         saw_rejection = True
@@ -169,7 +169,8 @@ def test_runner_rejects_receipts_for_another_pending_response():
     state = new_cycle_acquisition_runner_state(
         arm_condition=CYCLE_CONDITIONS[0], acquisition_release=release,
         protocol_digest=protocol_digest,
-        scorer_software_digest=scorer_digest, signing_key_id=key_id)
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        strategy_policy_digest="sha256:" + "9" * 64)
     state, response = propose_cycle_acquisition_candidate(
         state=state, acquisition_release=release)
     score = score_boolean_procedure_cycle_qualification(task=task,
