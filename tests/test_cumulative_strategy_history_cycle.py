@@ -34,6 +34,7 @@ def _static_seed_identity(closure_verifier: Any) -> dict[str, Any]:
         "static_history_source_protocol_digest": "sha256:" + "7" * 64,
         "static_history_source_generation_id": "seed-generation-0",
         "static_history_source_generation_index": 0,
+        "target_generation_index": 1,
         "static_history_scorer_revision_digest": "sha256:" + "8" * 64,
         "static_history_closure_evidence_ref": {
             "evidence_id": "seed-generation-closure",
@@ -429,6 +430,45 @@ def test_static_seed_arm_rejects_unclosed_generation_before_store_access(
             attempt_specs=_attempt_specs("relevant_experience_available"),
             static_history_receipt_bundles=[source_bundle],
             **_static_seed_identity(reject_closure),
+            store_factory=factory,
+            feedback_trace_evidence_verifier=verifier,
+            execution_evidence_verifier=verifier,
+            outcome_evidence_verifier=verifier)
+    assert factory_calls == 0
+
+
+def test_static_seed_arm_rejects_seed_from_current_or_future_generation(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    source_bundle = {"outcome_record": {
+        "record_id": "seed-record-1",
+        "record_digest": "sha256:" + "d" * 64,
+        "source_task_digest": "sha256:" + "e" * 64}}
+    monkeypatch.setattr(feedback_contract,
+        "verify_strategy_outcome_receipt_bundle",
+        lambda **kwargs: dict(kwargs["bundle"]))
+    factory_calls = 0
+
+    def factory() -> _FakeStore:
+        nonlocal factory_calls
+        factory_calls += 1
+        return _FakeStore({}, Path("/tmp/static-seed-history-test"))
+
+    def verify_closure(**kwargs: Any) -> dict[str, Any]:
+        return {"evidence_id": kwargs["evidence_ref"]["evidence_id"],
+            "evidence_digest": kwargs["evidence_ref"]["evidence_digest"],
+            "verified": True,
+            "bindings": dict(kwargs["expected_bindings"])}
+
+    identity = _static_seed_identity(verify_closure)
+    identity["static_history_source_generation_index"] = 1
+    verifier: Any = lambda **_kwargs: {}
+    with pytest.raises(ValueError,
+            match="static_seed_strategy_history_input_invalid"):
+        run_static_seed_strategy_history_condition(
+            protocol=_PROTOCOL,
+            attempt_specs=_attempt_specs("relevant_experience_available"),
+            static_history_receipt_bundles=[source_bundle],
+            **identity,
             store_factory=factory,
             feedback_trace_evidence_verifier=verifier,
             execution_evidence_verifier=verifier,

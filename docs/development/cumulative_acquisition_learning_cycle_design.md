@@ -119,6 +119,7 @@ the independent custody, scoring, and complete lifecycle-cost gates below.
 `run_static_seed_strategy_history_condition` adds the matched available-
 procedure arm with a fixed seed history. It accepts only fully verified source
 receipt bundles, rejects source-task overlap with its fresh target roster, and
+requires the source generation index to precede the target generation. It
 rechecks the same seed roster before each new target attempt. It records those
 bundle rechecks through the existing attempt receipt and retrieval-cost path;
 later target outcomes remain in the target protocol and are not appended to

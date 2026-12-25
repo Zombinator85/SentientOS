@@ -290,6 +290,7 @@ def run_static_seed_strategy_history_condition(*,
         static_history_source_protocol_digest: str,
         static_history_source_generation_id: str,
         static_history_source_generation_index: int,
+        target_generation_index: int,
         static_history_scorer_revision_digest: str,
         static_history_closure_evidence_ref: Mapping[str, Any],
         static_history_closure_verifier: Any,
@@ -325,6 +326,10 @@ def run_static_seed_strategy_history_condition(*,
             or not isinstance(static_history_source_generation_index, int)
             or isinstance(static_history_source_generation_index, bool)
             or static_history_source_generation_index < 0
+            or not isinstance(target_generation_index, int)
+            or isinstance(target_generation_index, bool)
+            or target_generation_index < 1
+            or static_history_source_generation_index >= target_generation_index
             or not isinstance(static_history_source_protocol_digest, str)
             or re.fullmatch(r"sha256:[0-9a-f]{64}",
                 static_history_source_protocol_digest) is None
@@ -620,6 +625,7 @@ def run_static_seed_strategy_history_condition(*,
             "protocol_digest": static_history_source_protocol_digest,
             "generation_id": static_history_source_generation_id,
             "generation_index": static_history_source_generation_index,
+            "target_generation_index": target_generation_index,
             "scorer_revision_digest": static_history_scorer_revision_digest,
             "closure_evidence_digest": static_history_closure_evidence_ref[
                 "evidence_digest"],
