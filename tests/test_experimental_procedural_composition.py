@@ -1137,6 +1137,58 @@ def test_learner_archive_correction_replaces_one_candidate_and_preserves_others(
     )
     old_projection = build_learner_procedure_projection(
         qualified_skill=old_qualified, learner_skill_id="correction-target-projection")
+    dependent_component = _validated_skill(
+        skill_id="correction-dependent-prefix", context=context,
+        program=[{"op": "text_prefix", "value": "new:"}],
+        examples=[("x", "new:x"), ("y", "new:y"), ("z", "new:z")],
+    )
+    dependent_candidate = compose_experimental_procedures(
+        first=old_projection, second=dependent_component,
+        candidate_id="correction-dependent-composition")
+    dependent_validation = validate_experimental_candidate(
+        candidate=dependent_candidate,
+        acquisition_examples=[{"input": "a", "expected_output": "new:a:old",
+            "recurrence_context_id": context}],
+        validation_examples=[
+            {"input": "b", "expected_output": "new:b:old",
+                "recurrence_context_id": context},
+            {"input": "c", "expected_output": "new:c:old",
+                "recurrence_context_id": context},
+        ])
+    dependent_qualified = build_target_validated_procedure(
+        candidate=dependent_candidate, validation_receipt=dependent_validation,
+        skill_id="correction-dependent-qualified")
+    dependent_projection = build_learner_procedure_projection(
+        qualified_skill=dependent_qualified,
+        learner_skill_id="correction-dependent-projection")
+    next_component = _validated_skill(
+        skill_id="correction-next-suffix", context=context,
+        program=[{"op": "text_suffix", "value": "!"}],
+        examples=[("x", "x!"), ("y", "y!"), ("z", "z!")],
+    )
+    next_candidate = compose_experimental_procedures(
+        first=dependent_projection, second=next_component,
+        candidate_id="correction-next-composition")
+    next_validation = validate_experimental_candidate(
+        candidate=next_candidate,
+        acquisition_examples=[{"input": "a", "expected_output": "new:a:old!",
+            "recurrence_context_id": context}],
+        validation_examples=[
+            {"input": "b", "expected_output": "new:b:old!",
+                "recurrence_context_id": context},
+            {"input": "c", "expected_output": "new:c:old!",
+                "recurrence_context_id": context},
+        ])
+    next_qualified = build_target_validated_procedure(
+        candidate=next_candidate, validation_receipt=next_validation,
+        skill_id="correction-next-qualified")
+    next_projection = build_learner_procedure_projection(
+        qualified_skill=next_qualified,
+        learner_skill_id="correction-next-projection")
+    assert old_projection["skill_digest"] in dependent_projection[
+        "dependency_skill_digests"]
+    assert dependent_projection["skill_digest"] in next_projection[
+        "dependency_skill_digests"]
     unrelated_qualified = _validated_skill(
         skill_id="unrelated-retained", context=other_context,
         program=[{"op": "text_reverse"}],
@@ -1145,7 +1197,9 @@ def test_learner_archive_correction_replaces_one_candidate_and_preserves_others(
     unrelated = build_learner_procedure_projection(
         qualified_skill=unrelated_qualified, learner_skill_id="unrelated-projection")
     archive = build_learner_procedure_archive(
-        archive_id="correction-archive", projections=[old_projection, unrelated],
+        archive_id="correction-archive",
+        projections=[old_projection, dependent_projection, next_projection,
+            unrelated],
         source_protocol_digest="sha256:" + "8" * 64)
     replacement = build_experimental_procedure(
         skill_id=old_projection["skill_id"], task_family_id=old_projection["task_family_id"],
@@ -1160,6 +1214,8 @@ def test_learner_archive_correction_replaces_one_candidate_and_preserves_others(
         replacement["skill_digest"], unrelated["skill_digest"]])
     assert updated["version"] == archive["version"] + 1
     assert archive["archive_digest"] in updated["source_artifact_digests"]
+    assert receipt["invalidated_dependent_projection_digests"] == sorted([
+        dependent_projection["skill_digest"], next_projection["skill_digest"]])
     assert receipt["preserved_unrelated_projection_digests"] == [unrelated["skill_digest"]]
     assert receipt["correction_projection_scans"] == 6
     assert receipt["correction_dependency_edges_checked"] == 0
