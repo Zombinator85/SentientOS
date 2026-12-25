@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import secrets
+import stat
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -77,6 +80,41 @@ def _seal_checkpoint(semantic: Mapping[str, Any]) -> dict[str, Any]:
     return {**dict(semantic), "state_digest": _digest(semantic)}
 
 
+def _validate_checkpoint_value(*, checkpoint: Any) -> dict[str, Any]:
+    fields = {"schema_version", "protocol_digest", "completed_stages",
+        "stage_evidence_digests", "process_cost", "authority", "state_digest"}
+    if (not isinstance(checkpoint, Mapping) or set(checkpoint) != fields
+            or checkpoint.get("schema_version")
+                != "sentientos.boolean_cycle_lifecycle_checkpoint:v1"
+            or not isinstance(checkpoint.get("protocol_digest"), str)
+            or _DIGEST.fullmatch(checkpoint["protocol_digest"]) is None
+            or checkpoint.get("authority") is not False
+            or checkpoint.get("state_digest") != _digest({
+                key: value for key, value in checkpoint.items()
+                if key != "state_digest"})):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_invalid")
+    completed = checkpoint.get("completed_stages")
+    evidence = checkpoint.get("stage_evidence_digests")
+    cost = checkpoint.get("process_cost")
+    if (not isinstance(completed, list)
+            or len(completed) > len(LIFECYCLE_STAGES)
+            or completed != list(LIFECYCLE_STAGES[:len(completed)])
+            or not isinstance(evidence, Mapping)
+            or set(evidence) != set(completed)
+            or any(not isinstance(value, str) or _DIGEST.fullmatch(value) is None
+                for value in evidence.values())
+            or not isinstance(cost, Mapping)
+            or set(cost) != {"process_count", "wall_clock_ns", "cpu_time_ns",
+                "cpu_measurement_count", "peak_memory_bytes",
+                "peak_memory_measurement_count"}
+            or any(type(value) is not int or value < 0
+                for value in cost.values())):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_invalid")
+    return dict(checkpoint)
+
+
 def new_lifecycle_checkpoint(*, protocol_digest: str) -> dict[str, Any]:
     """Create an answer-free, serializable lifecycle progress checkpoint."""
     if not isinstance(protocol_digest, str) or _DIGEST.fullmatch(
@@ -104,38 +142,13 @@ def advance_lifecycle_checkpoint(*, checkpoint: Mapping[str, Any],
     The ordered stage list forces both strategy-seed close and each target
     generation close before any later stage can be recorded.
     """
-    if (not isinstance(checkpoint, Mapping)
-            or set(checkpoint) != {"schema_version", "protocol_digest",
-                "completed_stages", "stage_evidence_digests", "process_cost",
-                "authority", "state_digest"}
-            or checkpoint.get("schema_version")
-                != "sentientos.boolean_cycle_lifecycle_checkpoint:v1"
-            or not isinstance(checkpoint.get("protocol_digest"), str)
-            or _DIGEST.fullmatch(checkpoint["protocol_digest"]) is None
-            or checkpoint.get("authority") is not False
-            or checkpoint.get("state_digest") != _digest({
-                key: value for key, value in checkpoint.items()
-                if key != "state_digest"})):
+    checkpoint = _validate_checkpoint_value(checkpoint=checkpoint)
+    completed = checkpoint["completed_stages"]
+    evidence = checkpoint["stage_evidence_digests"]
+    cost = checkpoint["process_cost"]
+    if len(completed) >= len(LIFECYCLE_STAGES):
         raise CognitionCycleLifecycleError(
-            "cycle_supervisor_checkpoint_invalid")
-    completed = checkpoint.get("completed_stages")
-    evidence = checkpoint.get("stage_evidence_digests")
-    cost = checkpoint.get("process_cost")
-    if (not isinstance(completed, list)
-            or completed != list(LIFECYCLE_STAGES[:len(completed)])
-            or len(completed) >= len(LIFECYCLE_STAGES)
-            or not isinstance(evidence, Mapping)
-            or set(evidence) != set(completed)
-            or any(not isinstance(value, str) or _DIGEST.fullmatch(value) is None
-                for value in evidence.values())
-            or not isinstance(cost, Mapping)
-            or set(cost) != {"process_count", "wall_clock_ns", "cpu_time_ns",
-                "cpu_measurement_count", "peak_memory_bytes",
-                "peak_memory_measurement_count"}
-            or any(type(value) is not int or value < 0
-                for value in cost.values())):
-        raise CognitionCycleLifecycleError(
-            "cycle_supervisor_checkpoint_invalid")
+            "cycle_supervisor_lifecycle_already_complete")
     expected_stage = LIFECYCLE_STAGES[len(completed)]
     if stage != expected_stage:
         raise CognitionCycleLifecycleError(
@@ -172,6 +185,161 @@ def advance_lifecycle_checkpoint(*, checkpoint: Mapping[str, Any],
         "completed_stages": [*completed, stage],
         "stage_evidence_digests": next_evidence,
         "process_cost": totals})
+
+
+def _require_root_wsl() -> tuple[int, int]:
+    if os.name != "posix" or not hasattr(os, "geteuid") \
+            or os.geteuid() != 0:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_root_wsl_required")
+    import grp
+    import pwd
+    try:
+        custodian_uid = pwd.getpwnam(CUSTODIAN).pw_uid
+        sealed_gid = grp.getgrnam(SEALED_GROUP).gr_gid
+    except KeyError as exc:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_os_identity_unavailable") from exc
+    return custodian_uid, sealed_gid
+
+
+def _validate_checkpoint_file(*, path: Path, custodian_uid: int,
+        sealed_gid: int) -> dict[str, Any]:
+    descriptor = None
+
+    def closed_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        value: dict[str, Any] = {}
+        for key, item in pairs:
+            if key in value:
+                raise ValueError("cycle_supervisor_checkpoint_duplicate_field")
+            value[key] = item
+        return value
+
+    try:
+        parent_info = PRIVATE.lstat()
+        if (stat.S_ISLNK(parent_info.st_mode)
+                or not stat.S_ISDIR(parent_info.st_mode)
+                or parent_info.st_uid != custodian_uid
+                or parent_info.st_gid != sealed_gid
+                or stat.S_IMODE(parent_info.st_mode) != 0o750
+                or PRIVATE.resolve(strict=True) != PRIVATE.absolute()):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_private_directory_invalid")
+        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(
+            os, "O_NOFOLLOW", 0)
+        descriptor = os.open(path, flags)
+        info = os.fstat(descriptor)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
+                or info.st_gid != 0 or stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_size > 1_048_576
+                or path.resolve(strict=True) != path.absolute()):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_checkpoint_file_invalid")
+        with os.fdopen(descriptor, "rb") as handle:
+            descriptor = None
+            value = json.loads(handle.read().decode("utf-8"),
+                object_pairs_hook=closed_object)
+    except CognitionCycleLifecycleError:
+        raise
+    except (OSError, UnicodeError, ValueError, RecursionError) as exc:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_file_invalid") from exc
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+    try:
+        return _validate_checkpoint_value(checkpoint=value)
+    except CognitionCycleLifecycleError as exc:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_file_invalid") from exc
+
+
+def load_lifecycle_checkpoint() -> dict[str, Any] | None:
+    """Load the fixed root-only checkpoint without following symlinks."""
+    custodian_uid, sealed_gid = _require_root_wsl()
+    target = PRIVATE / "lifecycle-checkpoint.json"
+    try:
+        target.lstat()
+    except FileNotFoundError:
+        return None
+    return _validate_checkpoint_file(path=target,
+        custodian_uid=custodian_uid, sealed_gid=sealed_gid)
+
+
+def save_lifecycle_checkpoint(*, checkpoint: Mapping[str, Any]) -> str:
+    """Persist one monotone checkpoint update in the sealed root domain."""
+    custodian_uid, sealed_gid = _require_root_wsl()
+    target = PRIVATE / "lifecycle-checkpoint.json"
+    checkpoint = _validate_checkpoint_value(checkpoint=checkpoint)
+    try:
+        existing = _validate_checkpoint_file(path=target,
+            custodian_uid=custodian_uid, sealed_gid=sealed_gid)
+    except CognitionCycleLifecycleError as exc:
+        if exc.args != ("cycle_supervisor_checkpoint_file_invalid",):
+            raise
+        try:
+            target.lstat()
+        except FileNotFoundError:
+            existing = None
+        else:
+            raise
+    if existing is not None:
+        if checkpoint["state_digest"] == existing["state_digest"]:
+            return checkpoint["state_digest"]
+        old_stages = existing["completed_stages"]
+        new_stages = checkpoint.get("completed_stages")
+        old_evidence = existing["stage_evidence_digests"]
+        new_evidence = checkpoint.get("stage_evidence_digests")
+        old_cost = existing["process_cost"]
+        new_cost = checkpoint.get("process_cost")
+        if (len(old_stages) >= len(LIFECYCLE_STAGES)
+                or checkpoint.get("protocol_digest")
+                    != existing["protocol_digest"]
+                or not isinstance(new_stages, list)
+                or new_stages != [*old_stages, LIFECYCLE_STAGES[len(old_stages)]]
+                or not isinstance(new_evidence, Mapping)
+                or any(new_evidence.get(key) != value
+                    for key, value in old_evidence.items())
+                or not isinstance(new_cost, Mapping)
+                or any(new_cost.get(key, -1) < value
+                    for key, value in old_cost.items())):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_checkpoint_update_not_monotone")
+    elif checkpoint.get("completed_stages"):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_initial_stage_required")
+    encoded = _canonical(checkpoint)
+    temporary = PRIVATE / (".lifecycle-checkpoint." + secrets.token_hex(12))
+    descriptor = None
+    try:
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            | getattr(os, "O_CLOEXEC", 0), 0o600)
+        os.fchown(descriptor, 0, 0)
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "wb") as handle:
+            descriptor = None
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+        directory_fd = os.open(PRIVATE, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except OSError as exc:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_write_failed") from exc
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+    _validate_checkpoint_file(path=target,
+        custodian_uid=custodian_uid, sealed_gid=sealed_gid)
+    return checkpoint["state_digest"]
 
 
 def _canonical(value: Any) -> bytes:

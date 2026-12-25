@@ -21,6 +21,7 @@ from tools.cognition_cycle_lifecycle_supervisor import (
     build_seed_policy,
     build_target_policy,
     new_lifecycle_checkpoint,
+    load_lifecycle_checkpoint,
     strategy_revision_digests,
 )
 from tools.search_boolean_procedure_cycle_candidates import (
@@ -163,3 +164,9 @@ def test_lifecycle_checkpoint_rejects_tampering_and_invalid_costs():
             stage=LIFECYCLE_STAGES[0], evidence_digest="sha256:" + "b" * 64,
             process_measurements=[{"wall_clock_ns": -1,
                 "cpu_time_ns": None, "peak_memory_bytes": None}])
+
+
+def test_persistent_lifecycle_checkpoint_requires_root_wsl():
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_root_wsl_required"):
+        load_lifecycle_checkpoint()
