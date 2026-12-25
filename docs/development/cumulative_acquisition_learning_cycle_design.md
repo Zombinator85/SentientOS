@@ -135,6 +135,21 @@ improves acquisition. Its initial seed preflight duration is reported as an
 unscored workbench observation; it is not a verified ledger cell. Only
 per-attempt rechecks currently flow through the receipt-bound cost projector.
 
+`run_cumulative_closed_generation_strategy_history_condition` is the separate
+confirmatory adapter for history from multiple prior generations. It requires
+the source generation indexes to be exactly `0..target_generation_index - 1`,
+re-verifies each generation's closure against its own protocol, scorer revision,
+and exact receipt roster, and supplies the combined verified records to each
+target attempt. Current-generation outcomes are excluded by construction. The
+older `run_cumulative_strategy_history_condition` is an online within-generation
+prefix runner; its prefix includes prior tasks from the same open generation,
+so it is not evidence for the closed-generation cumulative arm. All these
+helpers are fixture-tested workbench orchestration, not empirical evidence of
+improved acquisition efficiency. A future confirmatory cycle still needs
+independent custody and scoring, matched exposure controls, increasing task
+composition difficulty, full lifecycle cost accounting, and fresh disjoint
+targets.
+
 The cumulative procedure-generation chain records serialized archive bytes
 written and archive bytes deserialized during fresh-process and parent-process
 reload. Its cost projector derives per-generation source-selection, search,

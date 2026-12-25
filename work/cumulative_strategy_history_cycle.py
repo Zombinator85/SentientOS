@@ -282,18 +282,20 @@ def run_cumulative_strategy_history_condition(*, protocol: Mapping[str, Any],
     return {**semantic, "cycle_digest": _digest_payload(semantic)}
 
 
-def run_static_seed_strategy_history_condition(*,
+def _run_closed_generation_strategy_history_condition(*,
         protocol: Mapping[str, Any],
         attempt_specs: Sequence[Mapping[str, Any]],
-        static_history_receipt_bundles: Sequence[Mapping[str, Any]],
-        static_history_source_protocol_id: str,
-        static_history_source_protocol_digest: str,
-        static_history_source_generation_id: str,
-        static_history_source_generation_index: int,
+        closed_history_receipt_bundles: Sequence[Mapping[str, Any]],
+        closed_history_source_protocol_id: str,
+        closed_history_source_protocol_digest: str,
+        closed_history_source_generation_id: str,
+        closed_history_source_generation_index: int,
         target_generation_index: int,
-        static_history_scorer_revision_digest: str,
-        static_history_closure_evidence_ref: Mapping[str, Any],
-        static_history_closure_verifier: Any,
+        closed_history_scorer_revision_digest: str,
+        closed_history_closure_evidence_ref: Mapping[str, Any],
+        closed_history_closure_verifier: Any,
+        history_policy: str = "static_seed",
+        closure_recheck_count: int = 1,
         store_factory: Callable[[], Any],
         feedback_trace_evidence_verifier: Any,
         execution_evidence_verifier: Any,
@@ -316,45 +318,50 @@ def run_static_seed_strategy_history_condition(*,
             or not callable(feedback_trace_evidence_verifier)
             or not callable(execution_evidence_verifier)
             or not callable(outcome_evidence_verifier)
-            or not callable(static_history_closure_verifier)
-            or not isinstance(static_history_source_protocol_id, str)
+            or not callable(closed_history_closure_verifier)
+            or not isinstance(history_policy, str)
+            or history_policy not in {
+                "static_seed", "cumulative_closed_generations"}
+            or type(closure_recheck_count) is not int
+            or closure_recheck_count < 1
+            or not isinstance(closed_history_source_protocol_id, str)
             or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}",
-                static_history_source_protocol_id) is None
-            or not isinstance(static_history_source_generation_id, str)
+                closed_history_source_protocol_id) is None
+            or not isinstance(closed_history_source_generation_id, str)
             or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}",
-                static_history_source_generation_id) is None
-            or not isinstance(static_history_source_generation_index, int)
-            or isinstance(static_history_source_generation_index, bool)
-            or static_history_source_generation_index < 0
+                closed_history_source_generation_id) is None
+            or not isinstance(closed_history_source_generation_index, int)
+            or isinstance(closed_history_source_generation_index, bool)
+            or closed_history_source_generation_index < 0
             or not isinstance(target_generation_index, int)
             or isinstance(target_generation_index, bool)
             or target_generation_index < 1
-            or static_history_source_generation_index >= target_generation_index
-            or not isinstance(static_history_source_protocol_digest, str)
+            or closed_history_source_generation_index >= target_generation_index
+            or not isinstance(closed_history_source_protocol_digest, str)
             or re.fullmatch(r"sha256:[0-9a-f]{64}",
-                static_history_source_protocol_digest) is None
-            or not isinstance(static_history_scorer_revision_digest, str)
+                closed_history_source_protocol_digest) is None
+            or not isinstance(closed_history_scorer_revision_digest, str)
             or re.fullmatch(r"sha256:[0-9a-f]{64}",
-                static_history_scorer_revision_digest) is None
-            or not isinstance(static_history_closure_evidence_ref, Mapping)
-            or set(static_history_closure_evidence_ref) != {
+                closed_history_scorer_revision_digest) is None
+            or not isinstance(closed_history_closure_evidence_ref, Mapping)
+            or set(closed_history_closure_evidence_ref) != {
                 "evidence_id", "evidence_digest", "evidence_type"}
-            or not isinstance(static_history_closure_evidence_ref.get(
+            or not isinstance(closed_history_closure_evidence_ref.get(
                 "evidence_id"), str)
             or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}",
-                static_history_closure_evidence_ref["evidence_id"]) is None
-            or not isinstance(static_history_closure_evidence_ref.get(
+                closed_history_closure_evidence_ref["evidence_id"]) is None
+            or not isinstance(closed_history_closure_evidence_ref.get(
                 "evidence_digest"), str)
             or re.fullmatch(r"sha256:[0-9a-f]{64}",
-                static_history_closure_evidence_ref["evidence_digest"])
+                closed_history_closure_evidence_ref["evidence_digest"])
                     is None
-            or static_history_closure_evidence_ref.get("evidence_type")
+            or closed_history_closure_evidence_ref.get("evidence_type")
                 != "closed_strategy_history_generation"
-            or not isinstance(static_history_receipt_bundles, Sequence)
-            or isinstance(static_history_receipt_bundles,
+            or not isinstance(closed_history_receipt_bundles, Sequence)
+            or isinstance(closed_history_receipt_bundles,
                 (str, bytes, bytearray))
-            or not static_history_receipt_bundles):
-        raise ValueError("static_seed_strategy_history_input_invalid")
+            or not closed_history_receipt_bundles):
+        raise ValueError("closed_generation_strategy_history_input_invalid")
     task_digests = protocol.get("acquisition_task_digests")
     contract = protocol.get("condition_contract")
     protocol_id = protocol.get("protocol_id")
@@ -392,7 +399,7 @@ def run_static_seed_strategy_history_condition(*,
         verify_strategy_outcome_receipt_bundle,
     )
 
-    def verify_seed_bundles() -> tuple[
+    def verify_closed_history() -> tuple[
             list[dict[str, Any]], str, int, list[str]]:
         started_ns = time.perf_counter_ns()
         checked_bundles = [verify_strategy_outcome_receipt_bundle(
@@ -401,7 +408,7 @@ def run_static_seed_strategy_history_condition(*,
                 feedback_trace_evidence_verifier),
             execution_evidence_verifier=execution_evidence_verifier,
             outcome_evidence_verifier=outcome_evidence_verifier)
-            for bundle in static_history_receipt_bundles]
+            for bundle in closed_history_receipt_bundles]
         records = [dict(bundle["outcome_record"]) for bundle in checked_bundles]
         source_tasks = [record.get("source_task_digest") for record in records]
         source_record_ids = [record.get("record_id") for record in records]
@@ -426,16 +433,20 @@ def run_static_seed_strategy_history_condition(*,
             {"source_task_digest": record["source_task_digest"],
                 "record_id": record["record_id"],
                 "record_digest": record["record_digest"],
-                "receipt_bundle_digest": bundle_digest}
+                "receipt_bundle_digest": bundle_digest,
+                "closure_evidence_digest": closed_history_closure_evidence_ref[
+                    "evidence_digest"]}
             for record, bundle_digest in zip(records, bundle_digests)])
         closure_bindings = {
-            "source_protocol_id": static_history_source_protocol_id,
-            "source_protocol_digest": static_history_source_protocol_digest,
-            "source_generation_id": static_history_source_generation_id,
-            "source_generation_index": static_history_source_generation_index,
-            "scorer_revision_digest": static_history_scorer_revision_digest,
+            "source_protocol_id": closed_history_source_protocol_id,
+            "source_protocol_digest": closed_history_source_protocol_digest,
+            "source_generation_id": closed_history_source_generation_id,
+            "source_generation_index": closed_history_source_generation_index,
+            "target_generation_index": target_generation_index,
+            "scorer_revision_digest": closed_history_scorer_revision_digest,
             "history_roster_digest": roster_digest,
             "source_task_digests": source_tasks,
+            "source_record_ids": source_record_ids,
             "source_record_digests": source_record_digests,
             "source_bundle_digests": bundle_digests,
             "generation_closed": True,
@@ -443,16 +454,16 @@ def run_static_seed_strategy_history_condition(*,
             "answer_values_recorded": False,
             "heldout_answers_accessed": False,
         }
-        proof = static_history_closure_verifier(
-            evidence_ref=dict(static_history_closure_evidence_ref),
+        proof = closed_history_closure_verifier(
+            evidence_ref=dict(closed_history_closure_evidence_ref),
             expected_bindings=closure_bindings)
         if (not isinstance(proof, Mapping)
                 or set(proof) != {"evidence_id", "evidence_digest",
                     "verified", "bindings"}
                 or proof.get("evidence_id")
-                    != static_history_closure_evidence_ref["evidence_id"]
+                    != closed_history_closure_evidence_ref["evidence_id"]
                 or proof.get("evidence_digest")
-                    != static_history_closure_evidence_ref["evidence_digest"]
+                    != closed_history_closure_evidence_ref["evidence_digest"]
                 or proof.get("verified") is not True
                 or proof.get("bindings") != closure_bindings):
             raise ValueError("static_seed_strategy_history_generation_unclosed")
@@ -466,13 +477,14 @@ def run_static_seed_strategy_history_condition(*,
                     "load_procedural_strategy_outcome_receipt_bundle", None))
                 or not callable(getattr(store,
                     "persist_procedural_strategy_attempt", None))):
-            raise ValueError("static_seed_strategy_history_store_invalid")
+            raise ValueError(
+                "closed_generation_strategy_history_store_invalid")
         return store
 
     source_records, source_roster_digest, setup_recheck_ns, source_bundle_digests = (
-        verify_seed_bundles())
+        verify_closed_history())
 
-    def require_static_binding(envelope: Mapping[str, Any]) -> None:
+    def require_history_binding(envelope: Mapping[str, Any]) -> None:
         bundle = envelope.get("strategy_receipt_bundle")
         captured = bundle.get("event_capture_payload") if isinstance(
             bundle, Mapping) else None
@@ -486,7 +498,8 @@ def run_static_seed_strategy_history_condition(*,
                 or rechecks[0]["details"].get("prefix_digest")
                     != source_roster_digest
                 or rechecks[0]["details"].get("bundle_count")
-                    != len(static_history_receipt_bundles) + 1):
+                    != len(closed_history_receipt_bundles)
+                        + closure_recheck_count):
             raise ValueError("static_seed_strategy_history_receipt_source_mismatch")
 
     preflight_store = open_store()
@@ -519,7 +532,7 @@ def run_static_seed_strategy_history_condition(*,
                     or not isinstance(envelope.get("envelope_digest"), str)):
                 raise ValueError(
                     "static_seed_strategy_history_receipt_binding_invalid")
-            require_static_binding(envelope)
+            require_history_binding(envelope)
             existing.append(dict(envelope))
 
     from work.support_fit_history_selection import (
@@ -543,11 +556,11 @@ def run_static_seed_strategy_history_condition(*,
                     feedback_trace_evidence_verifier),
                 execution_evidence_verifier=execution_evidence_verifier,
                 outcome_evidence_verifier=outcome_evidence_verifier)
-            require_static_binding(envelope)
+            require_history_binding(envelope)
             action = "reloaded_verified_receipt"
         else:
             history_records, roster_digest, recheck_ns, _bundle_digests = (
-                verify_seed_bundles())
+                verify_closed_history())
             if roster_digest != source_roster_digest:
                 raise ValueError("static_seed_strategy_history_source_drift")
             selection_inputs = {**dict(spec["history_selection_inputs"]),
@@ -562,7 +575,8 @@ def run_static_seed_strategy_history_condition(*,
                 preselection_history_recheck={
                     "work_kind": "stored_history_prefix_recheck",
                     "prefix_digest": roster_digest,
-                    "bundle_count": len(static_history_receipt_bundles) + 1,
+                    "bundle_count": len(closed_history_receipt_bundles)
+                        + closure_recheck_count,
                     "elapsed_ns": recheck_ns,
                 })
             envelope = store.persist_procedural_strategy_attempt(
@@ -579,8 +593,10 @@ def run_static_seed_strategy_history_condition(*,
                 outcome_evidence_verifier=outcome_evidence_verifier,
                 qualification_evidence_verifier=(
                     spec["qualification_evidence_verifier"]))
-            require_static_binding(envelope)
-            action = "ran_with_static_seed_history"
+            require_history_binding(envelope)
+            action = ("ran_with_static_seed_history"
+                if history_policy == "static_seed"
+                else "ran_with_cumulative_closed_generation_history")
         if (not isinstance(envelope, Mapping)
                 or envelope.get("condition") != condition
                 or envelope.get("task_digest") != task_digest
@@ -604,34 +620,34 @@ def run_static_seed_strategy_history_condition(*,
             "task_digest": task_digest,
             "envelope_id": envelope["envelope_id"],
             "envelope_digest": envelope["envelope_digest"],
-            "history_policy": "static_seed",
-            "static_history_record_count": len(static_history_receipt_bundles),
+            "history_policy": history_policy,
+            "history_record_count": len(closed_history_receipt_bundles),
             "action": action,
             "cost_observations": cost_observations,
         })
 
     semantic = {
-        "schema_version": "sentientos.static_seed_strategy_history_condition_run:v1",
+        "schema_version": "sentientos.closed_generation_strategy_history_condition_run:v1",
         "protocol_id": protocol_id,
         "protocol_digest": protocol.get("protocol_digest"),
         "condition": condition,
-        "history_policy": "static_seed",
-        "static_history_record_digests": [
+        "history_policy": history_policy,
+        "history_record_digests": [
             record["record_digest"] for record in source_records],
-        "static_history_bundle_digests": source_bundle_digests,
-        "static_history_roster_digest": source_roster_digest,
-        "static_history_source": {
-            "protocol_id": static_history_source_protocol_id,
-            "protocol_digest": static_history_source_protocol_digest,
-            "generation_id": static_history_source_generation_id,
-            "generation_index": static_history_source_generation_index,
+        "history_bundle_digests": source_bundle_digests,
+        "history_roster_digest": source_roster_digest,
+        "history_source": {
+            "protocol_id": closed_history_source_protocol_id,
+            "protocol_digest": closed_history_source_protocol_digest,
+            "generation_id": closed_history_source_generation_id,
+            "generation_index": closed_history_source_generation_index,
             "target_generation_index": target_generation_index,
-            "scorer_revision_digest": static_history_scorer_revision_digest,
-            "closure_evidence_digest": static_history_closure_evidence_ref[
+            "scorer_revision_digest": closed_history_scorer_revision_digest,
+            "closure_evidence_digest": closed_history_closure_evidence_ref[
                 "evidence_digest"],
         },
-        "unscored_workbench_seed_preflight": {
-            "bundle_count": len(static_history_receipt_bundles),
+        "unscored_workbench_history_preflight": {
+            "bundle_count": len(closed_history_receipt_bundles),
             "elapsed_ns": setup_recheck_ns,
         },
         "task_digests": task_digests,
@@ -641,4 +657,288 @@ def run_static_seed_strategy_history_condition(*,
         "learning_established": False,
         "authority": False,
     }
+    return {**semantic, "cycle_digest": _digest_payload(semantic)}
+
+
+def run_static_seed_strategy_history_condition(*,
+        protocol: Mapping[str, Any],
+        attempt_specs: Sequence[Mapping[str, Any]],
+        static_history_receipt_bundles: Sequence[Mapping[str, Any]],
+        static_history_source_protocol_id: str,
+        static_history_source_protocol_digest: str,
+        static_history_source_generation_id: str,
+        static_history_source_generation_index: int,
+        target_generation_index: int,
+        static_history_scorer_revision_digest: str,
+        static_history_closure_evidence_ref: Mapping[str, Any],
+        static_history_closure_verifier: Any,
+        store_factory: Callable[[], Any],
+        feedback_trace_evidence_verifier: Any,
+        execution_evidence_verifier: Any,
+        outcome_evidence_verifier: Any) -> dict[str, Any]:
+    """Compatibility entry point for the fixed single-generation seed arm."""
+    if (isinstance(static_history_source_generation_index, int)
+            and not isinstance(static_history_source_generation_index, bool)
+            and isinstance(target_generation_index, int)
+            and not isinstance(target_generation_index, bool)
+            and static_history_source_generation_index
+                >= target_generation_index):
+        raise ValueError("static_seed_strategy_history_input_invalid")
+    result = _run_closed_generation_strategy_history_condition(
+        protocol=protocol, attempt_specs=attempt_specs,
+        closed_history_receipt_bundles=static_history_receipt_bundles,
+        closed_history_source_protocol_id=static_history_source_protocol_id,
+        closed_history_source_protocol_digest=(
+            static_history_source_protocol_digest),
+        closed_history_source_generation_id=(
+            static_history_source_generation_id),
+        closed_history_source_generation_index=(
+            static_history_source_generation_index),
+        target_generation_index=target_generation_index,
+        closed_history_scorer_revision_digest=(
+            static_history_scorer_revision_digest),
+        closed_history_closure_evidence_ref=(
+            static_history_closure_evidence_ref),
+        closed_history_closure_verifier=static_history_closure_verifier,
+        store_factory=store_factory,
+        feedback_trace_evidence_verifier=(
+            feedback_trace_evidence_verifier),
+        execution_evidence_verifier=execution_evidence_verifier,
+        outcome_evidence_verifier=outcome_evidence_verifier)
+    semantic = {key: value for key, value in result.items()
+        if key != "cycle_digest"}
+    semantic["static_history_roster_digest"] = semantic.pop(
+        "history_roster_digest")
+    semantic["static_history_record_digests"] = semantic.pop(
+        "history_record_digests")
+    semantic["static_history_bundle_digests"] = semantic.pop(
+        "history_bundle_digests")
+    semantic["static_history_source"] = semantic.pop("history_source")
+    semantic["unscored_workbench_seed_preflight"] = semantic.pop(
+        "unscored_workbench_history_preflight")
+    for row in semantic["stage_receipts"]:
+        row["static_history_record_count"] = row.pop("history_record_count")
+    return {**semantic, "cycle_digest": _digest_payload(semantic)}
+
+
+def run_cumulative_closed_generation_strategy_history_condition(*,
+        protocol: Mapping[str, Any],
+        attempt_specs: Sequence[Mapping[str, Any]],
+        closed_history_generations: Sequence[Mapping[str, Any]],
+        target_generation_index: int,
+        history_generation_closure_verifier: Any,
+        store_factory: Callable[[], Any],
+        feedback_trace_evidence_verifier: Any,
+        execution_evidence_verifier: Any,
+        outcome_evidence_verifier: Any) -> dict[str, Any]:
+    """Run with outcomes from every independently closed earlier generation.
+
+    Each source row has a source protocol identity, generation index, scorer
+    revision, closure evidence reference, and its receipt bundles. The source
+    generation indexes must be exactly ``0..target_generation_index - 1``.
+    Nothing from the target generation can be admitted into this arm.
+    """
+    if (not isinstance(closed_history_generations, Sequence)
+            or isinstance(closed_history_generations,
+                (str, bytes, bytearray))
+            or not isinstance(target_generation_index, int)
+            or isinstance(target_generation_index, bool)
+            or target_generation_index < 1
+            or not callable(history_generation_closure_verifier)):
+        raise ValueError("cumulative_closed_history_input_invalid")
+
+    expected_source_fields = {
+        "source_protocol_id", "source_protocol_digest",
+        "source_generation_id", "source_generation_index",
+        "scorer_revision_digest", "closure_evidence_ref", "receipt_bundles",
+    }
+    normalized_sources: list[dict[str, Any]] = []
+    generation_indices: list[int] = []
+    all_bundles: list[Mapping[str, Any]] = []
+    for source in closed_history_generations:
+        if (not isinstance(source, Mapping)
+                or set(source) != expected_source_fields
+                or not isinstance(source.get("source_protocol_id"), str)
+                or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}",
+                    source["source_protocol_id"]) is None
+                or not isinstance(source.get("source_protocol_digest"), str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                    source["source_protocol_digest"]) is None
+                or not isinstance(source.get("source_generation_id"), str)
+                or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}",
+                    source["source_generation_id"]) is None
+                or type(source.get("source_generation_index")) is not int
+                or source["source_generation_index"] < 0
+                or not isinstance(source.get("scorer_revision_digest"), str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                    source["scorer_revision_digest"]) is None
+                or not isinstance(source.get("closure_evidence_ref"), Mapping)
+                or not isinstance(source.get("receipt_bundles"), Sequence)
+                or isinstance(source["receipt_bundles"],
+                    (str, bytes, bytearray))
+                or not source["receipt_bundles"]):
+            raise ValueError("cumulative_closed_history_source_invalid")
+        closure_ref = source["closure_evidence_ref"]
+        if (set(closure_ref) != {
+                    "evidence_id", "evidence_digest", "evidence_type"}
+                or not isinstance(closure_ref.get("evidence_id"), str)
+                or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}",
+                    closure_ref["evidence_id"]) is None
+                or not isinstance(closure_ref.get("evidence_digest"), str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}",
+                    closure_ref["evidence_digest"]) is None
+                or closure_ref.get("evidence_type")
+                    != "closed_strategy_history_generation"):
+            raise ValueError("cumulative_closed_history_closure_ref_invalid")
+        generation_indices.append(source["source_generation_index"])
+        normalized = dict(source)
+        normalized["closure_evidence_ref"] = dict(closure_ref)
+        normalized["receipt_bundles"] = list(source["receipt_bundles"])
+        normalized_sources.append(normalized)
+        all_bundles.extend(normalized["receipt_bundles"])
+
+    if generation_indices != list(range(target_generation_index)):
+        raise ValueError("cumulative_closed_history_generation_sequence_invalid")
+
+    source_manifest_rows = [{
+        "source_protocol_id": source["source_protocol_id"],
+        "source_protocol_digest": source["source_protocol_digest"],
+        "source_generation_id": source["source_generation_id"],
+        "source_generation_index": source["source_generation_index"],
+        "scorer_revision_digest": source["scorer_revision_digest"],
+        "closure_evidence_id": source["closure_evidence_ref"]["evidence_id"],
+        "closure_evidence_digest": source["closure_evidence_ref"][
+            "evidence_digest"],
+        "receipt_bundle_count": len(source["receipt_bundles"]),
+    } for source in normalized_sources]
+    aggregate_digest = _digest_payload(source_manifest_rows)
+    aggregate_id = "closed-history-" + aggregate_digest[7:23]
+    aggregate_source_id = "closed-gen-chain-" + aggregate_digest[7:23]
+    aggregate_scorer_digest = _digest_payload([
+        source["scorer_revision_digest"] for source in normalized_sources])
+    aggregate_closure_ref = {
+        "evidence_id": aggregate_id,
+        "evidence_digest": aggregate_digest,
+        "evidence_type": "closed_strategy_history_generation",
+    }
+
+    def verify_all_generation_closures(*, evidence_ref: Mapping[str, Any],
+            expected_bindings: Mapping[str, Any]) -> dict[str, Any]:
+        if (dict(evidence_ref) != aggregate_closure_ref
+                or expected_bindings.get("source_protocol_id")
+                    != aggregate_source_id
+                or expected_bindings.get("source_protocol_digest")
+                    != aggregate_digest
+                or expected_bindings.get("source_generation_id")
+                    != aggregate_source_id
+                or expected_bindings.get("source_generation_index")
+                    != target_generation_index - 1
+                or expected_bindings.get("target_generation_index")
+                    != target_generation_index
+                or expected_bindings.get("scorer_revision_digest")
+                    != aggregate_scorer_digest):
+            return {"evidence_id": aggregate_id,
+                "evidence_digest": aggregate_digest,
+                "verified": False, "bindings": {}}
+        task_digests = expected_bindings.get("source_task_digests")
+        record_ids = expected_bindings.get("source_record_ids")
+        record_digests = expected_bindings.get("source_record_digests")
+        bundle_digests = expected_bindings.get("source_bundle_digests")
+        if (not isinstance(task_digests, list)
+                or not isinstance(record_ids, list)
+                or not isinstance(record_digests, list)
+                or not isinstance(bundle_digests, list)
+                or len(task_digests) != len(record_ids)
+                or len(task_digests) != len(record_digests)
+                or len(task_digests) != len(bundle_digests)
+                or sum(len(source["receipt_bundles"])
+                    for source in normalized_sources) != len(task_digests)):
+            return {"evidence_id": aggregate_id,
+                "evidence_digest": aggregate_digest,
+                "verified": False, "bindings": {}}
+        offset = 0
+        for source in normalized_sources:
+            count = len(source["receipt_bundles"])
+            task_slice = task_digests[offset:offset + count]
+            id_slice = record_ids[offset:offset + count]
+            record_slice = record_digests[offset:offset + count]
+            bundle_slice = bundle_digests[offset:offset + count]
+            group_roster_digest = _digest_payload([
+                {"source_task_digest": task_digest,
+                    "record_id": record_id,
+                    "record_digest": record_digest,
+                    "receipt_bundle_digest": bundle_digest,
+                    "closure_evidence_digest": source[
+                        "closure_evidence_ref"]["evidence_digest"]}
+                for task_digest, record_id, record_digest, bundle_digest in zip(
+                    task_slice, id_slice, record_slice, bundle_slice)])
+            group_bindings = {
+                "source_protocol_id": source["source_protocol_id"],
+                "source_protocol_digest": source["source_protocol_digest"],
+                "source_generation_id": source["source_generation_id"],
+                "source_generation_index": source[
+                    "source_generation_index"],
+                "scorer_revision_digest": source["scorer_revision_digest"],
+                "history_roster_digest": group_roster_digest,
+                "source_task_digests": task_slice,
+                "source_record_ids": id_slice,
+                "source_record_digests": record_slice,
+                "source_bundle_digests": bundle_slice,
+                "generation_closed": True,
+                "independently_scored": True,
+                "answer_values_recorded": False,
+                "heldout_answers_accessed": False,
+            }
+            proof = history_generation_closure_verifier(
+                evidence_ref=dict(source["closure_evidence_ref"]),
+                expected_bindings=group_bindings)
+            if (not isinstance(proof, Mapping)
+                    or set(proof) != {"evidence_id", "evidence_digest",
+                        "verified", "bindings"}
+                    or proof.get("evidence_id")
+                        != source["closure_evidence_ref"]["evidence_id"]
+                    or proof.get("evidence_digest")
+                        != source["closure_evidence_ref"]["evidence_digest"]
+                    or proof.get("verified") is not True
+                    or proof.get("bindings") != group_bindings):
+                return {"evidence_id": aggregate_id,
+                    "evidence_digest": aggregate_digest,
+                    "verified": False, "bindings": {}}
+            offset += count
+        return {"evidence_id": aggregate_id,
+            "evidence_digest": aggregate_digest,
+            "verified": True, "bindings": dict(expected_bindings)}
+
+    result = _run_closed_generation_strategy_history_condition(
+        protocol=protocol, attempt_specs=attempt_specs,
+        closed_history_receipt_bundles=all_bundles,
+        closed_history_source_protocol_id=aggregate_source_id,
+        closed_history_source_protocol_digest=aggregate_digest,
+        closed_history_source_generation_id=aggregate_source_id,
+        closed_history_source_generation_index=target_generation_index - 1,
+        target_generation_index=target_generation_index,
+        closed_history_scorer_revision_digest=aggregate_scorer_digest,
+        closed_history_closure_evidence_ref=aggregate_closure_ref,
+        closed_history_closure_verifier=verify_all_generation_closures,
+        history_policy="cumulative_closed_generations",
+        closure_recheck_count=len(normalized_sources),
+        store_factory=store_factory,
+        feedback_trace_evidence_verifier=(
+            feedback_trace_evidence_verifier),
+        execution_evidence_verifier=execution_evidence_verifier,
+        outcome_evidence_verifier=outcome_evidence_verifier)
+    semantic = {key: value for key, value in result.items()
+        if key != "cycle_digest"}
+    semantic["closed_history_generations"] = [{
+        "source_protocol_id": source["source_protocol_id"],
+        "source_protocol_digest": source["source_protocol_digest"],
+        "source_generation_id": source["source_generation_id"],
+        "source_generation_index": source["source_generation_index"],
+        "scorer_revision_digest": source["scorer_revision_digest"],
+        "closure_evidence_digest": source["closure_evidence_ref"][
+            "evidence_digest"],
+        "receipt_bundle_count": len(source["receipt_bundles"]),
+    } for source in normalized_sources]
+    semantic["schema_version"] = (
+        "sentientos.cumulative_closed_generation_strategy_history_condition_run:v1")
     return {**semantic, "cycle_digest": _digest_payload(semantic)}

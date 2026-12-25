@@ -8,6 +8,7 @@ import pytest
 
 from work.cumulative_strategy_history_cycle import (
     _expected_envelope_id,
+    run_cumulative_closed_generation_strategy_history_condition,
     run_cumulative_strategy_history_condition,
     run_static_seed_strategy_history_condition,
 )
@@ -343,6 +344,10 @@ def test_static_seed_arm_rechecks_one_fixed_history_for_every_fresh_task(
         for call in closure_calls)
     assert result["history_policy"] == "static_seed"
     assert result["learning_established"] is False
+    assert result["static_history_record_digests"] == [
+        row["record_digest"] for row in seed_records]
+    assert result["static_history_bundle_digests"]
+    assert result["unscored_workbench_seed_preflight"]["bundle_count"] == 2
     assert [row["static_history_record_count"]
         for row in result["stage_receipts"]] == [2] * len(_TASKS)
     assert [call["stage_id"] for call in cost_projector_calls] == _TASKS
@@ -469,6 +474,167 @@ def test_static_seed_arm_rejects_seed_from_current_or_future_generation(
             attempt_specs=_attempt_specs("relevant_experience_available"),
             static_history_receipt_bundles=[source_bundle],
             **identity,
+            store_factory=factory,
+            feedback_trace_evidence_verifier=verifier,
+            execution_evidence_verifier=verifier,
+            outcome_evidence_verifier=verifier)
+    assert factory_calls == 0
+
+
+def test_cumulative_closed_history_uses_only_contiguous_closed_generations(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    source_rows = []
+    for index in range(2):
+        source_rows.append({
+            "source_protocol_id": f"source-protocol-{index}",
+            "source_protocol_digest": "sha256:" + str(index + 1) * 64,
+            "source_generation_id": f"generation-{index}",
+            "source_generation_index": index,
+            "scorer_revision_digest": "sha256:" + str(index + 3) * 64,
+            "closure_evidence_ref": {
+                "evidence_id": f"closure-{index}",
+                "evidence_digest": "sha256:" + str(index + 5) * 64,
+                "evidence_type": "closed_strategy_history_generation"},
+            "receipt_bundles": [{"outcome_record": {
+                "record_id": f"record-{index}",
+                "record_digest": "sha256:" + str(index + 7) * 64,
+                "source_task_digest": "sha256:" + str(index + 9) * 64}}],
+        })
+
+    monkeypatch.setattr(feedback_contract,
+        "verify_strategy_outcome_receipt_bundle",
+        lambda **kwargs: dict(kwargs["bundle"]))
+    runner_calls: list[dict[str, Any]] = []
+
+    def run_attempt(**kwargs: Any) -> dict[str, Any]:
+        runner_calls.append(kwargs)
+        recheck = kwargs["preselection_history_recheck"]
+        return {"source_task_digest": kwargs["qualification_context"][
+            "target_task_digest"],
+            "event_capture_payload": {"event_records": [{
+                "event_kind": "history_prefix_recheck",
+                "details": {key: value for key, value in recheck.items()
+                    if key != "work_kind"}}]}}
+
+    monkeypatch.setattr(support_fit,
+        "run_history_selected_support_fit_attempt", run_attempt)
+    closure_calls: list[dict[str, Any]] = []
+
+    def verify_closure(**kwargs: Any) -> dict[str, Any]:
+        closure_calls.append(kwargs)
+        return {"evidence_id": kwargs["evidence_ref"]["evidence_id"],
+            "evidence_digest": kwargs["evidence_ref"]["evidence_digest"],
+            "verified": True,
+            "bindings": dict(kwargs["expected_bindings"])}
+
+    backing: dict[str, dict[str, Any]] = {}
+    verifier: Any = lambda **_kwargs: {}
+    result = run_cumulative_closed_generation_strategy_history_condition(
+        protocol=_PROTOCOL,
+        attempt_specs=_attempt_specs("relevant_experience_available"),
+        closed_history_generations=source_rows,
+        target_generation_index=2,
+        history_generation_closure_verifier=verify_closure,
+        store_factory=lambda: _FakeStore(backing,
+            Path("/tmp/cumulative-closed-history-test")),
+        feedback_trace_evidence_verifier=verifier,
+        execution_evidence_verifier=verifier,
+        outcome_evidence_verifier=verifier)
+
+    assert result["history_policy"] == "cumulative_closed_generations"
+    assert [row["source_generation_index"]
+        for row in result["closed_history_generations"]] == [0, 1]
+    assert len(runner_calls) == len(_TASKS)
+    assert all(len(call["history_selection_inputs"]["history_records"]) == 2
+        for call in runner_calls)
+    assert all(call["preselection_history_recheck"]["bundle_count"] == 4
+        for call in runner_calls)
+    assert len(closure_calls) == (len(_TASKS) + 1) * 2
+
+
+def test_cumulative_closed_history_rejects_generation_gap_before_store(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(feedback_contract,
+        "verify_strategy_outcome_receipt_bundle",
+        lambda **kwargs: dict(kwargs["bundle"]))
+    source = {
+        "source_protocol_id": "source-protocol-1",
+        "source_protocol_digest": "sha256:" + "1" * 64,
+        "source_generation_id": "generation-1",
+        "source_generation_index": 1,
+        "scorer_revision_digest": "sha256:" + "3" * 64,
+        "closure_evidence_ref": {
+            "evidence_id": "closure-1",
+            "evidence_digest": "sha256:" + "5" * 64,
+            "evidence_type": "closed_strategy_history_generation"},
+        "receipt_bundles": [{"outcome_record": {
+            "record_id": "record-1",
+            "record_digest": "sha256:" + "7" * 64,
+            "source_task_digest": "sha256:" + "9" * 64}}],
+    }
+    factory_calls = 0
+
+    def factory() -> _FakeStore:
+        nonlocal factory_calls
+        factory_calls += 1
+        return _FakeStore({}, Path("/tmp/cumulative-closed-history-test"))
+
+    verifier: Any = lambda **_kwargs: {}
+    with pytest.raises(ValueError,
+            match="cumulative_closed_history_generation_sequence_invalid"):
+        run_cumulative_closed_generation_strategy_history_condition(
+            protocol=_PROTOCOL,
+            attempt_specs=_attempt_specs("relevant_experience_available"),
+            closed_history_generations=[source], target_generation_index=2,
+            history_generation_closure_verifier=verifier,
+            store_factory=factory,
+            feedback_trace_evidence_verifier=verifier,
+            execution_evidence_verifier=verifier,
+            outcome_evidence_verifier=verifier)
+    assert factory_calls == 0
+
+
+def test_cumulative_closed_history_rejects_unverified_source_before_store(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(feedback_contract,
+        "verify_strategy_outcome_receipt_bundle",
+        lambda **kwargs: dict(kwargs["bundle"]))
+    source = {
+        "source_protocol_id": "source-protocol-0",
+        "source_protocol_digest": "sha256:" + "1" * 64,
+        "source_generation_id": "generation-0",
+        "source_generation_index": 0,
+        "scorer_revision_digest": "sha256:" + "3" * 64,
+        "closure_evidence_ref": {
+            "evidence_id": "closure-0",
+            "evidence_digest": "sha256:" + "5" * 64,
+            "evidence_type": "closed_strategy_history_generation"},
+        "receipt_bundles": [{"outcome_record": {
+            "record_id": "record-0",
+            "record_digest": "sha256:" + "7" * 64,
+            "source_task_digest": "sha256:" + "9" * 64}}],
+    }
+    factory_calls = 0
+
+    def factory() -> _FakeStore:
+        nonlocal factory_calls
+        factory_calls += 1
+        return _FakeStore({}, Path("/tmp/cumulative-closed-history-test"))
+
+    def reject_closure(**kwargs: Any) -> dict[str, Any]:
+        return {"evidence_id": kwargs["evidence_ref"]["evidence_id"],
+            "evidence_digest": kwargs["evidence_ref"]["evidence_digest"],
+            "verified": False,
+            "bindings": dict(kwargs["expected_bindings"])}
+
+    verifier: Any = lambda **_kwargs: {}
+    with pytest.raises(ValueError,
+            match="static_seed_strategy_history_generation_unclosed"):
+        run_cumulative_closed_generation_strategy_history_condition(
+            protocol=_PROTOCOL,
+            attempt_specs=_attempt_specs("relevant_experience_available"),
+            closed_history_generations=[source], target_generation_index=1,
+            history_generation_closure_verifier=reject_closure,
             store_factory=factory,
             feedback_trace_evidence_verifier=verifier,
             execution_evidence_verifier=verifier,
