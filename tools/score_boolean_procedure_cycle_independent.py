@@ -46,6 +46,10 @@ def _digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(_canonical(value)).hexdigest()
 
 
+def _is_digest(value: Any) -> bool:
+    return isinstance(value, str) and _DIGEST.fullmatch(value) is not None
+
+
 def _check_input(value: Any, expected_type: str) -> None:
     if expected_type == "integer":
         valid = type(value) is int and abs(value) <= _MAX_INT
@@ -494,11 +498,55 @@ def score_boolean_procedure_cycle_task(*, task: Mapping[str, Any],
 
 
 def _score_semantic(score: Mapping[str, Any]) -> dict[str, Any]:
-    if (not isinstance(score, Mapping)
+    expected_keys = {"schema_version", "task_digest", "response_digest",
+        "task_family_id", "qualification_probe_count", "heldout_probe_count",
+        "outcomes_by_role", "probe_outcomes",
+        "reference_answers_evaluated", "answer_values_recorded",
+        "answer_values_revealed", "authority", "score_digest"}
+    if (not isinstance(score, Mapping) or set(score) != expected_keys
             or score.get("schema_version") != SCORE_SCHEMA
-            or not _DIGEST.fullmatch(str(score.get("task_digest", "")))
-            or not _DIGEST.fullmatch(str(score.get("response_digest", "")))
-            or not _DIGEST.fullmatch(str(score.get("score_digest", "")))):
+            or not _is_digest(score.get("task_digest"))
+            or not _is_digest(score.get("response_digest"))
+            or not _is_digest(score.get("score_digest"))
+            or not isinstance(score.get("task_family_id"), str)
+            or _ID.fullmatch(score["task_family_id"]) is None
+            or type(score.get("qualification_probe_count")) is not int
+            or score["qualification_probe_count"] < 0
+            or type(score.get("heldout_probe_count")) is not int
+            or score["heldout_probe_count"] < 0
+            or score.get("reference_answers_evaluated") is not True
+            or score.get("answer_values_recorded") is not False
+            or score.get("answer_values_revealed") is not False
+            or score.get("authority") is not False
+            or not isinstance(score.get("probe_outcomes"), list)
+            or len(score["probe_outcomes"]) != (
+                score["qualification_probe_count"]
+                + score["heldout_probe_count"])):
+        raise BooleanProcedureScoreError("boolean_cycle_score_invalid")
+    role_counts: dict[str, Counter[str]] = {
+        "qualification": Counter(), "heldout": Counter()}
+    commitments: set[str] = set()
+    for row in score["probe_outcomes"]:
+        if (not isinstance(row, Mapping)
+                or set(row) != {"probe_commitment", "role", "outcome"}
+                or not _is_digest(row.get("probe_commitment"))
+                or row["probe_commitment"] in commitments
+                or not isinstance(row.get("role"), str)
+                or row["role"] not in role_counts
+                or not isinstance(row.get("outcome"), str)
+                or row["outcome"] not in {
+                    "correct", "wrong", "abstained", "invalid"}):
+            raise BooleanProcedureScoreError("boolean_cycle_score_invalid")
+        commitments.add(row["probe_commitment"])
+        role_counts[row["role"]][row["outcome"]] += 1
+    expected_roles = {"qualification": score["qualification_probe_count"],
+        "heldout": score["heldout_probe_count"]}
+    if score.get("outcomes_by_role") != {
+            role: {outcome: role_counts[role][outcome] for outcome in (
+                "correct", "wrong", "abstained", "invalid")}
+            for role in expected_roles} or any(
+            sum(role_counts[role].values()) != expected_count
+            for role, expected_count in expected_roles.items()):
         raise BooleanProcedureScoreError("boolean_cycle_score_invalid")
     semantic = {key: value for key, value in score.items()
         if key != "score_digest"}
@@ -513,8 +561,8 @@ def create_boolean_procedure_score_attestation(*,
         signer: Any) -> dict[str, Any]:
     """Sign a score binding with a scorer-process-owned Ed25519 signer."""
     semantic_score = _score_semantic(score)
-    if (not _DIGEST.fullmatch(protocol_digest)
-            or not _DIGEST.fullmatch(scorer_software_digest)
+    if (not _is_digest(protocol_digest)
+            or not _is_digest(scorer_software_digest)
             or not isinstance(signing_key_id, str)
             or _ID.fullmatch(signing_key_id) is None
             or not callable(signer)):
@@ -550,8 +598,8 @@ def verify_boolean_procedure_score_attestation(*,
         expected_fields = {"schema_version", "protocol_digest",
             "scorer_software_digest", "signing_key_id", "task_digest",
             "response_digest", "score_digest", "authority", "signature"}
-        if (not _DIGEST.fullmatch(protocol_digest)
-                or not _DIGEST.fullmatch(scorer_software_digest)
+        if (not _is_digest(protocol_digest)
+                or not _is_digest(scorer_software_digest)
                 or not isinstance(signing_key_id, str)
                 or _ID.fullmatch(signing_key_id) is None
                 or not isinstance(public_key, bytes) or len(public_key) != 32

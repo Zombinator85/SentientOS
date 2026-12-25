@@ -217,6 +217,14 @@ def test_score_attestation_binds_protocol_software_response_and_score():
         protocol_digest=protocol_digest,
         scorer_software_digest=software_digest,
         signing_key_id="fixture-scorer-v1", score=score, signer=signer.sign)
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_score_invalid"):
+        create_boolean_procedure_score_attestation(
+            protocol_digest=protocol_digest,
+            scorer_software_digest=software_digest,
+            signing_key_id="fixture-scorer-v1",
+            score={**score, "hidden_program": task["program"]},
+            signer=signer.sign)
 
     assert verify_boolean_procedure_score_attestation(
         protocol_digest=protocol_digest,
