@@ -18403,8 +18403,14 @@ class DurableDevelopmentalLearningRunner:
                     raise ValueError("durable_learning_prompt_guard_not_invoked")
                 score, scorer_attestation = self._score(protocol, task_digest,
                     "acquisition", invocation["output"])
-                task_feedback_digests = [row["feedback_digest"]
-                    for row in feedback_by_task[task_digest]]
+                task_feedback_digests: list[str] = []
+                for row in feedback_by_task[task_digest]:
+                    feedback_digest = row.get("feedback_digest")
+                    if (not isinstance(feedback_digest, str)
+                            or not feedback_digest):
+                        raise ValueError(
+                            "durable_learning_feedback_digest_invalid")
+                    task_feedback_digests.append(feedback_digest)
                 outcome = make_durable_learning_outcome(protocol=protocol,
                     phase="acquisition", condition=condition,
                     task_digest=task_digest, prompt_digest=guard.prompt_digest,
