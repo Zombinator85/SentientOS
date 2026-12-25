@@ -17,6 +17,7 @@ from tools.score_boolean_procedure_cycle_independent import (
 )
 from tools.score_boolean_procedure_cycle_packets import (
     _process_request,
+    _valid_oracle_request_name,
     FREEZE_SCHEMA,
     RUNNER_OUTPUT_SCHEMA,
     CycleOraclePacketError,
@@ -39,6 +40,13 @@ from tools.search_boolean_procedure_cycle_candidates import CycleSearchEventCapt
 
 
 pytestmark = pytest.mark.no_legacy_skip
+
+
+def test_oracle_request_name_allowlist_includes_only_fixed_source_close():
+    assert _valid_oracle_request_name("cycle-score-source-seed-close.json")
+    assert _valid_oracle_request_name("source-seed-close.json")
+    assert not _valid_oracle_request_name("source-seed-close-copy.json")
+    assert not _valid_oracle_request_name("../source-seed-close.json")
 
 
 ARCHIVE_DIGEST = "sha256:" + "a" * 64

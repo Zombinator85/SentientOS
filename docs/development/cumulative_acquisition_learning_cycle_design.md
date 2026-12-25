@@ -574,6 +574,10 @@ acquired competence survives restart.
   target generations, restart recovery, and signed close barriers end to end.
   No pilot cohort should be generated until that controller and its restart
   and lifecycle-cost accounting are implemented and tested.
+  The source-stage close bridge writes the fixed names
+  `source-seed-close.json` and `source-seed-close.result.json`; the oracle CLI
+  and process adapter now allow those exact names alongside ordinary
+  `cycle-score-*.json` packets, and reject other names.
 - Use an automated supervisor only as the trusted router between those
   identities; it must not place sealed files in any runner-readable directory
   or include answer material in runner arguments, environment, logs, or output.

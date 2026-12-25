@@ -33,6 +33,11 @@ _ARM_SLUGS = {
     "ordinary-exposure": "exposure",
 }
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.json\Z")
+_ORACLE_REQUEST_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
+_ORACLE_RESULT_NAME = re.compile(
+    r"cycle-score-[A-Za-z0-9_.-]{1,120}\.result\.json\Z")
+_SOURCE_SEED_CLOSE_REQUEST_NAME = "source-seed-close.json"
+_SOURCE_SEED_CLOSE_RESULT_NAME = "source-seed-close.result.json"
 _MAX_OUTPUT_BYTES = 65_536
 _MAX_TIMEOUT_SECONDS = 900
 
@@ -81,7 +86,15 @@ def _request_command(*, role: str, arm_condition: str | None,
         command.extend(f"{key}={value}" for key, value in environment.items())
         command.extend(("/usr/bin/python3", "-m", module, action))
         return identity, command
-    if not isinstance(request_name, str) or _NAME.fullmatch(request_name) is None:
+    if not isinstance(request_name, str):
+        raise CycleRunnerProcessError("cycle_process_request_name_invalid")
+    if role == "oracle":
+        valid_request_name = (
+            _ORACLE_REQUEST_NAME.fullmatch(request_name) is not None
+            or request_name == _SOURCE_SEED_CLOSE_REQUEST_NAME)
+    else:
+        valid_request_name = _NAME.fullmatch(request_name) is not None
+    if not valid_request_name:
         raise CycleRunnerProcessError("cycle_process_request_name_invalid")
     root = repository_root.resolve(strict=True)
     if not root.is_dir():
@@ -183,7 +196,8 @@ def _parse_response(*, role: str, output: bytes) -> dict[str, Any]:
                     "search_exhausted", "search_budget_exceeded"}):
             raise CycleRunnerProcessError("cycle_process_response_invalid")
     elif role == "oracle" and (not isinstance(value.get("result_name"), str)
-            or not _NAME.fullmatch(value["result_name"])
+            or (_ORACLE_RESULT_NAME.fullmatch(value["result_name"]) is None
+                and value["result_name"] != _SOURCE_SEED_CLOSE_RESULT_NAME)
             or not isinstance(value.get("packet_digest"), str)
             or not re.fullmatch(r"sha256:[0-9a-f]{64}",
                 value["packet_digest"])
