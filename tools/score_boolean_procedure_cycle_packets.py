@@ -2395,10 +2395,14 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
     responses: dict[str, dict[str, Mapping[str, Any]]] = {}
     packet_digests: dict[str, dict[str, str]] = {}
     acquisition_receipt_digests: dict[str, dict[str, str]] = {}
+    selection_receipt_digests: dict[str, dict[str, str]] = {}
+    selected_policy_ids: dict[str, dict[str, str]] = {}
     for arm in ARMS:
         responses[arm] = {}
         packet_digests[arm] = {}
         acquisition_receipt_digests[arm] = {}
+        selection_receipt_digests[arm] = {}
+        selected_policy_ids[arm] = {}
         for task_digest in sorted(task_by_digest):
             try:
                 packet = read_response(arm_condition=arm,
@@ -2535,10 +2539,17 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
             packet_digests[arm][task_digest] = packet["packet_digest"]
             acquisition_receipt_digests[arm][task_digest] = receipt[
                 "acquisition_digest"]
+            selection_receipt_digests[arm][task_digest] = packet[
+                "policy_selection_receipt_digest"]
+            selected_policy_ids[arm][task_digest] = session[
+                "selected_query_policy_id"]
     try:
         close_packet = close_baseline_generation(cohort=target,
             generation_index=request["generation_index"],
             program_responses_by_arm=responses,
+            policy_selection_receipt_digests_by_arm=selection_receipt_digests,
+            acquisition_receipt_digests_by_arm=acquisition_receipt_digests,
+            selected_query_policy_ids_by_arm=selected_policy_ids,
             protocol_digest=freeze["protocol_digest"],
             scorer_software_digest=freeze["scorer_software_digest"],
             signing_key_id=signing_key_id, signer=key.sign)
