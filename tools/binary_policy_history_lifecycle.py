@@ -284,6 +284,7 @@ def run_binary_policy_history_task(*, runtime: Any, request_prefix: str,
         "policy_selection_receipt_digest": policy_selection_receipt_digest,
         "oracle_public_key_hex": oracle_public_key_hex}
     costs: list[dict[str, Any]] = []
+    prior_feedback_packets: list[dict[str, Any]] = []
     begin_name = request_prefix + "-begin.json"
     begin_request = {**common, "action": "begin", "candidates": candidates,
         "acquisition_probe_pool": acquisition_probe_pool,
@@ -322,6 +323,9 @@ def run_binary_policy_history_task(*, runtime: Any, request_prefix: str,
             "sequence_index": sequence_index,
             "query": dict(feedback_request["query"]),
         }
+        if prior_feedback_packets:
+            oracle_request["prior_feedback_packets"] = list(
+                prior_feedback_packets)
         if has_history:
             oracle_request.update({"history_condition": history_condition,
                 "source_close_result_name": source_close_result_name})
@@ -352,6 +356,7 @@ def run_binary_policy_history_task(*, runtime: Any, request_prefix: str,
                 or signed_feedback.get("authority") is not False):
             raise BinaryHistoryLifecycleError(
                 "binary_history_lifecycle_feedback_binding_invalid")
+        prior_feedback_packets.append(dict(oracle_packet))
         advance_name = f"{request_prefix}-feedback-{sequence_index}.json"
         advance_request = {**common, "action": "advance",
             "session": dict(session), "feedback_packet": dict(signed_feedback)}
