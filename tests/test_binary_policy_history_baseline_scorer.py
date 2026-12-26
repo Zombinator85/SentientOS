@@ -43,6 +43,8 @@ from work.binary_policy_history_baseline_scorer import (
     TARGET_FAMILY_BY_GENERATION,
     BaselineScoreError,
     close_baseline_generation,
+    baseline_query_task_profile_digest,
+    build_binary_policy_history_empty_history_selection,
     create_binary_policy_history_feedback_response,
     score_baseline,
     verify_binary_policy_history_feedback_receipt,
@@ -235,6 +237,33 @@ def test_oracle_replays_history_and_query_before_signing_one_feedback_bit() -> N
                 serialization.Encoding.Raw, serialization.PublicFormat.Raw))
 
 
+def test_empty_history_selection_is_profile_scoped_and_uses_fixed_fallback():
+    cohort, _ = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "b" * 64)
+    archive = build_binary_policy_history_candidate_library(cohort=cohort)
+    left, right = cohort["tasks"][0], cohort["tasks"][12]
+    assert left["task_family_id"] != right["task_family_id"]
+    assert baseline_query_task_profile_digest(task=left) == (
+        baseline_query_task_profile_digest(task=right))
+    candidates = [row for row in archive["candidates"]
+        if row["task_family_id"] == left["task_family_id"]]
+    probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+        for row in left["probe_rows"] if row["role"] == "acquisition"]
+
+    selection, inputs, verify_inventory, verify_outcome = (
+        build_binary_policy_history_empty_history_selection(
+            candidates=candidates, acquisition_probe_pool=probes, task=left,
+            freeze_digest="sha256:" + "e" * 64,
+            default_strategy_id=QUERY_POLICY_FIRST_SPLIT))
+
+    assert selection["selected_strategy_id"] == QUERY_POLICY_FIRST_SPLIT
+    assert selection["history_selection_record"]["fallback_reason"] == (
+        "insufficient_matching_history")
+    assert inputs["history_records"] == []
+    assert inputs["history_task_profile_digests"] != [
+        baseline_query_task_profile_digest(task=left)]
+    assert callable(verify_inventory) and callable(verify_outcome)
+
 def test_oracle_rejects_selection_history_changed_after_selection() -> None:
     cohort, _ = prepare_binary_policy_history_baseline_cohort(
         protocol_digest="sha256:" + "b" * 64)
@@ -282,19 +311,21 @@ def test_candidate_archive_is_shared_bounded_and_covers_every_task_program() -> 
         "candidate_archive_digest"]
     assert binary_policy_procedure_archive_digest(archive["candidates"]) == (
         archive["candidate_archive_digest"])
+    compatible_candidates = [row for row in archive["candidates"]
+        if row["task_family_id"] == TARGET_FAMILY_BY_GENERATION[0][0]]
     query = select_binary_output_match_query(
-        candidates=archive["candidates"],
+        candidates=compatible_candidates,
         probe_pool=[{"probe_id": "shared-library-probe",
             "input": "baseline probe text"}],
         max_program_evaluations=2048,
     )
-    assert query["candidate_digest_set_digest"] == archive[
-        "candidate_archive_digest"]
+    assert query["candidate_digest_set_digest"] == (
+        binary_policy_procedure_archive_digest(compatible_candidates))
     assert archive["candidate_count"] <= 4096
     assert archive["candidate_count"] == 982
     assert {depth: sum(len(row["program"]) == depth
         for row in archive["candidates"]) for depth in (1, 2, 3)} == {
-            1: 14, 2: 200, 3: 768,
+            1: 22, 2: 192, 3: 768,
         }
     assert archive["source_family_candidate_counts"] == {
         "baseline-source-first-token-literal-v1": 4,
@@ -392,6 +423,7 @@ def test_source_roster_is_paired_disjoint_and_covered_by_fixed_archive() -> None
     assert audit["cross_source_and_target_inputs_disjoint"] is True
 
     for task in source_roster["tasks"]:
+        assert boolean_procedure_task_digest(task=task).startswith("sha256:")
         assert task["task_family_id"] in expected_counts
         assert len(task["probe_rows"]) == 13
         assert {row["role"] for row in task["probe_rows"]} == {

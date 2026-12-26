@@ -65,6 +65,7 @@ SCORES = ROOT / "scores"
 COHORT_PATH = PRIVATE / "cohort.json"
 SEED_COHORT_PATH = PRIVATE / "seed-cohort.json"
 FREEZE_PATH = PRIVATE / "cycle-freeze.json"
+BASELINE_BUNDLE_PATH = PRIVATE / "binary-history-baseline-bundle.json"
 SOURCE_SEED_COHORT_PATH = PRIVATE / "source-seed-cohort.json"
 SOURCE_FREEZE_PATH = PRIVATE / "source-cycle-freeze.json"
 SIGNING_KEY_PATH = SCORES / "oracle-ed25519.pem"
@@ -1522,6 +1523,145 @@ def _key_identity(*, key_path: Path) -> tuple[Any, bytes, str]:
     return key, public, key_id
 
 
+def _process_binary_history_feedback(*, request: Mapping[str, Any],
+        bundle: Mapping[str, Any], key: Any, signing_key_id: str
+        ) -> dict[str, Any]:
+    """Verify a sealed baseline and sign one replayed empty-history query bit."""
+    from work.binary_policy_history_baseline_scorer import (
+        BaselineScoreError,
+        build_binary_policy_history_empty_history_selection,
+        create_binary_policy_history_feedback_response,
+    )
+    from work.binary_policy_history_candidate_library import (
+        verify_binary_policy_history_candidate_library,
+    )
+
+    request_fields = {"schema_version", "action", "freeze_digest",
+        "task_digest", "task_family_id", "selected_query_policy_id",
+        "policy_selection_receipt_digest", "sequence_index", "query"}
+    if (not isinstance(request, Mapping) or set(request) != request_fields
+            or request.get("schema_version")
+                != "sentientos.binary_policy_history_baseline_oracle_request:v1"
+            or request.get("action") != "binary_history_feedback"
+            or not _valid_digest(request.get("freeze_digest"))
+            or not _valid_digest(request.get("task_digest"))
+            or not isinstance(request.get("task_family_id"), str)
+            or type(request.get("sequence_index")) is not int
+            or request["sequence_index"] < 0
+            or not isinstance(request.get("query"), Mapping)):
+        raise CycleOraclePacketError("cycle_oracle_binary_history_request_invalid")
+    if (not isinstance(bundle, Mapping)
+            or set(bundle) != {"schema_version", "freeze", "target_cohort",
+                "source_roster", "candidate_archive"}
+            or bundle.get("schema_version")
+                != "sentientos.binary_policy_history_baseline_bundle:v1"):
+        raise CycleOraclePacketError("cycle_oracle_binary_history_bundle_invalid")
+    freeze = bundle["freeze"]
+    freeze_fields = {"schema_version", "protocol_digest", "signing_key_id",
+        "target_cohort_digest", "target_audit_digest", "source_roster_digest",
+        "source_audit_digest", "candidate_archive_digest",
+        "candidate_archive_file_digest", "implementation_file_digests",
+        "scorer_software_digest", "target_task_count", "source_task_count",
+        "answer_values_recorded", "authority", "freeze_digest"}
+    target = bundle["target_cohort"]
+    source = bundle["source_roster"]
+    archive = bundle["candidate_archive"]
+    if (not isinstance(freeze, Mapping) or set(freeze) != freeze_fields
+            or freeze.get("schema_version")
+                != "sentientos.binary_policy_history_baseline_freeze:v1"
+            or freeze.get("freeze_digest") != request["freeze_digest"]
+            or freeze.get("answer_values_recorded") is not False
+            or freeze.get("authority") is not False
+            or freeze.get("signing_key_id") != signing_key_id
+            or not isinstance(target, Mapping) or not isinstance(source, Mapping)
+            or not isinstance(archive, Mapping)
+            or not isinstance(target.get("tasks"), list)
+            or not isinstance(source.get("tasks"), list)
+            or not isinstance(archive.get("candidates"), list)
+            or freeze.get("target_cohort_digest") != _digest(target)
+            or freeze.get("source_roster_digest") != _digest(source)
+            or freeze.get("candidate_archive_file_digest")
+                != _bytes_digest(_canonical(archive))
+            or freeze.get("candidate_archive_digest")
+                != archive.get("archive_digest")
+            or freeze.get("target_task_count") != len(target.get("tasks", []))
+            or freeze.get("source_task_count") != len(source.get("tasks", []))
+            or freeze.get("implementation_file_digests")
+                != current_implementation_file_digests()
+            or freeze.get("scorer_software_digest")
+                != current_scorer_software_digest()
+            or request["freeze_digest"] != _digest({key: value
+                for key, value in freeze.items() if key != "freeze_digest"})):
+        raise CycleOraclePacketError("cycle_oracle_binary_history_freeze_invalid")
+    try:
+        verify_binary_policy_history_candidate_library(cohort=target,
+            archive=archive, source_tasks=source["tasks"])
+    except (TypeError, ValueError) as exc:
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_archive_invalid") from exc
+    task_rows = [*target["tasks"], *source["tasks"]]
+    task_digest = request["task_digest"]
+    matching_tasks = [task for task in task_rows
+        if boolean_procedure_task_digest(task=task) == task_digest]
+    if len(matching_tasks) != 1:
+        raise CycleOraclePacketError("cycle_oracle_binary_history_task_invalid")
+    task = matching_tasks[0]
+    if (task.get("task_family_id") != request["task_family_id"]
+            or request.get("selected_query_policy_id") not in {
+                "maximum_entropy:v1", "first_discriminating_split:v1"}):
+        raise CycleOraclePacketError("cycle_oracle_binary_history_task_invalid")
+    candidates = [candidate for candidate in archive["candidates"]
+        if candidate.get("task_family_id") == task["task_family_id"]]
+    acquisition_probe_pool = [{"probe_id": row["probe_id"],
+        "input": row["input"]} for row in task["probe_rows"]
+        if row.get("role") == "acquisition"]
+    if not candidates or not acquisition_probe_pool:
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_task_scope_invalid")
+    try:
+        selection, selection_inputs, inventory_verifier, outcome_verifier = (
+            build_binary_policy_history_empty_history_selection(
+                candidates=candidates,
+                acquisition_probe_pool=acquisition_probe_pool, task=task,
+                freeze_digest=request["freeze_digest"],
+                default_strategy_id=request["selected_query_policy_id"]))
+        if selection.get("selection_receipt_digest") != request[
+                "policy_selection_receipt_digest"]:
+            raise BaselineScoreError("baseline_feedback_selection_replay_mismatch")
+        feedback = create_binary_policy_history_feedback_response(
+            task=task, task_digest=task_digest,
+            task_family_id=task["task_family_id"], candidates=candidates,
+            acquisition_probe_pool=acquisition_probe_pool,
+            query=request["query"],
+            selected_query_policy_id=request["selected_query_policy_id"],
+            policy_selection_receipt_digest=request[
+                "policy_selection_receipt_digest"],
+            sequence_index=request["sequence_index"],
+            selection_receipt=selection, selection_inputs=selection_inputs,
+            history_inventory_verifier=inventory_verifier,
+            outcome_evidence_verifier=outcome_verifier,
+            protocol_digest=freeze["protocol_digest"],
+            scorer_software_digest=freeze["scorer_software_digest"],
+            signing_key_id=signing_key_id, signer=key.sign)
+    except (BaselineScoreError, TypeError, ValueError) as exc:
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_feedback_invalid") from exc
+    semantic = {"schema_version":
+            "sentientos.binary_policy_history_baseline_feedback_result:v1",
+        "action": "binary_history_feedback",
+        "freeze_digest": request["freeze_digest"],
+        "task_digest": task_digest,
+        "task_family_id": task["task_family_id"],
+        "selected_query_policy_id": request["selected_query_policy_id"],
+        "policy_selection_receipt_digest": request[
+            "policy_selection_receipt_digest"],
+        "sequence_index": request["sequence_index"],
+        "feedback_packet": feedback,
+        "target_output_value_accessed": False,
+        "authority": False}
+    return {**semantic, "packet_digest": _digest(semantic)}
+
+
 def _show_key() -> dict[str, Any]:
     """Return the provisioned oracle identity without exposing its secret."""
     _, public, key_id = _key_identity(key_path=SIGNING_KEY_PATH)
@@ -2349,6 +2489,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         request_path = SCORES / args.request_name
         request = _read_json(path=request_path, owner=CUSTODIAN,
             group=SEALED_GROUP, mode=0o440)
+        if request.get("action") == "binary_history_feedback":
+            bundle = _read_json(path=BASELINE_BUNDLE_PATH, owner=CUSTODIAN,
+                group=SEALED_GROUP, mode=0o440)
+            key, _, key_id = _key_identity(key_path=SIGNING_KEY_PATH)
+            packet = _process_binary_history_feedback(request=request,
+                bundle=bundle, key=key, signing_key_id=key_id)
+            output_path = SCORES / (args.request_name[:-5] + ".result.json")
+            packet_digest = _atomic_publish(path=output_path, payload=packet)
+            print(json.dumps({"result_name": output_path.name,
+                "packet_digest": packet_digest, "authority": False},
+                sort_keys=True, separators=(",", ":")))
+            return 0
         expected_archive_digest = None
         source_action_map = {
             "source_seed_policy_attestation": "seed_policy_attestation",

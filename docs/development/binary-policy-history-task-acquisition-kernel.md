@@ -36,6 +36,16 @@ candidate archive, probe pool, query, and sequence index. This API does not
 launch isolated processes or establish that caller-provided files are
 inaccessible to the acquisition runner.
 
+The trusted cycle-oracle command also accepts a
+`binary_history_feedback` request. It loads the sealed baseline bundle from
+the custodian-only private directory, verifies its freeze, implementation
+pins, candidate archive, task, selection, and query, then publishes the signed
+one-bit response through the existing oracle result path. The request contains
+the selected query and its bindings; the private task roster, reference
+program, signing key, and target output stay in the oracle process. This
+provides the feedback endpoint for the baseline runner, not a complete
+multi-generation experiment or an independent score by itself.
+
 The WSL process adapter routes each baseline arm to a dedicated runner
 identity and fixed step entrypoint. The entrypoint accepts `begin` and
 `advance` packets, checks custodian-owned inbox permissions, verifies the

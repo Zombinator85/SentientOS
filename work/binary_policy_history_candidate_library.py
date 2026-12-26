@@ -100,7 +100,8 @@ def build_binary_policy_history_candidate_library(*,
     candidates_by_program: dict[tuple[str, bytes], dict[str, Any]] = {}
 
     def add(family_id: str, terminal_op: str,
-            program: list[dict[str, Any]]) -> None:
+            program: list[dict[str, Any]], *,
+            input_type: str = "text") -> None:
         program_digest = _digest({"task_family_id": family_id,
             "program": program})
         key = (family_id, _canonical(program))
@@ -108,7 +109,7 @@ def build_binary_policy_history_candidate_library(*,
             candidates_by_program[key] = build_experimental_program_candidate(
                 candidate_id="baseline-" + program_digest[7:],
                 task_family_id=family_id,
-                input_type="text",
+                input_type=input_type,
                 output_type="boolean",
                 program=program,
                 recurrence_context_id=library_context,
@@ -150,9 +151,8 @@ def build_binary_policy_history_candidate_library(*,
         else:
             for literal in symbols:
                 add(family_id, source_op, [
-                    {"op": "text_split_whitespace"},
-                    {"op": source_op, "value": literal},
-                ])
+                    {"op": source_op, "value": literal}],
+                    input_type="sequence_text")
 
     candidates = sorted(candidates_by_program.values(),
         key=lambda row: row["candidate_digest"])

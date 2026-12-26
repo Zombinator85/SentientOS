@@ -35,6 +35,7 @@ from sentientos.experimental_binary_feedback_acquisition import (
 )
 from work.binary_policy_history_selection import (
     binary_policy_procedure_archive_digest,
+    select_binary_query_policy_from_verified_history,
     verify_binary_query_policy_history_selection,
 )
 
@@ -83,6 +84,109 @@ _FAMILY_WITNESS_INPUTS = (
 
 class BaselineScoreError(ValueError):
     """The private roster or runner responses violate the scoring contract."""
+
+
+def baseline_query_task_profile_digest(*, task: Mapping[str, Any]) -> str:
+    """Return the planned transferable profile for text Boolean tasks.
+
+    The profile deliberately excludes task-family labels, private programs,
+    recurrence nonces, probe contents, and nominal program depth. It binds the
+    shared text grammar and acquisition-example count so strategy records from
+    source and target tasks have a common, inspectable transfer scope.
+    """
+    rows = task.get("probe_rows") if isinstance(task, Mapping) else None
+    input_type = task.get("input_type") if isinstance(task, Mapping) else None
+    if (not isinstance(rows, list)
+            or input_type not in {"text", "sequence_text"}
+            or sum(isinstance(row, Mapping)
+                and row.get("role") == "acquisition" for row in rows) < 1):
+        raise BaselineScoreError("baseline_task_profile_input_invalid")
+    acquisition_count = sum(isinstance(row, Mapping)
+        and row.get("role") == "acquisition" for row in rows)
+    return _digest({"schema_version":
+            "sentientos.binary_policy_history_query_task_profile:v1",
+        "input_domain_class": "text_or_sequence_text",
+        "grammar_id": TEXT_CANDIDATE_GRAMMAR,
+        "acquisition_probe_count": acquisition_count})
+
+
+def build_binary_policy_history_empty_history_selection(*,
+        candidates: Sequence[Mapping[str, Any]],
+        acquisition_probe_pool: Sequence[Mapping[str, Any]], task: Mapping[str, Any],
+        freeze_digest: str, default_strategy_id: str,
+        max_program_evaluations: int = 65_536
+        ) -> tuple[dict[str, Any], dict[str, Any], Any, Any]:
+    """Replay a no-history query selection bound to one frozen baseline.
+
+    This path is for paired source acquisition and the explicit no-history
+    arm. It cannot manufacture prior outcomes; nonempty history needs the
+    separate sealed history-ledger verifier.
+    """
+    if (not _is_digest(freeze_digest)
+            or default_strategy_id not in {
+                QUERY_POLICY_FIRST_SPLIT, QUERY_POLICY_MAX_ENTROPY}
+            or type(max_program_evaluations) is not int
+            or max_program_evaluations < 1):
+        raise BaselineScoreError("baseline_empty_history_selection_invalid")
+    profile_digest = baseline_query_task_profile_digest(task=task)
+    archive_digest = binary_policy_procedure_archive_digest(candidates)
+    empty_history_profile_scope = _digest({"schema_version":
+        "sentientos.binary_policy_history_empty_profile_scope:v1",
+        "freeze_digest": freeze_digest})
+    revisions = {strategy_id: _digest({
+        "schema_version":
+            "sentientos.binary_policy_history_query_strategy_revision:v1",
+        "strategy_id": strategy_id,
+        "implementation": "sentientos.experimental_binary_feedback_acquisition",
+    }) for strategy_id in (QUERY_POLICY_FIRST_SPLIT, QUERY_POLICY_MAX_ENTROPY)}
+    empty_inventory = {
+        "evidence_id": "baseline-empty-history-" + freeze_digest[7:31],
+        "evidence_digest": _digest({"freeze_digest": freeze_digest,
+            "task_profile_digest": profile_digest,
+            "history_record_count": 0}),
+        "evidence_type": "frozen_strategy_outcome_inventory",
+    }
+    selection_inputs = {
+        "candidates": list(candidates),
+        "probe_pool": list(acquisition_probe_pool),
+        "task_profile_digest": profile_digest,
+        "strategy_revision_digests": revisions,
+        "history_records": [],
+        "history_task_profile_digests": [empty_history_profile_scope],
+        "history_inventory_evidence_ref": empty_inventory,
+        "default_strategy_id": default_strategy_id,
+        "minimum_observations_per_strategy": 2,
+        "max_program_evaluations": max_program_evaluations,
+    }
+
+    inventory_bindings = {
+        "history_inventory_digest": _digest([]),
+        "history_record_count": 0,
+        "task_profile_digest": profile_digest,
+        "history_task_profile_digests": [empty_history_profile_scope],
+        "procedure_archive_digest": archive_digest,
+        "strategy_revision_digests": revisions,
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+    }
+
+    def verify_inventory(*, evidence_ref: Mapping[str, Any],
+            expected_bindings: Mapping[str, Any]) -> dict[str, Any]:
+        if (dict(evidence_ref) != empty_inventory
+                or dict(expected_bindings) != inventory_bindings):
+            return {}
+        return {"evidence_id": empty_inventory["evidence_id"],
+            "evidence_digest": empty_inventory["evidence_digest"],
+            "verified": True, "bindings": inventory_bindings}
+
+    def reject_outcome(*, evidence_ref: Mapping[str, Any],
+            expected_bindings: Mapping[str, Any]) -> dict[str, Any]:
+        return {}
+
+    selection = select_binary_query_policy_from_verified_history(
+        **selection_inputs, history_inventory_verifier=verify_inventory,
+        outcome_evidence_verifier=reject_outcome)
+    return selection, selection_inputs, verify_inventory, reject_outcome
 
 
 def _is_digest(value: Any) -> bool:
