@@ -7,7 +7,9 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from tools.prepare_cognition_cycle_cohort import prepare_cognition_cycle_cohort
+from work.prepare_binary_policy_history_baseline_cohort import (
+    prepare_binary_policy_history_baseline_cohort,
+)
 from tools.score_boolean_procedure_cycle_independent import (
     PROGRAM_RESPONSE_SCHEMA,
     RESPONSE_SCHEMA,
@@ -16,6 +18,7 @@ from tools.score_boolean_procedure_cycle_independent import (
 import work.binary_policy_history_baseline_scorer as baseline_scorer
 from work.binary_policy_history_baseline_scorer import (
     ARMS,
+    TARGET_FAMILY_BY_GENERATION,
     BaselineScoreError,
     close_baseline_generation,
     score_baseline,
@@ -28,22 +31,9 @@ pytestmark = pytest.mark.no_legacy_skip
 
 def _cohort_and_responses() -> tuple[
         dict[str, Any], dict[str, list[dict[str, Any]]]]:
-    source, _ = prepare_cognition_cycle_cohort(
-        cycle_design_digest="sha256:" + "a" * 64,
-        target_tasks_per_generation=6)
-    by_depth = [source["generations"][generation]["tasks_by_condition"][
-        "no-library-no-history"] for generation in range(3)]
-    # Re-balance each source depth across all three checkpoints.
-    balanced = [copy.deepcopy(task) for checkpoint in range(3)
-        for depth in range(3)
-        for task in by_depth[depth][checkpoint * 2:checkpoint * 2 + 2]]
-    for generation in range(3):
-        for task in balanced[generation * 6:(generation + 1) * 6]:
-            task["task_family_id"] = f"baseline-target-family-{generation}"
-    cohort = {"schema_version":
-            "sentientos.binary_policy_history_baseline_cohort:v1",
-        "cohort_id": "baseline-fixture", "protocol_digest":
-            "sha256:" + "b" * 64, "tasks": balanced}
+    cohort, _ = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "b" * 64)
+    balanced = cohort["tasks"]
     responses = {}
     for arm in ARMS:
         arm_responses = []
@@ -71,12 +61,30 @@ def test_scores_four_arms_on_identical_depth_balanced_tasks() -> None:
         str(generation): {"1": 2, "2": 2, "3": 2}
         for generation in range(3)}
     assert report["target_family_ids_by_generation"] == {
-        str(generation): f"baseline-target-family-{generation}"
-        for generation in range(3)}
+        str(generation): family_id for generation, (family_id, _)
+        in enumerate(TARGET_FAMILY_BY_GENERATION)}
+    assert report["target_family_semantic_distinctness_verified"] is True
+    assert report["target_family_pairwise_witness_count"] == 3
     assert all(row["heldout_outcomes"]["abstained"] > 0
         for row in report["task_scores"])
     assert report["answer_values_revealed"] is False
     assert report["authority"] is False
+
+
+def test_private_roster_generator_certifies_semantic_families_and_depths() -> None:
+    cohort, audit = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "c" * 64)
+
+    assert len(cohort["tasks"]) == 18
+    assert audit["minimum_depth_certificates_verified"] is True
+    assert audit["target_families_semantically_distinct"] is True
+    assert audit["pairwise_family_witnesses_verified"] == 3
+    assert audit["cross_task_inputs_disjoint"] is True
+    assert audit["task_depths_by_family"] == {
+        family_id: {"1": 2, "2": 2, "3": 2}
+        for family_id, _ in TARGET_FAMILY_BY_GENERATION}
+    assert audit["answer_values_recorded"] is False
+    assert audit["authority"] is False
 
 
 def test_rejects_mixed_target_families_within_a_generation() -> None:
@@ -84,7 +92,7 @@ def test_rejects_mixed_target_families_within_a_generation() -> None:
     cohort["tasks"][1]["task_family_id"] = "other-target-family"
 
     with pytest.raises(BaselineScoreError,
-            match="baseline_score_target_family_contract_invalid"):
+            match="baseline_score_target_family_semantics_invalid"):
         score_baseline(cohort=cohort, responses_by_arm=responses)
 
 
@@ -94,7 +102,28 @@ def test_rejects_reusing_target_family_across_generations() -> None:
         task["task_family_id"] = "baseline-target-family-0"
 
     with pytest.raises(BaselineScoreError,
-            match="baseline_score_target_family_contract_invalid"):
+            match="baseline_score_target_family_semantics_invalid"):
+        score_baseline(cohort=cohort, responses_by_arm=responses)
+
+
+def test_rejects_family_id_with_another_terminal_semantics() -> None:
+    cohort, responses = _cohort_and_responses()
+    task = cohort["tasks"][0]
+    task["program"][-1] = {"op": "text_starts_with_literal",
+        "value": task["program"][-1]["value"]}
+
+    with pytest.raises(BaselineScoreError,
+            match="baseline_score_target_family_semantics_invalid"):
+        score_baseline(cohort=cohort, responses_by_arm=responses)
+
+
+def test_rejects_changed_family_witness_binding() -> None:
+    cohort, responses = _cohort_and_responses()
+    cohort["target_family_definitions"][0]["witness_digest"] = (
+        "sha256:" + "f" * 64)
+
+    with pytest.raises(BaselineScoreError,
+            match="baseline_score_input_invalid"):
         score_baseline(cohort=cohort, responses_by_arm=responses)
 
 
