@@ -213,13 +213,19 @@ families: first-token and last-token literal search after whitespace splitting,
 plus text-length parity as the unrelated control. The source relationship is a
 design hypothesis, not a transfer result. The 982-candidate archive binds its
 digest into the target cohort audit and verifies that every target program is
-represented. The builder can also check an explicitly supplied source program
-manifest against the same candidate set and bind a digest of that manifest;
-focused tests cover this path. It does not generate or freeze the proposed
-source roster, and no such roster has yet been checked, so complete
-source/target archive coverage remains unverified. The archive omits task
-rosters, probe inputs, expected outputs, and custody nonces. The acquisition
-runner and signed generation-close archive binding are also still missing.
+represented. A custodian-side in-memory builder now produces the proposed
+four related (two first-token and two last-token) plus ten parity-control
+source tasks, with acquisition, qualification, and held-out inputs. It checks
+input disjointness from the generated target cohort, verifies every source
+program against the same 982-candidate set, and returns an answer-free audit
+binding both the full private source-roster digest and its source
+program-manifest digest. CPU tests execute each proposed
+source procedure on its inputs and confirm both Boolean outcomes are
+represented. This is generator validation, not an overlap audit against prior
+cohorts or a frozen source roster. No acquisition attempts or transfer results
+exist from this roster. The archive omits task rosters, probe inputs, expected
+outputs, and custody nonces. The acquisition runner and signed
+generation-close archive binding are also still missing.
 
 ## Cost accounting and analysis
 

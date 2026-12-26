@@ -10,6 +10,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from work.prepare_binary_policy_history_baseline_cohort import (
     prepare_binary_policy_history_baseline_cohort,
+    prepare_binary_policy_history_source_roster,
+)
+from sentientos.experimental_procedural_skill import (
+    execute_experimental_candidate,
 )
 from work.binary_policy_history_candidate_library import (
     SOURCE_FAMILY_BY_KIND,
@@ -187,6 +191,47 @@ def test_candidate_archive_can_verify_proposed_source_program_coverage() -> None
             match="baseline_candidate_archive_source_coverage_failed"):
         build_binary_policy_history_candidate_library(
             cohort=cohort, source_tasks=source_tasks)
+
+
+def test_source_roster_is_paired_disjoint_and_covered_by_fixed_archive() -> None:
+    cohort, _ = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "a" * 64)
+    source_roster, audit = prepare_binary_policy_history_source_roster(
+        target_cohort=cohort)
+    archive = build_binary_policy_history_candidate_library(
+        cohort=cohort, source_tasks=source_roster["tasks"])
+    expected_counts = {
+        "baseline-source-first-token-literal-v1": 2,
+        "baseline-source-last-token-literal-v1": 2,
+        "baseline-source-character-parity-v1": 10,
+    }
+
+    assert audit["source_tasks_by_family"] == expected_counts
+    assert audit["planned_paired_query_policy_attempts"] == {
+        "maximum_entropy:v1": 14,
+        "first_discriminating_split:v1": 14,
+    }
+    assert audit["source_program_coverage_verified"] is True
+    assert audit["source_roster_digest"].startswith("sha256:")
+    assert audit["target_cohort_id"] == cohort["cohort_id"]
+    assert audit["candidate_archive_digest"] == archive[
+        "candidate_archive_digest"]
+    assert audit["source_task_manifest_digest"] == archive[
+        "source_task_manifest_digest"]
+    assert audit["distinct_source_recurrence_contexts"] is True
+    assert audit["cross_source_and_target_inputs_disjoint"] is True
+
+    for task in source_roster["tasks"]:
+        assert task["task_family_id"] in expected_counts
+        assert len(task["probe_rows"]) == 13
+        assert {row["role"] for row in task["probe_rows"]} == {
+            "acquisition", "qualification", "heldout"}
+        candidate = next(row for row in archive["candidates"]
+            if row["task_family_id"] == task["task_family_id"]
+            and row["program"] == task["program"])
+        outputs = {execute_experimental_candidate(candidate, row["input"])
+            for row in task["probe_rows"]}
+        assert outputs == {False, True}
 
 
 def test_rejects_mixed_target_families_within_a_generation() -> None:
