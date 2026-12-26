@@ -29,6 +29,7 @@ from tools.cognition_cycle_lifecycle_supervisor import (
     strategy_revision_digests,
     _valid_runtime_request_name,
     _validate_runner_request_payload,
+    _validate_binary_runner_output_packet,
     CycleLifecycleRuntime,
     acquire_seed_roster,
     summarize_process_costs,
@@ -663,6 +664,50 @@ def test_runner_boundary_accepts_only_fixed_answer_free_request_shapes():
             match="cycle_supervisor_runner_request_fields_invalid"):
         _validate_runner_request_payload(arm_condition="library-no-history",
             payload=common)
+
+
+def test_binary_runner_boundary_binds_step_packet_and_rejects_raw_answers():
+    request = {"schema_version":
+            "sentientos.binary_policy_history_runner_request:v1",
+        "action": "begin", "arm_condition": "cumulative-relevant",
+        "protocol_digest": "sha256:" + "a" * 64,
+        "scorer_software_digest": "sha256:" + "b" * 64,
+        "signing_key_id": "baseline-oracle-v1",
+        "task_digest": "sha256:" + "c" * 64,
+        "task_family_id": "baseline-target-contains-v1",
+        "policy_selection_receipt_digest": "sha256:" + "d" * 64,
+        "oracle_public_key_hex": "e" * 64,
+        "candidates": [{"task_family_id": "baseline-target-contains-v1"}],
+        "acquisition_probe_pool": [{"probe_id": "probe-1", "input": "x"}],
+        "selected_query_policy_id": "maximum_entropy:v1"}
+    _validate_runner_request_payload(arm_condition="cumulative-relevant",
+        payload=request)
+
+    semantic = {"schema_version":
+            "sentientos.binary_policy_history_runner_output:v1",
+        "action": "begin", "arm_condition": "cumulative-relevant",
+        "task_digest": request["task_digest"],
+        "protocol_digest": request["protocol_digest"],
+        "scorer_software_digest": request["scorer_software_digest"],
+        "signing_key_id": request["signing_key_id"],
+        "policy_selection_receipt_digest": request[
+            "policy_selection_receipt_digest"],
+        "status": "feedback_pending", "session": {"state_digest":
+            "sha256:" + "f" * 64}, "feedback_request": {"query": {}},
+        "response": None, "acquisition_receipt": None,
+        "target_output_value_accessed": False, "authority": False}
+    packet = {**semantic, "packet_digest": supervisor._digest(semantic)}
+    _validate_binary_runner_output_packet(packet=packet,
+        arm_condition="cumulative-relevant", request=request)
+
+    leaked_semantic = {**semantic, "feedback_request": {
+        "query": {}, "target_output": True}}
+    leaked_packet = {**leaked_semantic,
+        "packet_digest": supervisor._digest(leaked_semantic)}
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_binary_runner_packet_invalid"):
+        _validate_binary_runner_output_packet(packet=leaked_packet,
+            arm_condition="cumulative-relevant", request=request)
 
 
 def test_runtime_acquisition_loop_retries_signed_rejection_then_retains():

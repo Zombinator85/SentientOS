@@ -32,6 +32,25 @@ def test_runner_command_is_fixed_to_one_arm_and_clears_parent_environment(
         "task-1.json"]
 
 
+@pytest.mark.parametrize(("arm", "slug"), [
+    ("no-history", "baseline-none"),
+    ("static-relevant", "baseline-static"),
+    ("cumulative-relevant", "baseline-cumulative"),
+    ("irrelevant-history", "baseline-irrelevant"),
+])
+def test_baseline_runner_command_uses_only_its_provisioned_identity(
+        arm: str, slug: str, tmp_path: Path):
+    identity, command = _request_command(role="runner", arm_condition=arm,
+        request_name="task-1.json", repository_root=tmp_path)
+
+    assert identity == "sc-runner-" + slug
+    assert command[:5] == ["unshare", "--net", "/usr/sbin/runuser", "-u",
+        "sc-runner-" + slug]
+    assert command[-3:] == ["-m", "tools.run_binary_policy_history_acquisition",
+        "task-1.json"]
+    assert "CUDA_VISIBLE_DEVICES=" in command
+
+
 def test_oracle_command_does_not_accept_an_arm_or_arbitrary_entrypoint(
         tmp_path: Path):
     identity, command = _request_command(role="oracle", arm_condition=None,
@@ -144,6 +163,11 @@ def test_runner_response_is_an_answer_free_status_packet():
     rejected = packet.replace(b"proposal_pending", b"rejected_and_excluded")
     assert _parse_response(role="runner", output=rejected)["status"] == (
         "rejected_and_excluded")
+    for status in ("feedback_pending", "candidate", "abstained"):
+        packet = (b'{"response_name":"task-1.response.json",'
+            b'"response_digest":"sha256:' + b"c" * 64 +
+            b'","status":"' + status.encode("ascii") + b'"}')
+        assert _parse_response(role="runner", output=packet)["status"] == status
     with pytest.raises(CycleRunnerProcessError,
             match="cycle_process_response_invalid"):
         _parse_response(role="runner", output=packet[:-1] +

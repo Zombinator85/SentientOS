@@ -84,6 +84,27 @@ def _validate_runner_request_payload(*, arm_condition: str,
         payload: Mapping[str, Any]) -> None:
     """Enforce the runner's three fixed request shapes at the trust boundary."""
     action = payload.get("action") if isinstance(payload, Mapping) else None
+    if (isinstance(payload, Mapping)
+            and payload.get("schema_version") ==
+                "sentientos.binary_policy_history_runner_request:v1"):
+        common = {"schema_version", "action", "arm_condition",
+            "protocol_digest", "scorer_software_digest", "signing_key_id",
+            "task_digest", "task_family_id",
+            "policy_selection_receipt_digest", "oracle_public_key_hex"}
+        if action == "begin":
+            expected = common | {"candidates", "acquisition_probe_pool",
+                "selected_query_policy_id"}
+        elif action == "advance":
+            expected = common | {"session", "feedback_packet"}
+        else:
+            expected = set()
+        if (not expected or set(payload) != expected
+                or arm_condition not in {"no-history", "static-relevant",
+                    "cumulative-relevant", "irrelevant-history"}
+                or payload.get("arm_condition") != arm_condition):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_runner_request_fields_invalid")
+        return
     common = {"schema_version", "action", "arm_condition", "protocol_digest",
         "scorer_software_digest", "signing_key_id", "acquisition_release_digest",
         "strategy_policy_digest"}
@@ -104,6 +125,55 @@ def _validate_runner_request_payload(*, arm_condition: str,
             "cycle_supervisor_runner_request_fields_invalid")
 
 
+def _validate_binary_runner_output_packet(*, packet: Mapping[str, Any],
+        arm_condition: str, request: Mapping[str, Any]) -> None:
+    fields = {"schema_version", "action", "arm_condition", "task_digest",
+        "protocol_digest", "scorer_software_digest", "signing_key_id",
+        "policy_selection_receipt_digest", "status", "session",
+        "feedback_request", "response", "acquisition_receipt",
+        "target_output_value_accessed", "authority", "packet_digest"}
+    semantic = {key: value for key, value in packet.items()
+        if key != "packet_digest"} if isinstance(packet, Mapping) else {}
+
+    def has_raw_answer(value: Any) -> bool:
+        if isinstance(value, Mapping):
+            return any(key in {"target_output", "raw_target_output",
+                    "target_answer", "heldout_answer", "heldout_answers"}
+                or has_raw_answer(item) for key, item in value.items())
+        if isinstance(value, list):
+            return any(has_raw_answer(item) for item in value)
+        return False
+
+    pending = isinstance(packet, Mapping) and packet.get("status") == (
+        "feedback_pending")
+    if (not isinstance(packet, Mapping) or set(packet) != fields
+            or packet.get("schema_version") !=
+                "sentientos.binary_policy_history_runner_output:v1"
+            or packet.get("action") != request.get("action")
+            or packet.get("arm_condition") != arm_condition
+            or packet.get("task_digest") != request.get("task_digest")
+            or packet.get("protocol_digest") != request.get("protocol_digest")
+            or packet.get("scorer_software_digest")
+                != request.get("scorer_software_digest")
+            or packet.get("signing_key_id") != request.get("signing_key_id")
+            or packet.get("policy_selection_receipt_digest")
+                != request.get("policy_selection_receipt_digest")
+            or not isinstance(packet.get("session"), Mapping)
+            or packet.get("target_output_value_accessed") is not False
+            or packet.get("authority") is not False
+            or packet.get("packet_digest") != _digest(semantic)
+            or has_raw_answer(packet)
+            or (pending and (not isinstance(packet.get("feedback_request"),
+                    Mapping) or packet.get("response") is not None
+                    or packet.get("acquisition_receipt") is not None))
+            or (not pending and (packet.get("feedback_request") is not None
+                    or not isinstance(packet.get("response"), Mapping)
+                    or not isinstance(packet.get("acquisition_receipt"),
+                        Mapping)))):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_binary_runner_packet_invalid")
+
+
 _RUNNER_SLUGS = {
     "no-library-no-history": "nolib-none",
     "library-no-history": "lib-none",
@@ -112,6 +182,10 @@ _RUNNER_SLUGS = {
     "no-library-cumulative-history": "nolib-cum",
     "library-cumulative-history": "lib-cum",
     "ordinary-exposure": "exposure",
+    "no-history": "baseline-none",
+    "static-relevant": "baseline-static",
+    "cumulative-relevant": "baseline-cumulative",
+    "irrelevant-history": "baseline-irrelevant",
 }
 
 
@@ -1195,6 +1269,8 @@ class CycleLifecycleRuntime:
                 "cycle_supervisor_runner_arm_invalid")
         _validate_runner_request_payload(arm_condition=arm_condition,
             payload=payload)
+        binary_request = (payload.get("schema_version") ==
+            "sentientos.binary_policy_history_runner_request:v1")
         inbox = INBOX / slug
         self._publish_request(path=inbox / request_name, payload=payload,
             owner=self._uid[CUSTODIAN], group=self._gid["sc-in-" + slug],
@@ -1215,12 +1291,19 @@ class CycleLifecycleRuntime:
             if _digest(packet) != saved_response.get("response_digest"):
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_runner_response_digest_mismatch")
+            if binary_request:
+                _validate_binary_runner_output_packet(packet=packet,
+                    arm_condition=arm_condition, request=payload)
             return packet, cost
         cached = self._read_existing_json(
             path=RESPONSES / slug / expected_response_name,
             owner=self._uid[arm_condition], group=self._gid["sc-out-" + slug],
             mode=0o640)
         if cached is not None:
+            if binary_request:
+                _validate_binary_runner_output_packet(packet=cached,
+                    arm_condition=arm_condition, request=payload)
+                return cached, None
             expected_task_digest = (payload.get("task_digest")
                 if payload.get("action") != "propose"
                 else payload.get("acquisition_release", {}).get("task_digest")
@@ -1252,6 +1335,9 @@ class CycleLifecycleRuntime:
         if _digest(packet) != response.get("response_digest"):
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_runner_response_digest_mismatch")
+        if binary_request:
+            _validate_binary_runner_output_packet(packet=packet,
+                arm_condition=arm_condition, request=payload)
         cost = self._save_process_cost_record(role="runner",
             arm_condition=arm_condition, request_name=request_name,
             payload=payload, measurement=measurement)

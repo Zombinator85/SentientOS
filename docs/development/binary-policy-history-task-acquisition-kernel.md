@@ -36,6 +36,15 @@ candidate archive, probe pool, query, and sequence index. This API does not
 launch isolated processes or establish that caller-provided files are
 inaccessible to the acquisition runner.
 
+The WSL process adapter routes each baseline arm to a dedicated runner
+identity and fixed step entrypoint. The entrypoint accepts `begin` and
+`advance` packets, checks custodian-owned inbox permissions, verifies the
+oracle signature before applying feedback, and publishes only a digest-bound
+answer-free response. The lifecycle supervisor can now validate and account
+for these runner steps. It does not yet orchestrate source acquisition,
+history selection across generations, independent generation close, or the
+complete cost ledger needed to execute the full baseline.
+
 Tests of this kernel establish only its deterministic packet and validation
 behavior. They do not establish acquisition efficacy, independent custody,
 history-guided improvement, retention, or transfer on an experimental cohort.
