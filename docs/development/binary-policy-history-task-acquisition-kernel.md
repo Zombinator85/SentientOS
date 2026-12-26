@@ -50,10 +50,19 @@ The WSL process adapter routes each baseline arm to a dedicated runner
 identity and fixed step entrypoint. The entrypoint accepts `begin` and
 `advance` packets, checks custodian-owned inbox permissions, verifies the
 oracle signature before applying feedback, and publishes only a digest-bound
-answer-free response. The lifecycle supervisor can now validate and account
-for these runner steps. It does not yet orchestrate source acquisition,
-history selection across generations, independent generation close, or the
-complete cost ledger needed to execute the full baseline.
+answer-free response. The lifecycle supervisor can validate and account for
+these runner steps.
+
+The trusted cycle-oracle command also accepts a `binary_generation_close`
+request with a complete arm/task-to-response-name roster. It checks the
+current freeze and implementation pins, verifies each final runner packet and
+acquisition receipt digest, then delegates the all-arm qualification barrier
+and held-out scoring to the baseline scorer. Its signed result includes the
+runner and acquisition receipt digests. This endpoint does not validate the
+selector-history ledger or complete lifecycle process-cost receipts, so it is
+a generation-scoring adapter, not a complete cumulative acquisition cycle.
+End-to-end source acquisition, history selection across generations, and the
+complete cost ledger remain prerequisites to running the full baseline.
 
 The custodian can now generate and seal the answer-bearing baseline target
 cohort and source roster, their shared candidate archive, and an implementation
