@@ -641,6 +641,13 @@ class CycleLifecycleRuntime:
             owner=self._uid[CUSTODIAN], group=self._gid[SEALED_GROUP],
             mode=0o640)
 
+    def load_binary_history_bundle(self) -> dict[str, Any]:
+        """Load the sealed binary baseline only inside the trusted supervisor."""
+        return self._read_json(
+            path=PRIVATE / "binary-history-baseline-bundle.json",
+            owner=self._uid[CUSTODIAN], group=self._gid[SEALED_GROUP],
+            mode=0o440)
+
     def run_os_boundary_preflight(self, *,
             target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION
             ) -> dict[str, Any]:
