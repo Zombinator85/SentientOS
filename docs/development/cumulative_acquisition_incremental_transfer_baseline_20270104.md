@@ -213,11 +213,13 @@ families: first-token and last-token literal search after whitespace splitting,
 plus text-length parity as the unrelated control. The source relationship is a
 design hypothesis, not a transfer result. The 982-candidate archive binds its
 digest into the target cohort audit and verifies that every target program is
-represented. The source-task roster has not yet been generated or checked
-against these templates, so complete source/target archive coverage remains
-unverified. The archive omits task rosters, probe inputs, expected outputs, and
-custody nonces. The acquisition runner and signed generation-close archive
-binding are also still missing.
+represented. The builder can also check an explicitly supplied source program
+manifest against the same candidate set and bind a digest of that manifest;
+focused tests cover this path. It does not generate or freeze the proposed
+source roster, and no such roster has yet been checked, so complete
+source/target archive coverage remains unverified. The archive omits task
+rosters, probe inputs, expected outputs, and custody nonces. The acquisition
+runner and signed generation-close archive binding are also still missing.
 
 ## Cost accounting and analysis
 

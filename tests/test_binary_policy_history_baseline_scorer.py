@@ -160,6 +160,35 @@ def test_shared_candidate_archive_rejects_a_changed_task_program() -> None:
         build_binary_policy_history_candidate_library(cohort=cohort)
 
 
+def test_candidate_archive_can_verify_proposed_source_program_coverage() -> None:
+    cohort, _ = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "f" * 64)
+    base_archive = build_binary_policy_history_candidate_library(cohort=cohort)
+    source_tasks = []
+    for family_id, _, _ in SOURCE_FAMILY_BY_KIND:
+        candidate = next(row for row in base_archive["candidates"]
+            if row["task_family_id"] == family_id)
+        source_tasks.append({"task_family_id": family_id,
+            "program": copy.deepcopy(candidate["program"])})
+
+    archive = build_binary_policy_history_candidate_library(
+        cohort=cohort, source_tasks=source_tasks)
+    replay = verify_binary_policy_history_candidate_library(
+        cohort=cohort, source_tasks=source_tasks, archive=archive)
+
+    assert archive["candidate_archive_digest"] == base_archive[
+        "candidate_archive_digest"]
+    assert archive["source_task_count"] == 3
+    assert archive["source_program_coverage_verified"] is True
+    assert replay["source_program_coverage_verified"] is True
+
+    source_tasks[0]["program"] = [{"op": "unknown"}]
+    with pytest.raises(ValueError,
+            match="baseline_candidate_archive_source_coverage_failed"):
+        build_binary_policy_history_candidate_library(
+            cohort=cohort, source_tasks=source_tasks)
+
+
 def test_rejects_mixed_target_families_within_a_generation() -> None:
     cohort, responses = _cohort_and_responses()
     cohort["tasks"][1]["task_family_id"] = "other-target-family"

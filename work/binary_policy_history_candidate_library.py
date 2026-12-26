@@ -80,10 +80,14 @@ def _symbols_from_cohort(cohort: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 def build_binary_policy_history_candidate_library(*,
-        cohort: Mapping[str, Any]) -> dict[str, Any]:
+        cohort: Mapping[str, Any],
+        source_tasks: list[Mapping[str, Any]] | None = None
+        ) -> dict[str, Any]:
     """Build a fixed candidate set covering every task in one private cohort.
 
-    The cohort's four random literals are shared across all tasks. Candidate
+    The cohort's four random literals are shared across all target tasks.
+    Optional source tasks must use candidates already represented in the same
+    fixed archive. Candidate
     programs enumerate the exact one-, two-, and three-operation target
     templates for all three terminal predicate families. Candidate IDs and
     the archive digest are deterministic for the supplied cohort.
@@ -160,6 +164,20 @@ def build_binary_policy_history_candidate_library(*,
     if any((task.get("task_family_id"), _canonical(task.get("program")))
             not in covered for task in tasks):
         raise ValueError("baseline_candidate_archive_target_coverage_failed")
+    source_tasks = [] if source_tasks is None else source_tasks
+    if (not isinstance(source_tasks, list)
+            or any(not isinstance(task, Mapping)
+                or not isinstance(task.get("task_family_id"), str)
+                or not isinstance(task.get("program"), list)
+                for task in source_tasks)):
+        raise ValueError("baseline_candidate_archive_source_tasks_invalid")
+    if any((task["task_family_id"], _canonical(task["program"]))
+            not in covered for task in source_tasks):
+        raise ValueError("baseline_candidate_archive_source_coverage_failed")
+    source_task_manifest_digest = _digest([{
+        "task_family_id": task["task_family_id"],
+        "program": task["program"],
+    } for task in source_tasks])
     archive_digest = binary_policy_procedure_archive_digest(candidates)
     source_family_candidate_counts = {
         family_id: sum(candidate["task_family_id"] == family_id
@@ -176,6 +194,9 @@ def build_binary_policy_history_candidate_library(*,
         "source_family_candidate_counts": source_family_candidate_counts,
         "target_task_count": len(tasks),
         "target_program_coverage_verified": True,
+        "source_task_count": len(source_tasks),
+        "source_task_manifest_digest": source_task_manifest_digest,
+        "source_program_coverage_verified": bool(source_tasks),
         "answer_values_recorded": False,
         "heldout_answers_accessed": False,
         "authority": False,
@@ -185,10 +206,12 @@ def build_binary_policy_history_candidate_library(*,
 
 
 def verify_binary_policy_history_candidate_library(*,
-        cohort: Mapping[str, Any], archive: Mapping[str, Any]
+        cohort: Mapping[str, Any], archive: Mapping[str, Any],
+        source_tasks: list[Mapping[str, Any]] | None = None
         ) -> dict[str, Any]:
     """Rebuild and compare a candidate archive against its sealed cohort."""
-    expected = build_binary_policy_history_candidate_library(cohort=cohort)
+    expected = build_binary_policy_history_candidate_library(
+        cohort=cohort, source_tasks=source_tasks)
     if not isinstance(archive, Mapping) or dict(archive) != expected:
         raise ValueError("baseline_candidate_archive_replay_mismatch")
     return {
@@ -197,6 +220,7 @@ def verify_binary_policy_history_candidate_library(*,
         "archive_digest": expected["archive_digest"],
         "candidate_archive_digest": expected["candidate_archive_digest"],
         "target_program_coverage_verified": True,
+        "source_program_coverage_verified": bool(source_tasks),
         "answer_values_recorded": False,
         "authority": False,
     }
