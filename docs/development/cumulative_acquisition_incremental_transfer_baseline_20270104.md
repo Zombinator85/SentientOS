@@ -185,12 +185,13 @@ gap. Preserve the frozen prior cohorts; do not adapt their protocol or rerun
 them.
 
 The public four-arm scorer now has an oracle-side, signed per-generation
-close operation. It checks candidate qualification across the entire matched
-generation before held-out scoring and emits no answer values. The close
-operation does not yet validate selector, feedback-ledger, or complete-cost
-receipts. It is a scoring barrier primitive, not an executable acquisition
-runner; those bindings remain required before freezing or running the
-confirmatory cohort. The semantic family contract and in-memory cohort
+close operation. It records qualification for every arm and task before
+held-out scoring, retains abstentions and failed qualifications in the signed
+result, and scores held-out inputs only for qualified candidates. The close
+emits no answer values. It does not yet validate selector, feedback-ledger, or
+complete-cost receipts. It is a scoring barrier primitive, not an executable
+acquisition runner; those bindings remain required before freezing or running
+the confirmatory cohort. The semantic family contract and in-memory cohort
 generator also do not freeze or execute a cohort.
 
 The four-arm baseline has dedicated `baseline-*` WSL runner identities and
