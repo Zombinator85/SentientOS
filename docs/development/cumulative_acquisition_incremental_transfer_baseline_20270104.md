@@ -203,6 +203,18 @@ real cohort or prove that a cohort has been generated or frozen. The baseline
 remains blocked until this OS preflight, overlap audit, and the remaining
 scorer and generation-close gates pass.
 
+The in-memory cohort generator now samples one four-literal symbol table for
+the whole cohort and uses task-specific neutral input salts to preserve
+cross-task input disjointness without changing predicate behavior. The
+custodian-side candidate-library builder enumerates the declared one-, two-,
+and three-operation target templates over that table for all three terminal
+predicate families. It produces one answer-free candidate archive, binds its
+digest into the cohort audit, and verifies that every target program is in
+the same bounded archive. The archive omits task rosters, probe inputs,
+expected outputs, and custody nonces. This closes the fixed-library
+construction gap; it does not implement the acquisition runner, bind the
+archive into signed generation-close receipts, or demonstrate transfer.
+
 ## Cost accounting and analysis
 
 Record source acquisition, feedback labels, candidate/probe executions,

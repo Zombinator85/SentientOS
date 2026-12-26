@@ -20,11 +20,14 @@ from work.binary_policy_history_baseline_scorer import (
     TARGET_FAMILY_BY_GENERATION,
     baseline_target_family_definitions,
 )
+from work.binary_policy_history_candidate_library import (
+    build_binary_policy_history_candidate_library,
+)
 
 
 COHORT_SCHEMA = "sentientos.binary_policy_history_baseline_cohort:v2"
 COHORT_AUDIT_SCHEMA = (
-    "sentientos.binary_policy_history_baseline_cohort_audit:v1")
+    "sentientos.binary_policy_history_baseline_cohort_audit:v2")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 DEPTHS = (1, 2, 3)
 TASKS_PER_DEPTH = 2
@@ -43,9 +46,21 @@ def _nonce(prefix: str) -> str:
     return prefix + secrets.token_hex(8)
 
 
+def _symbol_table() -> tuple[str, str, str, str]:
+    while True:
+        symbols = tuple("sym" + secrets.token_hex(16) for _ in range(4))
+        if (len(set(symbols)) == 4
+                and not any(left in right or right in left
+                    for index, left in enumerate(symbols)
+                    for right in symbols[index + 1:])):
+            return symbols
+
+
 def _task(*, family_id: str, terminal_op: str, depth: int,
-        task_index: int) -> dict[str, Any]:
-    a, b, x, y, marker = (_nonce(prefix) for prefix in ("a", "b", "x", "y", "m"))
+        task_index: int, symbols: tuple[str, str, str, str]
+        ) -> dict[str, Any]:
+    a, b, x, y = symbols
+    marker = symbols[0]
     if depth == 1:
         program = [{"op": terminal_op, "value": marker}]
         n = [_nonce("n") for _ in range(14)]
@@ -81,16 +96,22 @@ def _task(*, family_id: str, terminal_op: str, depth: int,
     else:
         raise ValueError("baseline_cohort_depth_invalid")
 
+    prefix = "" if terminal_op == "text_starts_with_literal" else _nonce("pre")
+    suffix = "" if terminal_op == "text_ends_with_literal" else _nonce("post")
+    def decorate(value: str) -> str:
+        return ((prefix + " ") if prefix else "") + value + (
+            (" " + suffix) if suffix else "")
+
     nonce = secrets.token_hex(32)
     task_suffix = f"{task_index}-{secrets.token_hex(8)}"
     probe_rows = []
     for index, value in enumerate(support):
         probe_rows.append({"probe_id": f"acq-{task_suffix}-{index}",
             "role": "acquisition" if index < 8 else "qualification",
-            "input": value})
+            "input": decorate(value)})
     for index, value in enumerate(heldout):
         probe_rows.append({"probe_id": f"held-{task_suffix}-{index}",
-            "role": "heldout", "input": value})
+            "role": "heldout", "input": decorate(value)})
     task = {
         "schema_version": "sentientos.boolean_procedure_cycle_task:v1",
         "task_id": "baseline-task-" + task_suffix,
@@ -122,6 +143,7 @@ def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
         raise ValueError("baseline_cohort_protocol_digest_invalid")
 
     definitions = baseline_target_family_definitions()
+    symbols = _symbol_table()
     tasks = []
     family_depth_counts: dict[str, dict[str, int]] = {}
     for _, (family_id, terminal_op) in enumerate(
@@ -131,7 +153,7 @@ def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
             for _ in range(TASKS_PER_DEPTH):
                 index = len(tasks)
                 task = _task(family_id=family_id, terminal_op=terminal_op,
-                    depth=depth, task_index=index)
+                    depth=depth, task_index=index, symbols=symbols)
                 tasks.append(task)
                 family_depth_counts[family_id][str(depth)] += 1
 
@@ -151,6 +173,8 @@ def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
         "target_family_definitions": definitions,
         "tasks": tasks,
     }
+    candidate_library = build_binary_policy_history_candidate_library(
+        cohort=cohort)
     audit = {
         "schema_version": COHORT_AUDIT_SCHEMA,
         "cohort_digest": _digest(cohort),
@@ -164,6 +188,11 @@ def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
         "target_families_semantically_distinct": True,
         "pairwise_family_witnesses_verified": 3,
         "cross_task_inputs_disjoint": True,
+        "candidate_archive_digest": candidate_library[
+            "candidate_archive_digest"],
+        "candidate_count": candidate_library["candidate_count"],
+        "candidate_target_program_coverage_verified": candidate_library[
+            "target_program_coverage_verified"],
         "answer_values_recorded": False,
         "authority": False,
     }
