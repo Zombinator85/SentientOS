@@ -180,6 +180,26 @@ that endpoint.
   unverified until the exact receipt population is recovered or independently
   rebound. New v2 checkpoints record these receipt references.
 
+  A second read-only coverage check confirmed all 1,454 saved process-cost
+  records pass their record and request digest checks. The 1,228 records whose
+  request names identify a target generation and arm all resolve to saved
+  runner or oracle packets with matching response digests. However, those
+  request names cover only task indices 0 and 1 in each of the 21
+  generation-by-arm cells; the scored roster has six tasks per cell. Thus the
+  response packets in this receipt directory do not cover four of the six
+  scored tasks per cell, and the missing costs cannot be recovered by summing
+  these valid receipts. No frozen cohort or receipt was modified during this
+  audit.
+
+  The accounting defect is also confirmed in the implementation: for
+  non-batched policy attestations, receipts were added to the generation's
+  overall process-cost list but not to the per-task `policy_costs` list used
+  by the public summary. This affects the no-history and ordinary-exposure
+  arms. PR #3986 corrected that per-task assignment, but it cannot repair the
+  older checkpoint's missing bindings or restore absent receipt rows. The
+  defect's direction is established; the complete #4023 per-arm amount remains
+  unverified.
+
   Under the original cost reconstruction, cumulative history was 1.48 CPU
   seconds below static history without the library and 4.35 seconds below
   static history with it. Those differences are not independently verified by
