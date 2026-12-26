@@ -95,6 +95,12 @@ the same paired task in all four arms. Freeze those counts before generation
 or source scoring. A target task must have a distinct recurrence context and
 disjoint held-out inputs.
 
+The public scorer enforces one declared target-family ID within each
+generation and a unique ID across the three generations, and reports those
+IDs by generation. This validates the roster contract only; an answer-free
+independent audit must still establish that the declared families are
+substantively distinct.
+
 Before freeze, bind the exact task grammar and exhaustively certify the
 minimum derivation depth of every task in that grammar. Report the complete
 per-task depth distribution by family and generation. Nominal program length
