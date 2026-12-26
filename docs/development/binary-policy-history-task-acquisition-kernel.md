@@ -45,6 +45,13 @@ for these runner steps. It does not yet orchestrate source acquisition,
 history selection across generations, independent generation close, or the
 complete cost ledger needed to execute the full baseline.
 
+The custodian can now generate and seal the answer-bearing baseline target
+cohort and source roster, their shared candidate archive, and an implementation
+freeze beneath the existing WSL private directory. Only digest and count
+summaries leave the custodian process. This prepares immutable inputs for a
+later run; it does not itself provide runner releases, oracle feedback routing,
+source acquisition, generation history, or a complete pilot lifecycle.
+
 Tests of this kernel establish only its deterministic packet and validation
 behavior. They do not establish acquisition efficacy, independent custody,
 history-guided improvement, retention, or transfer on an experimental cohort.

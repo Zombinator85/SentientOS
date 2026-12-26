@@ -231,7 +231,8 @@ def _parse_response(*, role: str, output: bytes) -> dict[str, Any]:
             semantic, sort_keys=True, separators=(",", ":"),
             ensure_ascii=False, allow_nan=False).encode("utf-8")).hexdigest()
         if (value.get("action") not in {"prepare_source", "build_archive",
-                    "prepare_confirmatory", "publish_library_inventory"}
+                    "prepare_confirmatory", "prepare_binary_history_baseline",
+                    "publish_library_inventory"}
                 or not isinstance(summary, Mapping)
                 or not isinstance(value.get("result_digest"), str)
                 or value.get("result_digest") != observed_digest

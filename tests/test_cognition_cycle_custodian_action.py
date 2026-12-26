@@ -89,3 +89,24 @@ def test_custodian_action_rejects_unknown_action_and_wrong_digest():
             "source_design_digest": "sha256:short",
             "protocol_digest": "sha256:" + "b" * 64,
             "signing_key_id": "cycle-oracle-0123456789abcdef"})
+
+
+def test_custodian_action_routes_binary_history_baseline_freeze(monkeypatch):
+    observed = {}
+
+    def prepare(**kwargs):
+        observed.update(kwargs)
+        return {"authority": False, "answer_values_recorded": False}
+
+    from tools import prepare_binary_policy_history_baseline
+    monkeypatch.setattr(prepare_binary_policy_history_baseline,
+        "prepare_and_freeze_binary_history_baseline", prepare)
+    request = {"action": "prepare_binary_history_baseline",
+        "protocol_digest": "sha256:" + "a" * 64,
+        "signing_key_id": "cycle-oracle-0123456789abcdef"}
+
+    assert _check_request(request=request) == "prepare_binary_history_baseline"
+    assert _execute(request=request,
+        action="prepare_binary_history_baseline")["authority"] is False
+    assert observed == {"protocol_digest": "sha256:" + "a" * 64,
+        "signing_key_id": "cycle-oracle-0123456789abcdef"}
