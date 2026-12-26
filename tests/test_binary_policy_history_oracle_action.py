@@ -9,18 +9,26 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from sentientos.experimental_binary_feedback_acquisition import (
+    QUERY_POLICY_FIRST_SPLIT,
+    QUERY_POLICY_MAX_ENTROPY,
     select_binary_output_match_query,
+)
+from tools.score_boolean_procedure_cycle_independent import (
+    PROGRAM_RESPONSE_SCHEMA,
+    boolean_procedure_task_digest,
 )
 from tools.score_boolean_procedure_cycle_packets import (
     CycleOraclePacketError,
     _process_binary_generation_close,
     _process_binary_history_feedback,
+    _process_binary_source_close,
     _digest,
 )
 from work.binary_policy_history_baseline_scorer import (
     ARMS,
     build_binary_policy_history_empty_history_selection,
     verify_baseline_generation_close,
+    verify_binary_policy_history_source_close,
     verify_binary_policy_history_feedback_receipt,
 )
 from work.binary_policy_history_selection import (
@@ -293,3 +301,142 @@ def test_oracle_rejects_rehashed_receipt_with_wrong_task_family(monkeypatch):
             key=key, signing_key_id=key_id,
             read_response=lambda *, arm_condition, response_name:
                 packets[(arm_condition, response_name)])
+
+
+def _source_close_fixture(monkeypatch):
+    bundle = _fixture_bundle(monkeypatch)
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(serialization.Encoding.Raw,
+        serialization.PublicFormat.Raw)
+    key_id = "cycle-oracle-" + hashlib.sha256(public).hexdigest()[:16]
+    bundle["freeze"]["signing_key_id"] = key_id
+    freeze_semantic = {name: value for name, value in bundle["freeze"].items()
+        if name != "freeze_digest"}
+    bundle["freeze"]["freeze_digest"] = _digest(freeze_semantic)
+    freeze_digest = bundle["freeze"]["freeze_digest"]
+    policies = (QUERY_POLICY_MAX_ENTROPY, QUERY_POLICY_FIRST_SPLIT)
+    response_names = {policy: {} for policy in policies}
+    packets = {}
+    for task_index, task in enumerate(bundle["source_roster"]["tasks"]):
+        task_digest = boolean_procedure_task_digest(task=task)
+        candidates = [candidate for candidate in
+            bundle["candidate_archive"]["candidates"]
+            if candidate["task_family_id"] == task["task_family_id"]]
+        retained = next(candidate for candidate in candidates
+            if candidate["program"] == task["program"])
+        probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+            for row in task["probe_rows"] if row["role"] == "acquisition"]
+        for policy_index, policy in enumerate(policies):
+            selection, _, _, _ = build_binary_policy_history_empty_history_selection(
+                candidates=candidates, acquisition_probe_pool=probes,
+                task=task, freeze_digest=freeze_digest,
+                default_strategy_id=policy)
+            response_names[policy][task_digest] = (
+                f"source-p{policy_index}-t{task_index}.response.json")
+            response = {"schema_version": PROGRAM_RESPONSE_SCHEMA,
+                "task_digest": task_digest, "status": "candidate",
+                "candidate_program": task["program"]}
+            archive_digest = binary_policy_procedure_archive_digest(candidates)
+            session_semantic = {"schema_version":
+                    "sentientos.binary_policy_history_task_acquisition_session:v1",
+                "task_digest": task_digest,
+                "task_family_id": task["task_family_id"],
+                "procedure_archive_digest": archive_digest,
+                "policy_selection_receipt_digest": selection[
+                    "selection_receipt_digest"],
+                "selected_query_policy_id": policy,
+                "initial_candidate_count": len(candidates),
+                "current_candidates": [retained],
+                "remaining_probe_pool": [], "feedback_records": [],
+                "seen_evidence_ids": [],
+                "query_selection_program_probe_evaluations": 0,
+                "feedback_filter_program_evaluations": 0,
+                "feedback_label_limit": 8, "status": "candidate",
+                "pending_query": None, "response": response}
+            session = {**session_semantic,
+                "session_digest": _digest(session_semantic)}
+            receipt_semantic = {"schema_version":
+                    "sentientos.binary_policy_history_task_acquisition:v1",
+                "task_digest": task_digest,
+                "task_family_id": task["task_family_id"],
+                "procedure_archive_digest": archive_digest,
+                "policy_selection_receipt_digest": selection[
+                    "selection_receipt_digest"],
+                "selected_query_policy_id": policy,
+                "initial_candidate_count": len(candidates),
+                "final_candidate_count": 1, "feedback_label_count": 0,
+                "query_selection_program_probe_evaluations": 0,
+                "feedback_filter_program_evaluations": 0,
+                "remaining_probe_count": 0, "feedback_records": [],
+                "response_digest": _digest(response),
+                "candidate_program_digest": _digest(task["program"]),
+                "qualification_performed": False,
+                "heldout_answers_accessed": False,
+                "target_output_values_accessed": False,
+                "persistent_write_performed": False, "authority": False}
+            receipt = {**receipt_semantic,
+                "acquisition_digest": _digest(receipt_semantic)}
+            semantic_packet = {"schema_version":
+                    "sentientos.binary_policy_history_runner_output:v1",
+                "action": "advance", "arm_condition": "no-history",
+                "task_digest": task_digest,
+                "protocol_digest": bundle["freeze"]["protocol_digest"],
+                "scorer_software_digest": bundle["freeze"][
+                    "scorer_software_digest"],
+                "signing_key_id": key_id,
+                "policy_selection_receipt_digest": selection[
+                    "selection_receipt_digest"],
+                "status": "candidate", "session": session,
+                "feedback_request": None, "response": response,
+                "acquisition_receipt": receipt,
+                "target_output_value_accessed": False, "authority": False}
+            name = response_names[policy][task_digest]
+            packets[name] = {**semantic_packet,
+                "packet_digest": _digest(semantic_packet)}
+    request = {"schema_version":
+            "sentientos.binary_policy_history_baseline_oracle_request:v1",
+        "action": "binary_source_close", "freeze_digest": freeze_digest,
+        "response_names_by_policy": response_names}
+    return bundle, key, public, key_id, request, packets
+
+
+def test_oracle_closes_paired_source_roster_and_signs_score(monkeypatch):
+    bundle, key, public, key_id, request, packets = (
+        _source_close_fixture(monkeypatch))
+    result = _process_binary_source_close(request=request, bundle=bundle,
+        key=key, signing_key_id=key_id,
+        read_response=lambda *, arm_condition, response_name: packets[
+            response_name])
+
+    assert result["action"] == "binary_source_close"
+    assert result["selector_history_validated"] is True
+    assert result["complete_process_costs_validated"] is False
+    close_packet = result["close_packet"]
+    verified = verify_binary_policy_history_source_close(
+        close_packet=close_packet, source_roster=bundle["source_roster"],
+        freeze_digest=request["freeze_digest"],
+        protocol_digest=bundle["freeze"]["protocol_digest"],
+        scorer_software_digest=bundle["freeze"]["scorer_software_digest"],
+        signing_key_id=key_id, public_key=public)
+    assert verified["paired_policy_outcomes_verified"] is True
+    assert verified["qualified_score_attestations_verified"] is True
+
+
+def test_oracle_rejects_source_close_with_changed_runner_selection(monkeypatch):
+    bundle, key, _, key_id, request, packets = (
+        _source_close_fixture(monkeypatch))
+    policy = QUERY_POLICY_FIRST_SPLIT
+    task_digest = next(iter(request["response_names_by_policy"][policy]))
+    name = request["response_names_by_policy"][policy][task_digest]
+    packet = packets[name]
+    packet["policy_selection_receipt_digest"] = "sha256:" + "f" * 64
+    packet_semantic = {field: value for field, value in packet.items()
+        if field != "packet_digest"}
+    packet["packet_digest"] = _digest(packet_semantic)
+
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_binary_source_runner_packet_invalid"):
+        _process_binary_source_close(request=request, bundle=bundle,
+            key=key, signing_key_id=key_id,
+            read_response=lambda *, arm_condition, response_name: packets[
+                response_name])

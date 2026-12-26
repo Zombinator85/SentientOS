@@ -64,6 +64,23 @@ a generation-scoring adapter, not a complete cumulative acquisition cycle.
 End-to-end source acquisition, history selection across generations, and the
 complete cost ledger remain prerequisites to running the full baseline.
 
+The source-close scorer can also derive replayable acquisition-strategy
+outcome records from its signed paired-policy receipt. Those records retain
+their independent source task, candidate archive, policy selection, and
+qualification bindings. The API can reverify them in the oracle process; the
+records alone do not prove custody or process isolation. They are not yet
+automatically released into the static or cumulative target arms, so this
+capability does not establish that prior source outcomes changed later policy
+selection.
+
+History records are scoped by both task profile and candidate procedure
+archive. A task-family transition can change the archive while keeping the
+same query profile. In that case the selector ignores records for the other
+archive unless the caller supplies the explicit set of compatible historical
+archive digests. That scope is included in the selection receipt and must be
+replayed by the caller; supplying it does not itself establish that the
+procedures are semantically transferable.
+
 The custodian can now generate and seal the answer-bearing baseline target
 cohort and source roster, their shared candidate archive, and an implementation
 freeze beneath the existing WSL private directory. Only digest and count

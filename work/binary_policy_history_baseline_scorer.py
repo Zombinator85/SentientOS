@@ -54,6 +54,14 @@ CLOSE_ATTESTATION_SCHEMA = (
     "sentientos.binary_policy_history_baseline_close_attestation:v3")
 CLOSE_PACKET_SCHEMA = (
     "sentientos.binary_policy_history_baseline_close_packet:v3")
+SOURCE_CLOSE_SCHEMA = (
+    "sentientos.binary_policy_history_baseline_source_close:v1")
+SOURCE_CLOSE_ATTESTATION_SCHEMA = (
+    "sentientos.binary_policy_history_baseline_source_close_attestation:v1")
+SOURCE_CLOSE_PACKET_SCHEMA = (
+    "sentientos.binary_policy_history_baseline_source_close_packet:v1")
+SOURCE_QUERY_POLICIES = (QUERY_POLICY_MAX_ENTROPY,
+    QUERY_POLICY_FIRST_SPLIT)
 FEEDBACK_RECEIPT_SCHEMA = (
     "sentientos.binary_policy_history_feedback_receipt:v1")
 FEEDBACK_ATTESTATION_SCHEMA = (
@@ -338,7 +346,8 @@ def create_binary_policy_history_feedback_response(*, task: Mapping[str, Any],
         "history_records", "history_task_profile_digests",
         "history_inventory_evidence_ref"}
     optional_selection_fields = {"default_strategy_id",
-        "minimum_observations_per_strategy", "max_program_evaluations"}
+        "minimum_observations_per_strategy", "max_program_evaluations",
+        "history_procedure_archive_digests"}
     if (not required_selection_fields <= set(selection_inputs)
             or not set(selection_inputs)
                 <= required_selection_fields | optional_selection_fields
@@ -740,6 +749,622 @@ def close_baseline_generation(*, cohort: Mapping[str, Any],
         "authority": False,
     }
     return {**packet_semantic, "packet_digest": _digest(packet_semantic)}
+
+
+def close_binary_policy_history_source_roster(*, source_roster: Mapping[str, Any],
+        candidate_archive: Mapping[str, Any], freeze_digest: str,
+        program_responses_by_policy: Mapping[str, Mapping[str,
+            Mapping[str, Any]]],
+        selection_receipt_digests_by_policy: Mapping[str, Mapping[str, str]],
+        acquisition_receipts_by_policy: Mapping[str, Mapping[str,
+            Mapping[str, Any]]],
+        protocol_digest: str, scorer_software_digest: str,
+        signing_key_id: str, signer: Callable[[bytes], bytes]
+        ) -> dict[str, Any]:
+    """Independently close paired source acquisitions for both query policies.
+
+    Every source task must have one completed acquisition under each policy.
+    The oracle replays each fixed empty-history selection, verifies the
+    selection digest supplied by the runner, scores qualification before
+    opening any held-out rows, then scores only qualified candidates. Process
+    costs remain a separately bound lifecycle ledger and are not inferred
+    from these outcome rows.
+    """
+    if (not isinstance(source_roster, Mapping)
+            or source_roster.get("schema_version") !=
+                "sentientos.binary_policy_history_source_roster:v1"
+            or not isinstance(source_roster.get("source_roster_id"), str)
+            or not isinstance(source_roster.get("tasks"), list)
+            or len(source_roster["tasks"]) != 14
+            or not _is_digest(freeze_digest)
+            or not isinstance(candidate_archive, Mapping)
+            or not isinstance(candidate_archive.get("candidates"), list)
+            or not isinstance(program_responses_by_policy, Mapping)
+            or set(program_responses_by_policy) != set(SOURCE_QUERY_POLICIES)
+            or not isinstance(selection_receipt_digests_by_policy, Mapping)
+            or set(selection_receipt_digests_by_policy) !=
+                set(SOURCE_QUERY_POLICIES)
+            or not isinstance(acquisition_receipts_by_policy, Mapping)
+            or set(acquisition_receipts_by_policy) != set(SOURCE_QUERY_POLICIES)
+            or not _is_digest(protocol_digest)
+            or not _is_digest(scorer_software_digest)
+            or not isinstance(signing_key_id, str)
+            or _ID.fullmatch(signing_key_id) is None
+            or not callable(signer)):
+        raise BaselineScoreError("baseline_source_close_input_invalid")
+
+    tasks_by_digest: dict[str, Mapping[str, Any]] = {}
+    for task in source_roster["tasks"]:
+        try:
+            task_digest = boolean_procedure_task_digest(task=task)
+        except (TypeError, ValueError) as exc:
+            raise BaselineScoreError(
+                "baseline_source_close_task_invalid") from exc
+        if task_digest in tasks_by_digest:
+            raise BaselineScoreError("baseline_source_close_task_invalid")
+        tasks_by_digest[task_digest] = task
+    if len(tasks_by_digest) != 14:
+        raise BaselineScoreError("baseline_source_close_task_invalid")
+
+    checked_responses: dict[str, dict[str, Mapping[str, Any]]] = {}
+    checked_selections: dict[str, dict[str, str]] = {}
+    checked_acquisition_receipts: dict[str, dict[str, Mapping[str, Any]]] = {}
+    selection_work_by_policy: dict[str, dict[str, int]] = {}
+    for policy_id in SOURCE_QUERY_POLICIES:
+        raw_responses = program_responses_by_policy[policy_id]
+        raw_selections = selection_receipt_digests_by_policy[policy_id]
+        raw_receipts = acquisition_receipts_by_policy[policy_id]
+        if (not isinstance(raw_responses, Mapping)
+                or set(raw_responses) != set(tasks_by_digest)
+                or not isinstance(raw_selections, Mapping)
+                or set(raw_selections) != set(tasks_by_digest)
+                or not isinstance(raw_receipts, Mapping)
+                or set(raw_receipts) != set(tasks_by_digest)):
+            raise BaselineScoreError(
+                "baseline_source_close_pairing_invalid")
+        checked_responses[policy_id] = {}
+        checked_selections[policy_id] = {}
+        checked_acquisition_receipts[policy_id] = {}
+        selection_work_by_policy[policy_id] = {}
+        for task_digest, task in tasks_by_digest.items():
+            response = raw_responses[task_digest]
+            selection_digest = raw_selections[task_digest]
+            if (not isinstance(response, Mapping)
+                    or not _is_digest(selection_digest)):
+                raise BaselineScoreError(
+                    "baseline_source_close_response_invalid")
+            candidates = [row for row in candidate_archive["candidates"]
+                if isinstance(row, Mapping)
+                and row.get("task_family_id") == task["task_family_id"]]
+            probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+                for row in task["probe_rows"] if row.get("role") == "acquisition"]
+            try:
+                expected_selection, _, _, _ = (
+                    build_binary_policy_history_empty_history_selection(
+                        candidates=candidates, acquisition_probe_pool=probes,
+                        task=task, freeze_digest=freeze_digest,
+                        default_strategy_id=policy_id))
+                receipt = raw_receipts[task_digest]
+                qualification = score_boolean_procedure_cycle_qualification(
+                    task=task, response=response)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise BaselineScoreError(
+                    "baseline_source_close_response_invalid") from exc
+            if (selection_digest != expected_selection[
+                    "selection_receipt_digest"]
+                    or not isinstance(receipt, Mapping)
+                    or set(receipt) != {"schema_version", "task_digest",
+                        "task_family_id", "procedure_archive_digest",
+                        "policy_selection_receipt_digest",
+                        "selected_query_policy_id", "initial_candidate_count",
+                        "final_candidate_count", "feedback_label_count",
+                        "query_selection_program_probe_evaluations",
+                        "feedback_filter_program_evaluations",
+                        "remaining_probe_count", "feedback_records",
+                        "response_digest", "candidate_program_digest",
+                        "qualification_performed", "heldout_answers_accessed",
+                        "target_output_values_accessed",
+                        "persistent_write_performed", "authority",
+                        "acquisition_digest"}
+                    or receipt.get("schema_version") !=
+                        "sentientos.binary_policy_history_task_acquisition:v1"
+                    or receipt.get("task_digest") != task_digest
+                    or receipt.get("task_family_id") != task["task_family_id"]
+                    or receipt.get("procedure_archive_digest")
+                        != binary_policy_procedure_archive_digest(candidates)
+                    or receipt.get("policy_selection_receipt_digest")
+                        != selection_digest
+                    or receipt.get("selected_query_policy_id") != policy_id
+                    or receipt.get("initial_candidate_count") != len(candidates)
+                    or receipt.get("response_digest") != _digest(dict(response))
+                    or receipt.get("candidate_program_digest") != (
+                        _digest(response["candidate_program"])
+                        if response.get("candidate_program") is not None else None)
+                    or receipt.get("qualification_performed") is not False
+                    or receipt.get("heldout_answers_accessed") is not False
+                    or receipt.get("target_output_values_accessed") is not False
+                    or receipt.get("persistent_write_performed") is not False
+                    or receipt.get("authority") is not False
+                    or receipt.get("acquisition_digest") != _digest({
+                        key: value for key, value in receipt.items()
+                        if key != "acquisition_digest"})
+                    or any(type(receipt.get(field)) is not int
+                        or receipt[field] < 0 for field in (
+                            "final_candidate_count", "feedback_label_count",
+                            "query_selection_program_probe_evaluations",
+                            "feedback_filter_program_evaluations",
+                            "remaining_probe_count"))
+                    or not isinstance(receipt.get("feedback_records"), list)
+                    or set(response) != {"schema_version", "task_digest",
+                        "status", "candidate_program"}
+                    or response.get("task_digest") != task_digest
+                    or response.get("schema_version") != PROGRAM_RESPONSE_SCHEMA):
+                raise BaselineScoreError(
+                    "baseline_source_close_selection_binding_invalid")
+            checked_responses[policy_id][task_digest] = dict(response)
+            checked_selections[policy_id][task_digest] = selection_digest
+            checked_acquisition_receipts[policy_id][task_digest] = dict(receipt)
+            selection_work_by_policy[policy_id][task_digest] = expected_selection[
+                "selection_work_units"]
+
+    qualification_by_policy: dict[str, dict[str, dict[str, Any]]] = {
+        policy_id: {} for policy_id in SOURCE_QUERY_POLICIES}
+    for policy_id in SOURCE_QUERY_POLICIES:
+        for task_digest, task in tasks_by_digest.items():
+            qualification_by_policy[policy_id][task_digest] = (
+                score_boolean_procedure_cycle_qualification(task=task,
+                    response=checked_responses[policy_id][task_digest]))
+
+    score_packets: dict[str, dict[str, dict[str, Any]]] = {
+        policy_id: {} for policy_id in SOURCE_QUERY_POLICIES}
+    for policy_id in SOURCE_QUERY_POLICIES:
+        for task_digest, task in tasks_by_digest.items():
+            response = checked_responses[policy_id][task_digest]
+            qualification = qualification_by_policy[policy_id][task_digest]
+            if qualification["candidate_qualified"] is not True:
+                score_packets[policy_id][task_digest] = {
+                    "candidate_qualified": False,
+                    "qualification": qualification,
+                    "score": None, "score_attestation": None}
+                continue
+            try:
+                score = score_boolean_procedure_cycle_program(task=task,
+                    response=response)
+                if (score.get("candidate_qualified") is not True
+                        or score.get("task_digest") != task_digest
+                        or score.get("response_digest") != _digest(response)):
+                    raise BaselineScoreError(
+                        "baseline_source_close_score_binding_invalid")
+                attestation = create_boolean_procedure_score_attestation(
+                    protocol_digest=protocol_digest,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id, score=score, signer=signer)
+            except (TypeError, ValueError) as exc:
+                raise BaselineScoreError(
+                    "baseline_source_close_score_invalid") from exc
+            score_packets[policy_id][task_digest] = {
+                "candidate_qualified": True,
+                "qualification": qualification, "score": score,
+                "score_attestation": attestation}
+
+    roster_digest = _digest(source_roster)
+    ordered_tasks = sorted(tasks_by_digest)
+    strategy_outcomes: dict[str, dict[str, dict[str, Any]]] = {
+        policy_id: {} for policy_id in SOURCE_QUERY_POLICIES}
+    for policy_id in SOURCE_QUERY_POLICIES:
+        for task_digest in ordered_tasks:
+            task = tasks_by_digest[task_digest]
+            receipt = checked_acquisition_receipts[policy_id][task_digest]
+            qualification = qualification_by_policy[policy_id][task_digest]
+            response = checked_responses[policy_id][task_digest]
+            qualified = qualification["candidate_qualified"] is True
+            termination_status = ("qualified" if qualified else
+                "abstained" if response["status"] == "abstained" else "failed")
+            strategy_outcomes[policy_id][task_digest] = {
+                "task_profile_digest": baseline_query_task_profile_digest(
+                    task=task),
+                "procedure_archive_digest": receipt[
+                    "procedure_archive_digest"],
+                "acquisition_receipt_digest": receipt["acquisition_digest"],
+                "termination_status": termination_status,
+                "pair_evaluations": 0,
+                "candidate_example_evaluations": (
+                    receipt["query_selection_program_probe_evaluations"]
+                    + receipt["feedback_filter_program_evaluations"]),
+                "feedback_label_count": receipt["feedback_label_count"],
+                "selection_work_units": selection_work_by_policy[policy_id][
+                    task_digest],
+                "candidate_selection_digest": checked_selections[policy_id][
+                    task_digest],
+                "qualified_procedure_digest": qualification[
+                    "candidate_program_digest"] if qualified else None,
+            }
+    semantic = {
+        "schema_version": SOURCE_CLOSE_SCHEMA,
+        "source_roster_id": source_roster["source_roster_id"],
+        "source_roster_digest": roster_digest,
+        "freeze_digest": freeze_digest,
+        "protocol_digest": protocol_digest,
+        "scorer_software_digest": scorer_software_digest,
+        "signing_key_id": signing_key_id,
+        "strategy_policy_ids": list(SOURCE_QUERY_POLICIES),
+        "task_digests": ordered_tasks,
+        "selection_receipt_digests_by_policy": {
+            policy_id: {task_digest: checked_selections[policy_id][task_digest]
+                for task_digest in ordered_tasks}
+            for policy_id in SOURCE_QUERY_POLICIES},
+        "acquisition_receipt_digests_by_policy": {
+            policy_id: {task_digest: checked_acquisition_receipts[policy_id][
+                task_digest]["acquisition_digest"] for task_digest in ordered_tasks}
+            for policy_id in SOURCE_QUERY_POLICIES},
+        "strategy_outcomes_by_policy": strategy_outcomes,
+        "qualification_score_digests_by_policy": {
+            policy_id: {task_digest: qualification_by_policy[policy_id][
+                task_digest]["score_digest"] for task_digest in ordered_tasks}
+            for policy_id in SOURCE_QUERY_POLICIES},
+        "qualification_status_by_policy": {
+            policy_id: {task_digest: qualification_by_policy[policy_id][
+                task_digest]["candidate_qualified"] for task_digest in ordered_tasks}
+            for policy_id in SOURCE_QUERY_POLICIES},
+        "heldout_score_digests_by_policy": {
+            policy_id: {task_digest: (score_packets[policy_id][task_digest][
+                "score"]["score_digest"] if score_packets[policy_id][
+                    task_digest]["score"] is not None else None)
+                for task_digest in ordered_tasks}
+            for policy_id in SOURCE_QUERY_POLICIES},
+        "qualification_barrier_complete": True,
+        "heldout_scoring_complete_for_qualified": True,
+        "qualified_task_count_by_policy": {policy_id: sum(
+            qualification_by_policy[policy_id][task_digest][
+                "candidate_qualified"] is True for task_digest in ordered_tasks)
+            for policy_id in SOURCE_QUERY_POLICIES},
+        "answer_values_recorded": False,
+        "answer_values_revealed": False,
+        "authority": False,
+    }
+    close = {**semantic, "source_close_digest": _digest(semantic)}
+    attestation_payload = {
+        "schema_version": SOURCE_CLOSE_ATTESTATION_SCHEMA,
+        "source_roster_digest": roster_digest,
+        "freeze_digest": freeze_digest,
+        "protocol_digest": protocol_digest,
+        "scorer_software_digest": scorer_software_digest,
+        "signing_key_id": signing_key_id,
+        "source_close_digest": close["source_close_digest"],
+        "qualification_barrier_complete": True,
+        "authority": False,
+    }
+    try:
+        signature = signer(_canonical(attestation_payload))
+    except Exception as exc:
+        raise BaselineScoreError(
+            "baseline_source_close_signing_failed") from exc
+    if not isinstance(signature, bytes) or len(signature) != 64:
+        raise BaselineScoreError("baseline_source_close_signing_failed")
+    attestation = {**attestation_payload,
+        "signature": base64.urlsafe_b64encode(signature).decode(
+            "ascii").rstrip("=")}
+    packet_semantic = {
+        "schema_version": SOURCE_CLOSE_PACKET_SCHEMA,
+        "close_receipt": close,
+        "close_attestation": attestation,
+        "score_packets_by_policy": score_packets,
+        "answer_values_revealed": False,
+        "authority": False,
+    }
+    return {**packet_semantic, "packet_digest": _digest(packet_semantic)}
+
+
+def verify_binary_policy_history_source_close(*, close_packet: Mapping[str, Any],
+        source_roster: Mapping[str, Any], freeze_digest: str,
+        protocol_digest: str, scorer_software_digest: str,
+        signing_key_id: str, public_key: bytes) -> dict[str, Any]:
+    """Verify the source close, roster pairing, and qualified score signatures."""
+    if (not isinstance(close_packet, Mapping)
+            or set(close_packet) != {"schema_version", "close_receipt",
+                "close_attestation", "score_packets_by_policy",
+                "answer_values_revealed", "authority", "packet_digest"}
+            or close_packet.get("schema_version") != SOURCE_CLOSE_PACKET_SCHEMA
+            or close_packet.get("answer_values_revealed") is not False
+            or close_packet.get("authority") is not False
+            or close_packet.get("packet_digest") != _digest({
+                key: value for key, value in close_packet.items()
+                if key != "packet_digest"})
+            or not isinstance(source_roster, Mapping)
+            or not _is_digest(freeze_digest)
+            or not _is_digest(protocol_digest)
+            or not _is_digest(scorer_software_digest)
+            or not isinstance(signing_key_id, str)
+            or _ID.fullmatch(signing_key_id) is None
+            or not isinstance(public_key, bytes) or len(public_key) != 32):
+        raise BaselineScoreError("baseline_source_close_packet_invalid")
+
+    tasks = source_roster.get("tasks")
+    task_digests = sorted(boolean_procedure_task_digest(task=task)
+        for task in tasks) if isinstance(tasks, list) else []
+    close = close_packet["close_receipt"]
+    close_fields = {"schema_version", "source_roster_id",
+        "source_roster_digest", "freeze_digest", "protocol_digest",
+        "scorer_software_digest", "signing_key_id", "strategy_policy_ids",
+        "task_digests", "selection_receipt_digests_by_policy",
+        "acquisition_receipt_digests_by_policy", "strategy_outcomes_by_policy",
+        "qualification_score_digests_by_policy",
+        "qualification_status_by_policy", "heldout_score_digests_by_policy",
+        "qualification_barrier_complete",
+        "heldout_scoring_complete_for_qualified",
+        "qualified_task_count_by_policy", "answer_values_recorded",
+        "answer_values_revealed", "authority", "source_close_digest"}
+    if (not isinstance(close, Mapping) or set(close) != close_fields
+            or close.get("schema_version") != SOURCE_CLOSE_SCHEMA
+            or close.get("source_roster_id") != source_roster.get(
+                "source_roster_id")
+            or close.get("source_roster_digest") != _digest(source_roster)
+            or close.get("freeze_digest") != freeze_digest
+            or close.get("protocol_digest") != protocol_digest
+            or close.get("scorer_software_digest") != scorer_software_digest
+            or close.get("signing_key_id") != signing_key_id
+            or close.get("strategy_policy_ids") != list(SOURCE_QUERY_POLICIES)
+            or close.get("task_digests") != task_digests
+            or close.get("qualification_barrier_complete") is not True
+            or close.get("heldout_scoring_complete_for_qualified") is not True
+            or close.get("answer_values_recorded") is not False
+            or close.get("answer_values_revealed") is not False
+            or close.get("authority") is not False
+            or close.get("source_close_digest") != _digest({
+                key: value for key, value in close.items()
+                if key != "source_close_digest"})):
+        raise BaselineScoreError("baseline_source_close_receipt_invalid")
+
+    scores = close_packet["score_packets_by_policy"]
+    summary_names = ("selection_receipt_digests_by_policy",
+        "acquisition_receipt_digests_by_policy", "strategy_outcomes_by_policy",
+        "qualification_score_digests_by_policy",
+        "qualification_status_by_policy", "heldout_score_digests_by_policy",
+        "qualified_task_count_by_policy")
+    summaries = {name: close.get(name) for name in summary_names}
+    if (not isinstance(scores, Mapping)
+            or set(scores) != set(SOURCE_QUERY_POLICIES)
+            or any(not isinstance(value, Mapping)
+                or set(value) != set(SOURCE_QUERY_POLICIES)
+                for value in summaries.values())):
+        raise BaselineScoreError("baseline_source_close_roster_invalid")
+    tasks_by_digest = {boolean_procedure_task_digest(task=task): task
+        for task in tasks}
+    for policy_id in SOURCE_QUERY_POLICIES:
+        policy_scores = scores[policy_id]
+        if not isinstance(policy_scores, Mapping) or set(policy_scores) != set(
+                task_digests):
+            raise BaselineScoreError("baseline_source_close_roster_invalid")
+        qualified_count = 0
+        for task_digest in task_digests:
+            row = policy_scores[task_digest]
+            if (not isinstance(row, Mapping)
+                    or set(row) != {"candidate_qualified", "qualification",
+                        "score", "score_attestation"}):
+                raise BaselineScoreError("baseline_source_close_score_invalid")
+            qualification = row["qualification"]
+            if (not isinstance(qualification, Mapping)
+                    or qualification.get("schema_version") !=
+                        "sentientos.boolean_procedure_cycle_qualification_score:v1"
+                    or qualification.get("task_digest") != task_digest
+                    or qualification.get("heldout_evaluated") is not False
+                    or qualification.get("heldout_answers_accessed") is not False
+                    or qualification.get("answer_values_recorded") is not False
+                    or qualification.get("answer_values_revealed") is not False
+                    or qualification.get("authority") is not False
+                    or qualification.get("score_digest") != _digest({
+                        key: value for key, value in qualification.items()
+                        if key != "score_digest"})
+                    or row.get("candidate_qualified") is not qualification.get(
+                        "candidate_qualified")
+                    or summaries["qualification_score_digests_by_policy"][
+                        policy_id].get(task_digest) != qualification.get(
+                            "score_digest")
+                    or summaries["qualification_status_by_policy"][
+                        policy_id].get(task_digest) != qualification.get(
+                            "candidate_qualified")):
+                raise BaselineScoreError("baseline_source_close_score_invalid")
+            qualified = qualification["candidate_qualified"] is True
+            outcome = summaries["strategy_outcomes_by_policy"][policy_id].get(
+                task_digest)
+            if (not isinstance(outcome, Mapping)
+                    or set(outcome) != {"task_profile_digest",
+                        "procedure_archive_digest", "acquisition_receipt_digest",
+                        "termination_status", "pair_evaluations",
+                        "candidate_example_evaluations", "feedback_label_count",
+                        "selection_work_units", "candidate_selection_digest",
+                        "qualified_procedure_digest"}
+                    or outcome.get("task_profile_digest")
+                        != baseline_query_task_profile_digest(
+                            task=tasks_by_digest[task_digest])
+                    or not _is_digest(outcome.get("procedure_archive_digest"))
+                    or not _is_digest(outcome.get("acquisition_receipt_digest"))
+                    or outcome.get("acquisition_receipt_digest")
+                        != summaries["acquisition_receipt_digests_by_policy"][
+                            policy_id].get(task_digest)
+                    or outcome.get("pair_evaluations") != 0
+                    or any(type(outcome.get(field)) is not int
+                        or outcome[field] < 0 for field in (
+                            "candidate_example_evaluations",
+                            "feedback_label_count", "selection_work_units"))
+                    or outcome.get("candidate_selection_digest")
+                        != summaries["selection_receipt_digests_by_policy"][
+                            policy_id].get(task_digest)
+                    or outcome.get("termination_status") not in {
+                        "qualified", "abstained", "failed"}
+                    or (qualified != (outcome["termination_status"] ==
+                        "qualified"))
+                    or (outcome.get("qualified_procedure_digest") is not None
+                        and not _is_digest(outcome[
+                            "qualified_procedure_digest"]))
+                    or (qualified != (outcome.get(
+                        "qualified_procedure_digest") is not None))):
+                raise BaselineScoreError(
+                    "baseline_source_close_outcome_invalid")
+            if qualified:
+                score = row.get("score")
+                attestation = row.get("score_attestation")
+                if (not isinstance(score, Mapping)
+                        or not isinstance(attestation, Mapping)
+                        or score.get("task_digest") != task_digest
+                        or score.get("candidate_qualified") is not True
+                        or summaries["heldout_score_digests_by_policy"][
+                            policy_id].get(task_digest)
+                            != score.get("score_digest")
+                        or not verify_boolean_procedure_score_attestation(
+                            protocol_digest=protocol_digest,
+                            scorer_software_digest=scorer_software_digest,
+                            signing_key_id=signing_key_id, public_key=public_key,
+                            score=score, attestation=attestation)):
+                    raise BaselineScoreError(
+                        "baseline_source_close_score_attestation_invalid")
+                qualified_count += 1
+            elif (row.get("score") is not None
+                    or row.get("score_attestation") is not None
+                    or summaries["heldout_score_digests_by_policy"][
+                        policy_id].get(task_digest) is not None):
+                raise BaselineScoreError("baseline_source_close_score_invalid")
+        if summaries["qualified_task_count_by_policy"].get(
+                policy_id) != qualified_count:
+            raise BaselineScoreError("baseline_source_close_score_invalid")
+
+    attestation = close_packet["close_attestation"]
+    attestation_fields = {"schema_version", "source_roster_digest",
+        "freeze_digest", "protocol_digest", "scorer_software_digest",
+        "signing_key_id", "source_close_digest",
+        "qualification_barrier_complete", "authority", "signature"}
+    if (not isinstance(attestation, Mapping)
+            or set(attestation) != attestation_fields
+            or attestation.get("schema_version") !=
+                SOURCE_CLOSE_ATTESTATION_SCHEMA
+            or attestation.get("source_roster_digest") != _digest(source_roster)
+            or attestation.get("freeze_digest") != freeze_digest
+            or attestation.get("protocol_digest") != protocol_digest
+            or attestation.get("scorer_software_digest") != scorer_software_digest
+            or attestation.get("signing_key_id") != signing_key_id
+            or attestation.get("source_close_digest") != close[
+                "source_close_digest"]
+            or attestation.get("qualification_barrier_complete") is not True
+            or attestation.get("authority") is not False):
+        raise BaselineScoreError("baseline_source_close_attestation_invalid")
+    try:
+        signature = base64.urlsafe_b64decode(attestation["signature"] + "==")
+        Ed25519PublicKey.from_public_bytes(public_key).verify(signature,
+            _canonical({key: value for key, value in attestation.items()
+                if key != "signature"}))
+    except (ValueError, TypeError, InvalidSignature) as exc:
+        raise BaselineScoreError(
+            "baseline_source_close_attestation_invalid") from exc
+    return {"schema_version":
+            "sentientos.binary_policy_history_baseline_source_close_verification:v1",
+        "source_close_digest": close["source_close_digest"],
+        "source_roster_reverified": True,
+        "paired_policy_outcomes_verified": True,
+        "qualified_score_attestations_verified": True,
+        "authority": False}
+
+
+def build_binary_policy_history_source_outcome_records(*,
+        close_packet: Mapping[str, Any], source_roster: Mapping[str, Any],
+        candidate_archive: Mapping[str, Any], freeze_digest: str,
+        protocol_digest: str, scorer_software_digest: str,
+        signing_key_id: str, public_key: bytes
+        ) -> tuple[list[dict[str, Any]], Callable[..., Mapping[str, Any]]]:
+    """Derive replayable selector records from a verified source close.
+
+    The returned verifier is process-local. A later oracle request must reload
+    the sealed close and call this builder again; callback objects are never
+    serialized into runner or selection inputs.
+    """
+    from work.acquisition_strategy_history_ablation import (
+        build_acquisition_strategy_outcome_record,
+    )
+
+    verify_binary_policy_history_source_close(close_packet=close_packet,
+        source_roster=source_roster, freeze_digest=freeze_digest,
+        protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_software_digest,
+        signing_key_id=signing_key_id, public_key=public_key)
+    if (not isinstance(candidate_archive, Mapping)
+            or not isinstance(candidate_archive.get("candidates"), list)):
+        raise BaselineScoreError("baseline_source_history_archive_invalid")
+    close = close_packet["close_receipt"]
+    task_by_digest = {boolean_procedure_task_digest(task=task): task
+        for task in source_roster["tasks"]}
+    bindings_by_record: dict[str, dict[str, Any]] = {}
+    records: list[dict[str, Any]] = []
+    for policy_id in SOURCE_QUERY_POLICIES:
+        for task_digest in close["task_digests"]:
+            task = task_by_digest[task_digest]
+            candidates = [row for row in candidate_archive["candidates"]
+                if row.get("task_family_id") == task["task_family_id"]]
+            probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+                for row in task["probe_rows"] if row.get("role") == "acquisition"]
+            selection, _, _, _ = build_binary_policy_history_empty_history_selection(
+                candidates=candidates, acquisition_probe_pool=probes,
+                task=task, freeze_digest=freeze_digest,
+                default_strategy_id=policy_id)
+            if selection["selection_receipt_digest"] != close[
+                    "selection_receipt_digests_by_policy"][policy_id][task_digest]:
+                raise BaselineScoreError(
+                    "baseline_source_history_selection_replay_mismatch")
+            outcome = close["strategy_outcomes_by_policy"][policy_id][task_digest]
+            record_id = ("source-" + source_roster["source_roster_id"] + "-"
+                + task_digest[-12:] + "-" + policy_id.replace(":", "-"))
+            evidence_ref = {"evidence_id": "close-" +
+                    close["source_close_digest"][7:31],
+                "evidence_digest": close["source_close_digest"],
+                "evidence_type": "independently_scored_strategy_outcome"}
+            record_bindings = {
+                "record_id": record_id,
+                "strategy_id": policy_id,
+                "strategy_revision_digest": selection[
+                    "strategy_revision_digests"][policy_id],
+                "source_task_digest": task_digest,
+                "task_profile_digest": outcome["task_profile_digest"],
+                "procedure_archive_digest": outcome[
+                    "procedure_archive_digest"],
+                "termination_status": outcome["termination_status"],
+                "pair_evaluations": outcome["pair_evaluations"],
+                "candidate_example_evaluations": outcome[
+                    "candidate_example_evaluations"],
+                "feedback_label_count": outcome["feedback_label_count"],
+                "selection_work_units": outcome["selection_work_units"],
+                "elapsed_ns": None, "peak_memory_bytes": None,
+                "candidate_selection_digest": outcome[
+                    "candidate_selection_digest"],
+                "qualified_procedure_digest": outcome[
+                    "qualified_procedure_digest"],
+            }
+            if (record_bindings["strategy_revision_digest"] != selection[
+                    "strategy_revision_digests"][policy_id]
+                    or outcome["acquisition_receipt_digest"] != close[
+                        "acquisition_receipt_digests_by_policy"][policy_id][
+                            task_digest]):
+                raise BaselineScoreError(
+                    "baseline_source_history_outcome_binding_invalid")
+            bindings_by_record[record_id] = record_bindings
+
+            def verify_outcome(*, evidence_ref: Mapping[str, Any],
+                    expected_bindings: Mapping[str, Any]) -> dict[str, Any]:
+                expected = bindings_by_record.get(
+                    str(expected_bindings.get("record_id")))
+                if (expected is None or evidence_ref != {
+                        **evidence_ref_base,
+                        "evidence_type": "independently_scored_strategy_outcome"}
+                        or dict(expected_bindings) != expected):
+                    return {}
+                return {"evidence_id": evidence_ref["evidence_id"],
+                    "evidence_digest": evidence_ref["evidence_digest"],
+                    "verified": True, "bindings": dict(expected)}
+
+            evidence_ref_base = {"evidence_id": evidence_ref["evidence_id"],
+                "evidence_digest": evidence_ref["evidence_digest"]}
+            record = build_acquisition_strategy_outcome_record(
+                **record_bindings, evidence_ref=evidence_ref,
+                evidence_verifier=verify_outcome)
+            records.append(record)
+    return records, verify_outcome
 
 
 def verify_baseline_generation_close(*, close_packet: Mapping[str, Any],
