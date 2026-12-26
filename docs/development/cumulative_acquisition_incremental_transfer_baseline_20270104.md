@@ -219,13 +219,14 @@ source tasks, with acquisition, qualification, and held-out inputs. It checks
 input disjointness from the generated target cohort, verifies every source
 program against the same 982-candidate set, and returns an answer-free audit
 binding both the full private source-roster digest and its source
-program-manifest digest. CPU tests execute each proposed
-source procedure on its inputs and confirm both Boolean outcomes are
-represented. This is generator validation, not an overlap audit against prior
-cohorts or a frozen source roster. No acquisition attempts or transfer results
-exist from this roster. The archive omits task rosters, probe inputs, expected
-outputs, and custody nonces. The acquisition runner and signed
-generation-close archive binding are also still missing.
+program-manifest digest. The audit binds the planned paired task counts per
+query policy: four relevant and ten negative-control tasks each. CPU tests
+execute each proposed source procedure on its inputs and confirm both Boolean
+outcomes are represented. This is generator validation, not an overlap audit
+against prior cohorts or a frozen source roster. No acquisition attempts or
+transfer results exist from this roster. The archive omits task rosters, probe
+inputs, expected outputs, and custody nonces. The acquisition runner and
+signed generation-close archive binding are also still missing.
 
 ## Cost accounting and analysis
 

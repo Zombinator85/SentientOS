@@ -302,8 +302,12 @@ def prepare_binary_policy_history_source_roster(*,
         "source_tasks_by_family": {
             family_id: sum(task["task_family_id"] == family_id for task in tasks)
             for family_id, _, _ in SOURCE_FAMILY_BY_KIND},
-        "planned_paired_query_policy_attempts": {"maximum_entropy:v1": 14,
-            "first_discriminating_split:v1": 14},
+        "planned_paired_task_counts_by_query_policy": {
+            "maximum_entropy:v1": {"relevant": 4,
+                "negative_control": NEGATIVE_SOURCE_TASKS, "total": 14},
+            "first_discriminating_split:v1": {"relevant": 4,
+                "negative_control": NEGATIVE_SOURCE_TASKS, "total": 14},
+        },
         "probe_counts_by_role_per_task": SOURCE_PROBES_BY_ROLE,
         "cross_source_and_target_inputs_disjoint": True,
         "distinct_source_recurrence_contexts": True,

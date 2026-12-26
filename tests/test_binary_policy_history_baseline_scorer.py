@@ -207,9 +207,11 @@ def test_source_roster_is_paired_disjoint_and_covered_by_fixed_archive() -> None
     }
 
     assert audit["source_tasks_by_family"] == expected_counts
-    assert audit["planned_paired_query_policy_attempts"] == {
-        "maximum_entropy:v1": 14,
-        "first_discriminating_split:v1": 14,
+    assert audit["planned_paired_task_counts_by_query_policy"] == {
+        "maximum_entropy:v1": {"relevant": 4,
+            "negative_control": 10, "total": 14},
+        "first_discriminating_split:v1": {"relevant": 4,
+            "negative_control": 10, "total": 14},
     }
     assert audit["source_program_coverage_verified"] is True
     assert audit["source_roster_digest"].startswith("sha256:")
