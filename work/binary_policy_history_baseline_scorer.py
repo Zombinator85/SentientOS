@@ -1,10 +1,8 @@
-"""Independent held-out scorer for the four-arm binary-policy baseline.
+"""Trusted scoring operations for the four-arm binary-policy baseline.
 
-This scorer accepts a frozen task roster and answer-free runner predictions.
-It imports the reference interpreter only; it does not import acquisition,
-query-selection, or candidate-execution code. It has no authority to sign or
-publish receipts. A custodian must still run it behind the OS boundary and
-bind its output to authenticated runner packets.
+Feedback signing and generation-close signing must run in the isolated oracle
+domain. The module still does not create or own an OS boundary; a custodian
+must bind each returned packet to authenticated process and runner receipts.
 """
 from __future__ import annotations
 
@@ -14,6 +12,9 @@ import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from tools.score_boolean_procedure_cycle_independent import (
     PROGRAM_RESPONSE_SCHEMA,
@@ -26,6 +27,15 @@ from tools.score_boolean_procedure_cycle_independent import (
     score_boolean_procedure_cycle_qualification,
     score_boolean_procedure_cycle_task,
     verify_boolean_procedure_score_attestation,
+)
+from sentientos.experimental_binary_feedback_acquisition import (
+    QUERY_POLICY_FIRST_SPLIT,
+    QUERY_POLICY_MAX_ENTROPY,
+    select_binary_output_match_query,
+)
+from work.binary_policy_history_selection import (
+    binary_policy_procedure_archive_digest,
+    verify_binary_query_policy_history_selection,
 )
 
 
@@ -43,6 +53,18 @@ CLOSE_ATTESTATION_SCHEMA = (
     "sentientos.binary_policy_history_baseline_close_attestation:v2")
 CLOSE_PACKET_SCHEMA = (
     "sentientos.binary_policy_history_baseline_close_packet:v2")
+FEEDBACK_RECEIPT_SCHEMA = (
+    "sentientos.binary_policy_history_feedback_receipt:v1")
+FEEDBACK_ATTESTATION_SCHEMA = (
+    "sentientos.binary_policy_history_feedback_attestation:v1")
+FEEDBACK_EVIDENCE_TYPE = "binary_output_match_feedback_ledger"
+FEEDBACK_BINDING_FIELDS = frozenset({
+    "task_digest", "task_family_id", "policy_selection_receipt_digest",
+    "procedure_archive_digest", "sequence_index", "query_digest",
+    "candidate_digest_set_digest", "probe_pool_digest", "selected_probe_id",
+    "selected_probe_input_digest", "target_output_matches_prediction",
+    "binary_feedback_label_count", "target_output_value_accessed", "authority",
+})
 
 TARGET_FAMILY_BY_GENERATION = (
     ("baseline-target-contains-v1", "text_contains_literal"),
@@ -61,6 +83,240 @@ _FAMILY_WITNESS_INPUTS = (
 
 class BaselineScoreError(ValueError):
     """The private roster or runner responses violate the scoring contract."""
+
+
+def _is_digest(value: Any) -> bool:
+    return isinstance(value, str) and _DIGEST.fullmatch(value) is not None
+
+
+def create_binary_policy_history_feedback_receipt(*, bindings: Mapping[str, Any],
+        protocol_digest: str, scorer_software_digest: str,
+        signing_key_id: str, signer: Callable[[bytes], bytes]
+        ) -> dict[str, Any]:
+    """Sign one oracle-computed match bit bound to its acquisition query.
+
+    Call only after the oracle validates the selection and query against the
+    frozen task. The signed packet contains the one authorized Boolean label,
+    never the raw target output or held-out answers.
+    """
+    checked = dict(bindings) if isinstance(bindings, Mapping) else {}
+    if (set(checked) != FEEDBACK_BINDING_FIELDS
+            or any(not _is_digest(checked.get(name)) for name in (
+                "task_digest", "policy_selection_receipt_digest",
+                "procedure_archive_digest", "query_digest",
+                "candidate_digest_set_digest", "probe_pool_digest",
+                "selected_probe_input_digest"))
+            or not isinstance(checked.get("task_family_id"), str)
+            or not checked["task_family_id"]
+            or not isinstance(checked.get("selected_probe_id"), str)
+            or not checked["selected_probe_id"]
+            or type(checked.get("sequence_index")) is not int
+            or checked["sequence_index"] < 0
+            or type(checked.get("target_output_matches_prediction")) is not bool
+            or checked.get("binary_feedback_label_count") != 1
+            or checked.get("target_output_value_accessed") is not False
+            or checked.get("authority") is not False
+            or not _is_digest(protocol_digest)
+            or not _is_digest(scorer_software_digest)
+            or not isinstance(signing_key_id, str)
+            or _ID.fullmatch(signing_key_id) is None
+            or not callable(signer)):
+        raise BaselineScoreError("baseline_feedback_receipt_input_invalid")
+    semantic = {"schema_version": FEEDBACK_RECEIPT_SCHEMA,
+        "bindings": checked, "protocol_digest": protocol_digest,
+        "scorer_software_digest": scorer_software_digest,
+        "signing_key_id": signing_key_id,
+        "evidence_type": FEEDBACK_EVIDENCE_TYPE}
+    evidence_digest = _digest(semantic)
+    payload = {"schema_version": FEEDBACK_ATTESTATION_SCHEMA,
+        "evidence_digest": evidence_digest,
+        "protocol_digest": protocol_digest,
+        "scorer_software_digest": scorer_software_digest,
+        "signing_key_id": signing_key_id, "authority": False}
+    try:
+        signature = signer(_canonical(payload))
+    except Exception as exc:
+        raise BaselineScoreError("baseline_feedback_signing_failed") from exc
+    if not isinstance(signature, bytes) or len(signature) != 64:
+        raise BaselineScoreError("baseline_feedback_signature_invalid")
+    return {**semantic, "evidence_id": "feedback-" + evidence_digest[7:31],
+        "evidence_digest": evidence_digest,
+        "attestation": {**payload,
+            "signature": base64.b64encode(signature).decode("ascii")}}
+
+
+def verify_binary_policy_history_feedback_receipt(*, evidence_ref: Mapping[str, Any],
+        expected_bindings: Mapping[str, Any], receipt: Mapping[str, Any],
+        protocol_digest: str, scorer_software_digest: str,
+        signing_key_id: str, public_key: bytes) -> dict[str, Any]:
+    """Verify signed binary feedback against every acquisition-loop binding."""
+    try:
+        if (not isinstance(evidence_ref, Mapping)
+                or set(evidence_ref) != {"evidence_id", "evidence_digest",
+                    "evidence_type"}
+                or not isinstance(receipt, Mapping)
+                or set(receipt) != {"schema_version", "bindings",
+                    "protocol_digest", "scorer_software_digest",
+                    "signing_key_id", "evidence_type", "evidence_id",
+                    "evidence_digest", "attestation"}
+                or not isinstance(expected_bindings, Mapping)
+                or set(expected_bindings) != FEEDBACK_BINDING_FIELDS
+                or receipt["schema_version"] != FEEDBACK_RECEIPT_SCHEMA
+                or receipt["bindings"] != dict(expected_bindings)
+                or receipt["protocol_digest"] != protocol_digest
+                or receipt["scorer_software_digest"] != scorer_software_digest
+                or receipt["signing_key_id"] != signing_key_id
+                or receipt["evidence_type"] != FEEDBACK_EVIDENCE_TYPE
+                or evidence_ref != {"evidence_id": receipt["evidence_id"],
+                    "evidence_digest": receipt["evidence_digest"],
+                    "evidence_type": FEEDBACK_EVIDENCE_TYPE}
+                or not isinstance(public_key, bytes) or len(public_key) != 32):
+            raise BaselineScoreError("baseline_feedback_receipt_binding_invalid")
+        semantic = {key: receipt[key] for key in (
+            "schema_version", "bindings", "protocol_digest",
+            "scorer_software_digest", "signing_key_id", "evidence_type")}
+        digest = _digest(semantic)
+        if (receipt["evidence_digest"] != digest
+                or receipt["evidence_id"] != "feedback-" + digest[7:31]):
+            raise BaselineScoreError("baseline_feedback_receipt_digest_invalid")
+        attestation = receipt["attestation"]
+        expected_payload = {"schema_version": FEEDBACK_ATTESTATION_SCHEMA,
+            "evidence_digest": digest, "protocol_digest": protocol_digest,
+            "scorer_software_digest": scorer_software_digest,
+            "signing_key_id": signing_key_id, "authority": False}
+        if (not isinstance(attestation, Mapping)
+                or set(attestation) != set(expected_payload) | {"signature"}
+                or any(attestation.get(key) != value
+                    for key, value in expected_payload.items())):
+            raise BaselineScoreError("baseline_feedback_attestation_invalid")
+        signature = base64.b64decode(attestation["signature"], validate=True)
+        Ed25519PublicKey.from_public_bytes(public_key).verify(
+            signature, _canonical(expected_payload))
+    except (InvalidSignature, ValueError, TypeError, KeyError) as exc:
+        raise BaselineScoreError("baseline_feedback_receipt_unverified") from exc
+    return {"evidence_id": receipt["evidence_id"],
+        "evidence_digest": receipt["evidence_digest"], "verified": True,
+        "bindings": dict(expected_bindings)}
+
+
+def create_binary_policy_history_feedback_response(*, task: Mapping[str, Any],
+        task_digest: str, task_family_id: str,
+        candidates: Sequence[Mapping[str, Any]],
+        acquisition_probe_pool: Sequence[Mapping[str, Any]],
+        query: Mapping[str, Any], selected_query_policy_id: str,
+        policy_selection_receipt_digest: str, sequence_index: int,
+        selection_receipt: Mapping[str, Any],
+        selection_inputs: Mapping[str, Any],
+        history_inventory_verifier: Callable[..., Mapping[str, Any]],
+        outcome_evidence_verifier: Callable[..., Mapping[str, Any]],
+        protocol_digest: str, scorer_software_digest: str,
+        signing_key_id: str, signer: Callable[[bytes], bytes]
+        ) -> dict[str, Any]:
+    """Replay an answer-free selection and query, then sign one match bit.
+
+    ``selection_inputs`` is plain JSON data. Verifier callbacks are supplied
+    by the trusted oracle process and are never serialized into a request.
+    """
+    if (not isinstance(task, Mapping)
+            or boolean_procedure_task_digest(task=task) != task_digest
+            or task.get("task_family_id") != task_family_id
+            or not _is_digest(policy_selection_receipt_digest)
+            or not isinstance(selection_receipt, Mapping)
+            or not isinstance(selection_inputs, Mapping)
+            or type(sequence_index) is not int or sequence_index < 0
+            or selected_query_policy_id not in {
+                QUERY_POLICY_FIRST_SPLIT, QUERY_POLICY_MAX_ENTROPY}
+            or not callable(history_inventory_verifier)
+            or not callable(outcome_evidence_verifier)):
+        raise BaselineScoreError("baseline_feedback_query_scope_invalid")
+    required_selection_fields = {"candidates", "probe_pool",
+        "task_profile_digest", "strategy_revision_digests",
+        "history_records", "history_task_profile_digests",
+        "history_inventory_evidence_ref"}
+    optional_selection_fields = {"default_strategy_id",
+        "minimum_observations_per_strategy", "max_program_evaluations"}
+    if (not required_selection_fields <= set(selection_inputs)
+            or not set(selection_inputs)
+                <= required_selection_fields | optional_selection_fields
+            or selection_inputs.get("candidates") != list(candidates)
+            or selection_inputs.get("probe_pool") != list(
+                acquisition_probe_pool)):
+        raise BaselineScoreError("baseline_feedback_selection_scope_invalid")
+    try:
+        _canonical(dict(selection_inputs))
+        _canonical(dict(selection_receipt))
+    except (TypeError, ValueError) as exc:
+        raise BaselineScoreError(
+            "baseline_feedback_selection_scope_invalid") from exc
+    try:
+        selection_proof = verify_binary_query_policy_history_selection(
+            selection_receipt=selection_receipt,
+            **dict(selection_inputs),
+            history_inventory_verifier=history_inventory_verifier,
+            outcome_evidence_verifier=outcome_evidence_verifier)
+    except (TypeError, ValueError) as exc:
+        raise BaselineScoreError(
+            "baseline_feedback_selection_replay_failed") from exc
+    if (selection_proof.get("history_selection_replayed") is not True
+            or selection_proof.get("query_policy_binding_replayed") is not True
+            or selection_proof.get("selection_receipt_digest")
+                != policy_selection_receipt_digest
+            or selection_receipt.get("selected_strategy_id")
+                != selected_query_policy_id):
+        raise BaselineScoreError("baseline_feedback_selection_replay_mismatch")
+    try:
+        expected_query = select_binary_output_match_query(
+            candidates=candidates, probe_pool=acquisition_probe_pool,
+            query_policy_id=selected_query_policy_id)
+    except (TypeError, ValueError) as exc:
+        raise BaselineScoreError("baseline_feedback_query_replay_failed") from exc
+    if not isinstance(query, Mapping) or dict(query) != expected_query:
+        raise BaselineScoreError("baseline_feedback_query_replay_mismatch")
+    if query.get("status") != "query_selected":
+        raise BaselineScoreError("baseline_feedback_query_not_selected")
+    selected_probe = next((row for row in acquisition_probe_pool
+        if row.get("probe_id") == query.get("selected_probe_id")), None)
+    if not isinstance(selected_probe, Mapping):
+        raise BaselineScoreError("baseline_feedback_probe_missing")
+    try:
+        target_output_matches_prediction = (
+            _digest(_reference_answer(task, selected_probe["input"]))
+            == query["predicted_output_digest"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise BaselineScoreError("baseline_feedback_target_evaluation_failed") from exc
+    try:
+        archive_digest = binary_policy_procedure_archive_digest(candidates)
+    except (TypeError, ValueError) as exc:
+        raise BaselineScoreError("baseline_feedback_candidate_archive_invalid") from exc
+    bindings = {
+        "task_digest": task_digest,
+        "task_family_id": task_family_id,
+        "policy_selection_receipt_digest": policy_selection_receipt_digest,
+        "procedure_archive_digest": archive_digest,
+        "sequence_index": sequence_index,
+        "query_digest": query["query_digest"],
+        "candidate_digest_set_digest": query["candidate_digest_set_digest"],
+        "probe_pool_digest": query["probe_pool_digest"],
+        "selected_probe_id": query["selected_probe_id"],
+        "selected_probe_input_digest": query["selected_probe_input_digest"],
+        "target_output_matches_prediction": target_output_matches_prediction,
+        "binary_feedback_label_count": 1,
+        "target_output_value_accessed": False,
+        "authority": False,
+    }
+    receipt = create_binary_policy_history_feedback_receipt(
+        bindings=bindings, protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_software_digest,
+        signing_key_id=signing_key_id, signer=signer)
+    return {"schema_version":
+            "sentientos.binary_policy_history_oracle_feedback:v1",
+        "feedback": {"target_output_matches_prediction":
+                target_output_matches_prediction,
+            "evidence_ref": {"evidence_id": receipt["evidence_id"],
+                "evidence_digest": receipt["evidence_digest"],
+                "evidence_type": receipt["evidence_type"]}},
+        "receipt": receipt, "raw_target_output_released": False,
+        "authority": False}
 
 
 def baseline_target_family_definitions() -> list[dict[str, str]]:

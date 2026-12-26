@@ -26,6 +26,16 @@ Python callbacks or passing target outputs to the runner. The session digest
 is a structural integrity check; it is not an authentication or scoring
 receipt.
 
+The baseline scorer now has a complementary oracle operation that replays the
+history-selection receipt and selected query against JSON-safe inputs before
+signing one binary match bit. Its history-evidence verifier and signing key
+are supplied by the trusted oracle process; callback objects are not included
+in the serialized selection inputs. The returned packet omits the raw target
+output and binds the feedback to the task, task family, policy receipt,
+candidate archive, probe pool, query, and sequence index. This API does not
+launch isolated processes or establish that caller-provided files are
+inaccessible to the acquisition runner.
+
 Tests of this kernel establish only its deterministic packet and validation
 behavior. They do not establish acquisition efficacy, independent custody,
 history-guided improvement, retention, or transfer on an experimental cohort.

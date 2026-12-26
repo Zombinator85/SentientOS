@@ -22,6 +22,10 @@ from work.binary_policy_history_candidate_library import (
 )
 from work.binary_policy_history_selection import (
     binary_policy_procedure_archive_digest,
+    select_binary_query_policy_from_verified_history,
+)
+from work.acquisition_strategy_history_ablation import (
+    build_acquisition_strategy_outcome_record,
 )
 from tools.score_boolean_procedure_cycle_independent import (
     PROGRAM_RESPONSE_SCHEMA,
@@ -29,6 +33,8 @@ from tools.score_boolean_procedure_cycle_independent import (
     boolean_procedure_task_digest,
 )
 from sentientos.experimental_binary_feedback_acquisition import (
+    QUERY_POLICY_FIRST_SPLIT,
+    QUERY_POLICY_MAX_ENTROPY,
     select_binary_output_match_query,
 )
 import work.binary_policy_history_baseline_scorer as baseline_scorer
@@ -37,12 +43,65 @@ from work.binary_policy_history_baseline_scorer import (
     TARGET_FAMILY_BY_GENERATION,
     BaselineScoreError,
     close_baseline_generation,
+    create_binary_policy_history_feedback_response,
     score_baseline,
+    verify_binary_policy_history_feedback_receipt,
     verify_baseline_generation_close,
 )
 
 
 pytestmark = pytest.mark.no_legacy_skip
+
+
+def _evidence_proof(*, evidence_ref: dict[str, Any],
+        expected_bindings: dict[str, Any]) -> dict[str, Any]:
+    return {"evidence_id": evidence_ref["evidence_id"],
+        "evidence_digest": evidence_ref["evidence_digest"],
+        "verified": True, "bindings": dict(expected_bindings)}
+
+
+def _feedback_selection(*, candidates: list[dict[str, Any]],
+        probe_pool: list[dict[str, Any]]) -> tuple[
+            dict[str, Any], dict[str, Any]]:
+    task_profile = "sha256:" + "e" * 64
+    revisions = {policy: "sha256:" + ("a" if policy ==
+        QUERY_POLICY_MAX_ENTROPY else "b") * 64 for policy in (
+            QUERY_POLICY_MAX_ENTROPY, QUERY_POLICY_FIRST_SPLIT)}
+    archive_digest = binary_policy_procedure_archive_digest(candidates)
+    records = []
+    for policy, work in ((QUERY_POLICY_MAX_ENTROPY, 90),
+            (QUERY_POLICY_MAX_ENTROPY, 80),
+            (QUERY_POLICY_FIRST_SPLIT, 50),
+            (QUERY_POLICY_FIRST_SPLIT, 40)):
+        index = len(records)
+        records.append(build_acquisition_strategy_outcome_record(
+            record_id=f"history-{index}", strategy_id=policy,
+            strategy_revision_digest=revisions[policy],
+            source_task_digest="sha256:" + str(index + 1) * 64,
+            task_profile_digest="sha256:" + "f" * 64,
+            procedure_archive_digest=archive_digest,
+            termination_status="qualified", pair_evaluations=0,
+            candidate_example_evaluations=work, feedback_label_count=2,
+            selection_work_units=1, elapsed_ns=work * 100,
+            peak_memory_bytes=work * 16,
+            evidence_ref={"evidence_id": f"history-score-{index}",
+                "evidence_digest": "sha256:" + str(index + 5) * 64,
+                "evidence_type": "independently_scored_strategy_outcome"},
+            evidence_verifier=_evidence_proof))
+    inputs = {"candidates": candidates, "probe_pool": probe_pool,
+        "task_profile_digest": task_profile,
+        "strategy_revision_digests": revisions,
+        "history_records": records,
+        "history_task_profile_digests": ["sha256:" + "f" * 64],
+        "history_inventory_evidence_ref": {
+            "evidence_id": "history-inventory",
+            "evidence_digest": "sha256:" + "c" * 64,
+            "evidence_type": "frozen_strategy_outcome_inventory"},
+        "default_strategy_id": QUERY_POLICY_MAX_ENTROPY}
+    receipt = select_binary_query_policy_from_verified_history(
+        **inputs, history_inventory_verifier=_evidence_proof,
+        outcome_evidence_verifier=_evidence_proof)
+    return receipt, inputs
 
 
 def _cohort_and_responses() -> tuple[
@@ -101,6 +160,115 @@ def test_private_roster_generator_certifies_semantic_families_and_depths() -> No
         for family_id, _ in TARGET_FAMILY_BY_GENERATION}
     assert audit["answer_values_recorded"] is False
     assert audit["authority"] is False
+
+
+def test_oracle_replays_history_and_query_before_signing_one_feedback_bit() -> None:
+    cohort, _ = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "b" * 64)
+    task = cohort["tasks"][0]
+    archive = build_binary_policy_history_candidate_library(cohort=cohort)
+    candidates = [row for row in archive["candidates"]
+        if row["task_family_id"] == task["task_family_id"]]
+    probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+        for row in task["probe_rows"] if row["role"] == "acquisition"]
+    selection_receipt, selection_inputs = _feedback_selection(
+        candidates=candidates, probe_pool=probes)
+    assert json.loads(json.dumps(selection_inputs)) == selection_inputs
+    selected_policy = selection_receipt["selected_strategy_id"]
+    assert selected_policy == QUERY_POLICY_FIRST_SPLIT
+    query = select_binary_output_match_query(candidates=candidates,
+        probe_pool=probes, query_policy_id=selected_policy)
+    key = Ed25519PrivateKey.generate()
+    protocol_digest = cohort["protocol_digest"]
+    scorer_digest = "sha256:" + "d" * 64
+    key_id = "baseline-oracle-v1"
+
+    packet = create_binary_policy_history_feedback_response(
+        task=task, task_digest=boolean_procedure_task_digest(task=task),
+        task_family_id=task["task_family_id"], candidates=candidates,
+        acquisition_probe_pool=probes, query=query,
+        selected_query_policy_id=selected_policy,
+        policy_selection_receipt_digest=selection_receipt[
+            "selection_receipt_digest"], sequence_index=0,
+        selection_receipt=selection_receipt,
+        selection_inputs=selection_inputs,
+        history_inventory_verifier=_evidence_proof,
+        outcome_evidence_verifier=_evidence_proof,
+        protocol_digest=protocol_digest, scorer_software_digest=scorer_digest,
+        signing_key_id=key_id, signer=key.sign)
+
+    assert packet["raw_target_output_released"] is False
+    assert '"target_output":' not in json.dumps(packet)
+    feedback = packet["feedback"]
+    proof = verify_binary_policy_history_feedback_receipt(
+        evidence_ref=feedback["evidence_ref"],
+        expected_bindings=packet["receipt"]["bindings"],
+        receipt=packet["receipt"], protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        public_key=key.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw))
+    assert proof["verified"] is True
+    assert feedback["target_output_matches_prediction"] is (
+        packet["receipt"]["bindings"]["target_output_matches_prediction"])
+
+    bad_signature = copy.deepcopy(packet["receipt"])
+    bad_signature["attestation"]["signature"] = "A" * 88
+    with pytest.raises(BaselineScoreError,
+            match="baseline_feedback_receipt_unverified"):
+        verify_binary_policy_history_feedback_receipt(
+            evidence_ref=feedback["evidence_ref"],
+            expected_bindings=packet["receipt"]["bindings"],
+            receipt=bad_signature, protocol_digest=protocol_digest,
+            scorer_software_digest=scorer_digest, signing_key_id=key_id,
+            public_key=key.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw))
+
+    tampered = copy.deepcopy(packet["receipt"])
+    tampered["bindings"]["sequence_index"] = 1
+    with pytest.raises(BaselineScoreError):
+        verify_binary_policy_history_feedback_receipt(
+            evidence_ref=feedback["evidence_ref"],
+            expected_bindings=packet["receipt"]["bindings"],
+            receipt=tampered, protocol_digest=protocol_digest,
+            scorer_software_digest=scorer_digest, signing_key_id=key_id,
+            public_key=key.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw))
+
+
+def test_oracle_rejects_selection_history_changed_after_selection() -> None:
+    cohort, _ = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "b" * 64)
+    task = cohort["tasks"][0]
+    archive = build_binary_policy_history_candidate_library(cohort=cohort)
+    candidates = [row for row in archive["candidates"]
+        if row["task_family_id"] == task["task_family_id"]]
+    probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+        for row in task["probe_rows"] if row["role"] == "acquisition"]
+    selection_receipt, selection_inputs = _feedback_selection(
+        candidates=candidates, probe_pool=probes)
+    selected_policy = selection_receipt["selected_strategy_id"]
+    query = select_binary_output_match_query(candidates=candidates,
+        probe_pool=probes, query_policy_id=selected_policy)
+    changed_inputs = copy.deepcopy(selection_inputs)
+    changed_inputs["history_records"][0]["candidate_example_evaluations"] += 1
+    key = Ed25519PrivateKey.generate()
+
+    with pytest.raises(BaselineScoreError,
+            match="baseline_feedback_selection_replay_failed"):
+        create_binary_policy_history_feedback_response(
+            task=task, task_digest=boolean_procedure_task_digest(task=task),
+            task_family_id=task["task_family_id"], candidates=candidates,
+            acquisition_probe_pool=probes, query=query,
+            selected_query_policy_id=selected_policy,
+            policy_selection_receipt_digest=selection_receipt[
+                "selection_receipt_digest"], sequence_index=0,
+            selection_receipt=selection_receipt,
+            selection_inputs=changed_inputs,
+            history_inventory_verifier=_evidence_proof,
+            outcome_evidence_verifier=_evidence_proof,
+            protocol_digest=cohort["protocol_digest"],
+            scorer_software_digest="sha256:" + "d" * 64,
+            signing_key_id="baseline-oracle-v1", signer=key.sign)
 
 
 def test_candidate_archive_is_shared_bounded_and_covers_every_task_program() -> None:
