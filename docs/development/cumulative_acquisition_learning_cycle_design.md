@@ -83,6 +83,15 @@ that endpoint.
   and grammar-construction costs were excluded, so it does not isolate
   strategy-history effects or establish all-in lifecycle savings. Keep it
   distinct from the Gen 4 history-only 0/15 null result.
+- A separate [Gen 5 400-target saved audit](cross_domain_generation5_composition_acquisition_v2_saved_audit.md)
+  reports 400/400 exact target performance in both retained-procedure and
+  no-history arms, with 3.2M versus 25.92M target candidate-example
+  evaluations. It explicitly leaves lifecycle savings unestablished because
+  source acquisition, archive qualification, and no-history grammar
+  construction are unpriced. The saved receipt and audit bindings were
+  rechecked, but the exact pinned runner source and cross-cohort overlap proof
+  were not recovered. Treat this as saved audited evidence, not a fresh
+  reproduction or independent replication.
 - The typed-composition history replication reports 4/4 versus 0/4 targets
   qualified and 32/32 versus 0/32 held-out outputs. History scans and selector
   work were extra costs; source acquisition and full lifecycle cost were not
