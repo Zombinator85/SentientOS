@@ -7,11 +7,15 @@ examples, run an acquisition arm, or score held-out responses.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import re
 import secrets
 from typing import Any
 
+from sentientos.experimental_procedural_skill import (
+    execute_experimental_candidate,
+)
 from tools.score_boolean_procedure_cycle_independent import (
     TEXT_CANDIDATE_GRAMMAR,
     audit_text_candidate_minimum_depth,
@@ -28,13 +32,15 @@ from work.binary_policy_history_candidate_library import (
 
 COHORT_SCHEMA = "sentientos.binary_policy_history_baseline_cohort:v2"
 COHORT_AUDIT_SCHEMA = (
-    "sentientos.binary_policy_history_baseline_cohort_audit:v2")
+    "sentientos.binary_policy_history_baseline_cohort_audit:v3")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 DEPTHS = (1, 2, 3)
 TASKS_PER_DEPTH = 2
 SOURCE_TASKS_PER_RELATED_FAMILY = 2
 NEGATIVE_SOURCE_TASKS = 10
 SOURCE_PROBES_BY_ROLE = {"acquisition": 8, "qualification": 2,
+    "heldout": 3}
+TARGET_PROBES_BY_ROLE = {"acquisition": 8, "qualification": 2,
     "heldout": 3}
 
 
@@ -58,35 +64,22 @@ def _symbol_table() -> tuple[str, str, str, str]:
                 and not any(left in right or right in left
                     for index, left in enumerate(symbols)
                     for right in symbols[index + 1:])):
-            return symbols
+            return tuple(sorted(symbols))
 
 
 def _task(*, family_id: str, terminal_op: str, depth: int,
         task_index: int, symbols: tuple[str, str, str, str]
-        ) -> dict[str, Any]:
+        ) -> tuple[dict[str, Any], str, str]:
     a, b, x, y = symbols
     marker = symbols[0]
     if depth == 1:
         program = [{"op": terminal_op, "value": marker}]
-        n = [_nonce("n") for _ in range(14)]
-        support = [
-            f"{marker} {n[0]}", f"{n[1]} {marker}",
-            f"{n[2]} {marker} {n[3]}", f"{n[4]} {n[5]}",
-            f"{n[6]} {marker}", f"{marker} {n[7]}",
-            f"{n[8]} {marker} {n[9]}", f"{n[10]} {n[11]}",
-            f"{marker} {marker}", f"{n[12]} {marker} {n[13]}",
-        ]
-        heldout = [f"{_nonce('h')} {marker}",
-            f"{marker} {_nonce('h')}", f"{_nonce('h')} {_nonce('h')}"]
     elif depth == 2:
         program = [
             {"op": "text_replace_literal", "target": a,
                 "replacement": x},
             {"op": terminal_op, "value": x + b},
         ]
-        support = [a + b, x + b, a, b, x, b + a, a + x, x + x,
-            b + x, x + a]
-        heldout = [a + b + x, x + b + a, _nonce("h")]
     elif depth == 3:
         program = [
             {"op": "text_replace_literal", "target": a,
@@ -95,28 +88,13 @@ def _task(*, family_id: str, terminal_op: str, depth: int,
                 "replacement": y},
             {"op": terminal_op, "value": x + y},
         ]
-        support = [a + b, x + y, a + y, x + b, a, b, x, y, b + a,
-            y + x]
-        heldout = [a + b + x, x + y + a, _nonce("h")]
     else:
         raise ValueError("baseline_cohort_depth_invalid")
 
     prefix = "" if terminal_op == "text_starts_with_literal" else _nonce("pre")
     suffix = "" if terminal_op == "text_ends_with_literal" else _nonce("post")
-    def decorate(value: str) -> str:
-        return ((prefix + " ") if prefix else "") + value + (
-            (" " + suffix) if suffix else "")
-
     nonce = secrets.token_hex(32)
     task_suffix = f"{task_index}-{secrets.token_hex(8)}"
-    probe_rows = []
-    for index, value in enumerate(support):
-        probe_rows.append({"probe_id": f"acq-{task_suffix}-{index}",
-            "role": "acquisition" if index < 8 else "qualification",
-            "input": decorate(value)})
-    for index, value in enumerate(heldout):
-        probe_rows.append({"probe_id": f"held-{task_suffix}-{index}",
-            "role": "heldout", "input": decorate(value)})
     task = {
         "schema_version": "sentientos.boolean_procedure_cycle_task:v1",
         "task_id": "baseline-task-" + task_suffix,
@@ -126,13 +104,156 @@ def _task(*, family_id: str, terminal_op: str, depth: int,
         "recurrence_context_id": "ctx_" + secrets.token_hex(32),
         "recurrence_context_status": "stable",
         "custody_nonce": nonce,
-        "probe_rows": probe_rows,
+        "probe_rows": [],
     }
-    certificate = audit_text_candidate_minimum_depth(task=task)
-    if (certificate.get("minimum_depth_verified") is not True
-            or certificate.get("grammar_id") != TEXT_CANDIDATE_GRAMMAR):
-        raise ValueError("baseline_cohort_minimum_depth_not_verified")
-    return task
+    return task, prefix, suffix
+
+
+def _identifiable_probe_rows(*, task: dict[str, Any],
+        candidates: list[dict[str, Any]], symbols: tuple[str, ...],
+        prefix: str, suffix: str) -> dict[str, Any]:
+    """Build disjoint probes that identify the target in the shared archive.
+
+    The finite domain contains strings over the cohort's four literals and a
+    neutral token, with lengths one through four, in concatenated and
+    space-separated forms. The custodian chooses an at-most-eight-input
+    cover that separates the target program from every other archive program.
+    It then fills the fixed acquisition budget and selects disjoint,
+    positive/negative-balanced qualification and held-out rows.
+    """
+    if (not isinstance(candidates, list) or not candidates
+            or not isinstance(symbols, tuple) or len(symbols) != 4
+            or not isinstance(prefix, str) or not isinstance(suffix, str)):
+        raise ValueError("baseline_cohort_probe_identifiability_input_invalid")
+    target = next((candidate for candidate in candidates
+        if candidate.get("program") == task.get("program")), None)
+    if target is None:
+        raise ValueError("baseline_cohort_target_candidate_missing")
+
+    def decorate(value: str) -> str:
+        return ((prefix + " ") if prefix else "") + value + (
+            (" " + suffix) if suffix else "")
+
+    depth = len(task["program"])
+    a, b, x, y = symbols
+    terminal_literal = task["program"][-1].get("value")
+    if depth == 1:
+        marker = symbols[0]
+        noise = [_nonce("n") for _ in range(14)]
+        support = [f"{marker} {noise[0]}", f"{noise[1]} {marker}",
+            f"{noise[2]} {marker} {noise[3]}",
+            f"{noise[4]} {noise[5]}", f"{noise[6]} {marker}",
+            f"{marker} {noise[7]}",
+            f"{noise[8]} {marker} {noise[9]}",
+            f"{noise[10]} {noise[11]}", f"{marker} {marker}",
+            f"{noise[12]} {marker} {noise[13]}"]
+        acquisition_values = support[:8]
+        qualification_values = support[8:10]
+        replaceable_positions: tuple[int, ...] = ()
+    elif depth == 2:
+        support = [a + b, x + b, a, b, x, b + a, a + x, x + x,
+            b + x, x + a]
+        acquisition_values = support[:8]
+        qualification_values = support[8:10]
+        replaceable_positions = (5, 6, 7)
+    else:
+        support = [a + b, x + y, a + y, x + b, a, b, x, y,
+            b + a, y + x]
+        acquisition_values = support[:8]
+        qualification_values = support[8:10]
+        replaceable_positions = ()
+
+    source_pattern = (a if depth == 1 else a + b)
+    terminal_op = task["program"][-1]["op"]
+
+    def positive_probe(*, nonce_prefix: str) -> str:
+        nonce = _nonce(nonce_prefix)
+        if terminal_op == "text_starts_with_literal":
+            return source_pattern + " " + nonce
+        if terminal_op == "text_ends_with_literal":
+            return nonce + " " + source_pattern
+        return nonce + " " + source_pattern + " " + _nonce(nonce_prefix)
+
+    heldout_positive = positive_probe(nonce_prefix="held")
+    heldout_values = [heldout_positive, _nonce("held"), _nonce("held")]
+    if len(set(qualification_values + heldout_values)) != 5:
+        raise ValueError("baseline_cohort_probe_nonce_collision")
+
+    def rows_for(acquisition: list[str]) -> list[dict[str, str]]:
+        values = [("acquisition", value) for value in acquisition]
+        values.extend(("qualification", value)
+            for value in qualification_values)
+        values.extend(("heldout", value) for value in heldout_values)
+        task_suffix = task["task_id"].removeprefix("baseline-task-")
+        return [{"probe_id": f"{role}-{task_suffix}-{position}",
+            "role": role, "input": decorate(value)}
+            for position, (role, value) in enumerate(values)]
+
+    def matching_count(acquisition: list[str]) -> int:
+        inputs = [decorate(value) for value in acquisition]
+        target_outputs = [execute_experimental_candidate(target, value)
+            for value in inputs]
+        return sum([execute_experimental_candidate(candidate, value)
+            for value in inputs] == target_outputs for candidate in candidates)
+
+    # The original support examples verify the intended minimum task depth.
+    # If the fixed candidate archive still has an alias, replace only a
+    # non-anchor acquisition input with a deterministic grammar witness.
+    acquisition_matches = matching_count(acquisition_values)
+    replacements = 0
+    if acquisition_matches != 1:
+        atoms = (*symbols, "baseline-neutral-token")
+        domain = {""}
+        for length in range(1, 5):
+            for parts in itertools.product(atoms, repeat=length):
+                domain.add("".join(parts))
+                domain.add(" ".join(parts))
+        unavailable = set(acquisition_values + qualification_values +
+            heldout_values)
+        proposed_values = sorted(domain - unavailable,
+            key=lambda value: _digest(decorate(value)))
+        replacement_found = False
+        for position in replaceable_positions:
+            original = acquisition_values[position]
+            for proposed in proposed_values:
+                trial = acquisition_values.copy()
+                trial[position] = proposed
+                if matching_count(trial) != 1:
+                    continue
+                task["probe_rows"] = rows_for(trial)
+                certificate = audit_text_candidate_minimum_depth(task=task)
+                if (certificate.get("minimum_depth_verified") is True
+                        and certificate.get("grammar_id") ==
+                            TEXT_CANDIDATE_GRAMMAR):
+                    acquisition_values = trial
+                    replacement_found = True
+                    replacements = 1
+                    break
+            if replacement_found:
+                break
+            acquisition_values[position] = original
+        if not replacement_found:
+            raise ValueError(
+                "baseline_cohort_target_not_identifiable_at_verified_depth")
+
+    if matching_count(acquisition_values) != 1:
+        raise ValueError("baseline_cohort_acquisition_signature_not_unique")
+    task["probe_rows"] = rows_for(acquisition_values)
+    if any(execute_experimental_candidate(target, decorate(value)) is not
+            expected for value, expected in zip(heldout_values,
+                (True, False, False))):
+        raise ValueError("baseline_cohort_probe_output_balance_invalid")
+    ordered = [("acquisition", value) for value in acquisition_values]
+    ordered.extend(("qualification", value)
+        for value in qualification_values)
+    ordered.extend(("heldout", value) for value in heldout_values)
+    task_suffix = task["task_id"].removeprefix("baseline-task-")
+    task["probe_rows"] = [{"probe_id": f"{role}-{task_suffix}-{position}",
+        "role": role, "input": decorate(value)}
+        for position, (role, value) in enumerate(ordered)]
+    return {"archive_candidate_count": len(candidates),
+        "target_signature_unique": True,
+        "acquisition_probe_replacements": replacements}
 
 
 def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
@@ -150,6 +271,7 @@ def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
     definitions = baseline_target_family_definitions()
     symbols = _symbol_table()
     tasks = []
+    wrappers: dict[str, tuple[str, str]] = {}
     family_depth_counts: dict[str, dict[str, int]] = {}
     for _, (family_id, terminal_op) in enumerate(
             TARGET_FAMILY_BY_GENERATION):
@@ -157,19 +279,12 @@ def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
         for depth in DEPTHS:
             for _ in range(TASKS_PER_DEPTH):
                 index = len(tasks)
-                task = _task(family_id=family_id, terminal_op=terminal_op,
+                task, prefix, suffix = _task(family_id=family_id,
+                    terminal_op=terminal_op,
                     depth=depth, task_index=index, symbols=symbols)
                 tasks.append(task)
+                wrappers[task["task_id"]] = (prefix, suffix)
                 family_depth_counts[family_id][str(depth)] += 1
-
-    seen_inputs: set[str] = set()
-    for task in tasks:
-        for row in task["probe_rows"]:
-            value_digest = _digest({"input_type": task["input_type"],
-                "input": row["input"]})
-            if value_digest in seen_inputs:
-                raise ValueError("baseline_cohort_cross_task_input_overlap")
-            seen_inputs.add(value_digest)
 
     cohort = {
         "schema_version": COHORT_SCHEMA,
@@ -180,6 +295,33 @@ def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
     }
     candidate_library = build_binary_policy_history_candidate_library(
         cohort=cohort)
+    candidates_by_family = {family_id: [candidate for candidate
+        in candidate_library["candidates"]
+        if candidate["task_family_id"] == family_id]
+        for family_id, _ in TARGET_FAMILY_BY_GENERATION}
+    identifiability_rows = []
+    seen_inputs: set[str] = set()
+    for task in tasks:
+        prefix, suffix = wrappers[task["task_id"]]
+        identifiability = _identifiable_probe_rows(task=task,
+            candidates=candidates_by_family[task["task_family_id"]],
+            symbols=symbols, prefix=prefix, suffix=suffix)
+        identifiability_rows.append(identifiability)
+        certificate = audit_text_candidate_minimum_depth(task=task)
+        if (certificate.get("minimum_depth_verified") is not True
+                or certificate.get("grammar_id") != TEXT_CANDIDATE_GRAMMAR):
+            raise ValueError("baseline_cohort_minimum_depth_not_verified")
+        for row in task["probe_rows"]:
+            value_digest = _digest({"input_type": task["input_type"],
+                "input": row["input"]})
+            if value_digest in seen_inputs:
+                raise ValueError("baseline_cohort_cross_task_input_overlap")
+            seen_inputs.add(value_digest)
+
+    if (len(identifiability_rows) != len(tasks)
+            or any(row.get("target_signature_unique") is not True
+                for row in identifiability_rows)):
+        raise ValueError("baseline_cohort_identifiability_audit_failed")
     audit = {
         "schema_version": COHORT_AUDIT_SCHEMA,
         "cohort_digest": _digest(cohort),
@@ -198,6 +340,14 @@ def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
         "candidate_count": candidate_library["candidate_count"],
         "candidate_target_program_coverage_verified": candidate_library[
             "target_program_coverage_verified"],
+        "candidate_target_identifiability_verified": True,
+        "candidate_target_identifiability_task_count": len(
+            identifiability_rows),
+        "candidate_target_identifiability_max_archive_size": max(
+            row["archive_candidate_count"] for row in identifiability_rows),
+        "candidate_target_identifiability_max_probe_replacements": max(
+            row["acquisition_probe_replacements"]
+            for row in identifiability_rows),
         "answer_values_recorded": False,
         "authority": False,
     }
