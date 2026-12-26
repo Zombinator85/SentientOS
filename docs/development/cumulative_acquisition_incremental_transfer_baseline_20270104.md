@@ -29,6 +29,31 @@ target-stage label and candidate-evaluation counts for relevant history, but
 did not establish lower lifecycle cost or isolate the contribution of later
 target outcomes. Neither cohort or roster may be reused.
 
+## Fresh-family overlap blocker
+
+The currently implemented v2 generator cannot satisfy the strict semantic
+overlap gate below. A root-only, answer-free metadata audit found four
+preserved v1 bundles. All four declare the same target families
+(`baseline-target-contains-v1`, `baseline-target-starts-v1`, and
+`baseline-target-ends-v1`) and the same source families
+(`baseline-source-character-parity-v1`,
+`baseline-source-first-token-literal-v1`, and
+`baseline-source-last-token-literal-v1`) as the current generator. Two prior
+freezes have only partial source and generation-0 no-history process receipts;
+one has the completed pilot documented in the private evidence journal; one
+has no child process-cost receipts. None is a fresh confirmatory roster.
+
+Changing task nonces, literal values, recurrence contexts, or probe inputs can
+remove exact overlap, but cannot make these repeated predicate families
+semantically new. Do not freeze or execute another cohort from this generator
+while the protocol requires zero semantic overlap with prior binary-policy
+families. The next baseline revision must define target and source families
+outside the preserved family set, bind a minimum-depth certificate for the
+new exact grammar, and perform the answer-free exact and semantic overlap
+audit before freeze. Preserve the old bundles and their evidence. This block
+does not claim that prior costs or outcomes should be discarded, and it does
+not establish cumulative learning.
+
 ## Question and estimands
 
 Under fixed acquisition code, strategy candidates, candidate procedure
