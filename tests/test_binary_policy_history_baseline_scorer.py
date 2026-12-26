@@ -460,10 +460,10 @@ def test_candidate_archive_is_shared_bounded_and_covers_every_task_program() -> 
     assert query["candidate_digest_set_digest"] == (
         binary_policy_procedure_archive_digest(compatible_candidates))
     assert archive["candidate_count"] <= 4096
-    assert archive["candidate_count"] == 982
+    assert archive["candidate_count"] == 85
     assert {depth: sum(len(row["program"]) == depth
         for row in archive["candidates"]) for depth in (1, 2, 3)} == {
-            1: 22, 2: 192, 3: 768,
+            1: 22, 2: 54, 3: 9,
         }
     assert archive["source_family_candidate_counts"] == {
         "baseline-source-first-token-literal-v1": 4,
@@ -488,6 +488,31 @@ def test_candidate_archive_is_shared_bounded_and_covers_every_task_program() -> 
     assert "tasks" not in archive
     assert "probe_rows" not in archive
     assert "custody_nonce" not in json.dumps(archive, sort_keys=True)
+
+
+def test_generated_target_acquisition_probes_identify_exact_archive_candidate() -> None:
+    cohort, audit = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "d" * 64)
+    archive = build_binary_policy_history_candidate_library(cohort=cohort)
+
+    assert audit["candidate_target_identifiability_verified"] is True
+    assert audit["candidate_target_identifiability_task_count"] == 18
+    assert audit["candidate_target_identifiability_max_archive_size"] == 25
+    assert audit["candidate_target_identifiability_max_probe_replacements"] <= 1
+    for task in cohort["tasks"]:
+        candidates = [candidate for candidate in archive["candidates"]
+            if candidate["task_family_id"] == task["task_family_id"]]
+        target_candidate = next(candidate for candidate in candidates
+            if candidate["program"] == task["program"])
+        acquisition_inputs = [row["input"] for row in task["probe_rows"]
+            if row["role"] == "acquisition"]
+        target_output = [execute_experimental_candidate(target_candidate,
+            value) for value in acquisition_inputs]
+        matching = [candidate for candidate in candidates
+            if [execute_experimental_candidate(candidate, value)
+                for value in acquisition_inputs] == target_output]
+        assert len(acquisition_inputs) == 8
+        assert len(matching) == 1
 
 
 def test_shared_candidate_archive_rejects_a_changed_task_program() -> None:

@@ -22,7 +22,7 @@ from work.binary_policy_history_selection import (
 )
 
 
-ARCHIVE_SCHEMA = "sentientos.binary_policy_history_candidate_archive:v1"
+ARCHIVE_SCHEMA = "sentientos.binary_policy_history_candidate_archive:v2"
 _COHORT_SCHEMA = "sentientos.binary_policy_history_baseline_cohort:v2"
 MAX_CANDIDATES = 4096
 SOURCE_FAMILY_BY_KIND = (
@@ -87,10 +87,13 @@ def build_binary_policy_history_candidate_library(*,
 
     The cohort's four random literals are shared across all target tasks.
     Optional source tasks must use candidates already represented in the same
-    fixed archive. Candidate
-    programs enumerate the exact one-, two-, and three-operation target
-    templates for all three terminal predicate families. Candidate IDs and
-    the archive digest are deterministic for the supplied cohort.
+    fixed archive. Target hypotheses use a canonical grammar: one-literal
+    predicates; one replacement followed by a predicate, with the replacement
+    direction ordered and its source absent from the final predicate literal;
+    or two independent, disjoint replacements ordered by source literal and
+    followed by a predicate over their replacement literals. This removes
+    known redundant encodings before acquisition. Candidate IDs and the
+    archive digest are deterministic for the supplied cohort.
     """
     symbols = _symbols_from_cohort(cohort)
     library_context = "ctx_" + _digest({
@@ -121,7 +124,11 @@ def build_binary_policy_history_candidate_library(*,
                 "value": literal}])
         for target in symbols:
             for replacement in symbols:
+                if target >= replacement:
+                    continue
                 for tail in symbols:
+                    if target in replacement + tail:
+                        continue
                     add(family_id, terminal_op, [
                         {"op": "text_replace_literal", "target": target,
                             "replacement": replacement},
@@ -129,8 +136,16 @@ def build_binary_policy_history_candidate_library(*,
                     ])
         for first_target in symbols:
             for second_target in symbols:
+                if first_target >= second_target:
+                    continue
                 for first_replacement in symbols:
                     for second_replacement in symbols:
+                        literals = (first_target, second_target,
+                            first_replacement, second_replacement)
+                        if (len(set(literals)) != 4
+                                or first_target >= first_replacement
+                                or second_target >= second_replacement):
+                            continue
                         add(family_id, terminal_op, [
                             {"op": "text_replace_literal",
                                 "target": first_target,

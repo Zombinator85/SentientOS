@@ -44,10 +44,10 @@ def binary_policy_history_protocol_plan() -> dict[str, Any]:
         TASKS_PER_GENERATION,
     )
     from work.binary_policy_history_candidate_library import (
-        MAX_CANDIDATES,
+        ARCHIVE_SCHEMA, MAX_CANDIDATES,
     )
     semantic = {"schema_version":
-            "sentientos.binary_policy_history_lifecycle_protocol:v1",
+            "sentientos.binary_policy_history_lifecycle_protocol:v2",
         "source_task_count": 14,
         "source_policy_ids": [QUERY_POLICY_MAX_ENTROPY,
             QUERY_POLICY_FIRST_SPLIT],
@@ -57,6 +57,13 @@ def binary_policy_history_protocol_plan() -> dict[str, Any]:
         "depths_per_generation": DEPTHS_PER_GENERATION,
         "matched_arms": list(ARMS),
         "candidate_count_upper_bound": MAX_CANDIDATES,
+        "candidate_archive_schema": ARCHIVE_SCHEMA,
+        "target_candidate_normal_form":
+            "ordered_nonredundant_literal_replacements:v1",
+        "target_acquisition_probe_policy":
+            "minimum_depth_preserving_archive_distinguishing_swap:v1",
+        "target_acquisition_probe_count": 8,
+        "target_signature_unique_among_archive_candidates": True,
         "feedback": "oracle_signed_binary_output_match:v1",
         "qualification_precedes_heldout_scoring": True,
         "static_history_scope": "source_close_only",
