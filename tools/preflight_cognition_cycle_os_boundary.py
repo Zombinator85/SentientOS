@@ -253,6 +253,9 @@ def preflight(arms: dict[str, str] = ARMS) -> None:
                     f"open({str(input_files[other_slug])!r}, encoding='ascii').read()",
                     f"runner-cannot-read-other-input:{slug}:{other_slug}")
                 _assert_permission_denied(runner,
+                    f"open({str(response_files[other_slug])!r}, encoding='ascii').read()",
+                    f"runner-cannot-read-other-response:{slug}:{other_slug}")
+                _assert_permission_denied(runner,
                     f"open({str(response_files[other_slug])!r}, 'w').write('tamper')",
                     f"runner-cannot-write-other-response:{slug}:{other_slug}")
                 _assert_permission_denied(runner,
