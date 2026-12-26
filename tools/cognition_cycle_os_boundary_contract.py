@@ -2,6 +2,16 @@
 
 SOURCE_RESPONSE_GROUP = "sc-out-nolib-none"
 
+# The incremental-history baseline uses a separate set of runner identities
+# and state directories. Reusing the older cycle identities would allow
+# cross-cohort state or response access.
+BASELINE_ARMS = {
+    "no-history": "baseline-none",
+    "static-relevant": "baseline-static",
+    "cumulative-relevant": "baseline-cumulative",
+    "irrelevant-history": "baseline-irrelevant",
+}
+
 
 def valid_custodian_response_group_membership(groups: set[str]) -> bool:
     """Allow custodian reads from the source archive response channel only."""

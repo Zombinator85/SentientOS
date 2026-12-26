@@ -1,4 +1,5 @@
 from tools.cognition_cycle_os_boundary_contract import (
+    BASELINE_ARMS,
     SOURCE_RESPONSE_GROUP,
     valid_custodian_response_group_membership,
 )
@@ -12,3 +13,15 @@ def test_custodian_can_read_only_source_archive_response_group() -> None:
     assert not valid_custodian_response_group_membership({
         SOURCE_RESPONSE_GROUP, "sc-out-lib-none",
     })
+
+
+def test_four_arm_baseline_uses_distinct_isolated_runner_slugs() -> None:
+    assert set(BASELINE_ARMS) == {
+        "no-history", "static-relevant", "cumulative-relevant",
+        "irrelevant-history"}
+    assert len(set(BASELINE_ARMS.values())) == 4
+    assert not set(BASELINE_ARMS.values()).intersection({
+        "nolib-none", "lib-none", "nolib-static", "lib-static",
+        "nolib-cum", "lib-cum", "exposure"})
+    assert all(slug.startswith("baseline-")
+        for slug in BASELINE_ARMS.values())

@@ -161,6 +161,16 @@ add only the narrow adapter and focused tests required to close that concrete
 gap. Preserve the frozen prior cohorts; do not adapt their protocol or rerun
 them.
 
+The four-arm baseline has dedicated `baseline-*` WSL runner identities and
+state directories. The existing seven-arm cycle identities are not reused,
+so prior or concurrent cycle state cannot leak into this protocol. After
+provisioning, run
+`python3 tools/preflight_cognition_cycle_os_boundary.py --four-arm-baseline`
+inside WSL as root. This uses disposable sentinels; it does not preflight a
+real cohort or prove that a cohort has been generated or frozen. The baseline
+remains blocked until this OS preflight, overlap audit, and the remaining
+scorer and generation-close gates pass.
+
 ## Cost accounting and analysis
 
 Record source acquisition, feedback labels, candidate/probe executions,
