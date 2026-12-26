@@ -167,7 +167,11 @@ that endpoint.
   per-stage receipt references. It records 1,450 processes, 376.000 CPU seconds,
   and 725.048 wall seconds. The current private receipt directory contains
   1,454 digest-valid records totaling 379.070 CPU seconds and 729.433 wall
-  seconds. Without checkpoint-bound request and record digests, the four extra
+  seconds. Summing the printed target-generation cells yields 735.72 CPU
+  seconds and 1,177.805 wall seconds, exceeding the totals of all 1,454
+  preserved receipts. The table therefore cannot be reconstructed from the
+  currently available receipt population. Without checkpoint-bound request and
+  record digests, the four extra
   records and the per-arm table cannot be assigned to the exact completed
   lifecycle. The cost table and totals above are retained as the original
   reported reconstruction, but this audit cannot independently certify them
