@@ -491,8 +491,20 @@ acquired competence survives restart.
   not substituted for confirmatory history-selected policies. The arm process does not
   open history records or independently score the selection. An oracle-owned
   Ed25519 attestation must certify a policy assembled from the existing
-  selector's reverified inventory. For a library arm, the runner reads only
-  the provisioned, custodian-owned answer-free projection at
+  selector's reverified inventory.
+  History-policy requests may batch the frozen target tasks for one arm and
+  generation. The oracle checks every task against the private roster, groups
+  policies by task-profile digest, and independently rebuilds each protected
+  history selection once per distinct profile in that batch. It then signs a
+  separate policy binding for every task. The batch never accepts a
+  caller-supplied selection or policy proof. Shared oracle process cost is
+  charged once to the arm's aggregate, while acquisition, qualification, and
+  held-out scoring remain per-task. This avoids replaying an identical,
+  immutable selection six times when the frozen tasks share one profile.
+  Batches are bounded by the frozen maximum target tasks per generation.
+
+  For a library arm, the runner reads only the provisioned, custodian-owned
+  answer-free projection at
   `source-archive/cycle-library-candidates.json`, checks its bound source
   archive digest and OS ownership/modes, and presents matching typed source
   programs as unqualified target candidates. The custodian creates this

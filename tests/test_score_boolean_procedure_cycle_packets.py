@@ -608,6 +608,55 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
         public_key=public, policy=history_policy,
         attestation=attested["attestation"])
 
+    second_target = cohort["generations"][1]["tasks_by_condition"][
+        "no-library-static-history"][1]
+    second_policy = build_cycle_strategy_policy(
+        arm_condition="no-library-static-history",
+        task_digest=boolean_procedure_task_digest(task=second_target),
+        task_profile_digest=profile_digest, generation_index=1,
+        history_source_ids=["seed"],
+        history_closure_digests=[receipt["close_digest"]],
+        strategy_revision_digests=REVISIONS, selection_record=selection,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    original_select = packets._select_seed_history
+    selection_call_count = 0
+
+    def count_selection_replays(**kwargs):
+        nonlocal selection_call_count
+        selection_call_count += 1
+        return original_select(**kwargs)
+
+    monkeypatch.setattr(packets, "_select_seed_history",
+        count_selection_replays)
+    batch_request = {key: value for key, value in history_request.items()
+        if key != "strategy_policy"}
+    batch_request.update({"action": "history_policy_attestation_batch",
+        "strategy_policies": [history_policy, second_policy]})
+    batch = _process_request(request=json.loads(json.dumps(batch_request,
+        sort_keys=True)), cohort=cohort, seed_cohort=seed_cohort, key=key,
+        public_key=public, key_id=KEY_ID)
+    assert batch["action"] == "history_policy_attestation_batch"
+    assert batch["history_profile_count"] == 1
+    assert batch["history_selection_build_count"] == 1
+    assert selection_call_count == 1
+    assert [entry["strategy_policy"] for entry
+        in batch["policy_attestations"]] == [history_policy, second_policy]
+    for policy_entry in batch["policy_attestations"]:
+        assert verify_cycle_strategy_policy_attestation(
+            protocol_digest=PROTOCOL_DIGEST,
+            scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+            public_key=public,
+            policy=policy_entry["strategy_policy"],
+            attestation=policy_entry["attestation"])
+
+    duplicate_batch = {**batch_request,
+        "strategy_policies": [history_policy, history_policy]}
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_history_policy_batch_invalid"):
+        _process_request(request=duplicate_batch, cohort=cohort,
+            seed_cohort=seed_cohort, key=key, public_key=public,
+            key_id=KEY_ID)
+
     import copy
     tampered_receipt = copy.deepcopy(receipt)
     tampered_receipt["scores"][0]["search_work"][
@@ -776,6 +825,45 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
         scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
         public_key=public, policy=next_policy,
         attestation=next_attested["attestation"])
+
+    second_next_task = cohort["generations"][1]["tasks_by_condition"][
+        "no-library-cumulative-history"][1]
+    second_next_policy = build_cycle_strategy_policy(
+        arm_condition="no-library-cumulative-history",
+        task_digest=boolean_procedure_task_digest(task=second_next_task),
+        task_profile_digest=next_profile, generation_index=1,
+        history_source_ids=["seed", "generation-0"],
+        history_closure_digests=[receipt["close_digest"],
+            prior_result["close_receipt"]["close_digest"]],
+        strategy_revision_digests=REVISIONS,
+        selection_record=next_selection,
+        procedure_archive_digest=ARCHIVE_DIGEST)
+    original_cumulative_select = packets._select_cumulative_history
+    cumulative_selection_call_count = 0
+
+    def count_cumulative_selection_replays(**kwargs):
+        nonlocal cumulative_selection_call_count
+        cumulative_selection_call_count += 1
+        return original_cumulative_select(**kwargs)
+
+    monkeypatch.setattr(packets, "_select_cumulative_history",
+        count_cumulative_selection_replays)
+    cumulative_batch_request = {
+        key: value for key, value in next_request.items()
+        if key != "strategy_policy"}
+    cumulative_batch_request.update({
+        "action": "history_policy_attestation_batch",
+        "strategy_policies": [next_policy, second_next_policy]})
+    cumulative_batch = _process_request(
+        request=cumulative_batch_request, cohort=cohort,
+        seed_cohort=seed_cohort, key=key, public_key=public, key_id=KEY_ID)
+    assert cumulative_batch["history_profile_count"] == 1
+    assert cumulative_batch["history_selection_build_count"] == 1
+    # One outer selection and one nested replay for prior-generation outcomes.
+    assert cumulative_selection_call_count == 2
+    assert [entry["strategy_policy"] for entry
+        in cumulative_batch["policy_attestations"]] == [
+            next_policy, second_next_policy]
 
     import copy
     tampered_generation = copy.deepcopy(prior_result)
