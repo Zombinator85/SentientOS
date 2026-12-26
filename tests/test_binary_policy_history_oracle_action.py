@@ -36,6 +36,9 @@ from work.binary_policy_history_baseline_scorer import (
 )
 from work.binary_policy_history_selection import (
     binary_policy_procedure_archive_digest)
+from tools.binary_policy_history_lifecycle import (
+    BinaryHistoryLifecycleError, run_binary_policy_history_lifecycle,
+    run_binary_policy_history_task, binary_policy_history_protocol_plan)
 from tools import prepare_binary_policy_history_baseline as freezer
 
 
@@ -54,7 +57,8 @@ def _fixture_bundle(monkeypatch) -> dict[str, Any]:
         serialization.PublicFormat.Raw)
     key_id = "cycle-oracle-" + hashlib.sha256(public).hexdigest()[:16]
     freezer.prepare_and_freeze_binary_history_baseline(
-        protocol_digest="sha256:" + "a" * 64, signing_key_id=key_id)
+        protocol_digest=binary_policy_history_protocol_plan()[
+            "protocol_digest"], signing_key_id=key_id)
     return json.loads(payloads[freezer.FREEZE_NAME][0])
 
 
@@ -86,6 +90,205 @@ def _request_for_source_task(bundle: dict[str, Any]) -> dict[str, Any]:
         "policy_selection_receipt_digest": selection[
             "selection_receipt_digest"],
         "sequence_index": 0, "query": query}
+
+
+def test_lifecycle_task_driver_runs_signed_feedback_loop_and_requires_costs(
+        monkeypatch):
+    from tools.run_binary_policy_history_acquisition import (
+        run_binary_policy_history_step,
+    )
+
+    bundle = _fixture_bundle(monkeypatch)
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(serialization.Encoding.Raw,
+        serialization.PublicFormat.Raw)
+    key_id = "cycle-oracle-" + hashlib.sha256(public).hexdigest()[:16]
+    bundle["freeze"]["signing_key_id"] = key_id
+    bundle["freeze"]["freeze_digest"] = _digest({
+        field: value for field, value in bundle["freeze"].items()
+        if field != "freeze_digest"})
+    freeze = bundle["freeze"]
+    task = bundle["source_roster"]["tasks"][0]
+    from tools.score_boolean_procedure_cycle_independent import (
+        boolean_procedure_task_digest,
+    )
+    task_digest = boolean_procedure_task_digest(task=task)
+    candidates = [row for row in bundle["candidate_archive"]["candidates"]
+        if row["task_family_id"] == task["task_family_id"]]
+    probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+        for row in task["probe_rows"] if row["role"] == "acquisition"]
+    policy_id = "maximum_entropy:v1"
+    selection, _, _, _ = build_binary_policy_history_empty_history_selection(
+        candidates=candidates, acquisition_probe_pool=probes, task=task,
+        freeze_digest=freeze["freeze_digest"], default_strategy_id=policy_id)
+
+    class FakeRuntime:
+        missing_cost = False
+
+        def _cost(self, role, arm, name, payload):
+            semantic = {"role": role, "arm": arm, "name": name,
+                "payload": _digest(payload)}
+            return {"wall_clock_ns": 1, "cpu_time_ns": 1,
+                "peak_memory_bytes": 1, "receipt_ref": {
+                    "request_digest": _digest({"request": semantic}),
+                    "record_digest": _digest({"record": semantic})}}
+
+        def runner_request(self, *, arm_condition, request_name, payload):
+            packet = run_binary_policy_history_step(request=payload,
+                arm_condition=arm_condition)
+            cost = None if self.missing_cost else self._cost("runner",
+                arm_condition, request_name, payload)
+            return packet, cost
+
+        def oracle_request(self, *, request_name, payload):
+            packet = _process_binary_history_feedback(request=payload,
+                bundle=bundle, key=key, signing_key_id=key_id)
+            cost = None if self.missing_cost else self._cost("oracle", None,
+                request_name, payload)
+            return packet, cost
+
+    runtime = FakeRuntime()
+    result = run_binary_policy_history_task(runtime=runtime,
+        request_prefix="cycle-source-me-task0",
+        arm_condition="no-history", task_digest=task_digest,
+        task_family_id=task["task_family_id"], candidates=candidates,
+        acquisition_probe_pool=probes, selected_query_policy_id=policy_id,
+        policy_selection_receipt_digest=selection[
+            "selection_receipt_digest"], freeze_digest=freeze["freeze_digest"],
+        protocol_digest=freeze["protocol_digest"],
+        scorer_software_digest=freeze["scorer_software_digest"],
+        signing_key_id=key_id, oracle_public_key_hex=public.hex())
+
+    assert result["response_name"].endswith(".response.json")
+    assert result["response_packet"]["status"] in {"candidate", "abstained"}
+    assert result["feedback_label_count"] == len(
+        result["response_packet"]["session"]["feedback_records"])
+    assert result["process_costs"]
+    assert all(row["receipt_ref"]["record_digest"].startswith("sha256:")
+        for row in result["process_costs"])
+
+    runtime.missing_cost = True
+    with pytest.raises(BinaryHistoryLifecycleError,
+            match="binary_history_lifecycle_cost_receipt_missing"):
+        run_binary_policy_history_task(runtime=runtime,
+            request_prefix="cycle-source-me-task1",
+            arm_condition="no-history", task_digest=task_digest,
+            task_family_id=task["task_family_id"], candidates=candidates,
+            acquisition_probe_pool=probes,
+            selected_query_policy_id=policy_id,
+            policy_selection_receipt_digest=selection[
+                "selection_receipt_digest"],
+            freeze_digest=freeze["freeze_digest"],
+            protocol_digest=freeze["protocol_digest"],
+            scorer_software_digest=freeze["scorer_software_digest"],
+            signing_key_id=key_id, oracle_public_key_hex=public.hex())
+
+
+def test_lifecycle_coordinator_drives_all_matched_arms_and_generation_prefixes(
+        monkeypatch):
+    from tools import score_boolean_procedure_cycle_packets as oracle
+
+    bundle = _fixture_bundle(monkeypatch)
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(serialization.Encoding.Raw,
+        serialization.PublicFormat.Raw)
+    key_id = "cycle-oracle-" + hashlib.sha256(public).hexdigest()[:16]
+    bundle["freeze"]["signing_key_id"] = key_id
+    bundle["freeze"]["freeze_digest"] = _digest({
+        field: value for field, value in bundle["freeze"].items()
+        if field != "freeze_digest"})
+    assert "tools/binary_policy_history_lifecycle.py" in bundle["freeze"][
+        "implementation_file_digests"]
+    monkeypatch.setattr(
+        "work.binary_policy_history_baseline_scorer.verify_binary_policy_history_source_close",
+        lambda **kwargs: {"verified": True})
+    monkeypatch.setattr(
+        "work.binary_policy_history_baseline_scorer.verify_baseline_generation_close",
+        lambda **kwargs: {"verified": True})
+    monkeypatch.setattr(oracle,
+        "verify_binary_generation_selector_replay_attestation",
+        lambda **kwargs: {"verified": True})
+
+    class FakeRuntime:
+        def __init__(self):
+            self.runner_requests = []
+            self.selection_requests = []
+
+        @staticmethod
+        def _cost(role, arm, name, payload):
+            semantic = {"role": role, "arm": arm, "name": name,
+                "payload_digest": _digest(payload)}
+            return {"wall_clock_ns": 1, "cpu_time_ns": 1,
+                "peak_memory_bytes": 1, "receipt_ref": {
+                    "request_digest": _digest({"request": semantic}),
+                    "record_digest": _digest({"record": semantic})}}
+
+        def runner_request(self, *, arm_condition, request_name, payload):
+            self.runner_requests.append((arm_condition, request_name, payload))
+            candidate = payload["candidates"][0]["program"]
+            response = {"schema_version": "sentientos.boolean_procedure_program_response:v1",
+                "task_digest": payload["task_digest"],
+                "status": "candidate", "candidate_program": candidate}
+            receipt = {"task_digest": payload["task_digest"],
+                "task_family_id": payload["task_family_id"],
+                "selected_query_policy_id": payload[
+                    "selected_query_policy_id"],
+                "policy_selection_receipt_digest": payload[
+                    "policy_selection_receipt_digest"]}
+            receipt["acquisition_digest"] = _digest(receipt)
+            packet = {"status": "candidate", "response": response,
+                "acquisition_receipt": receipt,
+                "task_digest": payload["task_digest"],
+                "arm_condition": arm_condition,
+                "policy_selection_receipt_digest": payload[
+                    "policy_selection_receipt_digest"],
+                "target_output_value_accessed": False, "authority": False}
+            return packet, self._cost("runner", arm_condition,
+                request_name, payload)
+
+        def oracle_request(self, *, request_name, payload):
+            action = payload["action"]
+            if action == "binary_source_close":
+                result = {"action": action, "close_packet": {"fixture": True}}
+            elif action == "binary_history_policy_selection":
+                self.selection_requests.append(dict(payload))
+                selection = {"selected_strategy_id":
+                    "first_discriminating_split:v1",
+                    "selection_receipt_digest": "sha256:" + "b" * 64}
+                result = {"action": action,
+                    "freeze_digest": payload["freeze_digest"],
+                    "task_digest": payload["task_digest"],
+                    "history_condition": payload["history_condition"],
+                    "selection_receipt": selection}
+            elif action == "binary_generation_close":
+                result = {"action": action,
+                    "freeze_digest": payload["freeze_digest"],
+                    "generation_index": payload["generation_index"],
+                    "selector_history_validated": True,
+                    "close_packet": {"fixture": True},
+                    "selector_replay_attestation": {},
+                    "selector_replay_by_arm": {},
+                    "target_outcome_records_by_arm": {}}
+            else:
+                raise AssertionError(action)
+            return result, self._cost("oracle", None, request_name, payload)
+
+    runtime = FakeRuntime()
+    result = run_binary_policy_history_lifecycle(runtime=runtime,
+        bundle=bundle, signing_key_id=key_id,
+        oracle_public_key_hex=public.hex(),
+        preflight_receipt={"status": "passed", "authority": False})
+
+    assert result["generation_count"] == 3
+    assert len(runtime.runner_requests) == 14 * 2 + 6 * 4 * 3
+    assert len(runtime.selection_requests) == 3 * 6 * 3
+    cumulative = [row for row in runtime.selection_requests
+        if row["history_condition"] == "cumulative-relevant"]
+    assert [len(row["prior_generation_result_names"]) for row in cumulative] == (
+        [0] * 6 + [1] * 6 + [2] * 6)
+    assert len(result["process_costs"]) == (
+        len(runtime.runner_requests) + len(runtime.selection_requests) + 4)
+    assert result["complete_process_costs_validated"] is False
 
 
 def test_oracle_replays_sealed_empty_history_query_and_signs_one_bit(
