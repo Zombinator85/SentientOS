@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from typing import Any
 
 import pytest
@@ -9,11 +10,26 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from work.prepare_binary_policy_history_baseline_cohort import (
     prepare_binary_policy_history_baseline_cohort,
+    prepare_binary_policy_history_source_roster,
+)
+from sentientos.experimental_procedural_skill import (
+    execute_experimental_candidate,
+)
+from work.binary_policy_history_candidate_library import (
+    SOURCE_FAMILY_BY_KIND,
+    build_binary_policy_history_candidate_library,
+    verify_binary_policy_history_candidate_library,
+)
+from work.binary_policy_history_selection import (
+    binary_policy_procedure_archive_digest,
 )
 from tools.score_boolean_procedure_cycle_independent import (
     PROGRAM_RESPONSE_SCHEMA,
     RESPONSE_SCHEMA,
     boolean_procedure_task_digest,
+)
+from sentientos.experimental_binary_feedback_acquisition import (
+    select_binary_output_match_query,
 )
 import work.binary_policy_history_baseline_scorer as baseline_scorer
 from work.binary_policy_history_baseline_scorer import (
@@ -85,6 +101,139 @@ def test_private_roster_generator_certifies_semantic_families_and_depths() -> No
         for family_id, _ in TARGET_FAMILY_BY_GENERATION}
     assert audit["answer_values_recorded"] is False
     assert audit["authority"] is False
+
+
+def test_candidate_archive_is_shared_bounded_and_covers_every_task_program() -> None:
+    cohort, audit = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "d" * 64)
+    archive = build_binary_policy_history_candidate_library(cohort=cohort)
+    replay = verify_binary_policy_history_candidate_library(
+        cohort=cohort, archive=archive)
+
+    assert archive["candidate_archive_digest"] == audit[
+        "candidate_archive_digest"]
+    assert binary_policy_procedure_archive_digest(archive["candidates"]) == (
+        archive["candidate_archive_digest"])
+    query = select_binary_output_match_query(
+        candidates=archive["candidates"],
+        probe_pool=[{"probe_id": "shared-library-probe",
+            "input": "baseline probe text"}],
+        max_program_evaluations=2048,
+    )
+    assert query["candidate_digest_set_digest"] == archive[
+        "candidate_archive_digest"]
+    assert archive["candidate_count"] <= 4096
+    assert archive["candidate_count"] == 982
+    assert {depth: sum(len(row["program"]) == depth
+        for row in archive["candidates"]) for depth in (1, 2, 3)} == {
+            1: 14, 2: 200, 3: 768,
+        }
+    assert archive["source_family_candidate_counts"] == {
+        "baseline-source-first-token-literal-v1": 4,
+        "baseline-source-last-token-literal-v1": 4,
+        "baseline-source-character-parity-v1": 2,
+    }
+    for family_id, source_op, role in SOURCE_FAMILY_BY_KIND:
+        family_candidates = [row for row in archive["candidates"]
+            if row["task_family_id"] == family_id]
+        assert family_candidates
+        assert all(row["program"][-1]["op"] == source_op
+            for row in family_candidates)
+        assert (role == "negative_control") == (
+            source_op == "text_length_parity")
+    assert archive["target_task_count"] == 18
+    assert archive["target_program_coverage_verified"] is True
+    assert replay["target_program_coverage_verified"] is True
+    assert len({row["candidate_digest"] for row in archive["candidates"]}) == (
+        archive["candidate_count"])
+    assert len({row["target_recurrence_context_id"]
+        for row in archive["candidates"]}) == 1
+    assert "tasks" not in archive
+    assert "probe_rows" not in archive
+    assert "custody_nonce" not in json.dumps(archive, sort_keys=True)
+
+
+def test_shared_candidate_archive_rejects_a_changed_task_program() -> None:
+    cohort, _ = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "e" * 64)
+    archive = build_binary_policy_history_candidate_library(cohort=cohort)
+    cohort["tasks"][0]["program"][0]["value"] = "outside-library"
+
+    with pytest.raises(ValueError,
+            match="baseline_candidate_archive_target_coverage_failed"):
+        build_binary_policy_history_candidate_library(cohort=cohort)
+
+
+def test_candidate_archive_can_verify_proposed_source_program_coverage() -> None:
+    cohort, _ = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "f" * 64)
+    base_archive = build_binary_policy_history_candidate_library(cohort=cohort)
+    source_tasks = []
+    for family_id, _, _ in SOURCE_FAMILY_BY_KIND:
+        candidate = next(row for row in base_archive["candidates"]
+            if row["task_family_id"] == family_id)
+        source_tasks.append({"task_family_id": family_id,
+            "program": copy.deepcopy(candidate["program"])})
+
+    archive = build_binary_policy_history_candidate_library(
+        cohort=cohort, source_tasks=source_tasks)
+    replay = verify_binary_policy_history_candidate_library(
+        cohort=cohort, source_tasks=source_tasks, archive=archive)
+
+    assert archive["candidate_archive_digest"] == base_archive[
+        "candidate_archive_digest"]
+    assert archive["source_task_count"] == 3
+    assert archive["source_program_coverage_verified"] is True
+    assert replay["source_program_coverage_verified"] is True
+
+    source_tasks[0]["program"] = [{"op": "unknown"}]
+    with pytest.raises(ValueError,
+            match="baseline_candidate_archive_source_coverage_failed"):
+        build_binary_policy_history_candidate_library(
+            cohort=cohort, source_tasks=source_tasks)
+
+
+def test_source_roster_is_paired_disjoint_and_covered_by_fixed_archive() -> None:
+    cohort, _ = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "a" * 64)
+    source_roster, audit = prepare_binary_policy_history_source_roster(
+        target_cohort=cohort)
+    archive = build_binary_policy_history_candidate_library(
+        cohort=cohort, source_tasks=source_roster["tasks"])
+    expected_counts = {
+        "baseline-source-first-token-literal-v1": 2,
+        "baseline-source-last-token-literal-v1": 2,
+        "baseline-source-character-parity-v1": 10,
+    }
+
+    assert audit["source_tasks_by_family"] == expected_counts
+    assert audit["planned_paired_task_counts_by_query_policy"] == {
+        "maximum_entropy:v1": {"relevant": 4,
+            "negative_control": 10, "total": 14},
+        "first_discriminating_split:v1": {"relevant": 4,
+            "negative_control": 10, "total": 14},
+    }
+    assert audit["source_program_coverage_verified"] is True
+    assert audit["source_roster_digest"].startswith("sha256:")
+    assert audit["target_cohort_id"] == cohort["cohort_id"]
+    assert audit["candidate_archive_digest"] == archive[
+        "candidate_archive_digest"]
+    assert audit["source_task_manifest_digest"] == archive[
+        "source_task_manifest_digest"]
+    assert audit["distinct_source_recurrence_contexts"] is True
+    assert audit["cross_source_and_target_inputs_disjoint"] is True
+
+    for task in source_roster["tasks"]:
+        assert task["task_family_id"] in expected_counts
+        assert len(task["probe_rows"]) == 13
+        assert {row["role"] for row in task["probe_rows"]} == {
+            "acquisition", "qualification", "heldout"}
+        candidate = next(row for row in archive["candidates"]
+            if row["task_family_id"] == task["task_family_id"]
+            and row["program"] == task["program"])
+        outputs = {execute_experimental_candidate(candidate, row["input"])
+            for row in task["probe_rows"]}
+        assert outputs == {False, True}
 
 
 def test_rejects_mixed_target_families_within_a_generation() -> None:

@@ -8,6 +8,7 @@ from sentientos.experimental_procedural_skill import (
     ExperimentalProcedureError,
     build_context_transfer_protocol,
     build_experimental_procedure,
+    build_experimental_program_candidate,
     build_sequence_map_text_operation,
     build_learner_procedure_projection,
     build_private_learner_projection_binding,
@@ -46,6 +47,42 @@ from sentientos.experimental_procedural_skill_archive import (
     verify_experimental_procedure_composition_filter,
     verify_experimental_procedure_composition_search,
 )
+
+
+def test_direct_program_candidate_is_digest_bound_and_executable() -> None:
+    context = "ctx_" + "a" * 64
+    candidate = build_experimental_program_candidate(
+        candidate_id="direct-contains-x",
+        task_family_id="direct-program-fixture",
+        input_type="text",
+        output_type="boolean",
+        program=[{"op": "text_contains_literal", "value": "x"}],
+        recurrence_context_id=context,
+    )
+
+    assert candidate["source_skill_ids"] == []
+    assert candidate["source_skill_digests"] == []
+    assert candidate["source_context_ids"] == []
+    assert candidate["target_recurrence_context_id"] == context
+    assert execute_experimental_candidate(candidate, "ax") is True
+    assert execute_experimental_candidate(candidate, "ab") is False
+
+    tampered = {**candidate, "program": [{"op": "text_contains_literal", "value": "z"}]}
+    with pytest.raises(ExperimentalProcedureError,
+            match="procedure_candidate_digest_or_posture_invalid"):
+        execute_experimental_candidate(tampered, "az")
+
+
+def test_direct_program_candidate_rejects_untyped_or_unbounded_program() -> None:
+    with pytest.raises(ExperimentalProcedureError):
+        build_experimental_program_candidate(
+            candidate_id="bad-program",
+            task_family_id="direct-program-fixture",
+            input_type="text",
+            output_type="boolean",
+            program=[{"op": "arbitrary_python", "source": "pass"}],
+            recurrence_context_id="ctx_" + "a" * 64,
+        )
 
 
 def test_experiment_archives_persist_immutably_and_reload(tmp_path):
