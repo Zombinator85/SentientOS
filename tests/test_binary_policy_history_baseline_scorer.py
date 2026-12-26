@@ -530,7 +530,8 @@ def test_generation_close_qualifies_all_arms_before_signed_heldout_scoring(
         signer=key.sign)
 
     close = packet["close_receipt"]
-    assert close["all_candidates_qualified_before_heldout_scoring"] is True
+    assert close["qualification_barrier_complete"] is True
+    assert close["all_candidates_qualified"] is True
     assert close["heldout_scoring_complete"] is True
     assert close["answer_values_revealed"] is False
     assert set(packet["score_packets_by_arm"]) == set(ARMS)
@@ -540,24 +541,56 @@ def test_generation_close_qualifies_all_arms_before_signed_heldout_scoring(
         public_key=public)["generation_close_attestation_verified"] is True
 
 
-def test_generation_close_aborts_before_heldout_scoring_on_any_failed_task(
+def test_generation_close_preserves_failed_task_and_skips_its_heldout_score(
         monkeypatch: pytest.MonkeyPatch) -> None:
     cohort, _ = _cohort_and_responses()
     responses = _program_responses(cohort=cohort, generation=0)
     task_digest = next(iter(responses[ARMS[0]]))
     responses[ARMS[0]][task_digest]["candidate_program"] = []
-    monkeypatch.setattr(baseline_scorer,
-        "score_boolean_procedure_cycle_program",
-        lambda **_: (_ for _ in ()).throw(AssertionError(
-            "heldout scorer crossed qualification barrier")))
+    failed_response_digest = baseline_scorer._digest(
+        responses[ARMS[0]][task_digest])
+    original_score = baseline_scorer.score_boolean_procedure_cycle_program
+    scored_response_digests = []
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(serialization.Encoding.Raw,
+        serialization.PublicFormat.Raw)
+    scorer_digest = "sha256:" + "c" * 64
 
-    with pytest.raises(BaselineScoreError,
-            match="baseline_generation_close_qualification_failed"):
-        close_baseline_generation(cohort=cohort, generation_index=0,
-            program_responses_by_arm=responses,
-            protocol_digest=cohort["protocol_digest"],
-            scorer_software_digest="sha256:" + "c" * 64,
-            signing_key_id="oracle-test", signer=lambda _: b"x" * 64)
+    def track_score(*, task, response):
+        scored_response_digests.append(baseline_scorer._digest(response))
+        return original_score(task=task, response=response)
+
+    monkeypatch.setattr(baseline_scorer,
+        "score_boolean_procedure_cycle_program", track_score)
+
+    packet = close_baseline_generation(cohort=cohort, generation_index=0,
+        program_responses_by_arm=responses,
+        protocol_digest=cohort["protocol_digest"],
+        scorer_software_digest=scorer_digest,
+        signing_key_id="oracle-test", signer=key.sign)
+
+    close = packet["close_receipt"]
+    task_packet = packet["score_packets_by_arm"][ARMS[0]][task_digest]
+    assert close["qualification_barrier_complete"] is True
+    assert close["all_candidates_qualified"] is False
+    assert close["qualified_task_count_by_arm"][ARMS[0]] == 5
+    assert close["score_digests_by_arm"][ARMS[0]][task_digest] is None
+    assert task_packet["candidate_qualified"] is False
+    assert task_packet["score"] is None
+    assert task_packet["score_attestation"] is None
+    assert task_packet["qualification"]["outcomes_by_role"][
+        "qualification"]["invalid"] > 0
+    assert task_packet["qualification"]["heldout_evaluated"] is False
+    assert failed_response_digest not in scored_response_digests
+    assert len(scored_response_digests) == len(ARMS) * 6 - 1
+    verified = verify_baseline_generation_close(close_packet=packet,
+        cohort_digest=close["cohort_digest"],
+        protocol_digest=cohort["protocol_digest"],
+        scorer_software_digest=scorer_digest,
+        signing_key_id="oracle-test", public_key=public)
+    assert verified["qualification_results_verified"] == len(ARMS) * 6
+    assert verified["score_attestations_verified"] == len(ARMS) * 6 - 1
+    assert verified["all_candidates_qualified"] is False
 
 
 def test_generation_close_verifier_rejects_tampered_score_packet() -> None:
@@ -575,6 +608,34 @@ def test_generation_close_verifier_rejects_tampered_score_packet() -> None:
     task_digest = next(iter(packet["score_packets_by_arm"][arm]))
     packet["score_packets_by_arm"][arm][task_digest]["score"][
         "heldout_accuracy_numerator"] += 1
+    packet["packet_digest"] = baseline_scorer._digest({
+        key: value for key, value in packet.items() if key != "packet_digest"})
+
+    with pytest.raises(BaselineScoreError,
+            match="baseline_generation_close_score_attestation_invalid"):
+        verify_baseline_generation_close(close_packet=packet,
+            cohort_digest=packet["close_receipt"]["cohort_digest"],
+            protocol_digest=cohort["protocol_digest"],
+            scorer_software_digest=scorer_digest,
+            signing_key_id="oracle-test", public_key=public)
+
+
+def test_generation_close_verifier_rejects_tampered_qualification_summary():
+    cohort, _ = _cohort_and_responses()
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(serialization.Encoding.Raw,
+        serialization.PublicFormat.Raw)
+    scorer_digest = "sha256:" + "c" * 64
+    packet = close_baseline_generation(cohort=cohort, generation_index=0,
+        program_responses_by_arm=_program_responses(cohort=cohort,
+            generation=0), protocol_digest=cohort["protocol_digest"],
+        scorer_software_digest=scorer_digest, signing_key_id="oracle-test",
+        signer=key.sign)
+    arm = ARMS[0]
+    task_digest = next(iter(packet["score_packets_by_arm"][arm]))
+    qualification = packet["score_packets_by_arm"][arm][task_digest][
+        "qualification"]
+    qualification["outcomes_by_role"]["qualification"]["invalid"] = 1
     packet["packet_digest"] = baseline_scorer._digest({
         key: value for key, value in packet.items() if key != "packet_digest"})
 

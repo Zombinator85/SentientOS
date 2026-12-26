@@ -49,11 +49,11 @@ REQUIRED_DEPTHS = (1, 2, 3)
 DEPTHS_PER_GENERATION = 2
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
-CLOSE_SCHEMA = "sentientos.binary_policy_history_baseline_generation_close:v2"
+CLOSE_SCHEMA = "sentientos.binary_policy_history_baseline_generation_close:v3"
 CLOSE_ATTESTATION_SCHEMA = (
-    "sentientos.binary_policy_history_baseline_close_attestation:v2")
+    "sentientos.binary_policy_history_baseline_close_attestation:v3")
 CLOSE_PACKET_SCHEMA = (
-    "sentientos.binary_policy_history_baseline_close_packet:v2")
+    "sentientos.binary_policy_history_baseline_close_packet:v3")
 FEEDBACK_RECEIPT_SCHEMA = (
     "sentientos.binary_policy_history_feedback_receipt:v1")
 FEEDBACK_ATTESTATION_SCHEMA = (
@@ -577,8 +577,9 @@ def close_baseline_generation(*, cohort: Mapping[str, Any],
     """Close one complete four-arm generation behind a qualification barrier.
 
     Responses are candidate-program packets keyed by the exact frozen task
-    digest. The function qualifies every task in every arm before it executes
-    any held-out scoring call, then returns per-task signed scores and an
+    digest. The function records qualification for every task in every arm
+    before any held-out scoring call. It scores only qualified candidates and
+    retains failed or abstaining tasks as explicit null held-out results in an
     answer-free signed generation close. The caller must run this in the
     isolated oracle domain; this function does not create or own that boundary.
     """
@@ -615,7 +616,9 @@ def close_baseline_generation(*, cohort: Mapping[str, Any],
                 "baseline_generation_close_responses_incomplete")
         responses[arm] = dict(arm_responses)
 
-    # No final scorer call is made until every arm/task passes qualification.
+    # Establish the complete qualification record before any held-out call.
+    # Failed/abstaining tasks remain in the generation close and do not expose
+    # held-out answers to the qualification-failing candidate.
     qualifications: dict[str, dict[str, dict[str, Any]]] = {
         arm: {} for arm in ARMS}
     for arm in ARMS:
@@ -626,9 +629,6 @@ def close_baseline_generation(*, cohort: Mapping[str, Any],
             except (TypeError, ValueError) as exc:
                 raise BaselineScoreError(
                     "baseline_generation_close_response_invalid") from exc
-            if qualification["candidate_qualified"] is not True:
-                raise BaselineScoreError(
-                    "baseline_generation_close_qualification_failed")
             qualifications[arm][task_digest] = qualification
 
     score_packets: dict[str, dict[str, dict[str, Any]]] = {
@@ -636,6 +636,17 @@ def close_baseline_generation(*, cohort: Mapping[str, Any],
     for arm in ARMS:
         for task_digest, task in task_by_digest.items():
             response = responses[arm][task_digest]
+            qualification = qualifications[arm][task_digest]
+            if qualification["candidate_qualified"] is not True:
+                score_packets[arm][task_digest] = {
+                    "candidate_qualified": False,
+                    "qualification": qualification,
+                    "qualification_score_digest": qualification[
+                        "score_digest"],
+                    "score": None,
+                    "score_attestation": None,
+                }
+                continue
             try:
                 score = score_boolean_procedure_cycle_program(
                     task=task, response=response)
@@ -654,6 +665,8 @@ def close_baseline_generation(*, cohort: Mapping[str, Any],
                 raise BaselineScoreError(
                     "baseline_generation_close_score_invalid") from exc
             score_packets[arm][task_digest] = {
+                "candidate_qualified": True,
+                "qualification": qualification,
                 "score": score,
                 "score_attestation": attestation,
                 "qualification_score_digest": qualifications[arm][
@@ -674,11 +687,22 @@ def close_baseline_generation(*, cohort: Mapping[str, Any],
         "qualification_score_digests_by_arm": {arm: {
             task_digest: qualifications[arm][task_digest]["score_digest"]
             for task_digest in sorted(task_by_digest)} for arm in ARMS},
+        "qualification_status_by_arm": {arm: {
+            task_digest: qualifications[arm][task_digest]["candidate_qualified"]
+            for task_digest in sorted(task_by_digest)} for arm in ARMS},
         "score_digests_by_arm": {arm: {
-            task_digest: score_packets[arm][task_digest]["score"][
-                "score_digest"] for task_digest in sorted(task_by_digest)}
+            task_digest: (score_packets[arm][task_digest]["score"][
+                "score_digest"] if score_packets[arm][task_digest]["score"]
+                    is not None else None)
+            for task_digest in sorted(task_by_digest)}
             for arm in ARMS},
-        "all_candidates_qualified_before_heldout_scoring": True,
+        "qualification_barrier_complete": True,
+        "all_candidates_qualified": all(
+            qualifications[arm][task_digest]["candidate_qualified"]
+            for arm in ARMS for task_digest in task_by_digest),
+        "qualified_task_count_by_arm": {arm: sum(
+            qualifications[arm][task_digest]["candidate_qualified"]
+            for task_digest in task_by_digest) for arm in ARMS},
         "heldout_scoring_complete": True,
         "answer_values_recorded": False,
         "answer_values_revealed": False,
@@ -693,7 +717,7 @@ def close_baseline_generation(*, cohort: Mapping[str, Any],
         "signing_key_id": signing_key_id,
         "generation_index": generation_index,
         "close_digest": close["close_digest"],
-        "all_candidates_qualified_before_heldout_scoring": True,
+        "qualification_barrier_complete": True,
         "authority": False,
     }
     try:
@@ -748,8 +772,9 @@ def verify_baseline_generation_close(*, close_packet: Mapping[str, Any],
     close_fields = {"schema_version", "cohort_id", "cohort_digest",
         "protocol_digest", "scorer_software_digest", "signing_key_id",
         "generation_index", "task_digests_by_arm",
-        "qualification_score_digests_by_arm", "score_digests_by_arm",
-        "all_candidates_qualified_before_heldout_scoring",
+        "qualification_score_digests_by_arm", "qualification_status_by_arm",
+        "score_digests_by_arm", "qualification_barrier_complete",
+        "all_candidates_qualified", "qualified_task_count_by_arm",
         "heldout_scoring_complete", "answer_values_recorded",
         "answer_values_revealed", "authority", "close_digest"}
     if (not isinstance(close, Mapping) or set(close) != close_fields
@@ -760,8 +785,8 @@ def verify_baseline_generation_close(*, close_packet: Mapping[str, Any],
             or close.get("signing_key_id") != signing_key_id
             or type(close.get("generation_index")) is not int
             or not 0 <= close["generation_index"] < GENERATIONS
-            or close.get("all_candidates_qualified_before_heldout_scoring")
-                is not True
+            or close.get("qualification_barrier_complete") is not True
+            or type(close.get("all_candidates_qualified")) is not bool
             or close.get("heldout_scoring_complete") is not True
             or close.get("answer_values_recorded") is not False
             or close.get("answer_values_revealed") is not False
@@ -775,21 +800,26 @@ def verify_baseline_generation_close(*, close_packet: Mapping[str, Any],
     task_digests_by_arm = close["task_digests_by_arm"]
     qualification_digests_by_arm = close[
         "qualification_score_digests_by_arm"]
+    qualification_status_by_arm = close["qualification_status_by_arm"]
     score_digests_by_arm = close["score_digests_by_arm"]
+    qualified_counts_by_arm = close["qualified_task_count_by_arm"]
     if (not isinstance(score_packets, Mapping)
             or set(score_packets) != set(ARMS)
             or not all(isinstance(value, Mapping) for value in (
                 task_digests_by_arm, qualification_digests_by_arm,
-                score_digests_by_arm))
+                qualification_status_by_arm, score_digests_by_arm,
+                qualified_counts_by_arm))
             or any(set(value) != set(ARMS) for value in (
                 task_digests_by_arm, qualification_digests_by_arm,
-                score_digests_by_arm))):
+                qualification_status_by_arm, score_digests_by_arm,
+                qualified_counts_by_arm))):
         raise BaselineScoreError("baseline_generation_close_roster_invalid")
     reference_task_set: set[str] | None = None
     for arm in ARMS:
         tasks = task_digests_by_arm[arm]
         arm_scores = score_digests_by_arm[arm]
         arm_qualifications = qualification_digests_by_arm[arm]
+        arm_statuses = qualification_status_by_arm[arm]
         arm_packets = score_packets[arm]
         if (not isinstance(tasks, list) or len(tasks) != TASKS_PER_GENERATION
                 or tasks != sorted(set(tasks))
@@ -799,6 +829,12 @@ def verify_baseline_generation_close(*, close_packet: Mapping[str, Any],
                 or set(arm_scores) != set(tasks)
                 or not isinstance(arm_qualifications, Mapping)
                 or set(arm_qualifications) != set(tasks)
+                or not isinstance(arm_statuses, Mapping)
+                or set(arm_statuses) != set(tasks)
+                or any(type(value) is not bool
+                    for value in arm_statuses.values())
+                or type(qualified_counts_by_arm[arm]) is not int
+                or qualified_counts_by_arm[arm] != sum(arm_statuses.values())
                 or not isinstance(arm_packets, Mapping)
                 or set(arm_packets) != set(tasks)):
             raise BaselineScoreError("baseline_generation_close_roster_invalid")
@@ -808,34 +844,110 @@ def verify_baseline_generation_close(*, close_packet: Mapping[str, Any],
             raise BaselineScoreError("baseline_generation_close_roster_invalid")
         for task_digest in tasks:
             packet = arm_packets[task_digest]
+            expected_packet = {"candidate_qualified", "qualification",
+                "qualification_score_digest", "score", "score_attestation"}
             if (not isinstance(packet, Mapping)
-                    or set(packet) != {"score", "score_attestation",
-                        "qualification_score_digest"}
+                    or set(packet) != expected_packet
+                    or packet.get("candidate_qualified")
+                        is not arm_statuses[task_digest]
                     or packet.get("qualification_score_digest")
                         != arm_qualifications[task_digest]
                     or not isinstance(packet.get(
                         "qualification_score_digest"), str)
                     or _DIGEST.fullmatch(packet[
-                        "qualification_score_digest"]) is None
-                    or not isinstance(packet.get("score"), Mapping)
-                    or packet["score"].get("task_digest") != task_digest
-                    or packet["score"].get("score_digest")
-                        != arm_scores[task_digest]
-                    or packet["score"].get("candidate_qualified") is not True
-                    or not verify_boolean_procedure_score_attestation(
-                        protocol_digest=protocol_digest,
-                        scorer_software_digest=scorer_software_digest,
-                        signing_key_id=signing_key_id, public_key=public_key,
-                        score=packet["score"],
-                        attestation=packet["score_attestation"])):
+                        "qualification_score_digest"]) is None):
                 raise BaselineScoreError(
                     "baseline_generation_close_score_attestation_invalid")
+            qualification = packet["qualification"]
+            qualification_fields = {"schema_version", "task_digest",
+                "response_digest", "candidate_program_digest",
+                "candidate_qualified", "outcomes_by_role",
+                "acquisition_probe_count", "qualification_probe_count",
+                "heldout_evaluated", "heldout_answers_accessed",
+                "answer_values_recorded", "answer_values_revealed",
+                "authority", "score_digest"}
+            if (not isinstance(qualification, Mapping)
+                    or set(qualification) != qualification_fields
+                    or qualification.get("schema_version") !=
+                        "sentientos.boolean_procedure_cycle_qualification_score:v1"
+                    or qualification.get("task_digest") != task_digest
+                    or qualification.get("candidate_qualified")
+                        is not arm_statuses[task_digest]
+                    or qualification.get("score_digest")
+                        != arm_qualifications[task_digest]
+                    or qualification.get("heldout_evaluated") is not False
+                    or qualification.get("heldout_answers_accessed") is not False
+                    or qualification.get("answer_values_recorded") is not False
+                    or qualification.get("answer_values_revealed") is not False
+                    or qualification.get("authority") is not False
+                    or not isinstance(qualification.get("response_digest"), str)
+                    or _DIGEST.fullmatch(qualification["response_digest"]) is None
+                    or not isinstance(qualification.get("outcomes_by_role"), Mapping)
+                    or set(qualification.get("outcomes_by_role", {}))
+                        != {"acquisition", "qualification"}
+                    or any(type(qualification.get(key)) is not int
+                        or qualification[key] < 0 for key in (
+                            "acquisition_probe_count",
+                            "qualification_probe_count"))
+                    or (qualification.get("candidate_program_digest")
+                        is not None and (not isinstance(qualification[
+                            "candidate_program_digest"], str)
+                            or _DIGEST.fullmatch(qualification[
+                                "candidate_program_digest"]) is None))
+                    or qualification["score_digest"] != _digest({
+                        key: value for key, value in qualification.items()
+                        if key != "score_digest"})):
+                raise BaselineScoreError(
+                    "baseline_generation_close_score_attestation_invalid")
+            qualification_outcomes = qualification["outcomes_by_role"]
+            outcome_keys = {"correct", "wrong", "abstained", "invalid"}
+            if (any(not isinstance(qualification_outcomes[role], Mapping)
+                    or set(qualification_outcomes[role]) != outcome_keys
+                    or any(type(value) is not int or value < 0
+                        for value in qualification_outcomes[role].values())
+                    for role in ("acquisition", "qualification"))
+                    or sum(qualification_outcomes["acquisition"].values())
+                        != qualification["acquisition_probe_count"]
+                    or sum(qualification_outcomes["qualification"].values())
+                        != qualification["qualification_probe_count"]):
+                raise BaselineScoreError(
+                    "baseline_generation_close_score_attestation_invalid")
+            qualification_should_pass = (
+                qualification["candidate_program_digest"] is not None
+                and all(qualification_outcomes[role]["correct"]
+                    == sum(qualification_outcomes[role].values())
+                    for role in ("acquisition", "qualification")))
+            if qualification["candidate_qualified"] is not qualification_should_pass:
+                raise BaselineScoreError(
+                    "baseline_generation_close_score_attestation_invalid")
+            score = packet["score"]
+            attestation_value = packet["score_attestation"]
+            if arm_statuses[task_digest]:
+                if (not isinstance(score, Mapping)
+                        or score.get("task_digest") != task_digest
+                        or score.get("candidate_qualified") is not True
+                        or score.get("score_digest") != arm_scores[task_digest]
+                        or not verify_boolean_procedure_score_attestation(
+                            protocol_digest=protocol_digest,
+                            scorer_software_digest=scorer_software_digest,
+                            signing_key_id=signing_key_id, public_key=public_key,
+                            score=score, attestation=attestation_value)):
+                    raise BaselineScoreError(
+                        "baseline_generation_close_score_attestation_invalid")
+            elif score is not None or attestation_value is not None \
+                    or arm_scores[task_digest] is not None:
+                raise BaselineScoreError(
+                    "baseline_generation_close_score_attestation_invalid")
+
+    if close["all_candidates_qualified"] != all(
+            all(qualification_status_by_arm[arm].values()) for arm in ARMS):
+        raise BaselineScoreError("baseline_generation_close_roster_invalid")
 
     attestation = close_packet["close_attestation"]
     attestation_fields = {"schema_version", "cohort_digest",
         "protocol_digest", "scorer_software_digest", "signing_key_id",
         "generation_index", "close_digest",
-        "all_candidates_qualified_before_heldout_scoring", "authority",
+        "qualification_barrier_complete", "authority",
         "signature"}
     if (not isinstance(attestation, Mapping)
             or set(attestation) != attestation_fields
@@ -848,8 +960,7 @@ def verify_baseline_generation_close(*, close_packet: Mapping[str, Any],
             or attestation.get("generation_index") != close[
                 "generation_index"]
             or attestation.get("close_digest") != close["close_digest"]
-            or attestation.get("all_candidates_qualified_before_heldout_scoring")
-                is not True
+            or attestation.get("qualification_barrier_complete") is not True
             or attestation.get("authority") is not False
             or not isinstance(attestation.get("signature"), str)):
         raise BaselineScoreError("baseline_generation_close_attestation_invalid")
@@ -873,7 +984,10 @@ def verify_baseline_generation_close(*, close_packet: Mapping[str, Any],
             "sentientos.binary_policy_history_baseline_close_verification:v1",
         "close_digest": close["close_digest"],
         "generation_index": close["generation_index"],
-        "score_attestations_verified": len(ARMS) * TASKS_PER_GENERATION,
+        "score_attestations_verified": sum(
+            sum(qualification_status_by_arm[arm].values()) for arm in ARMS),
+        "qualification_results_verified": len(ARMS) * TASKS_PER_GENERATION,
+        "all_candidates_qualified": close["all_candidates_qualified"],
         "generation_close_attestation_verified": True,
         "authority": False,
     }
