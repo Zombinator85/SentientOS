@@ -1,6 +1,7 @@
-"""Provision isolated WSL identities and directories for seven cycle arms.
+"""Provision isolated WSL identities and directories for cognition arms.
 
 Run as root inside WSL after installing the custodian and oracle accounts.
+This provisions the seven cycle arms and four isolated history-baseline arms.
 The operation is additive and refuses to replace directories or accounts.
 """
 from __future__ import annotations
@@ -13,9 +14,11 @@ import subprocess
 from pathlib import Path
 
 try:
-    from .cognition_cycle_os_boundary_contract import SOURCE_RESPONSE_GROUP
+    from .cognition_cycle_os_boundary_contract import (
+        BASELINE_ARMS, SOURCE_RESPONSE_GROUP)
 except ImportError:  # direct `python tools/provision_...py` invocation
-    from cognition_cycle_os_boundary_contract import SOURCE_RESPONSE_GROUP
+    from cognition_cycle_os_boundary_contract import (
+        BASELINE_ARMS, SOURCE_RESPONSE_GROUP)
 
 
 ROOT = Path("/var/lib/sentient-cycle")
@@ -37,6 +40,7 @@ ARMS = {
     "library-cumulative-history": "lib-cum",
     "ordinary-exposure": "exposure",
 }
+RUNNER_ARMS = {**ARMS, **BASELINE_ARMS}
 
 
 def _command(*args: str) -> None:
@@ -109,9 +113,9 @@ def provision() -> None:
 
     # Existing parent directories are empty in the initial setup. On a later
     # idempotent run, only known arm directories are accepted.
-    expected_inbox = {f"{slug}" for slug in ARMS.values()}
-    expected_responses = {f"{slug}" for slug in ARMS.values()}
-    expected_learners = {f"{slug}" for slug in ARMS.values()}
+    expected_inbox = set(RUNNER_ARMS.values())
+    expected_responses = set(RUNNER_ARMS.values())
+    expected_learners = set(RUNNER_ARMS.values())
     if set(os.listdir(INBOX)) - expected_inbox:
         raise RuntimeError("inbox_contains_unmanaged_entries")
     if set(os.listdir(RESPONSES)) - expected_responses:
@@ -120,7 +124,7 @@ def provision() -> None:
         raise RuntimeError("learners_contains_unmanaged_entries")
 
     runner_uids: set[int] = set()
-    for condition, slug in ARMS.items():
+    for condition, slug in RUNNER_ARMS.items():
         runner = f"sc-runner-{slug}"
         input_group = f"sc-in-{slug}"
         response_group = f"sc-out-{slug}"

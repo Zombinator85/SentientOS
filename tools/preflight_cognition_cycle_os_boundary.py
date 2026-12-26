@@ -6,6 +6,7 @@ returning. It does not create or inspect a real cohort or answer key.
 """
 from __future__ import annotations
 
+import argparse
 import grp
 import os
 import pwd
@@ -17,12 +18,12 @@ from pathlib import Path
 
 try:
     from .cognition_cycle_os_boundary_contract import (
-        SOURCE_RESPONSE_GROUP,
+        BASELINE_ARMS, SOURCE_RESPONSE_GROUP,
         valid_custodian_response_group_membership,
     )
 except ImportError:  # direct `python tools/preflight_...py` invocation
     from cognition_cycle_os_boundary_contract import (
-        SOURCE_RESPONSE_GROUP,
+        BASELINE_ARMS, SOURCE_RESPONSE_GROUP,
         valid_custodian_response_group_membership,
     )
 
@@ -84,7 +85,7 @@ def _group_membership(user: str) -> set[str]:
     return result
 
 
-def _check_layout() -> None:
+def _check_layout(arms: dict[str, str]) -> None:
     if os.geteuid() != 0:
         raise RuntimeError("run_as_root_inside_wsl")
     custodian = pwd.getpwnam(CUSTODIAN)
@@ -123,7 +124,7 @@ def _check_layout() -> None:
         (LEARNERS, "root", "root", 0o711),
     ]
     runner_uids: set[int] = set()
-    for slug in ARMS.values():
+    for slug in arms.values():
         runner = f"sc-runner-{slug}"
         runner_entry = pwd.getpwnam(runner)
         input_group = f"sc-in-{slug}"
@@ -156,17 +157,18 @@ def _check_layout() -> None:
             raise RuntimeError("sentient_cycle_directory_owner_or_mode_invalid")
 
 
-def preflight() -> None:
-    _check_layout()
+def preflight(arms: dict[str, str] = ARMS) -> None:
+    """Check one disjoint set of runner identities with disposable sentinels."""
+    _check_layout(arms)
     nonce = secrets.token_hex(24)
     private_file = PRIVATE / f".preflight-private-{nonce}"
     score_file = SCORES / f".preflight-score-{nonce}"
     input_files = {slug: INBOX / slug / f".preflight-input-{nonce}"
-        for slug in ARMS.values()}
+        for slug in arms.values()}
     response_files = {slug: RESPONSES / slug / f".preflight-response-{nonce}"
-        for slug in ARMS.values()}
+        for slug in arms.values()}
     learner_files = {slug: LEARNERS / slug / f".preflight-state-{nonce}"
-        for slug in ARMS.values()}
+        for slug in arms.values()}
     inventory_file = SOURCE_ARCHIVE / f".preflight-library-{nonce}"
     oracle_process: subprocess.Popen[bytes] | None = None
     listener = socket.socket()
@@ -193,7 +195,7 @@ def preflight() -> None:
             "oracle-can-read-sealed")
         _assert_readable(ORACLE, score_file, "oracle-only",
             "oracle-can-read-score")
-        for slug in ARMS.values():
+        for slug in arms.values():
             runner = f"sc-runner-{slug}"
             if slug.startswith("lib-"):
                 _assert_readable(runner, inventory_file,
@@ -244,7 +246,7 @@ def preflight() -> None:
                 _assert_permission_denied(CUSTODIAN,
                     f"open({str(response_file)!r}, encoding='ascii').read()",
                     f"custodian-cannot-read-other-arm-response:{slug}")
-            for other_slug in ARMS.values():
+            for other_slug in arms.values():
                 if other_slug == slug:
                     continue
                 _assert_permission_denied(runner,
@@ -260,7 +262,7 @@ def preflight() -> None:
 
         # The long-lived sentinel process has no cohort data. Its environment
         # is deliberately disposable and checked only for process isolation.
-        runner = f"sc-runner-{next(iter(ARMS.values()))}"
+        runner = f"sc-runner-{next(iter(arms.values()))}"
         oracle_process = subprocess.Popen(
             ["runuser", "-u", ORACLE, "--preserve-environment", "--",
              "python3", "-c",
@@ -319,4 +321,8 @@ def preflight() -> None:
 
 
 if __name__ == "__main__":
-    preflight()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--four-arm-baseline", action="store_true",
+        help="preflight the isolated incremental-history baseline identities")
+    arguments = parser.parse_args()
+    preflight(BASELINE_ARMS if arguments.four_arm_baseline else ARMS)
