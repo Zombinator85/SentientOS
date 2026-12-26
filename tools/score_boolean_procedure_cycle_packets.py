@@ -2280,6 +2280,136 @@ def _process_binary_source_close(*, request: Mapping[str, Any],
     return {**semantic, "packet_digest": _digest(semantic)}
 
 
+def _build_binary_generation_outcome_records(*, close_packet: Mapping[str, Any],
+        target_cohort: Mapping[str, Any], generation_index: int,
+        runner_packets_by_arm: Mapping[str, Mapping[str, Mapping[str, Any]]],
+        selector_replay_by_arm: Mapping[str, Mapping[str, Mapping[str, Any]]]
+        ) -> dict[str, dict[str, dict[str, Any]]]:
+    """Build answer-free, selected-strategy outcomes from a closed generation."""
+    from work.acquisition_strategy_history_ablation import (
+        build_acquisition_strategy_outcome_record,
+    )
+    from work.binary_policy_history_baseline_scorer import (
+        ARMS, TASKS_PER_GENERATION, baseline_query_task_profile_digest,
+    )
+    from tools.score_boolean_procedure_cycle_independent import (
+        boolean_procedure_task_digest,
+    )
+
+    receipt = (close_packet.get("close_receipt")
+        if isinstance(close_packet, Mapping) else None)
+    scores = (close_packet.get("score_packets_by_arm")
+        if isinstance(close_packet, Mapping) else None)
+    start = generation_index * TASKS_PER_GENERATION
+    tasks = target_cohort.get("tasks", [])[start:start + TASKS_PER_GENERATION]
+    tasks_by_digest = {boolean_procedure_task_digest(task=task): task
+        for task in tasks}
+    if (not isinstance(receipt, Mapping) or not isinstance(scores, Mapping)
+            or set(runner_packets_by_arm) != set(ARMS)
+            or set(selector_replay_by_arm) != set(ARMS)
+            or len(tasks_by_digest) != TASKS_PER_GENERATION):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_outcome_roster_invalid")
+    records_by_arm: dict[str, dict[str, dict[str, Any]]] = {}
+    for arm in ARMS:
+        if (set(runner_packets_by_arm[arm]) != set(tasks_by_digest)
+                or set(selector_replay_by_arm[arm]) != set(tasks_by_digest)
+                or not isinstance(scores.get(arm), Mapping)):
+            raise CycleOraclePacketError(
+                "cycle_oracle_binary_generation_outcome_roster_invalid")
+        records_by_arm[arm] = {}
+        evidence_bindings: dict[str, dict[str, Any]] = {}
+        close_digest = receipt.get("close_digest")
+        for task_digest, task in tasks_by_digest.items():
+            packet = runner_packets_by_arm[arm][task_digest]
+            selection = selector_replay_by_arm[arm][task_digest]
+            acquisition = packet.get("acquisition_receipt")
+            score_packet = scores[arm].get(task_digest)
+            if (not isinstance(acquisition, Mapping)
+                    or not isinstance(score_packet, Mapping)
+                    or selection.get("selection_receipt_digest")
+                        != packet.get("policy_selection_receipt_digest")
+                    or selection.get("selected_query_policy_id")
+                        != acquisition.get("selected_query_policy_id")
+                    or receipt.get("policy_selection_receipt_digests_by_arm", {})
+                        .get(arm, {}).get(task_digest)
+                        != selection.get("selection_receipt_digest")
+                    or receipt.get("selected_query_policy_ids_by_arm", {})
+                        .get(arm, {}).get(task_digest)
+                        != selection.get("selected_query_policy_id")
+                    or receipt.get("acquisition_receipt_digests_by_arm", {})
+                        .get(arm, {}).get(task_digest)
+                        != acquisition.get("acquisition_digest")):
+                raise CycleOraclePacketError(
+                    "cycle_oracle_binary_generation_outcome_binding_invalid")
+            score = score_packet.get("score")
+            qualified = score_packet.get("candidate_qualified") is True
+            if (qualified and not isinstance(score, Mapping)):
+                raise CycleOraclePacketError(
+                    "cycle_oracle_binary_generation_outcome_score_invalid")
+            response = packet.get("response")
+            termination_status = ("qualified" if qualified else
+                "abstained" if isinstance(response, Mapping)
+                    and response.get("status") == "abstained" else "failed")
+            strategy_id = selection["selected_query_policy_id"]
+            record_id = (f"binary-g{generation_index}-{arm}-"
+                f"{task_digest[7:]}" )
+            evidence_ref = {"evidence_id": record_id,
+                "evidence_digest": close_digest,
+                "evidence_type": "independently_scored_strategy_outcome"}
+            bindings = {
+                "record_id": record_id,
+                "strategy_id": strategy_id,
+                "strategy_revision_digest": selection[
+                    "selected_strategy_revision_digest"],
+                "source_task_digest": task_digest,
+                "task_profile_digest": baseline_query_task_profile_digest(
+                    task=task),
+                "procedure_archive_digest": selection[
+                    "procedure_archive_digest"],
+                "termination_status": termination_status,
+                "pair_evaluations": 0,
+                "candidate_example_evaluations": (
+                    acquisition["query_selection_program_probe_evaluations"]
+                    + acquisition["feedback_filter_program_evaluations"]),
+                "feedback_label_count": acquisition["feedback_label_count"],
+                "selection_work_units": selection["selection_work_units"],
+                "elapsed_ns": None,
+                "peak_memory_bytes": None,
+                "candidate_selection_digest": selection[
+                    "selection_receipt_digest"],
+                "qualified_procedure_digest": (score.get(
+                    "candidate_program_digest") if qualified else None),
+            }
+            evidence_bindings[record_id] = bindings
+
+            def verify_outcome(*, evidence_ref: Mapping[str, Any],
+                    expected_bindings: Mapping[str, Any]) -> dict[str, Any]:
+                expected = evidence_bindings.get(str(
+                    expected_bindings.get("record_id")))
+                if (expected is None or dict(expected_bindings) != expected
+                        or dict(evidence_ref) != evidence_ref_base | {
+                            "evidence_type":
+                                "independently_scored_strategy_outcome"}):
+                    return {}
+                return {"evidence_id": evidence_ref["evidence_id"],
+                    "evidence_digest": evidence_ref["evidence_digest"],
+                    "verified": True, "bindings": dict(expected)}
+
+            evidence_ref_base = {"evidence_id": record_id,
+                "evidence_digest": close_digest}
+            try:
+                record = build_acquisition_strategy_outcome_record(
+                    **bindings, evidence_ref=evidence_ref,
+                    evidence_verifier=verify_outcome)
+            except (TypeError, ValueError) as exc:
+                raise CycleOraclePacketError(
+                    "cycle_oracle_binary_generation_outcome_record_invalid"
+                    ) from exc
+            records_by_arm[arm][task_digest] = record
+    return records_by_arm
+
+
 def _process_binary_generation_close(*, request: Mapping[str, Any],
         bundle: Mapping[str, Any], key: Any, signing_key_id: str,
         read_response: Any = None, read_source_close_result: Any = None
@@ -2679,6 +2809,8 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
                     "selection_receipt_digest"],
                 "selected_query_policy_id": selection[
                     "selected_strategy_id"],
+                "selected_strategy_revision_digest": selection[
+                    "selected_strategy_revision_digest"],
                 "history_records_scanned": selection.get(
                     "history_records_scanned"),
                 "matching_history_record_count": selection_record.get(
@@ -2687,6 +2819,21 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
                     "selection_work_units"),
             }
 
+    target_outcome_records_by_arm = (
+        _build_binary_generation_outcome_records(
+            close_packet=close_packet, target_cohort=target,
+            generation_index=request["generation_index"],
+            runner_packets_by_arm=runner_packets,
+            selector_replay_by_arm=selector_replay_by_arm))
+    outcome_inventory_rows = sorted(({
+        "arm_condition": arm,
+        "task_digest": task_digest,
+        "record_id": record["record_id"],
+        "record_digest": record["record_digest"],
+    } for arm, rows in target_outcome_records_by_arm.items()
+        for task_digest, record in rows.items()),
+        key=lambda row: (row["arm_condition"], row["task_digest"]))
+    outcome_inventory_digest = _digest(outcome_inventory_rows)
     replay_digest = _digest(selector_replay_by_arm)
     replay_attestation_semantic = {
         "schema_version": (
@@ -2695,6 +2842,8 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
         "generation_index": request["generation_index"],
         "close_digest": close_packet["close_receipt"]["close_digest"],
         "selector_replay_digest": replay_digest,
+        "outcome_inventory_digest": outcome_inventory_digest,
+        "outcome_record_count": len(outcome_inventory_rows),
         "signing_key_id": signing_key_id,
         "selector_history_validated": True,
         "authority": False,
@@ -2717,6 +2866,7 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
         "acquisition_receipt_digests_by_arm": acquisition_receipt_digests,
         "close_packet": close_packet,
         "selector_replay_by_arm": selector_replay_by_arm,
+        "target_outcome_records_by_arm": target_outcome_records_by_arm,
         "selector_replay_attestation": replay_attestation,
         "selector_history_validated": True,
         "complete_process_costs_validated": False,
@@ -2728,6 +2878,7 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
 def verify_binary_generation_selector_replay_attestation(*,
         attestation: Mapping[str, Any],
         selector_replay_by_arm: Mapping[str, Any],
+        target_outcome_records_by_arm: Mapping[str, Any],
         close_packet: Mapping[str, Any], freeze_digest: str,
         generation_index: int, signing_key_id: str,
         public_key: bytes) -> dict[str, Any]:
@@ -2739,10 +2890,69 @@ def verify_binary_generation_selector_replay_attestation(*,
 
     fields = {"schema_version", "freeze_digest", "generation_index",
         "close_digest", "selector_replay_digest", "signing_key_id",
+        "outcome_inventory_digest", "outcome_record_count",
         "selector_history_validated", "authority", "signature"}
     try:
         close = (close_packet.get("close_receipt")
             if isinstance(close_packet, Mapping) else None)
+        from work.binary_policy_history_baseline_scorer import (
+            verify_baseline_generation_close,
+        )
+        from work.binary_policy_history_baseline_scorer import ARMS
+        if (not isinstance(close, Mapping)
+                or not isinstance(target_outcome_records_by_arm, Mapping)
+                or set(target_outcome_records_by_arm) != set(ARMS)):
+            raise CycleOraclePacketError(
+                "cycle_oracle_binary_generation_selector_attestation_invalid")
+        task_digests_by_arm = close.get("task_digests_by_arm")
+        if (not isinstance(task_digests_by_arm, Mapping)
+                or set(task_digests_by_arm) != set(ARMS)):
+            raise CycleOraclePacketError(
+                "cycle_oracle_binary_generation_selector_attestation_invalid")
+        verify_baseline_generation_close(close_packet=close_packet,
+            cohort_digest=close["cohort_digest"],
+            protocol_digest=close["protocol_digest"],
+            scorer_software_digest=close["scorer_software_digest"],
+            signing_key_id=signing_key_id, public_key=public_key)
+        inventory_rows: list[dict[str, Any]] = []
+        for arm in ARMS:
+            records = target_outcome_records_by_arm[arm]
+            task_digests = task_digests_by_arm[arm]
+            if (not isinstance(records, Mapping)
+                    or not isinstance(task_digests, list)
+                    or set(records) != set(task_digests)):
+                raise CycleOraclePacketError(
+                    "cycle_oracle_binary_generation_selector_attestation_invalid")
+            for task_digest, record in records.items():
+                if (not isinstance(record, Mapping)
+                        or record.get("source_task_digest") != task_digest
+                        or not _valid_digest(record.get("record_digest"))
+                        or record.get("record_digest") != _digest({
+                            name: value for name, value in record.items()
+                            if name != "record_digest"})
+                        or record.get("answer_values_recorded") is not False
+                        or record.get("heldout_answers_accessed") is not False
+                        or record.get("authority") is not False
+                        or not isinstance(record.get("evidence_ref"), Mapping)
+                        or record["evidence_ref"].get("evidence_id")
+                            != record.get("record_id")
+                        or record["evidence_ref"].get("evidence_type")
+                            != "independently_scored_strategy_outcome"
+                        or record["evidence_ref"].get("evidence_digest")
+                            != close.get("close_digest")):
+                    raise CycleOraclePacketError(
+                        "cycle_oracle_binary_generation_selector_attestation_invalid")
+                inventory_rows.append({"arm_condition": arm,
+                    "task_digest": task_digest,
+                    "record_id": record.get("record_id"),
+                    "record_digest": record["record_digest"]})
+        record_ids = [row["record_id"] for row in inventory_rows]
+        if (any(not isinstance(record_id, str) for record_id in record_ids)
+                or len(record_ids) != len(set(record_ids))):
+            raise CycleOraclePacketError(
+                "cycle_oracle_binary_generation_selector_attestation_invalid")
+        inventory_rows.sort(key=lambda row: (row["arm_condition"],
+            row["task_digest"]))
         if (not isinstance(attestation, Mapping)
                 or set(attestation) != fields
                 or attestation.get("schema_version") !=
@@ -2757,7 +2967,12 @@ def verify_binary_generation_selector_replay_attestation(*,
                     "selector_replay_digest"))
                 or attestation.get("selector_replay_digest")
                     != _digest(selector_replay_by_arm)
-                or not isinstance(close, Mapping)
+                or not _valid_digest(attestation.get(
+                    "outcome_inventory_digest"))
+                or type(attestation.get("outcome_record_count")) is not int
+                or attestation["outcome_record_count"] != len(inventory_rows)
+                or attestation["outcome_inventory_digest"]
+                    != _digest(inventory_rows)
                 or attestation.get("close_digest")
                     != close.get("close_digest")
                 or not isinstance(public_key, bytes) or len(public_key) != 32
@@ -2776,6 +2991,9 @@ def verify_binary_generation_selector_replay_attestation(*,
             ) from exc
     return {"selector_history_validated": True,
         "selector_replay_digest": attestation["selector_replay_digest"],
+        "outcome_inventory_digest": attestation[
+            "outcome_inventory_digest"],
+        "outcome_record_count": attestation["outcome_record_count"],
         "close_digest": attestation["close_digest"], "authority": False}
 
 

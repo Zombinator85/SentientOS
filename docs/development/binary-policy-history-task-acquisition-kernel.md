@@ -70,8 +70,10 @@ no-history, static-relevant, irrelevant-history, or Generation 0
 cumulative-from-source context. This establishes selector-context replay for
 the first target generation. It does not establish cumulative history from
 later target generations: those closes remain fail-closed until prior target
-outcomes can be recursively reconstructed and replayed. The attestation is
-protocol evidence, not an experimental result.
+outcomes can be recursively reconstructed and replayed. It also derives
+answer-free selected-strategy outcome records, with their inventory digest
+bound by that attestation for later oracle-side verification. The attestation
+is protocol evidence, not an experimental result.
 
 The source-close scorer can derive replayable acquisition-strategy outcome
 records from its signed paired-policy receipt. The trusted oracle now has a

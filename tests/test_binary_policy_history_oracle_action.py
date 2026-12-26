@@ -285,6 +285,8 @@ def test_oracle_closes_complete_generation_from_pinned_runner_packets(
     replay_verification = verify_binary_generation_selector_replay_attestation(
         attestation=result["selector_replay_attestation"],
         selector_replay_by_arm=result["selector_replay_by_arm"],
+        target_outcome_records_by_arm=result[
+            "target_outcome_records_by_arm"],
         close_packet=result["close_packet"],
         freeze_digest=request["freeze_digest"], generation_index=0,
         signing_key_id=key_id, public_key=public)
@@ -292,6 +294,9 @@ def test_oracle_closes_complete_generation_from_pinned_runner_packets(
     assert set(result["selector_replay_by_arm"]) == set(ARMS)
     assert all(len(rows) == 6 for rows in
         result["selector_replay_by_arm"].values())
+    assert all(len(rows) == 6 for rows in
+        result["target_outcome_records_by_arm"].values())
+    assert replay_verification["outcome_record_count"] == 24
     close = result["close_packet"]
     for arm, task_names in request["response_names_by_arm"].items():
         for task_digest, response_name in task_names.items():
@@ -333,6 +338,23 @@ def test_generation_selector_attestation_rejects_changed_replay_map(
         verify_binary_generation_selector_replay_attestation(
             attestation=result["selector_replay_attestation"],
             selector_replay_by_arm=replay,
+            target_outcome_records_by_arm=result[
+                "target_outcome_records_by_arm"],
+            close_packet=result["close_packet"],
+            freeze_digest=request["freeze_digest"], generation_index=0,
+            signing_key_id=key_id, public_key=public)
+    outcomes = json.loads(json.dumps(result[
+        "target_outcome_records_by_arm"]))
+    record = next(iter(outcomes["static-relevant"].values()))
+    record["feedback_label_count"] += 1
+    record["record_digest"] = _digest({name: value
+        for name, value in record.items() if name != "record_digest"})
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_binary_generation_selector_attestation_invalid"):
+        verify_binary_generation_selector_replay_attestation(
+            attestation=result["selector_replay_attestation"],
+            selector_replay_by_arm=result["selector_replay_by_arm"],
+            target_outcome_records_by_arm=outcomes,
             close_packet=result["close_packet"],
             freeze_digest=request["freeze_digest"], generation_index=0,
             signing_key_id=key_id, public_key=public)
