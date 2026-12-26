@@ -23,6 +23,7 @@ from work.binary_policy_history_candidate_library import (
 from work.binary_policy_history_selection import (
     binary_policy_procedure_archive_digest,
     select_binary_query_policy_from_verified_history,
+    verify_binary_query_policy_history_selection,
 )
 from work.acquisition_strategy_history_ablation import (
     build_acquisition_strategy_outcome_record,
@@ -43,11 +44,14 @@ from work.binary_policy_history_baseline_scorer import (
     TARGET_FAMILY_BY_GENERATION,
     BaselineScoreError,
     close_baseline_generation,
+    close_binary_policy_history_source_roster,
     baseline_query_task_profile_digest,
     build_binary_policy_history_empty_history_selection,
+    build_binary_policy_history_source_outcome_records,
     create_binary_policy_history_feedback_response,
     score_baseline,
     verify_binary_policy_history_feedback_receipt,
+    verify_binary_policy_history_source_close,
     verify_baseline_generation_close,
 )
 
@@ -63,13 +67,15 @@ def _evidence_proof(*, evidence_ref: dict[str, Any],
 
 
 def _feedback_selection(*, candidates: list[dict[str, Any]],
-        probe_pool: list[dict[str, Any]]) -> tuple[
+        probe_pool: list[dict[str, Any]],
+        history_archive_digest: str | None = None) -> tuple[
             dict[str, Any], dict[str, Any]]:
     task_profile = "sha256:" + "e" * 64
     revisions = {policy: "sha256:" + ("a" if policy ==
         QUERY_POLICY_MAX_ENTROPY else "b") * 64 for policy in (
             QUERY_POLICY_MAX_ENTROPY, QUERY_POLICY_FIRST_SPLIT)}
     archive_digest = binary_policy_procedure_archive_digest(candidates)
+    outcome_archive_digest = history_archive_digest or archive_digest
     records = []
     for policy, work in ((QUERY_POLICY_MAX_ENTROPY, 90),
             (QUERY_POLICY_MAX_ENTROPY, 80),
@@ -81,7 +87,7 @@ def _feedback_selection(*, candidates: list[dict[str, Any]],
             strategy_revision_digest=revisions[policy],
             source_task_digest="sha256:" + str(index + 1) * 64,
             task_profile_digest="sha256:" + "f" * 64,
-            procedure_archive_digest=archive_digest,
+            procedure_archive_digest=outcome_archive_digest,
             termination_status="qualified", pair_evaluations=0,
             candidate_example_evaluations=work, feedback_label_count=2,
             selection_work_units=1, elapsed_ns=work * 100,
@@ -100,10 +106,44 @@ def _feedback_selection(*, candidates: list[dict[str, Any]],
             "evidence_digest": "sha256:" + "c" * 64,
             "evidence_type": "frozen_strategy_outcome_inventory"},
         "default_strategy_id": QUERY_POLICY_MAX_ENTROPY}
+    if history_archive_digest is not None:
+        inputs["history_procedure_archive_digests"] = [
+            history_archive_digest]
     receipt = select_binary_query_policy_from_verified_history(
         **inputs, history_inventory_verifier=_evidence_proof,
         outcome_evidence_verifier=_evidence_proof)
     return receipt, inputs
+
+
+def test_history_from_another_task_archive_requires_explicit_scope() -> None:
+    cohort, _ = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "b" * 64)
+    task = cohort["tasks"][0]
+    archive = build_binary_policy_history_candidate_library(cohort=cohort)
+    candidates = [row for row in archive["candidates"]
+        if row["task_family_id"] == task["task_family_id"]]
+    probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+        for row in task["probe_rows"] if row["role"] == "acquisition"]
+    other_archive = "sha256:" + "9" * 64
+
+    selected, inputs = _feedback_selection(candidates=candidates,
+        probe_pool=probes, history_archive_digest=other_archive)
+    assert selected["selected_strategy_id"] == QUERY_POLICY_FIRST_SPLIT
+    assert selected["history_procedure_archive_digests"] == [other_archive]
+    assert verify_binary_query_policy_history_selection(
+        selection_receipt=selected, **inputs,
+        history_inventory_verifier=_evidence_proof,
+        outcome_evidence_verifier=_evidence_proof)[
+            "history_selection_replayed"] is True
+
+    inputs_without_scope = {key: value for key, value in inputs.items()
+        if key != "history_procedure_archive_digests"}
+    fallback = select_binary_query_policy_from_verified_history(
+        **inputs_without_scope, history_inventory_verifier=_evidence_proof,
+        outcome_evidence_verifier=_evidence_proof)
+    assert fallback["selected_strategy_id"] == QUERY_POLICY_MAX_ENTROPY
+    assert fallback["history_selection_record"]["fallback_reason"] == (
+        "insufficient_matching_history")
 
 
 def _cohort_and_responses() -> tuple[
@@ -434,6 +474,168 @@ def test_source_roster_is_paired_disjoint_and_covered_by_fixed_archive() -> None
         outputs = {execute_experimental_candidate(candidate, row["input"])
             for row in task["probe_rows"]}
         assert outputs == {False, True}
+
+
+def _source_close_inputs():
+    cohort, _ = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "b" * 64)
+    source_roster, _ = prepare_binary_policy_history_source_roster(
+        target_cohort=cohort)
+    archive = build_binary_policy_history_candidate_library(cohort=cohort,
+        source_tasks=source_roster["tasks"])
+    policy_ids = (QUERY_POLICY_MAX_ENTROPY, QUERY_POLICY_FIRST_SPLIT)
+    responses = {policy_id: {} for policy_id in policy_ids}
+    selection_digests = {policy_id: {} for policy_id in policy_ids}
+    acquisition_receipts = {policy_id: {} for policy_id in policy_ids}
+    freeze_digest = "sha256:" + "e" * 64
+    for task in source_roster["tasks"]:
+        task_digest = boolean_procedure_task_digest(task=task)
+        candidates = [row for row in archive["candidates"]
+            if row["task_family_id"] == task["task_family_id"]]
+        probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+            for row in task["probe_rows"] if row["role"] == "acquisition"]
+        for policy_id in policy_ids:
+            selection, _, _, _ = (
+                build_binary_policy_history_empty_history_selection(
+                    candidates=candidates, acquisition_probe_pool=probes,
+                    task=task, freeze_digest=freeze_digest,
+                    default_strategy_id=policy_id))
+            selection_digests[policy_id][task_digest] = selection[
+                "selection_receipt_digest"]
+            responses[policy_id][task_digest] = {
+                "schema_version": PROGRAM_RESPONSE_SCHEMA,
+                "task_digest": task_digest, "status": "candidate",
+                "candidate_program": task["program"]}
+            receipt_semantic = {"schema_version":
+                    "sentientos.binary_policy_history_task_acquisition:v1",
+                "task_digest": task_digest,
+                "task_family_id": task["task_family_id"],
+                "procedure_archive_digest": binary_policy_procedure_archive_digest(
+                    candidates),
+                "policy_selection_receipt_digest": selection[
+                    "selection_receipt_digest"],
+                "selected_query_policy_id": policy_id,
+                "initial_candidate_count": len(candidates),
+                "final_candidate_count": 1, "feedback_label_count": 0,
+                "query_selection_program_probe_evaluations": 0,
+                "feedback_filter_program_evaluations": 0,
+                "remaining_probe_count": 0, "feedback_records": [],
+                "response_digest": baseline_scorer._digest(
+                    responses[policy_id][task_digest]),
+                "candidate_program_digest": baseline_scorer._digest(
+                    task["program"]),
+                "qualification_performed": False,
+                "heldout_answers_accessed": False,
+                "target_output_values_accessed": False,
+                "persistent_write_performed": False, "authority": False}
+            acquisition_receipts[policy_id][task_digest] = {
+                **receipt_semantic,
+                "acquisition_digest": baseline_scorer._digest(receipt_semantic)}
+    return (cohort, source_roster, archive, freeze_digest, responses,
+        selection_digests, acquisition_receipts)
+
+
+def test_source_close_replays_paired_policies_and_scores_qualified_tasks() -> None:
+    cohort, source_roster, archive, freeze_digest, responses, selections, receipts = (
+        _source_close_inputs())
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(serialization.Encoding.Raw,
+        serialization.PublicFormat.Raw)
+    key_id = "baseline-oracle-v1"
+    packet = close_binary_policy_history_source_roster(
+        source_roster=source_roster, candidate_archive=archive,
+        freeze_digest=freeze_digest, program_responses_by_policy=responses,
+        selection_receipt_digests_by_policy=selections,
+        acquisition_receipts_by_policy=receipts,
+        protocol_digest=cohort["protocol_digest"],
+        scorer_software_digest="sha256:" + "d" * 64,
+        signing_key_id=key_id, signer=key.sign)
+
+    close = packet["close_receipt"]
+    assert close["qualification_barrier_complete"] is True
+    assert close["heldout_scoring_complete_for_qualified"] is True
+    assert close["qualified_task_count_by_policy"] == {
+        QUERY_POLICY_MAX_ENTROPY: 14,
+        QUERY_POLICY_FIRST_SPLIT: 14}
+    assert all(packet["score_packets_by_policy"][policy][task_digest][
+        "score"] is not None for policy in close["strategy_policy_ids"]
+        for task_digest in close["task_digests"])
+    assert packet["answer_values_revealed"] is False
+    assert packet["authority"] is False
+    verification = verify_binary_policy_history_source_close(
+        close_packet=packet, source_roster=source_roster,
+        freeze_digest=freeze_digest,
+        protocol_digest=cohort["protocol_digest"],
+        scorer_software_digest="sha256:" + "d" * 64,
+        signing_key_id=key_id, public_key=public)
+    assert verification["paired_policy_outcomes_verified"] is True
+    assert verification["qualified_score_attestations_verified"] is True
+
+
+def test_source_close_derives_verifiable_history_outcome_records() -> None:
+    from work.acquisition_strategy_history_ablation import (
+        verify_acquisition_strategy_outcome_record,
+    )
+
+    cohort, source_roster, archive, freeze_digest, responses, selections, receipts = (
+        _source_close_inputs())
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(serialization.Encoding.Raw,
+        serialization.PublicFormat.Raw)
+    key_id = "baseline-oracle-v1"
+    scorer_digest = "sha256:" + "d" * 64
+    packet = close_binary_policy_history_source_roster(
+        source_roster=source_roster, candidate_archive=archive,
+        freeze_digest=freeze_digest, program_responses_by_policy=responses,
+        selection_receipt_digests_by_policy=selections,
+        acquisition_receipts_by_policy=receipts,
+        protocol_digest=cohort["protocol_digest"],
+        scorer_software_digest=scorer_digest,
+        signing_key_id=key_id, signer=key.sign)
+
+    records, verify_evidence = build_binary_policy_history_source_outcome_records(
+        close_packet=packet, source_roster=source_roster,
+        candidate_archive=archive, freeze_digest=freeze_digest,
+        protocol_digest=cohort["protocol_digest"],
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        public_key=public)
+
+    assert len(records) == 28
+    assert {record["evidence_ref"]["evidence_digest"] for record in records} == {
+        packet["close_receipt"]["source_close_digest"]}
+    assert all(verify_acquisition_strategy_outcome_record(
+        record=record, evidence_verifier=verify_evidence)[
+            "scorer_receipt_reverified"]
+        for record in records)
+    changed = dict(records[0])
+    changed["feedback_label_count"] += 1
+    changed["record_digest"] = baseline_scorer._digest({
+        field: value for field, value in changed.items()
+        if field != "record_digest"})
+    with pytest.raises(ValueError, match="acquisition_strategy_outcome_unverified"):
+        verify_acquisition_strategy_outcome_record(
+            record=changed, evidence_verifier=verify_evidence)
+
+
+def test_source_close_rejects_changed_selection_receipt_digest() -> None:
+    cohort, source_roster, archive, freeze_digest, responses, selections, receipts = (
+        _source_close_inputs())
+    policy_id = QUERY_POLICY_FIRST_SPLIT
+    task_digest = next(iter(selections[policy_id]))
+    selections[policy_id][task_digest] = "sha256:" + "f" * 64
+    key = Ed25519PrivateKey.generate()
+
+    with pytest.raises(BaselineScoreError,
+            match="baseline_source_close_selection_binding_invalid"):
+        close_binary_policy_history_source_roster(
+            source_roster=source_roster, candidate_archive=archive,
+            freeze_digest=freeze_digest,
+            program_responses_by_policy=responses,
+            selection_receipt_digests_by_policy=selections,
+            acquisition_receipts_by_policy=receipts,
+            protocol_digest=cohort["protocol_digest"],
+            scorer_software_digest="sha256:" + "d" * 64,
+            signing_key_id="baseline-oracle-v1", signer=key.sign)
 
 
 def test_rejects_mixed_target_families_within_a_generation() -> None:
