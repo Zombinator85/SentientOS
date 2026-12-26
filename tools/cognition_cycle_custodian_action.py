@@ -107,8 +107,12 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
             "signing_key_id"},
         "publish_library_inventory": {"action"},
     }
-    if not isinstance(action, str) or action not in fields \
-            or set(request) != fields[action]:
+    valid_fields = (isinstance(action, str) and action in fields
+        and set(request) == fields[action])
+    if (action == "prepare_binary_history_baseline"
+            and set(request) == fields[action] | {"bundle_name"}):
+        valid_fields = True
+    if not valid_fields:
         raise CognitionCycleCustodianActionError(
             "cycle_custodian_action_fields_invalid")
     digest_fields = {
@@ -144,6 +148,21 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
                     <= MAX_TARGET_TASKS_PER_GENERATION):
             raise CognitionCycleCustodianActionError(
                 "cycle_custodian_target_task_count_invalid")
+    if action == "prepare_binary_history_baseline" and "bundle_name" in request:
+        from tools.prepare_binary_policy_history_baseline import (
+            FREEZE_NAME, VERSIONED_FREEZE_NAME,
+        )
+        bundle_name = request.get("bundle_name")
+        if (not isinstance(bundle_name, str)
+                or (bundle_name != FREEZE_NAME
+                    and VERSIONED_FREEZE_NAME.fullmatch(bundle_name) is None)):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_binary_bundle_name_invalid")
+    if (action == "prepare_binary_history_baseline"
+            and set(request) not in (fields[action],
+                fields[action] | {"bundle_name"})):
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_action_fields_invalid")
     return action
 
 
@@ -207,7 +226,9 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
 
         return prepare_and_freeze_binary_history_baseline(
             protocol_digest=request["protocol_digest"],
-            signing_key_id=request["signing_key_id"])
+            signing_key_id=request["signing_key_id"],
+            bundle_name=request.get("bundle_name",
+                "binary-history-baseline-bundle.json"))
     if action == "publish_library_inventory":
         return _prepare_library_inventory()
     raise CognitionCycleCustodianActionError(

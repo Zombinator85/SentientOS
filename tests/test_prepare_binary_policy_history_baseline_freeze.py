@@ -49,13 +49,14 @@ def test_freeze_binds_generated_rosters_archive_and_implementation(
     monkeypatch.setattr(scorer, "current_scorer_software_digest",
         lambda: "sha256:" + "e" * 64)
 
+    bundle_name = "binary-history-baseline-bundle-0123456789abcdef.json"
     summary = freezer.prepare_and_freeze_binary_history_baseline(
         protocol_digest="sha256:" + "f" * 64,
-        signing_key_id="oracle-fixture-v1")
+        signing_key_id="oracle-fixture-v1", bundle_name=bundle_name)
 
-    assert set(writes) == {freezer.FREEZE_NAME}
-    assert writes[freezer.FREEZE_NAME][1] == 0o440
-    bundle = json.loads(writes[freezer.FREEZE_NAME][0])
+    assert set(writes) == {bundle_name}
+    assert writes[bundle_name][1] == 0o440
+    bundle = json.loads(writes[bundle_name][0])
     assert bundle["schema_version"] == freezer.BUNDLE_SCHEMA
     assert bundle["target_cohort"] == target
     assert bundle["source_roster"] == source
@@ -67,6 +68,7 @@ def test_freeze_binds_generated_rosters_archive_and_implementation(
         "fixture.py": "sha256:" + "d" * 64}
     assert summary["authority"] is False
     assert summary["answer_values_recorded"] is False
+    assert summary["bundle_name"] == bundle_name
     assert "tasks" not in summary
 
 

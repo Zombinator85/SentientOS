@@ -103,10 +103,12 @@ def test_custodian_action_routes_binary_history_baseline_freeze(monkeypatch):
         "prepare_and_freeze_binary_history_baseline", prepare)
     request = {"action": "prepare_binary_history_baseline",
         "protocol_digest": "sha256:" + "a" * 64,
-        "signing_key_id": "cycle-oracle-0123456789abcdef"}
+        "signing_key_id": "cycle-oracle-0123456789abcdef",
+        "bundle_name": "binary-history-baseline-bundle-0123456789abcdef.json"}
 
     assert _check_request(request=request) == "prepare_binary_history_baseline"
     assert _execute(request=request,
         action="prepare_binary_history_baseline")["authority"] is False
     assert observed == {"protocol_digest": "sha256:" + "a" * 64,
-        "signing_key_id": "cycle-oracle-0123456789abcdef"}
+        "signing_key_id": "cycle-oracle-0123456789abcdef",
+        "bundle_name": "binary-history-baseline-bundle-0123456789abcdef.json"}

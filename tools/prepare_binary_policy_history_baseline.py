@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import stat
 import tempfile
 from collections.abc import Mapping
@@ -22,6 +23,8 @@ PRIVATE = ROOT / "private"
 CUSTODIAN = "sentient-custodian"
 SEALED_GROUP = "sentient-cycle-sealed"
 FREEZE_NAME = "binary-history-baseline-bundle.json"
+VERSIONED_FREEZE_NAME = re.compile(
+    r"binary-history-baseline-bundle-[0-9a-f]{16}\.json\Z")
 FREEZE_SCHEMA = "sentientos.binary_policy_history_baseline_freeze:v1"
 BUNDLE_SCHEMA = "sentientos.binary_policy_history_baseline_bundle:v1"
 
@@ -117,15 +120,17 @@ def _publish_bundle(*, payloads: Mapping[str, tuple[bytes, int]],
 
 
 def prepare_and_freeze_binary_history_baseline(*, protocol_digest: str,
-        signing_key_id: str) -> dict[str, Any]:
+        signing_key_id: str, bundle_name: str = FREEZE_NAME
+        ) -> dict[str, Any]:
     """Generate immutable source/target rosters and pin their implementation."""
-    import re
-
     if (not isinstance(protocol_digest, str)
             or re.fullmatch(r"sha256:[0-9a-f]{64}", protocol_digest) is None
             or not isinstance(signing_key_id, str)
             or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}",
-                signing_key_id) is None):
+                signing_key_id) is None
+            or (bundle_name != FREEZE_NAME
+                and (not isinstance(bundle_name, str)
+                    or VERSIONED_FREEZE_NAME.fullmatch(bundle_name) is None))):
         raise BinaryHistoryFreezeError("binary_history_freeze_input_invalid")
     owner, group = _verify_private_directory()
     from tools.score_boolean_procedure_cycle_packets import (
@@ -177,9 +182,10 @@ def prepare_and_freeze_binary_history_baseline(*, protocol_digest: str,
     bundle = {"schema_version": BUNDLE_SCHEMA,
         "freeze": freeze, "target_cohort": target,
         "source_roster": source, "candidate_archive": archive}
-    payloads = {FREEZE_NAME: (_canonical(bundle), 0o440)}
+    payloads = {bundle_name: (_canonical(bundle), 0o440)}
     _publish_bundle(payloads=payloads, owner=owner, group=group)
     return {"freeze_digest": freeze["freeze_digest"],
+        "bundle_name": bundle_name,
         "protocol_digest": protocol_digest,
         "target_cohort_digest": freeze["target_cohort_digest"],
         "source_roster_digest": freeze["source_roster_digest"],
