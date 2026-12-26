@@ -53,24 +53,27 @@ oracle signature before applying feedback, and publishes only a digest-bound
 answer-free response. The lifecycle supervisor can validate and account for
 these runner steps.
 
-The trusted cycle-oracle command also accepts a `binary_generation_close`
-request with a complete arm/task-to-response-name roster. It checks the
-current freeze and implementation pins, verifies each final runner packet and
-acquisition receipt digest, then delegates the all-arm qualification barrier
-and held-out scoring to the baseline scorer. Its signed result includes the
-runner and acquisition receipt digests. This endpoint does not validate the
-selector-history ledger or complete lifecycle process-cost receipts, so it is
-a generation-scoring adapter, not a complete cumulative acquisition cycle.
-End-to-end source acquisition, history selection across generations, and the
-complete cost ledger remain prerequisites to running the full baseline.
+The trusted cycle-oracle command accepts a `binary_generation_close` request
+with a complete arm/task-to-response-name roster and an explicit selection
+context for each arm. It checks the current freeze and implementation pins,
+verifies each final runner packet and acquisition receipt digest, replays the
+no-history or signed source-history selection for every task, and delegates
+the all-arm qualification barrier and held-out scoring to the baseline
+scorer. A separate oracle signature binds the replay digest to the signed
+generation close. Complete lifecycle process-cost receipts remain
+unvalidated.
 
-The baseline generation close now also signs each arm/task's acquisition
-receipt digest, query-policy selection receipt digest, and selected query-policy
-ID. This preserves the runner-to-acquisition-to-selector binding inside the
-close attestation so a later oracle request can derive target outcome records
-without trusting an unauthenticated sidecar. It still does not replay those
-selections against their historical inputs; `selector_history_validated`
-remains false until that replay and cross-generation inventory are implemented.
+The baseline generation close signs each arm/task's acquisition receipt
+digest, query-policy selection receipt digest, and selected query-policy ID.
+The replay attestation verifies these selections against their declared
+no-history, static-relevant, irrelevant-history, or Generation 0
+cumulative-from-source context. This establishes selector-context replay for
+the first target generation. It does not establish cumulative history from
+later target generations: those closes remain fail-closed until prior target
+outcomes can be recursively reconstructed and replayed. It also derives
+answer-free selected-strategy outcome records, with their inventory digest
+bound by that attestation for later oracle-side verification. The attestation
+is protocol evidence, not an experimental result.
 
 The source-close scorer can derive replayable acquisition-strategy outcome
 records from its signed paired-policy receipt. The trusted oracle now has a

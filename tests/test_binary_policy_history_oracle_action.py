@@ -19,11 +19,13 @@ from tools.score_boolean_procedure_cycle_independent import (
 )
 from tools.score_boolean_procedure_cycle_packets import (
     CycleOraclePacketError,
+    _build_binary_history_selection,
     _process_binary_generation_close,
     _process_binary_history_feedback,
     _process_binary_history_policy_selection,
     _process_binary_source_close,
     _digest,
+    verify_binary_generation_selector_replay_attestation,
 )
 from work.binary_policy_history_baseline_scorer import (
     ARMS,
@@ -145,7 +147,7 @@ def test_oracle_rejects_selection_digest_changed_after_runner_selection(
             key=key, signing_key_id=key_id)
 
 
-def _generation_close_fixture(bundle: dict[str, Any]):
+def _generation_close_fixture(bundle: dict[str, Any], monkeypatch):
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(serialization.Encoding.Raw,
         serialization.PublicFormat.Raw)
@@ -154,6 +156,23 @@ def _generation_close_fixture(bundle: dict[str, Any]):
     semantic = {name: value for name, value in bundle["freeze"].items()
         if name != "freeze_digest"}
     bundle["freeze"]["freeze_digest"] = _digest(semantic)
+    source_bundle, source_key, _, source_key_id, source_request, source_packets = (
+        _source_close_fixture(monkeypatch, bundle=bundle, key=key))
+    assert source_bundle is bundle and source_key is key
+    source_result = _process_binary_source_close(request=source_request,
+        bundle=bundle, key=key, signing_key_id=source_key_id,
+        read_response=lambda *, arm_condition, response_name:
+            source_packets[response_name])
+    source_result_name = "cycle-score-source.result.json"
+    selection_contexts = {
+        "no-history": {"history_condition": "no-history"},
+        "static-relevant": {"history_condition": "static-relevant",
+            "source_close_result_name": source_result_name},
+        "cumulative-relevant": {"history_condition": "cumulative-relevant",
+            "source_close_result_name": source_result_name},
+        "irrelevant-history": {"history_condition": "irrelevant-history",
+            "source_close_result_name": source_result_name},
+    }
     tasks = bundle["target_cohort"]["tasks"][:6]
     from tools.score_boolean_procedure_cycle_independent import (
         boolean_procedure_task_digest, PROGRAM_RESPONSE_SCHEMA)
@@ -163,23 +182,40 @@ def _generation_close_fixture(bundle: dict[str, Any]):
         for index, task in enumerate(tasks):
             task_digest = boolean_procedure_task_digest(task=task)
             response_names[arm][task_digest] = f"g0-t{index}.response.json"
-            response = {"schema_version": PROGRAM_RESPONSE_SCHEMA,
-                "task_digest": task_digest, "status": "candidate",
-                "candidate_program": task["program"]}
             candidates = [candidate for candidate in
                 bundle["candidate_archive"]["candidates"]
                 if candidate["task_family_id"] == task["task_family_id"]]
+            probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+                for row in task["probe_rows"]
+                if row.get("role") == "acquisition"]
+            condition = selection_contexts[arm]["history_condition"]
+            if condition == "no-history":
+                selection = build_binary_policy_history_empty_history_selection(
+                    candidates=candidates, acquisition_probe_pool=probes,
+                    task=task, freeze_digest=bundle["freeze"]["freeze_digest"],
+                    default_strategy_id="maximum_entropy:v1")[0]
+            else:
+                replay_condition = ("static-relevant"
+                    if condition == "cumulative-relevant" else condition)
+                selection, _, _, _, _ = _build_binary_history_selection(
+                    history_condition=replay_condition, task=task,
+                    candidates=candidates, acquisition_probe_pool=probes,
+                    source_close_result=source_result, bundle=bundle,
+                    signing_key_id=key_id, public_key=public)
+            response = {"schema_version": PROGRAM_RESPONSE_SCHEMA,
+                "task_digest": task_digest, "status": "candidate",
+                "candidate_program": task["program"]}
             retained_candidate = next(candidate for candidate in candidates
                 if candidate["program"] == task["program"])
             archive_digest = binary_policy_procedure_archive_digest(candidates)
-            policy_digest = "sha256:" + "c" * 64
+            policy_digest = selection["selection_receipt_digest"]
             session_semantic = {"schema_version":
                     "sentientos.binary_policy_history_task_acquisition_session:v1",
                 "task_digest": task_digest,
                 "task_family_id": task["task_family_id"],
                 "procedure_archive_digest": archive_digest,
                 "policy_selection_receipt_digest": policy_digest,
-                "selected_query_policy_id": "maximum_entropy:v1",
+                "selected_query_policy_id": selection["selected_strategy_id"],
                 "initial_candidate_count": len(candidates),
                 "status": "candidate", "current_candidates": [retained_candidate],
                 "feedback_records": [], "remaining_probe_pool": [],
@@ -194,7 +230,7 @@ def _generation_close_fixture(bundle: dict[str, Any]):
                 "task_family_id": task["task_family_id"],
                 "procedure_archive_digest": archive_digest,
                 "policy_selection_receipt_digest": policy_digest,
-                "selected_query_policy_id": "maximum_entropy:v1",
+                "selected_query_policy_id": selection["selected_strategy_id"],
                 "initial_candidate_count": len(candidates),
                 "final_candidate_count": 1, "feedback_label_count": 0,
                 "query_selection_program_probe_evaluations": 0,
@@ -224,25 +260,43 @@ def _generation_close_fixture(bundle: dict[str, Any]):
             packets[(arm, response_names[arm][task_digest])] = {
                 **semantic_packet, "packet_digest": _digest(semantic_packet)}
     request = {"schema_version":
-            "sentientos.binary_policy_history_baseline_oracle_request:v1",
+            "sentientos.binary_policy_history_baseline_generation_close_request:v2",
         "action": "binary_generation_close",
         "freeze_digest": bundle["freeze"]["freeze_digest"],
-        "generation_index": 0, "response_names_by_arm": response_names}
-    return key, public, key_id, request, packets
+        "generation_index": 0, "response_names_by_arm": response_names,
+        "selection_contexts_by_arm": selection_contexts}
+    return key, public, key_id, request, packets, source_result
 
 
 def test_oracle_closes_complete_generation_from_pinned_runner_packets(
         monkeypatch):
     bundle = _fixture_bundle(monkeypatch)
-    key, public, key_id, request, packets = _generation_close_fixture(bundle)
+    key, public, key_id, request, packets, source_result = (
+        _generation_close_fixture(bundle, monkeypatch))
     result = _process_binary_generation_close(request=request, bundle=bundle,
         key=key, signing_key_id=key_id,
         read_response=lambda *, arm_condition, response_name:
-            packets[(arm_condition, response_name)])
+            packets[(arm_condition, response_name)],
+        read_source_close_result=lambda *, result_name: source_result)
 
     assert result["action"] == "binary_generation_close"
-    assert result["selector_history_validated"] is False
+    assert result["selector_history_validated"] is True
     assert result["complete_process_costs_validated"] is False
+    replay_verification = verify_binary_generation_selector_replay_attestation(
+        attestation=result["selector_replay_attestation"],
+        selector_replay_by_arm=result["selector_replay_by_arm"],
+        target_outcome_records_by_arm=result[
+            "target_outcome_records_by_arm"],
+        close_packet=result["close_packet"],
+        freeze_digest=request["freeze_digest"], generation_index=0,
+        signing_key_id=key_id, public_key=public)
+    assert replay_verification["selector_history_validated"] is True
+    assert set(result["selector_replay_by_arm"]) == set(ARMS)
+    assert all(len(rows) == 6 for rows in
+        result["selector_replay_by_arm"].values())
+    assert all(len(rows) == 6 for rows in
+        result["target_outcome_records_by_arm"].values())
+    assert replay_verification["outcome_record_count"] == 24
     close = result["close_packet"]
     for arm, task_names in request["response_names_by_arm"].items():
         for task_digest, response_name in task_names.items():
@@ -266,9 +320,80 @@ def test_oracle_closes_complete_generation_from_pinned_runner_packets(
         == 6 for arm in ARMS)
 
 
+def test_generation_selector_attestation_rejects_changed_replay_map(
+        monkeypatch):
+    bundle = _fixture_bundle(monkeypatch)
+    key, public, key_id, request, packets, source_result = (
+        _generation_close_fixture(bundle, monkeypatch))
+    result = _process_binary_generation_close(request=request, bundle=bundle,
+        key=key, signing_key_id=key_id,
+        read_response=lambda *, arm_condition, response_name:
+            packets[(arm_condition, response_name)],
+        read_source_close_result=lambda *, result_name: source_result)
+    replay = json.loads(json.dumps(result["selector_replay_by_arm"]))
+    task_digest = next(iter(replay["static-relevant"]))
+    replay["static-relevant"][task_digest]["selection_work_units"] += 1
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_binary_generation_selector_attestation_invalid"):
+        verify_binary_generation_selector_replay_attestation(
+            attestation=result["selector_replay_attestation"],
+            selector_replay_by_arm=replay,
+            target_outcome_records_by_arm=result[
+                "target_outcome_records_by_arm"],
+            close_packet=result["close_packet"],
+            freeze_digest=request["freeze_digest"], generation_index=0,
+            signing_key_id=key_id, public_key=public)
+    outcomes = json.loads(json.dumps(result[
+        "target_outcome_records_by_arm"]))
+    record = next(iter(outcomes["static-relevant"].values()))
+    record["feedback_label_count"] += 1
+    record["record_digest"] = _digest({name: value
+        for name, value in record.items() if name != "record_digest"})
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_binary_generation_selector_attestation_invalid"):
+        verify_binary_generation_selector_replay_attestation(
+            attestation=result["selector_replay_attestation"],
+            selector_replay_by_arm=result["selector_replay_by_arm"],
+            target_outcome_records_by_arm=outcomes,
+            close_packet=result["close_packet"],
+            freeze_digest=request["freeze_digest"], generation_index=0,
+            signing_key_id=key_id, public_key=public)
+
+
+def test_generation_close_rejects_arm_history_context_mismatch(
+        monkeypatch):
+    bundle = _fixture_bundle(monkeypatch)
+    key, _, key_id, request, packets, source_result = (
+        _generation_close_fixture(bundle, monkeypatch))
+    request["selection_contexts_by_arm"]["static-relevant"][
+        "history_condition"] = "irrelevant-history"
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_binary_generation_selection_context_invalid"):
+        _process_binary_generation_close(request=request, bundle=bundle,
+            key=key, signing_key_id=key_id,
+            read_response=lambda *, arm_condition, response_name:
+                packets[(arm_condition, response_name)],
+            read_source_close_result=lambda *, result_name: source_result)
+
+
+def test_generation_close_rejects_later_cumulative_replay_until_prior_close(
+        monkeypatch):
+    bundle = _fixture_bundle(monkeypatch)
+    key, _, key_id, request, packets, _ = (
+        _generation_close_fixture(bundle, monkeypatch))
+    request["generation_index"] = 1
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_binary_generation_cumulative_replay_not_ready"):
+        _process_binary_generation_close(request=request, bundle=bundle,
+            key=key, signing_key_id=key_id,
+            read_response=lambda *, arm_condition, response_name:
+                packets[(arm_condition, response_name)])
+
+
 def test_oracle_rejects_generation_roster_with_missing_task(monkeypatch):
     bundle = _fixture_bundle(monkeypatch)
-    key, _, key_id, request, packets = _generation_close_fixture(bundle)
+    key, _, key_id, request, packets, source_result = (
+        _generation_close_fixture(bundle, monkeypatch))
     request["response_names_by_arm"][ARMS[0]].pop(next(iter(
         request["response_names_by_arm"][ARMS[0]])))
     with pytest.raises(CycleOraclePacketError,
@@ -276,12 +401,14 @@ def test_oracle_rejects_generation_roster_with_missing_task(monkeypatch):
         _process_binary_generation_close(request=request, bundle=bundle,
             key=key, signing_key_id=key_id,
             read_response=lambda *, arm_condition, response_name:
-                packets[(arm_condition, response_name)])
+                packets[(arm_condition, response_name)],
+            read_source_close_result=lambda *, result_name: source_result)
 
 
 def test_oracle_rejects_tampered_runner_packet(monkeypatch):
     bundle = _fixture_bundle(monkeypatch)
-    key, _, key_id, request, packets = _generation_close_fixture(bundle)
+    key, _, key_id, request, packets, source_result = (
+        _generation_close_fixture(bundle, monkeypatch))
     arm = ARMS[0]
     response_name = next(iter(request["response_names_by_arm"][arm].values()))
     packets[(arm, response_name)]["status"] = "abstained"
@@ -290,12 +417,14 @@ def test_oracle_rejects_tampered_runner_packet(monkeypatch):
         _process_binary_generation_close(request=request, bundle=bundle,
             key=key, signing_key_id=key_id,
             read_response=lambda *, arm_condition, response_name:
-                packets[(arm_condition, response_name)])
+                packets[(arm_condition, response_name)],
+            read_source_close_result=lambda *, result_name: source_result)
 
 
 def test_oracle_rejects_rehashed_receipt_with_wrong_task_family(monkeypatch):
     bundle = _fixture_bundle(monkeypatch)
-    key, _, key_id, request, packets = _generation_close_fixture(bundle)
+    key, _, key_id, request, packets, source_result = (
+        _generation_close_fixture(bundle, monkeypatch))
     arm = ARMS[0]
     response_name = next(iter(request["response_names_by_arm"][arm].values()))
     packet = packets[(arm, response_name)]
@@ -313,12 +442,13 @@ def test_oracle_rejects_rehashed_receipt_with_wrong_task_family(monkeypatch):
         _process_binary_generation_close(request=request, bundle=bundle,
             key=key, signing_key_id=key_id,
             read_response=lambda *, arm_condition, response_name:
-                packets[(arm_condition, response_name)])
+                packets[(arm_condition, response_name)],
+            read_source_close_result=lambda *, result_name: source_result)
 
 
-def _source_close_fixture(monkeypatch):
-    bundle = _fixture_bundle(monkeypatch)
-    key = Ed25519PrivateKey.generate()
+def _source_close_fixture(monkeypatch, bundle=None, key=None):
+    bundle = bundle or _fixture_bundle(monkeypatch)
+    key = key or Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(serialization.Encoding.Raw,
         serialization.PublicFormat.Raw)
     key_id = "cycle-oracle-" + hashlib.sha256(public).hexdigest()[:16]
