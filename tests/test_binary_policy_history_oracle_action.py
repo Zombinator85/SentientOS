@@ -23,6 +23,8 @@ from work.binary_policy_history_baseline_scorer import (
     verify_baseline_generation_close,
     verify_binary_policy_history_feedback_receipt,
 )
+from work.binary_policy_history_selection import (
+    binary_policy_procedure_archive_digest)
 from tools import prepare_binary_policy_history_baseline as freezer
 
 
@@ -155,9 +157,46 @@ def _generation_close_fixture(bundle: dict[str, Any]):
             response = {"schema_version": PROGRAM_RESPONSE_SCHEMA,
                 "task_digest": task_digest, "status": "candidate",
                 "candidate_program": task["program"]}
+            candidates = [candidate for candidate in
+                bundle["candidate_archive"]["candidates"]
+                if candidate["task_family_id"] == task["task_family_id"]]
+            retained_candidate = next(candidate for candidate in candidates
+                if candidate["program"] == task["program"])
+            archive_digest = binary_policy_procedure_archive_digest(candidates)
+            policy_digest = "sha256:" + "c" * 64
+            session_semantic = {"schema_version":
+                    "sentientos.binary_policy_history_task_acquisition_session:v1",
+                "task_digest": task_digest,
+                "task_family_id": task["task_family_id"],
+                "procedure_archive_digest": archive_digest,
+                "policy_selection_receipt_digest": policy_digest,
+                "selected_query_policy_id": "maximum_entropy:v1",
+                "initial_candidate_count": len(candidates),
+                "status": "candidate", "current_candidates": [retained_candidate],
+                "feedback_records": [], "remaining_probe_pool": [],
+                "query_selection_program_probe_evaluations": 0,
+                "feedback_filter_program_evaluations": 0,
+                "response": response}
+            session = {**session_semantic,
+                "session_digest": _digest(session_semantic)}
             receipt_semantic = {"schema_version":
-                    "sentientos.binary_policy_history_acquisition_receipt:v1",
-                "response_digest": _digest(response)}
+                    "sentientos.binary_policy_history_task_acquisition:v1",
+                "task_digest": task_digest,
+                "task_family_id": task["task_family_id"],
+                "procedure_archive_digest": archive_digest,
+                "policy_selection_receipt_digest": policy_digest,
+                "selected_query_policy_id": "maximum_entropy:v1",
+                "initial_candidate_count": len(candidates),
+                "final_candidate_count": 1, "feedback_label_count": 0,
+                "query_selection_program_probe_evaluations": 0,
+                "feedback_filter_program_evaluations": 0,
+                "remaining_probe_count": 0, "feedback_records": [],
+                "response_digest": _digest(response),
+                "candidate_program_digest": _digest(task["program"]),
+                "qualification_performed": False,
+                "heldout_answers_accessed": False,
+                "target_output_values_accessed": False,
+                "persistent_write_performed": False, "authority": False}
             receipt = {**receipt_semantic,
                 "acquisition_digest": _digest(receipt_semantic)}
             semantic_packet = {"schema_version":
@@ -168,8 +207,8 @@ def _generation_close_fixture(bundle: dict[str, Any]):
                 "scorer_software_digest": bundle["freeze"][
                     "scorer_software_digest"],
                 "signing_key_id": key_id,
-                "policy_selection_receipt_digest": "sha256:" + "c" * 64,
-                "status": "complete", "session": {"state": "done"},
+                "policy_selection_receipt_digest": policy_digest,
+                "status": "candidate", "session": session,
                 "feedback_request": None, "response": response,
                 "acquisition_receipt": receipt,
                 "target_output_value_accessed": False, "authority": False}
@@ -225,6 +264,29 @@ def test_oracle_rejects_tampered_runner_packet(monkeypatch):
     arm = ARMS[0]
     response_name = next(iter(request["response_names_by_arm"][arm].values()))
     packets[(arm, response_name)]["status"] = "abstained"
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_binary_generation_runner_packet_invalid"):
+        _process_binary_generation_close(request=request, bundle=bundle,
+            key=key, signing_key_id=key_id,
+            read_response=lambda *, arm_condition, response_name:
+                packets[(arm_condition, response_name)])
+
+
+def test_oracle_rejects_rehashed_receipt_with_wrong_task_family(monkeypatch):
+    bundle = _fixture_bundle(monkeypatch)
+    key, _, key_id, request, packets = _generation_close_fixture(bundle)
+    arm = ARMS[0]
+    response_name = next(iter(request["response_names_by_arm"][arm].values()))
+    packet = packets[(arm, response_name)]
+    packet["acquisition_receipt"]["task_family_id"] = "unrelated-family"
+    receipt_semantic = {name: value for name, value in
+        packet["acquisition_receipt"].items() if name != "acquisition_digest"}
+    packet["acquisition_receipt"]["acquisition_digest"] = _digest(
+        receipt_semantic)
+    packet_semantic = {name: value for name, value in packet.items()
+        if name != "packet_digest"}
+    packet["packet_digest"] = _digest(packet_semantic)
+
     with pytest.raises(CycleOraclePacketError,
             match="cycle_oracle_binary_generation_runner_packet_invalid"):
         _process_binary_generation_close(request=request, bundle=bundle,
