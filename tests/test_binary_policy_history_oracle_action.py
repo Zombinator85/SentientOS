@@ -147,8 +147,9 @@ def test_oracle_rejects_selection_digest_changed_after_runner_selection(
             key=key, signing_key_id=key_id)
 
 
-def _generation_close_fixture(bundle: dict[str, Any], monkeypatch):
-    key = Ed25519PrivateKey.generate()
+def _generation_close_fixture(bundle: dict[str, Any], monkeypatch, *,
+        generation_index: int = 0, prior_generation_result=None, key=None):
+    key = key or Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(serialization.Encoding.Raw,
         serialization.PublicFormat.Raw)
     key_id = "cycle-oracle-" + hashlib.sha256(public).hexdigest()[:16]
@@ -164,16 +165,20 @@ def _generation_close_fixture(bundle: dict[str, Any], monkeypatch):
         read_response=lambda *, arm_condition, response_name:
             source_packets[response_name])
     source_result_name = "cycle-score-source.result.json"
+    prior_result_name = "cycle-score-generation-0.result.json"
     selection_contexts = {
         "no-history": {"history_condition": "no-history"},
         "static-relevant": {"history_condition": "static-relevant",
             "source_close_result_name": source_result_name},
         "cumulative-relevant": {"history_condition": "cumulative-relevant",
-            "source_close_result_name": source_result_name},
+            "source_close_result_name": source_result_name,
+            "prior_generation_result_names": ([prior_result_name]
+                if generation_index else [])},
         "irrelevant-history": {"history_condition": "irrelevant-history",
             "source_close_result_name": source_result_name},
     }
-    tasks = bundle["target_cohort"]["tasks"][:6]
+    start = generation_index * 6
+    tasks = bundle["target_cohort"]["tasks"][start:start + 6]
     from tools.score_boolean_procedure_cycle_independent import (
         boolean_procedure_task_digest, PROGRAM_RESPONSE_SCHEMA)
     response_names = {arm: {} for arm in ARMS}
@@ -181,7 +186,8 @@ def _generation_close_fixture(bundle: dict[str, Any], monkeypatch):
     for arm in ARMS:
         for index, task in enumerate(tasks):
             task_digest = boolean_procedure_task_digest(task=task)
-            response_names[arm][task_digest] = f"g0-t{index}.response.json"
+            response_names[arm][task_digest] = (
+                f"g{generation_index}-t{index}.response.json")
             candidates = [candidate for candidate in
                 bundle["candidate_archive"]["candidates"]
                 if candidate["task_family_id"] == task["task_family_id"]]
@@ -195,13 +201,17 @@ def _generation_close_fixture(bundle: dict[str, Any], monkeypatch):
                     task=task, freeze_digest=bundle["freeze"]["freeze_digest"],
                     default_strategy_id="maximum_entropy:v1")[0]
             else:
-                replay_condition = ("static-relevant"
-                    if condition == "cumulative-relevant" else condition)
-                selection, _, _, _, _ = _build_binary_history_selection(
+                replay_condition = condition
+                prior_results = ([prior_generation_result]
+                    if condition == "cumulative-relevant"
+                        and prior_generation_result is not None else [])
+                selection, _, _, _, _, _ = _build_binary_history_selection(
                     history_condition=replay_condition, task=task,
                     candidates=candidates, acquisition_probe_pool=probes,
                     source_close_result=source_result, bundle=bundle,
-                    signing_key_id=key_id, public_key=public)
+                    signing_key_id=key_id, public_key=public,
+                    prior_generation_results=prior_results,
+                    generation_index=generation_index)
             response = {"schema_version": PROGRAM_RESPONSE_SCHEMA,
                 "task_digest": task_digest, "status": "candidate",
                 "candidate_program": task["program"]}
@@ -260,10 +270,11 @@ def _generation_close_fixture(bundle: dict[str, Any], monkeypatch):
             packets[(arm, response_names[arm][task_digest])] = {
                 **semantic_packet, "packet_digest": _digest(semantic_packet)}
     request = {"schema_version":
-            "sentientos.binary_policy_history_baseline_generation_close_request:v2",
+            "sentientos.binary_policy_history_baseline_generation_close_request:v3",
         "action": "binary_generation_close",
         "freeze_digest": bundle["freeze"]["freeze_digest"],
-        "generation_index": 0, "response_names_by_arm": response_names,
+        "generation_index": generation_index,
+        "response_names_by_arm": response_names,
         "selection_contexts_by_arm": selection_contexts}
     return key, public, key_id, request, packets, source_result
 
@@ -318,6 +329,126 @@ def test_oracle_closes_complete_generation_from_pinned_runner_packets(
     assert verified["generation_close_attestation_verified"] is True
     assert all(close["close_receipt"]["qualified_task_count_by_arm"][arm]
         == 6 for arm in ARMS)
+
+
+def test_generation_one_replays_only_attested_cumulative_outcomes(
+        monkeypatch):
+    bundle = _fixture_bundle(monkeypatch)
+    key, public, key_id, request0, packets0, source_result = (
+        _generation_close_fixture(bundle, monkeypatch))
+    result0 = _process_binary_generation_close(request=request0, bundle=bundle,
+        key=key, signing_key_id=key_id,
+        read_response=lambda *, arm_condition, response_name:
+            packets0[(arm_condition, response_name)],
+        read_source_close_result=lambda *, result_name: source_result)
+
+    key1, _, key_id1, request1, packets1, _ = _generation_close_fixture(
+        bundle, monkeypatch, generation_index=1,
+        prior_generation_result=result0, key=key)
+    assert key1 is key and key_id1 == key_id
+    result1 = _process_binary_generation_close(request=request1, bundle=bundle,
+        key=key, signing_key_id=key_id,
+        read_response=lambda *, arm_condition, response_name:
+            packets1[(arm_condition, response_name)],
+        read_source_close_result=lambda *, result_name: source_result,
+        read_generation_result=lambda *, result_name: result0)
+
+    assert result1["generation_index"] == 1
+    cumulative = result1["selector_replay_by_arm"]["cumulative-relevant"]
+    static = result1["selector_replay_by_arm"]["static-relevant"]
+    irrelevant = result1["selector_replay_by_arm"]["irrelevant-history"]
+    assert len(cumulative) == len(static) == len(irrelevant) == 6
+    assert {row["history_records_scanned"] for row in cumulative.values()} == {34}
+    assert {row["matching_history_record_count"]
+        for row in cumulative.values()} == {34}
+    assert {row["history_records_scanned"] for row in static.values()} == {28}
+    assert {row["matching_history_record_count"]
+        for row in static.values()} == {28}
+    assert {row["matching_history_record_count"]
+        for row in irrelevant.values()} == {0}
+    expected_prior = [result0["close_packet"]["close_receipt"]["close_digest"]]
+    assert all(row["prior_generation_close_digests"] == expected_prior
+        for row in cumulative.values())
+    verified = verify_binary_generation_selector_replay_attestation(
+        attestation=result1["selector_replay_attestation"],
+        selector_replay_by_arm=result1["selector_replay_by_arm"],
+        target_outcome_records_by_arm=result1[
+            "target_outcome_records_by_arm"],
+        close_packet=result1["close_packet"],
+        freeze_digest=request1["freeze_digest"], generation_index=1,
+        signing_key_id=key_id, public_key=public)
+    assert verified["selector_history_validated"] is True
+
+    task = bundle["target_cohort"]["tasks"][6]
+    task_digest = boolean_procedure_task_digest(task=task)
+    selection_request = {"schema_version":
+            "sentientos.binary_policy_history_baseline_oracle_request:v1",
+        "action": "binary_history_policy_selection",
+        "freeze_digest": request1["freeze_digest"],
+        "task_digest": task_digest,
+        "history_condition": "cumulative-relevant",
+        "source_close_result_name": "cycle-score-source.result.json",
+        "generation_index": 1,
+        "prior_generation_result_names": [
+            "cycle-score-generation-0.result.json"]}
+    selected = _process_binary_history_policy_selection(
+        request=selection_request, bundle=bundle, key=key,
+        signing_key_id=key_id,
+        read_source_close_result=lambda *, result_name: source_result,
+        read_generation_result=lambda *, result_name: result0)
+    assert selected["selection_receipt"]["selection_receipt_digest"] == (
+        cumulative[task_digest]["selection_receipt_digest"])
+
+    candidates = [row for row in bundle["candidate_archive"]["candidates"]
+        if row["task_family_id"] == task["task_family_id"]]
+    probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+        for row in task["probe_rows"] if row.get("role") == "acquisition"]
+    policy_id = selected["selection_receipt"]["selected_strategy_id"]
+    query = select_binary_output_match_query(candidates=candidates,
+        probe_pool=probes, query_policy_id=policy_id)
+    feedback = _process_binary_history_feedback(request={
+        "schema_version":
+            "sentientos.binary_policy_history_baseline_oracle_request:v1",
+        "action": "binary_history_feedback",
+        "freeze_digest": request1["freeze_digest"],
+        "task_digest": task_digest,
+        "task_family_id": task["task_family_id"],
+        "selected_query_policy_id": policy_id,
+        "policy_selection_receipt_digest": selected["selection_receipt"][
+            "selection_receipt_digest"],
+        "sequence_index": 0, "query": query,
+        "history_condition": "cumulative-relevant",
+        "source_close_result_name": "cycle-score-source.result.json",
+        "generation_index": 1,
+        "prior_generation_result_names": [
+            "cycle-score-generation-0.result.json"]},
+        bundle=bundle, key=key, signing_key_id=key_id,
+        read_source_close_result=lambda *, result_name: source_result,
+        read_generation_result=lambda *, result_name: result0)
+    assert feedback["prior_generation_close_digests"] == expected_prior
+
+
+def test_generation_one_rejects_tampered_prior_result(monkeypatch):
+    bundle = _fixture_bundle(monkeypatch)
+    key, _, key_id, request0, packets0, source_result = (
+        _generation_close_fixture(bundle, monkeypatch))
+    result0 = _process_binary_generation_close(request=request0, bundle=bundle,
+        key=key, signing_key_id=key_id,
+        read_response=lambda *, arm_condition, response_name:
+            packets0[(arm_condition, response_name)],
+        read_source_close_result=lambda *, result_name: source_result)
+    _, _, _, request1, packets1, _ = _generation_close_fixture(bundle,
+        monkeypatch, generation_index=1, prior_generation_result=result0,
+        key=key)
+    result0["packet_digest"] = "sha256:" + "0" * 64
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_binary_generation_history_result_invalid"):
+        _process_binary_generation_close(request=request1, bundle=bundle,
+            key=key, signing_key_id=key_id,
+            read_response=lambda *, arm_condition, response_name:
+                packets1[(arm_condition, response_name)],
+            read_source_close_result=lambda *, result_name: source_result,
+            read_generation_result=lambda *, result_name: result0)
 
 
 def test_generation_selector_attestation_rejects_changed_replay_map(
@@ -376,14 +507,14 @@ def test_generation_close_rejects_arm_history_context_mismatch(
             read_source_close_result=lambda *, result_name: source_result)
 
 
-def test_generation_close_rejects_later_cumulative_replay_until_prior_close(
+def test_generation_close_rejects_missing_prior_cumulative_result(
         monkeypatch):
     bundle = _fixture_bundle(monkeypatch)
     key, _, key_id, request, packets, _ = (
         _generation_close_fixture(bundle, monkeypatch))
     request["generation_index"] = 1
     with pytest.raises(CycleOraclePacketError,
-            match="cycle_oracle_binary_generation_cumulative_replay_not_ready"):
+            match="cycle_oracle_binary_generation_history_prefix_invalid"):
         _process_binary_generation_close(request=request, bundle=bundle,
             key=key, signing_key_id=key_id,
             read_response=lambda *, arm_condition, response_name:

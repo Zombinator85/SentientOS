@@ -847,6 +847,17 @@ def _read_binary_source_close_result(*, result_name: str) -> dict[str, Any]:
         group=SEALED_GROUP, mode=0o640)
 
 
+def _read_binary_generation_result(*, result_name: str) -> dict[str, Any]:
+    """Load one oracle-owned binary generation result by basename only."""
+    if (not isinstance(result_name, str)
+            or _NAME.fullmatch(result_name) is None
+            or not result_name.endswith(".result.json")):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_result_name_invalid")
+    return _read_json(path=SCORES / result_name, owner=ORACLE,
+        group=SEALED_GROUP, mode=0o640)
+
+
 def _build_seed_history_records(*, receipt: Mapping[str, Any],
         seed_cohort: Mapping[str, Any], protocol_digest: str,
         scorer_software_digest: str, signing_key_id: str,
@@ -1534,18 +1545,146 @@ def _key_identity(*, key_path: Path) -> tuple[Any, bytes, str]:
     return key, public, key_id
 
 
+def _verify_binary_cumulative_generation_result(*,
+        generation_result: Mapping[str, Any], expected_generation_index: int,
+        expected_source_close_digest: str, bundle: Mapping[str, Any],
+        signing_key_id: str, public_key: bytes,
+        expected_prior_close_digests: Sequence[str] = ()
+        ) -> tuple[list[dict[str, Any]], Any, str]:
+    """Reverify one prior cumulative generation and its signed outcomes."""
+    from work.binary_policy_history_baseline_scorer import ARMS
+
+    result_fields = {"schema_version", "action", "freeze_digest",
+        "generation_index", "runner_packet_digests_by_arm",
+        "acquisition_receipt_digests_by_arm", "close_packet",
+        "selector_replay_by_arm", "target_outcome_records_by_arm",
+        "selector_replay_attestation", "selector_history_validated",
+        "complete_process_costs_validated", "answer_values_revealed",
+        "authority", "packet_digest"}
+    freeze = bundle.get("freeze") if isinstance(bundle, Mapping) else None
+    if (not isinstance(generation_result, Mapping)
+            or set(generation_result) != result_fields
+            or generation_result.get("schema_version") not in {
+                "sentientos.binary_policy_history_baseline_generation_result:v2",
+                "sentientos.binary_policy_history_baseline_generation_result:v3"}
+            or generation_result.get("action") != "binary_generation_close"
+            or generation_result.get("freeze_digest")
+                != (freeze.get("freeze_digest")
+                    if isinstance(freeze, Mapping) else None)
+            or generation_result.get("generation_index")
+                != expected_generation_index
+            or generation_result.get("selector_history_validated") is not True
+            or generation_result.get("complete_process_costs_validated") is not False
+            or generation_result.get("answer_values_revealed") is not False
+            or generation_result.get("authority") is not False
+            or generation_result.get("packet_digest") != _digest({
+                key: value for key, value in generation_result.items()
+                if key != "packet_digest"})):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_history_result_invalid")
+    close_packet = generation_result["close_packet"]
+    close_receipt = (close_packet.get("close_receipt")
+        if isinstance(close_packet, Mapping) else None)
+    if not isinstance(freeze, Mapping):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_history_close_invalid")
+    if (not isinstance(close_receipt, Mapping)
+            or close_receipt.get("generation_index") != expected_generation_index
+            or close_receipt.get("cohort_digest")
+                != freeze.get("target_cohort_digest")
+            or close_receipt.get("protocol_digest")
+                != freeze.get("protocol_digest")
+            or close_receipt.get("scorer_software_digest")
+                != freeze.get("scorer_software_digest")
+            or close_receipt.get("signing_key_id") != signing_key_id):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_history_close_invalid")
+    replay_by_arm = generation_result["selector_replay_by_arm"]
+    outcomes_by_arm = generation_result["target_outcome_records_by_arm"]
+    if (not isinstance(replay_by_arm, Mapping)
+            or set(replay_by_arm) != set(ARMS)
+            or not isinstance(outcomes_by_arm, Mapping)
+            or set(outcomes_by_arm) != set(ARMS)):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_history_roster_invalid")
+    replayed_cumulative = replay_by_arm.get("cumulative-relevant")
+    cumulative_records = outcomes_by_arm.get("cumulative-relevant")
+    task_digests_by_arm = (close_receipt.get("task_digests_by_arm")
+        if isinstance(close_receipt, Mapping) else None)
+    task_digests = (task_digests_by_arm.get("cumulative-relevant")
+        if isinstance(task_digests_by_arm, Mapping) else None)
+    if (not isinstance(replayed_cumulative, Mapping)
+            or not isinstance(cumulative_records, Mapping)
+            or not isinstance(task_digests, list)
+            or set(replayed_cumulative) != set(task_digests)
+            or set(cumulative_records) != set(task_digests)
+            or any(not isinstance(row, Mapping)
+                or row.get("history_condition") != "cumulative-relevant"
+                or row.get("source_close_digest")
+                    != expected_source_close_digest
+                or (row.get("prior_generation_close_digests", [])
+                    != list(expected_prior_close_digests))
+                for row in replayed_cumulative.values())):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_history_scope_invalid")
+    try:
+        verify_binary_generation_selector_replay_attestation(
+            attestation=generation_result["selector_replay_attestation"],
+            selector_replay_by_arm=replay_by_arm,
+            target_outcome_records_by_arm=outcomes_by_arm,
+            close_packet=close_packet,
+            freeze_digest=freeze["freeze_digest"],
+            generation_index=expected_generation_index,
+            signing_key_id=signing_key_id, public_key=public_key)
+    except (TypeError, ValueError) as exc:
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_history_attestation_invalid"
+            ) from exc
+    records = [dict(cumulative_records[task_digest])
+        for task_digest in task_digests]
+    records_by_id = {record.get("record_id"): record for record in records}
+    if len(records_by_id) != len(records):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_history_duplicate_record")
+
+    def verify_prior_outcome(*, evidence_ref: Mapping[str, Any],
+            expected_bindings: Mapping[str, Any]) -> dict[str, Any]:
+        record = records_by_id.get(evidence_ref.get("evidence_id"))
+        if (record is None or dict(evidence_ref) != record.get("evidence_ref")):
+            return {}
+        binding_fields = ("record_id", "strategy_id",
+            "strategy_revision_digest", "source_task_digest",
+            "task_profile_digest", "procedure_archive_digest",
+            "termination_status", "pair_evaluations",
+            "candidate_example_evaluations", "feedback_label_count",
+            "selection_work_units", "elapsed_ns", "peak_memory_bytes",
+            "candidate_selection_digest", "qualified_procedure_digest")
+        bindings = {field: record[field] for field in binding_fields
+            if field in record}
+        if dict(expected_bindings) != bindings:
+            return {}
+        return {"evidence_id": evidence_ref["evidence_id"],
+            "evidence_digest": evidence_ref["evidence_digest"],
+            "verified": True, "bindings": bindings}
+
+    return records, verify_prior_outcome, close_receipt["close_digest"]
+
+
 def _build_binary_history_selection(*, history_condition: str,
         task: Mapping[str, Any], candidates: Sequence[Mapping[str, Any]],
         acquisition_probe_pool: Sequence[Mapping[str, Any]],
         source_close_result: Mapping[str, Any], bundle: Mapping[str, Any],
-        signing_key_id: str, public_key: bytes
-        ) -> tuple[dict[str, Any], dict[str, Any], Any, Any, str]:
-    """Rebuild static or irrelevant target history from a signed source close.
+        signing_key_id: str, public_key: bytes,
+        prior_generation_results: Sequence[Mapping[str, Any]] = (),
+        generation_index: int = 0
+        ) -> tuple[dict[str, Any], dict[str, Any], Any, Any, str, list[str]]:
+    """Rebuild target history from signed source and prior generation closes.
 
     Source and target families have the same query profile but distinct
     candidate archives. Static history explicitly admits the source archive
-    digests. The irrelevant arm scans the same verified source records while
-    admitting only the current target archive, which must be disjoint.
+    digests. The irrelevant arm scans only source records while admitting the
+    current target archive. Cumulative history adds only contiguous,
+    attested outcomes from earlier cumulative-arm generations.
     """
     from work.binary_policy_history_baseline_scorer import (
         BaselineScoreError,
@@ -1562,9 +1701,20 @@ def _build_binary_history_selection(*, history_condition: str,
         boolean_procedure_task_digest,
     )
 
-    if history_condition not in {"static-relevant", "irrelevant-history"}:
+    if history_condition not in {"static-relevant", "irrelevant-history",
+            "cumulative-relevant"}:
         raise CycleOraclePacketError(
             "cycle_oracle_binary_history_condition_not_ready")
+    if (type(generation_index) is not int or generation_index < 0
+            or not isinstance(prior_generation_results, Sequence)
+            or isinstance(prior_generation_results,
+                (str, bytes, bytearray))
+            or (history_condition == "cumulative-relevant"
+                and len(prior_generation_results) != generation_index)
+            or (history_condition != "cumulative-relevant"
+                and prior_generation_results)):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_history_prefix_invalid")
     freeze = bundle.get("freeze") if isinstance(bundle, Mapping) else None
     source_roster = bundle.get("source_roster") if isinstance(bundle,
         Mapping) else None
@@ -1642,18 +1792,60 @@ def _build_binary_history_selection(*, history_condition: str,
             or target_archive in source_archives):
         raise CycleOraclePacketError(
             "cycle_oracle_binary_history_source_scope_invalid")
-    if history_condition == "static-relevant":
+    prior_records: list[dict[str, Any]] = []
+    prior_outcome_verifiers: list[Any] = []
+    prior_close_digests: list[str] = []
+    if history_condition == "cumulative-relevant":
+        for prior_index, prior_result in enumerate(prior_generation_results):
+            verified_records, verify_prior_outcome, prior_close_digest = (
+                _verify_binary_cumulative_generation_result(
+                    generation_result=prior_result,
+                    expected_generation_index=prior_index,
+                    expected_source_close_digest=source_close_result[
+                        "close_packet"]["close_receipt"][
+                            "source_close_digest"],
+                    bundle=bundle, signing_key_id=signing_key_id,
+                    public_key=public_key,
+                    expected_prior_close_digests=prior_close_digests))
+            prior_records.extend(verified_records)
+            prior_outcome_verifiers.append(verify_prior_outcome)
+            prior_close_digests.append(prior_close_digest)
+        prior_task_digests = {record["source_task_digest"]
+            for record in prior_records}
+        if ((generation_index > 0 and not prior_records)
+                or len(prior_task_digests) != len(prior_records)
+                or bool(prior_task_digests & source_tasks)
+                or len({record.get("record_id") for record in prior_records})
+                    != len(prior_records)
+                or boolean_procedure_task_digest(task=task)
+                    in prior_task_digests
+                or any(record["task_profile_digest"] != target_profile
+                    for record in prior_records)):
+            raise CycleOraclePacketError(
+                "cycle_oracle_binary_generation_history_scope_invalid")
+        prior_archives = {record["procedure_archive_digest"]
+            for record in prior_records}
+        if target_archive in prior_archives:
+            raise CycleOraclePacketError(
+                "cycle_oracle_binary_generation_history_archive_invalid")
+        records.extend(prior_records)
+        archive_scope = sorted(set(source_archives) | prior_archives)
+    elif history_condition == "static-relevant":
         archive_scope = source_archives
     else:
         archive_scope = [target_archive]
 
     strategy_revisions = empty_selection["strategy_revision_digests"]
+    source_close_digest = source_close_result["close_packet"][
+        "close_receipt"]["source_close_digest"]
+    history_inventory_evidence_digest = (source_close_digest
+        if not prior_close_digests else _digest({
+            "source_close_digest": source_close_digest,
+            "prior_generation_close_digests": prior_close_digests}))
     history_inventory_ref = {
         "evidence_id": "binary-source-close-" +
-            source_close_result["close_packet"]["close_receipt"][
-                "source_close_digest"][7:31],
-        "evidence_digest": source_close_result["close_packet"][
-            "close_receipt"]["source_close_digest"],
+            source_close_digest[7:31],
+        "evidence_digest": history_inventory_evidence_digest,
         "evidence_type": "frozen_strategy_outcome_inventory",
     }
     inventory_rows = sorted(({"record_id": record["record_id"],
@@ -1680,6 +1872,19 @@ def _build_binary_history_selection(*, history_condition: str,
             "evidence_digest": evidence_ref["evidence_digest"],
             "verified": True, "bindings": dict(inventory_bindings)}
 
+    def verify_all_outcomes(*, evidence_ref: Mapping[str, Any],
+            expected_bindings: Mapping[str, Any]) -> dict[str, Any]:
+        proof = outcome_verifier(evidence_ref=evidence_ref,
+            expected_bindings=expected_bindings)
+        if isinstance(proof, Mapping) and proof.get("verified") is True:
+            return dict(proof)
+        for verify_prior in prior_outcome_verifiers:
+            proof = verify_prior(evidence_ref=evidence_ref,
+                expected_bindings=expected_bindings)
+            if isinstance(proof, Mapping) and proof.get("verified") is True:
+                return dict(proof)
+        return {}
+
     selection_inputs = {
         "candidates": list(candidates),
         "probe_pool": list(acquisition_probe_pool),
@@ -1696,29 +1901,30 @@ def _build_binary_history_selection(*, history_condition: str,
         selection = select_binary_query_policy_from_verified_history(
             **selection_inputs,
             history_inventory_verifier=verify_inventory,
-            outcome_evidence_verifier=outcome_verifier)
+            outcome_evidence_verifier=verify_all_outcomes)
     except (TypeError, ValueError) as exc:
         raise CycleOraclePacketError(
             "cycle_oracle_binary_history_selection_invalid") from exc
     if (selection.get("history_records_scanned") != len(records)
             or selection.get("history_selection_record", {}).get(
                 "matching_history_record_count") != (
-                    len(records) if history_condition == "static-relevant" else 0)
+                    len(records) if history_condition in {
+                        "static-relevant", "cumulative-relevant"} else 0)
             or boolean_procedure_task_digest(task=task)
                 in source_tasks):
         raise CycleOraclePacketError(
             "cycle_oracle_binary_history_selection_scope_invalid")
-    return (selection, selection_inputs, verify_inventory, outcome_verifier,
-        source_close_result["close_packet"]["close_receipt"][
-            "source_close_digest"])
+    return (selection, selection_inputs, verify_inventory, verify_all_outcomes,
+        source_close_digest, prior_close_digests)
 
 
 def _process_binary_history_policy_selection(*, request: Mapping[str, Any],
         bundle: Mapping[str, Any], key: Any, signing_key_id: str,
-        read_source_close_result: Any = None) -> dict[str, Any]:
+        read_source_close_result: Any = None,
+        read_generation_result: Any = None) -> dict[str, Any]:
     """Select a fixed baseline query policy from oracle-owned source history."""
     from work.binary_policy_history_baseline_scorer import (
-        baseline_query_task_profile_digest,
+        GENERATIONS, baseline_query_task_profile_digest,
     )
     from work.binary_policy_history_candidate_library import (
         verify_binary_policy_history_candidate_library,
@@ -1733,22 +1939,49 @@ def _process_binary_history_policy_selection(*, request: Mapping[str, Any],
 
     if read_source_close_result is None:
         read_source_close_result = _read_binary_source_close_result
-    fields = {"schema_version", "action", "freeze_digest", "task_digest",
+    if read_generation_result is None:
+        read_generation_result = _read_binary_generation_result
+    base_fields = {"schema_version", "action", "freeze_digest", "task_digest",
         "history_condition", "source_close_result_name"}
-    if (not isinstance(request, Mapping) or set(request) != fields
+    cumulative_fields = {"generation_index", "prior_generation_result_names"}
+    if (not isinstance(request, Mapping)
             or request.get("schema_version") !=
                 "sentientos.binary_policy_history_baseline_oracle_request:v1"
             or request.get("action") != "binary_history_policy_selection"
             or not _valid_digest(request.get("freeze_digest"))
             or not _valid_digest(request.get("task_digest"))
             or request.get("history_condition") not in {
-                "static-relevant", "irrelevant-history"}
+                "static-relevant", "irrelevant-history", "cumulative-relevant"}
+            or set(request) != (base_fields | (cumulative_fields
+                if request.get("history_condition") == "cumulative-relevant"
+                else set()))
             or not isinstance(request.get("source_close_result_name"), str)
             or _NAME.fullmatch(request["source_close_result_name"]) is None
             or not request["source_close_result_name"].endswith(
                 ".result.json")):
         raise CycleOraclePacketError(
             "cycle_oracle_binary_history_selection_request_invalid")
+    prior_generation_results: list[Mapping[str, Any]] = []
+    if request["history_condition"] == "cumulative-relevant":
+        prior_names = request.get("prior_generation_result_names")
+        generation_index = request.get("generation_index")
+        if (type(generation_index) is not int
+                or not 0 <= generation_index < GENERATIONS
+                or not isinstance(prior_names, list)
+                or len(prior_names) != generation_index
+                or any(not isinstance(name, str)
+                    or _NAME.fullmatch(name) is None
+                    or not name.endswith(".result.json")
+                    for name in prior_names)
+                or len(set(prior_names)) != len(prior_names)):
+            raise CycleOraclePacketError(
+                "cycle_oracle_binary_generation_history_prefix_invalid")
+        try:
+            prior_generation_results = [read_generation_result(result_name=name)
+                for name in prior_names]
+        except (OSError, TypeError, ValueError) as exc:
+            raise CycleOraclePacketError(
+                "cycle_oracle_binary_generation_history_result_unavailable") from exc
     if (not isinstance(bundle, Mapping)
             or set(bundle) != {"schema_version", "freeze", "target_cohort",
                 "source_roster", "candidate_archive"}
@@ -1814,12 +2047,14 @@ def _process_binary_history_policy_selection(*, request: Mapping[str, Any],
     try:
         source_result = read_source_close_result(
             result_name=request["source_close_result_name"])
-        selection, _, _, _, source_close_digest = (
+        selection, _, _, _, source_close_digest, prior_close_digests = (
             _build_binary_history_selection(
                 history_condition=request["history_condition"], task=task,
                 candidates=candidates, acquisition_probe_pool=probes,
                 source_close_result=source_result, bundle=bundle,
                 signing_key_id=signing_key_id,
+                prior_generation_results=prior_generation_results,
+                generation_index=request.get("generation_index", 0),
                 public_key=key.public_key().public_bytes(
                     serialization.Encoding.Raw,
                     serialization.PublicFormat.Raw)))
@@ -1839,6 +2074,7 @@ def _process_binary_history_policy_selection(*, request: Mapping[str, Any],
         "procedure_archive_digest": binary_policy_procedure_archive_digest(
             candidates),
         "source_close_digest": source_close_digest,
+        "prior_generation_close_digests": prior_close_digests,
         "selection_receipt": selection,
         "answer_values_revealed": False,
         "authority": False}
@@ -1847,10 +2083,12 @@ def _process_binary_history_policy_selection(*, request: Mapping[str, Any],
 
 def _process_binary_history_feedback(*, request: Mapping[str, Any],
         bundle: Mapping[str, Any], key: Any, signing_key_id: str,
-        read_source_close_result: Any = None
+        read_source_close_result: Any = None,
+        read_generation_result: Any = None
         ) -> dict[str, Any]:
     """Replay baseline history selection and sign one query feedback bit."""
     from work.binary_policy_history_baseline_scorer import (
+        GENERATIONS,
         BaselineScoreError,
         build_binary_policy_history_empty_history_selection,
         create_binary_policy_history_feedback_response,
@@ -1864,9 +2102,8 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
         "task_digest", "task_family_id", "selected_query_policy_id",
         "policy_selection_receipt_digest", "sequence_index", "query"}
     history_fields = {"history_condition", "source_close_result_name"}
+    cumulative_fields = {"generation_index", "prior_generation_result_names"}
     if (not isinstance(request, Mapping)
-            or frozenset(request) not in {frozenset(request_fields),
-                frozenset(request_fields | history_fields)}
             or request.get("schema_version")
                 != "sentientos.binary_policy_history_baseline_oracle_request:v1"
             or request.get("action") != "binary_history_feedback"
@@ -1877,19 +2114,37 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
             or request["sequence_index"] < 0
             or not isinstance(request.get("query"), Mapping)):
         raise CycleOraclePacketError("cycle_oracle_binary_history_request_invalid")
-    has_history = history_fields <= set(request)
-    invalid_history_fields = bool(set(request) & history_fields) != has_history
+    request_keys = set(request)
+    has_history = history_fields <= request_keys
+    is_cumulative = (has_history
+        and request.get("history_condition") == "cumulative-relevant")
+    expected_fields = request_fields | (history_fields if has_history else set())
+    if is_cumulative:
+        expected_fields |= cumulative_fields
+    invalid_history_fields = request_keys != expected_fields
     invalid_history_values = (has_history and (
         request.get("history_condition") not in {
-            "static-relevant", "irrelevant-history"}
+            "static-relevant", "irrelevant-history", "cumulative-relevant"}
         or not isinstance(request.get("source_close_result_name"), str)
         or _NAME.fullmatch(request["source_close_result_name"]) is None
         or not request["source_close_result_name"].endswith(".result.json")))
+    if is_cumulative:
+        names = request.get("prior_generation_result_names")
+        index = request.get("generation_index")
+        invalid_history_values = (invalid_history_values
+            or type(index) is not int or not 0 <= index < GENERATIONS
+            or not isinstance(names, list) or len(names) != index
+            or any(not isinstance(name, str) or _NAME.fullmatch(name) is None
+                or not name.endswith(".result.json") for name in names)
+            or (isinstance(names, list) and all(isinstance(name, str)
+                for name in names) and len(set(names)) != len(names)))
     if invalid_history_fields or invalid_history_values:
         raise CycleOraclePacketError(
             "cycle_oracle_binary_history_request_invalid")
     if read_source_close_result is None:
         read_source_close_result = _read_binary_source_close_result
+    if read_generation_result is None:
+        read_generation_result = _read_binary_generation_result
     if (not isinstance(bundle, Mapping)
             or set(bundle) != {"schema_version", "freeze", "target_cohort",
                 "source_roster", "candidate_archive"}
@@ -1960,17 +2215,25 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
             "cycle_oracle_binary_history_task_scope_invalid")
     try:
         source_close_digest = None
+        prior_close_digests: list[str] = []
         if has_history:
             source_result = read_source_close_result(
                 result_name=request["source_close_result_name"])
             (selection, selection_inputs, inventory_verifier,
-                outcome_verifier, source_close_digest) = (
+                outcome_verifier, source_close_digest,
+                prior_close_digests) = (
                     _build_binary_history_selection(
                         history_condition=request["history_condition"],
                         task=task, candidates=candidates,
                         acquisition_probe_pool=acquisition_probe_pool,
                         source_close_result=source_result, bundle=bundle,
                         signing_key_id=signing_key_id,
+                        prior_generation_results=([
+                            read_generation_result(result_name=name)
+                            for name in request["prior_generation_result_names"]]
+                            if is_cumulative else []),
+                        generation_index=(request["generation_index"]
+                            if is_cumulative else 0),
                         public_key=key.public_key().public_bytes(
                             serialization.Encoding.Raw,
                             serialization.PublicFormat.Raw)))
@@ -2017,6 +2280,8 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
         "history_condition": (request["history_condition"]
             if has_history else "no-history"),
         "source_close_digest": source_close_digest,
+        "prior_generation_close_digests": (prior_close_digests
+            if has_history else []),
         "feedback_packet": feedback,
         "target_output_value_accessed": False,
         "authority": False}
@@ -2412,16 +2677,17 @@ def _build_binary_generation_outcome_records(*, close_packet: Mapping[str, Any],
 
 def _process_binary_generation_close(*, request: Mapping[str, Any],
         bundle: Mapping[str, Any], key: Any, signing_key_id: str,
-        read_response: Any = None, read_source_close_result: Any = None
+        read_response: Any = None, read_source_close_result: Any = None,
+        read_generation_result: Any = None
         ) -> dict[str, Any]:
     """Close one frozen four-arm generation from sealed runner packets.
 
     This adapter validates packet provenance and delegates qualification and
     held-out scoring to the baseline scorer. It replays no-history and
     source-history policy selection before signing a separate replay
-    attestation. Later cumulative generations remain fail-closed until prior
-    target outcomes can be recursively replayed. Complete lifecycle-cost
-    receipts remain outside this close.
+    attestation. Cumulative generations admit only contiguous, recursively
+    verified prior outcome inventories. Complete lifecycle-cost receipts
+    remain outside this close.
     """
     from work.binary_policy_history_baseline_scorer import (
         ARMS, GENERATIONS, TASKS_PER_GENERATION, BaselineScoreError,
@@ -2436,6 +2702,8 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
         read_response = _read_runner_response
     if read_source_close_result is None:
         read_source_close_result = _read_binary_source_close_result
+    if read_generation_result is None:
+        read_generation_result = _read_binary_generation_result
 
     def has_raw_answer(value: Any) -> bool:
         if isinstance(value, Mapping):
@@ -2451,7 +2719,7 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
         "selection_contexts_by_arm"}
     if (not isinstance(request, Mapping) or set(request) != fields
             or request.get("schema_version") !=
-                "sentientos.binary_policy_history_baseline_generation_close_request:v2"
+                "sentientos.binary_policy_history_baseline_generation_close_request:v3"
             or request.get("action") != "binary_generation_close"
             or not _valid_digest(request.get("freeze_digest"))
             or type(request.get("generation_index")) is not int
@@ -2474,6 +2742,8 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
         expected_context_fields = ({"history_condition"}
             if condition == "no-history" else {
                 "history_condition", "source_close_result_name"})
+        if condition == "cumulative-relevant":
+            expected_context_fields.add("prior_generation_result_names")
         if (not isinstance(context, Mapping)
                 or set(context) != expected_context_fields
                 or context.get("history_condition") != condition
@@ -2486,10 +2756,17 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
                             ".result.json")))):
             raise CycleOraclePacketError(
                 "cycle_oracle_binary_generation_selection_context_invalid")
-        if (condition == "cumulative-relevant"
-                and request["generation_index"] != 0):
-            raise CycleOraclePacketError(
-                "cycle_oracle_binary_generation_cumulative_replay_not_ready")
+        if condition == "cumulative-relevant":
+            prior_names = context.get("prior_generation_result_names")
+            if (not isinstance(prior_names, list)
+                    or len(prior_names) != request["generation_index"]
+                    or any(not isinstance(name, str)
+                        or _NAME.fullmatch(name) is None
+                        or not name.endswith(".result.json")
+                        for name in prior_names)
+                    or len(set(prior_names)) != len(prior_names)):
+                raise CycleOraclePacketError(
+                    "cycle_oracle_binary_generation_history_prefix_invalid")
     if (not isinstance(bundle, Mapping)
             or set(bundle) != {"schema_version", "freeze", "target_cohort",
                 "source_roster", "candidate_archive"}
@@ -2736,6 +3013,7 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
         baseline_query_task_profile_digest,
     )
     source_results: dict[str, Mapping[str, Any]] = {}
+    prior_results: dict[str, Mapping[str, Any]] = {}
     selector_replay_by_arm: dict[str, dict[str, dict[str, Any]]] = {}
     for arm in ARMS:
         context = contexts[arm]
@@ -2753,6 +3031,19 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
                         "cycle_oracle_binary_generation_source_close_unavailable"
                         ) from exc
             source_result = source_results[source_name]
+        prior_generation_results: list[Mapping[str, Any]] = []
+        if condition == "cumulative-relevant":
+            for prior_name in context["prior_generation_result_names"]:
+                if prior_name not in prior_results:
+                    try:
+                        prior_results[prior_name] = read_generation_result(
+                            result_name=prior_name)
+                    except (OSError, TypeError, ValueError) as exc:
+                        raise CycleOraclePacketError(
+                            "cycle_oracle_binary_generation_history_result_unavailable"
+                            ) from exc
+                prior_generation_results.append(prior_results[prior_name])
+        prior_close_digests: list[str] = []
         for task_digest, task in task_by_digest.items():
             packet = runner_packets[arm][task_digest]
             candidates = [candidate for candidate in archive["candidates"]
@@ -2770,15 +3061,16 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
                             default_strategy_id="maximum_entropy:v1"))
                     source_close_digest = None
                 else:
-                    replay_condition = ("static-relevant"
-                        if condition == "cumulative-relevant" else condition)
-                    selection, _, _, _, source_close_digest = (
+                    (selection, _, _, _, source_close_digest,
+                        prior_close_digests) = (
                         _build_binary_history_selection(
-                            history_condition=replay_condition, task=task,
+                            history_condition=condition, task=task,
                             candidates=candidates,
                             acquisition_probe_pool=probes,
                             source_close_result=source_result, bundle=bundle,
                             signing_key_id=signing_key_id,
+                            prior_generation_results=prior_generation_results,
+                            generation_index=request["generation_index"],
                             public_key=key.public_key().public_bytes(
                                 serialization.Encoding.Raw,
                                 serialization.PublicFormat.Raw)))
@@ -2801,6 +3093,7 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
             selector_replay_by_arm[arm][task_digest] = {
                 "history_condition": condition,
                 "source_close_digest": source_close_digest,
+                "prior_generation_close_digests": prior_close_digests,
                 "task_profile_digest": baseline_query_task_profile_digest(
                     task=task),
                 "procedure_archive_digest": selection[
@@ -2858,7 +3151,7 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
         "signature": base64.urlsafe_b64encode(replay_signature).decode(
             "ascii").rstrip("=")}
     semantic = {"schema_version":
-            "sentientos.binary_policy_history_baseline_generation_result:v2",
+            "sentientos.binary_policy_history_baseline_generation_result:v3",
         "action": "binary_generation_close",
         "freeze_digest": request["freeze_digest"],
         "generation_index": request["generation_index"],
