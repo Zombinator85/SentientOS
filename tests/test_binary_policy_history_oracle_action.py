@@ -21,6 +21,7 @@ from tools.score_boolean_procedure_cycle_packets import (
     CycleOraclePacketError,
     _process_binary_generation_close,
     _process_binary_history_feedback,
+    _process_binary_history_policy_selection,
     _process_binary_source_close,
     _digest,
 )
@@ -440,3 +441,108 @@ def test_oracle_rejects_source_close_with_changed_runner_selection(monkeypatch):
             key=key, signing_key_id=key_id,
             read_response=lambda *, arm_condition, response_name: packets[
                 response_name])
+
+
+def _closed_source_fixture(monkeypatch):
+    bundle, key, public, key_id, request, packets = _source_close_fixture(
+        monkeypatch)
+    result = _process_binary_source_close(request=request, bundle=bundle,
+        key=key, signing_key_id=key_id,
+        read_response=lambda *, arm_condition, response_name: packets[
+            response_name])
+    return bundle, key, public, key_id, result
+
+
+def _history_selection_request(bundle, condition,
+        result_name="cycle-score-source.result.json"):
+    task = bundle["target_cohort"]["tasks"][0]
+    return {"schema_version":
+            "sentientos.binary_policy_history_baseline_oracle_request:v1",
+        "action": "binary_history_policy_selection",
+        "freeze_digest": bundle["freeze"]["freeze_digest"],
+        "task_digest": boolean_procedure_task_digest(task=task),
+        "history_condition": condition,
+        "source_close_result_name": result_name}
+
+
+@pytest.mark.parametrize(("condition", "expected_matches"), [
+    ("static-relevant", 28), ("irrelevant-history", 0)])
+def test_oracle_replays_source_history_under_frozen_archive_scope(
+        monkeypatch, condition, expected_matches):
+    bundle, key, _, key_id, result = _closed_source_fixture(monkeypatch)
+    request = _history_selection_request(bundle, condition)
+    packet = _process_binary_history_policy_selection(request=request,
+        bundle=bundle, key=key, signing_key_id=key_id,
+        read_source_close_result=lambda *, result_name: result)
+
+    assert packet["action"] == "binary_history_policy_selection"
+    assert packet["source_close_digest"] == result["close_packet"][
+        "close_receipt"]["source_close_digest"]
+    assert packet["selection_receipt"]["history_records_scanned"] == 28
+    assert packet["selection_receipt"]["history_selection_record"][
+        "matching_history_record_count"] == expected_matches
+    assert packet["answer_values_revealed"] is False
+    assert packet["authority"] is False
+    assert '"target_output":' not in json.dumps(packet)
+
+
+def test_oracle_rejects_tampered_source_close_before_history_selection(
+        monkeypatch):
+    bundle, key, _, key_id, result = _closed_source_fixture(monkeypatch)
+    result["packet_digest"] = "sha256:" + "f" * 64
+    request = _history_selection_request(bundle, "static-relevant")
+
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_binary_history_source_result_invalid"):
+        _process_binary_history_policy_selection(request=request,
+            bundle=bundle, key=key, signing_key_id=key_id,
+            read_source_close_result=lambda *, result_name: result)
+
+
+def test_history_feedback_replays_the_same_source_selection(monkeypatch):
+    bundle, key, _, key_id, result = _closed_source_fixture(monkeypatch)
+    selection_request = _history_selection_request(bundle, "static-relevant")
+    selected = _process_binary_history_policy_selection(
+        request=selection_request, bundle=bundle, key=key,
+        signing_key_id=key_id,
+        read_source_close_result=lambda *, result_name: result)
+    task = bundle["target_cohort"]["tasks"][0]
+    candidates = [row for row in bundle["candidate_archive"]["candidates"]
+        if row["task_family_id"] == task["task_family_id"]]
+    probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+        for row in task["probe_rows"] if row["role"] == "acquisition"]
+    policy_id = selected["selection_receipt"]["selected_strategy_id"]
+    query = select_binary_output_match_query(candidates=candidates,
+        probe_pool=probes, query_policy_id=policy_id)
+    request = {"schema_version":
+            "sentientos.binary_policy_history_baseline_oracle_request:v1",
+        "action": "binary_history_feedback",
+        "freeze_digest": bundle["freeze"]["freeze_digest"],
+        "task_digest": selection_request["task_digest"],
+        "task_family_id": task["task_family_id"],
+        "selected_query_policy_id": policy_id,
+        "policy_selection_receipt_digest": selected["selection_receipt"][
+            "selection_receipt_digest"],
+        "sequence_index": 0, "query": query,
+        "history_condition": "static-relevant",
+        "source_close_result_name": "cycle-score-source.result.json"}
+
+    feedback = _process_binary_history_feedback(request=request, bundle=bundle,
+        key=key, signing_key_id=key_id,
+        read_source_close_result=lambda *, result_name: result)
+
+    assert feedback["history_condition"] == "static-relevant"
+    assert feedback["source_close_digest"] == selected["source_close_digest"]
+    assert feedback["feedback_packet"]["raw_target_output_released"] is False
+
+
+def test_cumulative_selection_stays_fail_closed_until_generation_history(
+        monkeypatch):
+    bundle, key, _, key_id, result = _closed_source_fixture(monkeypatch)
+    request = _history_selection_request(bundle, "cumulative-history")
+
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_binary_history_selection_request_invalid"):
+        _process_binary_history_policy_selection(request=request, bundle=bundle,
+            key=key, signing_key_id=key_id,
+            read_source_close_result=lambda *, result_name: result)
