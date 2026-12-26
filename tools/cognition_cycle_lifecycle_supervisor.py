@@ -1591,6 +1591,8 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
             scorer_software_digest=scorer_software_digest,
             signing_key_id=signing_key_id,
             oracle_public_key=oracle_public_key) for task in tasks]
+        policy_costs_by_task: list[list[dict[str, int | None]]] = [
+            [] for _ in tasks]
         batch_policy_cost: Mapping[str, int | None] | None = None
         if policies[0]["history_policy"] in {
                 "static_seed", "cumulative_closed_generations"}:
@@ -1627,7 +1629,9 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
                 policy_packets.append({"strategy_policy": dict(policy),
                     "attestation": policy_packet.get("attestation")})
                 if measurement is not None:
-                    costs.append(runtime.process_cost_record(measurement))
+                    policy_cost = runtime.process_cost_record(measurement)
+                    costs.append(policy_cost)
+                    policy_costs_by_task[task_index].append(policy_cost)
 
         for task_index, (task, policy, policy_packet) in enumerate(zip(
                 tasks, policies, policy_packets)):
@@ -1641,7 +1645,7 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
                     "cycle_supervisor_target_policy_attestation_invalid")
             slug = _RUNNER_SLUGS[arm_condition]
             task_prefix = f"{request_prefix}-g{generation_index}-{slug}-t{task_index}"
-            policy_costs: list[dict[str, int | None]] = []
+            policy_costs = list(policy_costs_by_task[task_index])
             if task_index == 0 and batch_policy_cost is not None:
                 # Charge shared selection replay exactly once in the arm total.
                 policy_costs.append(dict(batch_policy_cost))

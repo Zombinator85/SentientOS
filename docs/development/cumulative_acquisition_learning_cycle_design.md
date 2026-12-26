@@ -103,6 +103,64 @@ that endpoint.
   cross-family selector. Preserve failed or uncertain transfer candidates and
   test fail-closed fallback as a separate control.
 
+- The fresh batch-selection CPU cycle used the corrected lower-depth history
+  scope and completed its source, seed, and three-generation lifecycle. The
+  official answer-free roster audit verified 18 unique matched tasks, no
+  cross-task input overlap, and minimum candidate depth under the declared
+  `sentientos.text_candidate_grammar:tokens-v1`: all six tasks had depth 1 in
+  generation 0, depth 2 in generation 1, and depth 3 in generation 2. Three
+  independently verified generation-close attestations each covered seven
+  conditions with six tasks per condition; every condition scored 18/18
+  held-out in every generation.
+
+  The signed selection records show that static and cumulative history chose
+  the same strategy for all six tasks in every generation. Both chose the
+  no-history strategy in generations 0 and 1. In generation 2, static and
+  cumulative history each chose `double_conditional_rewrite` for all six tasks,
+  while no-history chose `text_literal_predicate` for all six. Thus the seed
+  history changed the generation-2 choice; adding closed generation outcomes
+  to that history did not change selection relative to static seed history.
+
+  Across target generations, no-history arms used 18,972 candidate evaluations;
+  static-seed and cumulative-history arms each used 16,344. This 13.85% search
+  work reduction versus no-history came from generation 2; cumulative history
+  added no evaluation reduction over static seed history. All conditions were
+  at the accuracy ceiling.
+
+  Verified child-process cost receipts reconcile to the lifecycle checkpoint.
+  Each cell below is CPU seconds / wall seconds for target-generation work,
+  including selection-policy attestation, acquisition, and qualification.
+
+  | Generation | No library, no history | No library, static | No library, cumulative | Library, no history | Library, static | Library, cumulative | Ordinary exposure |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | 0 | 6.23 / 9.915 | 5.02 / 8.188 | 4.71 / 7.431 | 71.86 / 116.233 | 73.55 / 118.033 | 72.32 / 115.892 | 6.02 / 9.470 |
+  | 1 | 6.13 / 9.824 | 4.85 / 7.837 | 4.76 / 7.530 | 70.09 / 112.841 | 69.42 / 112.285 | 66.39 / 107.186 | 5.69 / 9.117 |
+  | 2 | 10.19 / 15.340 | 10.60 / 16.486 | 9.52 / 14.350 | 75.19 / 120.028 | 76.53 / 122.565 | 76.44 / 121.969 | 10.21 / 15.285 |
+  | Total | 22.55 / 35.079 | 20.47 / 32.511 | 18.99 / 29.311 | 217.14 / 349.102 | 219.50 / 352.883 | 215.15 / 345.047 | 21.92 / 33.872 |
+
+  The public generation summary previously omitted non-batched policy costs
+  from the per-task rows for both no-history arms and ordinary exposure, even
+  though those receipts were present in the overall lifecycle checkpoint. The
+  table above is reconciled from the preserved process-cost receipts; the
+  supervisor now assigns each non-batched policy receipt to its task summary.
+  Shared lifecycle work adds 57.04 CPU seconds and 83.170 wall seconds:
+  source tasks 24.80 / 36.899, seed tasks 26.29 / 39.261, source setup and close
+  1.65 / 2.051, other setup/control 2.39 / 2.753, and generation closes
+  1.91 / 2.206. Across all seven arms and shared work, verified child-process
+  totals are 792.76 CPU seconds and 1,260.977 wall seconds. These receipts do
+  not measure the supervisor parent's own CPU or wall time.
+
+  With corrected costs, cumulative history was 1.48 CPU seconds below static
+  history without the library and 4.35 seconds below static history with it;
+  those small differences are descriptive for one cohort. The pilot shows a
+  history-associated search-work change at generation 2, but no incremental
+  selection or evaluation benefit from cumulative outcomes over static seed
+  history. It is not evidence of recursive improvement. The next baseline
+  should replicate acquisition-cost curves across fresh, distinct task families
+  with the accounting fix in place, and measure negative transfer before
+  adding abstraction or consolidation mechanisms. Private rosters, keys, and
+  raw receipts remain in private custody.
+
 These saved results are design inputs. Do not rerun their audits or cohorts
 without a material, documented reason.
 
