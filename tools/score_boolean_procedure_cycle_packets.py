@@ -96,6 +96,10 @@ _ARM_SLUGS = {
     "no-library-cumulative-history": "nolib-cum",
     "library-cumulative-history": "lib-cum",
     "ordinary-exposure": "exposure",
+    "no-history": "baseline-none",
+    "static-relevant": "baseline-static",
+    "cumulative-relevant": "baseline-cumulative",
+    "irrelevant-history": "baseline-irrelevant",
 }
 _SCORER_FILES = (
     "tools/boolean_procedure_cycle_strategy_policy.py",
@@ -3317,6 +3321,35 @@ def _read_runner_response(*, arm_condition: str,
         group=f"sc-out-{_ARM_SLUGS[arm_condition]}", mode=0o640)
 
 
+def _load_binary_history_bundle_for_freeze(*, freeze_digest: str
+        ) -> dict[str, Any]:
+    """Resolve exactly one sealed baseline bundle by its frozen commitment."""
+    if not _valid_digest(freeze_digest):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_freeze_digest_invalid")
+    paths = [BASELINE_BUNDLE_PATH]
+    paths.extend(path for path in PRIVATE.glob(
+        "binary-history-baseline-bundle-*.json")
+        if re.fullmatch(
+            r"binary-history-baseline-bundle-[0-9a-f]{16}\.json",
+            path.name) is not None)
+    matches: list[dict[str, Any]] = []
+    for path in paths:
+        try:
+            bundle = _read_json(path=path, owner=CUSTODIAN,
+                group=SEALED_GROUP, mode=0o440)
+        except FileNotFoundError:
+            continue
+        freeze = bundle.get("freeze") if isinstance(bundle, Mapping) else None
+        if isinstance(freeze, Mapping) and freeze.get(
+                "freeze_digest") == freeze_digest:
+            matches.append(bundle)
+    if len(matches) != 1:
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_bundle_resolution_invalid")
+    return matches[0]
+
+
 def _atomic_publish(*, path: Path, payload: Mapping[str, Any]) -> str:
     import grp
 
@@ -4121,8 +4154,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if request.get("action") in {"binary_history_feedback",
                 "binary_history_policy_selection",
                 "binary_source_close", "binary_generation_close"}:
-            bundle = _read_json(path=BASELINE_BUNDLE_PATH, owner=CUSTODIAN,
-                group=SEALED_GROUP, mode=0o440)
+            bundle = _load_binary_history_bundle_for_freeze(
+                freeze_digest=request.get("freeze_digest"))
             key, _, key_id = _key_identity(key_path=SIGNING_KEY_PATH)
             if request.get("action") == "binary_history_feedback":
                 packet = _process_binary_history_feedback(request=request,

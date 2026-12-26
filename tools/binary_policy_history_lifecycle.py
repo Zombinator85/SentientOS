@@ -88,6 +88,10 @@ def prepare_binary_policy_history_baseline(*, runtime: Any
         current_implementation_file_digests, current_scorer_software_digest,
     )
     plan = binary_policy_history_protocol_plan()
+    implementation_digests = current_implementation_file_digests()
+    bundle_version = _digest({"protocol_digest": plan["protocol_digest"],
+        "implementation_file_digests": implementation_digests})[7:23]
+    bundle_name = f"binary-history-baseline-bundle-{bundle_version}.json"
     preflight = runtime.run_os_boundary_preflight(
         target_tasks_per_generation=6)
     if (not isinstance(preflight, Mapping)
@@ -109,23 +113,27 @@ def prepare_binary_policy_history_baseline(*, runtime: Any
         role="oracle-control", receipt_arm=None, scope_id="setup-identity",
         scope_arm="setup", request_name="ensure-key",
         payload_digest=_digest({}))
-    request_name = "binary-history-baseline-freeze.json"
+    request_name = f"binary-history-baseline-freeze-{bundle_version}.json"
     freeze_payload = {"action": "prepare_binary_history_baseline",
         "protocol_digest": plan["protocol_digest"],
-        "signing_key_id": signing_key_id}
+        "signing_key_id": signing_key_id, "bundle_name": bundle_name}
     # The request is immutable and its digest is reproduced by the cost audit.
-    freeze_response, freeze_cost = runtime.custodian_action(
+    freeze_envelope, freeze_cost = runtime.custodian_action(
         request_name=request_name, payload=freeze_payload)
+    from tools.cognition_cycle_lifecycle_supervisor import _custodian_summary
+    freeze_response = _custodian_summary(response=freeze_envelope,
+        action="prepare_binary_history_baseline")
     freeze_receipt = _require_cost(measurement=freeze_cost,
         role="custodian", receipt_arm=None, scope_id="setup-freeze",
         scope_arm="setup", request_name=request_name,
         payload_digest=_digest(freeze_payload))
-    bundle = runtime.load_binary_history_bundle()
+    bundle = runtime.load_binary_history_bundle(bundle_name=bundle_name)
     freeze = bundle.get("freeze") if isinstance(bundle, Mapping) else None
     if (not isinstance(freeze_response, Mapping)
             or freeze_response.get("authority") is not False
             or freeze_response.get("answer_values_recorded") is not False
             or freeze_response.get("protocol_digest") != plan["protocol_digest"]
+            or freeze_response.get("bundle_name") != bundle_name
             or not isinstance(freeze, Mapping)
             or freeze.get("protocol_digest") != plan["protocol_digest"]
             or freeze.get("signing_key_id") != signing_key_id
@@ -139,6 +147,7 @@ def prepare_binary_policy_history_baseline(*, runtime: Any
             "binary_history_lifecycle_current_freeze_invalid")
     return {"protocol_plan": plan, "preflight_receipt": dict(preflight),
         "bundle": bundle, "signing_key_id": signing_key_id,
+        "bundle_name": bundle_name,
         "oracle_public_key_hex": identity["oracle_public_key_hex"],
         "process_costs": [{**identity_receipt, "lifecycle_scope": "setup"},
             {**freeze_receipt, "lifecycle_scope": "setup"}],
@@ -461,6 +470,7 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
             or len(target.get("tasks", [])) != 18):
         raise BinaryHistoryLifecycleError(
             "binary_history_lifecycle_freeze_binding_invalid")
+    lifecycle_run_id = freeze_digest[7:23]
     try:
         verify_binary_policy_history_candidate_library(cohort=target,
             archive=archive, source_tasks=source["tasks"])
@@ -484,7 +494,7 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
                 candidates=candidates, acquisition_probe_pool=probes,
                 task=task, freeze_digest=freeze_digest,
                 default_strategy_id=policy_id)
-            prefix = f"bhr-source-{policy_slug}-t{index:02d}"
+            prefix = f"bhr-{lifecycle_run_id}-source-{policy_slug}-t{index:02d}"
             result = run_binary_policy_history_task(runtime=runtime,
                 request_prefix=prefix, arm_condition="no-history",
                 task_digest=task_digest, task_family_id=task["task_family_id"],
@@ -501,7 +511,8 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
                 "source_policy_id": policy_id, "task_index": index}
                 for cost in result["process_costs"])
 
-    source_close_name = "cycle-score-bhr-source-close.json"
+    source_close_name = (
+        f"cycle-score-bhr-{lifecycle_run_id}-source-close.json")
     source_result_name = source_close_name[:-5] + ".result.json"
     source_close_payload = {
             "schema_version": _ORACLE_SCHEMA, "action": "binary_source_close",
@@ -572,7 +583,8 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
                             "generation_index": generation_index,
                             "prior_generation_result_names": list(
                                 generation_result_names)})
-                    selection_name = (f"cycle-score-bhr-g{generation_index}-"
+                    selection_name = (f"cycle-score-bhr-{lifecycle_run_id}-"
+                        f"g{generation_index}-"
                         f"{arm[:4]}-select-t{task_index:02d}.json")
                     selection_packet, selection_cost = runtime.oracle_request(
                         request_name=selection_name, payload=selection_request)
@@ -605,7 +617,8 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
                     raise BinaryHistoryLifecycleError(
                         "binary_history_lifecycle_selection_invalid")
                 selected_by_arm[arm][task_digest] = policy_id
-                prefix = f"bhr-g{generation_index}-{arm[:4]}-t{task_index:02d}"
+                prefix = (f"bhr-{lifecycle_run_id}-g{generation_index}-"
+                    f"{arm[:4]}-t{task_index:02d}")
                 kwargs: dict[str, Any] = {}
                 if arm != "no-history":
                     kwargs = {"history_condition": arm,
@@ -632,7 +645,8 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
                     "generation_index": generation_index,
                     "task_index": task_index}
                     for cost in result["process_costs"])
-        generation_name = f"cycle-score-bhr-g{generation_index}-close.json"
+        generation_name = (
+            f"cycle-score-bhr-{lifecycle_run_id}-g{generation_index}-close.json")
         generation_result_name = generation_name[:-5] + ".result.json"
         generation_payload = {
                 "schema_version":
@@ -684,6 +698,7 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
     return {"schema_version":
             "sentientos.binary_policy_history_baseline_lifecycle_result:v1",
         "freeze_digest": freeze_digest,
+        "lifecycle_run_id": lifecycle_run_id,
         "source_close_result_name": source_result_name,
         "source_task_count": len(source["tasks"]),
         "source_policy_ids": [QUERY_POLICY_MAX_ENTROPY, QUERY_POLICY_FIRST_SPLIT],
@@ -713,6 +728,7 @@ def run_current_binary_policy_history_lifecycle(*, runtime: Any
     return {**result,
         "process_costs": [*setup["process_costs"], *result["process_costs"]],
         "protocol_digest": setup["protocol_plan"]["protocol_digest"],
+        "bundle_name": setup["bundle_name"],
         "process_cost_receipts_recorded": True,
         "child_process_cost_audit": cost_audit,
         "complete_child_process_costs_validated": True,
@@ -737,6 +753,17 @@ def reduce_binary_policy_history_process_costs(*, runtime: Any,
         raise BinaryHistoryLifecycleError(
             "binary_history_cost_reducer_input_invalid")
     entries = lifecycle_result["process_costs"]
+    freeze_digest = lifecycle_result["freeze_digest"]
+    lifecycle_run_id = freeze_digest[7:23]
+    bundle_name = lifecycle_result.get("bundle_name")
+    if (not isinstance(bundle_name, str)
+            or re.fullmatch(
+                r"binary-history-baseline-bundle-[0-9a-f]{16}\.json",
+                bundle_name) is None):
+        raise BinaryHistoryLifecycleError(
+            "binary_history_cost_reducer_bundle_name_invalid")
+    bundle_version = bundle_name.removeprefix(
+        "binary-history-baseline-bundle-").removesuffix(".json")
     if not entries:
         raise BinaryHistoryLifecycleError(
             "binary_history_cost_reducer_empty_inventory")
@@ -859,7 +886,8 @@ def reduce_binary_policy_history_process_costs(*, runtime: Any,
         group_fields=("source_policy_id", "task_index"),
         required_groups=source_groups,
         prefix_builder=lambda key: (
-            f"bhr-source-{'max' if key[0] == source_policies[0] else 'split'}-t{key[1]:02d}"))
+            f"bhr-{lifecycle_run_id}-source-"
+            f"{'max' if key[0] == source_policies[0] else 'split'}-t{key[1]:02d}"))
     target_arms = ("no-history", "static-relevant", "cumulative-relevant",
         "irrelevant-history")
     target_groups = {(generation, arm, task_index)
@@ -869,7 +897,7 @@ def reduce_binary_policy_history_process_costs(*, runtime: Any,
         group_fields=("generation_index", "scope_arm_condition", "task_index"),
         required_groups=target_groups,
         prefix_builder=lambda key: (
-            f"bhr-g{key[0]}-{key[1][:4]}-t{key[2]:02d}"))
+            f"bhr-{lifecycle_run_id}-g{key[0]}-{key[1][:4]}-t{key[2]:02d}"))
 
     expected_selection = {(generation, arm, task_index)
         for generation in range(3)
@@ -883,7 +911,8 @@ def reduce_binary_policy_history_process_costs(*, runtime: Any,
                 or row.get("role") != "oracle"
                 or row.get("receipt_arm_condition") is not None
                 or row.get("request_name") != (
-                    f"cycle-score-bhr-g{key[0]}-{key[1][:4]}-select-t{key[2]:02d}.json")):
+                    f"cycle-score-bhr-{lifecycle_run_id}-g{key[0]}-"
+                    f"{key[1][:4]}-select-t{key[2]:02d}.json")):
             raise BinaryHistoryLifecycleError(
                 "binary_history_cost_reducer_selection_scope_invalid")
         selection_keys.add(key)
@@ -892,9 +921,12 @@ def reduce_binary_policy_history_process_costs(*, runtime: Any,
             "binary_history_cost_reducer_selection_scope_incomplete")
 
     fixed_names = {
-        "setup": {"ensure-key", "binary-history-baseline-freeze.json"},
-        "source-close": {"cycle-score-bhr-source-close.json"},
-        "generation-close": {f"cycle-score-bhr-g{index}-close.json"
+        "setup": {"ensure-key",
+            f"binary-history-baseline-freeze-{bundle_version}.json"},
+        "source-close": {
+            f"cycle-score-bhr-{lifecycle_run_id}-source-close.json"},
+        "generation-close": {
+            f"cycle-score-bhr-{lifecycle_run_id}-g{index}-close.json"
             for index in range(3)},
     }
     for scope, expected_names in fixed_names.items():
@@ -910,7 +942,7 @@ def reduce_binary_policy_history_process_costs(*, runtime: Any,
     if (any(row.get("role") != "oracle-control" for row in setup
             if row.get("request_name") == "ensure-key")
             or any(row.get("role") != "custodian" for row in setup
-                if row.get("request_name") == "binary-history-baseline-freeze.json")
+                if row.get("request_name") != "ensure-key")
             or any(row.get("receipt_arm_condition") is not None
                 or row.get("scope_arm_condition") != "setup" for row in setup)
             or any(row.get("scope_arm_condition") != "no-history"

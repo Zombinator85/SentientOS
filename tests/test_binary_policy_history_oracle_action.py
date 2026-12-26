@@ -19,6 +19,8 @@ from tools.score_boolean_procedure_cycle_independent import (
 )
 from tools.score_boolean_procedure_cycle_packets import (
     CycleOraclePacketError,
+    _ARM_SLUGS,
+    _load_binary_history_bundle_for_freeze,
     _build_binary_history_selection,
     _process_binary_generation_close,
     _process_binary_history_feedback,
@@ -39,6 +41,7 @@ from work.binary_policy_history_selection import (
 from tools.binary_policy_history_lifecycle import (
     BinaryHistoryLifecycleError, run_binary_policy_history_lifecycle,
     run_binary_policy_history_task, binary_policy_history_protocol_plan,
+    prepare_binary_policy_history_baseline,
     reduce_binary_policy_history_process_costs)
 from tools import prepare_binary_policy_history_baseline as freezer
 
@@ -46,8 +49,48 @@ from tools import prepare_binary_policy_history_baseline as freezer
 pytestmark = pytest.mark.no_legacy_skip
 
 
+def test_binary_bundle_lookup_is_bound_to_one_freeze_digest(tmp_path,
+        monkeypatch):
+    from tools import score_boolean_procedure_cycle_packets as oracle
+
+    freeze_digest = "sha256:" + "a" * 64
+    bundle = {"freeze": {"freeze_digest": freeze_digest}}
+    named_path = tmp_path / (
+        "binary-history-baseline-bundle-0123456789abcdef.json")
+    named_path.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(oracle, "PRIVATE", tmp_path)
+    monkeypatch.setattr(oracle, "BASELINE_BUNDLE_PATH",
+        tmp_path / "binary-history-baseline-bundle.json")
+    duplicate_path = tmp_path / (
+        "binary-history-baseline-bundle-fedcba9876543210.json")
+
+    def read(*, path, **kwargs):
+        if path in {named_path, duplicate_path}:
+            return bundle
+        raise FileNotFoundError
+
+    monkeypatch.setattr(oracle, "_read_json", read)
+    assert _load_binary_history_bundle_for_freeze(
+        freeze_digest=freeze_digest) is bundle
+    assert {arm: _ARM_SLUGS[arm] for arm in (
+        "no-history", "static-relevant", "cumulative-relevant",
+        "irrelevant-history")} == {
+            "no-history": "baseline-none",
+            "static-relevant": "baseline-static",
+            "cumulative-relevant": "baseline-cumulative",
+            "irrelevant-history": "baseline-irrelevant"}
+
+    duplicate_path.write_text("{}", encoding="utf-8")
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_binary_history_bundle_resolution_invalid"):
+        _load_binary_history_bundle_for_freeze(freeze_digest=freeze_digest)
+
+
 def _synthetic_cost_inventory() -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     freeze_digest = "sha256:" + "a" * 64
+    run_id = freeze_digest[7:23]
+    bundle_version = "b" * 16
+    bundle_name = f"binary-history-baseline-bundle-{bundle_version}.json"
     entries: list[dict[str, Any]] = []
     audited: dict[str, dict[str, Any]] = {}
 
@@ -79,38 +122,84 @@ def _synthetic_cost_inventory() -> tuple[dict[str, Any], dict[str, dict[str, Any
     add(role="oracle-control", receipt_arm=None, name="ensure-key",
         scope="setup", scope_arm="setup")
     add(role="custodian", receipt_arm=None,
-        name="binary-history-baseline-freeze.json", scope="setup",
+        name=f"binary-history-baseline-freeze-{bundle_version}.json", scope="setup",
         scope_arm="setup")
     policies = ("maximum_entropy:v1", "first_discriminating_split:v1")
     for policy, slug in zip(policies, ("max", "split")):
         for task in range(14):
             add(role="runner", receipt_arm="no-history",
-                name=f"bhr-source-{slug}-t{task:02d}-begin.json",
+                name=f"bhr-{run_id}-source-{slug}-t{task:02d}-begin.json",
                 scope="source", scope_arm="no-history", policy=policy,
                 task=task)
     add(role="oracle", receipt_arm=None,
-        name="cycle-score-bhr-source-close.json", scope="source-close",
+        name=f"cycle-score-bhr-{run_id}-source-close.json",
+        scope="source-close",
         scope_arm="source")
     arms = ("no-history", "static-relevant", "cumulative-relevant",
         "irrelevant-history")
     for generation in range(3):
         for arm in arms:
             for task in range(6):
-                prefix = f"bhr-g{generation}-{arm[:4]}-t{task:02d}"
+                prefix = f"bhr-{run_id}-g{generation}-{arm[:4]}-t{task:02d}"
                 add(role="runner", receipt_arm=arm,
                     name=f"{prefix}-begin.json", scope="target-task",
                     scope_arm=arm, generation=generation, task=task)
         for arm in arms[1:]:
             for task in range(6):
                 add(role="oracle", receipt_arm=None,
-                    name=f"cycle-score-bhr-g{generation}-{arm[:4]}-select-t{task:02d}.json",
+                    name=f"cycle-score-bhr-{run_id}-g{generation}-{arm[:4]}-select-t{task:02d}.json",
                     scope="target-selection", scope_arm=arm,
                     generation=generation, task=task)
         add(role="oracle", receipt_arm=None,
-            name=f"cycle-score-bhr-g{generation}-close.json",
+            name=f"cycle-score-bhr-{run_id}-g{generation}-close.json",
             scope="generation-close", scope_arm="all-arms",
             generation=generation)
-    return {"freeze_digest": freeze_digest, "process_costs": entries}, audited
+    return {"freeze_digest": freeze_digest, "bundle_name": bundle_name,
+        "process_costs": entries}, audited
+
+
+def test_baseline_prepare_validates_custodian_envelope(monkeypatch):
+    bundle = _fixture_bundle(monkeypatch)
+    freeze = bundle["freeze"]
+    protocol = binary_policy_history_protocol_plan()["protocol_digest"]
+    key_id = freeze["signing_key_id"]
+
+    def cost():
+        return {"wall_clock_ns": 1, "cpu_time_ns": 1,
+            "peak_memory_bytes": 1, "receipt_ref": {
+                "request_digest": "sha256:" + "a" * 64,
+                "record_digest": "sha256:" + "b" * 64}}
+
+    class Runtime:
+        bundle_name = None
+
+        def run_os_boundary_preflight(self, *, target_tasks_per_generation):
+            return {"status": "passed", "authority": False}
+
+        def oracle_public_identity(self):
+            return ({"signing_key_id": key_id,
+                "oracle_public_key_hex": "c" * 64, "authority": False},
+                cost())
+
+        def custodian_action(self, *, request_name, payload):
+            self.bundle_name = payload["bundle_name"]
+            summary = {"protocol_digest": protocol,
+                "signing_key_id": key_id, "freeze_digest": freeze[
+                    "freeze_digest"], "answer_values_recorded": False,
+                "authority": False, "bundle_name": payload["bundle_name"]}
+            semantic = {"action": payload["action"],
+                "result_summary": summary, "authority": False}
+            return ({**semantic, "result_digest": _digest(semantic)}, cost())
+
+        def load_binary_history_bundle(self, *, bundle_name):
+            assert bundle_name == self.bundle_name
+            return bundle
+
+    prepared = prepare_binary_policy_history_baseline(runtime=Runtime())
+
+    assert prepared["bundle"]["freeze"]["freeze_digest"] == freeze[
+        "freeze_digest"]
+    assert prepared["answer_values_revealed"] is False
 
 
 def test_process_cost_reducer_reloads_and_covers_all_lifecycle_scopes():

@@ -641,10 +641,18 @@ class CycleLifecycleRuntime:
             owner=self._uid[CUSTODIAN], group=self._gid[SEALED_GROUP],
             mode=0o640)
 
-    def load_binary_history_bundle(self) -> dict[str, Any]:
+    def load_binary_history_bundle(self, *, bundle_name: str =
+            "binary-history-baseline-bundle.json") -> dict[str, Any]:
         """Load the sealed binary baseline only inside the trusted supervisor."""
+        if (not isinstance(bundle_name, str)
+                or (bundle_name != "binary-history-baseline-bundle.json"
+                    and re.fullmatch(
+                        r"binary-history-baseline-bundle-[0-9a-f]{16}\.json",
+                        bundle_name) is None)):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_binary_bundle_name_invalid")
         return self._read_json(
-            path=PRIVATE / "binary-history-baseline-bundle.json",
+            path=PRIVATE / bundle_name,
             owner=self._uid[CUSTODIAN], group=self._gid[SEALED_GROUP],
             mode=0o440)
 
