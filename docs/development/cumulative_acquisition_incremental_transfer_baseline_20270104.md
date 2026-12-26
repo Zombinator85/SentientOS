@@ -161,6 +161,14 @@ add only the narrow adapter and focused tests required to close that concrete
 gap. Preserve the frozen prior cohorts; do not adapt their protocol or rerun
 them.
 
+The public four-arm scorer now has an oracle-side, signed per-generation
+close operation. It checks candidate qualification across the entire matched
+generation before held-out scoring and emits no answer values. The close
+operation does not yet validate selector, feedback-ledger, or complete-cost
+receipts. It is a scoring barrier primitive, not an executable acquisition
+runner; those bindings remain required before freezing or running the
+confirmatory cohort.
+
 The four-arm baseline has dedicated `baseline-*` WSL runner identities and
 state directories. The existing seven-arm cycle identities are not reused,
 so prior or concurrent cycle state cannot leak into this protocol. After
