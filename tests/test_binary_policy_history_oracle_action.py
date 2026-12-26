@@ -492,6 +492,43 @@ def test_lifecycle_coordinator_drives_all_matched_arms_and_generation_prefixes(
     assert result["complete_process_costs_validated"] is False
 
 
+def test_current_lifecycle_passes_frozen_bundle_name_to_cost_reducer(
+        monkeypatch):
+    from tools import binary_policy_history_lifecycle as lifecycle
+
+    runtime = object()
+    setup = {"bundle": {"freeze": {}}, "bundle_name":
+        "binary-history-baseline-bundle-0123456789abcdef.json",
+        "signing_key_id": "oracle-key", "oracle_public_key_hex": "a" * 64,
+        "preflight_receipt": {"status": "passed", "authority": False},
+        "protocol_plan": {"protocol_digest": "sha256:" + "b" * 64},
+        "process_costs": [{"scope": "setup"}]}
+    run_result = {"freeze_digest": "sha256:" + "c" * 64,
+        "process_costs": [{"scope": "lifecycle"}]}
+    captured: dict[str, Any] = {}
+    monkeypatch.setattr(lifecycle, "prepare_binary_policy_history_baseline",
+        lambda *, runtime: setup)
+    monkeypatch.setattr(lifecycle, "run_binary_policy_history_lifecycle",
+        lambda **kwargs: run_result)
+
+    def reduce(*, runtime, lifecycle_result):
+        captured.update(lifecycle_result)
+        return {"audit_digest": "sha256:" + "d" * 64}
+
+    monkeypatch.setattr(lifecycle, "reduce_binary_policy_history_process_costs",
+        reduce)
+    result = lifecycle.run_current_binary_policy_history_lifecycle(
+        runtime=runtime)
+
+    assert captured["bundle_name"] == setup["bundle_name"]
+    assert captured["process_costs"] == [
+        {"scope": "setup"}, {"scope": "lifecycle"}]
+    assert result["child_process_cost_audit"]["audit_digest"] == (
+        "sha256:" + "d" * 64)
+    assert result["complete_child_process_costs_validated"] is True
+    assert result["complete_process_costs_validated"] is False
+
+
 def test_oracle_replays_sealed_empty_history_query_and_signs_one_bit(
         monkeypatch):
     bundle = _fixture_bundle(monkeypatch)
