@@ -103,6 +103,26 @@ cannot produce a complete minimum-depth certificate, replace it before
 freeze with a family that can; do not weaken the certificate after observing
 outcomes.
 
+The certificate must establish actual depth variation, not merely return a
+valid certificate for a cohort where every task has a primitive solution.
+For the six matched target tasks in each generation, preregister two tasks at
+each of minimum depths 1, 2, and 3. Keep that distribution identical in all
+four arms and report costs and competence separately by depth and generation.
+The independent audit enumerates the entire frozen grammar through depth 3
+against acquisition and qualification rows and rejects any task with a
+shorter fitting derivation. Held-out inputs and answers are excluded from this
+minimum-depth calculation.
+
+The existing `sentientos.text_candidate_grammar:tokens-v1` audit certifies
+only its declared finite text grammar and task schema. The binary-policy
+preflight establishes that two query policies can choose different probes;
+it is not a task-depth certificate. A primitive-only integer-to-Boolean task
+family has depth 1 under its primitive predicate grammar and cannot by itself
+satisfy the three-depth baseline. If the confirmatory family uses a different
+grammar, add and test a bounded exhaustive minimum-depth auditor for that
+exact grammar before freeze. Do not infer complexity from operator count,
+candidate count, or an answer-free query-policy preflight.
+
 Checkpoint 0 uses source history only. Close and independently score the
 entire generation before any result enters cumulative history. Start a fresh
 runner process for the next generation. At checkpoints 1 and 2, cumulative
