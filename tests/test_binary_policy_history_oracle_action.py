@@ -13,10 +13,14 @@ from sentientos.experimental_binary_feedback_acquisition import (
 )
 from tools.score_boolean_procedure_cycle_packets import (
     CycleOraclePacketError,
+    _process_binary_generation_close,
     _process_binary_history_feedback,
+    _digest,
 )
 from work.binary_policy_history_baseline_scorer import (
+    ARMS,
     build_binary_policy_history_empty_history_selection,
+    verify_baseline_generation_close,
     verify_binary_policy_history_feedback_receipt,
 )
 from tools import prepare_binary_policy_history_baseline as freezer
@@ -128,3 +132,102 @@ def test_oracle_rejects_selection_digest_changed_after_runner_selection(
             match="cycle_oracle_binary_history_feedback_invalid"):
         _process_binary_history_feedback(request=request, bundle=bundle,
             key=key, signing_key_id=key_id)
+
+
+def _generation_close_fixture(bundle: dict[str, Any]):
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(serialization.Encoding.Raw,
+        serialization.PublicFormat.Raw)
+    key_id = "cycle-oracle-" + hashlib.sha256(public).hexdigest()[:16]
+    bundle["freeze"]["signing_key_id"] = key_id
+    semantic = {name: value for name, value in bundle["freeze"].items()
+        if name != "freeze_digest"}
+    bundle["freeze"]["freeze_digest"] = _digest(semantic)
+    tasks = bundle["target_cohort"]["tasks"][:6]
+    from tools.score_boolean_procedure_cycle_independent import (
+        boolean_procedure_task_digest, PROGRAM_RESPONSE_SCHEMA)
+    response_names = {arm: {} for arm in ARMS}
+    packets = {}
+    for arm in ARMS:
+        for index, task in enumerate(tasks):
+            task_digest = boolean_procedure_task_digest(task=task)
+            response_names[arm][task_digest] = f"g0-t{index}.response.json"
+            response = {"schema_version": PROGRAM_RESPONSE_SCHEMA,
+                "task_digest": task_digest, "status": "candidate",
+                "candidate_program": task["program"]}
+            receipt_semantic = {"schema_version":
+                    "sentientos.binary_policy_history_acquisition_receipt:v1",
+                "response_digest": _digest(response)}
+            receipt = {**receipt_semantic,
+                "acquisition_digest": _digest(receipt_semantic)}
+            semantic_packet = {"schema_version":
+                    "sentientos.binary_policy_history_runner_output:v1",
+                "action": "advance", "arm_condition": arm,
+                "task_digest": task_digest,
+                "protocol_digest": bundle["freeze"]["protocol_digest"],
+                "scorer_software_digest": bundle["freeze"][
+                    "scorer_software_digest"],
+                "signing_key_id": key_id,
+                "policy_selection_receipt_digest": "sha256:" + "c" * 64,
+                "status": "complete", "session": {"state": "done"},
+                "feedback_request": None, "response": response,
+                "acquisition_receipt": receipt,
+                "target_output_value_accessed": False, "authority": False}
+            packets[(arm, response_names[arm][task_digest])] = {
+                **semantic_packet, "packet_digest": _digest(semantic_packet)}
+    request = {"schema_version":
+            "sentientos.binary_policy_history_baseline_oracle_request:v1",
+        "action": "binary_generation_close",
+        "freeze_digest": bundle["freeze"]["freeze_digest"],
+        "generation_index": 0, "response_names_by_arm": response_names}
+    return key, public, key_id, request, packets
+
+
+def test_oracle_closes_complete_generation_from_pinned_runner_packets(
+        monkeypatch):
+    bundle = _fixture_bundle(monkeypatch)
+    key, public, key_id, request, packets = _generation_close_fixture(bundle)
+    result = _process_binary_generation_close(request=request, bundle=bundle,
+        key=key, signing_key_id=key_id,
+        read_response=lambda *, arm_condition, response_name:
+            packets[(arm_condition, response_name)])
+
+    assert result["action"] == "binary_generation_close"
+    assert result["selector_history_validated"] is False
+    assert result["complete_process_costs_validated"] is False
+    close = result["close_packet"]
+    verified = verify_baseline_generation_close(close_packet=close,
+        cohort_digest=close["close_receipt"]["cohort_digest"],
+        protocol_digest=bundle["freeze"]["protocol_digest"],
+        scorer_software_digest=bundle["freeze"]["scorer_software_digest"],
+        signing_key_id=key_id, public_key=public)
+    assert verified["generation_close_attestation_verified"] is True
+    assert all(close["close_receipt"]["qualified_task_count_by_arm"][arm]
+        == 6 for arm in ARMS)
+
+
+def test_oracle_rejects_generation_roster_with_missing_task(monkeypatch):
+    bundle = _fixture_bundle(monkeypatch)
+    key, _, key_id, request, packets = _generation_close_fixture(bundle)
+    request["response_names_by_arm"][ARMS[0]].pop(next(iter(
+        request["response_names_by_arm"][ARMS[0]])))
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_binary_generation_roster_invalid"):
+        _process_binary_generation_close(request=request, bundle=bundle,
+            key=key, signing_key_id=key_id,
+            read_response=lambda *, arm_condition, response_name:
+                packets[(arm_condition, response_name)])
+
+
+def test_oracle_rejects_tampered_runner_packet(monkeypatch):
+    bundle = _fixture_bundle(monkeypatch)
+    key, _, key_id, request, packets = _generation_close_fixture(bundle)
+    arm = ARMS[0]
+    response_name = next(iter(request["response_names_by_arm"][arm].values()))
+    packets[(arm, response_name)]["status"] = "abstained"
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_binary_generation_runner_packet_invalid"):
+        _process_binary_generation_close(request=request, bundle=bundle,
+            key=key, signing_key_id=key_id,
+            read_response=lambda *, arm_condition, response_name:
+                packets[(arm_condition, response_name)])

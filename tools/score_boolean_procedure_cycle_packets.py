@@ -1662,6 +1662,190 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
     return {**semantic, "packet_digest": _digest(semantic)}
 
 
+def _process_binary_generation_close(*, request: Mapping[str, Any],
+        bundle: Mapping[str, Any], key: Any, signing_key_id: str,
+        read_response: Any = None) -> dict[str, Any]:
+    """Close one frozen four-arm generation from sealed runner packets.
+
+    This adapter validates packet provenance and delegates qualification and
+    held-out scoring to the baseline scorer. It does not validate a selector
+    history ledger or complete lifecycle-cost receipts.
+    """
+    from work.binary_policy_history_baseline_scorer import (
+        ARMS, GENERATIONS, TASKS_PER_GENERATION, BaselineScoreError,
+        close_baseline_generation)
+    from work.binary_policy_history_candidate_library import (
+        verify_binary_policy_history_candidate_library)
+
+    if read_response is None:
+        read_response = _read_runner_response
+
+    fields = {"schema_version", "action", "freeze_digest",
+        "generation_index", "response_names_by_arm"}
+    if (not isinstance(request, Mapping) or set(request) != fields
+            or request.get("schema_version") !=
+                "sentientos.binary_policy_history_baseline_oracle_request:v1"
+            or request.get("action") != "binary_generation_close"
+            or not _valid_digest(request.get("freeze_digest"))
+            or type(request.get("generation_index")) is not int
+            or not 0 <= request["generation_index"] < GENERATIONS
+            or not isinstance(request.get("response_names_by_arm"), Mapping)
+            or set(request["response_names_by_arm"]) != set(ARMS)):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_request_invalid")
+    if (not isinstance(bundle, Mapping)
+            or set(bundle) != {"schema_version", "freeze", "target_cohort",
+                "source_roster", "candidate_archive"}
+            or bundle.get("schema_version") !=
+                "sentientos.binary_policy_history_baseline_bundle:v1"):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_bundle_invalid")
+    freeze, target, source, archive = (bundle["freeze"],
+        bundle["target_cohort"], bundle["source_roster"],
+        bundle["candidate_archive"])
+    freeze_fields = {"schema_version", "protocol_digest", "signing_key_id",
+        "target_cohort_digest", "target_audit_digest", "source_roster_digest",
+        "source_audit_digest", "candidate_archive_digest",
+        "candidate_archive_file_digest", "implementation_file_digests",
+        "scorer_software_digest", "target_task_count", "source_task_count",
+        "answer_values_recorded", "authority", "freeze_digest"}
+    if (not isinstance(freeze, Mapping) or set(freeze) != freeze_fields
+            or freeze.get("schema_version") !=
+                "sentientos.binary_policy_history_baseline_freeze:v1"
+            or freeze.get("freeze_digest") != request["freeze_digest"]
+            or freeze.get("answer_values_recorded") is not False
+            or freeze.get("authority") is not False
+            or freeze.get("signing_key_id") != signing_key_id
+            or not isinstance(target, Mapping) or not isinstance(source, Mapping)
+            or not isinstance(archive, Mapping)
+            or not isinstance(target.get("tasks"), list)
+            or not isinstance(source.get("tasks"), list)
+            or not isinstance(archive.get("candidates"), list)
+            or freeze.get("target_cohort_digest") != _digest(target)
+            or freeze.get("source_roster_digest") != _digest(source)
+            or freeze.get("candidate_archive_file_digest")
+                != _bytes_digest(_canonical(archive))
+            or freeze.get("candidate_archive_digest")
+                != archive.get("archive_digest")
+            or freeze.get("target_task_count") != len(target["tasks"])
+            or freeze.get("source_task_count") != len(source["tasks"])
+            or freeze.get("implementation_file_digests")
+                != current_implementation_file_digests()
+            or freeze.get("scorer_software_digest")
+                != current_scorer_software_digest()
+            or request["freeze_digest"] != _digest({key: value
+                for key, value in freeze.items() if key != "freeze_digest"})):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_freeze_invalid")
+    try:
+        verify_binary_policy_history_candidate_library(cohort=target,
+            archive=archive, source_tasks=source["tasks"])
+    except (TypeError, ValueError) as exc:
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_archive_invalid") from exc
+
+    from tools.score_boolean_procedure_cycle_independent import (
+        boolean_procedure_task_digest)
+    start = request["generation_index"] * TASKS_PER_GENERATION
+    tasks = target["tasks"][start:start + TASKS_PER_GENERATION]
+    task_by_digest = {boolean_procedure_task_digest(task=task): task
+        for task in tasks}
+    if len(tasks) != TASKS_PER_GENERATION or len(task_by_digest) != len(tasks):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_roster_invalid")
+
+    names_by_arm = request["response_names_by_arm"]
+    if any(not isinstance(names_by_arm[arm], Mapping)
+            or set(names_by_arm[arm]) != set(task_by_digest)
+            or any(not isinstance(name, str)
+                or _RESPONSE_NAME.fullmatch(name) is None
+                for name in names_by_arm[arm].values()) for arm in ARMS):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_roster_invalid")
+
+    responses: dict[str, dict[str, Mapping[str, Any]]] = {}
+    packet_digests: dict[str, dict[str, str]] = {}
+    acquisition_receipt_digests: dict[str, dict[str, str]] = {}
+    for arm in ARMS:
+        responses[arm] = {}
+        packet_digests[arm] = {}
+        acquisition_receipt_digests[arm] = {}
+        for task_digest in sorted(task_by_digest):
+            try:
+                packet = read_response(arm_condition=arm,
+                    response_name=names_by_arm[arm][task_digest])
+            except (OSError, TypeError, ValueError) as exc:
+                raise CycleOraclePacketError(
+                    "cycle_oracle_binary_generation_response_unavailable") from exc
+            semantic = ({field: value for field, value in packet.items()
+                if field != "packet_digest"} if isinstance(packet, Mapping)
+                else {})
+            receipt = packet.get("acquisition_receipt") if isinstance(
+                packet, Mapping) else None
+            response = packet.get("response") if isinstance(packet, Mapping) else None
+            if (not isinstance(packet, Mapping)
+                    or set(packet) != {"schema_version", "action", "arm_condition",
+                        "task_digest", "protocol_digest", "scorer_software_digest",
+                        "signing_key_id", "policy_selection_receipt_digest", "status",
+                        "session", "feedback_request", "response",
+                        "acquisition_receipt", "target_output_value_accessed",
+                        "authority", "packet_digest"}
+                    or packet.get("schema_version") !=
+                        "sentientos.binary_policy_history_runner_output:v1"
+                    or packet.get("action") not in {"begin", "advance"}
+                    or packet.get("arm_condition") != arm
+                    or packet.get("task_digest") != task_digest
+                    or packet.get("protocol_digest") != freeze["protocol_digest"]
+                    or packet.get("scorer_software_digest")
+                        != freeze["scorer_software_digest"]
+                    or packet.get("signing_key_id") != signing_key_id
+                    or packet.get("status") != "complete"
+                    or packet.get("feedback_request") is not None
+                    or not isinstance(packet.get("session"), Mapping)
+                    or not isinstance(response, Mapping)
+                    or not isinstance(receipt, Mapping)
+                    or packet.get("target_output_value_accessed") is not False
+                    or packet.get("authority") is not False
+                    or packet.get("packet_digest") != _digest(semantic)
+                    or not _valid_digest(packet.get(
+                        "policy_selection_receipt_digest"))
+                    or not _valid_digest(receipt.get("acquisition_digest"))
+                    or receipt.get("acquisition_digest") != _digest({
+                        field: value for field, value in receipt.items()
+                        if field != "acquisition_digest"})
+                    or receipt.get("response_digest") != _digest(
+                        dict(response))):
+                raise CycleOraclePacketError(
+                    "cycle_oracle_binary_generation_runner_packet_invalid")
+            responses[arm][task_digest] = response
+            packet_digests[arm][task_digest] = packet["packet_digest"]
+            acquisition_receipt_digests[arm][task_digest] = receipt[
+                "acquisition_digest"]
+    try:
+        close_packet = close_baseline_generation(cohort=target,
+            generation_index=request["generation_index"],
+            program_responses_by_arm=responses,
+            protocol_digest=freeze["protocol_digest"],
+            scorer_software_digest=freeze["scorer_software_digest"],
+            signing_key_id=signing_key_id, signer=key.sign)
+    except (BaselineScoreError, TypeError, ValueError) as exc:
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_generation_close_invalid") from exc
+    semantic = {"schema_version":
+            "sentientos.binary_policy_history_baseline_generation_result:v1",
+        "action": "binary_generation_close",
+        "freeze_digest": request["freeze_digest"],
+        "generation_index": request["generation_index"],
+        "runner_packet_digests_by_arm": packet_digests,
+        "acquisition_receipt_digests_by_arm": acquisition_receipt_digests,
+        "close_packet": close_packet,
+        "selector_history_validated": False,
+        "complete_process_costs_validated": False,
+        "answer_values_revealed": False,
+        "authority": False}
+    return {**semantic, "packet_digest": _digest(semantic)}
+
+
 def _show_key() -> dict[str, Any]:
     """Return the provisioned oracle identity without exposing its secret."""
     _, public, key_id = _key_identity(key_path=SIGNING_KEY_PATH)
@@ -2489,12 +2673,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         request_path = SCORES / args.request_name
         request = _read_json(path=request_path, owner=CUSTODIAN,
             group=SEALED_GROUP, mode=0o440)
-        if request.get("action") == "binary_history_feedback":
+        if request.get("action") in {"binary_history_feedback",
+                "binary_generation_close"}:
             bundle = _read_json(path=BASELINE_BUNDLE_PATH, owner=CUSTODIAN,
                 group=SEALED_GROUP, mode=0o440)
             key, _, key_id = _key_identity(key_path=SIGNING_KEY_PATH)
-            packet = _process_binary_history_feedback(request=request,
-                bundle=bundle, key=key, signing_key_id=key_id)
+            if request.get("action") == "binary_history_feedback":
+                packet = _process_binary_history_feedback(request=request,
+                    bundle=bundle, key=key, signing_key_id=key_id)
+            else:
+                packet = _process_binary_generation_close(request=request,
+                    bundle=bundle, key=key, signing_key_id=key_id)
             output_path = SCORES / (args.request_name[:-5] + ".result.json")
             packet_digest = _atomic_publish(path=output_path, payload=packet)
             print(json.dumps({"result_name": output_path.name,
