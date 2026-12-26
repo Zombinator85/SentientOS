@@ -874,7 +874,9 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
         def attest_target_policy(self, **kwargs):
             self.policies.append(kwargs)
             return ({"attestation": {"policy_digest":
-                kwargs["policy"]["policy_digest"]}}, None)
+                kwargs["policy"]["policy_digest"]}},
+                {"wall_clock_ns": 13, "cpu_time_ns": 17,
+                    "peak_memory_bytes": 103})
 
         def attest_target_policy_batch(self, **kwargs):
             self.policy_batches.append(kwargs)
@@ -941,14 +943,22 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
     assert all(len(task_results[condition]) == 2
         for condition in CYCLE_CONDITIONS)
     assert close_packet["action"] == "generation_close"
-    assert len(costs) == history_conditions
+    non_batched_conditions = len(CYCLE_CONDITIONS) - history_conditions
+    assert len(costs) == history_conditions + non_batched_conditions * 2
     for condition in CYCLE_CONDITIONS:
-        condition_process_count = sum(
-            result["process_cost"]["process_count"]
-            for result in task_results[condition])
-        expected_process_count = int(
-            condition in {
+        batched = condition in {
                 "no-library-static-history", "library-static-history",
                 "no-library-cumulative-history",
-                "library-cumulative-history"})
+                "library-cumulative-history"}
+        expected_process_count = int(batched)
+        if not batched:
+            expected_process_count = 2
+        condition_process_count = sum(result["process_cost"]["process_count"]
+            for result in task_results[condition])
         assert condition_process_count == expected_process_count
+        expected_cpu_by_task = [7, 0] if batched else [17, 17]
+        expected_wall_by_task = [11, 0] if batched else [13, 13]
+        assert [result["process_cost"]["cpu_time_ns"]
+            for result in task_results[condition]] == expected_cpu_by_task
+        assert [result["process_cost"]["wall_clock_ns"]
+            for result in task_results[condition]] == expected_wall_by_task
