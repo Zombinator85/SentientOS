@@ -728,6 +728,7 @@ def run_current_binary_policy_history_lifecycle(*, runtime: Any
         preflight_receipt=setup["preflight_receipt"])
     cost_audit = reduce_binary_policy_history_process_costs(runtime=runtime,
         lifecycle_result={**result,
+            "bundle_name": setup["bundle_name"],
             "process_costs": [*setup["process_costs"],
                 *result["process_costs"]]})
     return {**result,
