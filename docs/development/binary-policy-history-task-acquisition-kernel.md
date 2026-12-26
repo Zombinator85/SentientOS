@@ -66,33 +66,35 @@ unvalidated.
 The baseline generation close signs each arm/task's acquisition receipt
 digest, query-policy selection receipt digest, and selected query-policy ID.
 The replay attestation verifies these selections against their declared
-no-history, static-relevant, irrelevant-history, or Generation 0
-cumulative-from-source context. This establishes selector-context replay for
-the first target generation. It does not establish cumulative history from
-later target generations: those closes remain fail-closed until prior target
-outcomes can be recursively reconstructed and replayed. It also derives
-answer-free selected-strategy outcome records, with their inventory digest
-bound by that attestation for later oracle-side verification. The attestation
-is protocol evidence, not an experimental result.
+no-history, static-relevant, irrelevant-history, or cumulative context. The
+Generation 0 cumulative arm uses the frozen source outcomes. Each later
+cumulative generation adds only the preceding cumulative arm's independently
+scored, answer-free target outcome records. Prior generation results must form
+an ordered, gap-free prefix and pass their signed close and replay-attestation
+checks before the records are admitted. Static history remains source-only.
+The close also derives answer-free selected-strategy outcome records, with
+their inventory digest bound by that attestation for later oracle-side
+verification. The attestation is protocol evidence, not an experimental
+result.
 
 The source-close scorer can derive replayable acquisition-strategy outcome
 records from its signed paired-policy receipt. The trusted oracle now has a
-`binary_history_policy_selection` action for the static-relevant and
-irrelevant-history baseline conditions. It re-verifies the signed source close,
-reconstructs the source outcome records, and binds the selection receipt to the
-source-close digest. Static-relevant selection explicitly admits the source
-candidate archives; irrelevant-history scans the same records while allowing
-only the disjoint target archive. The matching count is checked before a
-receipt is returned. This is a protocol adapter, not evidence that a cohort
-used the action or that history improved acquisition.
+`binary_history_policy_selection` action for the static-relevant,
+irrelevant-history, and cumulative-relevant conditions. It re-verifies the
+signed source close and, for cumulative selection, each named prior generation
+result and its outcome inventory. Static-relevant selection explicitly admits
+the source candidate archives; cumulative selection admits those plus only the
+prior cumulative arm's verified archives; irrelevant-history scans the source
+records while allowing only the disjoint target archive. The matching count is
+checked before a receipt is returned. This is a protocol adapter, not evidence
+that a cohort used the action or that history improved acquisition.
 
 The corresponding `binary_history_feedback` request can replay the same
 history-conditioned selection before signing one query feedback bit. The
-request includes the history condition and sealed source-close result name, so
-the oracle checks the same selected policy and receipt digest as the selection
-action. Cumulative-history selection remains unavailable: generation-close
-results do not yet emit the validated, replayable selector-history ledger
-needed to bind prior target generations. Complete process-cost accounting also
+request includes the history condition and sealed source-close result name; a
+cumulative request also names its contiguous prior-generation prefix. The
+oracle checks the same selected policy and receipt digest as the selection
+action before signing the feedback bit. Complete process-cost accounting
 remains unvalidated.
 
 History records are scoped by both task profile and candidate procedure
