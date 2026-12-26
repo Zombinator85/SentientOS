@@ -95,11 +95,23 @@ the same paired task in all four arms. Freeze those counts before generation
 or source scoring. A target task must have a distinct recurrence context and
 disjoint held-out inputs.
 
-The public scorer enforces one declared target-family ID within each
-generation and a unique ID across the three generations, and reports those
-IDs by generation. This validates the roster contract only; an answer-free
-independent audit must still establish that the declared families are
-substantively distinct.
+The baseline v2 scorer enforces one declared target-family ID within each
+generation and a unique ID across the three generations. It also binds each
+ID to a semantic template, and rejects tasks whose terminal predicate does
+not match that template. An answer-free witness set distinguishes the three
+template functions.
+
+The v2 source adds a narrow semantic family contract for the text
+baseline. Generation 0 uses the parameterized `text_contains_literal`
+family, generation 1 uses `text_starts_with_literal`, and generation 2 uses
+`text_ends_with_literal`. Their reference functions are evaluated on a shared
+answer-free witness set; the private cohort binds the witness digests, and
+the independent scorer requires every task in a generation to use the
+corresponding terminal predicate. The custodian-side generator emits two
+tasks at each verified depth for each family and returns an answer-free roster
+audit. This distinguishes the declared predicate templates; it is not
+evidence that the families transfer to one another or that the baseline has
+been run. The v2 cohort and score schemas supersede the unrun v1 draft.
 
 Before freeze, bind the exact task grammar and exhaustively certify the
 minimum derivation depth of every task in that grammar. Report the complete
@@ -178,7 +190,8 @@ generation before held-out scoring and emits no answer values. The close
 operation does not yet validate selector, feedback-ledger, or complete-cost
 receipts. It is a scoring barrier primitive, not an executable acquisition
 runner; those bindings remain required before freezing or running the
-confirmatory cohort.
+confirmatory cohort. The semantic family contract and in-memory cohort
+generator also do not freeze or execute a cohort.
 
 The four-arm baseline has dedicated `baseline-*` WSL runner identities and
 state directories. The existing seven-arm cycle identities are not reused,

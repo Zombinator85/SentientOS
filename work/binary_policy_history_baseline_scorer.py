@@ -21,6 +21,7 @@ from tools.score_boolean_procedure_cycle_independent import (
     audit_text_candidate_minimum_depth,
     boolean_procedure_task_digest,
     create_boolean_procedure_score_attestation,
+    _reference_answer,
     score_boolean_procedure_cycle_program,
     score_boolean_procedure_cycle_qualification,
     score_boolean_procedure_cycle_task,
@@ -28,7 +29,7 @@ from tools.score_boolean_procedure_cycle_independent import (
 )
 
 
-SCHEMA = "sentientos.binary_policy_history_baseline_score:v1"
+SCHEMA = "sentientos.binary_policy_history_baseline_score:v2"
 ARMS = ("no-history", "static-relevant", "cumulative-relevant",
     "irrelevant-history")
 GENERATIONS = 3
@@ -37,15 +38,60 @@ REQUIRED_DEPTHS = (1, 2, 3)
 DEPTHS_PER_GENERATION = 2
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
-CLOSE_SCHEMA = "sentientos.binary_policy_history_baseline_generation_close:v1"
+CLOSE_SCHEMA = "sentientos.binary_policy_history_baseline_generation_close:v2"
 CLOSE_ATTESTATION_SCHEMA = (
-    "sentientos.binary_policy_history_baseline_close_attestation:v1")
+    "sentientos.binary_policy_history_baseline_close_attestation:v2")
 CLOSE_PACKET_SCHEMA = (
-    "sentientos.binary_policy_history_baseline_close_packet:v1")
+    "sentientos.binary_policy_history_baseline_close_packet:v2")
+
+TARGET_FAMILY_BY_GENERATION = (
+    ("baseline-target-contains-v1", "text_contains_literal"),
+    ("baseline-target-starts-v1", "text_starts_with_literal"),
+    ("baseline-target-ends-v1", "text_ends_with_literal"),
+)
+_FAMILY_WITNESS_LITERAL = "sentientos-family-witness"
+_FAMILY_WITNESS_INPUTS = (
+    _FAMILY_WITNESS_LITERAL,
+    "prefix " + _FAMILY_WITNESS_LITERAL,
+    _FAMILY_WITNESS_LITERAL + " suffix",
+    "prefix " + _FAMILY_WITNESS_LITERAL + " suffix",
+    "prefix suffix",
+)
 
 
 class BaselineScoreError(ValueError):
     """The private roster or runner responses violate the scoring contract."""
+
+
+def baseline_target_family_definitions() -> list[dict[str, str]]:
+    """Return pinned semantic witnesses for the three target-family templates.
+
+    Families are parameterized text predicates, not arbitrary cohort labels.
+    Their template functions are evaluated on shared answer-free witness
+    inputs by the reference interpreter; the returned records bind the exact
+    witness inputs and outputs without revealing any cohort answers.
+    """
+    definitions = []
+    signatures = []
+    for family_id, terminal_op in TARGET_FAMILY_BY_GENERATION:
+        program = [{"op": terminal_op, "value": _FAMILY_WITNESS_LITERAL}]
+        signature = tuple(_reference_answer({"program": program}, value)
+            for value in _FAMILY_WITNESS_INPUTS)
+        signatures.append(signature)
+        definitions.append({
+            "task_family_id": family_id,
+            "terminal_operation": terminal_op,
+            "witness_digest": _digest({
+                "family_id": family_id,
+                "terminal_operation": terminal_op,
+                "witness_inputs": list(_FAMILY_WITNESS_INPUTS),
+                "witness_outputs": list(signature),
+            }),
+        })
+    if len(set(signatures)) != len(TARGET_FAMILY_BY_GENERATION):
+        raise BaselineScoreError(
+            "baseline_score_target_family_witnesses_not_distinct")
+    return definitions
 
 
 def _canonical(value: Any) -> bytes:
@@ -60,14 +106,17 @@ def _digest(value: Any) -> str:
 def _validated_baseline_tasks(*, cohort: Mapping[str, Any]
         ) -> list[dict[str, Any]]:
     expected_cohort = {"schema_version", "cohort_id", "protocol_digest",
-        "tasks"}
+        "target_family_definitions", "tasks"}
+    expected_family_definitions = baseline_target_family_definitions()
     if (not isinstance(cohort, Mapping) or set(cohort) != expected_cohort
             or cohort.get("schema_version")
-                != "sentientos.binary_policy_history_baseline_cohort:v1"
+                != "sentientos.binary_policy_history_baseline_cohort:v2"
             or not isinstance(cohort.get("cohort_id"), str)
             or not cohort["cohort_id"]
             or not isinstance(cohort.get("protocol_digest"), str)
             or _DIGEST.fullmatch(cohort["protocol_digest"]) is None
+            or cohort.get("target_family_definitions")
+                != expected_family_definitions
             or not isinstance(cohort.get("tasks"), list)
             or len(cohort["tasks"]) != GENERATIONS * TASKS_PER_GENERATION):
         raise BaselineScoreError("baseline_score_input_invalid")
@@ -103,6 +152,13 @@ def _validated_baseline_tasks(*, cohort: Mapping[str, Any]
                 or task.get("input_type") != "text"
                 or len(task.get("program", [])) not in REQUIRED_DEPTHS):
             raise BaselineScoreError("baseline_score_task_depth_or_identity_invalid")
+        expected_family_id, expected_terminal_op = (
+            TARGET_FAMILY_BY_GENERATION[generation])
+        terminal_op = task["program"][-1].get("op")
+        if (family_id != expected_family_id
+                or terminal_op != expected_terminal_op):
+            raise BaselineScoreError(
+                "baseline_score_target_family_semantics_invalid")
         family_ids_by_generation[generation].add(family_id)
         actual_depth = len(task["program"])
         if actual_depth not in depth_counts[generation]:
@@ -513,6 +569,12 @@ def score_baseline(*, cohort: Mapping[str, Any],
                 for task in tasks[generation * TASKS_PER_GENERATION:
                     (generation + 1) * TASKS_PER_GENERATION]}))
             for generation in range(GENERATIONS)},
+        "target_family_definitions_digest": _digest(
+            cohort["target_family_definitions"]),
+        "target_family_semantic_distinctness_verified": True,
+        "target_family_pairwise_witness_count": (
+            len(TARGET_FAMILY_BY_GENERATION)
+                * (len(TARGET_FAMILY_BY_GENERATION) - 1) // 2),
         "depths_per_generation": {str(generation): {
             str(depth): DEPTHS_PER_GENERATION for depth in REQUIRED_DEPTHS}
             for generation in range(GENERATIONS)},
