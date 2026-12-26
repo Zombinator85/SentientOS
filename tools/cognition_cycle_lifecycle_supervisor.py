@@ -774,10 +774,9 @@ class CycleLifecycleRuntime:
                 pass
 
     @staticmethod
-    def _validated_saved_process_cost(*, record: Mapping[str, Any], role: str,
-            arm_condition: str | None, request_name: str,
-            payload: Mapping[str, Any]) -> tuple[Mapping[str, Any],
-                dict[str, Any]]:
+    def _validated_process_cost_record(*, record: Mapping[str, Any],
+            role: str, arm_condition: str | None, request_name: str,
+            payload_digest: str) -> tuple[Mapping[str, Any], dict[str, Any]]:
         fields = {"schema_version", "role", "arm_condition", "request_name",
             "payload_digest", "response", "wall_clock_ns", "cpu_time_ns",
             "peak_memory_bytes", "request_digest", "record_digest"}
@@ -785,7 +784,7 @@ class CycleLifecycleRuntime:
             if key != "record_digest"} if isinstance(record, Mapping) else {}
         request_digest = _digest({"role": role,
             "arm_condition": arm_condition, "request_name": request_name,
-            "payload_digest": _digest(payload)})
+            "payload_digest": payload_digest})
         cost = {key: record.get(key) for key in ("wall_clock_ns",
             "cpu_time_ns", "peak_memory_bytes")} if isinstance(record, Mapping) else {}
         if (not isinstance(record, Mapping) or set(record) != fields
@@ -794,7 +793,7 @@ class CycleLifecycleRuntime:
                 or record.get("role") != role
                 or record.get("arm_condition") != arm_condition
                 or record.get("request_name") != request_name
-                or record.get("payload_digest") != _digest(payload)
+                or record.get("payload_digest") != payload_digest
                 or record.get("request_digest") != request_digest
                 or record.get("record_digest") != _digest(semantic)
                 or not isinstance(record.get("response"), Mapping)
@@ -811,6 +810,43 @@ class CycleLifecycleRuntime:
         cost["receipt_ref"] = {"request_digest": record["request_digest"],
             "record_digest": record["record_digest"]}
         return dict(record["response"]), cost
+
+    @staticmethod
+    def _validated_saved_process_cost(*, record: Mapping[str, Any], role: str,
+            arm_condition: str | None, request_name: str,
+            payload: Mapping[str, Any]) -> tuple[Mapping[str, Any],
+                dict[str, Any]]:
+        return CycleLifecycleRuntime._validated_process_cost_record(
+            record=record, role=role, arm_condition=arm_condition,
+            request_name=request_name, payload_digest=_digest(payload))
+
+    def audit_process_cost_receipt(self, *, role: str,
+            arm_condition: str | None, request_name: str,
+            payload_digest: str, receipt_ref: Mapping[str, Any]
+            ) -> dict[str, Any]:
+        """Reload and validate one root-owned cost receipt by its exact binding."""
+        if (not isinstance(payload_digest, str)
+                or _DIGEST.fullmatch(payload_digest) is None
+                or not isinstance(receipt_ref, Mapping)
+                or set(receipt_ref) != {"request_digest", "record_digest"}):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_cost_audit_binding_invalid")
+        request_digest = _digest({"role": role,
+            "arm_condition": arm_condition, "request_name": request_name,
+            "payload_digest": payload_digest})
+        if receipt_ref.get("request_digest") != request_digest:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_cost_audit_binding_invalid")
+        self._process_cost_directory()
+        path = PROCESS_COSTS / (request_digest[7:] + ".json")
+        record = self._read_json(path=path, owner=0, group=0, mode=0o600)
+        _, cost = self._validated_process_cost_record(record=record,
+            role=role, arm_condition=arm_condition, request_name=request_name,
+            payload_digest=payload_digest)
+        if cost["receipt_ref"] != dict(receipt_ref):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_cost_audit_binding_invalid")
+        return cost
 
     def _publish_request(self, *, path: Path, payload: Mapping[str, Any],
             owner: int, group: int, directory_owner: int,
