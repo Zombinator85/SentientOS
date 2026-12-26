@@ -216,13 +216,14 @@ def prepare_binary_policy_history_source_roster(*,
     the protocol, so this function generates tasks, not acquisition attempts.
     """
     symbols = _symbol_table_from_target(target_cohort)
-    target_inputs = {row["input"] for task in target_cohort["tasks"]
+    target_inputs = {_digest({"input_type": task["input_type"],
+        "input": row["input"]}) for task in target_cohort["tasks"]
         for row in task["probe_rows"]}
     seen_inputs = set(target_inputs)
     tasks: list[dict[str, Any]] = []
 
     def make_inputs(*, source_kind: str, marker: str | None,
-            parity: int | None, task_index: int) -> list[dict[str, str]]:
+            parity: int | None, task_index: int) -> list[dict[str, Any]]:
         rows = []
         total = sum(SOURCE_PROBES_BY_ROLE.values())
         for probe_index in range(total):
@@ -233,17 +234,21 @@ def prepare_binary_policy_history_source_roster(*,
                 token_c = _nonce("w")
                 if source_kind == "first":
                     first = (marker + token_a) if positive else token_a
-                    value = f"{first} {token_b} {token_c}"
+                    value = [first, token_b, token_c]
                 elif source_kind == "last":
                     last = (token_c + marker) if positive else token_c
-                    value = f"{token_a} {token_b} {last}"
+                    value = [token_a, token_b, last]
                 else:
                     value = token_a + token_b
                     target_parity = parity if positive else 1 - parity
                     if len(value) % 2 != target_parity:
                         value += "z"
-                if value not in seen_inputs:
-                    seen_inputs.add(value)
+                input_type = ("sequence_text" if source_kind in {
+                    "first", "last"} else "text")
+                value_digest = _digest({"input_type": input_type,
+                    "input": value})
+                if value_digest not in seen_inputs:
+                    seen_inputs.add(value_digest)
                     break
             role = ("acquisition" if probe_index < 8 else
                 "qualification" if probe_index < 10 else "heldout")
@@ -264,14 +269,14 @@ def prepare_binary_policy_history_source_roster(*,
                     "sequence_first_contains_literal") else "last"
                 marker = symbols[(source_index + task_number) % len(symbols)]
                 parity = None
-                program = [{"op": "text_split_whitespace"},
-                    {"op": source_op, "value": marker}]
+                program = [{"op": source_op, "value": marker}]
             task_suffix = f"{source_index}-{secrets.token_hex(8)}"
             tasks.append({
                 "schema_version": "sentientos.boolean_procedure_cycle_task:v1",
                 "task_id": "baseline-source-task-" + task_suffix,
                 "task_family_id": family_id,
-                "input_type": "text",
+                "input_type": ("sequence_text" if kind in {"first", "last"}
+                    else "text"),
                 "program": program,
                 "recurrence_context_id": "ctx_" + secrets.token_hex(32),
                 "recurrence_context_status": "stable",

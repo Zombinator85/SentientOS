@@ -209,8 +209,11 @@ cross-task input disjointness without changing predicate behavior. The
 custodian-side candidate-library builder enumerates the declared one-, two-,
 and three-operation target templates over that table for all three terminal
 predicate families. It also includes candidate templates for proposed source
-families: first-token and last-token literal search after whitespace splitting,
-plus text-length parity as the unrelated control. The source relationship is a
+families: first-token and last-token literal search over `sequence_text`
+inputs, plus text-length parity over `text` inputs as the unrelated control.
+The sequence operations are represented directly in the supported typed
+grammar; they do not depend on the scorer accepting a text-splitting opcode.
+The source relationship is a
 design hypothesis, not a transfer result. The 982-candidate archive binds its
 digest into the target cohort audit and verifies that every target program is
 represented. A custodian-side in-memory builder now produces the proposed
