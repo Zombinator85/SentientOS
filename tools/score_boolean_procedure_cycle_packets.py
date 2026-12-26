@@ -1676,9 +1676,20 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
         close_baseline_generation)
     from work.binary_policy_history_candidate_library import (
         verify_binary_policy_history_candidate_library)
+    from work.binary_policy_history_selection import (
+        binary_policy_procedure_archive_digest)
 
     if read_response is None:
         read_response = _read_runner_response
+
+    def has_raw_answer(value: Any) -> bool:
+        if isinstance(value, Mapping):
+            return any(field in {"target_output", "raw_target_output",
+                    "target_answer", "heldout_answer", "heldout_answers"}
+                or has_raw_answer(item) for field, item in value.items())
+        if isinstance(value, list):
+            return any(has_raw_answer(item) for item in value)
+        return False
 
     fields = {"schema_version", "action", "freeze_digest",
         "generation_index", "response_names_by_arm"}
@@ -1783,6 +1794,28 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
             receipt = packet.get("acquisition_receipt") if isinstance(
                 packet, Mapping) else None
             response = packet.get("response") if isinstance(packet, Mapping) else None
+            task = task_by_digest[task_digest]
+            task_candidates = [candidate for candidate in archive["candidates"]
+                if candidate.get("task_family_id") == task["task_family_id"]]
+            expected_archive_digest = binary_policy_procedure_archive_digest(
+                task_candidates)
+            receipt_fields = {"schema_version", "task_digest", "task_family_id",
+                "procedure_archive_digest", "policy_selection_receipt_digest",
+                "selected_query_policy_id", "initial_candidate_count",
+                "final_candidate_count", "feedback_label_count",
+                "query_selection_program_probe_evaluations",
+                "feedback_filter_program_evaluations", "remaining_probe_count",
+                "feedback_records", "response_digest", "candidate_program_digest",
+                "qualification_performed", "heldout_answers_accessed",
+                "target_output_values_accessed", "persistent_write_performed",
+                "authority", "acquisition_digest"}
+            session = packet.get("session") if isinstance(packet, Mapping) else None
+            response_fields_valid = (isinstance(response, Mapping)
+                and set(response) == {"schema_version", "task_digest", "status",
+                    "candidate_program"}
+                and response.get("schema_version") == PROGRAM_RESPONSE_SCHEMA
+                and response.get("task_digest") == task_digest
+                and response.get("status") in {"candidate", "abstained"})
             if (not isinstance(packet, Mapping)
                     or set(packet) != {"schema_version", "action", "arm_condition",
                         "task_digest", "protocol_digest", "scorer_software_digest",
@@ -1799,22 +1832,85 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
                     or packet.get("scorer_software_digest")
                         != freeze["scorer_software_digest"]
                     or packet.get("signing_key_id") != signing_key_id
-                    or packet.get("status") != "complete"
+                    or packet.get("status") != response.get("status")
+                    or packet.get("status") not in {"candidate", "abstained"}
                     or packet.get("feedback_request") is not None
-                    or not isinstance(packet.get("session"), Mapping)
-                    or not isinstance(response, Mapping)
+                    or not isinstance(session, Mapping)
+                    or not response_fields_valid
                     or not isinstance(receipt, Mapping)
+                    or set(receipt) != receipt_fields
                     or packet.get("target_output_value_accessed") is not False
                     or packet.get("authority") is not False
+                    or has_raw_answer(packet)
                     or packet.get("packet_digest") != _digest(semantic)
                     or not _valid_digest(packet.get(
                         "policy_selection_receipt_digest"))
+                    or session.get("schema_version") !=
+                        "sentientos.binary_policy_history_task_acquisition_session:v1"
+                    or session.get("task_digest") != task_digest
+                    or session.get("task_family_id") != task["task_family_id"]
+                    or session.get("procedure_archive_digest")
+                        != expected_archive_digest
+                    or session.get("initial_candidate_count")
+                        != len(task_candidates)
+                    or session.get("policy_selection_receipt_digest")
+                        != packet.get("policy_selection_receipt_digest")
+                    or not isinstance(session.get("current_candidates"), list)
+                    or not isinstance(session.get("feedback_records"), list)
+                    or not isinstance(session.get("remaining_probe_pool"), list)
+                    or session.get("status") != response.get("status")
+                    or session.get("response") != dict(response)
+                    or session.get("session_digest") != _digest({
+                        field: value for field, value in session.items()
+                        if field != "session_digest"})
+                    or receipt.get("schema_version") !=
+                        "sentientos.binary_policy_history_task_acquisition:v1"
+                    or receipt.get("task_digest") != task_digest
+                    or receipt.get("task_family_id") != task["task_family_id"]
+                    or receipt.get("procedure_archive_digest")
+                        != expected_archive_digest
+                    or receipt.get("policy_selection_receipt_digest")
+                        != packet.get("policy_selection_receipt_digest")
+                    or receipt.get("selected_query_policy_id")
+                        != session.get("selected_query_policy_id")
+                    or receipt.get("selected_query_policy_id") not in {
+                        "maximum_entropy:v1", "first_discriminating_split:v1"}
+                    or receipt.get("initial_candidate_count")
+                        != len(task_candidates)
+                    or receipt.get("final_candidate_count")
+                        != len(session.get("current_candidates", []))
+                    or (response.get("status") == "candidate"
+                        and not any(candidate.get("program")
+                            == response.get("candidate_program")
+                            for candidate in session["current_candidates"]))
+                    or receipt.get("feedback_records")
+                        != session.get("feedback_records")
+                    or receipt.get("feedback_label_count")
+                        != len(session.get("feedback_records", []))
+                    or receipt.get("query_selection_program_probe_evaluations")
+                        != session.get("query_selection_program_probe_evaluations")
+                    or receipt.get("feedback_filter_program_evaluations")
+                        != session.get("feedback_filter_program_evaluations")
+                    or receipt.get("remaining_probe_count")
+                        != len(session.get("remaining_probe_pool", []))
+                    or type(receipt.get("query_selection_program_probe_evaluations"))
+                        is not int
+                    or type(receipt.get("feedback_filter_program_evaluations"))
+                        is not int
+                    or receipt.get("qualification_performed") is not False
+                    or receipt.get("heldout_answers_accessed") is not False
+                    or receipt.get("target_output_values_accessed") is not False
+                    or receipt.get("persistent_write_performed") is not False
+                    or receipt.get("authority") is not False
                     or not _valid_digest(receipt.get("acquisition_digest"))
                     or receipt.get("acquisition_digest") != _digest({
                         field: value for field, value in receipt.items()
                         if field != "acquisition_digest"})
                     or receipt.get("response_digest") != _digest(
-                        dict(response))):
+                        dict(response))
+                    or receipt.get("candidate_program_digest") != (
+                        _digest(response["candidate_program"])
+                        if response["candidate_program"] is not None else None)):
                 raise CycleOraclePacketError(
                     "cycle_oracle_binary_generation_runner_packet_invalid")
             responses[arm][task_digest] = response
