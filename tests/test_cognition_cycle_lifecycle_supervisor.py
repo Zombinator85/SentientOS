@@ -21,6 +21,7 @@ from tools.cognition_cycle_lifecycle_supervisor import (
     acquire_target_generation,
     build_lifecycle_protocol_plan,
     build_policy_attestation_request,
+    build_policy_attestation_batch_request,
     build_seed_policy,
     build_target_policy,
     new_lifecycle_checkpoint,
@@ -265,6 +266,99 @@ def test_no_history_policy_attestation_does_not_include_private_receipt_refs():
     assert request["action"] == "policy_attestation"
     assert "seed_close_result_name" not in request
     assert "generation_close_result_names" not in request
+
+
+def test_history_policy_batch_request_binds_exact_arm_and_close_prefix():
+    policies = [
+        {"arm_condition": "library-cumulative-history",
+            "history_policy": "cumulative_closed_generations",
+            "generation_index": 2, "task_digest": "sha256:" + "1" * 64},
+        {"arm_condition": "library-cumulative-history",
+            "history_policy": "cumulative_closed_generations",
+            "generation_index": 2, "task_digest": "sha256:" + "2" * 64},
+    ]
+    request = build_policy_attestation_batch_request(
+        policies=policies, cohort_digest="sha256:" + "a" * 64,
+        seed_cohort_digest="sha256:" + "b" * 64,
+        protocol_digest="sha256:" + "c" * 64,
+        scorer_software_digest="sha256:" + "d" * 64,
+        signing_key_id="cycle-oracle-test",
+        seed_close_result_name="cycle-score-seed-close.result.json",
+        generation_close_result_names=[
+            "cycle-score-generation-0-close.result.json",
+            "cycle-score-generation-1-close.result.json"])
+
+    assert request["action"] == "history_policy_attestation_batch"
+    assert request["strategy_policies"] == policies
+    assert request["generation_close_result_names"] == [
+        "cycle-score-generation-0-close.result.json",
+        "cycle-score-generation-1-close.result.json"]
+
+
+def test_history_policy_batch_runtime_binds_every_task_attestation(monkeypatch):
+    policies = [
+        {"arm_condition": "library-static-history",
+            "history_policy": "static_seed", "generation_index": 1,
+            "task_digest": "sha256:" + "1" * 64,
+            "task_profile_digest": "sha256:" + "3" * 64,
+            "policy_digest": "sha256:" + "5" * 64},
+        {"arm_condition": "library-static-history",
+            "history_policy": "static_seed", "generation_index": 1,
+            "task_digest": "sha256:" + "2" * 64,
+            "task_profile_digest": "sha256:" + "3" * 64,
+            "policy_digest": "sha256:" + "6" * 64},
+    ]
+    semantic = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_packet:v1",
+        "action": "history_policy_attestation_batch",
+        "cohort_digest": "sha256:" + "a" * 64,
+        "seed_cohort_digest": "sha256:" + "b" * 64,
+        "generation_index": 1,
+        "protocol_digest": "sha256:" + "c" * 64,
+        "scorer_software_digest": "sha256:" + "d" * 64,
+        "signing_key_id": "cycle-oracle-test",
+        "policy_attestations": [{
+            "strategy_policy": policy,
+            "attestation": {"policy_digest": policy["policy_digest"],
+                "task_digest": policy["task_digest"],
+                "arm_condition": policy["arm_condition"]}}
+            for policy in policies],
+        "history_profile_count": 1,
+        "history_selection_build_count": 1,
+        "answer_values_revealed": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    packet = {**semantic, "packet_digest": _digest(semantic),
+        "oracle_public_key_hex": "e" * 64}
+    monkeypatch.setattr(CycleLifecycleRuntime, "oracle_request",
+        lambda self, *, request_name, payload: (packet, None))
+    runtime = object.__new__(CycleLifecycleRuntime)
+    results, measurement = runtime.attest_target_policy_batch(
+        request_name="cycle-score-test-policy-batch.json",
+        policies=policies, cohort_digest=semantic["cohort_digest"],
+        seed_cohort_digest=semantic["seed_cohort_digest"],
+        protocol_digest=semantic["protocol_digest"],
+        scorer_software_digest=semantic["scorer_software_digest"],
+        signing_key_id=semantic["signing_key_id"],
+        seed_close_result_name="cycle-score-seed-close.result.json")
+
+    assert [entry["strategy_policy"] for entry in results] == policies
+    assert measurement is None
+    tampered = {**packet, "history_selection_build_count": 2}
+    monkeypatch.setattr(CycleLifecycleRuntime, "oracle_request",
+        lambda self, *, request_name, payload: (tampered, None))
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_history_policy_batch_invalid"):
+        runtime.attest_target_policy_batch(
+            request_name="cycle-score-test-policy-batch.json",
+            policies=policies, cohort_digest=semantic["cohort_digest"],
+            seed_cohort_digest=semantic["seed_cohort_digest"],
+            protocol_digest=semantic["protocol_digest"],
+            scorer_software_digest=semantic["scorer_software_digest"],
+            signing_key_id=semantic["signing_key_id"],
+            seed_close_result_name="cycle-score-seed-close.result.json")
 
 
 def test_lifecycle_checkpoint_rejects_skipped_or_out_of_order_closes():
@@ -751,16 +845,29 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
 
     def policy_builder(**kwargs):
         task_digest = supervisor.boolean_procedure_task_digest(task=kwargs["task"])
+        history_policy = {
+            "no-library-no-history": "none",
+            "library-no-history": "none",
+            "no-library-static-history": "static_seed",
+            "library-static-history": "static_seed",
+            "no-library-cumulative-history":
+                "cumulative_closed_generations",
+            "library-cumulative-history":
+                "cumulative_closed_generations",
+            "ordinary-exposure": "ordinary_exposure",
+        }[kwargs["arm_condition"]]
         return {"policy_digest": "sha256:" + "c" * 64,
             "task_digest": task_digest,
             "arm_condition": kwargs["arm_condition"],
-            "generation_index": kwargs["generation_index"]}
+            "generation_index": kwargs["generation_index"],
+            "history_policy": history_policy}
 
     monkeypatch.setattr(supervisor, "build_target_policy", policy_builder)
 
     class FakeRuntime:
         def __init__(self):
             self.policies = []
+            self.policy_batches = []
             self.acquisitions = []
             self.close = None
 
@@ -768,6 +875,20 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
             self.policies.append(kwargs)
             return ({"attestation": {"policy_digest":
                 kwargs["policy"]["policy_digest"]}}, None)
+
+        def attest_target_policy_batch(self, **kwargs):
+            self.policy_batches.append(kwargs)
+            return ([{"strategy_policy": dict(policy),
+                "attestation": {"policy_digest": policy["policy_digest"],
+                    "task_digest": policy["task_digest"],
+                    "arm_condition": policy["arm_condition"]}}
+                for policy in kwargs["policies"]],
+                {"wall_clock_ns": 11, "cpu_time_ns": 7,
+                    "peak_memory_bytes": 101})
+
+        @staticmethod
+        def process_cost_record(measurement):
+            return dict(measurement)
 
         def acquire_one(self, **kwargs):
             self.acquisitions.append(kwargs)
@@ -797,15 +918,37 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
         oracle_public_key_hex=(b"x" * 32).hex(), request_prefix="pilot")
 
     expected_count = len(CYCLE_CONDITIONS) * 2
-    assert len(runtime.policies) == expected_count
+    history_conditions = sum(condition in {
+        "no-library-static-history", "library-static-history",
+        "no-library-cumulative-history", "library-cumulative-history"}
+        for condition in CYCLE_CONDITIONS)
+    assert len(runtime.policies) == (
+        len(CYCLE_CONDITIONS) - history_conditions) * 2
+    assert len(runtime.policy_batches) == history_conditions
+    assert sum(len(call["policies"]) for call in runtime.policy_batches) == (
+        history_conditions * 2)
     assert len(runtime.acquisitions) == expected_count
     assert all(call["generation_close_result_names"] == [
         f"cycle-score-generation-{index}-close.result.json"
         for index in range(generation_index)] for call in runtime.policies)
+    assert all(call["generation_close_result_names"] == [
+        f"cycle-score-generation-{index}-close.result.json"
+        for index in range(generation_index)]
+        for call in runtime.policy_batches)
     assert set(runtime.close["responses"]) == set(CYCLE_CONDITIONS)
     assert all(len(runtime.close["responses"][condition]) == 2
         for condition in CYCLE_CONDITIONS)
     assert all(len(task_results[condition]) == 2
         for condition in CYCLE_CONDITIONS)
     assert close_packet["action"] == "generation_close"
-    assert costs == []
+    assert len(costs) == history_conditions
+    for condition in CYCLE_CONDITIONS:
+        condition_process_count = sum(
+            result["process_cost"]["process_count"]
+            for result in task_results[condition])
+        expected_process_count = int(
+            condition in {
+                "no-library-static-history", "library-static-history",
+                "no-library-cumulative-history",
+                "library-cumulative-history"})
+        assert condition_process_count == expected_process_count

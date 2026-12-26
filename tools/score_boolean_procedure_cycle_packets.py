@@ -23,6 +23,7 @@ from typing import Any
 
 from tools.score_boolean_procedure_cycle_independent import (
     CYCLE_CONDITIONS,
+    MAX_TARGET_TASKS_PER_GENERATION,
     PROGRAM_RESPONSE_SCHEMA,
     BooleanProcedureScoreError,
     boolean_procedure_task_digest,
@@ -1908,6 +1909,180 @@ def _process_request(*, request: Mapping[str, Any],
             "signing_key_id": key_id,
             "strategy_policy": expected_policy,
             "attestation": attestation,
+            "answer_values_revealed": False,
+            "heldout_answers_accessed": False,
+            "authority": False,
+        }
+        return {**semantic, "packet_digest": _digest(semantic),
+            "oracle_public_key_hex": public_key.hex()}
+    if request.get("action") == "history_policy_attestation_batch":
+        expected = common | {"generation_index", "strategy_policies",
+            "seed_close_result_name"}
+        raw_policies = request.get("strategy_policies")
+        if (not isinstance(raw_policies, list) or not raw_policies
+                or len(raw_policies) > MAX_TARGET_TASKS_PER_GENERATION
+                or any(not isinstance(policy, Mapping)
+                    for policy in raw_policies)):
+            raise CycleOraclePacketError(
+                "cycle_oracle_history_policy_batch_invalid")
+        try:
+            supplied_policies = [verify_cycle_strategy_policy(policy=policy)
+                for policy in raw_policies]
+        except ValueError as exc:
+            raise CycleOraclePacketError(
+                "cycle_oracle_history_policy_batch_invalid") from exc
+        first = supplied_policies[0]
+        arm_condition = first.get("arm_condition")
+        history_policy = first.get("history_policy")
+        generation_index = request.get("generation_index")
+        is_static = history_policy == "static_seed"
+        is_cumulative = history_policy == "cumulative_closed_generations"
+        allowed_arms = ({
+            "no-library-static-history", "library-static-history"}
+            if is_static else {
+            "no-library-cumulative-history", "library-cumulative-history"})
+        if (not (is_static or is_cumulative)
+                or arm_condition not in allowed_arms
+                or type(generation_index) is not int
+                or not 0 <= generation_index < 3
+                or any(policy.get("arm_condition") != arm_condition
+                    or policy.get("history_policy") != history_policy
+                    or policy.get("generation_index") != generation_index
+                    for policy in supplied_policies)
+                or len({policy.get("task_digest")
+                    for policy in supplied_policies}) != len(supplied_policies)):
+            raise CycleOraclePacketError(
+                "cycle_oracle_history_policy_batch_invalid")
+        if is_cumulative:
+            expected.add("generation_close_result_names")
+        if set(request) != expected:
+            raise CycleOraclePacketError(
+                "cycle_oracle_history_policy_batch_invalid")
+
+        task_profiles: list[str] = []
+        for supplied in supplied_policies:
+            task = _find_task(cohort=cohort,
+                generation_index=generation_index, arm_condition=arm_condition,
+                task_digest=supplied["task_digest"])
+            profile = cycle_task_profile_digest(task=task)
+            if supplied.get("task_profile_digest") != profile:
+                raise CycleOraclePacketError(
+                    "cycle_oracle_policy_task_profile_mismatch")
+            task_profiles.append(profile)
+
+        receipt = _read_seed_close_result(
+            result_name=request["seed_close_result_name"])
+        generation_results: list[Mapping[str, Any]] = []
+        if is_cumulative:
+            names = request.get("generation_close_result_names")
+            if (not isinstance(names, list) or len(names) != generation_index
+                    or any(not isinstance(name, str)
+                        or _NAME.fullmatch(name) is None
+                        or not name.endswith(".result.json")
+                        for name in names)
+                    or len(set(names)) != len(names)):
+                raise CycleOraclePacketError(
+                    "cycle_oracle_generation_history_prefix_invalid")
+            generation_results = [_read_generation_close_result(
+                result_name=name) for name in names]
+        expected_history_sources = ["seed", *(
+            f"generation-{index}" for index in range(generation_index)
+            if is_cumulative)]
+        expected_closures = [receipt["close_digest"], *(
+            result["close_receipt"]["close_digest"]
+            for result in generation_results)]
+
+        selection_cache: dict[str, tuple[Mapping[str, Any],
+            Mapping[str, Any], Mapping[str, Any]]] = {}
+        for profile_digest in sorted(set(task_profiles)):
+            selector_inputs: dict[str, Any] = {
+                "task_profile_digest": profile_digest,
+                "procedure_archive_digest": first[
+                    "procedure_archive_digest"],
+                "strategy_revision_digests": first[
+                    "strategy_revision_digests"],
+                "protocol_digest": request["protocol_digest"],
+                "scorer_software_digest": request[
+                    "scorer_software_digest"],
+                "signing_key_id": key_id, "public_key": public_key,
+            }
+            if is_cumulative:
+                selection = _select_cumulative_history(
+                    seed_receipt=receipt, seed_cohort=seed_cohort,
+                    cohort=cohort, arm_condition=arm_condition,
+                    target_generation_index=generation_index,
+                    generation_close_results=generation_results,
+                    **selector_inputs)
+                selection_inputs = {
+                    "seed_receipt": receipt, "seed_cohort": seed_cohort,
+                    "cohort": cohort, "arm_condition": arm_condition,
+                    "target_generation_index": generation_index,
+                    "generation_close_results": generation_results,
+                    **selector_inputs}
+            else:
+                selection = _select_seed_history(receipt=receipt,
+                    seed_cohort=seed_cohort,
+                    target_generation_index=generation_index,
+                    **selector_inputs)
+                selection_inputs = {
+                    "receipt": receipt, "seed_cohort": seed_cohort,
+                    "target_generation_index": generation_index,
+                    **selector_inputs}
+            selection_cache[profile_digest] = (
+                selection, selection_inputs,
+                {"selection_digest": selection["selection_digest"],
+                    "outcome_receipts_reverified": True,
+                    "history_inventory_reverified": True,
+                    "authority": False})
+
+        attested_policies: list[dict[str, Any]] = []
+        for supplied, profile_digest in zip(supplied_policies, task_profiles):
+            selection, selection_inputs, selection_proof = (
+                selection_cache[profile_digest])
+            expected_policy = build_cycle_strategy_policy(
+                arm_condition=arm_condition,
+                task_digest=supplied["task_digest"],
+                task_profile_digest=profile_digest,
+                generation_index=generation_index,
+                history_source_ids=expected_history_sources,
+                history_closure_digests=expected_closures,
+                strategy_revision_digests=first[
+                    "strategy_revision_digests"],
+                selection_record=selection,
+                procedure_archive_digest=first[
+                    "procedure_archive_digest"])
+            if supplied != expected_policy:
+                raise CycleOraclePacketError(
+                    "cycle_oracle_history_policy_replay_mismatch")
+
+            def reuse_verified_selection(*, selection_record: Mapping[str, Any],
+                    **inputs: Any) -> dict[str, Any]:
+                if (dict(selection_record) != dict(selection)
+                        or inputs != dict(selection_inputs)):
+                    raise CycleOraclePacketError(
+                        "cycle_oracle_history_selection_replay_mismatch")
+                return dict(selection_proof)
+
+            attestation = create_cycle_strategy_policy_attestation(
+                protocol_digest=request["protocol_digest"],
+                scorer_software_digest=request["scorer_software_digest"],
+                signing_key_id=key_id, policy=expected_policy, signer=key.sign,
+                selection_record=selection, selection_inputs=selection_inputs,
+                selection_reverifier=reuse_verified_selection)
+            attested_policies.append({"strategy_policy": expected_policy,
+                "attestation": attestation})
+        semantic = {
+            "schema_version": PACKET_SCHEMA,
+            "action": "history_policy_attestation_batch",
+            "cohort_digest": request["cohort_digest"],
+            "seed_cohort_digest": request["seed_cohort_digest"],
+            "generation_index": generation_index,
+            "protocol_digest": request["protocol_digest"],
+            "scorer_software_digest": request["scorer_software_digest"],
+            "signing_key_id": key_id,
+            "policy_attestations": attested_policies,
+            "history_profile_count": len(selection_cache),
+            "history_selection_build_count": len(selection_cache),
             "answer_values_revealed": False,
             "heldout_answers_accessed": False,
             "authority": False,

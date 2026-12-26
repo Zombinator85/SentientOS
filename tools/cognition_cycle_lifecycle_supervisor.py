@@ -947,6 +947,76 @@ class CycleLifecycleRuntime:
                 "cycle_supervisor_target_policy_attestation_invalid")
         return packet, measurement
 
+    def attest_target_policy_batch(self, *, request_name: str,
+            policies: Sequence[Mapping[str, Any]], cohort_digest: str,
+            seed_cohort_digest: str, protocol_digest: str,
+            scorer_software_digest: str, signing_key_id: str,
+            seed_close_result_name: str,
+            generation_close_result_names: Sequence[str] = ()
+            ) -> tuple[list[Mapping[str, Any]], Any]:
+        """Attest task-bound history policies after one selection replay/profile."""
+        request = build_policy_attestation_batch_request(
+            policies=policies, cohort_digest=cohort_digest,
+            seed_cohort_digest=seed_cohort_digest,
+            protocol_digest=protocol_digest,
+            scorer_software_digest=scorer_software_digest,
+            signing_key_id=signing_key_id,
+            seed_close_result_name=seed_close_result_name,
+            generation_close_result_names=generation_close_result_names)
+        packet, measurement = self.oracle_request(request_name=request_name,
+            payload=request)
+        semantic = {key: value for key, value in packet.items()
+            if key not in {"packet_digest", "oracle_public_key_hex"}}
+        expected_fields = {"schema_version", "action", "cohort_digest",
+            "seed_cohort_digest", "generation_index", "protocol_digest",
+            "scorer_software_digest", "signing_key_id", "policy_attestations",
+            "history_profile_count", "history_selection_build_count",
+            "answer_values_revealed", "heldout_answers_accessed", "authority",
+            "packet_digest", "oracle_public_key_hex"}
+        entries = packet.get("policy_attestations")
+        unique_profiles = {policy.get("task_profile_digest")
+            for policy in policies}
+        if (set(packet) != expected_fields
+                or packet.get("schema_version")
+                    != "sentientos.boolean_procedure_cycle_oracle_packet:v1"
+                or packet.get("action") != "history_policy_attestation_batch"
+                or packet.get("cohort_digest") != cohort_digest
+                or packet.get("seed_cohort_digest") != seed_cohort_digest
+                or packet.get("generation_index")
+                    != policies[0].get("generation_index")
+                or packet.get("protocol_digest") != protocol_digest
+                or packet.get("scorer_software_digest")
+                    != scorer_software_digest
+                or packet.get("signing_key_id") != signing_key_id
+                or packet.get("packet_digest") != _digest(semantic)
+                or not isinstance(packet.get("oracle_public_key_hex"), str)
+                or re.fullmatch(r"[0-9a-f]{64}",
+                    packet["oracle_public_key_hex"]) is None
+                or packet.get("history_profile_count") != len(unique_profiles)
+                or packet.get("history_selection_build_count")
+                    != len(unique_profiles)
+                or packet.get("answer_values_revealed") is not False
+                or packet.get("heldout_answers_accessed") is not False
+                or packet.get("authority") is not False
+                or not isinstance(entries, list) or len(entries) != len(policies)):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_history_policy_batch_invalid")
+        for entry, policy in zip(entries, policies):
+            attestation = (entry.get("attestation")
+                if isinstance(entry, Mapping) else None)
+            if (not isinstance(entry, Mapping)
+                    or set(entry) != {"strategy_policy", "attestation"}
+                    or entry.get("strategy_policy") != dict(policy)
+                    or not isinstance(attestation, Mapping)
+                    or attestation.get("policy_digest")
+                        != policy.get("policy_digest")
+                    or attestation.get("task_digest") != policy.get("task_digest")
+                    or attestation.get("arm_condition")
+                        != policy.get("arm_condition")):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_history_policy_batch_invalid")
+        return [dict(entry) for entry in entries], measurement
+
     def close_cohort(self, *, request_name: str, action: str,
             cohort_digest: str, seed_cohort_digest: str,
             protocol_digest: str, scorer_software_digest: str,
@@ -1509,25 +1579,25 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
         condition_responses[arm_condition] = {}
         condition_bindings[arm_condition] = {}
         task_results[arm_condition] = []
-        for task_index, task in enumerate(tasks):
-            task_digest = boolean_procedure_task_digest(task=task)
-            policy = build_target_policy(cohort=cohort,
-                seed_cohort=seed_cohort, task=task,
-                arm_condition=arm_condition,
-                generation_index=generation_index,
-                seed_close_receipt=seed_close_receipt,
-                generation_close_results=generation_close_results,
-                procedure_archive_digest=procedure_archive_digest,
-                strategy_revisions=strategy_revisions,
-                protocol_digest=protocol_digest,
-                scorer_software_digest=scorer_software_digest,
-                signing_key_id=signing_key_id,
-                oracle_public_key=oracle_public_key)
-            slug = _RUNNER_SLUGS[arm_condition]
-            task_prefix = f"{request_prefix}-g{generation_index}-{slug}-t{task_index}"
-            policy_packet, measurement = runtime.attest_target_policy(
-                request_name=f"cycle-score-{task_prefix}-policy.json",
-                policy=policy, cohort_digest=cohort_digest,
+        policies = [build_target_policy(cohort=cohort,
+            seed_cohort=seed_cohort, task=task,
+            arm_condition=arm_condition,
+            generation_index=generation_index,
+            seed_close_receipt=seed_close_receipt,
+            generation_close_results=generation_close_results,
+            procedure_archive_digest=procedure_archive_digest,
+            strategy_revisions=strategy_revisions,
+            protocol_digest=protocol_digest,
+            scorer_software_digest=scorer_software_digest,
+            signing_key_id=signing_key_id,
+            oracle_public_key=oracle_public_key) for task in tasks]
+        batch_policy_cost: Mapping[str, int | None] | None = None
+        if policies[0]["history_policy"] in {
+                "static_seed", "cumulative_closed_generations"}:
+            policy_packets, measurement = runtime.attest_target_policy_batch(
+                request_name=f"cycle-score-{request_prefix}-g{generation_index}-"
+                    f"{_RUNNER_SLUGS[arm_condition]}-policy-batch.json",
+                policies=policies, cohort_digest=cohort_digest,
                 seed_cohort_digest=seed_cohort_digest,
                 protocol_digest=protocol_digest,
                 scorer_software_digest=scorer_software_digest,
@@ -1536,16 +1606,45 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
                 generation_close_result_names=[
                     f"cycle-score-generation-{index}-close.result.json"
                     for index in range(generation_index)])
-            policy_costs: list[dict[str, int | None]] = []
             if measurement is not None:
-                cost = runtime.process_cost_record(measurement)
-                if cost is not None:
-                    costs.append(cost)
-                    policy_costs.append(cost)
+                batch_policy_cost = runtime.process_cost_record(measurement)
+                costs.append(batch_policy_cost)
+        else:
+            policy_packets = []
+            for task_index, policy in enumerate(policies):
+                policy_packet, measurement = runtime.attest_target_policy(
+                    request_name=f"cycle-score-{request_prefix}-g{generation_index}-"
+                        f"{_RUNNER_SLUGS[arm_condition]}-t{task_index}-policy.json",
+                    policy=policy, cohort_digest=cohort_digest,
+                    seed_cohort_digest=seed_cohort_digest,
+                    protocol_digest=protocol_digest,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id,
+                    seed_close_result_name="cycle-score-seed-close.result.json",
+                    generation_close_result_names=[
+                        f"cycle-score-generation-{index}-close.result.json"
+                        for index in range(generation_index)])
+                policy_packets.append({"strategy_policy": dict(policy),
+                    "attestation": policy_packet.get("attestation")})
+                if measurement is not None:
+                    costs.append(runtime.process_cost_record(measurement))
+
+        for task_index, (task, policy, policy_packet) in enumerate(zip(
+                tasks, policies, policy_packets)):
+            task_digest = boolean_procedure_task_digest(task=task)
+            if policy_packet.get("strategy_policy") != dict(policy):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_target_policy_attestation_invalid")
             attestation = policy_packet.get("attestation")
             if not isinstance(attestation, Mapping):
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_target_policy_attestation_invalid")
+            slug = _RUNNER_SLUGS[arm_condition]
+            task_prefix = f"{request_prefix}-g{generation_index}-{slug}-t{task_index}"
+            policy_costs: list[dict[str, int | None]] = []
+            if task_index == 0 and batch_policy_cost is not None:
+                # Charge shared selection replay exactly once in the arm total.
+                policy_costs.append(dict(batch_policy_cost))
             release = release_boolean_procedure_acquisition_examples(task=task)
             acquired, acquisition_costs = runtime.acquire_one(
                 arm_condition=arm_condition, request_prefix=task_prefix,
@@ -2168,6 +2267,66 @@ def build_policy_attestation_request(*, policy: Mapping[str, Any],
         common["action"] = "policy_attestation"
     else:
         raise CognitionCycleLifecycleError("cycle_supervisor_history_policy_invalid")
+    return common
+
+
+def build_policy_attestation_batch_request(*,
+        policies: Sequence[Mapping[str, Any]], cohort_digest: str,
+        seed_cohort_digest: str, protocol_digest: str,
+        scorer_software_digest: str, signing_key_id: str,
+        seed_close_result_name: str,
+        generation_close_result_names: Sequence[str] = ()
+        ) -> dict[str, Any]:
+    """Build a bounded history-only batch of task-bound policy requests."""
+    from tools.score_boolean_procedure_cycle_independent import (
+        MAX_TARGET_TASKS_PER_GENERATION,
+    )
+
+    if (not isinstance(policies, Sequence)
+            or isinstance(policies, (str, bytes, bytearray))
+            or not policies
+            or len(policies) > MAX_TARGET_TASKS_PER_GENERATION
+            or any(not isinstance(policy, Mapping) for policy in policies)):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_history_policy_batch_invalid")
+    first = policies[0]
+    arm_condition = first.get("arm_condition")
+    generation_index = first.get("generation_index")
+    history_policy = first.get("history_policy")
+    if (history_policy not in {
+            "static_seed", "cumulative_closed_generations"}
+            or not isinstance(seed_close_result_name, str)
+            or _RESULT_NAME.fullmatch(seed_close_result_name) is None
+            or any(policy.get("arm_condition") != arm_condition
+                or policy.get("generation_index") != generation_index
+                or policy.get("history_policy") != history_policy
+                for policy in policies)):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_history_policy_batch_invalid")
+    if history_policy == "cumulative_closed_generations":
+        if (type(generation_index) is not int
+                or len(generation_close_result_names) != generation_index
+                or any(not isinstance(name, str)
+                    or _RESULT_NAME.fullmatch(name) is None
+                    for name in generation_close_result_names)):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_generation_close_references_invalid")
+    common = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_request:v1",
+        "cohort_digest": cohort_digest,
+        "seed_cohort_digest": seed_cohort_digest,
+        "protocol_digest": protocol_digest,
+        "scorer_software_digest": scorer_software_digest,
+        "signing_key_id": signing_key_id,
+        "generation_index": generation_index,
+        "action": "history_policy_attestation_batch",
+        "strategy_policies": [dict(policy) for policy in policies],
+        "seed_close_result_name": seed_close_result_name,
+    }
+    if history_policy == "cumulative_closed_generations":
+        common["generation_close_result_names"] = list(
+            generation_close_result_names)
     return common
 
 
