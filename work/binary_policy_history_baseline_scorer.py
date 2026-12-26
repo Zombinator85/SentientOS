@@ -76,6 +76,8 @@ def _validated_baseline_tasks(*, cohort: Mapping[str, Any]
     seen_ids: set[str] = set()
     seen_contexts: set[str] = set()
     seen_inputs: set[str] = set()
+    family_ids_by_generation: dict[int, set[str]] = {
+        generation: set() for generation in range(GENERATIONS)}
     depth_counts = {generation: {depth: 0 for depth in REQUIRED_DEPTHS}
         for generation in range(GENERATIONS)}
     for index, raw_task in enumerate(cohort["tasks"]):
@@ -85,6 +87,7 @@ def _validated_baseline_tasks(*, cohort: Mapping[str, Any]
         generation = index // TASKS_PER_GENERATION
         task_id = task.get("task_id")
         context_id = task.get("recurrence_context_id")
+        family_id = task.get("task_family_id")
         try:
             boolean_procedure_task_digest(task=task)
             depth = audit_text_candidate_minimum_depth(task=task)
@@ -93,11 +96,14 @@ def _validated_baseline_tasks(*, cohort: Mapping[str, Any]
         if (not isinstance(task_id, str) or task_id in seen_ids
                 or not isinstance(context_id, str)
                 or context_id in seen_contexts
+                or not isinstance(family_id, str)
+                or _ID.fullmatch(family_id) is None
                 or depth.get("minimum_depth_verified") is not True
                 or depth.get("grammar_id") != TEXT_CANDIDATE_GRAMMAR
                 or task.get("input_type") != "text"
                 or len(task.get("program", [])) not in REQUIRED_DEPTHS):
             raise BaselineScoreError("baseline_score_task_depth_or_identity_invalid")
+        family_ids_by_generation[generation].add(family_id)
         actual_depth = len(task["program"])
         if actual_depth not in depth_counts[generation]:
             raise BaselineScoreError("baseline_score_task_depth_invalid")
@@ -117,6 +123,12 @@ def _validated_baseline_tasks(*, cohort: Mapping[str, Any]
     if any(counts != expected_depth_counts
             for counts in depth_counts.values()):
         raise BaselineScoreError("baseline_score_depth_balance_invalid")
+    if (any(len(family_ids) != 1
+            for family_ids in family_ids_by_generation.values())
+            or len({next(iter(family_ids))
+                for family_ids in family_ids_by_generation.values()})
+                != GENERATIONS):
+        raise BaselineScoreError("baseline_score_target_family_contract_invalid")
 
     return tasks
 
@@ -496,6 +508,11 @@ def score_baseline(*, cohort: Mapping[str, Any],
         "generation_count": GENERATIONS,
         "task_count_per_generation": TASKS_PER_GENERATION,
         "task_roster_digest": _digest(task_digests),
+        "target_family_ids_by_generation": {
+            str(generation): next(iter({task["task_family_id"]
+                for task in tasks[generation * TASKS_PER_GENERATION:
+                    (generation + 1) * TASKS_PER_GENERATION]}))
+            for generation in range(GENERATIONS)},
         "depths_per_generation": {str(generation): {
             str(depth): DEPTHS_PER_GENERATION for depth in REQUIRED_DEPTHS}
             for generation in range(GENERATIONS)},

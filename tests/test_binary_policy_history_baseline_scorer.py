@@ -37,6 +37,9 @@ def _cohort_and_responses() -> tuple[
     balanced = [copy.deepcopy(task) for checkpoint in range(3)
         for depth in range(3)
         for task in by_depth[depth][checkpoint * 2:checkpoint * 2 + 2]]
+    for generation in range(3):
+        for task in balanced[generation * 6:(generation + 1) * 6]:
+            task["task_family_id"] = f"baseline-target-family-{generation}"
     cohort = {"schema_version":
             "sentientos.binary_policy_history_baseline_cohort:v1",
         "cohort_id": "baseline-fixture", "protocol_digest":
@@ -67,10 +70,32 @@ def test_scores_four_arms_on_identical_depth_balanced_tasks() -> None:
     assert report["depths_per_generation"] == {
         str(generation): {"1": 2, "2": 2, "3": 2}
         for generation in range(3)}
+    assert report["target_family_ids_by_generation"] == {
+        str(generation): f"baseline-target-family-{generation}"
+        for generation in range(3)}
     assert all(row["heldout_outcomes"]["abstained"] > 0
         for row in report["task_scores"])
     assert report["answer_values_revealed"] is False
     assert report["authority"] is False
+
+
+def test_rejects_mixed_target_families_within_a_generation() -> None:
+    cohort, responses = _cohort_and_responses()
+    cohort["tasks"][1]["task_family_id"] = "other-target-family"
+
+    with pytest.raises(BaselineScoreError,
+            match="baseline_score_target_family_contract_invalid"):
+        score_baseline(cohort=cohort, responses_by_arm=responses)
+
+
+def test_rejects_reusing_target_family_across_generations() -> None:
+    cohort, responses = _cohort_and_responses()
+    for task in cohort["tasks"][12:18]:
+        task["task_family_id"] = "baseline-target-family-0"
+
+    with pytest.raises(BaselineScoreError,
+            match="baseline_score_target_family_contract_invalid"):
+        score_baseline(cohort=cohort, responses_by_arm=responses)
 
 
 def test_rejects_a_depth_shortcut_in_the_frozen_task_roster() -> None:
