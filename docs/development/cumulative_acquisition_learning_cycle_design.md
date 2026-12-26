@@ -141,9 +141,9 @@ that endpoint.
   added no evaluation reduction over static seed history. All conditions were
   at the accuracy ceiling.
 
-  Verified child-process cost receipts reconcile to the lifecycle checkpoint.
-  Each cell below is CPU seconds / wall seconds for target-generation work,
-  including selection-policy attestation, acquisition, and qualification.
+  The original receipt-derived breakdown reported each cell below in CPU
+  seconds / wall seconds for target-generation work, including selection-policy
+  attestation, acquisition, and qualification.
 
   | Generation | No library, no history | No library, static | No library, cumulative | Library, no history | Library, static | Library, cumulative | Ordinary exposure |
   | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -154,20 +154,33 @@ that endpoint.
 
   The public generation summary previously omitted non-batched policy costs
   from the per-task rows for both no-history arms and ordinary exposure, even
-  though those receipts were present in the overall lifecycle checkpoint. The
-  table above is reconciled from the preserved process-cost receipts; the
-  supervisor now assigns each non-batched policy receipt to its task summary.
+  though those receipts were present in the overall lifecycle checkpoint. PR
+  #3986 assigns each non-batched policy receipt to its task summary.
   Shared lifecycle work adds 57.04 CPU seconds and 83.170 wall seconds:
   source tasks 24.80 / 36.899, seed tasks 26.29 / 39.261, source setup and close
   1.65 / 2.051, other setup/control 2.39 / 2.753, and generation closes
-  1.91 / 2.206. Across all seven arms and shared work, verified child-process
-  totals are 792.76 CPU seconds and 1,260.977 wall seconds. These receipts do
-  not measure the supervisor parent's own CPU or wall time.
+  1.91 / 2.206. The original report gave 792.76 CPU seconds and 1,260.977 wall
+  seconds for all seven arms and shared work. These receipts do not measure the
+  supervisor parent's own CPU or wall time.
 
-  With corrected costs, cumulative history was 1.48 CPU seconds below static
-  history without the library and 4.35 seconds below static history with it;
-  those small differences are descriptive for one cohort. The pilot shows a
-  history-associated search-work change at generation 2, but no incremental
+  A follow-up custody audit found that the saved v1 lifecycle checkpoint has no
+  per-stage receipt references. It records 1,450 processes, 376.000 CPU seconds,
+  and 725.048 wall seconds. The current private receipt directory contains
+  1,454 digest-valid records totaling 379.070 CPU seconds and 729.433 wall
+  seconds. Without checkpoint-bound request and record digests, the four extra
+  records and the per-arm table cannot be assigned to the exact completed
+  lifecycle. The cost table and totals above are retained as the original
+  reported reconstruction, but this audit cannot independently certify them
+  from the currently available receipt set. Treat the pilot's strategy and
+  held-out results as scored; treat its complete lifecycle cost comparisons as
+  unverified until the exact receipt population is recovered or independently
+  rebound. New v2 checkpoints record these receipt references.
+
+  Under the original cost reconstruction, cumulative history was 1.48 CPU
+  seconds below static history without the library and 4.35 seconds below
+  static history with it. Those differences are not independently verified by
+  the follow-up receipt audit. The pilot shows a history-associated search-work
+  change at generation 2, but no incremental
   selection or evaluation benefit from cumulative outcomes over static seed
   history. It is not evidence of recursive improvement. The next baseline
   should replicate acquisition-cost curves across fresh, distinct task families
