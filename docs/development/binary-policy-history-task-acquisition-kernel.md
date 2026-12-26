@@ -16,8 +16,10 @@ isolation.
 
 The kernel also exposes a restartable session API. The caller can create a
 JSON-safe session, request one oracle feedback bit, persist and reload the
-session, then apply the signed bit with a verifier created inside the runner
-process. The state binds the selected policy, candidate archive, task,
+session, then apply the one-bit evidence with a verifier created inside the
+runner process. The caller's verifier must enforce the feedback contract,
+including any signature checks required by its custody protocol. The state
+binds the selected policy, candidate archive, task,
 remaining probes, prior feedback references, and work counts. This lets a
 future supervisor separate runner and oracle invocations without serializing
 Python callbacks or passing target outputs to the runner. The session digest
