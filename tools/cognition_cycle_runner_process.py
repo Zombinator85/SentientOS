@@ -44,6 +44,8 @@ _SOURCE_SEED_CLOSE_REQUEST_NAME = "source-seed-close.json"
 _SOURCE_SEED_CLOSE_RESULT_NAME = "source-seed-close.result.json"
 _MAX_OUTPUT_BYTES = 65_536
 _MAX_TIMEOUT_SECONDS = 900
+_SAFE_FAILURE_CODE = re.compile(
+    r"(?:cycle_oracle|cycle_custodian|binary_runner|baseline)_[a-z0-9_]+\Z")
 
 
 class CycleRunnerProcessError(RuntimeError):
@@ -64,6 +66,21 @@ class CycleProcessMeasurement:
     stdout_digest: str
     stderr_digest: str
     response: Mapping[str, Any]
+    failure_code: str | None = None
+
+
+def _safe_failure_code(*, stderr: bytes) -> str | None:
+    """Return only a controlled error token, never child diagnostic text."""
+    try:
+        lines = stderr.decode("utf-8").splitlines()
+    except UnicodeError:
+        return None
+    for line in reversed(lines):
+        token = line.strip()
+        if not token:
+            continue
+        return token if _SAFE_FAILURE_CODE.fullmatch(token) else None
+    return None
 
 
 def _request_command(*, role: str, arm_condition: str | None,
@@ -339,4 +356,6 @@ def run_cycle_request(*, role: str, request_name: str,
         cpu_time_ns=cpu_time_ns, peak_memory_bytes=peak_memory_bytes,
         stdout_digest="sha256:" + hashlib.sha256(stdout).hexdigest(),
         stderr_digest="sha256:" + hashlib.sha256(stderr).hexdigest(),
-        response=response)
+        response=response,
+        failure_code=(_safe_failure_code(stderr=stderr)
+            if termination_status != "completed" else None))
