@@ -100,12 +100,14 @@ _SCORER_FILES = (
     "tools/boolean_procedure_cycle_strategy_policy.py",
     "tools/score_boolean_procedure_cycle_packets.py",
     "tools/score_boolean_procedure_cycle_independent.py",
+    "work/binary_policy_history_baseline_scorer.py",
 )
 _IMPLEMENTATION_FILES = tuple(dict.fromkeys((*_SCORER_FILES,
     "tools/prepare_cognition_cycle_cohort.py",
     "tools/prepare_cognition_cycle_frozen_cohorts.py",
     "tools/prepare_boolean_procedure_cycle_seed_archive.py",
     "tools/run_boolean_procedure_cycle_acquisition.py",
+    "tools/run_binary_policy_history_acquisition.py",
     "tools/search_boolean_procedure_cycle_candidates.py",
     "tools/boolean_procedure_cycle_library.py",
     "tools/cognition_cycle_runner_process.py",
@@ -116,8 +118,13 @@ _IMPLEMENTATION_FILES = tuple(dict.fromkeys((*_SCORER_FILES,
     "work/acquisition_strategy_history_ablation.py",
     "work/strategy_feedback_trace_contract.py",
     "work/cumulative_strategy_history_cycle.py",
+    "work/binary_policy_history_acquisition.py",
+    "work/binary_policy_history_selection.py",
+    "work/binary_policy_history_candidate_library.py",
+    "work/prepare_binary_policy_history_baseline_cohort.py",
     "sentientos/durable_learning_cost_ledger.py",
     "tools/provision_cognition_cycle_os_boundary.py",
+    "tools/cognition_cycle_os_boundary_contract.py",
     "tools/preflight_cognition_cycle_os_boundary.py")))
 
 

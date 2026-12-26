@@ -31,6 +31,10 @@ _ARM_SLUGS = {
     "no-library-cumulative-history": "nolib-cum",
     "library-cumulative-history": "lib-cum",
     "ordinary-exposure": "exposure",
+    "no-history": "baseline-none",
+    "static-relevant": "baseline-static",
+    "cumulative-relevant": "baseline-cumulative",
+    "irrelevant-history": "baseline-irrelevant",
 }
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.json\Z")
 _ORACLE_REQUEST_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
@@ -105,7 +109,10 @@ def _request_command(*, role: str, arm_condition: str | None,
         if arm_condition not in _ARM_SLUGS:
             raise CycleRunnerProcessError("cycle_process_arm_invalid")
         identity = "sc-runner-" + _ARM_SLUGS[arm_condition]
-        module = "tools.run_boolean_procedure_cycle_acquisition"
+        module = ("tools.run_binary_policy_history_acquisition"
+            if arm_condition in {"no-history", "static-relevant",
+                "cumulative-relevant", "irrelevant-history"}
+            else "tools.run_boolean_procedure_cycle_acquisition")
     elif role == "oracle":
         if arm_condition is not None:
             raise CycleRunnerProcessError("cycle_process_arm_invalid")
@@ -196,7 +203,8 @@ def _parse_response(*, role: str, output: bytes) -> dict[str, Any]:
                     value["response_digest"])
                 or value.get("status") not in {"proposal_pending", "qualified",
                     "search_exhausted", "search_budget_exceeded",
-                    "rejected_and_excluded"}):
+                    "rejected_and_excluded", "feedback_pending", "candidate",
+                    "abstained"}):
             raise CycleRunnerProcessError("cycle_process_response_invalid")
     elif role == "oracle" and (not isinstance(value.get("result_name"), str)
             or (_ORACLE_RESULT_NAME.fullmatch(value["result_name"]) is None
