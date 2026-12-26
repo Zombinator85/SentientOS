@@ -928,6 +928,58 @@ def test_runtime_saved_process_cost_is_payload_bound_and_reusable():
             "record_digest": record["record_digest"]}}
 
 
+def test_runtime_records_payload_bound_failure_without_child_output(
+        tmp_path, monkeypatch):
+    import json
+    from tools.cognition_cycle_runner_process import CycleProcessMeasurement
+
+    failure_dir = tmp_path / "runtime-process-failures"
+    failure_dir.mkdir(mode=0o700)
+    monkeypatch.setattr(supervisor, "PROCESS_FAILURES", failure_dir)
+    monkeypatch.setattr(supervisor.os, "fchown", lambda *_: None)
+    runtime = object.__new__(CycleLifecycleRuntime)
+    monkeypatch.setattr(runtime, "_process_failure_directory", lambda: None)
+    monkeypatch.setattr(runtime, "_directory", lambda *_args, **_kwargs: None)
+
+    def read_existing(*, path, **_):
+        if not path.exists():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    monkeypatch.setattr(runtime, "_read_existing_json", read_existing)
+    payload = {"action": "binary_history_feedback",
+        "task_digest": "sha256:" + "a" * 64}
+    measurement = CycleProcessMeasurement(role="oracle",
+        identity="sentient-oracle", termination_status="failed",
+        return_code=2, wall_clock_ns=23, cpu_time_ns=17,
+        peak_memory_bytes=1024, stdout_digest="sha256:" + "b" * 64,
+        stderr_digest="sha256:" + "c" * 64, response={},
+        failure_code="baseline_feedback_request_invalid")
+
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_child_process_failed:"
+                "baseline_feedback_request_invalid"):
+        runtime._complete_child_process(role="oracle", arm_condition=None,
+            request_name="cycle-score-feedback.json", payload=payload,
+            measurement=measurement)
+
+    records = list(failure_dir.glob("*.failure.json"))
+    assert len(records) == 1
+    record = json.loads(records[0].read_text(encoding="utf-8"))
+    assert record["failure_code"] == "baseline_feedback_request_invalid"
+    assert record["stdout_digest"] == "sha256:" + "b" * 64
+    assert record["stderr_digest"] == "sha256:" + "c" * 64
+    assert "stdout" not in record and "stderr" not in record
+    assert "hidden input value" not in records[0].read_text(encoding="utf-8")
+
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_child_process_failure_receipt_present:"
+                "baseline_feedback_request_invalid:sha256:"):
+        runtime._raise_for_prior_process_failure(role="oracle",
+            arm_condition=None, request_name="cycle-score-feedback.json",
+            payload=payload)
+
+
 @pytest.mark.parametrize("source", [False, True])
 def test_seed_roster_coordinator_closes_only_after_all_tasks(source):
     from tools.cognition_cycle_lifecycle_supervisor import _digest

@@ -31,3 +31,13 @@ not attest that accounting. Reducer tests use synthetic receipts and do not
 establish experimental benefit. Run a fresh frozen cohort only after this
 implementation is reviewed and integrated, with no GPU, CUDA, or model
 inference.
+
+If an isolated child process fails, the supervisor records a separate
+root-owned receipt bound to the role, request name, and payload digest. It
+stores the exit status, bounded timing data, and hashes of child output, plus
+an error token only when the final stderr line matches a narrow allowlist.
+Raw stdout and stderr are never saved. A later attempt with the same request
+is stopped when a failure receipt exists, so the lifecycle cannot silently
+replay a failed action without accounting for it. Failure receipts are not
+successful process-cost receipts; a run with a failed child remains incomplete
+and must not be reported as a completed lifecycle.

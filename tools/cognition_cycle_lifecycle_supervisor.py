@@ -43,6 +43,8 @@ from tools.search_boolean_procedure_cycle_candidates import (
 
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_FAILURE_CODE = re.compile(
+    r"(?:cycle_oracle|cycle_custodian|binary_runner|baseline)_[a-z0-9_]+\Z")
 _RESULT_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.result\.json\Z")
 _REQUEST_NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.json\Z")
 _ORACLE_REQUEST_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
@@ -62,6 +64,7 @@ LIFECYCLE_STAGES = (
 ROOT = Path("/var/lib/sentient-cycle")
 PRIVATE = ROOT / "private"
 PROCESS_COSTS = PRIVATE / "runtime-process-costs"
+PROCESS_FAILURES = PRIVATE / "runtime-process-failures"
 INBOX = ROOT / "inbox"
 RESPONSES = ROOT / "responses"
 SCORES = ROOT / "scores"
@@ -699,6 +702,211 @@ class CycleLifecycleRuntime:
                 "cycle_supervisor_process_ledger_unavailable") from exc
         self._directory(PROCESS_COSTS, owner=0, group=0, mode=0o700)
 
+    def _process_failure_directory(self) -> None:
+        self._directory(PRIVATE, owner=self._uid[CUSTODIAN],
+            group=self._gid[SEALED_GROUP], mode=0o750)
+        try:
+            PROCESS_FAILURES.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        except OSError as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_failure_ledger_unavailable") from exc
+        self._directory(PROCESS_FAILURES, owner=0, group=0, mode=0o700)
+
+    @staticmethod
+    def _process_request_digest(*, role: str, arm_condition: str | None,
+            request_name: str, payload: Mapping[str, Any]) -> str:
+        return _digest({"role": role, "arm_condition": arm_condition,
+            "request_name": request_name, "payload_digest": _digest(payload)})
+
+    def _process_failure_record(self, *, role: str,
+            arm_condition: str | None, request_name: str,
+            payload: Mapping[str, Any]) -> dict[str, Any] | None:
+        request_digest = self._process_request_digest(role=role,
+            arm_condition=arm_condition, request_name=request_name,
+            payload=payload)
+        try:
+            PROCESS_FAILURES.lstat()
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_failure_path_invalid") from exc
+        self._directory(PROCESS_FAILURES, owner=0, group=0, mode=0o700)
+        record = self._read_existing_json(
+            path=PROCESS_FAILURES / (request_digest[7:] + ".failure.json"),
+            owner=0, group=0, mode=0o600)
+        if record is not None:
+            self._validate_process_failure_record(record=record, role=role,
+                arm_condition=arm_condition, request_name=request_name,
+                payload=payload)
+        return record
+
+    @staticmethod
+    def _validate_process_failure_record(*, record: Mapping[str, Any],
+            role: str, arm_condition: str | None, request_name: str,
+            payload: Mapping[str, Any]) -> None:
+        fields = {"schema_version", "role", "arm_condition", "request_name",
+            "payload_digest", "request_digest", "termination_status",
+            "return_code", "wall_clock_ns", "cpu_time_ns",
+            "peak_memory_bytes", "stdout_digest", "stderr_digest",
+            "failure_code", "authority", "record_digest"}
+        semantic = {key: value for key, value in record.items()
+            if key != "record_digest"} if isinstance(record, Mapping) else {}
+        request_digest = CycleLifecycleRuntime._process_request_digest(
+            role=role, arm_condition=arm_condition, request_name=request_name,
+            payload=payload)
+        if (not isinstance(record, Mapping) or set(record) != fields
+                or record.get("schema_version") !=
+                    "sentientos.boolean_cycle_process_failure_receipt:v1"
+                or record.get("role") != role
+                or record.get("arm_condition") != arm_condition
+                or record.get("request_name") != request_name
+                or record.get("payload_digest") != _digest(payload)
+                or record.get("request_digest") != request_digest
+                or record.get("termination_status") not in {"failed", "invalid",
+                    "timed_out"}
+                or type(record.get("return_code")) is not int
+                or type(record.get("wall_clock_ns")) is not int
+                or record["wall_clock_ns"] < 0
+                or any(record.get(field) is not None and
+                    (type(record[field]) is not int or record[field] < 0)
+                    for field in ("cpu_time_ns", "peak_memory_bytes"))
+                or any(not isinstance(record.get(field), str)
+                    or _DIGEST.fullmatch(record[field]) is None
+                    for field in ("stdout_digest", "stderr_digest"))
+                or (record.get("failure_code") is not None
+                    and (not isinstance(record.get("failure_code"), str)
+                        or _FAILURE_CODE.fullmatch(
+                            record["failure_code"]) is None))
+                or record.get("authority") is not False
+                or record.get("record_digest") != _digest(semantic)):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_failure_receipt_invalid")
+
+    def _save_process_failure_record(self, *, role: str,
+            arm_condition: str | None, request_name: str,
+            payload: Mapping[str, Any], measurement: Any) -> dict[str, str]:
+        from tools.cognition_cycle_runner_process import CycleProcessMeasurement
+
+        if (not isinstance(measurement, CycleProcessMeasurement)
+                or measurement.termination_status not in {"failed", "invalid",
+                    "timed_out"}
+                or type(measurement.return_code) is not int
+                or any(value is not None and (type(value) is not int or value < 0)
+                    for value in (measurement.wall_clock_ns,
+                        measurement.cpu_time_ns, measurement.peak_memory_bytes))
+                or not isinstance(measurement.stdout_digest, str)
+                or _DIGEST.fullmatch(measurement.stdout_digest) is None
+                or not isinstance(measurement.stderr_digest, str)
+                or _DIGEST.fullmatch(measurement.stderr_digest) is None
+                or (measurement.failure_code is not None
+                    and (not isinstance(measurement.failure_code, str)
+                        or _FAILURE_CODE.fullmatch(
+                            measurement.failure_code) is None))):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_failure_measurement_invalid")
+        self._process_failure_directory()
+        request_digest = self._process_request_digest(role=role,
+            arm_condition=arm_condition, request_name=request_name,
+            payload=payload)
+        semantic = {"schema_version":
+                "sentientos.boolean_cycle_process_failure_receipt:v1",
+            "role": role, "arm_condition": arm_condition,
+            "request_name": request_name, "payload_digest": _digest(payload),
+            "request_digest": request_digest,
+            "termination_status": measurement.termination_status,
+            "return_code": measurement.return_code,
+            "wall_clock_ns": measurement.wall_clock_ns,
+            "cpu_time_ns": measurement.cpu_time_ns,
+            "peak_memory_bytes": measurement.peak_memory_bytes,
+            "stdout_digest": measurement.stdout_digest,
+            "stderr_digest": measurement.stderr_digest,
+            "failure_code": measurement.failure_code,
+            "authority": False}
+        record = {**semantic, "record_digest": _digest(semantic)}
+        path = PROCESS_FAILURES / (request_digest[7:] + ".failure.json")
+        existing = self._read_existing_json(path=path, owner=0, group=0,
+            mode=0o600)
+        if existing is not None:
+            if existing != record:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_process_failure_collision")
+            return {"request_digest": request_digest,
+                "record_digest": record["record_digest"]}
+        encoded = _canonical(record)
+        temporary = PROCESS_FAILURES / ("." + path.name + "." +
+            secrets.token_hex(8))
+        descriptor = None
+        try:
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT |
+                os.O_EXCL | getattr(os, "O_CLOEXEC", 0), 0o600)
+            os.fchown(descriptor, 0, 0)
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb") as handle:
+                descriptor = None
+                handle.write(encoded)
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                existing = self._read_json(path=path, owner=0, group=0,
+                    mode=0o600)
+                if existing != record:
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_process_failure_collision")
+            directory_fd = os.open(PROCESS_FAILURES,
+                os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except CognitionCycleLifecycleError:
+            raise
+        except OSError as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_failure_write_failed") from exc
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
+        return {"request_digest": request_digest,
+            "record_digest": record["record_digest"]}
+
+    def _raise_for_prior_process_failure(self, *, role: str,
+            arm_condition: str | None, request_name: str,
+            payload: Mapping[str, Any]) -> None:
+        record = self._process_failure_record(role=role,
+            arm_condition=arm_condition, request_name=request_name,
+            payload=payload)
+        if record is not None:
+            code = record.get("failure_code") or "unclassified"
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_child_process_failure_receipt_present:" +
+                code + ":" + str(record["record_digest"]))
+
+    def _complete_child_process(self, *, role: str,
+            arm_condition: str | None, request_name: str,
+            payload: Mapping[str, Any], measurement: Any) -> Mapping[str, Any]:
+        from tools.cognition_cycle_runner_process import CycleProcessMeasurement
+
+        if (isinstance(measurement, CycleProcessMeasurement)
+                and (measurement.termination_status != "completed"
+                    or measurement.return_code != 0)):
+            receipt_ref = self._save_process_failure_record(role=role,
+                arm_condition=arm_condition, request_name=request_name,
+                payload=payload, measurement=measurement)
+            code = (measurement.failure_code or "unclassified")
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_child_process_failed:" + code + ":" +
+                receipt_ref["record_digest"])
+        return self._completed_measurement(measurement)
+
     def _process_cost_record(self, *, role: str, arm_condition: str | None,
             request_name: str, payload: Mapping[str, Any]
             ) -> dict[str, Any] | None:
@@ -997,10 +1205,14 @@ class CycleLifecycleRuntime:
                 role="custodian", arm_condition=None,
                 request_name=request_name, payload=payload)
             return response, cost
+        self._raise_for_prior_process_failure(role="custodian",
+            arm_condition=None, request_name=request_name, payload=payload)
         measurement = run_cycle_request(role="custodian",
             request_name=request_name, repository_root=self.repository_root,
             timeout_seconds=900)
-        response = self._completed_measurement(measurement)
+        response = self._complete_child_process(role="custodian",
+            arm_condition=None, request_name=request_name, payload=payload,
+            measurement=measurement)
         cost = self._save_process_cost_record(role="custodian",
             arm_condition=None, request_name=request_name, payload=payload,
             measurement=measurement)
@@ -1049,10 +1261,14 @@ class CycleLifecycleRuntime:
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_oracle_cached_packet_invalid")
             return cached, None
+        self._raise_for_prior_process_failure(role="oracle",
+            arm_condition=None, request_name=request_name, payload=payload)
         measurement = run_cycle_request(role="oracle",
             request_name=request_name, repository_root=self.repository_root,
             timeout_seconds=900)
-        response = self._completed_measurement(measurement)
+        response = self._complete_child_process(role="oracle",
+            arm_condition=None, request_name=request_name, payload=payload,
+            measurement=measurement)
         result_name = response.get("result_name")
         if not isinstance(result_name, str) or re.fullmatch(
                 r"[A-Za-z0-9_.-]{1,180}\.result\.json", result_name) is None:
@@ -1080,10 +1296,14 @@ class CycleLifecycleRuntime:
                 role="oracle-control", arm_condition=None,
                 request_name=name, payload=payload)
             return response, cost
+        self._raise_for_prior_process_failure(role="oracle-control",
+            arm_condition=None, request_name=name, payload=payload)
         measurement = run_cycle_request(role="oracle-control",
             request_name=name, repository_root=self.repository_root,
             timeout_seconds=120)
-        response = self._completed_measurement(measurement)
+        response = self._complete_child_process(role="oracle-control",
+            arm_condition=None, request_name=name, payload=payload,
+            measurement=measurement)
         if (set(response) != {"signing_key_id", "oracle_public_key_hex",
                     "authority"}
                 or not isinstance(response.get("signing_key_id"), str)
@@ -1370,10 +1590,15 @@ class CycleLifecycleRuntime:
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_runner_cached_packet_invalid")
             return cached, None
+        self._raise_for_prior_process_failure(role="runner",
+            arm_condition=arm_condition, request_name=request_name,
+            payload=payload)
         measurement = run_cycle_request(role="runner", arm_condition=arm_condition,
             request_name=request_name, repository_root=self.repository_root,
             timeout_seconds=900)
-        response = self._completed_measurement(measurement)
+        response = self._complete_child_process(role="runner",
+            arm_condition=arm_condition, request_name=request_name,
+            payload=payload, measurement=measurement)
         response_name = response.get("response_name")
         if (not isinstance(response_name, str)
                 or re.fullmatch(r"[A-Za-z0-9_.-]{1,180}\.response\.json",

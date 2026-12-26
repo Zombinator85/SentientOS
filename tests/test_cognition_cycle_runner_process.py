@@ -9,6 +9,7 @@ from tools.cognition_cycle_runner_process import (
     _parse_response,
     _parse_time_report,
     _request_command,
+    _safe_failure_code,
 )
 
 
@@ -152,6 +153,17 @@ def test_process_measurements_require_bounded_well_formed_values():
     with pytest.raises(CycleRunnerProcessError,
             match="cycle_process_measurement_invalid"):
         _parse_time_report("0.10\t0.20\t-1\n")
+
+
+def test_failure_code_extraction_never_returns_freeform_child_output():
+    assert _safe_failure_code(stderr=b"baseline_feedback_request_invalid\n") == (
+        "baseline_feedback_request_invalid")
+    assert _safe_failure_code(stderr=(
+        b"Traceback (most recent call last):\n"
+        b"ValueError: hidden input value 101\n")) is None
+    assert _safe_failure_code(stderr=(
+        b"/var/lib/sentient-cycle/private/file.json: permission denied\n")) is None
+    assert _safe_failure_code(stderr=b"baseline_bad code\n") is None
 
 
 def test_runner_response_is_an_answer_free_status_packet():
