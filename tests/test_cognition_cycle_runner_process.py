@@ -199,6 +199,20 @@ def test_custodian_response_binds_safe_action_summary_digest():
         _parse_response(role="custodian", output=_canonical(changed))
 
 
+def test_custodian_response_accepts_binary_history_freeze_summary():
+    from tools.cognition_cycle_custodian_action import _canonical, _digest
+
+    semantic = {"action": "prepare_binary_history_baseline",
+        "result_summary": {"target_task_count": 18,
+            "source_task_count": 14, "answer_values_recorded": False},
+        "authority": False}
+    packet = {**semantic, "result_digest": _digest(semantic)}
+
+    assert _parse_response(role="custodian",
+        output=_canonical(packet))["action"] == (
+            "prepare_binary_history_baseline")
+
+
 def test_oracle_control_response_exposes_only_public_identity():
     packet = (b'{"signing_key_id":"cycle-oracle-0123456789abcdef",'
         b'"oracle_public_key_hex":"' + b"a" * 64 + b'",'

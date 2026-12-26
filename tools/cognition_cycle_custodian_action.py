@@ -103,6 +103,8 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
         "prepare_confirmatory": {"action", "cycle_design_digest",
             "seed_design_digest", "protocol_digest", "signing_key_id",
             "oracle_public_key_hex", "target_tasks_per_generation"},
+        "prepare_binary_history_baseline": {"action", "protocol_digest",
+            "signing_key_id"},
         "publish_library_inventory": {"action"},
     }
     if not isinstance(action, str) or action not in fields \
@@ -113,12 +115,14 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
         "prepare_source": ("source_design_digest", "protocol_digest"),
         "prepare_confirmatory": ("cycle_design_digest", "seed_design_digest",
             "protocol_digest"),
+        "prepare_binary_history_baseline": ("protocol_digest",),
     }.get(action, ())
     if any(not isinstance(request.get(key), str)
             or _DIGEST.fullmatch(request[key]) is None for key in digest_fields):
         raise CognitionCycleCustodianActionError(
             "cycle_custodian_action_digest_invalid")
-    if action in {"prepare_source", "prepare_confirmatory"}:
+    if action in {"prepare_source", "prepare_confirmatory",
+            "prepare_binary_history_baseline"}:
         if (not isinstance(request.get("signing_key_id"), str)
                 or _KEY_ID.fullmatch(request["signing_key_id"]) is None):
             raise CognitionCycleCustodianActionError(
@@ -196,6 +200,14 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
             oracle_public_key_hex=request["oracle_public_key_hex"],
             target_tasks_per_generation=(
                 request["target_tasks_per_generation"]))
+    if action == "prepare_binary_history_baseline":
+        from tools.prepare_binary_policy_history_baseline import (
+            prepare_and_freeze_binary_history_baseline,
+        )
+
+        return prepare_and_freeze_binary_history_baseline(
+            protocol_digest=request["protocol_digest"],
+            signing_key_id=request["signing_key_id"])
     if action == "publish_library_inventory":
         return _prepare_library_inventory()
     raise CognitionCycleCustodianActionError(
