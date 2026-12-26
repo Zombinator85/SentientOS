@@ -155,6 +155,11 @@ are still reverified, and their read and verification costs remain charged.
 5. The oracle independently checks query and feedback receipts, candidate
    qualification, held-out predictions, retention, and generation closure.
    It releases only sealed closure receipts to the next checkpoint.
+6. Bind each lifecycle process-cost entry to its unique request and record
+   digests in the private checkpoint. Audit totals from only those bound
+   receipts, and report unrelated saved receipts separately. A legacy
+   checkpoint without receipt references has unbound costs and cannot satisfy
+   the confirmatory cost-accounting gate.
 
 If an existing custody component cannot represent one of these boundaries,
 add only the narrow adapter and focused tests required to close that concrete

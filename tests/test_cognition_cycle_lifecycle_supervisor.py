@@ -217,7 +217,9 @@ def test_stage_replay_ignores_process_cost_variation_but_checks_evidence(
         lambda *, checkpoint: checkpoint["state_digest"])
     initial = new_lifecycle_checkpoint(protocol_digest="sha256:" + "a" * 64)
     measurements = [{"wall_clock_ns": 11, "cpu_time_ns": 7,
-        "peak_memory_bytes": 100}]
+        "peak_memory_bytes": 100, "receipt_ref": {
+            "request_digest": "sha256:" + "1" * 64,
+            "record_digest": "sha256:" + "2" * 64}}]
     first = _record_lifecycle_stage(checkpoint=initial,
         stage="source_cohort_prepared", evidence={
             "source_digest": "sha256:" + "b" * 64,
@@ -230,6 +232,8 @@ def test_stage_replay_ignores_process_cost_variation_but_checks_evidence(
         process_measurements=[])
 
     assert replay == first
+    assert first["stage_process_cost_receipts"]["source_cohort_prepared"] == [
+        measurements[0]["receipt_ref"]]
     with pytest.raises(CognitionCycleLifecycleError,
             match="cycle_supervisor_stage_replay_mismatch"):
         _record_lifecycle_stage(checkpoint=first,
@@ -384,15 +388,111 @@ def test_lifecycle_checkpoint_accumulates_bounded_process_costs():
     checkpoint = advance_lifecycle_checkpoint(checkpoint=checkpoint,
         stage=LIFECYCLE_STAGES[0], evidence_digest="sha256:" + "b" * 64,
         process_measurements=[{"wall_clock_ns": 10, "cpu_time_ns": 7,
-            "peak_memory_bytes": 100},
+            "peak_memory_bytes": 100, "receipt_ref": {
+                "request_digest": "sha256:" + "1" * 64,
+                "record_digest": "sha256:" + "2" * 64}},
             {"wall_clock_ns": 15, "cpu_time_ns": None,
-                "peak_memory_bytes": None}])
+                "peak_memory_bytes": None, "receipt_ref": {
+                    "request_digest": "sha256:" + "3" * 64,
+                    "record_digest": "sha256:" + "4" * 64}}])
 
     assert checkpoint["completed_stages"] == [LIFECYCLE_STAGES[0]]
     assert checkpoint["process_cost"] == {"process_count": 2,
         "wall_clock_ns": 25, "cpu_time_ns": 7,
         "cpu_measurement_count": 1, "peak_memory_bytes": 100,
         "peak_memory_measurement_count": 1}
+    assert len(checkpoint["stage_process_cost_receipts"][
+        LIFECYCLE_STAGES[0]]) == 2
+    assert checkpoint["legacy_unbound_process_count"] == 0
+
+
+def test_checkpoint_binds_cost_receipts_and_marks_legacy_costs_unbound():
+    import tools.cognition_cycle_lifecycle_supervisor as supervisor
+
+    old = supervisor._seal_checkpoint({
+        "schema_version": "sentientos.boolean_cycle_lifecycle_checkpoint:v1",
+        "protocol_digest": "sha256:" + "a" * 64,
+        "completed_stages": [LIFECYCLE_STAGES[0]],
+        "stage_evidence_digests": {LIFECYCLE_STAGES[0]:
+            "sha256:" + "b" * 64},
+        "process_cost": {"process_count": 2, "wall_clock_ns": 30,
+            "cpu_time_ns": 20, "cpu_measurement_count": 2,
+            "peak_memory_bytes": 100, "peak_memory_measurement_count": 2},
+        "authority": False,
+    })
+    receipt_ref = {"request_digest": "sha256:" + "c" * 64,
+        "record_digest": "sha256:" + "d" * 64}
+    current = advance_lifecycle_checkpoint(checkpoint=old,
+        stage=LIFECYCLE_STAGES[1], evidence_digest="sha256:" + "e" * 64,
+        process_measurements=[{"wall_clock_ns": 9, "cpu_time_ns": 4,
+            "peak_memory_bytes": 55, "receipt_ref": receipt_ref}])
+
+    assert current["schema_version"] == (
+        "sentientos.boolean_cycle_lifecycle_checkpoint:v2")
+    assert current["legacy_unbound_process_count"] == 2
+    assert current["stage_process_cost_receipts"] == {
+        LIFECYCLE_STAGES[0]: [], LIFECYCLE_STAGES[1]: [receipt_ref]}
+    assert current["process_cost"]["process_count"] == 3
+
+
+def test_checkpoint_rejects_unbound_or_duplicate_cost_receipts():
+    checkpoint = new_lifecycle_checkpoint(protocol_digest="sha256:" + "a" * 64)
+    base = {"wall_clock_ns": 10, "cpu_time_ns": 7,
+        "peak_memory_bytes": 100}
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_process_cost_receipt_binding_invalid"):
+        advance_lifecycle_checkpoint(checkpoint=checkpoint,
+            stage=LIFECYCLE_STAGES[0], evidence_digest="sha256:" + "b" * 64,
+            process_measurements=[base])
+
+    receipt_ref = {"request_digest": "sha256:" + "1" * 64,
+        "record_digest": "sha256:" + "2" * 64}
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_process_cost_receipt_binding_invalid"):
+        advance_lifecycle_checkpoint(checkpoint=checkpoint,
+            stage=LIFECYCLE_STAGES[0], evidence_digest="sha256:" + "b" * 64,
+            process_measurements=[{**base, "receipt_ref": receipt_ref},
+                {**base, "receipt_ref": receipt_ref}])
+
+
+def test_cost_receipt_audit_separates_bound_receipts_from_stale_extras():
+    import tools.cognition_cycle_lifecycle_supervisor as supervisor
+
+    semantic = {"schema_version":
+            "sentientos.boolean_cycle_process_cost_receipt:v1",
+        "role": "runner", "arm_condition": "library-no-history",
+        "request_name": "target-g0-lib-none-t0-p0.json",
+        "payload_digest": "sha256:" + "3" * 64,
+        "response": {"response_digest": "sha256:" + "4" * 64},
+        "wall_clock_ns": 11, "cpu_time_ns": 7,
+        "peak_memory_bytes": 100}
+    semantic["request_digest"] = supervisor._digest({
+        "role": semantic["role"], "arm_condition": semantic["arm_condition"],
+        "request_name": semantic["request_name"],
+        "payload_digest": semantic["payload_digest"]})
+    record_digest = supervisor._digest(semantic)
+    receipt_ref = {"request_digest": semantic["request_digest"],
+        "record_digest": record_digest}
+    checkpoint = advance_lifecycle_checkpoint(
+        checkpoint=new_lifecycle_checkpoint(protocol_digest="sha256:" + "a" * 64),
+        stage=LIFECYCLE_STAGES[0], evidence_digest="sha256:" + "b" * 64,
+        process_measurements=[{"wall_clock_ns": 11, "cpu_time_ns": 7,
+            "peak_memory_bytes": 100, "receipt_ref": receipt_ref}])
+    record = {**semantic, "record_digest": record_digest}
+    extra = {**record, "request_digest": "sha256:" + "5" * 64,
+        "record_digest": "sha256:" + "6" * 64}
+    report = supervisor.audit_lifecycle_process_cost_receipts(
+        checkpoint=checkpoint, receipt_records=[record, extra])
+
+    assert report["complete"] is True
+    assert report["bound_receipt_count"] == 1
+    assert report["unbound_extra_receipt_count"] == 1
+    assert report["bound_totals_match_checkpoint"] is True
+
+    missing = supervisor.audit_lifecycle_process_cost_receipts(
+        checkpoint=checkpoint, receipt_records=[extra])
+    assert missing["complete"] is False
+    assert missing["missing_receipt_count"] == 1
 
 
 def test_lifecycle_checkpoint_rejects_tampering_and_invalid_costs():
@@ -727,6 +827,12 @@ def test_runtime_process_cost_record_matches_checkpoint_measurement_schema():
         "cpu_measurement_count": 1, "peak_memory_bytes": 100,
         "peak_memory_measurement_count": 1}
 
+    ref = {"request_digest": "sha256:" + "a" * 64,
+        "record_digest": "sha256:" + "b" * 64}
+    assert summarize_process_costs([{"wall_clock_ns": 11,
+        "cpu_time_ns": 7, "peak_memory_bytes": 100,
+        "receipt_ref": ref}])["process_count"] == 1
+
 
 def test_generation_cost_summary_combines_task_level_process_summaries():
     records = [
@@ -772,7 +878,9 @@ def test_runtime_saved_process_cost_is_payload_bound_and_reusable():
         request_name="retained.json", payload=payload)
     assert response == semantic["response"]
     assert CycleLifecycleRuntime.process_cost_record(cost) == {
-        "wall_clock_ns": 17, "cpu_time_ns": 12, "peak_memory_bytes": 256}
+        "wall_clock_ns": 17, "cpu_time_ns": 12, "peak_memory_bytes": 256,
+        "receipt_ref": {"request_digest": record["request_digest"],
+            "record_digest": record["record_digest"]}}
 
 
 @pytest.mark.parametrize("source", [False, True])
@@ -870,6 +978,7 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
             self.policy_batches = []
             self.acquisitions = []
             self.close = None
+            self.cost_index = 0
 
         def attest_target_policy(self, **kwargs):
             self.policies.append(kwargs)
@@ -888,9 +997,11 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
                 {"wall_clock_ns": 11, "cpu_time_ns": 7,
                     "peak_memory_bytes": 101})
 
-        @staticmethod
-        def process_cost_record(measurement):
-            return dict(measurement)
+        def process_cost_record(self, measurement):
+            self.cost_index += 1
+            return {**measurement, "receipt_ref": {
+                "request_digest": "sha256:" + f"{self.cost_index:064x}",
+                "record_digest": "sha256:" + f"{self.cost_index + 1000:064x}"}}
 
         def acquire_one(self, **kwargs):
             self.acquisitions.append(kwargs)

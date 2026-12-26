@@ -124,11 +124,22 @@ def _seal_checkpoint(semantic: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _validate_checkpoint_value(*, checkpoint: Any) -> dict[str, Any]:
-    fields = {"schema_version", "protocol_digest", "completed_stages",
+    legacy_fields = {"schema_version", "protocol_digest", "completed_stages",
         "stage_evidence_digests", "process_cost", "authority", "state_digest"}
-    if (not isinstance(checkpoint, Mapping) or set(checkpoint) != fields
+    current_fields = legacy_fields | {"stage_process_cost_receipts",
+        "legacy_unbound_process_count"}
+    fields = set(checkpoint) if isinstance(checkpoint, Mapping) else set()
+    if (not isinstance(checkpoint, Mapping)
+            or fields not in (legacy_fields, current_fields)
             or checkpoint.get("schema_version")
-                != "sentientos.boolean_cycle_lifecycle_checkpoint:v1"
+                not in {"sentientos.boolean_cycle_lifecycle_checkpoint:v1",
+                    "sentientos.boolean_cycle_lifecycle_checkpoint:v2"}
+            or (checkpoint.get("schema_version")
+                    == "sentientos.boolean_cycle_lifecycle_checkpoint:v1"
+                and fields != legacy_fields)
+            or (checkpoint.get("schema_version")
+                    == "sentientos.boolean_cycle_lifecycle_checkpoint:v2"
+                and fields != current_fields)
             or not isinstance(checkpoint.get("protocol_digest"), str)
             or _DIGEST.fullmatch(checkpoint["protocol_digest"]) is None
             or checkpoint.get("authority") is not False
@@ -140,11 +151,23 @@ def _validate_checkpoint_value(*, checkpoint: Any) -> dict[str, Any]:
     completed = checkpoint.get("completed_stages")
     evidence = checkpoint.get("stage_evidence_digests")
     cost = checkpoint.get("process_cost")
+    receipt_stages = checkpoint.get("stage_process_cost_receipts", {})
+    legacy_unbound = checkpoint.get("legacy_unbound_process_count", 0)
+    if (not isinstance(receipt_stages, Mapping)
+            or type(legacy_unbound) is not int or legacy_unbound < 0):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_checkpoint_invalid")
     if (not isinstance(completed, list)
             or len(completed) > len(LIFECYCLE_STAGES)
             or completed != list(LIFECYCLE_STAGES[:len(completed)])
             or not isinstance(evidence, Mapping)
             or set(evidence) != set(completed)
+            or (checkpoint.get("schema_version")
+                    == "sentientos.boolean_cycle_lifecycle_checkpoint:v2"
+                and (set(receipt_stages) != set(completed)
+                    or sum(len(value) for value in receipt_stages.values()
+                        if isinstance(value, list)) + legacy_unbound
+                        != cost.get("process_count")))
             or any(not isinstance(value, str) or _DIGEST.fullmatch(value) is None
                 for value in evidence.values())
             or not isinstance(cost, Mapping)
@@ -155,6 +178,21 @@ def _validate_checkpoint_value(*, checkpoint: Any) -> dict[str, Any]:
                 for value in cost.values())):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_checkpoint_invalid")
+    seen_receipts: set[str] = set()
+    for stage, refs in receipt_stages.items():
+        if stage not in completed or not isinstance(refs, list):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_checkpoint_invalid")
+        for ref in refs:
+            if (not isinstance(ref, Mapping)
+                    or set(ref) != {"request_digest", "record_digest"}
+                    or any(not isinstance(ref.get(key), str)
+                        or _DIGEST.fullmatch(ref[key]) is None
+                        for key in ("request_digest", "record_digest"))
+                    or ref["request_digest"] in seen_receipts):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_checkpoint_invalid")
+            seen_receipts.add(ref["request_digest"])
     return dict(checkpoint)
 
 
@@ -165,10 +203,12 @@ def new_lifecycle_checkpoint(*, protocol_digest: str) -> dict[str, Any]:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_protocol_digest_invalid")
     return _seal_checkpoint({
-        "schema_version": "sentientos.boolean_cycle_lifecycle_checkpoint:v1",
+        "schema_version": "sentientos.boolean_cycle_lifecycle_checkpoint:v2",
         "protocol_digest": protocol_digest,
         "completed_stages": [],
         "stage_evidence_digests": {},
+        "stage_process_cost_receipts": {},
+        "legacy_unbound_process_count": 0,
         "process_cost": {"process_count": 0, "wall_clock_ns": 0,
             "cpu_time_ns": 0, "cpu_measurement_count": 0,
             "peak_memory_bytes": 0, "peak_memory_measurement_count": 0},
@@ -213,6 +253,10 @@ def advance_lifecycle_checkpoint(*, checkpoint: Mapping[str, Any],
                 or (peak is not None and (type(peak) is not int or peak < 0))):
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_process_measurement_invalid")
+        if set(measurement) != {"wall_clock_ns", "cpu_time_ns",
+                "peak_memory_bytes", "receipt_ref"}:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_cost_receipt_binding_invalid")
         totals["process_count"] += 1
         totals["wall_clock_ns"] += wall
         if cpu is not None:
@@ -222,11 +266,36 @@ def advance_lifecycle_checkpoint(*, checkpoint: Mapping[str, Any],
             totals["peak_memory_bytes"] = max(totals["peak_memory_bytes"], peak)
             totals["peak_memory_measurement_count"] += 1
     next_evidence = {**dict(evidence), stage: evidence_digest}
+    prior_receipts = checkpoint.get("stage_process_cost_receipts", {})
+    next_receipts = {key: list(prior_receipts.get(key, ()))
+        for key in completed}
+    legacy_unbound_count = checkpoint.get("legacy_unbound_process_count",
+        cost["process_count"] if checkpoint.get("schema_version")
+            == "sentientos.boolean_cycle_lifecycle_checkpoint:v1" else 0)
+    current_receipts: list[dict[str, str]] = []
+    seen_receipts = {ref["request_digest"] for values in next_receipts.values()
+        for ref in values}
+    for measurement in process_measurements:
+        receipt_ref = measurement.get("receipt_ref")
+        if (not isinstance(receipt_ref, Mapping)
+                or set(receipt_ref) != {"request_digest", "record_digest"}
+                or any(not isinstance(receipt_ref.get(key), str)
+                    or _DIGEST.fullmatch(receipt_ref[key]) is None
+                    for key in ("request_digest", "record_digest"))
+                or receipt_ref["request_digest"] in seen_receipts):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_cost_receipt_binding_invalid")
+        seen_receipts.add(receipt_ref["request_digest"])
+        current_receipts.append(dict(receipt_ref))
+    next_receipts[stage] = current_receipts
     semantic = {key: value for key, value in checkpoint.items()
         if key != "state_digest"}
     return _seal_checkpoint({**semantic,
+        "schema_version": "sentientos.boolean_cycle_lifecycle_checkpoint:v2",
         "completed_stages": [*completed, stage],
         "stage_evidence_digests": next_evidence,
+        "stage_process_cost_receipts": next_receipts,
+        "legacy_unbound_process_count": legacy_unbound_count,
         "process_cost": totals})
 
 
@@ -607,7 +676,9 @@ class CycleLifecycleRuntime:
                 os.close(directory_fd)
             return {"wall_clock_ns": measurement.wall_clock_ns,
                 "cpu_time_ns": measurement.cpu_time_ns,
-                "peak_memory_bytes": measurement.peak_memory_bytes}
+                "peak_memory_bytes": measurement.peak_memory_bytes,
+                "receipt_ref": {"request_digest": request_digest,
+                    "record_digest": record["record_digest"]}}
         except CognitionCycleLifecycleError:
             raise
         except OSError as exc:
@@ -625,7 +696,7 @@ class CycleLifecycleRuntime:
     def _validated_saved_process_cost(*, record: Mapping[str, Any], role: str,
             arm_condition: str | None, request_name: str,
             payload: Mapping[str, Any]) -> tuple[Mapping[str, Any],
-                dict[str, int | None]]:
+                dict[str, Any]]:
         fields = {"schema_version", "role", "arm_condition", "request_name",
             "payload_digest", "response", "wall_clock_ns", "cpu_time_ns",
             "peak_memory_bytes", "request_digest", "record_digest"}
@@ -656,6 +727,8 @@ class CycleLifecycleRuntime:
                         or cost["peak_memory_bytes"] < 0))):
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_process_cost_receipt_invalid")
+        cost["receipt_ref"] = {"request_digest": record["request_digest"],
+            "record_digest": record["record_digest"]}
         return dict(record["response"]), cost
 
     def _publish_request(self, *, path: Path, payload: Mapping[str, Any],
@@ -736,14 +809,16 @@ class CycleLifecycleRuntime:
         return measurement.response
 
     @staticmethod
-    def process_cost_record(measurement: Any) -> dict[str, int | None] | None:
+    def process_cost_record(measurement: Any) -> dict[str, Any] | None:
         """Convert one isolated child measurement to checkpoint form."""
         if measurement is None:
             return None
         if isinstance(measurement, Mapping):
             values = {key: measurement.get(key) for key in (
                 "wall_clock_ns", "cpu_time_ns", "peak_memory_bytes")}
-            if (set(measurement) != set(values)
+            receipt_ref = measurement.get("receipt_ref")
+            if (set(measurement) not in (set(values),
+                    set(values) | {"receipt_ref"})
                     or type(values["wall_clock_ns"]) is not int
                     or values["wall_clock_ns"] < 0
                     or any(value is not None
@@ -751,6 +826,15 @@ class CycleLifecycleRuntime:
                         for value in values.values())):
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_process_measurement_invalid")
+            if receipt_ref is not None:
+                if (not isinstance(receipt_ref, Mapping)
+                        or set(receipt_ref) != {"request_digest", "record_digest"}
+                        or any(not isinstance(receipt_ref.get(key), str)
+                            or _DIGEST.fullmatch(receipt_ref[key]) is None
+                            for key in ("request_digest", "record_digest"))):
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_process_cost_receipt_binding_invalid")
+                values["receipt_ref"] = dict(receipt_ref)
             return values
         from tools.cognition_cycle_runner_process import (
             CycleProcessMeasurement,
@@ -1388,8 +1472,10 @@ def summarize_process_costs(
     wall = cpu = cpu_count = peak = peak_count = 0
     for record in records:
         if (not isinstance(record, Mapping)
-                or set(record) != {"wall_clock_ns", "cpu_time_ns",
-                    "peak_memory_bytes"}
+                or set(record) not in (
+                    {"wall_clock_ns", "cpu_time_ns", "peak_memory_bytes"},
+                    {"wall_clock_ns", "cpu_time_ns", "peak_memory_bytes",
+                        "receipt_ref"})
                 or type(record.get("wall_clock_ns")) is not int
                 or record["wall_clock_ns"] < 0):
             raise CognitionCycleLifecycleError(
@@ -1409,10 +1495,91 @@ def summarize_process_costs(
                     "cycle_supervisor_process_measurement_invalid")
             peak = max(peak, peak_value)
             peak_count += 1
+        if "receipt_ref" in record:
+            receipt_ref = record["receipt_ref"]
+            if (not isinstance(receipt_ref, Mapping)
+                    or set(receipt_ref) != {"request_digest", "record_digest"}
+                    or any(not isinstance(receipt_ref.get(key), str)
+                        or _DIGEST.fullmatch(receipt_ref[key]) is None
+                        for key in ("request_digest", "record_digest"))):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_process_cost_receipt_binding_invalid")
     return {"process_count": len(records), "wall_clock_ns": wall,
         "cpu_time_ns": cpu, "cpu_measurement_count": cpu_count,
         "peak_memory_bytes": peak,
         "peak_memory_measurement_count": peak_count}
+
+
+def audit_lifecycle_process_cost_receipts(*, checkpoint: Mapping[str, Any],
+        receipt_records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Audit checkpoint-bound child costs while reporting unbound extras."""
+    checkpoint = _validate_checkpoint_value(checkpoint=checkpoint)
+    by_request: dict[str, Mapping[str, Any]] = {}
+    extras = 0
+    refs = [ref for stage in checkpoint.get("completed_stages", [])
+        for ref in checkpoint.get("stage_process_cost_receipts", {}).get(
+            stage, [])]
+    expected = {ref["request_digest"]: ref["record_digest"] for ref in refs}
+    for record in receipt_records:
+        if not isinstance(record, Mapping):
+            extras += 1
+            continue
+        request_digest = record.get("request_digest")
+        if not isinstance(request_digest, str) or request_digest not in expected:
+            extras += 1
+            continue
+        semantic = {key: value for key, value in record.items()
+            if key != "record_digest"}
+        if (request_digest in by_request
+                or set(record) != {"schema_version", "role", "arm_condition",
+                    "request_name", "payload_digest", "response",
+                    "wall_clock_ns", "cpu_time_ns", "peak_memory_bytes",
+                    "request_digest", "record_digest"}
+                or not isinstance(request_digest, str)
+                or _DIGEST.fullmatch(request_digest) is None
+                or record.get("record_digest") != expected[request_digest]
+                or record.get("record_digest") != _digest(semantic)
+                or record.get("schema_version")
+                    != "sentientos.boolean_cycle_process_cost_receipt:v1"
+                or record.get("request_digest") != _digest({
+                    "role": record.get("role"),
+                    "arm_condition": record.get("arm_condition"),
+                    "request_name": record.get("request_name"),
+                    "payload_digest": record.get("payload_digest")})
+                or not isinstance(record.get("response"), Mapping)
+                or type(record.get("wall_clock_ns")) is not int
+                or record["wall_clock_ns"] < 0
+                or (record.get("cpu_time_ns") is not None
+                    and (type(record["cpu_time_ns"]) is not int
+                        or record["cpu_time_ns"] < 0))
+                or (record.get("peak_memory_bytes") is not None
+                    and (type(record["peak_memory_bytes"]) is not int
+                        or record["peak_memory_bytes"] < 0))):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_cost_receipt_invalid")
+        by_request[request_digest] = record
+    missing = sorted(set(expected) - set(by_request))
+    bound_costs = summarize_process_costs([{
+        "wall_clock_ns": record["wall_clock_ns"],
+        "cpu_time_ns": record["cpu_time_ns"],
+        "peak_memory_bytes": record["peak_memory_bytes"]}
+        for request_digest, record in by_request.items()
+        if request_digest in expected])
+    legacy_unbound = checkpoint.get("legacy_unbound_process_count",
+        checkpoint["process_cost"]["process_count"])
+    totals_match = (not missing and legacy_unbound == 0
+        and bound_costs == checkpoint["process_cost"])
+    return {"schema_version":
+            "sentientos.boolean_cycle_process_cost_receipt_audit:v1",
+        "authority": False,
+        "bound_receipt_count": len(by_request),
+        "missing_receipt_count": len(missing),
+        "unbound_extra_receipt_count": extras,
+        "legacy_unbound_process_count": legacy_unbound,
+        "bound_process_cost": bound_costs,
+        "checkpoint_process_cost": dict(checkpoint["process_cost"]),
+        "bound_totals_match_checkpoint": totals_match,
+        "complete": totals_match}
 
 
 def acquire_seed_roster(*, runtime: CycleLifecycleRuntime,
@@ -1422,7 +1589,7 @@ def acquire_seed_roster(*, runtime: CycleLifecycleRuntime,
         oracle_public_key_hex: str, procedure_archive_digest: str,
         strategy_revisions: Mapping[str, str], request_prefix: str,
         source: bool = False) -> tuple[Mapping[str, Any],
-            list[dict[str, Any]], list[dict[str, int | None]]]:
+            list[dict[str, Any]], list[dict[str, Any]]]:
     """Acquire and independently close the source or strategy-seed roster."""
     from tools.prepare_cognition_cycle_cohort import audit_cycle_seed_cohort
     from tools.score_boolean_procedure_cycle_independent import (
@@ -1444,7 +1611,7 @@ def acquire_seed_roster(*, runtime: CycleLifecycleRuntime,
     response_refs: dict[str, str] = {}
     policy_bindings: dict[str, Any] = {}
     task_results: list[dict[str, Any]] = []
-    costs: list[dict[str, int | None]] = []
+    costs: list[dict[str, Any]] = []
     for index, entry in enumerate(roster["tasks"]):
         task = entry["task"]
         task_digest = boolean_procedure_task_digest(task=task)
@@ -1459,7 +1626,7 @@ def acquire_seed_roster(*, runtime: CycleLifecycleRuntime,
             scorer_software_digest=scorer_software_digest,
             signing_key_id=signing_key_id, seed_task_index=index,
             strategy_policy=policy, source=source)
-        policy_costs: list[dict[str, int | None]] = []
+        policy_costs: list[dict[str, Any]] = []
         if measurement is not None:
             cost = runtime.process_cost_record(measurement)
             if cost is not None:
@@ -1542,7 +1709,7 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
         scorer_software_digest: str, signing_key_id: str,
         oracle_public_key: bytes, oracle_public_key_hex: str,
         request_prefix: str) -> tuple[Mapping[str, Any],
-            dict[str, list[dict[str, Any]]], list[dict[str, int | None]]]:
+            dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
     """Acquire all matched arms/tasks and close one target generation."""
     from tools.prepare_cognition_cycle_cohort import (
         audit_boolean_procedure_cycle_roster,
@@ -1572,7 +1739,7 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
     condition_responses: dict[str, dict[str, str]] = {}
     condition_bindings: dict[str, dict[str, Any]] = {}
     task_results: dict[str, list[dict[str, Any]]] = {}
-    costs: list[dict[str, int | None]] = []
+    costs: list[dict[str, Any]] = []
     generation = cohort["generations"][generation_index]
     for arm_condition in CYCLE_CONDITIONS:
         tasks = generation["tasks_by_condition"][arm_condition]
@@ -1591,7 +1758,7 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
             scorer_software_digest=scorer_software_digest,
             signing_key_id=signing_key_id,
             oracle_public_key=oracle_public_key) for task in tasks]
-        policy_costs_by_task: list[list[dict[str, int | None]]] = [
+        policy_costs_by_task: list[list[dict[str, Any]]] = [
             [] for _ in tasks]
         batch_policy_cost: Mapping[str, int | None] | None = None
         if policies[0]["history_policy"] in {
