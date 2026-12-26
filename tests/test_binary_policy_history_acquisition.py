@@ -15,6 +15,8 @@ from tools.score_boolean_procedure_cycle_independent import (
 )
 from work.binary_policy_history_acquisition import (
     acquire_binary_policy_history_task,
+    advance_binary_policy_history_acquisition_session,
+    begin_binary_policy_history_acquisition_session,
 )
 
 
@@ -160,3 +162,91 @@ def test_task_acquisition_rejects_unverified_feedback_evidence() -> None:
                 "verified": False,
                 "bindings": {},
             })
+
+
+def test_acquisition_session_survives_restart_between_feedback_steps() -> None:
+    candidates, probes = _candidates()
+    task_digest = "sha256:" + "1" * 64
+    policy_digest = "sha256:" + "2" * 64
+    label_index = 0
+    state = begin_binary_policy_history_acquisition_session(
+        task_digest=task_digest,
+        task_family_id="baseline-target-contains-v1",
+        candidates=candidates, acquisition_probe_pool=probes,
+        selected_query_policy_id="maximum_entropy:v1",
+        policy_selection_receipt_digest=policy_digest)
+
+    def verify(*, evidence_ref: Mapping[str, Any],
+            expected_bindings: Mapping[str, Any]) -> dict[str, Any]:
+        return {"evidence_id": evidence_ref["evidence_id"],
+            "evidence_digest": evidence_ref["evidence_digest"],
+            "verified": evidence_ref["evidence_digest"] == _digest(
+                expected_bindings), "bindings": dict(expected_bindings)}
+
+    step = advance_binary_policy_history_acquisition_session(session=state)
+    assert step["feedback_request"] is not None
+    assert step["response"] is None
+    assert '"target_output":' not in json.dumps(step)
+
+    while step["feedback_request"] is not None:
+        request = step["feedback_request"]
+        value = request["selected_probe"]["input"]
+        target_output = "amber" in value
+        matches = _digest(target_output) == request["query"][
+            "predicted_output_digest"]
+        bindings = {
+            "task_digest": task_digest,
+            "task_family_id": request["task_family_id"],
+            "policy_selection_receipt_digest": policy_digest,
+            "procedure_archive_digest": request[
+                "procedure_archive_digest"],
+            "sequence_index": label_index,
+            "query_digest": request["query"]["query_digest"],
+            "candidate_digest_set_digest": request[
+                "candidate_digest_set_digest"],
+            "probe_pool_digest": request["probe_pool_digest"],
+            "selected_probe_id": request["query"]["selected_probe_id"],
+            "selected_probe_input_digest": request["query"][
+                "selected_probe_input_digest"],
+            "target_output_matches_prediction": matches,
+            "binary_feedback_label_count": 1,
+            "target_output_value_accessed": False,
+            "authority": False,
+        }
+        feedback = {"target_output_matches_prediction": matches,
+            "evidence_ref": {"evidence_id": f"feedback-{label_index}",
+                "evidence_digest": _digest(bindings),
+                "evidence_type": "binary_output_match_feedback_ledger"}}
+        label_index += 1
+        # JSON round-tripping matches the boundary between isolated process
+        # invocations and rejects accidental callable or object state.
+        saved = json.loads(json.dumps(step["session"]))
+        step = advance_binary_policy_history_acquisition_session(
+            session=saved, feedback=feedback,
+            feedback_evidence_verifier=verify)
+        assert '"target_output":' not in json.dumps(step)
+
+    assert step["response"] == {
+        "schema_version": PROGRAM_RESPONSE_SCHEMA,
+        "task_digest": task_digest,
+        "status": "candidate",
+        "candidate_program": candidates[0]["program"],
+    }
+    assert step["acquisition_receipt"]["feedback_label_count"] == label_index
+    assert step["acquisition_receipt"]["acquisition_digest"] == _digest({
+        key: value for key, value in step["acquisition_receipt"].items()
+        if key != "acquisition_digest"})
+
+
+def test_acquisition_session_rejects_tampered_restart_state() -> None:
+    candidates, probes = _candidates()
+    state = begin_binary_policy_history_acquisition_session(
+        task_digest="sha256:" + "1" * 64,
+        task_family_id="baseline-target-contains-v1",
+        candidates=candidates, acquisition_probe_pool=probes,
+        selected_query_policy_id="maximum_entropy:v1",
+        policy_selection_receipt_digest="sha256:" + "2" * 64)
+    state["selected_query_policy_id"] = "first_discriminating_split:v1"
+    with pytest.raises(ValueError,
+            match="binary_policy_acquisition_session_invalid"):
+        advance_binary_policy_history_acquisition_session(session=state)

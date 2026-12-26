@@ -14,8 +14,21 @@ fields, including a target output value. The kernel itself does not qualify
 the candidate, score held-out inputs, persist procedures, or provide process
 isolation.
 
+The kernel also exposes a restartable session API. The caller can create a
+JSON-safe session, request one oracle feedback bit, persist and reload the
+session, then apply the one-bit evidence with a verifier created inside the
+runner process. The caller's verifier must enforce the feedback contract,
+including any signature checks required by its custody protocol. The state
+binds the selected policy, candidate archive, task,
+remaining probes, prior feedback references, and work counts. This lets a
+future supervisor separate runner and oracle invocations without serializing
+Python callbacks or passing target outputs to the runner. The session digest
+is a structural integrity check; it is not an authentication or scoring
+receipt.
+
 Tests of this kernel establish only its deterministic packet and validation
 behavior. They do not establish acquisition efficacy, independent custody,
 history-guided improvement, retention, or transfer on an experimental cohort.
-An isolated runner and separately scored, frozen cohort are still required
-for those claims.
+An OS-isolated runner, independently replayable feedback and selection
+receipts, complete lifecycle cost bindings, and a separately scored frozen
+cohort are still required for those claims.
