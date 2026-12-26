@@ -19,6 +19,7 @@ from sentientos.experimental_binary_feedback_acquisition import (
     select_binary_output_match_query,
 )
 from sentientos.experimental_procedural_skill import (
+    build_experimental_program_candidate,
     build_experimental_procedure,
     compose_experimental_procedures,
     execute_experimental_candidate,
@@ -118,6 +119,39 @@ def test_binary_queries_narrow_candidates_without_exposing_target_output() -> No
     assert final_query["status"] == "candidate_unique"
     assert final_query["distinct_program_count"] == 1
     assert feedback_count <= 2
+
+
+def test_binary_query_accepts_direct_bounded_program_candidates() -> None:
+    context = "ctx_" + "a" * 64
+    candidates = [
+        build_experimental_program_candidate(
+            candidate_id="contains-x",
+            task_family_id="direct-program-fixture",
+            input_type="text",
+            output_type="boolean",
+            program=[{"op": "text_contains_literal", "value": "x"}],
+            recurrence_context_id=context,
+        ),
+        build_experimental_program_candidate(
+            candidate_id="contains-y",
+            task_family_id="direct-program-fixture",
+            input_type="text",
+            output_type="boolean",
+            program=[{"op": "text_contains_literal", "value": "y"}],
+            recurrence_context_id=context,
+        ),
+    ]
+    query = select_binary_output_match_query(
+        candidates=candidates,
+        probe_pool=[
+            {"probe_id": "probe-x", "input": "x"},
+            {"probe_id": "probe-y", "input": "y"},
+        ],
+    )
+
+    assert query["distinct_program_count"] == 2
+    assert query["program_probe_evaluations"] == 4
+    assert query["target_output_value_accessed"] is False
 
 
 def test_binary_query_reports_no_split_for_probe_pool_equivalence() -> None:

@@ -627,6 +627,46 @@ def _compose_verified_experimental_procedure_records(*, left: Mapping[str, Any],
     return {**semantic, "candidate_digest": _digest(semantic)}
 
 
+def build_experimental_program_candidate(*, candidate_id: str,
+        task_family_id: str, input_type: str, output_type: str,
+        program: Sequence[Mapping[str, Any]],
+        recurrence_context_id: str) -> dict[str, Any]:
+    """Build a provisional candidate from one bounded whitelisted program.
+
+    This is the primitive-program counterpart to
+    :func:`compose_experimental_procedures`. It deliberately carries no
+    source-skill evidence and grants no qualification, authority, persistence,
+    or production eligibility. Callers should bind a collection of these
+    candidates to a separately digested, frozen candidate archive.
+    """
+    if (not isinstance(candidate_id, str) or not candidate_id
+            or len(candidate_id) > 256
+            or not isinstance(task_family_id, str) or not task_family_id
+            or len(task_family_id) > 256):
+        raise ExperimentalProcedureError("procedure_candidate_identity_invalid")
+    context = _check_context(recurrence_context_id)
+    normalized_program = _validate_program(program, input_type, output_type)
+    semantic = {
+        "schema_version": COMPOSITION_SCHEMA_VERSION,
+        "candidate_id": candidate_id,
+        "task_family_id": task_family_id,
+        "input_type": input_type,
+        "output_type": output_type,
+        "program": normalized_program,
+        "source_skill_ids": [],
+        "source_skill_digests": [],
+        "source_context_ids": [],
+        "target_recurrence_context_id": context,
+        "context_transfer_protocol_digest": None,
+        "qualification_status": "candidate",
+        "epistemic_status": "provisional_experimental_program",
+        "authority": False,
+        "production_eligible": False,
+        "persistent_write_performed": False,
+    }
+    return {**semantic, "candidate_digest": _digest(semantic)}
+
+
 def compose_experimental_procedures(*, first: Mapping[str, Any],
         second: Mapping[str, Any], candidate_id: str,
         context_transfer_protocol: Mapping[str, Any] | None = None,
