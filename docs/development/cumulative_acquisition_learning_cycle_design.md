@@ -141,9 +141,10 @@ that endpoint.
   added no evaluation reduction over static seed history. All conditions were
   at the accuracy ceiling.
 
-  Verified child-process cost receipts reconcile to the lifecycle checkpoint.
-  Each cell below is CPU seconds / wall seconds for target-generation work,
-  including selection-policy attestation, acquisition, and qualification.
+  The originally reported cost cells below are CPU seconds / wall seconds for
+  target-generation work, including selection-policy attestation, acquisition,
+  and qualification. They are retained as the historical reconstruction, not
+  as verified receipt-derived totals.
 
   | Generation | No library, no history | No library, static | No library, cumulative | Library, no history | Library, static | Library, cumulative | Ordinary exposure |
   | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -153,25 +154,33 @@ that endpoint.
   | Total | 22.55 / 35.079 | 20.47 / 32.511 | 18.99 / 29.311 | 217.14 / 349.102 | 219.50 / 352.883 | 215.15 / 345.047 | 21.92 / 33.872 |
 
   The public generation summary previously omitted non-batched policy costs
-  from the per-task rows for both no-history arms and ordinary exposure, even
-  though those receipts were present in the overall lifecycle checkpoint. The
-  table above is reconciled from the preserved process-cost receipts; the
-  supervisor now assigns each non-batched policy receipt to its task summary.
-  Shared lifecycle work adds 57.04 CPU seconds and 83.170 wall seconds:
-  source tasks 24.80 / 36.899, seed tasks 26.29 / 39.261, source setup and close
-  1.65 / 2.051, other setup/control 2.39 / 2.753, and generation closes
-  1.91 / 2.206. Across all seven arms and shared work, verified child-process
-  totals are 792.76 CPU seconds and 1,260.977 wall seconds. These receipts do
-  not measure the supervisor parent's own CPU or wall time.
+  from per-task rows for both no-history arms and ordinary exposure. PR #3986
+  fixed that summary accounting in code; it does not retroactively repair the
+  saved v1 lifecycle evidence. A read-only custody audit found that the v1
+  checkpoint has no per-stage receipt references and records 1,450 processes,
+  376.000 CPU seconds, and 725.048 wall seconds. The private receipt directory
+  has 1,454 records that pass their individual schema and digest checks,
+  totaling 379.070 CPU seconds and 729.433 wall seconds.
 
-  With corrected costs, cumulative history was 1.48 CPU seconds below static
-  history without the library and 4.35 seconds below static history with it;
-  those small differences are descriptive for one cohort. The pilot shows a
+  The printed target-generation cells sum to 735.72 CPU seconds and 1,177.805
+  wall seconds, exceeding the totals of the entire preserved receipt directory.
+  The previously reported shared-work breakdown and all-arm totals therefore
+  cannot be reconstructed from this receipt population. Because the checkpoint
+  does not bind receipt request and record digests by stage, the four-record
+  excess and per-arm costs cannot be assigned to the exact completed lifecycle.
+  Preserve the historical table as an unverified reconstruction. The pilot's
+  strategy and held-out results remain scored; its complete lifecycle cost
+  comparisons are unverified. New v2 checkpoints record per-stage receipt
+  references. Receipt totals exclude supervisor-parent CPU and wall time.
+
+  Under the original reconstruction, cumulative history was reported as 1.48
+  CPU seconds below static history without the library and 4.35 seconds below
+  static history with it; these differences are unverified. The pilot shows a
   history-associated search-work change at generation 2, but no incremental
   selection or evaluation benefit from cumulative outcomes over static seed
   history. It is not evidence of recursive improvement. The next baseline
   should replicate acquisition-cost curves across fresh, distinct task families
-  with the accounting fix in place, and measure negative transfer before
+  with complete stage-bound accounting, and measure negative transfer before
   adding abstraction or consolidation mechanisms. Private rosters, keys, and
   raw receipts remain in private custody.
 
