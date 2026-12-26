@@ -244,6 +244,18 @@ def test_oracle_closes_complete_generation_from_pinned_runner_packets(
     assert result["selector_history_validated"] is False
     assert result["complete_process_costs_validated"] is False
     close = result["close_packet"]
+    for arm, task_names in request["response_names_by_arm"].items():
+        for task_digest, response_name in task_names.items():
+            runner_packet = packets[(arm, response_name)]
+            assert close["close_receipt"][
+                "policy_selection_receipt_digests_by_arm"][arm][task_digest] == (
+                    runner_packet["policy_selection_receipt_digest"])
+            assert close["close_receipt"][
+                "selected_query_policy_ids_by_arm"][arm][task_digest] == (
+                    runner_packet["session"]["selected_query_policy_id"])
+            assert close["close_receipt"][
+                "acquisition_receipt_digests_by_arm"][arm][task_digest] == (
+                    runner_packet["acquisition_receipt"]["acquisition_digest"])
     verified = verify_baseline_generation_close(close_packet=close,
         cohort_digest=close["close_receipt"]["cohort_digest"],
         protocol_digest=bundle["freeze"]["protocol_digest"],

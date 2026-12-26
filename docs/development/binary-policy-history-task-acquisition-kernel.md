@@ -64,6 +64,14 @@ a generation-scoring adapter, not a complete cumulative acquisition cycle.
 End-to-end source acquisition, history selection across generations, and the
 complete cost ledger remain prerequisites to running the full baseline.
 
+The baseline generation close now also signs each arm/task's acquisition
+receipt digest, query-policy selection receipt digest, and selected query-policy
+ID. This preserves the runner-to-acquisition-to-selector binding inside the
+close attestation so a later oracle request can derive target outcome records
+without trusting an unauthenticated sidecar. It still does not replay those
+selections against their historical inputs; `selector_history_validated`
+remains false until that replay and cross-generation inventory are implemented.
+
 The source-close scorer can derive replayable acquisition-strategy outcome
 records from its signed paired-policy receipt. The trusted oracle now has a
 `binary_history_policy_selection` action for the static-relevant and

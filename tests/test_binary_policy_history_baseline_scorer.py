@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from typing import Any
 
@@ -716,6 +717,22 @@ def _program_responses(*, cohort: dict[str, Any], generation: int
     } for task in tasks} for arm in ARMS}
 
 
+def _selection_bindings(*, cohort: dict[str, Any], generation: int):
+    tasks = cohort["tasks"][generation * 6:generation * 6 + 6]
+    task_digests = [boolean_procedure_task_digest(task=task) for task in tasks]
+    receipt_digests = {arm: {task_digest: "sha256:" + hashlib.sha256(
+        f"{arm}:{task_digest}".encode()).hexdigest()
+        for task_digest in task_digests} for arm in ARMS}
+    acquisition_digests = {arm: {task_digest: "sha256:" + hashlib.sha256(
+        f"acquisition:{arm}:{task_digest}".encode()).hexdigest()
+        for task_digest in task_digests} for arm in ARMS}
+    selected_policies = {arm: {task_digest: (
+        "first_discriminating_split:v1" if arm == "static-relevant"
+        else "maximum_entropy:v1") for task_digest in task_digests}
+        for arm in ARMS}
+    return receipt_digests, acquisition_digests, selected_policies
+
+
 def test_generation_close_qualifies_all_arms_before_signed_heldout_scoring(
         ) -> None:
     cohort, _ = _cohort_and_responses()
@@ -724,10 +741,16 @@ def test_generation_close_qualifies_all_arms_before_signed_heldout_scoring(
         serialization.PublicFormat.Raw)
     protocol_digest = cohort["protocol_digest"]
     scorer_digest = "sha256:" + "c" * 64
+    selection_digests, acquisition_digests, selected_policies = _selection_bindings(
+        cohort=cohort, generation=0)
 
     packet = close_baseline_generation(cohort=cohort, generation_index=0,
         program_responses_by_arm=_program_responses(cohort=cohort,
-            generation=0), protocol_digest=protocol_digest,
+            generation=0),
+        policy_selection_receipt_digests_by_arm=selection_digests,
+        acquisition_receipt_digests_by_arm=acquisition_digests,
+        selected_query_policy_ids_by_arm=selected_policies,
+        protocol_digest=protocol_digest,
         scorer_software_digest=scorer_digest, signing_key_id="oracle-test",
         signer=key.sign)
 
@@ -736,6 +759,9 @@ def test_generation_close_qualifies_all_arms_before_signed_heldout_scoring(
     assert close["all_candidates_qualified"] is True
     assert close["heldout_scoring_complete"] is True
     assert close["answer_values_revealed"] is False
+    assert close["policy_selection_receipt_digests_by_arm"] == selection_digests
+    assert close["acquisition_receipt_digests_by_arm"] == acquisition_digests
+    assert close["selected_query_policy_ids_by_arm"] == selected_policies
     assert set(packet["score_packets_by_arm"]) == set(ARMS)
     assert verify_baseline_generation_close(close_packet=packet,
         cohort_digest=close["cohort_digest"], protocol_digest=protocol_digest,
@@ -757,6 +783,8 @@ def test_generation_close_preserves_failed_task_and_skips_its_heldout_score(
     public = key.public_key().public_bytes(serialization.Encoding.Raw,
         serialization.PublicFormat.Raw)
     scorer_digest = "sha256:" + "c" * 64
+    selection_digests, acquisition_digests, selected_policies = _selection_bindings(
+        cohort=cohort, generation=0)
 
     def track_score(*, task, response):
         scored_response_digests.append(baseline_scorer._digest(response))
@@ -767,6 +795,9 @@ def test_generation_close_preserves_failed_task_and_skips_its_heldout_score(
 
     packet = close_baseline_generation(cohort=cohort, generation_index=0,
         program_responses_by_arm=responses,
+        policy_selection_receipt_digests_by_arm=selection_digests,
+        acquisition_receipt_digests_by_arm=acquisition_digests,
+        selected_query_policy_ids_by_arm=selected_policies,
         protocol_digest=cohort["protocol_digest"],
         scorer_software_digest=scorer_digest,
         signing_key_id="oracle-test", signer=key.sign)
@@ -801,9 +832,15 @@ def test_generation_close_verifier_rejects_tampered_score_packet() -> None:
     public = key.public_key().public_bytes(serialization.Encoding.Raw,
         serialization.PublicFormat.Raw)
     scorer_digest = "sha256:" + "c" * 64
+    selection_digests, acquisition_digests, selected_policies = _selection_bindings(
+        cohort=cohort, generation=0)
     packet = close_baseline_generation(cohort=cohort, generation_index=0,
         program_responses_by_arm=_program_responses(cohort=cohort,
-            generation=0), protocol_digest=cohort["protocol_digest"],
+            generation=0),
+        policy_selection_receipt_digests_by_arm=selection_digests,
+        acquisition_receipt_digests_by_arm=acquisition_digests,
+        selected_query_policy_ids_by_arm=selected_policies,
+        protocol_digest=cohort["protocol_digest"],
         scorer_software_digest=scorer_digest, signing_key_id="oracle-test",
         signer=key.sign)
     arm = ARMS[0]
@@ -822,15 +859,59 @@ def test_generation_close_verifier_rejects_tampered_score_packet() -> None:
             signing_key_id="oracle-test", public_key=public)
 
 
+def test_generation_close_signs_selector_bindings() -> None:
+    cohort, _ = _cohort_and_responses()
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(serialization.Encoding.Raw,
+        serialization.PublicFormat.Raw)
+    scorer_digest = "sha256:" + "c" * 64
+    selection_digests, acquisition_digests, selected_policies = _selection_bindings(
+        cohort=cohort, generation=0)
+    packet = close_baseline_generation(cohort=cohort, generation_index=0,
+        program_responses_by_arm=_program_responses(cohort=cohort,
+            generation=0),
+        policy_selection_receipt_digests_by_arm=selection_digests,
+        acquisition_receipt_digests_by_arm=acquisition_digests,
+        selected_query_policy_ids_by_arm=selected_policies,
+        protocol_digest=cohort["protocol_digest"],
+        scorer_software_digest=scorer_digest, signing_key_id="oracle-test",
+        signer=key.sign)
+    close = packet["close_receipt"]
+    arm = ARMS[0]
+    task_digest = close["task_digests_by_arm"][arm][0]
+    close["selected_query_policy_ids_by_arm"][arm][task_digest] = (
+        "first_discriminating_split:v1")
+    close_semantic = {name: value for name, value in close.items()
+        if name != "close_digest"}
+    close["close_digest"] = baseline_scorer._digest(close_semantic)
+    packet_semantic = {name: value for name, value in packet.items()
+        if name != "packet_digest"}
+    packet["packet_digest"] = baseline_scorer._digest(packet_semantic)
+
+    with pytest.raises(BaselineScoreError,
+            match="baseline_generation_close_attestation_invalid"):
+        verify_baseline_generation_close(close_packet=packet,
+            cohort_digest=close["cohort_digest"],
+            protocol_digest=cohort["protocol_digest"],
+            scorer_software_digest=scorer_digest,
+            signing_key_id="oracle-test", public_key=public)
+
+
 def test_generation_close_verifier_rejects_tampered_qualification_summary():
     cohort, _ = _cohort_and_responses()
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(serialization.Encoding.Raw,
         serialization.PublicFormat.Raw)
     scorer_digest = "sha256:" + "c" * 64
+    selection_digests, acquisition_digests, selected_policies = _selection_bindings(
+        cohort=cohort, generation=0)
     packet = close_baseline_generation(cohort=cohort, generation_index=0,
         program_responses_by_arm=_program_responses(cohort=cohort,
-            generation=0), protocol_digest=cohort["protocol_digest"],
+            generation=0),
+        policy_selection_receipt_digests_by_arm=selection_digests,
+        acquisition_receipt_digests_by_arm=acquisition_digests,
+        selected_query_policy_ids_by_arm=selected_policies,
+        protocol_digest=cohort["protocol_digest"],
         scorer_software_digest=scorer_digest, signing_key_id="oracle-test",
         signer=key.sign)
     arm = ARMS[0]

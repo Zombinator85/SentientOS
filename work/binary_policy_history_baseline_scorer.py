@@ -49,11 +49,11 @@ REQUIRED_DEPTHS = (1, 2, 3)
 DEPTHS_PER_GENERATION = 2
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
-CLOSE_SCHEMA = "sentientos.binary_policy_history_baseline_generation_close:v3"
+CLOSE_SCHEMA = "sentientos.binary_policy_history_baseline_generation_close:v4"
 CLOSE_ATTESTATION_SCHEMA = (
-    "sentientos.binary_policy_history_baseline_close_attestation:v3")
+    "sentientos.binary_policy_history_baseline_close_attestation:v4")
 CLOSE_PACKET_SCHEMA = (
-    "sentientos.binary_policy_history_baseline_close_packet:v3")
+    "sentientos.binary_policy_history_baseline_close_packet:v4")
 SOURCE_CLOSE_SCHEMA = (
     "sentientos.binary_policy_history_baseline_source_close:v1")
 SOURCE_CLOSE_ATTESTATION_SCHEMA = (
@@ -581,6 +581,12 @@ def close_baseline_generation(*, cohort: Mapping[str, Any],
         generation_index: int,
         program_responses_by_arm: Mapping[
             str, Mapping[str, Mapping[str, Any]]],
+        policy_selection_receipt_digests_by_arm: Mapping[
+            str, Mapping[str, str]],
+        acquisition_receipt_digests_by_arm: Mapping[
+            str, Mapping[str, str]],
+        selected_query_policy_ids_by_arm: Mapping[
+            str, Mapping[str, str]],
         protocol_digest: str, scorer_software_digest: str,
         signing_key_id: str, signer: Callable[[bytes], bytes]) -> dict[str, Any]:
     """Close one complete four-arm generation behind a qualification barrier.
@@ -597,6 +603,12 @@ def close_baseline_generation(*, cohort: Mapping[str, Any],
             or not 0 <= generation_index < GENERATIONS
             or not isinstance(program_responses_by_arm, Mapping)
             or set(program_responses_by_arm) != set(ARMS)
+            or not isinstance(policy_selection_receipt_digests_by_arm, Mapping)
+            or set(policy_selection_receipt_digests_by_arm) != set(ARMS)
+            or not isinstance(acquisition_receipt_digests_by_arm, Mapping)
+            or set(acquisition_receipt_digests_by_arm) != set(ARMS)
+            or not isinstance(selected_query_policy_ids_by_arm, Mapping)
+            or set(selected_query_policy_ids_by_arm) != set(ARMS)
             or not isinstance(protocol_digest, str)
             or _DIGEST.fullmatch(protocol_digest) is None
             or protocol_digest != cohort["protocol_digest"]
@@ -613,6 +625,30 @@ def close_baseline_generation(*, cohort: Mapping[str, Any],
         for task in generation_tasks}
     if len(task_by_digest) != TASKS_PER_GENERATION:
         raise BaselineScoreError("baseline_generation_close_roster_invalid")
+
+    checked_selection_digests: dict[str, dict[str, str]] = {}
+    checked_acquisition_digests: dict[str, dict[str, str]] = {}
+    checked_selected_policies: dict[str, dict[str, str]] = {}
+    for arm in ARMS:
+        raw_digests = policy_selection_receipt_digests_by_arm[arm]
+        raw_acquisition_digests = acquisition_receipt_digests_by_arm[arm]
+        raw_policies = selected_query_policy_ids_by_arm[arm]
+        if (not isinstance(raw_digests, Mapping)
+                or set(raw_digests) != set(task_by_digest)
+                or not isinstance(raw_acquisition_digests, Mapping)
+                or set(raw_acquisition_digests) != set(task_by_digest)
+                or not isinstance(raw_policies, Mapping)
+                or set(raw_policies) != set(task_by_digest)
+                or any(not _is_digest(value) for value in raw_digests.values())
+                or any(not _is_digest(value)
+                    for value in raw_acquisition_digests.values())
+                or any(value not in {QUERY_POLICY_FIRST_SPLIT,
+                    QUERY_POLICY_MAX_ENTROPY} for value in raw_policies.values())):
+            raise BaselineScoreError(
+                "baseline_generation_close_selection_bindings_invalid")
+        checked_selection_digests[arm] = dict(raw_digests)
+        checked_acquisition_digests[arm] = dict(raw_acquisition_digests)
+        checked_selected_policies[arm] = dict(raw_policies)
 
     responses: dict[str, dict[str, Mapping[str, Any]]] = {}
     for arm in ARMS:
@@ -693,6 +729,9 @@ def close_baseline_generation(*, cohort: Mapping[str, Any],
         "generation_index": generation_index,
         "task_digests_by_arm": {arm: sorted(task_by_digest)
             for arm in ARMS},
+        "policy_selection_receipt_digests_by_arm": checked_selection_digests,
+        "acquisition_receipt_digests_by_arm": checked_acquisition_digests,
+        "selected_query_policy_ids_by_arm": checked_selected_policies,
         "qualification_score_digests_by_arm": {arm: {
             task_digest: qualifications[arm][task_digest]["score_digest"]
             for task_digest in sorted(task_by_digest)} for arm in ARMS},
@@ -1397,6 +1436,9 @@ def verify_baseline_generation_close(*, close_packet: Mapping[str, Any],
     close_fields = {"schema_version", "cohort_id", "cohort_digest",
         "protocol_digest", "scorer_software_digest", "signing_key_id",
         "generation_index", "task_digests_by_arm",
+        "policy_selection_receipt_digests_by_arm",
+        "acquisition_receipt_digests_by_arm",
+        "selected_query_policy_ids_by_arm",
         "qualification_score_digests_by_arm", "qualification_status_by_arm",
         "score_digests_by_arm", "qualification_barrier_complete",
         "all_candidates_qualified", "qualified_task_count_by_arm",
@@ -1423,6 +1465,11 @@ def verify_baseline_generation_close(*, close_packet: Mapping[str, Any],
 
     score_packets = close_packet["score_packets_by_arm"]
     task_digests_by_arm = close["task_digests_by_arm"]
+    selection_digests_by_arm = close[
+        "policy_selection_receipt_digests_by_arm"]
+    acquisition_digests_by_arm = close[
+        "acquisition_receipt_digests_by_arm"]
+    selected_policies_by_arm = close["selected_query_policy_ids_by_arm"]
     qualification_digests_by_arm = close[
         "qualification_score_digests_by_arm"]
     qualification_status_by_arm = close["qualification_status_by_arm"]
@@ -1433,11 +1480,13 @@ def verify_baseline_generation_close(*, close_packet: Mapping[str, Any],
             or not all(isinstance(value, Mapping) for value in (
                 task_digests_by_arm, qualification_digests_by_arm,
                 qualification_status_by_arm, score_digests_by_arm,
-                qualified_counts_by_arm))
+                qualified_counts_by_arm, selection_digests_by_arm,
+                acquisition_digests_by_arm, selected_policies_by_arm))
             or any(set(value) != set(ARMS) for value in (
                 task_digests_by_arm, qualification_digests_by_arm,
                 qualification_status_by_arm, score_digests_by_arm,
-                qualified_counts_by_arm))):
+                qualified_counts_by_arm, selection_digests_by_arm,
+                acquisition_digests_by_arm, selected_policies_by_arm))):
         raise BaselineScoreError("baseline_generation_close_roster_invalid")
     reference_task_set: set[str] | None = None
     for arm in ARMS:
@@ -1446,6 +1495,9 @@ def verify_baseline_generation_close(*, close_packet: Mapping[str, Any],
         arm_qualifications = qualification_digests_by_arm[arm]
         arm_statuses = qualification_status_by_arm[arm]
         arm_packets = score_packets[arm]
+        arm_selection_digests = selection_digests_by_arm[arm]
+        arm_acquisition_digests = acquisition_digests_by_arm[arm]
+        arm_selected_policies = selected_policies_by_arm[arm]
         if (not isinstance(tasks, list) or len(tasks) != TASKS_PER_GENERATION
                 or tasks != sorted(set(tasks))
                 or any(not isinstance(value, str)
@@ -1456,6 +1508,19 @@ def verify_baseline_generation_close(*, close_packet: Mapping[str, Any],
                 or set(arm_qualifications) != set(tasks)
                 or not isinstance(arm_statuses, Mapping)
                 or set(arm_statuses) != set(tasks)
+                or not isinstance(arm_selection_digests, Mapping)
+                or set(arm_selection_digests) != set(tasks)
+                or any(not _is_digest(value)
+                    for value in arm_selection_digests.values())
+                or not isinstance(arm_acquisition_digests, Mapping)
+                or set(arm_acquisition_digests) != set(tasks)
+                or any(not _is_digest(value)
+                    for value in arm_acquisition_digests.values())
+                or not isinstance(arm_selected_policies, Mapping)
+                or set(arm_selected_policies) != set(tasks)
+                or any(value not in {QUERY_POLICY_FIRST_SPLIT,
+                    QUERY_POLICY_MAX_ENTROPY}
+                    for value in arm_selected_policies.values())
                 or any(type(value) is not bool
                     for value in arm_statuses.values())
                 or type(qualified_counts_by_arm[arm]) is not int
