@@ -208,12 +208,16 @@ the whole cohort and uses task-specific neutral input salts to preserve
 cross-task input disjointness without changing predicate behavior. The
 custodian-side candidate-library builder enumerates the declared one-, two-,
 and three-operation target templates over that table for all three terminal
-predicate families. It produces one answer-free candidate archive, binds its
-digest into the cohort audit, and verifies that every target program is in
-the same bounded archive. The archive omits task rosters, probe inputs,
-expected outputs, and custody nonces. This closes the fixed-library
-construction gap; it does not implement the acquisition runner, bind the
-archive into signed generation-close receipts, or demonstrate transfer.
+predicate families. It also includes candidate templates for proposed source
+families: first-token and last-token literal search after whitespace splitting,
+plus text-length parity as the unrelated control. The source relationship is a
+design hypothesis, not a transfer result. The 982-candidate archive binds its
+digest into the target cohort audit and verifies that every target program is
+represented. The source-task roster has not yet been generated or checked
+against these templates, so complete source/target archive coverage remains
+unverified. The archive omits task rosters, probe inputs, expected outputs, and
+custody nonces. The acquisition runner and signed generation-close archive
+binding are also still missing.
 
 ## Cost accounting and analysis
 

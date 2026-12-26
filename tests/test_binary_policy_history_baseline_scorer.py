@@ -12,6 +12,7 @@ from work.prepare_binary_policy_history_baseline_cohort import (
     prepare_binary_policy_history_baseline_cohort,
 )
 from work.binary_policy_history_candidate_library import (
+    SOURCE_FAMILY_BY_KIND,
     build_binary_policy_history_candidate_library,
     verify_binary_policy_history_candidate_library,
 )
@@ -118,11 +119,24 @@ def test_candidate_archive_is_shared_bounded_and_covers_every_task_program() -> 
     assert query["candidate_digest_set_digest"] == archive[
         "candidate_archive_digest"]
     assert archive["candidate_count"] <= 4096
-    assert archive["candidate_count"] == 972
+    assert archive["candidate_count"] == 982
     assert {depth: sum(len(row["program"]) == depth
         for row in archive["candidates"]) for depth in (1, 2, 3)} == {
-            1: 12, 2: 192, 3: 768,
+            1: 14, 2: 200, 3: 768,
         }
+    assert archive["source_family_candidate_counts"] == {
+        "baseline-source-first-token-literal-v1": 4,
+        "baseline-source-last-token-literal-v1": 4,
+        "baseline-source-character-parity-v1": 2,
+    }
+    for family_id, source_op, role in SOURCE_FAMILY_BY_KIND:
+        family_candidates = [row for row in archive["candidates"]
+            if row["task_family_id"] == family_id]
+        assert family_candidates
+        assert all(row["program"][-1]["op"] == source_op
+            for row in family_candidates)
+        assert (role == "negative_control") == (
+            source_op == "text_length_parity")
     assert archive["target_task_count"] == 18
     assert archive["target_program_coverage_verified"] is True
     assert replay["target_program_coverage_verified"] is True

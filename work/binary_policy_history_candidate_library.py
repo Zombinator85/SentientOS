@@ -25,6 +25,14 @@ from work.binary_policy_history_selection import (
 ARCHIVE_SCHEMA = "sentientos.binary_policy_history_candidate_archive:v1"
 _COHORT_SCHEMA = "sentientos.binary_policy_history_baseline_cohort:v2"
 MAX_CANDIDATES = 4096
+SOURCE_FAMILY_BY_KIND = (
+    ("baseline-source-first-token-literal-v1",
+        "sequence_first_contains_literal", "related_source"),
+    ("baseline-source-last-token-literal-v1",
+        "sequence_last_contains_literal", "related_source"),
+    ("baseline-source-character-parity-v1",
+        "text_length_parity", "negative_control"),
+)
 
 
 def _canonical(value: Any) -> bytes:
@@ -130,6 +138,18 @@ def build_binary_policy_history_candidate_library(*,
                                     + second_replacement},
                         ])
 
+    for family_id, source_op, _ in SOURCE_FAMILY_BY_KIND:
+        if source_op == "text_length_parity":
+            for parity in (0, 1):
+                add(family_id, source_op, [{"op": source_op,
+                    "parity": parity}])
+        else:
+            for literal in symbols:
+                add(family_id, source_op, [
+                    {"op": "text_split_whitespace"},
+                    {"op": source_op, "value": literal},
+                ])
+
     candidates = sorted(candidates_by_program.values(),
         key=lambda row: row["candidate_digest"])
     if not candidates or len(candidates) > MAX_CANDIDATES:
@@ -141,6 +161,11 @@ def build_binary_policy_history_candidate_library(*,
             not in covered for task in tasks):
         raise ValueError("baseline_candidate_archive_target_coverage_failed")
     archive_digest = binary_policy_procedure_archive_digest(candidates)
+    source_family_candidate_counts = {
+        family_id: sum(candidate["task_family_id"] == family_id
+            for candidate in candidates)
+        for family_id, _, _ in SOURCE_FAMILY_BY_KIND
+    }
     semantic = {
         "schema_version": ARCHIVE_SCHEMA,
         "cohort_id": cohort["cohort_id"],
@@ -148,6 +173,7 @@ def build_binary_policy_history_candidate_library(*,
         "candidate_count": len(candidates),
         "candidate_archive_digest": archive_digest,
         "candidates": candidates,
+        "source_family_candidate_counts": source_family_candidate_counts,
         "target_task_count": len(tasks),
         "target_program_coverage_verified": True,
         "answer_values_recorded": False,
