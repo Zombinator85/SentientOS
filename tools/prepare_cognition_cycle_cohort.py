@@ -15,6 +15,8 @@ from typing import Any
 
 from tools.score_boolean_procedure_cycle_independent import (
     CYCLE_CONDITIONS,
+    MAX_TARGET_TASKS_PER_GENERATION,
+    MIN_TARGET_TASKS_PER_GENERATION,
     TEXT_CANDIDATE_GRAMMAR,
     BooleanProcedureScoreError,
     audit_text_candidate_minimum_depth,
@@ -28,7 +30,6 @@ from tools.search_boolean_procedure_cycle_candidates import (
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 TARGET_TASKS_PER_GENERATION = 2
-_TASKS_PER_GENERATION = TARGET_TASKS_PER_GENERATION
 _TASK_FAMILY = "typed-text-boolean-cycle-v2"
 _SEED_TASKS_PER_DEPTH = 6
 _SEED_DEPTHS = 3
@@ -167,30 +168,38 @@ def _task(*, generation: int, task_index: int) -> dict[str, Any]:
     return task
 
 
-def prepare_cognition_cycle_cohort(*, cycle_design_digest: str
+def prepare_cognition_cycle_cohort(*, cycle_design_digest: str,
+        target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build a fresh matched 7-arm, 3-generation private roster in memory."""
     if (not isinstance(cycle_design_digest, str)
             or _DIGEST.fullmatch(cycle_design_digest) is None):
         raise BooleanProcedureScoreError("boolean_cycle_design_digest_invalid")
+    if (type(target_tasks_per_generation) is not int
+            or not MIN_TARGET_TASKS_PER_GENERATION
+                <= target_tasks_per_generation
+                <= MAX_TARGET_TASKS_PER_GENERATION):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_target_task_count_invalid")
     generations = []
     for index in range(3):
         tasks = [_task(generation=index, task_index=task_index)
-            for task_index in range(_TASKS_PER_GENERATION)]
+            for task_index in range(target_tasks_per_generation)]
         generations.append({"generation_index": index,
             "generation_id": f"generation-{index}",
             "tasks_by_condition": {
                 condition: tasks for condition in CYCLE_CONDITIONS}})
     cohort = {
-        "schema_version": "sentientos.boolean_procedure_cycle_roster:v1",
+        "schema_version": "sentientos.boolean_procedure_cycle_roster:v2",
         "cohort_id": "cycle-" + secrets.token_hex(16),
         "cycle_design_digest": cycle_design_digest,
+        "target_tasks_per_generation": target_tasks_per_generation,
         "conditions": list(CYCLE_CONDITIONS),
         "generations": generations,
     }
     audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
     if (audit["generation_count"] != 3
-            or audit["unique_task_count"] != 3 * _TASKS_PER_GENERATION
+            or audit["unique_task_count"] != 3 * target_tasks_per_generation
             or not audit["matched_task_rosters_verified"]
             or audit["cross_task_input_overlap_count"] != 0
             or audit["cross_generation_program_reuse_count"] != 0):
@@ -204,8 +213,14 @@ def verify_cohort_matches_design(*, cohort: Mapping[str, Any],
     if (not isinstance(cohort, Mapping)
             or cohort.get("cycle_design_digest") != cycle_design_digest):
         raise BooleanProcedureScoreError("boolean_cycle_design_binding_mismatch")
+    target_count = cohort.get("target_tasks_per_generation")
+    if (type(target_count) is not int
+            or not MIN_TARGET_TASKS_PER_GENERATION <= target_count
+                <= MAX_TARGET_TASKS_PER_GENERATION):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_target_task_count_invalid")
     audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
-    if audit["unique_task_count"] != 3 * _TASKS_PER_GENERATION:
+    if audit["unique_task_count"] != 3 * target_count:
         raise BooleanProcedureScoreError("boolean_cycle_task_count_mismatch")
     return audit
 

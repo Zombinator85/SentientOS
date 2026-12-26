@@ -471,9 +471,10 @@ def _cohort(depths: tuple[int, int, int] = (1, 2, 3)) -> dict:
                 condition: [task] for condition in conditions},
         })
     return {
-        "schema_version": "sentientos.boolean_procedure_cycle_roster:v1",
+        "schema_version": "sentientos.boolean_procedure_cycle_roster:v2",
         "cohort_id": "fixture-cycle-cohort-v1",
         "cycle_design_digest": "sha256:" + "9" * 64,
+        "target_tasks_per_generation": 1,
         "conditions": conditions,
         "generations": generations,
     }

@@ -11,6 +11,22 @@ arms receive the seed and contiguous, independently closed earlier generations.
 The other conditions provide no-history, library, and ordinary-exposure
 comparisons.
 
+The default target count is two tasks per generation for quick lifecycle
+checks. A broader fresh follow-up can freeze six tasks per generation with:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m tools.cognition_cycle_lifecycle_supervisor \
+  --run --target-tasks-per-generation 6
+```
+
+The count is bound into the protocol digest and answer-bearing roster; the
+independent roster audit verifies the same count in every matched condition.
+Six tasks per generation produces 18 unique target tasks and 126 matched
+condition-task exposures. It is a larger exploratory cohort, not a guarantee
+of improved cumulative-history selection. Any count change requires a fresh
+protocol and cohort; an existing checkpoint cannot be resumed under the new
+count.
+
 ## Run or resume
 
 From the repository root in WSL, run the controller as root after the
