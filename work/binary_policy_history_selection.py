@@ -57,10 +57,10 @@ def select_binary_query_policy_from_verified_history(*,
         task_profile_digest: str,
         strategy_revision_digests: Mapping[str, str],
         history_records: Sequence[Mapping[str, Any]],
-        history_task_profile_digests: Sequence[str],
         history_inventory_evidence_ref: Mapping[str, Any],
         history_inventory_verifier: Any,
         outcome_evidence_verifier: Any,
+        history_task_profile_digests: Sequence[str] | None = None,
         history_procedure_archive_digests: Sequence[str] | None = None,
         default_strategy_id: str = QUERY_POLICY_MAX_ENTROPY,
         minimum_observations_per_strategy: int = 2,
@@ -88,14 +88,16 @@ def select_binary_query_policy_from_verified_history(*,
             or default_strategy_id not in _POLICY_IDS
             or not isinstance(task_profile_digest, str)
             or _DIGEST.fullmatch(task_profile_digest) is None
-            or not isinstance(history_task_profile_digests, Sequence)
-            or isinstance(history_task_profile_digests, (str, bytes, bytearray))
-            or not history_task_profile_digests
-            or len(set(history_task_profile_digests))
-                != len(history_task_profile_digests)
-            or any(not isinstance(value, str)
-                or _DIGEST.fullmatch(value) is None
-                for value in history_task_profile_digests)
+            or (history_task_profile_digests is not None
+                and (not isinstance(history_task_profile_digests, Sequence)
+                    or isinstance(history_task_profile_digests,
+                        (str, bytes, bytearray))
+                    or not history_task_profile_digests
+                    or len(set(history_task_profile_digests))
+                        != len(history_task_profile_digests)
+                    or any(not isinstance(value, str)
+                        or _DIGEST.fullmatch(value) is None
+                        for value in history_task_profile_digests)))
             or (history_procedure_archive_digests is not None
                 and (not isinstance(history_procedure_archive_digests, Sequence)
                     or isinstance(history_procedure_archive_digests,
@@ -130,7 +132,9 @@ def select_binary_query_policy_from_verified_history(*,
         history_inventory_evidence_ref=history_inventory_evidence_ref,
         history_inventory_verifier=history_inventory_verifier,
         outcome_evidence_verifier=outcome_evidence_verifier,
-        history_task_profile_digests=list(history_task_profile_digests),
+        history_task_profile_digests=(
+            list(history_task_profile_digests)
+            if history_task_profile_digests is not None else None),
         history_procedure_archive_digests=(
             list(history_procedure_archive_digests)
             if history_procedure_archive_digests is not None else None),

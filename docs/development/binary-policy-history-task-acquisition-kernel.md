@@ -81,6 +81,14 @@ archive digests. That scope is included in the selection receipt and must be
 replayed by the caller; supplying it does not itself establish that the
 procedures are semantically transferable.
 
+The binary adapter also permits the generic selector's default profile scope:
+when `history_task_profile_digests` is `None`, verified history with the
+current query profile can be considered. This supports source and target
+families that share the declared profile while retaining separate task IDs
+and an explicit archive compatibility allowlist. Callers that pass an
+explicit historical profile list continue to use the selector's existing
+scope checks.
+
 The custodian can now generate and seal the answer-bearing baseline target
 cohort and source roster, their shared candidate archive, and an implementation
 freeze beneath the existing WSL private directory. Only digest and count

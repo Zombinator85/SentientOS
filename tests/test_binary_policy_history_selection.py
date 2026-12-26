@@ -167,6 +167,48 @@ def test_verified_history_selects_exact_query_policy_and_executes_it() -> None:
                 source_profile=source_profile, target_profile=target_profile))
 
 
+def test_same_profile_history_can_transfer_across_explicit_archive_scope() -> None:
+    profile = _digest({"profile": "shared-query-profile"})
+    source_archive = _digest({"archive": "qualified-source-family"})
+    records = [
+        _outcome(policy=QUERY_POLICY_MAX_ENTROPY, record_id="same-entropy-a",
+            profile=profile, archive=source_archive, work=80),
+        _outcome(policy=QUERY_POLICY_MAX_ENTROPY, record_id="same-entropy-b",
+            profile=profile, archive=source_archive, work=90),
+        _outcome(policy=QUERY_POLICY_FIRST_SPLIT, record_id="same-split-a",
+            profile=profile, archive=source_archive, work=40),
+        _outcome(policy=QUERY_POLICY_FIRST_SPLIT, record_id="same-split-b",
+            profile=profile, archive=source_archive, work=50),
+    ]
+    inputs = {
+        "candidates": _candidates(),
+        "probe_pool": [{"probe_id": "short", "input": "x"},
+            {"probe_id": "long", "input": "x y z"}],
+        "task_profile_digest": profile,
+        "strategy_revision_digests": _policy_revisions(),
+        "history_records": records,
+        "history_inventory_evidence_ref": {
+            "evidence_id": "same-profile-source-inventory",
+            "evidence_digest": _digest({"inventory": "same-profile"}),
+            "evidence_type": "frozen_strategy_outcome_inventory"},
+        "history_inventory_verifier": _proof,
+        "outcome_evidence_verifier": _proof,
+        "history_procedure_archive_digests": [source_archive],
+    }
+
+    selected = select_binary_query_policy_from_verified_history(**inputs)
+    replay = verify_binary_query_policy_history_selection(
+        selection_receipt=selected, **inputs)
+
+    assert selected["selected_strategy_id"] == QUERY_POLICY_FIRST_SPLIT
+    assert selected["history_selection_record"][
+        "matching_history_record_count"] == 4
+    assert selected["history_selection_record"][
+        "history_task_profile_digests"] == [profile]
+    assert selected["history_procedure_archive_digests"] == [source_archive]
+    assert replay["history_selection_replayed"] is True
+
+
 def test_empty_verified_inventory_uses_fixed_max_entropy_fallback() -> None:
     source_profile = _digest({"profile": "unseen-source-bank"})
     target_profile = _digest({"profile": "target"})
