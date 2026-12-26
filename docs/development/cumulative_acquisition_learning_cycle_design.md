@@ -120,6 +120,11 @@ that endpoint.
   while no-history chose `text_literal_predicate` for all six. Thus the seed
   history changed the generation-2 choice; adding closed generation outcomes
   to that history did not change selection relative to static seed history.
+  The cumulative policy requests bind seed history alone in generation 0,
+  seed plus generation 0 in generation 1, and seed plus generations 0 and 1
+  in generation 2. Prior-generation outcome records were therefore eligible
+  and included in the later cumulative selection inventories, but did not
+  change the selected strategy relative to static history.
 
   Across target generations, no-history arms used 18,972 candidate evaluations;
   static-seed and cumulative-history arms each used 16,344. This 13.85% search
@@ -393,10 +398,13 @@ arm may additionally use independently closed prior outcomes whose profile is
 in that allowlist. Do not label a cycle cumulative when the prior-generation
 outcome set has no eligible profile under the signed selection scope. Do not
 broaden the scope to arbitrary profiles: freeze the depth relation and audit
-each profile's records and costs separately. The Dec. 25 exploratory
-supervisor run used the earlier target-profile-only scope, so its later
-generation selections did not use prior-generation outcomes and it is not a
-test of cumulative selection on deeper profiles.
+each profile's records and costs separately. The earlier Dec. 25 exploratory
+supervisor run used the target-profile-only scope, so its later selections did
+not use prior-generation outcomes and it is not a test of cumulative selection
+on deeper profiles. Do not conflate that run with the later batch-selection
+cycle reported above: its signed cumulative requests included prior-generation
+outcomes, but those outcomes did not change selection relative to static
+history.
 
 Use the existing Boolean and integer-to-Boolean procedure research only after
 its implementation PRs and custody prerequisites pass their review gates.
