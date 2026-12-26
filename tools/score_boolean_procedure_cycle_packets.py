@@ -2106,6 +2106,7 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
     request_fields = {"schema_version", "action", "freeze_digest",
         "task_digest", "task_family_id", "selected_query_policy_id",
         "policy_selection_receipt_digest", "sequence_index", "query"}
+    prior_fields = {"prior_feedback_packets"}
     history_fields = {"history_condition", "source_close_result_name"}
     cumulative_fields = {"generation_index", "prior_generation_result_names"}
     if (not isinstance(request, Mapping)
@@ -2123,7 +2124,9 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
     has_history = history_fields <= request_keys
     is_cumulative = (has_history
         and request.get("history_condition") == "cumulative-relevant")
-    expected_fields = request_fields | (history_fields if has_history else set())
+    expected_fields = (request_fields
+        | (prior_fields if request.get("sequence_index", 0) > 0 else set())
+        | (history_fields if has_history else set()))
     if is_cumulative:
         expected_fields |= cumulative_fields
     invalid_history_fields = request_keys != expected_fields
@@ -2144,6 +2147,11 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
             or (isinstance(names, list) and all(isinstance(name, str)
                 for name in names) and len(set(names)) != len(names)))
     if invalid_history_fields or invalid_history_values:
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_request_invalid")
+    prior_packets = request.get("prior_feedback_packets", [])
+    if (not isinstance(prior_packets, list)
+            or len(prior_packets) != request["sequence_index"]):
         raise CycleOraclePacketError(
             "cycle_oracle_binary_history_request_invalid")
     if read_source_close_result is None:
@@ -2254,6 +2262,43 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
                 "policy_selection_receipt_digest"] or selection.get(
                 "selected_strategy_id") != request["selected_query_policy_id"]:
             raise BaselineScoreError("baseline_feedback_selection_replay_mismatch")
+        expected_history_condition = (request["history_condition"]
+            if has_history else "no-history")
+        verified_prior_feedback = []
+        outer_fields = {"schema_version", "action", "freeze_digest",
+            "task_digest", "task_family_id", "selected_query_policy_id",
+            "policy_selection_receipt_digest", "sequence_index",
+            "history_condition", "source_close_digest",
+            "prior_generation_close_digests", "feedback_packet",
+            "target_output_value_accessed", "authority", "packet_digest"}
+        for prior_index, prior_result in enumerate(prior_packets):
+            if (not isinstance(prior_result, Mapping)
+                    or set(prior_result) != outer_fields
+                    or prior_result.get("schema_version") !=
+                        "sentientos.binary_policy_history_baseline_feedback_result:v1"
+                    or prior_result.get("action") != "binary_history_feedback"
+                    or prior_result.get("freeze_digest") != request["freeze_digest"]
+                    or prior_result.get("task_digest") != task_digest
+                    or prior_result.get("task_family_id") != task["task_family_id"]
+                    or prior_result.get("selected_query_policy_id") !=
+                        request["selected_query_policy_id"]
+                    or prior_result.get("policy_selection_receipt_digest") !=
+                        request["policy_selection_receipt_digest"]
+                    or prior_result.get("sequence_index") != prior_index
+                    or prior_result.get("history_condition") !=
+                        expected_history_condition
+                    or prior_result.get("source_close_digest") != source_close_digest
+                    or prior_result.get("prior_generation_close_digests") !=
+                        prior_close_digests
+                    or prior_result.get("target_output_value_accessed") is not False
+                    or prior_result.get("authority") is not False
+                    or not isinstance(prior_result.get("feedback_packet"), Mapping)
+                    or prior_result.get("packet_digest") != _digest({
+                        key: value for key, value in prior_result.items()
+                        if key != "packet_digest"})):
+                raise BaselineScoreError(
+                    "baseline_feedback_prior_packet_invalid")
+            verified_prior_feedback.append(prior_result["feedback_packet"])
         feedback = create_binary_policy_history_feedback_response(
             task=task, task_digest=task_digest,
             task_family_id=task["task_family_id"], candidates=candidates,
@@ -2268,7 +2313,10 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
             outcome_evidence_verifier=outcome_verifier,
             protocol_digest=freeze["protocol_digest"],
             scorer_software_digest=freeze["scorer_software_digest"],
-            signing_key_id=signing_key_id, signer=key.sign)
+            signing_key_id=signing_key_id, signer=key.sign,
+            prior_feedback_packets=verified_prior_feedback,
+            public_key=key.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw))
     except (BaselineScoreError, TypeError, ValueError) as exc:
         raise CycleOraclePacketError(
             "cycle_oracle_binary_history_feedback_invalid") from exc

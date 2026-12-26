@@ -31,6 +31,7 @@ from tools.score_boolean_procedure_cycle_independent import (
 from sentientos.experimental_binary_feedback_acquisition import (
     QUERY_POLICY_FIRST_SPLIT,
     QUERY_POLICY_MAX_ENTROPY,
+    apply_binary_output_match_feedback,
     select_binary_output_match_query,
 )
 from work.binary_policy_history_selection import (
@@ -322,7 +323,9 @@ def create_binary_policy_history_feedback_response(*, task: Mapping[str, Any],
         history_inventory_verifier: Callable[..., Mapping[str, Any]],
         outcome_evidence_verifier: Callable[..., Mapping[str, Any]],
         protocol_digest: str, scorer_software_digest: str,
-        signing_key_id: str, signer: Callable[[bytes], bytes]
+        signing_key_id: str, signer: Callable[[bytes], bytes],
+        prior_feedback_packets: Sequence[Mapping[str, Any]] = (),
+        public_key: bytes | None = None
         ) -> dict[str, Any]:
     """Replay an answer-free selection and query, then sign one match bit.
 
@@ -336,6 +339,11 @@ def create_binary_policy_history_feedback_response(*, task: Mapping[str, Any],
             or not isinstance(selection_receipt, Mapping)
             or not isinstance(selection_inputs, Mapping)
             or type(sequence_index) is not int or sequence_index < 0
+            or not isinstance(prior_feedback_packets, Sequence)
+            or isinstance(prior_feedback_packets, (str, bytes))
+            or len(prior_feedback_packets) != sequence_index
+            or (sequence_index > 0 and (not isinstance(public_key, bytes)
+                or len(public_key) != 32))
             or selected_query_policy_id not in {
                 QUERY_POLICY_FIRST_SPLIT, QUERY_POLICY_MAX_ENTROPY}
             or not callable(history_inventory_verifier)
@@ -378,9 +386,75 @@ def create_binary_policy_history_feedback_response(*, task: Mapping[str, Any],
                 != selected_query_policy_id):
         raise BaselineScoreError("baseline_feedback_selection_replay_mismatch")
     try:
+        archive_digest = binary_policy_procedure_archive_digest(candidates)
+        replay_candidates = list(candidates)
+        replay_probes = list(acquisition_probe_pool)
+        for index, prior_packet in enumerate(prior_feedback_packets):
+            if (not isinstance(prior_packet, Mapping)
+                    or set(prior_packet) != {"schema_version", "feedback",
+                        "receipt", "raw_target_output_released", "authority"}
+                    or prior_packet.get("schema_version") !=
+                        "sentientos.binary_policy_history_oracle_feedback:v1"
+                    or prior_packet.get("raw_target_output_released") is not False
+                    or prior_packet.get("authority") is not False):
+                raise BaselineScoreError(
+                    "baseline_feedback_prior_packet_invalid")
+            feedback = prior_packet.get("feedback")
+            receipt = prior_packet.get("receipt")
+            if (not isinstance(feedback, Mapping)
+                    or set(feedback) != {"target_output_matches_prediction",
+                        "evidence_ref"}
+                    or type(feedback.get("target_output_matches_prediction"))
+                        is not bool):
+                raise BaselineScoreError(
+                    "baseline_feedback_prior_packet_invalid")
+            prior_query = select_binary_output_match_query(
+                candidates=replay_candidates, probe_pool=replay_probes,
+                query_policy_id=selected_query_policy_id)
+            if prior_query.get("status") != "query_selected":
+                raise BaselineScoreError(
+                    "baseline_feedback_prior_query_not_selected")
+            expected_bindings = {
+                "task_digest": task_digest,
+                "task_family_id": task_family_id,
+                "policy_selection_receipt_digest":
+                    policy_selection_receipt_digest,
+                "procedure_archive_digest": archive_digest,
+                "sequence_index": index,
+                "query_digest": prior_query["query_digest"],
+                "candidate_digest_set_digest":
+                    prior_query["candidate_digest_set_digest"],
+                "probe_pool_digest": prior_query["probe_pool_digest"],
+                "selected_probe_id": prior_query["selected_probe_id"],
+                "selected_probe_input_digest":
+                    prior_query["selected_probe_input_digest"],
+                "target_output_matches_prediction":
+                    feedback["target_output_matches_prediction"],
+                "binary_feedback_label_count": 1,
+                "target_output_value_accessed": False,
+                "authority": False,
+            }
+            verify_binary_policy_history_feedback_receipt(
+                evidence_ref=feedback.get("evidence_ref"),
+                expected_bindings=expected_bindings, receipt=receipt,
+                protocol_digest=protocol_digest,
+                scorer_software_digest=scorer_software_digest,
+                signing_key_id=signing_key_id, public_key=public_key)
+            update = apply_binary_output_match_feedback(
+                query=prior_query, candidates=replay_candidates,
+                probe_pool=replay_probes,
+                target_output_matches_prediction=(
+                    feedback["target_output_matches_prediction"]))
+            survivors = set(update["survivor_candidate_digests"])
+            replay_candidates = [row for row in replay_candidates
+                if row.get("candidate_digest") in survivors]
+            replay_probes = [row for row in replay_probes
+                if row.get("probe_id") != prior_query["selected_probe_id"]]
         expected_query = select_binary_output_match_query(
-            candidates=candidates, probe_pool=acquisition_probe_pool,
+            candidates=replay_candidates, probe_pool=replay_probes,
             query_policy_id=selected_query_policy_id)
+    except BaselineScoreError:
+        raise
     except (TypeError, ValueError) as exc:
         raise BaselineScoreError("baseline_feedback_query_replay_failed") from exc
     if not isinstance(query, Mapping) or dict(query) != expected_query:
@@ -397,10 +471,6 @@ def create_binary_policy_history_feedback_response(*, task: Mapping[str, Any],
             == query["predicted_output_digest"])
     except (KeyError, TypeError, ValueError) as exc:
         raise BaselineScoreError("baseline_feedback_target_evaluation_failed") from exc
-    try:
-        archive_digest = binary_policy_procedure_archive_digest(candidates)
-    except (TypeError, ValueError) as exc:
-        raise BaselineScoreError("baseline_feedback_candidate_archive_invalid") from exc
     bindings = {
         "task_digest": task_digest,
         "task_family_id": task_family_id,

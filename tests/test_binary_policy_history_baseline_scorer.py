@@ -37,6 +37,7 @@ from tools.score_boolean_procedure_cycle_independent import (
 from sentientos.experimental_binary_feedback_acquisition import (
     QUERY_POLICY_FIRST_SPLIT,
     QUERY_POLICY_MAX_ENTROPY,
+    apply_binary_output_match_feedback,
     select_binary_output_match_query,
 )
 import work.binary_policy_history_baseline_scorer as baseline_scorer
@@ -277,6 +278,102 @@ def test_oracle_replays_history_and_query_before_signing_one_feedback_bit() -> N
             public_key=key.public_key().public_bytes(
                 serialization.Encoding.Raw, serialization.PublicFormat.Raw))
 
+
+def test_oracle_replays_signed_feedback_sequence_before_second_query() -> None:
+    cohort, _ = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "b" * 64)
+    archive = build_binary_policy_history_candidate_library(cohort=cohort)
+    key = Ed25519PrivateKey.generate()
+    public_key = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    protocol_digest = cohort["protocol_digest"]
+    scorer_digest = "sha256:" + "d" * 64
+    key_id = "baseline-oracle-v1"
+
+    for task in cohort["tasks"]:
+        candidates = [row for row in archive["candidates"]
+            if row["task_family_id"] == task["task_family_id"]]
+        probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+            for row in task["probe_rows"] if row["role"] == "acquisition"]
+        selection_receipt, selection_inputs = _feedback_selection(
+            candidates=candidates, probe_pool=probes)
+        selected_policy = selection_receipt["selected_strategy_id"]
+        first_query = select_binary_output_match_query(candidates=candidates,
+            probe_pool=probes, query_policy_id=selected_policy)
+        if first_query.get("status") != "query_selected":
+            continue
+        first_packet = create_binary_policy_history_feedback_response(
+            task=task, task_digest=boolean_procedure_task_digest(task=task),
+            task_family_id=task["task_family_id"], candidates=candidates,
+            acquisition_probe_pool=probes, query=first_query,
+            selected_query_policy_id=selected_policy,
+            policy_selection_receipt_digest=selection_receipt[
+                "selection_receipt_digest"], sequence_index=0,
+            selection_receipt=selection_receipt,
+            selection_inputs=selection_inputs,
+            history_inventory_verifier=_evidence_proof,
+            outcome_evidence_verifier=_evidence_proof,
+            protocol_digest=protocol_digest,
+            scorer_software_digest=scorer_digest, signing_key_id=key_id,
+            signer=key.sign)
+        response = first_packet["feedback"][
+            "target_output_matches_prediction"]
+        update = apply_binary_output_match_feedback(query=first_query,
+            candidates=candidates, probe_pool=probes,
+            target_output_matches_prediction=response)
+        survivors = set(update["survivor_candidate_digests"])
+        remaining_candidates = [row for row in candidates
+            if row["candidate_digest"] in survivors]
+        remaining_probes = [row for row in probes
+            if row["probe_id"] != first_query["selected_probe_id"]]
+        second_query = select_binary_output_match_query(
+            candidates=remaining_candidates, probe_pool=remaining_probes,
+            query_policy_id=selected_policy)
+        if second_query.get("status") != "query_selected":
+            continue
+
+        second_packet = create_binary_policy_history_feedback_response(
+            task=task, task_digest=boolean_procedure_task_digest(task=task),
+            task_family_id=task["task_family_id"], candidates=candidates,
+            acquisition_probe_pool=probes, query=second_query,
+            selected_query_policy_id=selected_policy,
+            policy_selection_receipt_digest=selection_receipt[
+                "selection_receipt_digest"], sequence_index=1,
+            selection_receipt=selection_receipt,
+            selection_inputs=selection_inputs,
+            history_inventory_verifier=_evidence_proof,
+            outcome_evidence_verifier=_evidence_proof,
+            protocol_digest=protocol_digest,
+            scorer_software_digest=scorer_digest, signing_key_id=key_id,
+            signer=key.sign, prior_feedback_packets=[first_packet],
+            public_key=public_key)
+        assert second_packet["receipt"]["bindings"]["sequence_index"] == 1
+        assert second_packet["receipt"]["bindings"]["query_digest"] == (
+            second_query["query_digest"])
+
+        stale_query = select_binary_output_match_query(candidates=candidates,
+            probe_pool=probes, query_policy_id=selected_policy)
+        with pytest.raises(BaselineScoreError,
+                match="baseline_feedback_query_replay_mismatch"):
+            create_binary_policy_history_feedback_response(
+                task=task,
+                task_digest=boolean_procedure_task_digest(task=task),
+                task_family_id=task["task_family_id"], candidates=candidates,
+                acquisition_probe_pool=probes, query=stale_query,
+                selected_query_policy_id=selected_policy,
+                policy_selection_receipt_digest=selection_receipt[
+                    "selection_receipt_digest"], sequence_index=1,
+                selection_receipt=selection_receipt,
+                selection_inputs=selection_inputs,
+                history_inventory_verifier=_evidence_proof,
+                outcome_evidence_verifier=_evidence_proof,
+                protocol_digest=protocol_digest,
+                scorer_software_digest=scorer_digest,
+                signing_key_id=key_id, signer=key.sign,
+                prior_feedback_packets=[first_packet],
+                public_key=public_key)
+        return
+    pytest.fail("fixture has no task requiring a second binary feedback query")
 
 def test_empty_history_selection_is_profile_scoped_and_uses_fixed_fallback():
     cohort, _ = prepare_binary_policy_history_baseline_cohort(
