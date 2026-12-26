@@ -38,11 +38,123 @@ from work.binary_policy_history_selection import (
     binary_policy_procedure_archive_digest)
 from tools.binary_policy_history_lifecycle import (
     BinaryHistoryLifecycleError, run_binary_policy_history_lifecycle,
-    run_binary_policy_history_task, binary_policy_history_protocol_plan)
+    run_binary_policy_history_task, binary_policy_history_protocol_plan,
+    reduce_binary_policy_history_process_costs)
 from tools import prepare_binary_policy_history_baseline as freezer
 
 
 pytestmark = pytest.mark.no_legacy_skip
+
+
+def _synthetic_cost_inventory() -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    freeze_digest = "sha256:" + "a" * 64
+    entries: list[dict[str, Any]] = []
+    audited: dict[str, dict[str, Any]] = {}
+
+    def add(*, role: str, receipt_arm: str | None, name: str,
+            scope: str, scope_arm: str, generation: int | None = None,
+            policy: str | None = None, task: int | None = None) -> None:
+        ordinal = len(entries)
+        request_digest = "sha256:" + f"{ordinal + 1:064x}"
+        record_digest = "sha256:" + f"{ordinal + 1001:064x}"
+        payload_digest = "sha256:" + f"{ordinal + 2001:064x}"
+        reference = {"request_digest": request_digest,
+            "record_digest": record_digest}
+        row = {"role": role, "receipt_arm_condition": receipt_arm,
+            "request_name": name, "payload_digest": payload_digest,
+            "receipt_ref": reference, "lifecycle_scope": scope,
+            "scope_arm_condition": scope_arm, "wall_clock_ns": 11,
+            "cpu_time_ns": 7, "peak_memory_bytes": 101}
+        if generation is not None:
+            row["generation_index"] = generation
+        if policy is not None:
+            row["source_policy_id"] = policy
+        if task is not None:
+            row["task_index"] = task
+        entries.append(row)
+        audited[request_digest] = {"receipt_ref": reference,
+            "wall_clock_ns": 11, "cpu_time_ns": 7,
+            "peak_memory_bytes": 101}
+
+    add(role="oracle-control", receipt_arm=None, name="ensure-key",
+        scope="setup", scope_arm="setup")
+    add(role="custodian", receipt_arm=None,
+        name="binary-history-baseline-freeze.json", scope="setup",
+        scope_arm="setup")
+    policies = ("maximum_entropy:v1", "first_discriminating_split:v1")
+    for policy, slug in zip(policies, ("max", "split")):
+        for task in range(14):
+            add(role="runner", receipt_arm="no-history",
+                name=f"bhr-source-{slug}-t{task:02d}-begin.json",
+                scope="source", scope_arm="no-history", policy=policy,
+                task=task)
+    add(role="oracle", receipt_arm=None,
+        name="cycle-score-bhr-source-close.json", scope="source-close",
+        scope_arm="source")
+    arms = ("no-history", "static-relevant", "cumulative-relevant",
+        "irrelevant-history")
+    for generation in range(3):
+        for arm in arms:
+            for task in range(6):
+                prefix = f"bhr-g{generation}-{arm[:4]}-t{task:02d}"
+                add(role="runner", receipt_arm=arm,
+                    name=f"{prefix}-begin.json", scope="target-task",
+                    scope_arm=arm, generation=generation, task=task)
+        for arm in arms[1:]:
+            for task in range(6):
+                add(role="oracle", receipt_arm=None,
+                    name=f"cycle-score-bhr-g{generation}-{arm[:4]}-select-t{task:02d}.json",
+                    scope="target-selection", scope_arm=arm,
+                    generation=generation, task=task)
+        add(role="oracle", receipt_arm=None,
+            name=f"cycle-score-bhr-g{generation}-close.json",
+            scope="generation-close", scope_arm="all-arms",
+            generation=generation)
+    return {"freeze_digest": freeze_digest, "process_costs": entries}, audited
+
+
+def test_process_cost_reducer_reloads_and_covers_all_lifecycle_scopes():
+    lifecycle, audited = _synthetic_cost_inventory()
+
+    class Runtime:
+        def audit_process_cost_receipt(self, *, role, arm_condition,
+                request_name, payload_digest, receipt_ref):
+            result = audited[receipt_ref["request_digest"]]
+            assert result["receipt_ref"] == receipt_ref
+            assert role in {"oracle-control", "custodian", "oracle", "runner"}
+            assert isinstance(arm_condition, (str, type(None)))
+            assert request_name.endswith(".json") or request_name == "ensure-key"
+            assert payload_digest.startswith("sha256:")
+            return result
+
+    result = reduce_binary_policy_history_process_costs(runtime=Runtime(),
+        lifecycle_result=lifecycle)
+
+    assert result["receipt_count"] == 160
+    assert result["all_child_process_receipts_reloaded_and_verified"] is True
+    assert result["full_task_scope_coverage_verified"] is True
+    assert result["source_by_policy"]["maximum_entropy:v1"]["process_count"] == 14
+    assert result["source_by_policy"]["first_discriminating_split:v1"][
+        "process_count"] == 14
+    assert result["generation_by_arm"]["0"]["no-history"][
+        "process_count"] == 6
+    assert result["generation_by_arm"]["1"]["cumulative-relevant"][
+        "process_count"] == 12
+    assert result["oracle_close_cost_validation_flag_unchanged"] is False
+
+
+def test_process_cost_reducer_rejects_unbound_selection_scope():
+    lifecycle, audited = _synthetic_cost_inventory()
+    lifecycle["process_costs"][55].pop("task_index")
+
+    class Runtime:
+        def audit_process_cost_receipt(self, *, receipt_ref, **kwargs):
+            return audited[receipt_ref["request_digest"]]
+
+    with pytest.raises(BinaryHistoryLifecycleError,
+            match="binary_history_cost_reducer_selection_scope_invalid"):
+        reduce_binary_policy_history_process_costs(runtime=Runtime(),
+            lifecycle_result=lifecycle)
 
 
 def _fixture_bundle(monkeypatch) -> dict[str, Any]:

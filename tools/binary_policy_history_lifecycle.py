@@ -107,16 +107,19 @@ def prepare_binary_policy_history_baseline(*, runtime: Any
     signing_key_id = identity["signing_key_id"]
     identity_receipt = _require_cost(measurement=identity_cost,
         role="oracle-control", receipt_arm=None, scope_id="setup-identity",
-        scope_arm="setup", request_name="ensure-key")
+        scope_arm="setup", request_name="ensure-key",
+        payload_digest=_digest({}))
     request_name = "binary-history-baseline-freeze.json"
+    freeze_payload = {"action": "prepare_binary_history_baseline",
+        "protocol_digest": plan["protocol_digest"],
+        "signing_key_id": signing_key_id}
+    # The request is immutable and its digest is reproduced by the cost audit.
     freeze_response, freeze_cost = runtime.custodian_action(
-        request_name=request_name, payload={"action":
-            "prepare_binary_history_baseline",
-            "protocol_digest": plan["protocol_digest"],
-            "signing_key_id": signing_key_id})
+        request_name=request_name, payload=freeze_payload)
     freeze_receipt = _require_cost(measurement=freeze_cost,
         role="custodian", receipt_arm=None, scope_id="setup-freeze",
-        scope_arm="setup", request_name=request_name)
+        scope_arm="setup", request_name=request_name,
+        payload_digest=_digest(freeze_payload))
     bundle = runtime.load_binary_history_bundle()
     freeze = bundle.get("freeze") if isinstance(bundle, Mapping) else None
     if (not isinstance(freeze_response, Mapping)
@@ -137,12 +140,14 @@ def prepare_binary_policy_history_baseline(*, runtime: Any
     return {"protocol_plan": plan, "preflight_receipt": dict(preflight),
         "bundle": bundle, "signing_key_id": signing_key_id,
         "oracle_public_key_hex": identity["oracle_public_key_hex"],
-        "process_costs": [identity_receipt, freeze_receipt],
+        "process_costs": [{**identity_receipt, "lifecycle_scope": "setup"},
+            {**freeze_receipt, "lifecycle_scope": "setup"}],
         "answer_values_revealed": False, "authority": False}
 
 
 def _require_cost(*, measurement: Any, role: str, receipt_arm: str | None,
-        scope_id: str, scope_arm: str, request_name: str) -> dict[str, Any]:
+        scope_id: str, scope_arm: str, request_name: str,
+        payload_digest: str) -> dict[str, Any]:
     if not isinstance(measurement, Mapping):
         raise BinaryHistoryLifecycleError(
             "binary_history_lifecycle_cost_receipt_missing")
@@ -157,6 +162,8 @@ def _require_cost(*, measurement: Any, role: str, receipt_arm: str | None,
                     or measurement[field] < 0)
                 for field in ("cpu_time_ns", "peak_memory_bytes"))
             or not isinstance(ref, Mapping)
+            or not isinstance(payload_digest, str)
+            or _DIGEST.fullmatch(payload_digest) is None
             or set(ref) != {"request_digest", "record_digest"}
             or any(not isinstance(ref.get(field), str)
                 or _DIGEST.fullmatch(ref[field]) is None
@@ -165,7 +172,7 @@ def _require_cost(*, measurement: Any, role: str, receipt_arm: str | None,
             "binary_history_lifecycle_cost_receipt_invalid")
     return {"role": role, "receipt_arm_condition": receipt_arm,
         "scope_id": scope_id, "scope_arm_condition": scope_arm,
-        "request_name": request_name,
+        "request_name": request_name, "payload_digest": payload_digest,
         "wall_clock_ns": measurement["wall_clock_ns"],
         "cpu_time_ns": measurement["cpu_time_ns"],
         "peak_memory_bytes": measurement["peak_memory_bytes"],
@@ -276,7 +283,8 @@ def run_binary_policy_history_task(*, runtime: Any, request_prefix: str,
         request_name=begin_name, payload=begin_request)
     costs.append(_require_cost(measurement=measurement, role="runner",
         receipt_arm=arm_condition, scope_id=request_prefix,
-        scope_arm=arm_condition, request_name=begin_name))
+        scope_arm=arm_condition, request_name=begin_name,
+        payload_digest=_digest(begin_request)))
     expected_response_name = begin_name[:-5] + ".response.json"
 
     sequence_index = 0
@@ -316,7 +324,8 @@ def run_binary_policy_history_task(*, runtime: Any, request_prefix: str,
             request_name=oracle_name, payload=oracle_request)
         costs.append(_require_cost(measurement=oracle_measurement,
             role="oracle", receipt_arm=None, scope_id=request_prefix,
-            scope_arm=arm_condition, request_name=oracle_name))
+            scope_arm=arm_condition, request_name=oracle_name,
+            payload_digest=_digest(oracle_request)))
         signed_feedback = (oracle_packet.get("feedback_packet")
             if isinstance(oracle_packet, Mapping) else None)
         if (not isinstance(oracle_packet, Mapping)
@@ -343,7 +352,8 @@ def run_binary_policy_history_task(*, runtime: Any, request_prefix: str,
         costs.append(_require_cost(measurement=runner_measurement,
             role="runner", receipt_arm=arm_condition,
             scope_id=request_prefix, scope_arm=arm_condition,
-            request_name=advance_name))
+            request_name=advance_name,
+            payload_digest=_digest(advance_request)))
         expected_response_name = advance_name[:-5] + ".response.json"
         sequence_index += 1
 
@@ -493,14 +503,16 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
 
     source_close_name = "cycle-score-bhr-source-close.json"
     source_result_name = source_close_name[:-5] + ".result.json"
-    source_close, source_close_cost = runtime.oracle_request(
-        request_name=source_close_name, payload={
+    source_close_payload = {
             "schema_version": _ORACLE_SCHEMA, "action": "binary_source_close",
             "freeze_digest": freeze_digest,
-            "response_names_by_policy": source_response_names})
+            "response_names_by_policy": source_response_names}
+    source_close, source_close_cost = runtime.oracle_request(
+        request_name=source_close_name, payload=source_close_payload)
     all_costs.append({**_require_cost(measurement=source_close_cost,
         role="oracle", receipt_arm=None, scope_id="source-close",
-        scope_arm="source", request_name=source_close_name),
+        scope_arm="source", request_name=source_close_name,
+        payload_digest=_digest(source_close_payload)),
         "lifecycle_scope": "source-close"})
     try:
         source_close_packet = source_close["close_packet"]
@@ -567,9 +579,11 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
                     all_costs.append({**_require_cost(measurement=selection_cost,
                         role="oracle", receipt_arm=None,
                         scope_id=f"g{generation_index}-{arm}-selection",
-                        scope_arm=arm, request_name=selection_name),
+                        scope_arm=arm, request_name=selection_name,
+                        payload_digest=_digest(selection_request)),
                         "lifecycle_scope": "target-selection",
-                        "generation_index": generation_index})
+                        "generation_index": generation_index,
+                        "task_index": task_index})
                     selection = selection_packet.get("selection_receipt")
                     if (not isinstance(selection_packet, Mapping)
                             or selection_packet.get("action")
@@ -615,23 +629,27 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
                     oracle_public_key_hex=oracle_public_key_hex, **kwargs)
                 response_names_by_arm[arm][task_digest] = result["response_name"]
                 all_costs.extend({**cost, "lifecycle_scope": "target-task",
-                    "generation_index": generation_index}
+                    "generation_index": generation_index,
+                    "task_index": task_index}
                     for cost in result["process_costs"])
         generation_name = f"cycle-score-bhr-g{generation_index}-close.json"
         generation_result_name = generation_name[:-5] + ".result.json"
-        generation_result, generation_cost = runtime.oracle_request(
-            request_name=generation_name, payload={
+        generation_payload = {
                 "schema_version":
                     "sentientos.binary_policy_history_baseline_generation_close_request:v3",
                 "action": "binary_generation_close",
                 "freeze_digest": freeze_digest,
                 "generation_index": generation_index,
                 "response_names_by_arm": response_names_by_arm,
-                "selection_contexts_by_arm": selection_contexts})
+                "selection_contexts_by_arm": selection_contexts}
+        generation_result, generation_cost = runtime.oracle_request(
+            request_name=generation_name, payload=generation_payload)
         all_costs.append({**_require_cost(measurement=generation_cost,
             role="oracle", receipt_arm=None,
             scope_id=f"g{generation_index}-close", scope_arm="all-arms",
-            request_name=generation_name), "lifecycle_scope": "generation-close",
+            request_name=generation_name,
+            payload_digest=_digest(generation_payload)),
+            "lifecycle_scope": "generation-close",
             "generation_index": generation_index})
         if (not isinstance(generation_result, Mapping)
                 or generation_result.get("action") != "binary_generation_close"
@@ -688,8 +706,272 @@ def run_current_binary_policy_history_lifecycle(*, runtime: Any
         bundle=setup["bundle"], signing_key_id=setup["signing_key_id"],
         oracle_public_key_hex=setup["oracle_public_key_hex"],
         preflight_receipt=setup["preflight_receipt"])
+    cost_audit = reduce_binary_policy_history_process_costs(runtime=runtime,
+        lifecycle_result={**result,
+            "process_costs": [*setup["process_costs"],
+                *result["process_costs"]]})
     return {**result,
         "process_costs": [*setup["process_costs"], *result["process_costs"]],
         "protocol_digest": setup["protocol_plan"]["protocol_digest"],
         "process_cost_receipts_recorded": True,
+        "child_process_cost_audit": cost_audit,
+        "complete_child_process_costs_validated": True,
         "complete_process_costs_validated": False}
+
+
+def reduce_binary_policy_history_process_costs(*, runtime: Any,
+        lifecycle_result: Mapping[str, Any]) -> dict[str, Any]:
+    """Independently reload, validate, and reduce every isolated cost receipt.
+
+    This reducer covers all child calls made by the coordinator. It keeps the
+    oracle's signed score packet flag separate: the current oracle close schema
+    does not itself attest process-cost completeness.
+    """
+    if (runtime is None
+            or not callable(getattr(runtime,
+                "audit_process_cost_receipt", None))
+            or not isinstance(lifecycle_result, Mapping)
+            or not isinstance(lifecycle_result.get("freeze_digest"), str)
+            or _DIGEST.fullmatch(lifecycle_result["freeze_digest"]) is None
+            or not isinstance(lifecycle_result.get("process_costs"), list)):
+        raise BinaryHistoryLifecycleError(
+            "binary_history_cost_reducer_input_invalid")
+    entries = lifecycle_result["process_costs"]
+    if not entries:
+        raise BinaryHistoryLifecycleError(
+            "binary_history_cost_reducer_empty_inventory")
+    refs_seen: set[str] = set()
+    verified_entries: list[dict[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            raise BinaryHistoryLifecycleError(
+                "binary_history_cost_reducer_entry_invalid")
+        role = entry.get("role")
+        receipt_arm = entry.get("receipt_arm_condition")
+        request_name = entry.get("request_name")
+        payload_digest = entry.get("payload_digest")
+        receipt_ref = entry.get("receipt_ref")
+        if (role not in {"oracle-control", "custodian", "oracle", "runner"}
+                or (receipt_arm is not None and receipt_arm not in {
+                    "no-history", "static-relevant", "cumulative-relevant",
+                    "irrelevant-history"})
+                or not isinstance(request_name, str)
+                or (request_name != "ensure-key"
+                    and _NAME.fullmatch(request_name) is None)
+                or not isinstance(payload_digest, str)
+                or _DIGEST.fullmatch(payload_digest) is None
+                or not isinstance(receipt_ref, Mapping)):
+            raise BinaryHistoryLifecycleError(
+                "binary_history_cost_reducer_entry_invalid")
+        request_digest = receipt_ref.get("request_digest")
+        if (not isinstance(request_digest, str)
+                or request_digest in refs_seen):
+            raise BinaryHistoryLifecycleError(
+                "binary_history_cost_reducer_duplicate_or_invalid_receipt")
+        refs_seen.add(request_digest)
+        audited = runtime.audit_process_cost_receipt(role=role,
+            arm_condition=receipt_arm, request_name=request_name,
+            payload_digest=payload_digest, receipt_ref=receipt_ref)
+        if (not isinstance(audited, Mapping)
+                or audited.get("receipt_ref") != dict(receipt_ref)
+                or any(audited.get(field) != entry.get(field)
+                    for field in ("wall_clock_ns", "cpu_time_ns",
+                        "peak_memory_bytes"))):
+            raise BinaryHistoryLifecycleError(
+                "binary_history_cost_reducer_receipt_mismatch")
+        verified_entries.append(dict(entry))
+
+    def rows_for(scope: str) -> list[dict[str, Any]]:
+        return [entry for entry in verified_entries
+            if entry.get("lifecycle_scope") == scope]
+
+    setup = rows_for("setup")
+    source = rows_for("source")
+    source_close = rows_for("source-close")
+    target_selection = rows_for("target-selection")
+    target_task = rows_for("target-task")
+    generation_close = rows_for("generation-close")
+    if (len(setup) != 2 or len(source) < 28 or len(source_close) != 1
+            or len(target_selection) != 54 or len(target_task) < 72
+            or len(generation_close) != 3
+            or sum(entry.get("lifecycle_scope") not in {
+                "setup", "source", "source-close", "target-selection",
+                "target-task", "generation-close"}
+                for entry in verified_entries) != 0):
+        raise BinaryHistoryLifecycleError(
+            "binary_history_cost_reducer_scope_counts_invalid")
+
+    def validate_task_groups(*, rows: list[dict[str, Any]], scope: str,
+            group_fields: tuple[str, ...], required_groups: set[tuple[Any, ...]],
+            prefix_builder: Any) -> None:
+        grouped: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
+        for row in rows:
+            key = tuple(row.get(field) for field in group_fields)
+            if (row.get("lifecycle_scope") != scope
+                    or key not in required_groups):
+                raise BinaryHistoryLifecycleError(
+                    "binary_history_cost_reducer_task_scope_invalid")
+            grouped.setdefault(key, []).append(row)
+        if set(grouped) != required_groups:
+            raise BinaryHistoryLifecycleError(
+                "binary_history_cost_reducer_task_scope_incomplete")
+        for key, group in grouped.items():
+            prefix = prefix_builder(key)
+            begin_name = prefix + "-begin.json"
+            begins = [row for row in group
+                if row.get("role") == "runner"
+                and row.get("request_name") == begin_name]
+            if (len(begins) != 1 or begins[0].get("receipt_arm_condition")
+                    != begins[0].get("scope_arm_condition")):
+                raise BinaryHistoryLifecycleError(
+                    "binary_history_cost_reducer_begin_missing")
+            oracle_indices: set[int] = set()
+            runner_indices: set[int] = set()
+            for row in group:
+                if row is begins[0]:
+                    continue
+                name = row.get("request_name")
+                match_oracle = re.fullmatch(
+                    rf"cycle-score-{re.escape(prefix)}-feedback-(\d+)\.json",
+                    name) if isinstance(name, str) else None
+                match_runner = re.fullmatch(
+                    rf"{re.escape(prefix)}-feedback-(\d+)\.json",
+                    name) if isinstance(name, str) else None
+                if (row.get("role") == "oracle" and match_oracle is not None
+                        and row.get("receipt_arm_condition") is None):
+                    oracle_indices.add(int(match_oracle.group(1)))
+                elif (row.get("role") == "runner" and match_runner is not None
+                        and row.get("receipt_arm_condition")
+                            == row.get("scope_arm_condition")):
+                    runner_indices.add(int(match_runner.group(1)))
+                else:
+                    raise BinaryHistoryLifecycleError(
+                        "binary_history_cost_reducer_task_call_invalid")
+            if (oracle_indices != runner_indices
+                    or oracle_indices != set(range(len(oracle_indices)))):
+                raise BinaryHistoryLifecycleError(
+                    "binary_history_cost_reducer_feedback_pair_invalid")
+
+    source_policies = ("maximum_entropy:v1", "first_discriminating_split:v1")
+    source_groups = {(policy, index) for policy in source_policies
+        for index in range(14)}
+    validate_task_groups(rows=source, scope="source",
+        group_fields=("source_policy_id", "task_index"),
+        required_groups=source_groups,
+        prefix_builder=lambda key: (
+            f"bhr-source-{'max' if key[0] == source_policies[0] else 'split'}-t{key[1]:02d}"))
+    target_arms = ("no-history", "static-relevant", "cumulative-relevant",
+        "irrelevant-history")
+    target_groups = {(generation, arm, task_index)
+        for generation in range(3) for arm in target_arms
+        for task_index in range(6)}
+    validate_task_groups(rows=target_task, scope="target-task",
+        group_fields=("generation_index", "scope_arm_condition", "task_index"),
+        required_groups=target_groups,
+        prefix_builder=lambda key: (
+            f"bhr-g{key[0]}-{key[1][:4]}-t{key[2]:02d}"))
+
+    expected_selection = {(generation, arm, task_index)
+        for generation in range(3)
+        for arm in ("static-relevant", "cumulative-relevant",
+            "irrelevant-history") for task_index in range(6)}
+    selection_keys = set()
+    for row in target_selection:
+        key = (row.get("generation_index"), row.get("scope_arm_condition"),
+            row.get("task_index"))
+        if (key not in expected_selection or key in selection_keys
+                or row.get("role") != "oracle"
+                or row.get("receipt_arm_condition") is not None
+                or row.get("request_name") != (
+                    f"cycle-score-bhr-g{key[0]}-{key[1][:4]}-select-t{key[2]:02d}.json")):
+            raise BinaryHistoryLifecycleError(
+                "binary_history_cost_reducer_selection_scope_invalid")
+        selection_keys.add(key)
+    if selection_keys != expected_selection:
+        raise BinaryHistoryLifecycleError(
+            "binary_history_cost_reducer_selection_scope_incomplete")
+
+    fixed_names = {
+        "setup": {"ensure-key", "binary-history-baseline-freeze.json"},
+        "source-close": {"cycle-score-bhr-source-close.json"},
+        "generation-close": {f"cycle-score-bhr-g{index}-close.json"
+            for index in range(3)},
+    }
+    for scope, expected_names in fixed_names.items():
+        group = rows_for(scope)
+        if {row.get("request_name") for row in group} != expected_names:
+            raise BinaryHistoryLifecycleError(
+                "binary_history_cost_reducer_fixed_scope_invalid")
+    if any(row.get("generation_index") != int(
+            row["request_name"].split("-g", 1)[1].split("-", 1)[0])
+            for row in generation_close):
+        raise BinaryHistoryLifecycleError(
+            "binary_history_cost_reducer_generation_close_scope_invalid")
+    if (any(row.get("role") != "oracle-control" for row in setup
+            if row.get("request_name") == "ensure-key")
+            or any(row.get("role") != "custodian" for row in setup
+                if row.get("request_name") == "binary-history-baseline-freeze.json")
+            or any(row.get("receipt_arm_condition") is not None
+                or row.get("scope_arm_condition") != "setup" for row in setup)
+            or any(row.get("scope_arm_condition") != "no-history"
+                for row in source)
+            or any(row.get("role") != "oracle"
+                or row.get("receipt_arm_condition") is not None
+                or row.get("scope_arm_condition") != "source"
+                for row in source_close)
+            or any(row.get("role") != "oracle"
+                or row.get("receipt_arm_condition") is not None
+                or row.get("scope_arm_condition") != "all-arms"
+                for row in generation_close)):
+        raise BinaryHistoryLifecycleError(
+            "binary_history_cost_reducer_fixed_role_invalid")
+
+    def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        cpu_rows = [row["cpu_time_ns"] for row in rows
+            if row.get("cpu_time_ns") is not None]
+        memory_rows = [row["peak_memory_bytes"] for row in rows
+            if row.get("peak_memory_bytes") is not None]
+        return {"process_count": len(rows),
+            "wall_clock_ns": sum(row["wall_clock_ns"] for row in rows),
+            "cpu_time_ns": sum(cpu_rows),
+            "cpu_measurement_count": len(cpu_rows),
+            "peak_memory_bytes": max(memory_rows, default=0),
+            "peak_memory_measurement_count": len(memory_rows)}
+
+    by_source_policy = {policy: summarize([row for row in source
+        if row.get("source_policy_id") == policy]) for policy in source_policies}
+    by_generation_arm: dict[str, dict[str, dict[str, Any]]] = {}
+    by_generation_close: dict[str, dict[str, Any]] = {}
+    for generation in range(3):
+        by_generation_arm[str(generation)] = {}
+        for arm in target_arms:
+            by_generation_arm[str(generation)][arm] = summarize([
+                row for row in [*target_selection, *target_task]
+                if row.get("generation_index") == generation
+                and row.get("scope_arm_condition") == arm])
+        by_generation_close[str(generation)] = summarize([
+            row for row in generation_close
+            if row.get("generation_index") == generation])
+    inventory = sorted(({
+        "request_digest": row["receipt_ref"]["request_digest"],
+        "record_digest": row["receipt_ref"]["record_digest"],
+        "lifecycle_scope": row["lifecycle_scope"],
+        "scope_arm_condition": row["scope_arm_condition"],
+        "generation_index": row.get("generation_index"),
+    } for row in verified_entries), key=lambda row: row["request_digest"])
+    semantic = {"schema_version":
+            "sentientos.binary_policy_history_process_cost_audit:v1",
+        "freeze_digest": lifecycle_result["freeze_digest"],
+        "receipt_count": len(verified_entries),
+        "receipt_inventory_digest": _digest(inventory),
+        "setup": summarize(setup),
+        "source_close": summarize(source_close),
+        "source_by_policy": by_source_policy,
+        "generation_by_arm": by_generation_arm,
+        "generation_close": by_generation_close,
+        "all_receipt_references_unique": True,
+        "all_child_process_receipts_reloaded_and_verified": True,
+        "full_task_scope_coverage_verified": True,
+        "oracle_close_cost_validation_flag_unchanged": False,
+        "authority": False}
+    return {**semantic, "audit_digest": _digest(semantic)}

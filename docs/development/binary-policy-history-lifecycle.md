@@ -21,10 +21,13 @@ answers. The supervisor requires a process-cost receipt for every child
 runner, feedback, selector, and close request. Receipts remain scoped to the
 source policy or target arm and generation.
 
-The current coordinator records those child receipts, but the oracle close
-schema still sets `complete_process_costs_validated` to false. The process
-cost ledger is therefore not yet an independently validated full-lifecycle
-reducer, and this code does not establish an experimental benefit. The
-synthetic tests verify routing, history-prefix construction, signed feedback
-use, and receipt presence only. A fresh frozen cohort should run only after
-this code is reviewed and integrated, with no GPU, CUDA, or model inference.
+The coordinator reloads each root-owned process-cost receipt and checks its
+role, arm, request name, payload digest, unique receipt reference, and complete
+source/task/selector/close scope. Its answer-free audit reports costs by source
+policy, generation and target arm, with generation-close overhead separate.
+This validates child-process accounting; the oracle close schema still sets
+`complete_process_costs_validated` to false, so the signed score packet does
+not attest that accounting. Reducer tests use synthetic receipts and do not
+establish experimental benefit. Run a fresh frozen cohort only after this
+implementation is reviewed and integrated, with no GPU, CUDA, or model
+inference.
