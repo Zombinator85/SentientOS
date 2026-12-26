@@ -836,6 +836,17 @@ def _read_generation_close_result(*, result_name: str) -> dict[str, Any]:
         group=SEALED_GROUP, mode=0o640)
 
 
+def _read_binary_source_close_result(*, result_name: str) -> dict[str, Any]:
+    """Load one oracle-owned binary source close result by basename only."""
+    if (not isinstance(result_name, str)
+            or _NAME.fullmatch(result_name) is None
+            or not result_name.endswith(".result.json")):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_source_close_name_invalid")
+    return _read_json(path=SCORES / result_name, owner=ORACLE,
+        group=SEALED_GROUP, mode=0o640)
+
+
 def _build_seed_history_records(*, receipt: Mapping[str, Any],
         seed_cohort: Mapping[str, Any], protocol_digest: str,
         scorer_software_digest: str, signing_key_id: str,
@@ -1523,10 +1534,322 @@ def _key_identity(*, key_path: Path) -> tuple[Any, bytes, str]:
     return key, public, key_id
 
 
+def _build_binary_history_selection(*, history_condition: str,
+        task: Mapping[str, Any], candidates: Sequence[Mapping[str, Any]],
+        acquisition_probe_pool: Sequence[Mapping[str, Any]],
+        source_close_result: Mapping[str, Any], bundle: Mapping[str, Any],
+        signing_key_id: str, public_key: bytes
+        ) -> tuple[dict[str, Any], dict[str, Any], Any, Any, str]:
+    """Rebuild static or irrelevant target history from a signed source close.
+
+    Source and target families have the same query profile but distinct
+    candidate archives. Static history explicitly admits the source archive
+    digests. The irrelevant arm scans the same verified source records while
+    admitting only the current target archive, which must be disjoint.
+    """
+    from work.binary_policy_history_baseline_scorer import (
+        BaselineScoreError,
+        baseline_query_task_profile_digest,
+        build_binary_policy_history_empty_history_selection,
+        build_binary_policy_history_source_outcome_records,
+        verify_binary_policy_history_source_close,
+    )
+    from work.binary_policy_history_selection import (
+        binary_policy_procedure_archive_digest,
+        select_binary_query_policy_from_verified_history,
+    )
+    from tools.score_boolean_procedure_cycle_independent import (
+        boolean_procedure_task_digest,
+    )
+
+    if history_condition not in {"static-relevant", "irrelevant-history"}:
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_condition_not_ready")
+    freeze = bundle.get("freeze") if isinstance(bundle, Mapping) else None
+    source_roster = bundle.get("source_roster") if isinstance(bundle,
+        Mapping) else None
+    archive = bundle.get("candidate_archive") if isinstance(bundle, Mapping) else None
+    result_fields = {"schema_version", "action", "freeze_digest",
+        "runner_packet_digests_by_policy",
+        "acquisition_receipt_digests_by_policy", "close_packet",
+        "selector_history_validated", "complete_process_costs_validated",
+        "answer_values_revealed", "authority", "packet_digest"}
+    if (not isinstance(freeze, Mapping)
+            or not isinstance(source_close_result, Mapping)
+            or set(source_close_result) != result_fields
+            or source_close_result.get("schema_version") !=
+                "sentientos.binary_policy_history_baseline_source_result:v1"
+            or source_close_result.get("action") != "binary_source_close"
+            or source_close_result.get("freeze_digest") != freeze.get(
+                "freeze_digest")
+            or source_close_result.get("selector_history_validated") is not True
+            or source_close_result.get("complete_process_costs_validated") is not False
+            or source_close_result.get("answer_values_revealed") is not False
+            or source_close_result.get("authority") is not False
+            or source_close_result.get("packet_digest") != _digest({
+                key: value for key, value in source_close_result.items()
+                if key != "packet_digest"})
+            or not isinstance(source_roster, Mapping)
+            or not isinstance(archive, Mapping)
+            or not isinstance(archive.get("candidates"), list)):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_source_result_invalid")
+    try:
+        verify_binary_policy_history_source_close(
+            close_packet=source_close_result["close_packet"],
+            source_roster=source_roster,
+            freeze_digest=freeze["freeze_digest"],
+            protocol_digest=freeze["protocol_digest"],
+            scorer_software_digest=freeze["scorer_software_digest"],
+            signing_key_id=signing_key_id, public_key=public_key)
+        records, outcome_verifier = (
+            build_binary_policy_history_source_outcome_records(
+                close_packet=source_close_result["close_packet"],
+                source_roster=source_roster, candidate_archive=archive,
+                freeze_digest=freeze["freeze_digest"],
+                protocol_digest=freeze["protocol_digest"],
+                scorer_software_digest=freeze["scorer_software_digest"],
+                signing_key_id=signing_key_id, public_key=public_key))
+        empty_selection, _, _, _ = (
+            build_binary_policy_history_empty_history_selection(
+                candidates=candidates,
+                acquisition_probe_pool=acquisition_probe_pool, task=task,
+                freeze_digest=freeze["freeze_digest"],
+                default_strategy_id="maximum_entropy:v1"))
+    except (BaselineScoreError, KeyError, TypeError, ValueError) as exc:
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_source_close_invalid") from exc
+
+    target_profile = baseline_query_task_profile_digest(task=task)
+    target_archive = binary_policy_procedure_archive_digest(candidates)
+    source_profiles = {record["task_profile_digest"] for record in records}
+    source_archives = sorted({record["procedure_archive_digest"]
+        for record in records})
+    source_tasks = {record["source_task_digest"] for record in records}
+    expected_source_tasks = {boolean_procedure_task_digest(task=source_task)
+        for source_task in source_roster.get("tasks", [])}
+    expected_record_pairs = {(source_task_digest, strategy_id)
+        for source_task_digest in expected_source_tasks
+        for strategy_id in empty_selection["strategy_revision_digests"]}
+    actual_record_pairs = {(record.get("source_task_digest"),
+        record.get("strategy_id")) for record in records}
+    if (source_profiles != {target_profile}
+            or source_tasks != expected_source_tasks
+            or len(records) != len(expected_record_pairs)
+            or len({record.get("record_id") for record in records}) != len(records)
+            or actual_record_pairs != expected_record_pairs
+            or not source_archives
+            or target_archive in source_archives):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_source_scope_invalid")
+    if history_condition == "static-relevant":
+        archive_scope = source_archives
+    else:
+        archive_scope = [target_archive]
+
+    strategy_revisions = empty_selection["strategy_revision_digests"]
+    history_inventory_ref = {
+        "evidence_id": "binary-source-close-" +
+            source_close_result["close_packet"]["close_receipt"][
+                "source_close_digest"][7:31],
+        "evidence_digest": source_close_result["close_packet"][
+            "close_receipt"]["source_close_digest"],
+        "evidence_type": "frozen_strategy_outcome_inventory",
+    }
+    inventory_rows = sorted(({"record_id": record["record_id"],
+        "record_digest": record["record_digest"]} for record in records),
+        key=lambda row: row["record_id"])
+    inventory_bindings = {
+        "history_inventory_digest": _digest(inventory_rows),
+        "history_record_count": len(records),
+        "task_profile_digest": target_profile,
+        "history_task_profile_digests": [target_profile],
+        "procedure_archive_digest": target_archive,
+        "history_procedure_archive_digests": archive_scope,
+        "strategy_revision_digests": strategy_revisions,
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+    }
+
+    def verify_inventory(*, evidence_ref: Mapping[str, Any],
+            expected_bindings: Mapping[str, Any]) -> dict[str, Any]:
+        if (dict(evidence_ref) != history_inventory_ref
+                or dict(expected_bindings) != inventory_bindings):
+            return {}
+        return {"evidence_id": evidence_ref["evidence_id"],
+            "evidence_digest": evidence_ref["evidence_digest"],
+            "verified": True, "bindings": dict(inventory_bindings)}
+
+    selection_inputs = {
+        "candidates": list(candidates),
+        "probe_pool": list(acquisition_probe_pool),
+        "task_profile_digest": target_profile,
+        "strategy_revision_digests": strategy_revisions,
+        "history_records": records,
+        "history_task_profile_digests": None,
+        "history_procedure_archive_digests": archive_scope,
+        "history_inventory_evidence_ref": history_inventory_ref,
+        "default_strategy_id": "maximum_entropy:v1",
+        "minimum_observations_per_strategy": 2,
+    }
+    try:
+        selection = select_binary_query_policy_from_verified_history(
+            **selection_inputs,
+            history_inventory_verifier=verify_inventory,
+            outcome_evidence_verifier=outcome_verifier)
+    except (TypeError, ValueError) as exc:
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_selection_invalid") from exc
+    if (selection.get("history_records_scanned") != len(records)
+            or selection.get("history_selection_record", {}).get(
+                "matching_history_record_count") != (
+                    len(records) if history_condition == "static-relevant" else 0)
+            or boolean_procedure_task_digest(task=task)
+                in source_tasks):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_selection_scope_invalid")
+    return (selection, selection_inputs, verify_inventory, outcome_verifier,
+        source_close_result["close_packet"]["close_receipt"][
+            "source_close_digest"])
+
+
+def _process_binary_history_policy_selection(*, request: Mapping[str, Any],
+        bundle: Mapping[str, Any], key: Any, signing_key_id: str,
+        read_source_close_result: Any = None) -> dict[str, Any]:
+    """Select a fixed baseline query policy from oracle-owned source history."""
+    from work.binary_policy_history_baseline_scorer import (
+        baseline_query_task_profile_digest,
+    )
+    from work.binary_policy_history_candidate_library import (
+        verify_binary_policy_history_candidate_library,
+    )
+    from work.binary_policy_history_selection import (
+        binary_policy_procedure_archive_digest,
+    )
+    from tools.score_boolean_procedure_cycle_independent import (
+        boolean_procedure_task_digest,
+    )
+    from cryptography.hazmat.primitives import serialization
+
+    if read_source_close_result is None:
+        read_source_close_result = _read_binary_source_close_result
+    fields = {"schema_version", "action", "freeze_digest", "task_digest",
+        "history_condition", "source_close_result_name"}
+    if (not isinstance(request, Mapping) or set(request) != fields
+            or request.get("schema_version") !=
+                "sentientos.binary_policy_history_baseline_oracle_request:v1"
+            or request.get("action") != "binary_history_policy_selection"
+            or not _valid_digest(request.get("freeze_digest"))
+            or not _valid_digest(request.get("task_digest"))
+            or request.get("history_condition") not in {
+                "static-relevant", "irrelevant-history"}
+            or not isinstance(request.get("source_close_result_name"), str)
+            or _NAME.fullmatch(request["source_close_result_name"]) is None
+            or not request["source_close_result_name"].endswith(
+                ".result.json")):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_selection_request_invalid")
+    if (not isinstance(bundle, Mapping)
+            or set(bundle) != {"schema_version", "freeze", "target_cohort",
+                "source_roster", "candidate_archive"}
+            or bundle.get("schema_version") !=
+                "sentientos.binary_policy_history_baseline_bundle:v1"):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_bundle_invalid")
+    freeze, target, source, archive = (bundle["freeze"],
+        bundle["target_cohort"], bundle["source_roster"],
+        bundle["candidate_archive"])
+    freeze_fields = {"schema_version", "protocol_digest", "signing_key_id",
+        "target_cohort_digest", "target_audit_digest", "source_roster_digest",
+        "source_audit_digest", "candidate_archive_digest",
+        "candidate_archive_file_digest", "implementation_file_digests",
+        "scorer_software_digest", "target_task_count", "source_task_count",
+        "answer_values_recorded", "authority", "freeze_digest"}
+    if (not isinstance(freeze, Mapping)
+            or set(freeze) != freeze_fields
+            or freeze.get("schema_version") !=
+                "sentientos.binary_policy_history_baseline_freeze:v1"
+            or freeze.get("freeze_digest") != request["freeze_digest"]
+            or freeze.get("answer_values_recorded") is not False
+            or freeze.get("authority") is not False
+            or freeze.get("signing_key_id") != signing_key_id
+            or freeze.get("implementation_file_digests")
+                != current_implementation_file_digests()
+            or freeze.get("scorer_software_digest")
+                != current_scorer_software_digest()
+            or request["freeze_digest"] != _digest({key: value
+                for key, value in freeze.items() if key != "freeze_digest"})
+            or not isinstance(target, Mapping)
+            or not isinstance(source, Mapping)
+            or not isinstance(archive, Mapping)
+            or not isinstance(target.get("tasks"), list)
+            or not isinstance(source.get("tasks"), list)
+            or not isinstance(archive.get("candidates"), list)
+            or freeze.get("target_cohort_digest") != _digest(target)
+            or freeze.get("source_roster_digest") != _digest(source)
+            or freeze.get("candidate_archive_file_digest")
+                != _bytes_digest(_canonical(archive))
+            or freeze.get("candidate_archive_digest")
+                != archive.get("archive_digest")
+            or freeze.get("target_task_count") != len(target.get("tasks", []))
+            or freeze.get("source_task_count") != len(source.get("tasks", []))):
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_freeze_invalid")
+    try:
+        verify_binary_policy_history_candidate_library(cohort=target,
+            archive=archive, source_tasks=source.get("tasks"))
+    except (TypeError, ValueError) as exc:
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_archive_invalid") from exc
+    tasks = [task for task in target.get("tasks", [])
+        if boolean_procedure_task_digest(task=task) == request["task_digest"]]
+    if len(tasks) != 1:
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_task_invalid")
+    task = tasks[0]
+    candidates = [candidate for candidate in archive["candidates"]
+        if candidate.get("task_family_id") == task.get("task_family_id")]
+    probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+        for row in task["probe_rows"] if row.get("role") == "acquisition"]
+    try:
+        source_result = read_source_close_result(
+            result_name=request["source_close_result_name"])
+        selection, _, _, _, source_close_digest = (
+            _build_binary_history_selection(
+                history_condition=request["history_condition"], task=task,
+                candidates=candidates, acquisition_probe_pool=probes,
+                source_close_result=source_result, bundle=bundle,
+                signing_key_id=signing_key_id,
+                public_key=key.public_key().public_bytes(
+                    serialization.Encoding.Raw,
+                    serialization.PublicFormat.Raw)))
+    except (OSError, TypeError, ValueError) as exc:
+        if isinstance(exc, CycleOraclePacketError):
+            raise
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_selection_invalid") from exc
+    semantic = {"schema_version":
+            "sentientos.binary_policy_history_baseline_selection_result:v1",
+        "action": "binary_history_policy_selection",
+        "freeze_digest": request["freeze_digest"],
+        "task_digest": request["task_digest"],
+        "task_family_id": task["task_family_id"],
+        "history_condition": request["history_condition"],
+        "task_profile_digest": baseline_query_task_profile_digest(task=task),
+        "procedure_archive_digest": binary_policy_procedure_archive_digest(
+            candidates),
+        "source_close_digest": source_close_digest,
+        "selection_receipt": selection,
+        "answer_values_revealed": False,
+        "authority": False}
+    return {**semantic, "packet_digest": _digest(semantic)}
+
+
 def _process_binary_history_feedback(*, request: Mapping[str, Any],
-        bundle: Mapping[str, Any], key: Any, signing_key_id: str
+        bundle: Mapping[str, Any], key: Any, signing_key_id: str,
+        read_source_close_result: Any = None
         ) -> dict[str, Any]:
-    """Verify a sealed baseline and sign one replayed empty-history query bit."""
+    """Replay baseline history selection and sign one query feedback bit."""
     from work.binary_policy_history_baseline_scorer import (
         BaselineScoreError,
         build_binary_policy_history_empty_history_selection,
@@ -1535,11 +1858,15 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
     from work.binary_policy_history_candidate_library import (
         verify_binary_policy_history_candidate_library,
     )
+    from cryptography.hazmat.primitives import serialization
 
     request_fields = {"schema_version", "action", "freeze_digest",
         "task_digest", "task_family_id", "selected_query_policy_id",
         "policy_selection_receipt_digest", "sequence_index", "query"}
-    if (not isinstance(request, Mapping) or set(request) != request_fields
+    history_fields = {"history_condition", "source_close_result_name"}
+    if (not isinstance(request, Mapping)
+            or frozenset(request) not in {frozenset(request_fields),
+                frozenset(request_fields | history_fields)}
             or request.get("schema_version")
                 != "sentientos.binary_policy_history_baseline_oracle_request:v1"
             or request.get("action") != "binary_history_feedback"
@@ -1550,6 +1877,19 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
             or request["sequence_index"] < 0
             or not isinstance(request.get("query"), Mapping)):
         raise CycleOraclePacketError("cycle_oracle_binary_history_request_invalid")
+    has_history = history_fields <= set(request)
+    invalid_history_fields = bool(set(request) & history_fields) != has_history
+    invalid_history_values = (has_history and (
+        request.get("history_condition") not in {
+            "static-relevant", "irrelevant-history"}
+        or not isinstance(request.get("source_close_result_name"), str)
+        or _NAME.fullmatch(request["source_close_result_name"]) is None
+        or not request["source_close_result_name"].endswith(".result.json")))
+    if invalid_history_fields or invalid_history_values:
+        raise CycleOraclePacketError(
+            "cycle_oracle_binary_history_request_invalid")
+    if read_source_close_result is None:
+        read_source_close_result = _read_binary_source_close_result
     if (not isinstance(bundle, Mapping)
             or set(bundle) != {"schema_version", "freeze", "target_cohort",
                 "source_roster", "candidate_archive"}
@@ -1619,14 +1959,32 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
         raise CycleOraclePacketError(
             "cycle_oracle_binary_history_task_scope_invalid")
     try:
-        selection, selection_inputs, inventory_verifier, outcome_verifier = (
-            build_binary_policy_history_empty_history_selection(
-                candidates=candidates,
-                acquisition_probe_pool=acquisition_probe_pool, task=task,
-                freeze_digest=request["freeze_digest"],
-                default_strategy_id=request["selected_query_policy_id"]))
+        source_close_digest = None
+        if has_history:
+            source_result = read_source_close_result(
+                result_name=request["source_close_result_name"])
+            (selection, selection_inputs, inventory_verifier,
+                outcome_verifier, source_close_digest) = (
+                    _build_binary_history_selection(
+                        history_condition=request["history_condition"],
+                        task=task, candidates=candidates,
+                        acquisition_probe_pool=acquisition_probe_pool,
+                        source_close_result=source_result, bundle=bundle,
+                        signing_key_id=signing_key_id,
+                        public_key=key.public_key().public_bytes(
+                            serialization.Encoding.Raw,
+                            serialization.PublicFormat.Raw)))
+        else:
+            selection, selection_inputs, inventory_verifier, outcome_verifier = (
+                build_binary_policy_history_empty_history_selection(
+                    candidates=candidates,
+                    acquisition_probe_pool=acquisition_probe_pool, task=task,
+                    freeze_digest=request["freeze_digest"],
+                    default_strategy_id=request[
+                        "selected_query_policy_id"]))
         if selection.get("selection_receipt_digest") != request[
-                "policy_selection_receipt_digest"]:
+                "policy_selection_receipt_digest"] or selection.get(
+                "selected_strategy_id") != request["selected_query_policy_id"]:
             raise BaselineScoreError("baseline_feedback_selection_replay_mismatch")
         feedback = create_binary_policy_history_feedback_response(
             task=task, task_digest=task_digest,
@@ -1656,6 +2014,9 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
         "policy_selection_receipt_digest": request[
             "policy_selection_receipt_digest"],
         "sequence_index": request["sequence_index"],
+        "history_condition": (request["history_condition"]
+            if has_history else "no-history"),
+        "source_close_digest": source_close_digest,
         "feedback_packet": feedback,
         "target_output_value_accessed": False,
         "authority": False}
@@ -3027,6 +3388,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         request = _read_json(path=request_path, owner=CUSTODIAN,
             group=SEALED_GROUP, mode=0o440)
         if request.get("action") in {"binary_history_feedback",
+                "binary_history_policy_selection",
                 "binary_source_close", "binary_generation_close"}:
             bundle = _read_json(path=BASELINE_BUNDLE_PATH, owner=CUSTODIAN,
                 group=SEALED_GROUP, mode=0o440)
@@ -3034,6 +3396,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             if request.get("action") == "binary_history_feedback":
                 packet = _process_binary_history_feedback(request=request,
                     bundle=bundle, key=key, signing_key_id=key_id)
+            elif request.get("action") == "binary_history_policy_selection":
+                packet = _process_binary_history_policy_selection(
+                    request=request, bundle=bundle, key=key,
+                    signing_key_id=key_id)
             elif request.get("action") == "binary_source_close":
                 packet = _process_binary_source_close(request=request,
                     bundle=bundle, key=key, signing_key_id=key_id)

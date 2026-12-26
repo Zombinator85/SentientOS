@@ -64,14 +64,25 @@ a generation-scoring adapter, not a complete cumulative acquisition cycle.
 End-to-end source acquisition, history selection across generations, and the
 complete cost ledger remain prerequisites to running the full baseline.
 
-The source-close scorer can also derive replayable acquisition-strategy
-outcome records from its signed paired-policy receipt. Those records retain
-their independent source task, candidate archive, policy selection, and
-qualification bindings. The API can reverify them in the oracle process; the
-records alone do not prove custody or process isolation. They are not yet
-automatically released into the static or cumulative target arms, so this
-capability does not establish that prior source outcomes changed later policy
-selection.
+The source-close scorer can derive replayable acquisition-strategy outcome
+records from its signed paired-policy receipt. The trusted oracle now has a
+`binary_history_policy_selection` action for the static-relevant and
+irrelevant-history baseline conditions. It re-verifies the signed source close,
+reconstructs the source outcome records, and binds the selection receipt to the
+source-close digest. Static-relevant selection explicitly admits the source
+candidate archives; irrelevant-history scans the same records while allowing
+only the disjoint target archive. The matching count is checked before a
+receipt is returned. This is a protocol adapter, not evidence that a cohort
+used the action or that history improved acquisition.
+
+The corresponding `binary_history_feedback` request can replay the same
+history-conditioned selection before signing one query feedback bit. The
+request includes the history condition and sealed source-close result name, so
+the oracle checks the same selected policy and receipt digest as the selection
+action. Cumulative-history selection remains unavailable: generation-close
+results do not yet emit the validated, replayable selector-history ledger
+needed to bind prior target generations. Complete process-cost accounting also
+remains unvalidated.
 
 History records are scoped by both task profile and candidate procedure
 archive. A task-family transition can change the archive while keeping the
@@ -99,6 +110,7 @@ source acquisition, generation history, or a complete pilot lifecycle.
 Tests of this kernel establish only its deterministic packet and validation
 behavior. They do not establish acquisition efficacy, independent custody,
 history-guided improvement, retention, or transfer on an experimental cohort.
-An OS-isolated runner, independently replayable feedback and selection
-receipts, complete lifecycle cost bindings, and a separately scored frozen
-cohort are still required for those claims.
+An OS-isolated runner, an integrated lifecycle that invokes the history
+selection action, complete lifecycle cost bindings, cumulative generation
+history, and a separately scored frozen cohort are still required for those
+claims.
