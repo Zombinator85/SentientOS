@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import os
 from pathlib import Path
 
 import pytest
@@ -45,6 +46,71 @@ from tools.search_boolean_procedure_cycle_candidates import (
 
 
 pytestmark = pytest.mark.no_legacy_skip
+
+
+def _namespace_test_runtime(*, tmp_path, monkeypatch, run_id):
+    import grp
+    import pwd
+
+    base = tmp_path / "sentient-cycle"
+    base.mkdir(mode=0o711)
+    base.chmod(0o711)
+    os.chown(base, 0, 0)
+    root = base / "runs" / run_id
+    monkeypatch.setattr(supervisor, "BASE_ROOT", base)
+    monkeypatch.setattr(supervisor, "ROOT", root)
+    monkeypatch.setattr(supervisor, "PRIVATE", root / "private")
+    monkeypatch.setenv("SENTIENT_CYCLE_RUN_ID", run_id)
+    runtime = object.__new__(CycleLifecycleRuntime)
+    runtime._uid = {supervisor.CUSTODIAN:
+        pwd.getpwnam(supervisor.CUSTODIAN).pw_uid}
+    runtime._gid = {supervisor.SEALED_GROUP:
+        grp.getgrnam(supervisor.SEALED_GROUP).gr_gid}
+    return runtime, root
+
+
+def test_run_namespace_bootstrap_creates_and_revalidates_private_root(
+        tmp_path, monkeypatch):
+    if os.name != "posix" or not hasattr(os, "geteuid") or os.geteuid() != 0:
+        pytest.skip("root-owned WSL namespace contract")
+    import grp
+    import pwd
+    import stat
+
+    runtime, root = _namespace_test_runtime(tmp_path=tmp_path,
+        monkeypatch=monkeypatch, run_id="namespace-test")
+    previous_umask = os.umask(0o077)
+    try:
+        runtime.ensure_run_namespace()
+        runtime.ensure_run_namespace()
+    finally:
+        os.umask(previous_umask)
+
+    owner = pwd.getpwnam(supervisor.CUSTODIAN).pw_uid
+    group = grp.getgrnam(supervisor.SEALED_GROUP).gr_gid
+    for path, expected_owner, expected_group, expected_mode in (
+            (root.parent, 0, 0, 0o711), (root, 0, 0, 0o711),
+            (root / "private", owner, group, 0o750)):
+        info = path.lstat()
+        assert stat.S_ISDIR(info.st_mode)
+        assert (info.st_uid, info.st_gid) == (expected_owner, expected_group)
+        assert stat.S_IMODE(info.st_mode) == expected_mode
+
+
+def test_run_namespace_bootstrap_rejects_existing_incomplete_namespace(
+        tmp_path, monkeypatch):
+    if os.name != "posix" or not hasattr(os, "geteuid") or os.geteuid() != 0:
+        pytest.skip("root-owned WSL namespace contract")
+
+    runtime, root = _namespace_test_runtime(tmp_path=tmp_path,
+        monkeypatch=monkeypatch, run_id="namespace-incomplete")
+    root.parent.mkdir(mode=0o711)
+    root.mkdir(mode=0o711)
+
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_run_namespace_incomplete"):
+        runtime.ensure_run_namespace()
+    assert not (root / "private").exists()
 
 
 def test_protocol_plan_pins_all_stages_and_seven_conditions():

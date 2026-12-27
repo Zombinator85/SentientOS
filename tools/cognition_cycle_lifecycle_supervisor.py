@@ -18,7 +18,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from tools.cognition_cycle_paths import cycle_root, cycle_run_id
+from tools.cognition_cycle_paths import BASE_ROOT, cycle_root, cycle_run_id
 
 from tools.boolean_procedure_cycle_strategy_policy import (
     SOURCE_BOOTSTRAP_ARCHIVE_DIGEST,
@@ -614,6 +614,66 @@ class CycleLifecycleRuntime:
             "sc-in-" + slug).gr_gid for slug in self._arm_slugs.values()})
         self._gid.update({"sc-out-" + slug: grp.getgrnam(
             "sc-out-" + slug).gr_gid for slug in self._arm_slugs.values()})
+
+    def ensure_run_namespace(self) -> None:
+        """Create the private root for a fresh, isolated cycle namespace.
+
+        Namespace directories are provisioned only when the run root does not
+        already exist. Existing or partially initialized roots are validated
+        fail-closed so a restart cannot silently adopt or repair another run.
+        """
+        custodian = self._uid[CUSTODIAN]
+        sealed_group = self._gid[SEALED_GROUP]
+        if cycle_run_id() is None:
+            self._directory(PRIVATE, owner=custodian, group=sealed_group,
+                mode=0o750)
+            return
+
+        self._directory(BASE_ROOT, owner=0, group=0, mode=0o711)
+        runs_root = BASE_ROOT / "runs"
+        try:
+            runs_root.mkdir(mode=0o711)
+        except FileExistsError:
+            pass
+        except OSError as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_run_namespace_unavailable") from exc
+        else:
+            try:
+                os.chmod(runs_root, 0o711)
+            except OSError as exc:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_run_namespace_unavailable") from exc
+        self._directory(runs_root, owner=0, group=0, mode=0o711)
+
+        try:
+            ROOT.mkdir(mode=0o711)
+            fresh_root = True
+        except FileExistsError:
+            fresh_root = False
+        except OSError as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_run_namespace_unavailable") from exc
+        else:
+            try:
+                os.chmod(ROOT, 0o711)
+            except OSError as exc:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_run_namespace_unavailable") from exc
+        self._directory(ROOT, owner=0, group=0, mode=0o711)
+        if not fresh_root and not PRIVATE.exists():
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_run_namespace_incomplete")
+        if fresh_root:
+            try:
+                PRIVATE.mkdir(mode=0o750)
+                os.chown(PRIVATE, custodian, sealed_group)
+                os.chmod(PRIVATE, 0o750)
+            except OSError as exc:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_run_namespace_unavailable") from exc
+        self._directory(PRIVATE, owner=custodian, group=sealed_group,
+            mode=0o750)
 
     @staticmethod
     def _directory(path: Path, *, owner: int, group: int,
@@ -2627,6 +2687,8 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     """
     if runtime is None:
         runtime = CycleLifecycleRuntime(repository_root=repository_root)
+    if isinstance(runtime, CycleLifecycleRuntime):
+        runtime.ensure_run_namespace()
     root = runtime.repository_root
     external_evidence: dict[str, Any] | None = None
     external_verify_cost: Mapping[str, Any] | None = None
