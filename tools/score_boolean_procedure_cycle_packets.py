@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from tools.cognition_cycle_paths import cycle_root
+from tools import score_boolean_procedure_cycle_independent as cycle_scorer
 
 from tools.score_boolean_procedure_cycle_independent import (
     CYCLE_CONDITIONS,
@@ -1375,33 +1376,50 @@ def _build_generation_history_records(*, close_result: Mapping[str, Any],
 
 def _cycle_history_profile_scope(*, seed_cohort: Mapping[str, Any],
         target_generation_index: int, task_profile_digest: str,
+        target_program_depth: int | None = None,
         cohort: Mapping[str, Any] | None = None,
         arm_condition: str | None = None
         ) -> list[str] | None:
     """Select only frozen profiles from earlier composition depths.
 
-    Generation zero uses its exact-profile seed. Later generations use the
-    seed profiles at lower generation indexes. Cumulative history may also
-    include profiles from its own completed target-arm prefix; static history
-    calls this without a target cohort and remains seed-only. The signed
-    selection binds this exact list.
+    Generation zero uses its exact-profile seed when present. A novel,
+    deeper generation-zero profile may use the frozen seed profiles as
+    lower-depth evidence. Later generations use seed profiles at lower
+    generation indexes. Cumulative history may also include profiles from
+    its own completed target-arm prefix; static history calls this without a
+    target cohort and remains seed-only. The signed selection binds this
+    exact list.
     """
     if (type(target_generation_index) is not int
             or not 0 <= target_generation_index <= 2):
         raise CycleOraclePacketError(
             "cycle_oracle_history_generation_index_invalid")
-    if target_generation_index == 0:
-        return None
     entries = seed_cohort.get("tasks") if isinstance(seed_cohort, Mapping) else None
-    if not isinstance(entries, list):
+    if (not isinstance(entries, list)
+            or any(not isinstance(entry, Mapping)
+                or type(entry.get("generation_index")) is not int
+                or not isinstance(entry.get("task"), Mapping)
+                for entry in entries)):
         raise CycleOraclePacketError("cycle_oracle_seed_history_roster_invalid")
+    if target_generation_index == 0:
+        seed_profiles = {cycle_task_profile_digest(task=entry["task"])
+            for entry in entries}
+        if task_profile_digest in seed_profiles:
+            return None
+        if (type(target_program_depth) is not int
+                or target_program_depth < 1):
+            raise CycleOraclePacketError(
+                "cycle_oracle_history_profile_scope_invalid")
+        lower_depth_profiles = {cycle_task_profile_digest(task=entry["task"])
+            for entry in entries
+            if cycle_scorer._recursive_program_cost(
+                entry["task"]["program"]) < target_program_depth}
+        if not lower_depth_profiles:
+            raise CycleOraclePacketError(
+                "cycle_oracle_history_profile_scope_invalid")
+        return sorted(lower_depth_profiles)
     profiles: set[str] = set()
     for entry in entries:
-        if (not isinstance(entry, Mapping)
-                or type(entry.get("generation_index")) is not int
-                or not isinstance(entry.get("task"), Mapping)):
-            raise CycleOraclePacketError(
-                "cycle_oracle_seed_history_roster_invalid")
         if entry["generation_index"] < target_generation_index:
             profiles.add(cycle_task_profile_digest(task=entry["task"]))
     if cohort is not None:
@@ -1447,7 +1465,8 @@ def _select_seed_history(*, receipt: Mapping[str, Any],
         procedure_archive_digest: str,
         strategy_revision_digests: Mapping[str, str], protocol_digest: str,
         scorer_software_digest: str, signing_key_id: str,
-        public_key: bytes, target_generation_index: int = 0
+        public_key: bytes, target_generation_index: int = 0,
+        target_program_depth: int | None = None
         ) -> dict[str, Any]:
     if (not isinstance(strategy_revision_digests, Mapping)
             or set(strategy_revision_digests) != set(DEFAULT_STRATEGY_ORDER)):
@@ -1465,7 +1484,8 @@ def _select_seed_history(*, receipt: Mapping[str, Any],
     history_profile_scope = _cycle_history_profile_scope(
         seed_cohort=seed_cohort,
         target_generation_index=target_generation_index,
-        task_profile_digest=task_profile_digest)
+        task_profile_digest=task_profile_digest,
+        target_program_depth=target_program_depth)
     records = _filter_cycle_history_records(records=records,
         task_profile_digest=task_profile_digest,
         history_profile_scope=history_profile_scope)
@@ -1530,7 +1550,8 @@ def _select_cumulative_history(*, seed_receipt: Mapping[str, Any],
         task_profile_digest: str, procedure_archive_digest: str,
         strategy_revision_digests: Mapping[str, str], protocol_digest: str,
         scorer_software_digest: str, signing_key_id: str,
-        public_key: bytes) -> dict[str, Any]:
+        public_key: bytes,
+        target_program_depth: int | None = None) -> dict[str, Any]:
     """Replay the seed plus exact, contiguous prior outcomes for one arm."""
     if (not isinstance(strategy_revision_digests, Mapping)
             or set(strategy_revision_digests) != set(DEFAULT_STRATEGY_ORDER)):
@@ -1552,7 +1573,8 @@ def _select_cumulative_history(*, seed_receipt: Mapping[str, Any],
             protocol_digest=protocol_digest,
             scorer_software_digest=scorer_software_digest,
             signing_key_id=signing_key_id, public_key=public_key,
-            target_generation_index=target_generation_index)
+            target_generation_index=target_generation_index,
+            target_program_depth=target_program_depth)
     records, seed_verifier = _build_seed_history_records(
         receipt=seed_receipt, seed_cohort=seed_cohort,
         protocol_digest=protocol_digest,
@@ -3866,6 +3888,8 @@ def _process_request(*, request: Mapping[str, Any],
             arm_condition=supplied["arm_condition"],
             task_digest=supplied["task_digest"])
         profile_digest = cycle_task_profile_digest(task=task)
+        target_program_depth = cycle_scorer._recursive_program_cost(
+            task["program"])
         if supplied.get("task_profile_digest") != profile_digest:
             raise CycleOraclePacketError(
                 "cycle_oracle_policy_task_profile_mismatch")
@@ -3897,7 +3921,8 @@ def _process_request(*, request: Mapping[str, Any],
                     "strategy_revision_digests"],
                 protocol_digest=request["protocol_digest"],
                 scorer_software_digest=request["scorer_software_digest"],
-                signing_key_id=key_id, public_key=public_key)
+                signing_key_id=key_id, public_key=public_key,
+                target_program_depth=target_program_depth)
             expected_history_sources = ["seed", *(
                 f"generation-{index}"
                 for index in range(supplied["generation_index"]))]
@@ -3915,7 +3940,8 @@ def _process_request(*, request: Mapping[str, Any],
                 protocol_digest=request["protocol_digest"],
                 scorer_software_digest=request["scorer_software_digest"],
                 signing_key_id=key_id, public_key=public_key,
-                target_generation_index=supplied["generation_index"])
+                target_generation_index=supplied["generation_index"],
+                target_program_depth=target_program_depth)
             expected_history_sources = ["seed"]
             expected_closures = [receipt["close_digest"]]
         expected_policy = build_cycle_strategy_policy(
@@ -3941,6 +3967,7 @@ def _process_request(*, request: Mapping[str, Any],
                 "target_generation_index": supplied["generation_index"],
                 "generation_close_results": generation_results,
                 "task_profile_digest": profile_digest,
+                "target_program_depth": target_program_depth,
                 "procedure_archive_digest": supplied[
                     "procedure_archive_digest"],
                 "strategy_revision_digests": supplied[
@@ -3955,6 +3982,7 @@ def _process_request(*, request: Mapping[str, Any],
                 "receipt": receipt, "seed_cohort": seed_cohort,
                 "target_generation_index": supplied["generation_index"],
                 "task_profile_digest": profile_digest,
+                "target_program_depth": target_program_depth,
                 "procedure_archive_digest": supplied[
                     "procedure_archive_digest"],
                 "strategy_revision_digests": supplied[
@@ -4045,6 +4073,7 @@ def _process_request(*, request: Mapping[str, Any],
                 "cycle_oracle_history_policy_batch_invalid")
 
         task_profiles: list[str] = []
+        profile_depths: dict[str, int] = {}
         for supplied in supplied_policies:
             task = _find_task(cohort=cohort,
                 generation_index=generation_index, arm_condition=arm_condition,
@@ -4054,6 +4083,8 @@ def _process_request(*, request: Mapping[str, Any],
                 raise CycleOraclePacketError(
                     "cycle_oracle_policy_task_profile_mismatch")
             task_profiles.append(profile)
+            profile_depths[profile] = cycle_scorer._recursive_program_cost(
+                task["program"])
 
         receipt = _read_seed_close_result(
             result_name=request["seed_close_result_name"])
@@ -4082,6 +4113,7 @@ def _process_request(*, request: Mapping[str, Any],
         for profile_digest in sorted(set(task_profiles)):
             selector_inputs: dict[str, Any] = {
                 "task_profile_digest": profile_digest,
+                "target_program_depth": profile_depths[profile_digest],
                 "procedure_archive_digest": first[
                     "procedure_archive_digest"],
                 "strategy_revision_digests": first[

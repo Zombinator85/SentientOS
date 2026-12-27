@@ -74,6 +74,33 @@ def test_cycle_history_profile_scope_uses_only_prior_composition_depths():
     assert not (set(scope) & future)
 
 
+def test_generation_zero_unmatched_profile_uses_frozen_seed_profiles():
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "9" * 64)
+    seed_profiles = sorted({cycle_task_profile_digest(task=entry["task"])
+        for entry in seed_cohort["tasks"]})
+    assert len(seed_profiles) == 3
+    assert cycle_packets._cycle_history_profile_scope(
+        seed_cohort=seed_cohort, target_generation_index=0,
+        task_profile_digest=seed_profiles[0]) is None
+    deeper_profile = "sha256:" + "a" * 64
+    scope = cycle_packets._cycle_history_profile_scope(
+        seed_cohort=seed_cohort, target_generation_index=0,
+        task_profile_digest=deeper_profile, target_program_depth=4)
+    expected_lower_depth_profiles = sorted({
+        cycle_task_profile_digest(task=entry["task"])
+        for entry in seed_cohort["tasks"]
+        if cycle_packets.cycle_scorer._recursive_program_cost(
+            entry["task"]["program"]) < 4})
+    assert scope == expected_lower_depth_profiles
+    assert deeper_profile not in scope
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_history_profile_scope_invalid"):
+        cycle_packets._cycle_history_profile_scope(
+            seed_cohort=seed_cohort, target_generation_index=0,
+            task_profile_digest=deeper_profile, target_program_depth=1)
+
+
 def test_ensure_oracle_key_initializes_once_and_returns_only_public_identity(
         monkeypatch, tmp_path):
     key_path = tmp_path / "oracle-ed25519.pem"

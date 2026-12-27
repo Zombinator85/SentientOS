@@ -107,9 +107,12 @@ custody or authenticate who froze the roster.
 Balanced sequence rosters carry the frozen certificate map through later
 supervisor and oracle roster checks; those checks cannot infer minimum depth
 from nominal program length. Strategy bootstrap remains bound to the two
-depth-two query profiles in generation zero. Deeper targets in that generation
-are still acquired, qualified, and scored in their assigned arms; they do not
-expand the initial seed cohort.
+depth-two query profiles in generation zero. An exact seed profile is used
+when present; a deeper generation-zero target with no exact seed profile uses
+only strictly lower-depth seed profiles, and that scope is bound into the
+signed selection and replay. Deeper targets in that generation are still
+acquired, qualified, and scored in their assigned arms; they do not expand the
+initial seed cohort.
 
 Each task must declare distinct acquisition, qualification, and held-out
 inputs. The scorer checks disjointness within that task. The roster audit
