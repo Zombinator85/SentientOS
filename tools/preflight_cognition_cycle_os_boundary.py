@@ -16,6 +16,8 @@ import stat
 import subprocess
 from pathlib import Path
 
+from tools.cognition_cycle_paths import cycle_root
+
 try:
     from .cognition_cycle_os_boundary_contract import (
         BASELINE_ARMS, SOURCE_RESPONSE_GROUP,
@@ -28,7 +30,7 @@ except ImportError:  # direct `python tools/preflight_...py` invocation
     )
 
 
-ROOT = Path("/var/lib/sentient-cycle")
+ROOT = cycle_root()
 PRIVATE = ROOT / "private"
 INBOX = ROOT / "inbox"
 RESPONSES = ROOT / "responses"

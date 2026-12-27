@@ -119,3 +119,21 @@ transfer, retention, cumulative learning, or developmental improvement. A real
 cycle still needs frozen source and target rosters, a separate scorer process,
 implementation digests, receipt verification, matched controls, restart and
 correction checks, and complete lifecycle cost accounting.
+
+## Separate run namespaces
+
+The cycle tools keep the original `/var/lib/sentient-cycle` layout when
+`SENTIENT_CYCLE_RUN_ID` is unset. A lowercase run ID selects
+`/var/lib/sentient-cycle/runs/<run-id>` for the private roster, score packets,
+runner state, and process receipts. Invalid IDs fail closed. The process
+adapter passes only the validated run ID through its otherwise-cleared child
+environment, so every role resolves the same run-specific directories.
+
+Provision a new namespace additively, then run the disposable OS preflight in
+that namespace before freezing a cohort. Provisioning refuses to reuse a run
+directory with unexpected ownership or modes. Use a fresh run ID for a new
+protocol; never move, rename, or reuse an existing cohort's namespace.
+The namespace keeps the configured run's private roster, score packets,
+responses, and learner state on separate paths while preserving the existing
+per-arm UID, group, and permission checks. The run ID is a path selector, not
+a new OS identity or a substitute for the OS preflight.

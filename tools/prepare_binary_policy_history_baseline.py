@@ -17,12 +17,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from tools.cognition_cycle_paths import cycle_root
+
 from tools.audit_binary_policy_history_roster_overlap import (
     audit_binary_policy_history_roster_overlap, load_preserved_programs,
 )
 
 
-ROOT = Path("/var/lib/sentient-cycle")
+ROOT = cycle_root()
 PRIVATE = ROOT / "private"
 CUSTODIAN = "sentient-custodian"
 SEALED_GROUP = "sentient-cycle-sealed"

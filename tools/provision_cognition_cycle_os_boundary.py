@@ -14,17 +14,21 @@ import subprocess
 from pathlib import Path
 
 try:
+    from .cognition_cycle_paths import BASE_ROOT, cycle_root, cycle_run_id
     from .cognition_cycle_os_boundary_contract import (
         BASELINE_ARMS, SOURCE_RESPONSE_GROUP)
 except ImportError:  # direct `python tools/provision_...py` invocation
+    from cognition_cycle_paths import BASE_ROOT, cycle_root, cycle_run_id
     from cognition_cycle_os_boundary_contract import (
         BASELINE_ARMS, SOURCE_RESPONSE_GROUP)
 
 
-ROOT = Path("/var/lib/sentient-cycle")
+ROOT = cycle_root()
+PRIVATE = ROOT / "private"
 INBOX = ROOT / "inbox"
 RESPONSES = ROOT / "responses"
 LEARNERS = ROOT / "learners"
+SCORES = ROOT / "scores"
 SOURCE_ARCHIVE = ROOT / "source-archive"
 CUSTODIAN = "sentient-custodian"
 ORACLE = "sentient-oracle"
@@ -76,10 +80,55 @@ def _ensure_member(user: str, group: str) -> None:
 
 
 def _check_root_directory(path: Path, mode: int) -> None:
-    info = os.stat(path)
-    if (info.st_uid != 0 or info.st_gid != 0
+    info = path.lstat()
+    if (stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != 0 or info.st_gid != 0
             or stat.S_IMODE(info.st_mode) != mode):
         raise RuntimeError(f"existing_parent_directory_mismatch:{path.name}")
+
+
+def _ensure_directory(path: Path, *, owner: int, group: int, mode: int,
+        label: str) -> None:
+    created = False
+    try:
+        path.mkdir(mode=mode)
+        created = True
+    except FileExistsError:
+        pass
+    if created:
+        os.chown(path, owner, group)
+        os.chmod(path, mode)
+    info = path.lstat()
+    if (stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != owner or info.st_gid != group
+            or stat.S_IMODE(info.st_mode) != mode):
+        raise RuntimeError(f"run_namespace_directory_invalid:{label}")
+
+
+def _prepare_run_namespace(*, custodian_uid: int, oracle_uid: int,
+        sealed_gid: int) -> None:
+    """Create only the new run's isolated root; never alter the legacy root."""
+    if cycle_run_id() is None:
+        return
+    base_info = BASE_ROOT.lstat()
+    if (stat.S_ISLNK(base_info.st_mode) or not stat.S_ISDIR(base_info.st_mode)
+            or base_info.st_uid != 0 or base_info.st_gid != 0
+            or stat.S_IMODE(base_info.st_mode) != 0o711):
+        raise RuntimeError("cycle_namespace_base_root_invalid")
+    runs_root = BASE_ROOT / "runs"
+    if not runs_root.exists():
+        runs_root.mkdir(mode=0o711)
+        os.chown(runs_root, 0, 0)
+        os.chmod(runs_root, 0o711)
+    _check_root_directory(runs_root, 0o711)
+    _ensure_directory(ROOT, owner=0, group=0, mode=0o711, label="root")
+    _ensure_directory(PRIVATE, owner=custodian_uid, group=sealed_gid,
+        mode=0o750, label="private")
+    _ensure_directory(SCORES, owner=oracle_uid, group=sealed_gid,
+        mode=0o2770, label="scores")
+    for path in (INBOX, RESPONSES, LEARNERS):
+        _ensure_directory(path, owner=0, group=0, mode=0o711,
+            label=path.name)
 
 
 def provision() -> None:
@@ -90,6 +139,8 @@ def provision() -> None:
     if (custodian.pw_uid == oracle.pw_uid
             or custodian.pw_uid == 0 or oracle.pw_uid == 0):
         raise RuntimeError("custodian_or_oracle_identity_invalid")
+    _prepare_run_namespace(custodian_uid=custodian.pw_uid,
+        oracle_uid=oracle.pw_uid, sealed_gid=grp.getgrnam(SEALED_GROUP).gr_gid)
     for name, entry in ((CUSTODIAN, custodian), (ORACLE, oracle)):
         groups = {group.gr_name for group in grp.getgrall()
             if name in group.gr_mem or group.gr_gid == entry.pw_gid}

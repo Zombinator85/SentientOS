@@ -19,6 +19,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from tools.cognition_cycle_paths import cycle_root
 from work.binary_policy_history_acquisition import (
     advance_binary_policy_history_acquisition_session,
     begin_binary_policy_history_acquisition_session,
@@ -34,7 +35,7 @@ from sentientos.experimental_binary_feedback_acquisition import (
 
 REQUEST_SCHEMA = "sentientos.binary_policy_history_runner_request:v1"
 OUTPUT_SCHEMA = "sentientos.binary_policy_history_runner_output:v1"
-_ROOT = Path("/var/lib/sentient-cycle")
+_ROOT = cycle_root()
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.json\Z")

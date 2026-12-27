@@ -18,6 +18,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from tools.cognition_cycle_paths import cycle_root, cycle_run_id
+
 from tools.boolean_procedure_cycle_strategy_policy import (
     SOURCE_BOOTSTRAP_ARCHIVE_DIGEST,
     build_cycle_strategy_policy,
@@ -64,7 +66,7 @@ LIFECYCLE_STAGES = (
     "generation_2_closed",
     "lifecycle_reduced",
 )
-ROOT = Path("/var/lib/sentient-cycle")
+ROOT = cycle_root()
 PRIVATE = ROOT / "private"
 PROCESS_COSTS = PRIVATE / "runtime-process-costs"
 PROCESS_FAILURES = PRIVATE / "runtime-process-failures"
@@ -2807,6 +2809,7 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
             "cycle_supervisor_target_family_invalid")
     design = {
         "schema_version": _MANIFEST_SCHEMA,
+        "run_namespace_id": cycle_run_id(),
         "source_acquisition_task_count": 18,
         "strategy_history_seed_task_count": 18,
         "target_generation_count": 3,
