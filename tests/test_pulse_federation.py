@@ -50,6 +50,10 @@ def _sign_event(signing_key: SigningKey, event: dict) -> dict:
 
 def test_local_publish_forwarded_with_signature(monkeypatch):
     captured: List[tuple[str, dict]] = []
+    key_dir = Path(os.environ["PULSE_FEDERATION_KEYS_DIR"])
+    peer_signing_key = SigningKey.generate()
+    (key_dir / "peer-alpha.pub").write_bytes(
+        peer_signing_key.verify_key.encode())
 
     def fake_post(url: str, *, json: dict, timeout: int) -> None:  # noqa: A002 - matching signature
         captured.append((url, json))
