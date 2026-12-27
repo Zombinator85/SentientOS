@@ -17,6 +17,25 @@ from tools.boolean_procedure_cycle_treatment_runner import (
     current_treatment_search_implementation_digest,
     propose_treatment_candidate,
 )
+from tools.boolean_procedure_cycle_treatment_lifecycle import (
+    CycleTreatmentLifecycleError,
+    apply_treatment_qualification_receipt,
+    load_cycle_treatment_state,
+    new_cycle_treatment_state,
+    record_treatment_proposal,
+    save_cycle_treatment_state,
+)
+from tools.prepare_cognition_cycle_cohort import prepare_cognition_cycle_cohort
+from tools.score_boolean_procedure_cycle_independent import (
+    CYCLE_CONDITIONS,
+    create_boolean_procedure_score_attestation,
+    release_boolean_procedure_acquisition_examples,
+    score_boolean_procedure_cycle_qualification,
+)
+from tools.search_boolean_procedure_cycle_candidates import (
+    as_program_response,
+    propose_next_cycle_candidate,
+)
 
 SOURCE_ARCHIVE_DIGEST = "sha256:" + "d" * 64
 SCORER_DIGEST = "sha256:" + "e" * 64
@@ -105,6 +124,27 @@ def _sequence_release():
         "authority": False,
     }
     return {**semantic, "release_digest": _digest(semantic)}
+
+
+def _proposal_for_lifecycle(*, binding, release):
+    search = propose_next_cycle_candidate(
+        acquisition_release=release, max_candidate_evaluations=500)
+    return {
+        "treatment_id": "primitive",
+        "arm_condition": "no-library-no-history",
+        "treatment_binding_digest": binding["binding_digest"],
+        "task_digest": release["task_digest"],
+        "program_response": as_program_response(search_result=search),
+        "proposal_digest": search["search_digest"],
+        "candidate_program_digest": search["candidate_program_digest"],
+        "candidate_evaluations": search["candidate_evaluations"],
+        "candidate_example_evaluations": search[
+            "candidate_example_evaluations"],
+        "candidate_qualification_status": "unqualified",
+        "qualification_answers_accessed": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
 
 
 def _library_inventory():
@@ -238,3 +278,111 @@ def test_treatment_runner_rejects_bad_attestation_and_heldout_type():
             public_key=public, scorer_software_digest=SCORER_DIGEST,
             signing_key_id=KEY_ID, acquisition_release=text_release,
             max_candidate_evaluations=100)
+
+
+def test_treatment_lifecycle_requires_and_consumes_independent_receipt(tmp_path):
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "a" * 64)
+    task = cohort["generations"][0]["tasks_by_condition"][
+        CYCLE_CONDITIONS[0]][0]
+    release = release_boolean_procedure_acquisition_examples(task=task)
+    protocol_digest = "sha256:" + "b" * 64
+    key_id = "cycle-oracle-lifecycle-test"
+    private_key = Ed25519PrivateKey.generate()
+    public = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    binding = build_cycle_treatment_binding(
+        treatment_id="primitive", task_digest=release["task_digest"],
+        protocol_digest=protocol_digest,
+        source_archive_digest=SOURCE_ARCHIVE_DIGEST,
+        search_implementation_digest=(
+            current_treatment_search_implementation_digest()),
+        max_candidate_evaluations=500)
+    binding_attestation = create_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=key_id, signer=private_key.sign)
+    state = new_cycle_treatment_state(
+        treatment_binding=binding,
+        treatment_attestation=binding_attestation, public_key=public,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=key_id,
+        acquisition_release=release)
+    proposal = _proposal_for_lifecycle(binding=binding, release=release)
+    pending = record_treatment_proposal(state=state, proposal=proposal)
+    assert pending["status"] == "qualification_pending"
+    assert pending["pending_candidate"]["response_digest"] == _digest(
+        proposal["program_response"])
+    state_path = tmp_path / (release["task_digest"][7:]
+        + "-primitive.json")
+    save_cycle_treatment_state(path=state_path, state=pending)
+    pending = load_cycle_treatment_state(path=state_path,
+        expected_treatment_id="primitive",
+        expected_task_digest=release["task_digest"],
+        expected_acquisition_release_digest=release["release_digest"],
+        expected_protocol_digest=protocol_digest,
+        expected_scorer_software_digest=SCORER_DIGEST,
+        expected_signing_key_id=key_id,
+        expected_treatment_binding_digest=binding["binding_digest"])
+
+    score = score_boolean_procedure_cycle_qualification(
+        task=task, response=proposal["program_response"])
+    receipt = create_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=key_id,
+        score=score, signer=private_key.sign)
+    qualified, result = apply_treatment_qualification_receipt(
+        state=pending, score=score, attestation=receipt, public_key=public)
+    assert result["status"] in {"qualified", "rejected_and_excluded"}
+    assert qualified["status"] == (
+        "qualified" if score["candidate_qualified"] else "searching")
+    assert qualified["state_digest"] != pending["state_digest"]
+
+    with pytest.raises(CycleTreatmentLifecycleError,
+            match="cycle_treatment_no_pending_candidate"):
+        apply_treatment_qualification_receipt(
+            state=qualified, score=score, attestation=receipt, public_key=public)
+
+    if not score["candidate_qualified"]:
+        assert result["candidate_program_digest"] in qualified[
+            "excluded_candidate_digests"]
+
+
+def test_treatment_lifecycle_rejects_receipt_for_another_candidate():
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "a" * 64)
+    task = cohort["generations"][0]["tasks_by_condition"][
+        CYCLE_CONDITIONS[0]][0]
+    release = release_boolean_procedure_acquisition_examples(task=task)
+    protocol_digest = "sha256:" + "b" * 64
+    key_id = "cycle-oracle-lifecycle-test"
+    private_key = Ed25519PrivateKey.generate()
+    public = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    binding = build_cycle_treatment_binding(
+        treatment_id="primitive", task_digest=release["task_digest"],
+        protocol_digest=protocol_digest,
+        source_archive_digest=SOURCE_ARCHIVE_DIGEST,
+        search_implementation_digest=(
+            current_treatment_search_implementation_digest()),
+        max_candidate_evaluations=500)
+    binding_attestation = create_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=key_id, signer=private_key.sign)
+    state = new_cycle_treatment_state(
+        treatment_binding=binding,
+        treatment_attestation=binding_attestation, public_key=public,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=key_id,
+        acquisition_release=release)
+    proposal = _proposal_for_lifecycle(binding=binding, release=release)
+    pending = record_treatment_proposal(state=state, proposal=proposal)
+    foreign_response = {**proposal["program_response"], "status": "abstained",
+        "candidate_program": None}
+    foreign_score = score_boolean_procedure_cycle_qualification(
+        task=task, response=foreign_response)
+    foreign_receipt = create_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=key_id,
+        score=foreign_score, signer=private_key.sign)
+    with pytest.raises(CycleTreatmentLifecycleError,
+            match="cycle_treatment_qualification_receipt_invalid"):
+        apply_treatment_qualification_receipt(state=pending,
+            score=foreign_score, attestation=foreign_receipt, public_key=public)
