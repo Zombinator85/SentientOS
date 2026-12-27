@@ -12,18 +12,32 @@ The other conditions provide no-history, library, and ordinary-exposure
 comparisons.
 
 The default target count is two tasks per generation for quick lifecycle
-checks. A broader fresh follow-up can freeze six tasks per generation with:
+checks. Six tasks per generation is available as a broader fresh cohort. For
+the typed sequence family, each generation contains two independently
+certified tasks at each recursive program depth (2, 3, and 4), in randomized
+order. This puts every depth in every generation, so depth is no longer
+perfectly confounded with generation. It does not by itself establish a causal
+cost curve; matched outcomes and complete lifecycle costs still need analysis.
+Preparation also requires at least six distinct qualified source programs at
+each source-composition depth (one-operation and two-operation procedures).
+It fails closed if the retained archive does not provide that diversity; the
+two-task historical mode remains available for those archives.
+
+The typed-sequence form uses a fresh, verified retained archive:
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m tools.cognition_cycle_lifecycle_supervisor \
-  --run --target-tasks-per-generation 6
+  --run --target-family sequence-procedure-typed-v1 \
+  --target-tasks-per-generation 6 --external-source \
+  --external-source-directory <verified-archive-directory>
 ```
 
 The count is bound into the protocol digest and answer-bearing roster; the
 independent roster audit verifies the same count in every matched condition.
 Six tasks per generation produces 18 unique target tasks and 126 matched
 condition-task exposures. It is a larger exploratory cohort, not a guarantee
-of improved cumulative-history selection. Any count change requires a fresh
+of improved cumulative-history selection. The two-task mode retains its
+historical increasing-depth schedule. Any count change requires a fresh
 protocol and cohort; an existing checkpoint cannot be resumed under the new
 count.
 

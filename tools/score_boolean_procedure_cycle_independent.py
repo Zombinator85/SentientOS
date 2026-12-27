@@ -430,7 +430,7 @@ def audit_boolean_procedure_cycle_roster(*,
         cohort: Mapping[str, Any],
         sequence_minimum_depth_certificates: Mapping[str, Mapping[str, Any]]
             | None = None) -> dict[str, Any]:
-    """Validate matched conditions and novel, increasingly deep task blocks.
+    """Validate matched conditions and certified cycle task complexity.
 
     The cohort object contains private task plans. This audit returns only
     nonce-bound commitments and task counts; it does not return task inputs or
@@ -561,10 +561,20 @@ def audit_boolean_procedure_cycle_roster(*,
             depths.append(_recursive_program_cost(task["program"]))
         minimum_depth = min(depths)
         maximum_depth = max(depths)
-        if minimum_depth <= previous_max_depth:
-            raise BooleanProcedureScoreError(
-                "boolean_cycle_roster_difficulty_not_increasing")
-        previous_max_depth = maximum_depth
+        is_balanced_sequence = (
+            target_count == 6
+            and checked_tasks_by_digest[reference_digests[0]]["task_family_id"]
+                == _CERTIFIED_SEQUENCE_TASK_FAMILY
+            and sequence_minimum_depth_certificates is not None)
+        if is_balanced_sequence:
+            if Counter(depths) != Counter({2: 2, 3: 2, 4: 2}):
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_sequence_depth_balance_invalid")
+        else:
+            if minimum_depth <= previous_max_depth:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_roster_difficulty_not_increasing")
+            previous_max_depth = maximum_depth
         seen_programs.update(generation_programs)
         seen_contexts.update(generation_contexts)
         unique_task_count += len(reference_digests)

@@ -146,9 +146,15 @@ def test_protocol_plan_binds_typed_sequence_target_family():
     default = build_lifecycle_protocol_plan(repository_root=root)
     sequence = build_lifecycle_protocol_plan(repository_root=root,
         target_family="sequence-procedure-typed-v1")
+    balanced_sequence = build_lifecycle_protocol_plan(repository_root=root,
+        target_family="sequence-procedure-typed-v1",
+        target_tasks_per_generation=6)
 
     assert sequence["manifest"]["target_family"] == (
         "sequence-procedure-typed-v1")
+    assert balanced_sequence["manifest"][
+        "target_tasks_per_condition_generation"] == 6
+    assert balanced_sequence["protocol_digest"] != sequence["protocol_digest"]
     assert sequence["protocol_digest"] != default["protocol_digest"]
     with pytest.raises(CognitionCycleLifecycleError,
             match="cycle_supervisor_target_family_invalid"):
