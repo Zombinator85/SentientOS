@@ -53,6 +53,7 @@ CYCLE_CONDITIONS = (
 )
 MIN_TARGET_TASKS_PER_GENERATION = 2
 MAX_TARGET_TASKS_PER_GENERATION = 16
+MAX_SEQUENCE_CANDIDATE_PROGRAMS = 8_192
 
 
 class BooleanProcedureScoreError(ValueError):
@@ -383,7 +384,8 @@ def _sequence_depth_certificate_matches(*, task: Mapping[str, Any],
         and certificate.get("candidate_grammar_id") == SEQUENCE_CANDIDATE_GRAMMAR
         and certificate.get("search_status") == "search_exhausted"
         and type(certificate.get("candidate_count")) is int
-        and 1 <= certificate["candidate_count"] <= 4_096
+        and 1 <= certificate["candidate_count"]
+            <= MAX_SEQUENCE_CANDIDATE_PROGRAMS
         and certificate.get("acquisition_probe_count") == roles["acquisition"]
         and certificate.get("qualification_probe_count") == roles["qualification"]
         and certificate.get("heldout_probe_count") == roles["heldout"]
@@ -1027,7 +1029,8 @@ def _sequence_minimum_depth_candidates(*, words: Sequence[str],
 
 
 def audit_sequence_candidate_minimum_depth(*, task: Mapping[str, Any],
-        library_inventory: Mapping[str, Any], max_candidates: int = 4_096
+        library_inventory: Mapping[str, Any],
+        max_candidates: int = MAX_SEQUENCE_CANDIDATE_PROGRAMS
         ) -> dict[str, Any]:
     """Independently certify typed-sequence minimum cost from visible labels.
 
