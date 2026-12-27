@@ -70,7 +70,7 @@ def binary_policy_history_protocol_plan() -> dict[str, Any]:
         TEXT_MODULO_CANDIDATE_GRAMMAR,
     )
     semantic = {"schema_version":
-            "sentientos.binary_policy_history_lifecycle_protocol:v5",
+            "sentientos.binary_policy_history_lifecycle_protocol:v6",
         "source_task_count": 14,
         "source_policy_ids": [QUERY_POLICY_MAX_ENTROPY,
             QUERY_POLICY_FIRST_SPLIT],
@@ -91,6 +91,8 @@ def binary_policy_history_protocol_plan() -> dict[str, Any]:
         "target_acquisition_probe_count": 8,
         "target_signature_unique_among_archive_candidates": True,
         "answer_free_preserved_bundle_overlap_audit_required": True,
+        "fresh_program_overlap_policy":
+            "exclude-preserved-direct-residues-and-use-fresh-source-literals:v1",
         "feedback": "oracle_signed_binary_output_match:v1",
         "qualification_precedes_heldout_scoring": True,
         "static_history_scope": "source_close_only",

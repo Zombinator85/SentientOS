@@ -34,6 +34,7 @@ from tools.score_boolean_procedure_cycle_independent import (
     RESPONSE_SCHEMA,
     boolean_procedure_task_digest,
 )
+from tools.audit_binary_policy_history_roster_overlap import _digest
 from sentientos.experimental_binary_feedback_acquisition import (
     QUERY_POLICY_FIRST_SPLIT,
     QUERY_POLICY_MAX_ENTROPY,
@@ -654,6 +655,54 @@ def test_source_roster_is_paired_disjoint_and_covered_by_fixed_archive() -> None
         assert outputs == {False, True}
 
 
+def test_fresh_roster_avoids_excluded_direct_target_programs() -> None:
+    excluded = []
+    for modulus in (13, 14, 15):
+        for residue in (0, 1):
+            excluded.append(_digest({"input_type": "text", "program": [{
+                "op": "text_length_modulo", "modulus": modulus,
+                "residue": residue}]}))
+
+    cohort, audit = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "c" * 64,
+        excluded_program_digests=excluded)
+
+    direct = [task for task in cohort["tasks"]
+        if len(task["program"]) == 1]
+    assert len(direct) == 6
+    assert all(task["program"][0]["residue"] not in {0, 1}
+        for task in direct)
+    assert audit["minimum_depth_certificates_verified"] is True
+
+
+def test_fresh_source_literals_are_included_in_shared_candidate_archive() -> None:
+    cohort, _ = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "d" * 64)
+    excluded = [_digest({"input_type": "text", "program": [{
+        "op": "text_length_modulo", "modulus": 16,
+        "residue": residue}]}) for residue in range(4)]
+    source_roster, audit = prepare_binary_policy_history_source_roster(
+        target_cohort=cohort, excluded_program_digests=excluded)
+    archive = build_binary_policy_history_candidate_library(
+        cohort=cohort, source_tasks=source_roster["tasks"])
+
+    literal_programs = [task["program"] for task in source_roster["tasks"]
+        if task["input_type"] == "sequence_text"]
+    assert len(literal_programs) == 10
+    assert len({program[1]["value"] for program in literal_programs}) == 10
+    modulo_residues = [task["program"][0]["residue"]
+        for task in source_roster["tasks"]
+        if task["task_family_id"]
+            == "baseline-source-text-length-modulo-16-v1"]
+    assert len(modulo_residues) == 4
+    assert not (set(modulo_residues) & set(range(4)))
+    for task in source_roster["tasks"]:
+        assert any(candidate["program"] == task["program"]
+            and candidate["task_family_id"] == task["task_family_id"]
+            for candidate in archive["candidates"])
+    assert audit["source_program_coverage_verified"] is True
+
+
 def _source_close_inputs():
     cohort, _ = prepare_binary_policy_history_baseline_cohort(
         protocol_digest="sha256:" + "b" * 64)
@@ -839,6 +888,7 @@ def test_rejects_family_id_with_another_terminal_semantics() -> None:
     cohort, responses = _cohort_and_responses()
     task = cohort["tasks"][0]
     task["program"][-1]["modulus"] = 4
+    task["program"][-1]["residue"] = 0
 
     with pytest.raises(BaselineScoreError,
             match="baseline_score_target_family_semantics_invalid"):

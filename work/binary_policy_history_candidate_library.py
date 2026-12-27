@@ -159,6 +159,30 @@ def build_binary_policy_history_candidate_library(*,
                 add(family_id, source_op, [{"op": source_op,
                     "parity": parity}], input_type="sequence_text")
 
+    # A frozen source roster may use fresh literal values to keep its exact
+    # procedures disjoint from preserved cohorts. Include those typed
+    # hypotheses in the one shared archive used by every matched arm.
+    source_task_rows = source_tasks if isinstance(source_tasks, list) else []
+    for task in source_task_rows:
+        if (not isinstance(task, Mapping)
+                or task.get("task_family_id")
+                    != "baseline-source-sequence-second-token-contains-v1"
+                or task.get("input_type") != "sequence_text"):
+            continue
+        program = task.get("program")
+        if (not isinstance(program, list) or len(program) != 2
+                or program[0] != {"op": "sequence_rotate_left", "amount": 1}
+                or not isinstance(program[1], Mapping)
+                or program[1].get("op")
+                    != "sequence_first_contains_literal"
+                or set(program[1]) != {"op", "value"}
+                or not isinstance(program[1].get("value"), str)
+                or not program[1]["value"]):
+            continue
+        add("baseline-source-sequence-second-token-contains-v1",
+            "sequence_second_token_contains_literal", program,
+            input_type="sequence_text")
+
     candidates = sorted(candidates_by_program.values(),
         key=lambda row: row["candidate_digest"])
     if not candidates or len(candidates) > MAX_CANDIDATES:
